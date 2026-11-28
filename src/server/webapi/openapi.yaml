@@ -8200,11 +8200,11 @@ paths:
                   type: array
                   items:
                     type: string
+                  deprecated: true
                   description: |
-                    Optional list of input field names whose values must be masked
-                    in the audit log and in user-visible context such as the result
-                    table title for table tools (typically password-type fields).
-                    Names not present in inputFields are ignored.
+                    Ignored since version 6.2.7. Object tool definition determines which input
+                    fields are masked in the field list of the audit record and in the result
+                    table title for table tools (fields of type password).
                 stream:
                   type: boolean
                   description: |

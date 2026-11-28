@@ -10003,9 +10003,10 @@ void ClientSession::execTableTool(const NXCPMessage& request)
             if (object->getObjectClass() == OBJECT_NODE)
             {
                StringMap inputFields(request, VID_FIELD_LIST_BASE, VID_NUM_FIELDS);
-               StringList maskedFields(request, VID_MASKED_FIELD_LIST_BASE, VID_NUM_MASKED_FIELDS);
-
-               uint32_t rcc = ExecuteTableTool(dwToolId, static_pointer_cast<Node>(object), request.getId(), this, &inputFields, &maskedFields);
+               StringList maskedFields;
+               uint32_t rcc = GetObjectToolPasswordFields(dwToolId, &maskedFields);
+               if (rcc == RCC_SUCCESS)
+                  rcc = ExecuteTableTool(dwToolId, static_pointer_cast<Node>(object), request.getId(), this, &inputFields, &maskedFields);
                if (rcc == RCC_SUCCESS)
                {
                   String inputFieldsLog = BuildAuditInputFieldsString(inputFields, &maskedFields);

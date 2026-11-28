@@ -1629,6 +1629,7 @@ json_t NXCORE_EXPORTABLE *GetObjectToolIntoJSON(uint32_t toolId, uint32_t userId
 uint32_t NXCORE_EXPORTABLE ExecuteTableToolToJSON(uint32_t toolId, const shared_ptr<Node>& node, json_t **result,
       const StringMap *inputFields = nullptr, const StringList *maskedFields = nullptr, const wchar_t *userName = nullptr);
 uint32_t NXCORE_EXPORTABLE GetObjectToolType(uint32_t toolId, int *toolType, TCHAR **toolData, uint32_t *flags);
+uint32_t NXCORE_EXPORTABLE GetObjectToolPasswordFields(uint32_t toolId, StringList *names);
 String NXCORE_EXPORTABLE BuildAuditInputFieldsString(const StringMap& inputFields, const StringList *maskedFields);
 
 uint32_t ModifySummaryTable(const NXCPMessage& msg, uint32_t *newId);
