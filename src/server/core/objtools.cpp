@@ -2550,6 +2550,7 @@ static FlagNameMapping s_toolFlagMapping[] =
    { TF_RUN_IN_CONTAINER_CONTEXT, "runInContainerContext" },
    { TF_SUPPRESS_SUCCESS_MESSAGE, "suppressSuccessMessage" },
    { TF_SETUP_TCP_TUNNEL, "setupTcpTunnel" },
+   { TF_TCP_TUNNEL_TO_REMOTE_HOST, "tcpTunnelToRemoteHost" },
    { 0, nullptr }
 };
 

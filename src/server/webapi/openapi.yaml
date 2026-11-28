@@ -18165,6 +18165,9 @@ components:
             setupTcpTunnel:
               type: boolean
               description: Whether to setup TCP tunnel
+            tcpTunnelToRemoteHost:
+              type: boolean
+              description: Whether the TCP tunnel is opened to the remote host configured for the tool instead of the target node
         confirmationMessage:
           type: string
           description: Confirmation message shown to user
@@ -18288,6 +18291,8 @@ components:
             suppressSuccessMessage:
               type: boolean
             setupTcpTunnel:
+              type: boolean
+            tcpTunnelToRemoteHost:
               type: boolean
         filter:
           type: string
