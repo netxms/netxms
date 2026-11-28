@@ -3258,6 +3258,11 @@ uint32_t CreateObjectFromJSON(json_t *json, GenericClientSession *session, share
    }
 #endif
 
+   if (((objectClass == OBJECT_FACILITY) && !Facility::validateAttributes(json)) ||
+       ((objectClass == OBJECT_POWERDOMAIN) && !PowerDomain::validateAttributes(json)) ||
+       ((objectClass == OBJECT_COOLINGZONE) && !CoolingZone::validateAttributes(json)))
+      return RCC_INVALID_ARGUMENT;
+
    // Create new object
    shared_ptr<NetObj> object;
    uint32_t nodeCreateRCC = RCC_OBJECT_CREATION_FAILED;

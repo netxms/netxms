@@ -79,24 +79,63 @@ CoolingZone::CoolingZone() : super()
 }
 
 /**
- * Constructor from NXCP message (object creation request)
+ * Read cooling zone attributes from JSON object. Attributes with absent properties are left unchanged.
+ * Returns false if any property has invalid type or value.
+ */
+static bool ReadAttributesFromJson(json_t *json, CoolingZoneType *zoneType, int32_t *ratedCapacity)
+{
+   json_t *value = json_object_get(json, "zoneType");
+   if ((value != nullptr) && !CoolingZoneTypeFromJson(value, zoneType))
+      return false;
+
+   int64_t n = *ratedCapacity;
+   if (!json_object_update_integer(json, "ratedCapacity", &n) || (n < 0) || (n > INT32_MAX))
+      return false;
+   *ratedCapacity = static_cast<int32_t>(n);
+   return true;
+}
+
+/**
+ * Validate cooling zone attributes in NXCP message (object creation or modification request)
+ */
+bool CoolingZone::validateAttributes(const NXCPMessage& msg)
+{
+   if (msg.isFieldExist(VID_ZONE_TYPE))
+   {
+      int32_t zoneType = msg.getFieldAsInt32(VID_ZONE_TYPE);
+      if ((zoneType < COOLING_ZONE_PLANT) || (zoneType > COOLING_ZONE_OTHER))
+         return false;
+   }
+   return msg.getFieldAsInt32(VID_RATED_CAPACITY) >= 0;
+}
+
+/**
+ * Validate cooling zone attributes in JSON definition (object creation request)
+ */
+bool CoolingZone::validateAttributes(json_t *json)
+{
+   CoolingZoneType zoneType = COOLING_ZONE_OTHER;
+   int32_t ratedCapacity = 0;
+   return ReadAttributesFromJson(json, &zoneType, &ratedCapacity);
+}
+
+/**
+ * Constructor from NXCP message (object creation request). Request is expected to be checked with validateAttributes().
  */
 CoolingZone::CoolingZone(const TCHAR *name, const NXCPMessage& request) : super(name)
 {
-   m_zoneType = CoolingZoneTypeFromInt(request.getFieldAsInt32(VID_ZONE_TYPE));
+   m_zoneType = request.isFieldExist(VID_ZONE_TYPE) ? CoolingZoneTypeFromInt(request.getFieldAsInt32(VID_ZONE_TYPE)) : COOLING_ZONE_OTHER;
    m_ratedCapacity = request.getFieldAsInt32(VID_RATED_CAPACITY);
 }
 
 /**
- * Constructor from JSON definition (REST API)
+ * Constructor from JSON definition (REST API). Definition is expected to be checked with validateAttributes().
  */
 CoolingZone::CoolingZone(const TCHAR *name, json_t *json) : super(name)
 {
    m_zoneType = COOLING_ZONE_OTHER;
-   json_t *value = json_object_get(json, "zoneType");
-   if (value != nullptr)
-      CoolingZoneTypeFromJson(value, &m_zoneType);
-   m_ratedCapacity = json_object_get_int32(json, "ratedCapacity");
+   m_ratedCapacity = 0;
+   ReadAttributesFromJson(json, &m_zoneType, &m_ratedCapacity);
 }
 
 /**
@@ -182,6 +221,9 @@ void CoolingZone::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
  */
 uint32_t CoolingZone::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session)
 {
+   if (!validateAttributes(msg))
+      return RCC_INVALID_ARGUMENT;
+
    if (msg.isFieldExist(VID_ZONE_TYPE))
       m_zoneType = CoolingZoneTypeFromInt(msg.getFieldAsInt32(VID_ZONE_TYPE));
    if (msg.isFieldExist(VID_RATED_CAPACITY))
@@ -214,29 +256,25 @@ json_t *CoolingZone::toJson(uint32_t flags)
 
 /**
  * Modify object from JSON document (WebAPI path). Handles the "coolingZone" property group;
- * all other fields are delegated to the base class implementation.
+ * all other fields are delegated to the base class implementation. Property group is applied
+ * only if the whole document is accepted.
  */
 uint32_t CoolingZone::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
 {
+   CoolingZoneType zoneType = m_zoneType;
+   int32_t ratedCapacity = m_ratedCapacity;
+
    json_t *group = json_object_get(json, "coolingZone");
-   if (group != nullptr)
+   if ((group != nullptr) && (!json_is_object(group) || !ReadAttributesFromJson(group, &zoneType, &ratedCapacity)))
+      return RCC_INVALID_ARGUMENT;
+
+   uint32_t rcc = super::modifyFromJSONInternal(json, session);
+   if (rcc == RCC_SUCCESS)
    {
-      if (!json_is_object(group))
-         return RCC_INVALID_ARGUMENT;
-
-      json_t *value = json_object_get(group, "zoneType");
-      if ((value != nullptr) && !CoolingZoneTypeFromJson(value, &m_zoneType))
-         return RCC_INVALID_ARGUMENT;
-
-      value = json_object_get(group, "ratedCapacity");
-      if (value != nullptr)
-      {
-         if (!json_is_integer(value) || (json_integer_value(value) < 0))
-            return RCC_INVALID_ARGUMENT;
-         m_ratedCapacity = static_cast<int32_t>(json_integer_value(value));
-      }
+      m_zoneType = zoneType;
+      m_ratedCapacity = ratedCapacity;
    }
-   return super::modifyFromJSONInternal(json, session);
+   return rcc;
 }
 
 /**

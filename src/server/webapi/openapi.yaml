@@ -21254,6 +21254,7 @@ components:
           description: (CloudDomain) Grace period in seconds before removing vanished resources.
         settlementLag:
           type: integer
+          minimum: 0
           description: (Facility) Number of days a provisional day waits before settlement (default 5).
         providerId:
           type: string
@@ -21267,6 +21268,7 @@ components:
           description: (PowerDomain) Feed label, conventionally `A` or `B`.
         ratedPower:
           type: integer
+          minimum: 0
           description: (PowerDomain) Nameplate power in watts; 0 means undeclared.
         zoneType:
           allOf:
@@ -21274,6 +21276,7 @@ components:
           description: (CoolingZone) Zone type (default OTHER).
         ratedCapacity:
           type: integer
+          minimum: 0
           description: (CoolingZone) Rated thermal capacity in watts; 0 means undeclared.
         assetProperties:
           type: object

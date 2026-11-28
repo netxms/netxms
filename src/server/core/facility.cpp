@@ -41,27 +41,63 @@ Facility::Facility(const TCHAR *name) : super(name)
 }
 
 /**
- * Constructor from NXCP message (object creation request)
+ * Read facility attributes from JSON object. Attributes with absent properties are left unchanged.
+ * Returns false if any property has invalid type or value.
+ */
+static bool ReadAttributesFromJson(json_t *json, int32_t *settlementLag, SharedString *providerId)
+{
+   int64_t n = *settlementLag;
+   if (!json_object_update_integer(json, "settlementLag", &n) || (n < 0) || (n > INT32_MAX))
+      return false;
+   *settlementLag = static_cast<int32_t>(n);
+
+   json_t *value = json_object_get(json, "providerId");
+   if (value != nullptr)
+   {
+      if (json_is_string(value))
+         *providerId = String(json_string_value(value), "utf8");
+      else if (json_is_null(value))
+         *providerId = nullptr;
+      else
+         return false;
+   }
+   return true;
+}
+
+/**
+ * Validate facility attributes in NXCP message (object creation or modification request)
+ */
+bool Facility::validateAttributes(const NXCPMessage& msg)
+{
+   return msg.getFieldAsInt32(VID_SETTLEMENT_LAG) >= 0;
+}
+
+/**
+ * Validate facility attributes in JSON definition (object creation request)
+ */
+bool Facility::validateAttributes(json_t *json)
+{
+   int32_t settlementLag = DEFAULT_SETTLEMENT_LAG;
+   SharedString providerId;
+   return ReadAttributesFromJson(json, &settlementLag, &providerId);
+}
+
+/**
+ * Constructor from NXCP message (object creation request). Request is expected to be checked with validateAttributes().
  */
 Facility::Facility(const TCHAR *name, const NXCPMessage& request) : super(name)
 {
    m_settlementLag = request.isFieldExist(VID_SETTLEMENT_LAG) ? request.getFieldAsInt32(VID_SETTLEMENT_LAG) : DEFAULT_SETTLEMENT_LAG;
-   if (m_settlementLag < 0)
-      m_settlementLag = DEFAULT_SETTLEMENT_LAG;
    m_providerId = request.getFieldAsSharedString(VID_PROVIDER_ID, 63);
 }
 
 /**
- * Constructor from JSON definition (REST API)
+ * Constructor from JSON definition (REST API). Definition is expected to be checked with validateAttributes().
  */
 Facility::Facility(const TCHAR *name, json_t *json) : super(name)
 {
-   m_settlementLag = json_object_get_int32(json, "settlementLag", DEFAULT_SETTLEMENT_LAG);
-   if (m_settlementLag < 0)
-      m_settlementLag = DEFAULT_SETTLEMENT_LAG;
-   json_t *value = json_object_get(json, "providerId");
-   if (json_is_string(value))
-      m_providerId = String(json_string_value(value), "utf8");
+   m_settlementLag = DEFAULT_SETTLEMENT_LAG;
+   ReadAttributesFromJson(json, &m_settlementLag, &m_providerId);
 }
 
 /**
@@ -147,13 +183,11 @@ void Facility::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
  */
 uint32_t Facility::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session)
 {
+   if (!validateAttributes(msg))
+      return RCC_INVALID_ARGUMENT;
+
    if (msg.isFieldExist(VID_SETTLEMENT_LAG))
-   {
-      int32_t settlementLag = msg.getFieldAsInt32(VID_SETTLEMENT_LAG);
-      if (settlementLag < 0)
-         return RCC_INVALID_ARGUMENT;
-      m_settlementLag = settlementLag;
-   }
+      m_settlementLag = msg.getFieldAsInt32(VID_SETTLEMENT_LAG);
    if (msg.isFieldExist(VID_PROVIDER_ID))
       m_providerId = msg.getFieldAsSharedString(VID_PROVIDER_ID, 63);
    return super::modifyFromMessageInternal(msg, session);
@@ -185,36 +219,25 @@ json_t *Facility::toJson(uint32_t flags)
 
 /**
  * Modify object from JSON document (WebAPI path). Handles the "facility" property group;
- * all other fields are delegated to the base class implementation.
+ * all other fields are delegated to the base class implementation. Property group is applied
+ * only if the whole document is accepted.
  */
 uint32_t Facility::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
 {
+   int32_t settlementLag = m_settlementLag;
+   SharedString providerId = m_providerId;
+
    json_t *group = json_object_get(json, "facility");
-   if (group != nullptr)
+   if ((group != nullptr) && (!json_is_object(group) || !ReadAttributesFromJson(group, &settlementLag, &providerId)))
+      return RCC_INVALID_ARGUMENT;
+
+   uint32_t rcc = super::modifyFromJSONInternal(json, session);
+   if (rcc == RCC_SUCCESS)
    {
-      if (!json_is_object(group))
-         return RCC_INVALID_ARGUMENT;
-
-      json_t *value = json_object_get(group, "settlementLag");
-      if (value != nullptr)
-      {
-         if (!json_is_integer(value) || (json_integer_value(value) < 0))
-            return RCC_INVALID_ARGUMENT;
-         m_settlementLag = static_cast<int32_t>(json_integer_value(value));
-      }
-
-      value = json_object_get(group, "providerId");
-      if (value != nullptr)
-      {
-         if (json_is_string(value))
-            m_providerId = String(json_string_value(value), "utf8");
-         else if (json_is_null(value))
-            m_providerId = nullptr;
-         else
-            return RCC_INVALID_ARGUMENT;
-      }
+      m_settlementLag = settlementLag;
+      m_providerId = providerId;
    }
-   return super::modifyFromJSONInternal(json, session);
+   return rcc;
 }
 
 /**

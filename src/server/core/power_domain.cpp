@@ -80,30 +80,77 @@ PowerDomain::PowerDomain() : super()
 }
 
 /**
- * Constructor from NXCP message (object creation request)
+ * Read power domain attributes from JSON object. Attributes with absent properties are left unchanged.
+ * Returns false if any property has invalid type or value.
+ */
+static bool ReadAttributesFromJson(json_t *json, PowerDomainType *domainType, wchar_t *feedTag, int32_t *ratedPower)
+{
+   json_t *value = json_object_get(json, "domainType");
+   if ((value != nullptr) && !PowerDomainTypeFromJson(value, domainType))
+      return false;
+
+   value = json_object_get(json, "feedTag");
+   if (value != nullptr)
+   {
+      if (json_is_string(value))
+         utf8_to_tchar(json_string_value(value), -1, feedTag, 16);
+      else if (json_is_null(value))
+         feedTag[0] = 0;
+      else
+         return false;
+   }
+
+   int64_t n = *ratedPower;
+   if (!json_object_update_integer(json, "ratedPower", &n) || (n < 0) || (n > INT32_MAX))
+      return false;
+   *ratedPower = static_cast<int32_t>(n);
+   return true;
+}
+
+/**
+ * Validate power domain attributes in NXCP message (object creation or modification request)
+ */
+bool PowerDomain::validateAttributes(const NXCPMessage& msg)
+{
+   if (msg.isFieldExist(VID_DOMAIN_TYPE))
+   {
+      int32_t domainType = msg.getFieldAsInt32(VID_DOMAIN_TYPE);
+      if ((domainType < POWER_DOMAIN_GRID_ENTRY) || (domainType > POWER_DOMAIN_OTHER))
+         return false;
+   }
+   return msg.getFieldAsInt32(VID_RATED_POWER) >= 0;
+}
+
+/**
+ * Validate power domain attributes in JSON definition (object creation request)
+ */
+bool PowerDomain::validateAttributes(json_t *json)
+{
+   PowerDomainType domainType = POWER_DOMAIN_OTHER;
+   wchar_t feedTag[16] = L"";
+   int32_t ratedPower = 0;
+   return ReadAttributesFromJson(json, &domainType, feedTag, &ratedPower);
+}
+
+/**
+ * Constructor from NXCP message (object creation request). Request is expected to be checked with validateAttributes().
  */
 PowerDomain::PowerDomain(const TCHAR *name, const NXCPMessage& request) : super(name)
 {
-   m_domainType = PowerDomainTypeFromInt(request.getFieldAsInt32(VID_DOMAIN_TYPE));
+   m_domainType = request.isFieldExist(VID_DOMAIN_TYPE) ? PowerDomainTypeFromInt(request.getFieldAsInt32(VID_DOMAIN_TYPE)) : POWER_DOMAIN_OTHER;
    request.getFieldAsString(VID_FEED_TAG, m_feedTag, 16);
    m_ratedPower = request.getFieldAsInt32(VID_RATED_POWER);
 }
 
 /**
- * Constructor from JSON definition (REST API)
+ * Constructor from JSON definition (REST API). Definition is expected to be checked with validateAttributes().
  */
 PowerDomain::PowerDomain(const TCHAR *name, json_t *json) : super(name)
 {
    m_domainType = POWER_DOMAIN_OTHER;
-   json_t *value = json_object_get(json, "domainType");
-   if (value != nullptr)
-      PowerDomainTypeFromJson(value, &m_domainType);
-   value = json_object_get(json, "feedTag");
-   if (json_is_string(value))
-      utf8_to_tchar(json_string_value(value), -1, m_feedTag, 16);
-   else
-      m_feedTag[0] = 0;
-   m_ratedPower = json_object_get_int32(json, "ratedPower");
+   m_feedTag[0] = 0;
+   m_ratedPower = 0;
+   ReadAttributesFromJson(json, &m_domainType, m_feedTag, &m_ratedPower);
 }
 
 /**
@@ -192,6 +239,9 @@ void PowerDomain::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
  */
 uint32_t PowerDomain::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session)
 {
+   if (!validateAttributes(msg))
+      return RCC_INVALID_ARGUMENT;
+
    if (msg.isFieldExist(VID_DOMAIN_TYPE))
       m_domainType = PowerDomainTypeFromInt(msg.getFieldAsInt32(VID_DOMAIN_TYPE));
    if (msg.isFieldExist(VID_FEED_TAG))
@@ -227,40 +277,28 @@ json_t *PowerDomain::toJson(uint32_t flags)
 
 /**
  * Modify object from JSON document (WebAPI path). Handles the "powerDomain" property group;
- * all other fields are delegated to the base class implementation.
+ * all other fields are delegated to the base class implementation. Property group is applied
+ * only if the whole document is accepted.
  */
 uint32_t PowerDomain::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
 {
+   PowerDomainType domainType = m_domainType;
+   wchar_t feedTag[16];
+   wcscpy(feedTag, m_feedTag);
+   int32_t ratedPower = m_ratedPower;
+
    json_t *group = json_object_get(json, "powerDomain");
-   if (group != nullptr)
+   if ((group != nullptr) && (!json_is_object(group) || !ReadAttributesFromJson(group, &domainType, feedTag, &ratedPower)))
+      return RCC_INVALID_ARGUMENT;
+
+   uint32_t rcc = super::modifyFromJSONInternal(json, session);
+   if (rcc == RCC_SUCCESS)
    {
-      if (!json_is_object(group))
-         return RCC_INVALID_ARGUMENT;
-
-      json_t *value = json_object_get(group, "domainType");
-      if ((value != nullptr) && !PowerDomainTypeFromJson(value, &m_domainType))
-         return RCC_INVALID_ARGUMENT;
-
-      value = json_object_get(group, "feedTag");
-      if (value != nullptr)
-      {
-         if (json_is_string(value))
-            utf8_to_tchar(json_string_value(value), -1, m_feedTag, 16);
-         else if (json_is_null(value))
-            m_feedTag[0] = 0;
-         else
-            return RCC_INVALID_ARGUMENT;
-      }
-
-      value = json_object_get(group, "ratedPower");
-      if (value != nullptr)
-      {
-         if (!json_is_integer(value) || (json_integer_value(value) < 0))
-            return RCC_INVALID_ARGUMENT;
-         m_ratedPower = static_cast<int32_t>(json_integer_value(value));
-      }
+      m_domainType = domainType;
+      wcscpy(m_feedTag, feedTag);
+      m_ratedPower = ratedPower;
    }
-   return super::modifyFromJSONInternal(json, session);
+   return rcc;
 }
 
 /**

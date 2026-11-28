@@ -6139,6 +6139,9 @@ public:
    Facility(const TCHAR *name, const NXCPMessage& request);
    Facility(const TCHAR *name, json_t *json);
 
+   static bool validateAttributes(const NXCPMessage& msg);
+   static bool validateAttributes(json_t *json);
+
    shared_ptr<Facility> self() { return static_pointer_cast<Facility>(NObject::self()); }
    shared_ptr<const Facility> self() const { return static_pointer_cast<const Facility>(NObject::self()); }
 
@@ -6179,6 +6182,9 @@ public:
    PowerDomain();
    PowerDomain(const TCHAR *name, const NXCPMessage& request);
    PowerDomain(const TCHAR *name, json_t *json);
+
+   static bool validateAttributes(const NXCPMessage& msg);
+   static bool validateAttributes(json_t *json);
 
    shared_ptr<PowerDomain> self() { return static_pointer_cast<PowerDomain>(NObject::self()); }
    shared_ptr<const PowerDomain> self() const { return static_pointer_cast<const PowerDomain>(NObject::self()); }
@@ -6240,6 +6246,9 @@ public:
    CoolingZone();
    CoolingZone(const TCHAR *name, const NXCPMessage& request);
    CoolingZone(const TCHAR *name, json_t *json);
+
+   static bool validateAttributes(const NXCPMessage& msg);
+   static bool validateAttributes(json_t *json);
 
    shared_ptr<CoolingZone> self() { return static_pointer_cast<CoolingZone>(NObject::self()); }
    shared_ptr<const CoolingZone> self() const { return static_pointer_cast<const CoolingZone>(NObject::self()); }

@@ -6096,6 +6096,13 @@ static int CreatePowerDomainImpl(NXSL_Object *object, int argc, NXSL_Value **arg
    if (argc > 3)
       json_object_set_new(json, "ratedPower", json_integer(argv[3]->getValueAsInt32()));
 
+   if (!PowerDomain::validateAttributes(json))
+   {
+      json_decref(json);
+      *result = vm->createValue();
+      return NXSL_ERR_SUCCESS;
+   }
+
    shared_ptr<NetObj> thisObject = *static_cast<shared_ptr<NetObj>*>(object->getData());
    shared_ptr<PowerDomain> domain = make_shared<PowerDomain>(argv[0]->getValueAsCString(), json);
    json_decref(json);
@@ -6134,6 +6141,13 @@ static int CreateCoolingZoneImpl(NXSL_Object *object, int argc, NXSL_Value **arg
       json_object_set_new(json, "zoneType", json_integer(argv[1]->getValueAsInt32()));
    if (argc > 2)
       json_object_set_new(json, "ratedCapacity", json_integer(argv[2]->getValueAsInt32()));
+
+   if (!CoolingZone::validateAttributes(json))
+   {
+      json_decref(json);
+      *result = vm->createValue();
+      return NXSL_ERR_SUCCESS;
+   }
 
    shared_ptr<NetObj> thisObject = *static_cast<shared_ptr<NetObj>*>(object->getData());
    shared_ptr<CoolingZone> zone = make_shared<CoolingZone>(argv[0]->getValueAsCString(), json);

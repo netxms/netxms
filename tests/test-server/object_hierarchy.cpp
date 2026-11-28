@@ -98,6 +98,114 @@ static void TestRackMaintenancePropagation()
 }
 
 /**
+ * Check validation result for attributes given as JSON document
+ */
+template<typename T> static bool ValidateJson(const char *text)
+{
+   json_error_t error;
+   json_t *json = json_loads(text, 0, &error);
+   AssertNotNull(json);
+   bool valid = T::validateAttributes(json);
+   json_decref(json);
+   return valid;
+}
+
+/**
+ * Modify object from JSON document given as text
+ */
+static uint32_t ModifyFromJson(NetObj *object, const char *text)
+{
+   json_error_t error;
+   json_t *json = json_loads(text, 0, &error);
+   AssertNotNull(json);
+   uint32_t rcc = object->modifyFromJSON(json, nullptr);
+   json_decref(json);
+   return rcc;
+}
+
+/**
+ * Validation of class-specific attributes of facility, power domain and cooling zone
+ */
+static void TestEnergyClassAttributeValidation()
+{
+   StartTest(_T("Facility, power domain and cooling zone attribute validation"));
+
+   AssertTrue(ValidateJson<PowerDomain>("{}"));
+   AssertTrue(ValidateJson<PowerDomain>("{ \"domainType\": \"UPS\", \"feedTag\": \"A\", \"ratedPower\": 5000 }"));
+   AssertTrue(ValidateJson<PowerDomain>("{ \"domainType\": 2, \"ratedPower\": 2147483647 }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"domainType\": \"UPSS\" }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"domainType\": 99 }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"ratedPower\": -500 }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"ratedPower\": 3000000000 }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"ratedPower\": \"500\" }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"feedTag\": 1 }"));
+
+   AssertTrue(ValidateJson<CoolingZone>("{ \"zoneType\": \"PLANT\", \"ratedCapacity\": 100000 }"));
+   AssertFalse(ValidateJson<CoolingZone>("{ \"zoneType\": \"ROOM\" }"));
+   AssertFalse(ValidateJson<CoolingZone>("{ \"ratedCapacity\": -1 }"));
+   AssertFalse(ValidateJson<CoolingZone>("{ \"ratedCapacity\": 4294967295 }"));
+
+   AssertTrue(ValidateJson<Facility>("{ \"settlementLag\": 10, \"providerId\": \"kpidirect\" }"));
+   AssertFalse(ValidateJson<Facility>("{ \"settlementLag\": -1 }"));
+   AssertFalse(ValidateJson<Facility>("{ \"settlementLag\": 4294967295 }"));
+   AssertFalse(ValidateJson<Facility>("{ \"providerId\": 5 }"));
+
+   NXCPMessage msg(CMD_CREATE_OBJECT, 1);
+   AssertTrue(PowerDomain::validateAttributes(msg));
+   AssertTrue(CoolingZone::validateAttributes(msg));
+   AssertTrue(Facility::validateAttributes(msg));
+   msg.setField(VID_DOMAIN_TYPE, static_cast<int16_t>(POWER_DOMAIN_UPS));
+   msg.setField(VID_RATED_POWER, static_cast<int32_t>(5000));
+   AssertTrue(PowerDomain::validateAttributes(msg));
+   msg.setField(VID_RATED_POWER, static_cast<int32_t>(-5));
+   AssertFalse(PowerDomain::validateAttributes(msg));
+   msg.setField(VID_RATED_POWER, static_cast<int32_t>(5000));
+   msg.setField(VID_DOMAIN_TYPE, static_cast<int16_t>(99));
+   AssertFalse(PowerDomain::validateAttributes(msg));
+   msg.setField(VID_ZONE_TYPE, static_cast<int16_t>(7));
+   AssertFalse(CoolingZone::validateAttributes(msg));
+   msg.setField(VID_ZONE_TYPE, static_cast<int16_t>(COOLING_ZONE_ZONE));
+   msg.setField(VID_RATED_CAPACITY, static_cast<int32_t>(-1));
+   AssertFalse(CoolingZone::validateAttributes(msg));
+   msg.setField(VID_SETTLEMENT_LAG, static_cast<int32_t>(-1));
+   AssertFalse(Facility::validateAttributes(msg));
+
+   EndTest();
+
+   StartTest(_T("Rejected JSON modification leaves power domain, cooling zone and facility unchanged"));
+
+   shared_ptr<PowerDomain> domain = CreateObject<PowerDomain>(_T("validation-pd"));
+   AssertEquals(ModifyFromJson(domain.get(), "{ \"powerDomain\": { \"domainType\": \"UPS\", \"feedTag\": \"A\", \"ratedPower\": 5000 } }"), RCC_SUCCESS);
+   AssertEquals(static_cast<int>(domain->getDomainType()), static_cast<int>(POWER_DOMAIN_UPS));
+   AssertEquals(domain->getRatedPower(), 5000);
+   AssertEquals(ModifyFromJson(domain.get(), "{ \"powerDomain\": { \"domainType\": \"PDU\", \"feedTag\": \"B\", \"ratedPower\": -1 } }"), RCC_INVALID_ARGUMENT);
+   AssertEquals(ModifyFromJson(domain.get(), "{ \"powerDomain\": { \"domainType\": \"PDU\", \"ratedPower\": 3000000000 } }"), RCC_INVALID_ARGUMENT);
+   AssertEquals(ModifyFromJson(domain.get(), "{ \"powerDomain\": { \"domainType\": \"PDU\" }, \"name\": 5 }"), RCC_INVALID_ARGUMENT);
+   AssertEquals(static_cast<int>(domain->getDomainType()), static_cast<int>(POWER_DOMAIN_UPS));
+   AssertTrue(domain->getFeedTag().equals(L"A"));
+   AssertEquals(domain->getRatedPower(), 5000);
+
+   shared_ptr<CoolingZone> zone = CreateObject<CoolingZone>(_T("validation-cz"));
+   AssertEquals(ModifyFromJson(zone.get(), "{ \"coolingZone\": { \"zoneType\": \"PLANT\", \"ratedCapacity\": -1 } }"), RCC_INVALID_ARGUMENT);
+   AssertEquals(static_cast<int>(zone->getZoneType()), static_cast<int>(COOLING_ZONE_OTHER));
+   AssertEquals(zone->getRatedCapacity(), 0);
+
+   shared_ptr<Facility> facility = CreateObject<Facility>(_T("validation-facility"));
+   AssertEquals(ModifyFromJson(facility.get(), "{ \"facility\": { \"settlementLag\": 10, \"providerId\": 5 } }"), RCC_INVALID_ARGUMENT);
+   AssertEquals(ModifyFromJson(facility.get(), "{ \"facility\": { \"settlementLag\": 4294967295 } }"), RCC_INVALID_ARGUMENT);
+   AssertEquals(facility->getSettlementLag(), 5);
+   AssertEquals(ModifyFromJson(facility.get(), "{ \"facility\": { \"settlementLag\": 10, \"providerId\": \"kpidirect\" } }"), RCC_SUCCESS);
+   AssertEquals(facility->getSettlementLag(), 10);
+   AssertTrue(facility->isEngineEnabled());
+
+   domain->deleteObject();
+   zone->deleteObject();
+   facility->deleteObject();
+
+   EndTest();
+}
+
+/**
  * Power domain may not have facility parent and power domain parent from a different facility
  */
 static void TestPowerDomainFacilityRule()
@@ -384,6 +492,7 @@ void TestObjectHierarchy()
 {
    TestRackCoolingZoneRule();
    TestRackMaintenancePropagation();
+   TestEnergyClassAttributeValidation();
    TestPowerDomainFacilityRule();
    TestPowerDomainTwoFacilitiesAllowed();
    TestPowerDomainChainAndDescendants();
