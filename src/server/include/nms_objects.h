@@ -6936,6 +6936,11 @@ struct DependentNode
 };
 
 /**
+ * Password input field type
+ */
+#define INPUT_FIELD_TYPE_PASSWORD   1
+
+/**
  * Input field
  */
 struct InputField

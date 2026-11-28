@@ -18,14 +18,27 @@
  */
 package org.netxms.tests;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.netxms.client.InputField;
 import org.netxms.client.NXCSession;
+import org.netxms.client.Table;
 import org.netxms.client.constants.InputFieldType;
+import org.netxms.client.log.ColumnFilter;
+import org.netxms.client.log.Log;
+import org.netxms.client.log.LogFilter;
 import org.netxms.client.objecttools.ObjectTool;
 import org.netxms.client.objecttools.ObjectToolDetails;
+import org.netxms.client.objecttools.ObjectToolTableColumn;
+import org.netxms.utilities.TestHelper;
 
 /**
  *
@@ -96,5 +109,84 @@ public class ObjectToolsTest extends AbstractSessionTest
          System.out.println(f);
 
       session.deleteObjectTool(id);
+   }
+
+   @Test
+   public void testPasswordFieldMasking() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+      final long nodeId = TestHelper.findManagementServer(session).getObjectId();
+
+      long id = session.generateObjectToolId();
+      ObjectToolDetails td = new ObjectToolDetails(id, ObjectTool.TYPE_AGENT_LIST, "UnitTestMasking");
+      // List name comes from the password field, so tool works only if agent request is built from real value
+      td.setData("user=%(in:user) password=%(in:password)\u007F%(in:password)\u007F^(.*)$");
+      td.setAccessList(Arrays.asList(session.getUserId()));
+      ObjectToolTableColumn column = new ObjectToolTableColumn("Value");
+      column.setSubstringIndex(1);
+      td.setColumns(Arrays.asList(column));
+      td.addInputField(new InputField("password", InputFieldType.PASSWORD, "Password", 0));
+      td.addInputField(new InputField("user", InputFieldType.TEXT, "User", 0));
+      session.modifyObjectTool(td);
+
+      try
+      {
+         checkMasking(session, id, nodeId, "password", null);
+         checkMasking(session, id, nodeId, "password", Arrays.asList("user"));
+         checkMasking(session, id, nodeId, "PASSWORD", null);
+         checkMasking(session, id, nodeId, "PASSWORD", Arrays.asList("password"));
+      }
+      finally
+      {
+         session.deleteObjectTool(id);
+      }
+   }
+
+   /**
+    * Execute table tool and check that only value of password field is masked in title and audit log
+    */
+   private static void checkMasking(NXCSession session, long toolId, long nodeId, String passwordKey, List<String> maskedFields) throws Exception
+   {
+      final String password = "Agent.SupportedLists";
+      final String user = UUID.randomUUID().toString();
+
+      Map<String, String> values = new HashMap<>();
+      values.put(passwordKey, password);
+      values.put("user", user);
+
+      Table table = session.executeTableTool(toolId, nodeId, values, maskedFields);
+      assertTrue(table.getRowCount() > 0);
+      assertEquals("user=" + user + " password=******", table.getTitle());
+
+      String message = waitForAuditRecord(session, user);
+      assertTrue(message.contains("[" + toolId + "]"), message);
+      assertTrue(message.contains("password=\"******\""), message);
+      assertTrue(message.contains("user=\"" + user + "\""), message);
+      assertFalse(message.contains(password), message);
+   }
+
+   /**
+    * Wait for audit record with given marker in message text (audit records are written asynchronously)
+    */
+   private static String waitForAuditRecord(NXCSession session, String marker) throws Exception
+   {
+      Log log = session.openServerLog("AuditLog");
+      try
+      {
+         LogFilter filter = new LogFilter();
+         filter.setColumnFilter("message", new ColumnFilter("%" + marker + "%"));
+         for(int i = 0; i < 30; i++)
+         {
+            log.query(filter);
+            if (log.getNumRecords() > 0)
+               return log.retrieveData(0, 1).getCellValue(0, log.getColumnIndex("message"));
+            Thread.sleep(500);
+         }
+      }
+      finally
+      {
+         log.close();
+      }
+      return fail("Audit record with marker " + marker + " not found");
    }
 }
