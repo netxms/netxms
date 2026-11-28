@@ -133,7 +133,7 @@ static uint32_t ReturnDBFailure(DB_HANDLE hdb, DB_STATEMENT hStmt)
 
 /**
  * Build a copy of input field map with values of masked fields replaced by "******".
- * Returns nullptr if there is nothing to mask.
+ * Returns nullptr if list of masked fields or input field map is empty.
  */
 static StringMap *BuildMaskedInputFields(const StringMap *real, const StringList *maskedNames)
 {
@@ -143,7 +143,10 @@ static StringMap *BuildMaskedInputFields(const StringMap *real, const StringList
       return nullptr;
    StringMap *copy = new StringMap(*real);
    for(int i = 0; i < maskedNames->size(); i++)
-      copy->set(maskedNames->get(i), L"******");
+   {
+      if (copy->contains(maskedNames->get(i)))
+         copy->set(maskedNames->get(i), L"******");
+   }
    return copy;
 }
 
@@ -3787,29 +3790,27 @@ void ServerCommandExecutor::endOfOutput()
  * Build a human-readable representation of object tool input fields for audit log.
  * Returns an empty string when there are no input fields, otherwise a string of the
  * form `; input fields: name1="value1", name2="******"`. Values for keys listed in
- * maskedFields (typically password-type fields) are replaced with `******`. The
- * leading separator is included so the result can be unconditionally appended to
- * an existing audit message.
+ * maskedFields (typically password-type fields) are replaced with `******`, and those
+ * keys are shown in the spelling used in maskedFields. The leading separator is included
+ * so the result can be unconditionally appended to an existing audit message.
  */
 String BuildAuditInputFieldsString(const StringMap& inputFields, const StringList *maskedFields)
 {
    if (inputFields.size() == 0)
       return String();
 
+   unique_ptr<StringMap> maskedInputFields(BuildMaskedInputFields(&inputFields, maskedFields));
+
    StringBuffer sb(L"; input fields: ");
    bool first = true;
-   for(const KeyValuePair<const TCHAR> *kv : inputFields)
+   for(const KeyValuePair<const TCHAR> *kv : (maskedInputFields != nullptr) ? *maskedInputFields : inputFields)
    {
       if (!first)
          sb.append(L", ");
       first = false;
       sb.append(kv->key);
       sb.append(L"=\"");
-      if ((maskedFields != nullptr) && maskedFields->contains(kv->key))
-      {
-         sb.append(L"******");
-      }
-      else if (kv->value != nullptr)
+      if (kv->value != nullptr)
       {
          for(const TCHAR *p = kv->value; *p != 0; p++)
          {
