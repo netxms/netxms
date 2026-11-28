@@ -154,9 +154,6 @@ NXSL_METHOD_DEFINITION(NetObj, bind)
    if (rcc != RCC_SUCCESS)
       return NXSL_ERR_INVALID_OBJECT_OPERATION;
 
-   if (child->isChild(thisObject->getId())) // prevent loops
-      return NXSL_ERR_INVALID_OBJECT_OPERATION;
-
    if (NetObj::linkObjects(thisObject, child))
    {
       thisObject->calculateCompoundStatus();
@@ -201,9 +198,6 @@ NXSL_METHOD_DEFINITION(NetObj, bindTo)
    if (rcc == RCC_INCOMPATIBLE_OPERATION)
       return NXSL_ERR_BAD_CLASS;
    if (rcc != RCC_SUCCESS)
-      return NXSL_ERR_INVALID_OBJECT_OPERATION;
-
-   if (thisObject->isChild(parent->getId())) // prevent loops
       return NXSL_ERR_INVALID_OBJECT_OPERATION;
 
    if (NetObj::linkObjects(parent, thisObject))

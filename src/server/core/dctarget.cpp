@@ -2819,7 +2819,7 @@ void DataCollectionTarget::updateContainerMembership()
             if (rcc != RCC_SUCCESS)
             {
                sendPollerMsg(_T("   Cannot bind to %s %s (%s)\r\n"), className, container->getName(),
-                     (rcc == RCC_OBJECT_HIERARCHY_VIOLATION) ? _T("object hierarchy violation") : _T("incompatible object class"));
+                     (rcc == RCC_OBJECT_HIERARCHY_VIOLATION) ? _T("object hierarchy violation") : ((rcc == RCC_OBJECT_LOOP) ? _T("object loop") : _T("incompatible object class")));
                nxlog_debug_tag(_T("obj.bind"), 4, _T("DataCollectionTarget::updateContainerMembership(): cannot bind object \"%s\" [%u] to %s \"%s\" [%u] (RCC=%u)"),
                          m_name, m_id, className, container->getName(), container->getId(), rcc);
                delete cachedFilterVM;

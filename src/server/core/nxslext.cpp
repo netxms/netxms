@@ -1279,9 +1279,6 @@ static int F_BindObject(int argc, NXSL_Value **argv, NXSL_Value **ppResult, NXSL
    if (rcc != RCC_SUCCESS)
       return NXSL_ERR_INVALID_OBJECT_OPERATION;
 
-   if (child->isChild(parent->getId())) // prevent loops
-      return NXSL_ERR_INVALID_OBJECT_OPERATION;
-
    if (vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, parent.get()) && vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, child.get()))
    {
       bool success = NetObj::linkObjects(parent, child);

@@ -98,6 +98,41 @@ static void TestRackMaintenancePropagation()
 }
 
 /**
+ * Binding that would create a loop is rejected by common binding validation (used by all bind paths including auto-bind)
+ */
+static void TestBindingLoopRejected()
+{
+   StartTest(_T("Binding that would create a loop is rejected"));
+
+   shared_ptr<PowerDomain> domain1 = CreateObject<PowerDomain>(_T("loop-pd-1"));
+   shared_ptr<PowerDomain> domain2 = CreateObject<PowerDomain>(_T("loop-pd-2"));
+   shared_ptr<PowerDomain> domain3 = CreateObject<PowerDomain>(_T("loop-pd-3"));
+
+   AssertEquals(ValidateObjectBinding(*domain1, *domain1), RCC_OBJECT_LOOP);
+   AssertEquals(ValidateObjectBinding(*domain2, *domain1), RCC_SUCCESS);
+   NetObj::linkObjects(domain1, domain2);
+   AssertEquals(ValidateObjectBinding(*domain3, *domain2), RCC_SUCCESS);
+   NetObj::linkObjects(domain2, domain3);
+
+   AssertEquals(ValidateObjectBinding(*domain1, *domain2), RCC_OBJECT_LOOP);
+   AssertEquals(ValidateObjectBinding(*domain1, *domain3), RCC_OBJECT_LOOP);
+   AssertEquals(ValidateObjectBinding(*domain3, *domain1), RCC_SUCCESS);   // Second path to the same descendant is not a loop
+
+   shared_ptr<Collector> collector1 = CreateObject<Collector>(_T("loop-collector-1"));
+   shared_ptr<Collector> collector2 = CreateObject<Collector>(_T("loop-collector-2"));
+   NetObj::linkObjects(collector1, collector2);
+   AssertEquals(ValidateObjectBinding(*collector1, *collector2), RCC_OBJECT_LOOP);
+
+   domain3->deleteObject();
+   domain2->deleteObject();
+   domain1->deleteObject();
+   collector2->deleteObject();
+   collector1->deleteObject();
+
+   EndTest();
+}
+
+/**
  * Power domain may not have facility parent and power domain parent from a different facility
  */
 static void TestPowerDomainFacilityRule()
@@ -384,6 +419,7 @@ void TestObjectHierarchy()
 {
    TestRackCoolingZoneRule();
    TestRackMaintenancePropagation();
+   TestBindingLoopRejected();
    TestPowerDomainFacilityRule();
    TestPowerDomainTwoFacilitiesAllowed();
    TestPowerDomainChainAndDescendants();
