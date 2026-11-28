@@ -34,6 +34,7 @@
 void TestAICheckLogic();
 void TestAIMemoryPromptBlock();
 void TestObjectIndex();
+void TestObjectToolMasking();
 void TestPhysicalPlacement();
 void TestSplitCommandLine();
 void TestOpenSshKeyParser();
@@ -53,6 +54,7 @@ int main(int argc, char *argv[])
    TestAICheckLogic();
    TestAIMemoryPromptBlock();
    TestObjectIndex();
+   TestObjectToolMasking();
    TestPhysicalPlacement();
    TestSplitCommandLine();
    TestOpenSshKeyParser();
