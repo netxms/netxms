@@ -113,13 +113,15 @@ Layers: UI (nxmc, desktop and web).
 
 `ObjectToolExecutor` creates the single-node SSH and local command output views without the list. The SSH view therefore sends none, and NXCP SSH has no tool ID for the server to use instead. Both views also fail when their state is saved (issue #4097).
 
-- [ ] single-node SSH tool with output sends the masked field list
-- [ ] state of both views is saved and restored, without password values
+- [x] single-node SSH tool with output sends the masked field list
+- [x] state of both views is saved and restored, without password values
 - [x] desktop and web consoles build (`mvn -f src/client/nxmc/java/pom.xml clean package -Pdesktop -Pstandalone` and `-Pweb`)
 
 By hand: SSH tool with a password field and output, single node, audit record has the value masked; pin the view, restart the console.
 
-⚠️ The two hand checks above are not done, they need the console GUI and a real SSH target. The code change and both builds are.
+➕ Checked by the user in the desktop console against a real SSH host and an unfixed 7.1 server: the old console logged the value in the command and in the field list, the fixed one logged `******` in both.
+
+➕ Saving and restoring the state of both views across a console restart was confirmed by the user on the desktop console.
 
 ### Task 5: Backport to stable-7.0 and stable-6.2
 
@@ -134,7 +136,7 @@ Commits of tasks 1 to 4 are applied to each branch and verified there. `execTabl
 - [x] `openapi.yaml` on each branch names the version in which the property became ignored
 - [x] any case that could not be run is listed in this plan with the reason
 
-➕ Verified on both branches with a scratch server each: `ObjectToolsTest` 5 of 5, REST 47 of 47, NXCP records identical to master, table tool `RCC_DB_FAILURE`; unit test on stable-7.0 (stable-6.2 has none). There was no unfixed build of the stable branches to compare with, the failing side was shown on master only. Not run, on any branch: SSH against a real host (the subagent refuses loopback, a stub action was used) and the console views of task 4.
+➕ Verified on both branches with a scratch server each: `ObjectToolsTest` 5 of 5, REST 47 of 47, NXCP records identical to master, table tool `RCC_DB_FAILURE`; unit test on stable-7.0 (stable-6.2 has none). There was no unfixed build of the stable branches to compare with, the failing side was shown on master only. Not run, on any branch: the console on the stable branches, and the SSH denial against a real host (the subagent refuses loopback, a stub action was used).
 
 ## Post-Completion
 
