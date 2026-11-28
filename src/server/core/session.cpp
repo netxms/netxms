@@ -19929,10 +19929,10 @@ void ClientSession::executeSshCommand(const NXCPMessage& request)
    }
 
    TCHAR *originalActionString = request.getFieldAsString(VID_COMMAND);
-   StringBuffer command = sourceObject->expandText(originalActionString, alarm, nullptr, shared_ptr<DCObjectInfo>(), m_loginName, nullptr, nullptr, &inputFields, nullptr);
 
    if (sourceObject->checkAccessRights(m_userId, OBJECT_ACCESS_READ) && node->checkAccessRights(m_userId, OBJECT_ACCESS_CONTROL))
    {
+      StringBuffer command = sourceObject->expandText(originalActionString, alarm, nullptr, shared_ptr<DCObjectInfo>(), m_loginName, nullptr, nullptr, &inputFields, nullptr);
       uint32_t proxyId = node->getEffectiveSshProxy();
       shared_ptr<Node> proxy = static_pointer_cast<Node>(FindObjectById(proxyId, OBJECT_NODE));
       if (proxy != nullptr)
@@ -20002,13 +20002,13 @@ void ClientSession::executeSshCommand(const NXCPMessage& request)
       {
          msg.setField(VID_RCC, RCC_INVALID_SSH_PROXY_ID);
       }
-      delete alarm;
    }
    else
    {
       msg.setField(VID_RCC, RCC_ACCESS_DENIED);
-      writeAuditLog(AUDIT_OBJECTS, false, node->getId(), L"Access denied on executing SSH command %s", command.cstr());
+      writeAuditLog(AUDIT_OBJECTS, false, node->getId(), L"Access denied on executing SSH command %s", CHECK_NULL_EX(originalActionString));
    }
+   delete alarm;
    MemFree(originalActionString);
 
    // Send response
