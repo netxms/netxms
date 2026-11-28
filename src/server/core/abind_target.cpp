@@ -538,7 +538,7 @@ void AutoBindTarget::runContainerAutoBindPoll()
          if (rcc != RCC_SUCCESS)
          {
             m_this->sendPollerMsg(_T("   Cannot bind object %s (%s)"), object->getName(),
-                  (rcc == RCC_OBJECT_HIERARCHY_VIOLATION) ? _T("object hierarchy violation") : _T("incompatible object class"));
+                  (rcc == RCC_OBJECT_HIERARCHY_VIOLATION) ? _T("object hierarchy violation") : ((rcc == RCC_OBJECT_LOOP) ? _T("object loop") : _T("incompatible object class")));
             nxlog_debug_tag(DEBUG_TAG_AUTOBIND_POLL, 4, _T("AutoBindTarget::runContainerAutoBindPoll(): cannot bind object \"%s\" [%u] to %s \"%s\" [%u] (RCC=%u)"),
                   object->getName(), object->getId(), className, m_this->getName(), m_this->getId(), rcc);
             continue;

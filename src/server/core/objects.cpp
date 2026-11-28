@@ -2479,14 +2479,18 @@ bool IsValidParentClass(int childClass, int parentClass)
 
 /**
  * Validate binding of existing child object to parent object: class compatibility
- * (IsValidParentClass) followed by object-specific hierarchy rules (NetObj::validateParent).
+ * (IsValidParentClass), loop check (parent must not be the child itself or one of its descendants),
+ * then object-specific hierarchy rules (NetObj::validateParent).
  * Returns RCC_SUCCESS if binding is allowed, RCC_INCOMPATIBLE_OPERATION for class mismatch,
- * or RCC_OBJECT_HIERARCHY_VIOLATION when object-specific rules reject it.
+ * RCC_OBJECT_LOOP if binding would create a loop, or RCC_OBJECT_HIERARCHY_VIOLATION when
+ * object-specific rules reject it.
  */
 uint32_t NXCORE_EXPORTABLE ValidateObjectBinding(const NetObj& child, const NetObj& parent)
 {
    if (!IsValidParentClass(child.getObjectClass(), parent.getObjectClass()))
       return RCC_INCOMPATIBLE_OPERATION;
+   if ((child.getId() == parent.getId()) || child.isChild(parent.getId()))
+      return RCC_OBJECT_LOOP;
    return child.validateParent(parent);
 }
 
@@ -3030,23 +3034,15 @@ uint32_t NXCORE_EXPORTABLE ChangeObjectBinding(const shared_ptr<NetObj>& parent,
       }
       else
       {
-         // Prevent loops
-         if (!child->isChild(parent->getId()))
+         if (NetObj::linkObjects(parent, child))
          {
-            if (NetObj::linkObjects(parent, child))
-            {
-               parent->calculateCompoundStatus();
-               rcc = RCC_SUCCESS;
-               success = true;
-            }
-            else
-            {
-               rcc = RCC_INVALID_OBJECT_ID;
-            }
+            parent->calculateCompoundStatus();
+            rcc = RCC_SUCCESS;
+            success = true;
          }
          else
          {
-            rcc = RCC_OBJECT_LOOP;
+            rcc = RCC_INVALID_OBJECT_ID;
          }
       }
       if (success)
