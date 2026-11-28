@@ -390,7 +390,7 @@ public final class ObjectToolExecutor
             executeFileDownload(node, tool, inputValues, viewPlacement);
             break;
          case ObjectTool.TYPE_LOCAL_COMMAND:
-            executeLocalCommand(node, tool, inputValues, expandedToolData, viewPlacement);
+            executeLocalCommand(node, tool, inputValues, maskedFields, expandedToolData, viewPlacement);
             break;
          case ObjectTool.TYPE_SERVER_COMMAND:
             executeServerCommand(node, tool, inputValues, maskedFields, viewPlacement);
@@ -580,7 +580,7 @@ public final class ObjectToolExecutor
       }
       else
       {
-         viewPlacement.openView(new SSHCommandResults(node, tool, inputValues, null));
+         viewPlacement.openView(new SSHCommandResults(node, tool, inputValues, maskedFields));
       }
    }
 
@@ -629,10 +629,12 @@ public final class ObjectToolExecutor
     * @param node node to execute at
     * @param tool object tool
     * @param inputValues input values
+    * @param maskedFields list of input fields to be masked
     * @param command command to execute
     * @param viewPlacement view placement information
     */
-   private static void executeLocalCommand(final ObjectContext node, final ObjectTool tool, Map<String, String> inputValues, final String command, ViewPlacement viewPlacement)
+   private static void executeLocalCommand(final ObjectContext node, final ObjectTool tool, Map<String, String> inputValues, List<String> maskedFields,
+         final String command, ViewPlacement viewPlacement)
    {
       I18n i18n = LocalizationHelper.getI18n(ObjectToolExecutor.class);
       if ((tool.getFlags() & ObjectTool.GENERATES_OUTPUT) == 0)
@@ -686,7 +688,7 @@ public final class ObjectToolExecutor
       }
       else
       {
-         viewPlacement.openView(new LocalCommandResults(node, tool, inputValues, null));
+         viewPlacement.openView(new LocalCommandResults(node, tool, inputValues, maskedFields));
       }
    }
 
