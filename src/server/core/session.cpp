@@ -10209,9 +10209,10 @@ void ClientSession::execTableTool(const NXCPMessage& request)
             if (object->checkAccessRights(m_userId, OBJECT_ACCESS_READ))
             {
                StringMap inputFields(request, VID_FIELD_LIST_BASE, VID_NUM_FIELDS);
-               StringList maskedFields(request, VID_MASKED_FIELD_LIST_BASE, VID_NUM_MASKED_FIELDS);
-
-               uint32_t rcc = ExecuteTableTool(toolId, static_pointer_cast<Node>(object), request.getId(), this, &inputFields, &maskedFields);
+               StringList maskedFields;
+               uint32_t rcc = GetObjectToolPasswordFields(toolId, &maskedFields);
+               if (rcc == RCC_SUCCESS)
+                  rcc = ExecuteTableTool(toolId, static_pointer_cast<Node>(object), request.getId(), this, &inputFields, &maskedFields);
                if (rcc == RCC_SUCCESS)
                {
                   String inputFieldsLog = BuildAuditInputFieldsString(inputFields, &maskedFields);

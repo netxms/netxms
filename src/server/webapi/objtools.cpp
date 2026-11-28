@@ -399,7 +399,7 @@ static int ExecuteAgentAction(Context *context, const shared_ptr<NetObj>& object
 /**
  * Execute server command tool
  */
-static int ExecuteServerCommand(Context *context, const shared_ptr<NetObj>& object, const TCHAR *toolData, uint32_t toolFlags, Alarm *alarm, const StringMap *inputFields, const StringList *maskedFields, json_t *response)
+static int ExecuteServerCommand(Context *context, const shared_ptr<NetObj>& object, uint32_t toolId, const TCHAR *toolData, uint32_t toolFlags, Alarm *alarm, const StringMap *inputFields, const StringList *maskedFields, json_t *response)
 {
    if ((object->getObjectClass() != OBJECT_NODE) && (object->getObjectClass() != OBJECT_CONTAINER) &&
          (object->getObjectClass() != OBJECT_COLLECTOR) && (object->getObjectClass() != OBJECT_SERVICEROOT) &&
@@ -439,7 +439,8 @@ static int ExecuteServerCommand(Context *context, const shared_ptr<NetObj>& obje
    }
 
    String inputFieldsLog = BuildAuditInputFieldsString(*inputFields, maskedFields);
-   context->writeAuditLog(AUDIT_OBJECTS, true, object->getId(), L"Executed server command %s%s", expandedCommand.cstr(), inputFieldsLog.cstr());
+   context->writeAuditLog(AUDIT_OBJECTS, true, object->getId(), L"Executed server command tool [%u] \"%s\" on object %s [%u]%s",
+         toolId, toolData, object->getName(), object->getId(), inputFieldsLog.cstr());
    return 200;
 }
 
@@ -969,6 +970,15 @@ int H_ObjectToolExecute(Context *context)
       return 403;
    }
 
+   // Taken from tool definition and not from request, so that client can neither expose a password nor hide other fields
+   StringList maskedFields;
+   if (GetObjectToolPasswordFields(toolId, &maskedFields) != RCC_SUCCESS)
+   {
+      MemFree(toolData);
+      context->setErrorResponse("Database failure");
+      return 500;
+   }
+
    // Handle alarm context and input fields for macro expansion
    uint32_t alarmId = json_object_get_uint32(request, "alarmId", 0);
    Alarm *alarm = (alarmId != 0) ? FindAlarmById(alarmId) : nullptr;
@@ -981,21 +991,6 @@ int H_ObjectToolExecute(Context *context)
    }
 
    StringMap inputFields(json_object_get(request, "inputFields"));
-
-   // Names of input fields whose values must be masked in audit log (typically password-type fields).
-   // Optional; if omitted no masking is applied.
-   StringList maskedFields;
-   json_t *maskedFieldsJson = json_object_get(request, "maskedFields");
-   if (json_is_array(maskedFieldsJson))
-   {
-      size_t index;
-      json_t *value;
-      json_array_foreach(maskedFieldsJson, index, value)
-      {
-         if (json_is_string(value))
-            maskedFields.addUTF8String(json_string_value(value));
-      }
-   }
 
    // Check if streaming mode is requested
    bool streamRequested = json_object_get_boolean(request, "stream", false);
@@ -1045,7 +1040,7 @@ int H_ObjectToolExecute(Context *context)
          httpCode = ExecuteAgentAction(context, object, toolData, toolFlags, alarm, &inputFields, &maskedFields, response);
          break;
       case TOOL_TYPE_SERVER_COMMAND:
-         httpCode = ExecuteServerCommand(context, object, toolData, toolFlags, alarm, &inputFields, &maskedFields, response);
+         httpCode = ExecuteServerCommand(context, object, toolId, toolData, toolFlags, alarm, &inputFields, &maskedFields, response);
          break;
       case TOOL_TYPE_SERVER_SCRIPT:
          httpCode = ExecuteServerScript(context, object, toolData, alarm, &inputFields, &maskedFields, response);

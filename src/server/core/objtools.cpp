@@ -1285,6 +1285,39 @@ uint32_t NXCORE_EXPORTABLE GetObjectToolType(uint32_t toolId, int *toolType, TCH
    return rcc;
 }
 
+/**
+ * Get names of password type input fields defined for given object tool
+ */
+uint32_t NXCORE_EXPORTABLE GetObjectToolPasswordFields(uint32_t toolId, StringList *names)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+
+   uint32_t rcc = RCC_DB_FAILURE;
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT name,input_type FROM input_fields WHERE category='T' AND owner_id=?");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, toolId);
+      DB_RESULT hResult = DBSelectPrepared(hStmt);
+      if (hResult != nullptr)
+      {
+         int count = DBGetNumRows(hResult);
+         for(int i = 0; i < count; i++)
+         {
+            if (DBGetFieldLong(hResult, i, 1) == INPUT_FIELD_TYPE_PASSWORD)
+               names->addPreallocated(DBGetField(hResult, i, 0, nullptr, 0));
+         }
+         DBFreeResult(hResult);
+         rcc = RCC_SUCCESS;
+      }
+      DBFreeStatement(hStmt);
+   }
+
+   DBConnectionPoolReleaseConnection(hdb);
+
+   if (rcc != RCC_SUCCESS)
+      nxlog_write(NXLOG_WARNING, L"Cannot load password input fields of object tool [%u]", toolId);
+   return rcc;
+}
 
 /**
  * Delete object tool from database
