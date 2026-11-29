@@ -42,7 +42,7 @@ static void OnTopologyPoll(Node *node, PollerInfo *poller)
    if (!node->isWirelessAccessPoint() && !node->isWirelessController())
       return;
 
-   nxlog_debug_tag(WCC_DEBUG_TAG, 5, _T("Processing wireless %s \"%s\" [%u]"), node->isWirelessController() ? _T("controller") : _T("acecss point"), node->getName(), node->getId());
+   nxlog_debug_tag(WCC_DEBUG_TAG, 5, _T("Processing wireless %s \"%s\" [%u]"), node->isWirelessController() ? _T("controller") : _T("access point"), node->getName(), node->getId());
    ObjectArray<WirelessStationInfo> *stations = node->getWirelessStations();
    if (stations == nullptr)
    {

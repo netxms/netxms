@@ -828,7 +828,7 @@ setup_encryption:
 	      m_nProtocolVersion = rsp->getControlData() >> 24;
 	      m_peerCapabilities = rsp->getControlData() & 0x00FFFFFF;
 	      delete rsp;
-         debugPrintf(6, _T("Using NXCP version %d after re-negotioation"), m_nProtocolVersion);
+         debugPrintf(6, _T("Using NXCP version %d after re-negotiation"), m_nProtocolVersion);
 	   }
 	   else
 	   {

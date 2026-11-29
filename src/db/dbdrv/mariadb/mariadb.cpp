@@ -1,4 +1,4 @@
-/* 
+/*
 ** MariaDB Database Driver
 ** Copyright (C) 2003-2023 Victor Kirhenshtein
 **
@@ -250,7 +250,7 @@ static DBDRV_CONNECTION Connect(const char *host, const char *login, const char 
       nxlog_debug_tag(DEBUG_TAG, 5, _T("Connected to %hs"), mysql_get_host_info(mysql));
    }
    if (connection->fixForCONC281)
-      nxlog_debug_tag(DEBUG_TAG, 7, _T("Enabled workaround for MariadB bug CONC-281"));
+      nxlog_debug_tag(DEBUG_TAG, 7, _T("Enabled workaround for MariaDB bug CONC-281"));
 
    return (DBDRV_CONNECTION)connection;
 }
@@ -885,7 +885,7 @@ static DBDRV_UNBUFFERED_RESULT SelectUnbuffered(DBDRV_CONNECTION connection, con
 		{
 			*errorCode = DBERR_OTHER_ERROR;
 		}
-		
+
 		if (errorText != nullptr)
 		{
 		   utf8_to_wchar(mysql_error(static_cast<MARIADB_CONN*>(connection)->mysql), -1, errorText, DBDRV_MAX_ERROR_TEXT);
@@ -1038,7 +1038,7 @@ static int32_t GetFieldLengthUnbuffered(DBDRV_UNBUFFERED_RESULT hResult, int col
    // Check if there are valid fetched row
 	if (result->noMoreRows || ((result->pCurrRow == nullptr) && !result->isPreparedStatement))
 		return 0;
-	
+
 	// Check if column number is valid
 	if ((column < 0) || (column >= result->numColumns))
 		return 0;

@@ -1,4 +1,4 @@
-/* 
+/*
 ** NetXMS - Network Management System
 ** Notification channel driver for Twilio
 ** Copyright (C) 2022-2025 Raden Solutions
@@ -262,7 +262,7 @@ int TwilioDriver::send(const NotificationContext& context)
                   const char *message = json_string_value(json_object_get(response, "message"));
                   if (message == nullptr)
                      message = json_string_value(json_object_get(response, "error_message"));
-                  nxlog_debug_tag(DEBUG_TAG, 4, _T("API server responsed with error (status=%hs message=\"%hs\")"), status, (message != nullptr) ? message : "(null)");
+                  nxlog_debug_tag(DEBUG_TAG, 4, _T("API server responded with error (status=%hs message=\"%hs\")"), status, (message != nullptr) ? message : "(null)");
                }
                json_decref(response);
             }

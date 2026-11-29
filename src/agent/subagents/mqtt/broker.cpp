@@ -549,7 +549,7 @@ LONG MqttBroker::getTopicData(const char *topicName, TCHAR *value, bool enableAu
       }
       else
       {
-         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Cannot subscribe to topic %hs on MQT broker %hs:%d"), topicName, m_hostname, (int)m_port);
+         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Cannot subscribe to topic %hs on MQTT broker %hs:%d"), topicName, m_hostname, (int)m_port);
       }
    }
    m_topicLock.unlock();

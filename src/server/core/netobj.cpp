@@ -3711,7 +3711,7 @@ void NetObj::updateGeoLocationHistory(GeoLocation location)
    }
    else
    {
-      nxlog_debug_tag(DEBUG_TAG_GEOLOCATION, 1, _T("NetObj::updateGeoLocationHistory(%s [%d]): location ignored because it is older then last known position (new=[%f, %f, %u, %u] last=[%f, %f, %u, %u])"),
+      nxlog_debug_tag(DEBUG_TAG_GEOLOCATION, 1, _T("NetObj::updateGeoLocationHistory(%s [%d]): location ignored because it is older than last known position (new=[%f, %f, %u, %u] last=[%f, %f, %u, %u])"),
             m_name, m_id, location.getLatitude(), location.getLongitude(), location.getAccuracy(), static_cast<uint32_t>(location.getTimestamp()), latitude, longitude, accuracy, startTimestamp);
    }
 
