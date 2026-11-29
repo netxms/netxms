@@ -15,8 +15,9 @@ rule 990010]
 [990063]
 # Task 4: same rule ID on another chain is a different rule
 [chain 990064, rule 999301]
-# Task 5: business service 990020 and dashboard 990014 are extension pairs, not duplicates
+# Task 5: business service 990020, wireless domain 990021 and dashboard 990014 are extension pairs, not duplicates
 Object ID 990020
+Object ID 990021
 Object ID 990014
 # Task 6: same address in another zone or with another mask is not a duplicate
 990030

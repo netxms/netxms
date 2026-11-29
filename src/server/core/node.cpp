@@ -4983,12 +4983,14 @@ void Node::updatePrimaryIpAddr()
    {
       if (ConfigReadBoolean(L"Objects.Nodes.CheckIPConflictOnDNSResolve", false) && ipAddr.isValidUnicast())
       {
-         shared_ptr<Node> conflictNode = FindNodeByIP(m_zoneUIN, ipAddr);
+         shared_ptr<NetObj> conflictNode = FindNodeByIP(m_zoneUIN, ipAddr);
+         if (conflictNode == nullptr)
+            conflictNode = FindAccessPointByIP(m_zoneUIN, ipAddr);
          if ((conflictNode != nullptr) && (conflictNode->getId() != m_id))
          {
             wchar_t buffer[64];
-            nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, L"DNS resolved %s to %s for node %s [%u], but this IP is already assigned to node %s [%u]",
-               m_primaryHostName.cstr(), ipAddr.toString(buffer), m_name, m_id, conflictNode->getName(), conflictNode->getId());
+            nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, L"DNS resolved %s to %s for node %s [%u], but this IP is already assigned to %s %s [%u]",
+               m_primaryHostName.cstr(), ipAddr.toString(buffer), m_name, m_id, conflictNode->getObjectClassName(), conflictNode->getName(), conflictNode->getId());
             EventBuilder(EVENT_DNS_RESOLVE_CONFLICT, m_id)
                .param(L"primaryHostName", m_primaryHostName)
                .param(L"newIpAddress", ipAddr)
@@ -11395,8 +11397,8 @@ uint32_t Node::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *
             return RCC_INVALID_IP_ADDR;
          }
 
-         // Check that there is no node with same IP as we try to change
-         if ((FindNodeByIP(m_zoneUIN, ipAddr) != nullptr) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr))
+         // Check that there is no node, subnet, or access point with same IP as we try to change
+         if ((FindNodeByIP(m_zoneUIN, ipAddr) != nullptr) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr) || (FindAccessPointByIP(m_zoneUIN, ipAddr) != nullptr))
          {
             return RCC_IP_ADDRESS_CONFLICT;
          }
@@ -11438,8 +11440,8 @@ uint32_t Node::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *
             unlockChildList();
             if (i == count)
             {
-               // Check that there is no node with same IP as we try to change
-               if ((FindNodeByIP(m_zoneUIN, ipAddr) != nullptr) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr))
+               // Check that there is no node, subnet, or access point with same IP as we try to change
+               if ((FindNodeByIP(m_zoneUIN, ipAddr) != nullptr) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr) || (FindAccessPointByIP(m_zoneUIN, ipAddr) != nullptr))
                {
                   return RCC_IP_ADDRESS_CONFLICT;
                }
@@ -12499,9 +12501,9 @@ uint32_t Node::modifyFromJSONInternal(json_t *json, GenericClientSession *sessio
             lockProperties();
             if (i == count)
             {
-               // Check that there is no other node or subnet with same IP
+               // Check that there is no other node, subnet, or access point with same IP
                shared_ptr<Node> conflictNode = FindNodeByIP(m_zoneUIN, ipAddr);
-               if (((conflictNode != nullptr) && (conflictNode->getId() != m_id)) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr))
+               if (((conflictNode != nullptr) && (conflictNode->getId() != m_id)) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr) || (FindAccessPointByIP(m_zoneUIN, ipAddr) != nullptr))
                   return RCC_IP_ADDRESS_CONFLICT;
             }
          }

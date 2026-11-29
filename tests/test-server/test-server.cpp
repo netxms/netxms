@@ -42,6 +42,7 @@
 
 void TestAuthenticationTokens();
 void TestNetworkLossCorrelation();
+void TestAccessPointDuplicates();
 void TestNodeFirmware();
 void TestCustomAttributes();
 void TestDelegateObjects();
@@ -263,6 +264,7 @@ int main(int argc, char *argv[])
 
    SetTestFailureHook(TestFailureHandler);
 
+   TestAccessPointDuplicates();
    TestAuthenticationTokens();
    TestNetworkLossCorrelation();
    TestCustomAttributes();

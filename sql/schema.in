@@ -322,6 +322,7 @@ CREATE TABLE access_points
   peer_if_id integer not null,
   peer_proto integer not null,
   down_since integer not null,
+  ip_address varchar(48) null,
   PRIMARY KEY(id)
 ) TABLE_TYPE;
 
@@ -862,6 +863,16 @@ CREATE TABLE object_containers
 (
   id integer not null,
   object_class integer not null,
+  PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/*
+** Wireless domains (extension of object_containers)
+*/
+CREATE TABLE wireless_domains
+(
+  id integer not null,
+  zone_uin integer not null,  // -1 = inherit from controller
   PRIMARY KEY(id)
 ) TABLE_TYPE;
 

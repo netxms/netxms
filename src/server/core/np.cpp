@@ -231,7 +231,8 @@ shared_ptr<Node> NXCORE_EXPORTABLE PollNewNode(NewNodeData *newNodeData, uint32_
    // Check for node existence
    if ((newNodeData->creationFlags & NXC_NCF_EXTERNAL_GATEWAY) == 0 &&
        ((FindNodeByIP(newNodeData->zoneUIN, newNodeData->ipAddr) != nullptr) ||
-       (FindSubnetByIP(newNodeData->zoneUIN, newNodeData->ipAddr) != nullptr)))
+       (FindSubnetByIP(newNodeData->zoneUIN, newNodeData->ipAddr) != nullptr) ||
+       (FindAccessPointByIP(newNodeData->zoneUIN, newNodeData->ipAddr) != nullptr)))
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("PollNode: Node %s already exist in database"), ipAddrText);
       if (rcc != nullptr)

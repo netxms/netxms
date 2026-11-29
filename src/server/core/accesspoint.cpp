@@ -38,6 +38,7 @@ AccessPoint::AccessPoint() : super(Pollable::CONFIGURATION), m_macAddress(MacAdd
    m_peerDiscoveryProtocol = LL_PROTO_UNKNOWN;
    m_downSince = 0;
    m_networkLossEventId = 0;
+   m_duplicateNodeId = 0;
 }
 
 /**
@@ -57,6 +58,7 @@ AccessPoint::AccessPoint(const TCHAR *name, uint32_t index, const MacAddress& ma
    m_peerDiscoveryProtocol = LL_PROTO_UNKNOWN;
    m_downSince = 0;
    m_networkLossEventId = 0;
+   m_duplicateNodeId = 0;
 }
 
 /**
@@ -84,7 +86,7 @@ bool AccessPoint::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pre
    }
 
    DB_STATEMENT hStmt = PrepareObjectLoadStatement(hdb, preparedStatements, LSI_ACCESS_POINT,
-      _T("SELECT mac_address,vendor,model,serial_number,domain_id,controller_id,ap_state,ap_index,grace_period_start,peer_node_id,peer_if_id,peer_proto,down_since FROM access_points WHERE id=?"));
+      _T("SELECT mac_address,vendor,model,serial_number,domain_id,controller_id,ap_state,ap_index,grace_period_start,peer_node_id,peer_if_id,peer_proto,down_since,ip_address FROM access_points WHERE id=?"));
    if (hStmt == nullptr)
       return false;
 
@@ -107,6 +109,7 @@ bool AccessPoint::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pre
    m_peerInterfaceId = DBGetFieldULong(hResult, 0, 10);
    m_peerDiscoveryProtocol = static_cast<LinkLayerProtocol>(DBGetFieldLong(hResult, 0, 11));
    m_downSince = DBGetFieldLong(hResult, 0, 12);
+   m_ipAddress = DBGetFieldInetAddr(hResult, 0, 13);
 	DBFreeResult(hResult);
 
    // Load DCI and access list
@@ -157,7 +160,7 @@ bool AccessPoint::saveToDatabase(DB_HANDLE hdb)
    if (success && (m_modified & MODIFY_AP_PROPERTIES))
    {
       static const TCHAR *columns[] = { _T("mac_address"), _T("vendor"), _T("model"), _T("serial_number"), _T("domain_id"), _T("controller_id"), _T("ap_state"), _T("ap_index"),
-                                        _T("grace_period_start"), _T("peer_node_id"), _T("peer_if_id"), _T("peer_proto"), _T("down_since"), nullptr };
+                                        _T("grace_period_start"), _T("peer_node_id"), _T("peer_if_id"), _T("peer_proto"), _T("down_since"), _T("ip_address"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("access_points"), _T("id"), m_id, columns);
       if (hStmt != nullptr)
       {
@@ -175,7 +178,9 @@ bool AccessPoint::saveToDatabase(DB_HANDLE hdb)
          DBBind(hStmt, 11, DB_SQLTYPE_INTEGER, m_peerInterfaceId);
          DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, static_cast<int32_t>(m_peerDiscoveryProtocol));
          DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(m_downSince));
-         DBBind(hStmt, 14, DB_SQLTYPE_INTEGER, m_id);
+         wchar_t ipAddr[64];
+         DBBind(hStmt, 14, DB_SQLTYPE_VARCHAR, m_ipAddress.isValidUnicast() ? m_ipAddress.toString(ipAddr) : nullptr, DB_BIND_STATIC);
+         DBBind(hStmt, 15, DB_SQLTYPE_INTEGER, m_id);
          success = DBExecute(hStmt);
          DBFreeStatement(hStmt);
          unlockProperties();
@@ -538,9 +543,10 @@ void AccessPoint::statusPollFromController(PollOutputWriter *output, Node *contr
       {
          uint32_t icmpProxy = 0;
 
-         if (IsZoningEnabled() && (controller->getZoneUIN() != 0))
+         int32_t zoneUIN = getZoneUIN();
+         if (IsZoningEnabled() && (zoneUIN != 0))
          {
-            shared_ptr<Zone> zone = FindZoneByUIN(controller->getZoneUIN());
+            shared_ptr<Zone> zone = FindZoneByUIN(zoneUIN);
             if (zone != nullptr)
             {
                icmpProxy = zone->getAvailableProxyNodeId(this);
@@ -739,8 +745,124 @@ std::vector<MacAddress> AccessPoint::getRadioBSSID() const
  */
 int32_t AccessPoint::getZoneUIN() const
 {
+   shared_ptr<WirelessDomain> domain = getWirelessDomain();
+   if ((domain != nullptr) && (domain->getZoneUIN() != -1))
+      return domain->getZoneUIN();
+
    shared_ptr<Node> controller = getController();
-   return (controller != nullptr) ? controller->getZoneUIN() : 0;
+   if (controller != nullptr)
+      return controller->getZoneUIN();
+
+   // Access point reported by controller bridge has no controller node, use any controller in domain
+   if (domain != nullptr)
+   {
+      int32_t zoneUIN = domain->getEffectiveZoneUIN();
+      if (zoneUIN != -1)
+         return zoneUIN;
+   }
+   return 0;
+}
+
+/**
+ * Set IP address of access point
+ */
+void AccessPoint::setIpAddress(const InetAddress& addr)
+{
+   lockProperties();
+   if (m_ipAddress.equals(addr))
+   {
+      unlockProperties();
+      return;
+   }
+   InetAddress oldAddr = m_ipAddress;
+   m_ipAddress = addr;
+   setModified(MODIFY_AP_PROPERTIES);
+   unlockProperties();
+
+   UpdateAccessPointIndex(oldAddr, addr, self());
+}
+
+/**
+ * Check if given node is a duplicate of this access point that can be removed. Wireless controllers
+ * (a controller can report itself as access point) and management node are never considered duplicates.
+ */
+static inline bool IsRemovableDuplicate(const Node& node)
+{
+   return !node.isDeleted() && !node.isWirelessController() && !node.isLocalManagement() && (node.getWirelessDomain() == nullptr);
+}
+
+/**
+ * Find node object that represents same device as this access point and either delete it or report it.
+ * Node is matched by MAC address of access point, or by IP address if MAC address of node's interface with that
+ * address is not known or access point is currently reported as being up (IP address reported for access point
+ * that is down can be already reused by another device).
+ *
+ * @return node that was deleted or reported as duplicate by this call
+ */
+shared_ptr<Node> AccessPoint::resolveDuplicateNode(bool deleteDuplicate)
+{
+   lockProperties();
+   MacAddress macAddr = m_macAddress;
+   InetAddress ipAddr = m_ipAddress;
+   AccessPointState state = m_apState;
+   unlockProperties();
+
+   const wchar_t *matchType = L"mac";
+   shared_ptr<Node> node = FindNodeByMAC(macAddr);
+   if ((node != nullptr) && !IsRemovableDuplicate(*node))
+      node.reset();
+
+   if ((node == nullptr) && ipAddr.isValidUnicast())
+   {
+      node = FindNodeByIP(getZoneUIN(), ipAddr);
+      if (node != nullptr)
+      {
+         shared_ptr<Interface> iface = node->findInterfaceByIP(ipAddr);
+         bool macKnown = (iface != nullptr) && iface->getMacAddress().isValid();
+         if (!IsRemovableDuplicate(*node) || (macKnown && (state != AP_UP)))
+            node.reset();
+         else
+            matchType = L"ip";
+      }
+   }
+
+   if (node == nullptr)
+   {
+      m_duplicateNodeId = 0;
+      return node;
+   }
+
+   if (deleteDuplicate)
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, L"AccessPoint::resolveDuplicateNode(%s [%u]): deleting duplicate node %s [%u] (matched by %s address)",
+         m_name, m_id, node->getName(), node->getId(), !wcscmp(matchType, L"mac") ? L"MAC" : L"IP");
+      EventBuilder(EVENT_AP_DUPLICATE_NODE_DELETED, m_id)
+         .param(L"nodeId", node->getId())
+         .param(L"nodeName", node->getName())
+         .param(L"ipAddress", ipAddr)
+         .param(L"macAddress", macAddr)
+         .param(L"matchType", matchType)
+         .post();
+      node->deleteObject();
+      m_duplicateNodeId = 0;
+      return node;
+   }
+
+   if (m_duplicateNodeId != node->getId())
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, L"AccessPoint::resolveDuplicateNode(%s [%u]): node %s [%u] is a duplicate of this access point (matched by %s address)",
+         m_name, m_id, node->getName(), node->getId(), !wcscmp(matchType, L"mac") ? L"MAC" : L"IP");
+      EventBuilder(EVENT_AP_DUPLICATE_NODE, m_id)
+         .param(L"nodeId", node->getId())
+         .param(L"nodeName", node->getName())
+         .param(L"ipAddress", ipAddr)
+         .param(L"macAddress", macAddr)
+         .param(L"matchType", matchType)
+         .post();
+      m_duplicateNodeId = node->getId();
+      return node;
+   }
+   return shared_ptr<Node>();
 }
 
 /**

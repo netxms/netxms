@@ -48,6 +48,7 @@ static WirelessControllerBridge *GetBridgeInterface(const TCHAR *name)
 WirelessDomain::WirelessDomain() : super(), Pollable(this, Pollable::STATUS | Pollable::CONFIGURATION)
 {
    memset(m_apCount, 0, sizeof(m_apCount));
+   m_zoneUIN = -1;      // inherit from controller
 }
 
 /**
@@ -56,6 +57,7 @@ WirelessDomain::WirelessDomain() : super(), Pollable(this, Pollable::STATUS | Po
 WirelessDomain::WirelessDomain(const TCHAR *name) : super(name), Pollable(this, Pollable::STATUS | Pollable::CONFIGURATION)
 {
    memset(m_apCount, 0, sizeof(m_apCount));
+   m_zoneUIN = -1;      // inherit from controller
 }
 
 /**
@@ -79,6 +81,22 @@ bool WirelessDomain::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *
          m_runtimeFlags |= ODF_CONFIGURATION_POLL_PASSED;
    }
 
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT zone_uin FROM wireless_domains WHERE id=?");
+   if (hStmt == nullptr)
+      return false;
+
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, m_id);
+   DB_RESULT hResult = DBSelectPrepared(hStmt);
+   if (hResult == nullptr)
+   {
+      DBFreeStatement(hStmt);
+      return false;
+   }
+   if (DBGetNumRows(hResult) > 0)
+      m_zoneUIN = DBGetFieldLong(hResult, 0, 0);
+   DBFreeResult(hResult);
+   DBFreeStatement(hStmt);
+
    return true;
 }
 
@@ -87,7 +105,26 @@ bool WirelessDomain::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *
  */
 bool WirelessDomain::saveToDatabase(DB_HANDLE hdb)
 {
-   return super::saveToDatabase(hdb);
+   bool success = super::saveToDatabase(hdb);
+   if (success && (m_modified & MODIFY_OTHER))
+   {
+      static const wchar_t *columns[] = { L"zone_uin", nullptr };
+      DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"wireless_domains", L"id", m_id, columns);
+      if (hStmt != nullptr)
+      {
+         lockProperties();
+         DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, m_zoneUIN);
+         DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, m_id);
+         unlockProperties();
+         success = DBExecute(hStmt);
+         DBFreeStatement(hStmt);
+      }
+      else
+      {
+         success = false;
+      }
+   }
+   return success;
 }
 
 /**
@@ -95,7 +132,98 @@ bool WirelessDomain::saveToDatabase(DB_HANDLE hdb)
  */
 bool WirelessDomain::deleteFromDatabase(DB_HANDLE hdb)
 {
-   return super::deleteFromDatabase(hdb);
+   bool success = super::deleteFromDatabase(hdb);
+   if (success)
+      success = executeQueryOnObject(hdb, L"DELETE FROM wireless_domains WHERE id=?");
+   return success;
+}
+
+/**
+ * Fill NXCP message
+ */
+void WirelessDomain::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
+{
+   super::fillMessageLocked(msg, userId);
+   msg->setField(VID_ZONE_UIN, m_zoneUIN);
+}
+
+/**
+ * Check if given zone UIN can be set as zone of wireless domain
+ */
+static inline bool IsValidDomainZone(int32_t zoneUIN)
+{
+   return (zoneUIN == -1) || (FindZoneByUIN(zoneUIN) != nullptr);
+}
+
+/**
+ * Modify object from NXCP message
+ */
+uint32_t WirelessDomain::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session)
+{
+   if (msg.isFieldExist(VID_ZONE_UIN))
+   {
+      int32_t zoneUIN = msg.getFieldAsInt32(VID_ZONE_UIN);
+      if (!IsValidDomainZone(zoneUIN))
+         return RCC_INVALID_ZONE_ID;
+      m_zoneUIN = zoneUIN;
+   }
+   return super::modifyFromMessageInternal(msg, session);
+}
+
+/**
+ * Modify object from JSON document
+ */
+uint32_t WirelessDomain::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
+{
+   json_t *value = json_object_get(json, "zoneUIN");
+   if (value != nullptr)
+   {
+      if (!json_is_integer(value))
+         return RCC_INVALID_ARGUMENT;
+      int32_t zoneUIN = static_cast<int32_t>(json_integer_value(value));
+      if (!IsValidDomainZone(zoneUIN))
+         return RCC_INVALID_ZONE_ID;
+      m_zoneUIN = zoneUIN;
+   }
+   return super::modifyFromJSONInternal(json, session);
+}
+
+/**
+ * Serialize to JSON
+ */
+json_t *WirelessDomain::toJson(uint32_t flags)
+{
+   json_t *root = super::toJson(flags);
+
+   lockProperties();
+   json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));
+   unlockProperties();
+
+   return root;
+}
+
+/**
+ * Get effective zone UIN: zone set on domain itself or, if domain inherits zone, zone of its controller.
+ * Returns -1 if zone is inherited and domain has no controller nodes.
+ */
+int32_t WirelessDomain::getEffectiveZoneUIN() const
+{
+   if (m_zoneUIN != -1)
+      return m_zoneUIN;
+
+   int32_t zoneUIN = -1;
+   readLockChildList();
+   for(int i = 0; i < getChildList().size(); i++)
+   {
+      NetObj *object = getChildList().get(i);
+      if ((object->getObjectClass() == OBJECT_NODE) && static_cast<Node*>(object)->isWirelessController())
+      {
+         zoneUIN = object->getZoneUIN();
+         break;
+      }
+   }
+   unlockChildList();
+   return zoneUIN;
 }
 
 /**
@@ -293,6 +421,7 @@ void WirelessDomain::configurationPoll(PollerInfo *poller, PollOutputWriter *out
    nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, _T("WirelessDomain::configurationPoll(%s [%u]): %d access points"), m_name, m_id, accessPoints.size());
    sendPollerMsg(_T("   %d wireless access points found on all controllers"), accessPoints.size());
 
+   bool deleteDuplicateNodes = ConfigReadBoolean(L"Objects.AccessPoints.DeleteDuplicateNodes", true);
    int apCount[3] = { 0, 0, 0 };
    for(int i = 0; i < accessPoints.size(); i++)
    {
@@ -349,6 +478,13 @@ void WirelessDomain::configurationPoll(PollerInfo *poller, PollOutputWriter *out
       }
       ap->publish();
       ap->updateState(info->getState());
+
+      shared_ptr<Node> duplicateNode = ap->resolveDuplicateNode(deleteDuplicateNodes);
+      if (duplicateNode != nullptr)
+      {
+         sendPollerMsg(PollOutputLevel::WARNING, deleteDuplicateNodes ? L"      Node %s deleted as duplicate of access point %s" : L"      Node %s is a duplicate of access point %s",
+            duplicateNode->getName(), ap->getName());
+      }
       if (ap->getGracePeriodStartTime() != 0)
       {
          nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("WirelessDomain::configurationPoll(%s [%u]): access point %s [%u] recovered from disappeared state"), m_name, m_id, ap->getName(), ap->getId());

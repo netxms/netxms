@@ -498,7 +498,8 @@ static const struct
    { OBJECT_FACILITY, L"facilities" },
    { OBJECT_POWERDOMAIN, L"power_domains" },
    { OBJECT_COOLINGZONE, L"cooling_zones" },
-   { OBJECT_ROOM, L"rooms" }
+   { OBJECT_ROOM, L"rooms" },
+   { OBJECT_WIRELESSDOMAIN, L"wireless_domains" }
 };
 
 /**
@@ -601,6 +602,7 @@ static const ObjectClassTable s_objectClassTables[] =
    { L"dashboard_templates", L"dashboard template", 0 },
    { L"business_services", L"business service", 0 },
    { L"business_service_prototypes", L"business service prototype", 0 },
+   { L"wireless_domains", L"wireless domain", 0 },
    { L"object_containers", L"container", 0 }
 };
 

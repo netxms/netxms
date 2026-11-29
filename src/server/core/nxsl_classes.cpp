@@ -5721,6 +5721,14 @@ NXSL_Value *NXSL_WirelessDomainClass::getAttr(NXSL_Object *object, const NXSL_Id
    {
       value = vm->createValue(wirelessDomain->getApCountUp());
    }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("effectiveZoneUIN"))
+   {
+      value = vm->createValue(wirelessDomain->getEffectiveZoneUIN());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("zoneUIN"))
+   {
+      value = vm->createValue(wirelessDomain->getZoneUIN());
+   }
    return value;
 }
 

@@ -272,6 +272,34 @@ shared_ptr<NetObj> NXCORE_EXPORTABLE MacDbFind(const MacAddress& macAddr)
 }
 
 /**
+ * Find object of given class by MAC address. Unlike class agnostic lookup, result does not depend on
+ * the order in which objects sharing same MAC address were registered.
+ */
+shared_ptr<NetObj> NXCORE_EXPORTABLE MacDbFind(const MacAddress& macAddr, int objectClass)
+{
+   if (!macAddr.isValid() || macAddr.isBroadcast() || macAddr.isMulticast() || (macAddr.length() != MAC_ADDR_LENGTH))
+      return shared_ptr<NetObj>();
+
+   shared_ptr<NetObj> object;
+   s_lock.readLock();
+   MacDbEntry *entry;
+   HASH_FIND(hh, s_data, macAddr.value(), MAC_ADDR_LENGTH, entry);
+   if (entry != nullptr)
+   {
+      for(int i = entry->objects.size() - 1; i >= 0; i--)
+      {
+         if (entry->objects.get(i)->getObjectClass() == objectClass)
+         {
+            object = entry->objects.getShared(i);
+            break;
+         }
+      }
+   }
+   s_lock.unlock();
+   return object;
+}
+
+/**
  * Find vendor by MAC address (internal)
  */
 static std::pair<const TCHAR*, uint32_t> FindVendorByMacInternal(const MacAddress& macAddr)

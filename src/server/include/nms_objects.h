@@ -3306,6 +3306,7 @@ protected:
    LinkLayerProtocol m_peerDiscoveryProtocol;  // Protocol used to discover peer node
    time_t m_downSince;
    uint64_t m_networkLossEventId;    // SYS_NETWORK_CONN_LOST event current outage is attributed to, or 0
+   uint32_t m_duplicateNodeId;       // ID of node object last reported as duplicate of this access point, or 0
 
    virtual void fillMessageLockedEssential(NXCPMessage *msg, uint32_t userId) override;
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
@@ -3373,12 +3374,8 @@ public:
    bool writeWsListToMessage(NXCPMessage *msg) const;
 
    void attachToDomain(uint32_t domainId, uint32_t controllerId);
-   void setIpAddress(const InetAddress& addr)
-   {
-      LockGuard lockGuard(m_mutexProperties);
-      m_ipAddress = addr;
-      setModified(MODIFY_AP_PROPERTIES);
-   }
+   void setIpAddress(const InetAddress& addr);
+   shared_ptr<Node> resolveDuplicateNode(bool deleteDuplicate);
    void updateRadioInterfaces(const StructArray<RadioInterfaceInfo>& ri);
    void updateInfo(const TCHAR *vendor, const TCHAR *model, const TCHAR *serialNumber);
    void updateState(AccessPointState state);
@@ -6010,6 +6007,11 @@ private:
 
 protected:
    int m_apCount[4];
+   int32_t m_zoneUIN;            // -1 = inherit from controller, >= 0 = explicit zone
+
+   virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
+   virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
+   virtual uint32_t modifyFromJSONInternal(json_t *json, GenericClientSession *session) override;
 
    virtual void statusPoll(PollerInfo *poller, PollOutputWriter *output) override;
    virtual void configurationPoll(PollerInfo *poller, PollOutputWriter *output) override;
@@ -6029,6 +6031,12 @@ public:
    virtual bool deleteFromDatabase(DB_HANDLE hdb) override;
 
    virtual NXSL_Value *createNXSLObject(NXSL_VM *vm) override;
+
+   virtual int32_t getZoneUIN() const override { return m_zoneUIN; }
+
+   virtual json_t *toJson(uint32_t flags = 0) override;
+
+   int32_t getEffectiveZoneUIN() const;
 
    unique_ptr<SharedObjectArray<Node>> getControllers() const;
    unique_ptr<SharedObjectArray<AccessPoint>> getAccessPoints() const;
@@ -7235,6 +7243,7 @@ void NXCORE_EXPORTABLE MacDbRemoveInterface(const Interface& iface);
 void NXCORE_EXPORTABLE MacDbRemoveObject(const MacAddress& macAddr, const uint32_t objectId);
 shared_ptr<NetObj> NXCORE_EXPORTABLE MacDbFind(const BYTE *macAddr);
 shared_ptr<NetObj> NXCORE_EXPORTABLE MacDbFind(const MacAddress& macAddr);
+shared_ptr<NetObj> NXCORE_EXPORTABLE MacDbFind(const MacAddress& macAddr, int objectClass);
 const TCHAR NXCORE_EXPORTABLE *FindVendorByMac(const MacAddress& macAddr);
 void FindVendorByMacList(const NXCPMessage& request, NXCPMessage* response);
 
@@ -7261,6 +7270,8 @@ shared_ptr<Subnet> NXCORE_EXPORTABLE FindSubnetForNode(int32_t zoneUIN, const In
 bool AdjustSubnetBaseAddress(InetAddress& baseAddr, int32_t zoneUIN);
 shared_ptr<MobileDevice> NXCORE_EXPORTABLE FindMobileDeviceByDeviceID(const TCHAR *deviceId);
 shared_ptr<AccessPoint> NXCORE_EXPORTABLE FindAccessPointByMAC(const MacAddress& macAddr);
+shared_ptr<AccessPoint> NXCORE_EXPORTABLE FindAccessPointByIP(int32_t zoneUIN, const InetAddress& ipAddr);
+void UpdateAccessPointIndex(const InetAddress& oldIpAddr, const InetAddress& newIpAddr, const shared_ptr<AccessPoint>& ap);
 shared_ptr<Node> NXCORE_EXPORTABLE GetParentNodeForObjectTool(const shared_ptr<NetObj>& object);
 uint32_t NXCORE_EXPORTABLE FindLocalMgmtNode();
 shared_ptr<Zone> NXCORE_EXPORTABLE FindZoneByUIN(int32_t zoneUIN);

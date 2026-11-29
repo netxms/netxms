@@ -355,6 +355,15 @@ static bool DuplicatesCheck(DiscoveredAddress *address)
       return false;  // Node already exist in database
    }
 
+   shared_ptr<AccessPoint> ap = FindAccessPointByIP(address->zoneUIN, address->ipAddr);
+   if (ap == nullptr)
+      ap = FindAccessPointByMAC(address->macAddr);
+   if (ap != nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"DuplicatesCheck(%s): address belongs to access point %s [%u]", ipAddrText, ap->getName(), ap->getId());
+      return false;  // Device is already known as access point managed by wireless domain
+   }
+
    shared_ptr<Subnet> subnet = FindSubnetForNode(address->zoneUIN, address->ipAddr);
    if (subnet != nullptr)
    {
@@ -401,6 +410,14 @@ static bool AcceptNewNodeStage1(DiscoveredAddress *address)
             }
             nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("AcceptNewNodeStage1(%s): found MAC address %s"), ipAddrText, macAddr.toString().cstr());
             address->macAddr = macAddr;
+
+            shared_ptr<AccessPoint> ap = FindAccessPointByMAC(macAddr);
+            if (ap != nullptr)
+            {
+               nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"AcceptNewNodeStage1(%s): MAC address %s belongs to access point %s [%u]",
+                  ipAddrText, macAddr.toString().cstr(), ap->getName(), ap->getId());
+               return false;
+            }
          }
          else
          {
@@ -664,6 +681,16 @@ static bool AcceptNewNodeStage2(DiscoveredAddress *address)
             continue;
 
          nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 5, _T("AcceptNewNodeStage2(%s): checking interface %s (ifIndex=%u type=%u)"), ipAddrText, iface->name, iface->index, iface->type);
+
+         shared_ptr<AccessPoint> ap = FindAccessPointByMAC(MacAddress(iface->macAddr, MAC_ADDR_LENGTH));
+         if (ap != nullptr)
+         {
+            nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"AcceptNewNodeStage2(%s): MAC address of interface %s belongs to access point %s [%u]",
+               ipAddrText, iface->name, ap->getName(), ap->getId());
+            duplicate = true;
+            break;
+         }
+
          for (int j = 0; j < iface->ipAddrList.size(); j++)
          {
             InetAddress addr = iface->ipAddrList.get(j);
@@ -682,6 +709,15 @@ static bool AcceptNewNodeStage2(DiscoveredAddress *address)
             {
                nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, _T("AcceptNewNodeStage2(%s): IP address %s on interface %s matches existing node %s [%u]"),
                   ipAddrText, addr.toString().cstr(), iface->name, existingNode->getName(), existingNode->getId());
+               duplicate = true;
+               break;
+            }
+
+            ap = FindAccessPointByIP(address->zoneUIN, addr);
+            if (ap != nullptr)
+            {
+               nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"AcceptNewNodeStage2(%s): IP address %s on interface %s belongs to access point %s [%u]",
+                  ipAddrText, addr.toString().cstr(), iface->name, ap->getName(), ap->getId());
                duplicate = true;
                break;
             }
@@ -805,7 +841,8 @@ static void CreateDiscoveredNode(NewNodeData *newNodeData)
    nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("CreateDiscoveredNode(%s): processing creation request"), ipAddrText);
 
    // Double check IP address because parallel discovery may already create that node
-   if ((FindNodeByIP(newNodeData->zoneUIN, newNodeData->ipAddr) == nullptr) && (FindSubnetByIP(newNodeData->zoneUIN, newNodeData->ipAddr) == nullptr))
+   if ((FindNodeByIP(newNodeData->zoneUIN, newNodeData->ipAddr) == nullptr) && (FindSubnetByIP(newNodeData->zoneUIN, newNodeData->ipAddr) == nullptr) &&
+       (FindAccessPointByIP(newNodeData->zoneUIN, newNodeData->ipAddr) == nullptr))
    {
       if (PollNewNode(newNodeData) != nullptr)
          nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("CreateDiscoveredNode(%s): initial poll completed"), ipAddrText);
@@ -939,6 +976,14 @@ void CheckPotentialNode(const InetAddress& ipAddr, int32_t zoneUIN, DiscoveredAd
       return;
    }
 
+   shared_ptr<AccessPoint> ap = FindAccessPointByIP(zoneUIN, ipAddr);
+   if (ap != nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"Potential node %s in zone %d rejected (IP address belongs to access point %s [%u])",
+               ipAddr.toString(buffer), zoneUIN, ap->getName(), ap->getId());
+      return;
+   }
+
    uint32_t clusterId;
    bool isResource;
    if (IsClusterIP(zoneUIN, ipAddr, &clusterId, &isResource))
@@ -1006,6 +1051,15 @@ static void CheckPotentialNode(Node *node, const InetAddress& ipAddr, uint32_t i
    if (IsActiveAddress(node->getZoneUIN(), ipAddr))
    {
       nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("Potential node %s rejected (IP address already queued for polling)"), ipAddr.toString(buffer));
+      return;
+   }
+
+   shared_ptr<AccessPoint> ap = FindAccessPointByIP(node->getZoneUIN(), ipAddr);
+   if (ap == nullptr)
+      ap = FindAccessPointByMAC(macAddr);
+   if (ap != nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"Potential node %s rejected (address belongs to access point %s [%u])", ipAddr.toString(buffer), ap->getName(), ap->getId());
       return;
    }
 

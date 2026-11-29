@@ -4293,20 +4293,12 @@ static void SetNodesConflictString(NXCPMessage *msg, int32_t zoneUIN, const Inet
    if (!ipAddr.isValid())
       return;
 
-   shared_ptr<Node> sameNode = FindNodeByIP(zoneUIN, ipAddr);
-   shared_ptr<Subnet> sameSubnet = FindSubnetByIP(zoneUIN, ipAddr);
-   if (sameNode != nullptr)
-   {
-      msg->setField(VID_VALUE, sameNode->getName());
-   }
-   else if (sameSubnet != nullptr)
-   {
-      msg->setField(VID_VALUE, sameSubnet->getName());
-   }
-   else
-   {
-      msg->setField(VID_VALUE, _T(""));
-   }
+   shared_ptr<NetObj> conflictingObject = FindNodeByIP(zoneUIN, ipAddr);
+   if (conflictingObject == nullptr)
+      conflictingObject = FindSubnetByIP(zoneUIN, ipAddr);
+   if (conflictingObject == nullptr)
+      conflictingObject = FindAccessPointByIP(zoneUIN, ipAddr);
+   msg->setField(VID_VALUE, (conflictingObject != nullptr) ? conflictingObject->getName() : L"");
 }
 
 /**
@@ -9688,7 +9680,8 @@ void ClientSession::changeObjectZone(const NXCPMessage& request)
 				   {
                   if ((static_cast<Node&>(*object).getFlags() & NF_EXTERNAL_GATEWAY) ||
                       ((FindNodeByIP(zoneUIN, static_cast<Node&>(*object).getIpAddress()) == nullptr) &&
-                       (FindSubnetByIP(zoneUIN, static_cast<Node&>(*object).getIpAddress()) == nullptr)))
+                       (FindSubnetByIP(zoneUIN, static_cast<Node&>(*object).getIpAddress()) == nullptr) &&
+                       (FindAccessPointByIP(zoneUIN, static_cast<Node&>(*object).getIpAddress()) == nullptr)))
                   {
                      if (static_cast<Node&>(*object).getCluster() == nullptr)
                      {

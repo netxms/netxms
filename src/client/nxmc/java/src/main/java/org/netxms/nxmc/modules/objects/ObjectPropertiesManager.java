@@ -92,6 +92,7 @@ import org.netxms.nxmc.modules.objects.propertypages.TrustedObjects;
 import org.netxms.nxmc.modules.objects.propertypages.VNC;
 import org.netxms.nxmc.modules.objects.propertypages.VPNSubnets;
 import org.netxms.nxmc.modules.objects.propertypages.WebServices;
+import org.netxms.nxmc.modules.objects.propertypages.WirelessDomainZone;
 import org.netxms.nxmc.modules.objects.propertypages.ZoneAgentCredentials;
 import org.netxms.nxmc.modules.objects.propertypages.ZoneCommunications;
 import org.netxms.nxmc.modules.objects.propertypages.ZoneSNMPCredentials;
@@ -170,6 +171,7 @@ public class ObjectPropertiesManager
       pageClasses.add(VNC.class);
       pageClasses.add(VPNSubnets.class);
       pageClasses.add(WebServices.class);
+      pageClasses.add(WirelessDomainZone.class);
       pageClasses.add(ZoneAgentCredentials.class);
       pageClasses.add(ZoneCommunications.class);
       pageClasses.add(ZoneSNMPCredentials.class);

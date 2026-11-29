@@ -24,6 +24,50 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.23 to 71.24
+ */
+static bool H_UpgradeFromV23()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE wireless_domains ("
+      L"   id integer not null,"
+      L"   zone_uin integer not null,"
+      L"   PRIMARY KEY(id))"));
+   CHK_EXEC(SQLQuery(L"INSERT INTO wireless_domains (id,zone_uin) SELECT id,-1 FROM object_containers WHERE object_class=34"));
+
+   CHK_EXEC(SQLQuery(L"ALTER TABLE access_points ADD ip_address varchar(48)"));
+
+   CHK_EXEC(CreateConfigParam(L"Objects.AccessPoints.DeleteDuplicateNodes", L"1",
+         L"Enable/disable automatic deletion of node objects that represent same device as access point managed by wireless domain. If disabled, such nodes are only reported by SYS_AP_DUPLICATE_NODE event.",
+         nullptr, 'B', true, false, false, false));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_AP_DUPLICATE_NODE, L"SYS_AP_DUPLICATE_NODE",
+            EVENT_SEVERITY_WARNING, EF_LOG, L"0b4ac82f-d9bd-40fd-a250-d5e277b93919",
+            L"Node %<nodeName> represents same device as this access point",
+            L"Generated when node object representing same device as access point managed by wireless domain is found and automatic deletion of such nodes is disabled.\r\n"
+            L"Parameters:\r\n"
+            L"   1) nodeId - ID of duplicate node object\r\n"
+            L"   2) nodeName - Name of duplicate node object\r\n"
+            L"   3) ipAddress - IP address of access point\r\n"
+            L"   4) macAddress - MAC address of access point\r\n"
+            L"   5) matchType - How node was matched (mac or ip)"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_AP_DUPLICATE_NODE_DELETED, L"SYS_AP_DUPLICATE_NODE_DELETED",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"2beb47ea-e5a2-42a8-af3f-4277791ac309",
+            L"Node %<nodeName> deleted because it represents same device as this access point",
+            L"Generated when node object representing same device as access point managed by wireless domain is deleted.\r\n"
+            L"Parameters:\r\n"
+            L"   1) nodeId - ID of deleted node object\r\n"
+            L"   2) nodeName - Name of deleted node object\r\n"
+            L"   3) ipAddress - IP address of access point\r\n"
+            L"   4) macAddress - MAC address of access point\r\n"
+            L"   5) matchType - How node was matched (mac or ip)"));
+
+   CHK_EXEC(SetMinorSchemaVersion(24));
+   return true;
+}
+
+/**
  * Upgrade from 71.22 to 71.23
  */
 static bool H_UpgradeFromV22()
@@ -505,6 +549,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 23, 71, 24, H_UpgradeFromV23 },
    { 22, 71, 23, H_UpgradeFromV22 },
    { 21, 71, 22, H_UpgradeFromV21 },
    { 20, 71, 21, H_UpgradeFromV20 },

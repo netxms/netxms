@@ -26,12 +26,20 @@
 #include <dci_table_creation.h>
 #include <netxms_maps.h>
 #include <asset_management.h>
+#include <map>
+#include <vector>
 
 #if WITH_PRIVATE_EXTENSIONS
 #include <nxlicensing.h>
 #elif defined(_WIN32) && !defined(WIN32_UNRESTRICTED_BUILD)
 #include <licensing.cpp>
 #endif
+
+/**
+ * Access point address index maintenance
+ */
+static void AddAccessPointToAddressIndex(const InetAddress& ipAddr, const shared_ptr<AccessPoint>& ap);
+static void RemoveAccessPointFromAddressIndex(const InetAddress& ipAddr, uint32_t id);
 
 /**
  * Global data
@@ -393,6 +401,7 @@ void NetObjInsert(const shared_ptr<NetObj>& object, bool newObject, bool importe
 			case OBJECT_ACCESSPOINT:
 				g_idxAccessPointById.put(object->getId(), object);
             MacDbAddAccessPoint(static_pointer_cast<AccessPoint>(object));
+            AddAccessPointToAddressIndex(static_cast<AccessPoint&>(*object).getIpAddress(), static_pointer_cast<AccessPoint>(object));
             break;
          case OBJECT_CHASSIS:
             g_idxChassisById.put(object->getId(), object);
@@ -599,6 +608,7 @@ void NetObjDeleteFromIndexes(const NetObj& object)
 		case OBJECT_ACCESSPOINT:
 			g_idxAccessPointById.remove(object.getId());
          MacDbRemoveAccessPoint(static_cast<const AccessPoint&>(object));
+         RemoveAccessPointFromAddressIndex(static_cast<const AccessPoint&>(object).getIpAddress(), object.getId());
          break;
 		case OBJECT_CHASSIS:
          g_idxChassisById.remove(object.getId());
@@ -706,10 +716,114 @@ void NetObjDeleteFromIndexes(const NetObj& object)
  */
 shared_ptr<AccessPoint> NXCORE_EXPORTABLE FindAccessPointByMAC(const MacAddress& macAddr)
 {
-	shared_ptr<NetObj> object = MacDbFind(macAddr);
-	if ((object == nullptr) || (object->getObjectClass() != OBJECT_ACCESSPOINT))
-	   return shared_ptr<AccessPoint>();
-   return static_pointer_cast<AccessPoint>(object);
+   return static_pointer_cast<AccessPoint>(MacDbFind(macAddr, OBJECT_ACCESSPOINT));
+}
+
+/**
+ * Key in access point address index
+ */
+struct AccessPointAddressKey
+{
+   BYTE value[18];
+
+   AccessPointAddressKey(const InetAddress& addr)
+   {
+      addr.buildHashKey(value);
+   }
+
+   bool operator<(const AccessPointAddressKey& other) const
+   {
+      return memcmp(value, other.value, sizeof(value)) < 0;
+   }
+};
+
+/**
+ * Access points by IP address. Zone is not part of the key because zone of an access point is derived from
+ * its wireless domain or controller and can change without access point object being updated; it is checked on lookup.
+ */
+static std::multimap<AccessPointAddressKey, shared_ptr<AccessPoint>> s_accessPointsByAddr;
+static RWLock s_accessPointsByAddrLock;
+
+/**
+ * Add access point to address index
+ */
+static void AddAccessPointToAddressIndex(const InetAddress& ipAddr, const shared_ptr<AccessPoint>& ap)
+{
+   if (!ipAddr.isValidUnicast())
+      return;
+
+   AccessPointAddressKey key(ipAddr);
+   s_accessPointsByAddrLock.writeLock();
+   bool found = false;
+   auto range = s_accessPointsByAddr.equal_range(key);
+   for(auto it = range.first; it != range.second; ++it)
+   {
+      if (it->second->getId() == ap->getId())
+      {
+         found = true;
+         break;
+      }
+   }
+   if (!found)
+      s_accessPointsByAddr.insert(std::make_pair(key, ap));
+   s_accessPointsByAddrLock.unlock();
+}
+
+/**
+ * Remove access point from address index
+ */
+static void RemoveAccessPointFromAddressIndex(const InetAddress& ipAddr, uint32_t id)
+{
+   if (!ipAddr.isValidUnicast())
+      return;
+
+   AccessPointAddressKey key(ipAddr);
+   s_accessPointsByAddrLock.writeLock();
+   auto range = s_accessPointsByAddr.equal_range(key);
+   for(auto it = range.first; it != range.second; ++it)
+   {
+      if (it->second->getId() == id)
+      {
+         s_accessPointsByAddr.erase(it);
+         break;
+      }
+   }
+   s_accessPointsByAddrLock.unlock();
+}
+
+/**
+ * Update access point address index after change of access point's IP address
+ */
+void UpdateAccessPointIndex(const InetAddress& oldIpAddr, const InetAddress& newIpAddr, const shared_ptr<AccessPoint>& ap)
+{
+   RemoveAccessPointFromAddressIndex(oldIpAddr, ap->getId());
+   AddAccessPointToAddressIndex(newIpAddr, ap);
+}
+
+/**
+ * Find access point by IP address. Zone UIN is ignored if zoning is disabled or ALL_ZONES is given.
+ */
+shared_ptr<AccessPoint> NXCORE_EXPORTABLE FindAccessPointByIP(int32_t zoneUIN, const InetAddress& ipAddr)
+{
+   if (!ipAddr.isValidUnicast())
+      return shared_ptr<AccessPoint>();
+
+   // Collect candidates first: zone lookup takes other locks
+   AccessPointAddressKey key(ipAddr);
+   std::vector<shared_ptr<AccessPoint>> candidates;
+   s_accessPointsByAddrLock.readLock();
+   auto range = s_accessPointsByAddr.equal_range(key);
+   for(auto it = range.first; it != range.second; ++it)
+      candidates.push_back(it->second);
+   s_accessPointsByAddrLock.unlock();
+
+   bool checkZone = IsZoningEnabled() && (zoneUIN != ALL_ZONES);
+   for(const shared_ptr<AccessPoint>& ap : candidates)
+   {
+      if (!ap->isDeleted() && (!checkZone || (ap->getZoneUIN() == zoneUIN)))
+         return ap;
+   }
+   return shared_ptr<AccessPoint>();
 }
 
 /**
@@ -895,10 +1009,7 @@ shared_ptr<Node> NXCORE_EXPORTABLE FindNodeByMAC(const MacAddress& macAddr)
  */
 shared_ptr<Interface> NXCORE_EXPORTABLE FindInterfaceByMAC(const BYTE *macAddr)
 {
-	shared_ptr<NetObj> object = MacDbFind(macAddr);
-	if ((object == nullptr) || (object->getObjectClass() != OBJECT_INTERFACE))
-	   return shared_ptr<Interface>();
-   return static_pointer_cast<Interface>(object);
+   return static_pointer_cast<Interface>(MacDbFind(MacAddress(macAddr, MAC_ADDR_LENGTH), OBJECT_INTERFACE));
 }
 
 /**
@@ -906,10 +1017,7 @@ shared_ptr<Interface> NXCORE_EXPORTABLE FindInterfaceByMAC(const BYTE *macAddr)
  */
 shared_ptr<Interface> NXCORE_EXPORTABLE FindInterfaceByMAC(const MacAddress& macAddr)
 {
-   shared_ptr<NetObj> object = MacDbFind(macAddr);
-   if ((object == nullptr) || (object->getObjectClass() != OBJECT_INTERFACE))
-      return shared_ptr<Interface>();
-   return static_pointer_cast<Interface>(object);
+   return static_pointer_cast<Interface>(MacDbFind(macAddr, OBJECT_INTERFACE));
 }
 
 /**

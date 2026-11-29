@@ -18,6 +18,7 @@
  */
 package org.netxms.client.objects;
 
+import org.netxms.base.NXCPCodes;
 import org.netxms.base.NXCPMessage;
 import org.netxms.client.NXCSession;
 import org.netxms.client.PollState;
@@ -30,6 +31,13 @@ import org.netxms.client.objects.interfaces.PollingTarget;
 public class WirelessDomain extends GenericObject implements PollingTarget
 {
    /**
+    * Zone UIN value indicating that zone is inherited from wireless controller
+    */
+   public static final int ZONE_INHERITED = -1;
+
+   private int zoneUIN;
+
+   /**
     * Create from NXCP message
     *
     * @param msg NXCP message
@@ -38,6 +46,17 @@ public class WirelessDomain extends GenericObject implements PollingTarget
    public WirelessDomain(NXCPMessage msg, NXCSession session)
    {
       super(msg, session);
+      zoneUIN = msg.isFieldPresent(NXCPCodes.VID_ZONE_UIN) ? msg.getFieldAsInt32(NXCPCodes.VID_ZONE_UIN) : ZONE_INHERITED;
+   }
+
+   /**
+    * Get UIN of zone used for access points in this domain.
+    *
+    * @return zone UIN or <code>ZONE_INHERITED</code> if zone is inherited from wireless controller
+    */
+   public int getZoneUIN()
+   {
+      return zoneUIN;
    }
 
    /**
