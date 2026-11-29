@@ -512,6 +512,7 @@ MessageReceiverResult ClientSession::readMessage(bool allowSocketRead)
                   }
                }
                m_tcpProxyLock.unlock();
+               conn->setTcpProxyCallback(nullptr);
             }
 
             NXCPMessage response(CMD_CLOSE_TCP_PROXY, 0);
@@ -587,6 +588,25 @@ void ClientSession::finalize()
       {
          ThreadSleep(1);
       } while(m_refCount > 0);
+   }
+
+   // Close TCP proxy channels. Agent connections keep raw pointer to this session as TCP proxy callback.
+   // setTcpProxyCallback() waits for callback invocation in progress, which acquires m_tcpProxyLock, so it is
+   // called without holding it. Callback that has already removed its record holds session reference instead,
+   // and is covered by reference count check in destructor.
+   ObjectArray<TcpProxy> proxyChannels(0, 16, Ownership::True);
+   m_tcpProxyLock.lock();
+   while(!m_tcpProxyConnections.isEmpty())
+   {
+      proxyChannels.add(m_tcpProxyConnections.get(0));
+      m_tcpProxyConnections.unlink(0);
+   }
+   m_tcpProxyLock.unlock();
+   for(int i = 0; i < proxyChannels.size(); i++)
+   {
+      TcpProxy *p = proxyChannels.get(i);
+      p->agentConnection->setTcpProxyCallback(nullptr);
+      debugPrintf(5, _T("TCP proxy channel %u closed on session shutdown"), p->clientChannelId);
    }
 
    CloseAllLogsForSession(m_id);
@@ -16513,6 +16533,7 @@ void ClientSession::setupTcpProxy(const NXCPMessage& request)
                      m_tcpProxyLock.lock();
                      m_tcpProxyConnections.remove(proxy);
                      m_tcpProxyLock.unlock();
+                     conn->setTcpProxyCallback(nullptr);
                      msg.setField(VID_RCC, AgentErrorToRCC(rcc));
                      debugPrintf(4, _T("TCP proxy to %s:%d via node %s [%u] setup failed (%s)"), ipAddr.toString().cstr(), port, proxyNode->getName(), proxyNode->getId(), AgentErrorCodeToText(rcc));
                   }
@@ -16575,6 +16596,7 @@ void ClientSession::closeTcpProxy(const NXCPMessage& request)
 
    if (conn != nullptr)
    {
+      conn->setTcpProxyCallback(nullptr);
       conn->closeTcpProxy(agentChannelId);
       writeAuditLog(AUDIT_SYSCFG, true, nodeId, _T("Closed TCP proxy channel %u"), clientChannelId);
    }
@@ -16599,6 +16621,7 @@ void ClientSession::onTcpProxyData(AgentConnectionEx *conn, uint32_t agentChanne
          {
             debugPrintf(5, _T("Received TCP proxy channel %u close notification"), clientChannelId);
             m_tcpProxyConnections.remove(i);
+            incRefCount();   // session shutdown will not wait for this call once record is removed
          }
          break;
       }
@@ -16623,11 +16646,13 @@ void ClientSession::onTcpProxyData(AgentConnectionEx *conn, uint32_t agentChanne
       }
       else
       {
+         conn->setTcpProxyCallback(nullptr);   // record is removed, connection is no longer used by this session
          debugPrintf(5, _T("Received end-of-stream indicator on TCP proxy channel %u (%s closure)"), clientChannelId, errorIndicator ? _T("error") : _T("normal"));
          NXCPMessage msg(CMD_CLOSE_TCP_PROXY, 0);
          msg.setField(VID_CHANNEL_ID, clientChannelId);
          msg.setField(VID_RCC, errorIndicator ? RCC_REMOTE_SOCKET_READ_ERROR : RCC_SUCCESS);
          postMessage(msg);
+         decRefCount();
       }
    }
 }
@@ -16650,7 +16675,10 @@ void ClientSession::onTcpProxyAgentDisconnect(AgentConnectionEx *conn)
          i--;
       }
    }
+   if (!clientChannelList.isEmpty())
+      incRefCount();   // session shutdown will not wait for this call once records are removed
    m_tcpProxyLock.unlock();
+   conn->setTcpProxyCallback(nullptr);
 
    if (!clientChannelList.isEmpty())
    {
@@ -16661,6 +16689,7 @@ void ClientSession::onTcpProxyAgentDisconnect(AgentConnectionEx *conn)
          msg.setField(VID_CHANNEL_ID, clientChannelList.get(i));
          postMessage(msg);
       }
+      decRefCount();
    }
 }
 
