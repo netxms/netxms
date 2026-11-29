@@ -632,7 +632,8 @@ void ClientSession::finalize()
    // under lock so that callbacks cannot queue messages for this session afterwards (anything queued before that
    // point is covered by reference count check in destructor). setTcpProxyCallback() and closeSSHChannel() wait
    // for callback invocation in progress on agent connection receiver thread, which acquires m_tcpProxyLock,
-   // so they are called without holding it.
+   // so they are called without holding it. TCP proxy callback that has already removed its record holds session
+   // reference instead, and is also covered by reference count check in destructor.
    ObjectArray<TcpProxy> proxyChannels(0, 16, Ownership::True);
    m_tcpProxyLock.lock();
    while(!m_tcpProxyConnections.isEmpty())
@@ -17160,6 +17161,7 @@ void ClientSession::onTcpProxyData(AgentConnectionEx *conn, uint32_t agentChanne
          {
             debugPrintf(5, L"Received TCP proxy channel %u close notification", clientChannelId);
             m_tcpProxyConnections.remove(i);
+            incRefCount();   // session shutdown will not wait for this call once record is removed
          }
          break;
       }
@@ -17171,6 +17173,8 @@ void ClientSession::onTcpProxyData(AgentConnectionEx *conn, uint32_t agentChanne
       if (size == 0)
          conn->setTcpProxyCallback(nullptr);   // record is removed, connection is no longer used by this session
       sendTcpProxyDataToClient(clientChannelId, data, size, errorIndicator);
+      if (size == 0)
+         decRefCount();
    }
 }
 
@@ -17253,6 +17257,8 @@ void ClientSession::onTcpProxyAgentDisconnect(AgentConnectionEx *conn)
          i--;
       }
    }
+   if (!clientChannelList.isEmpty())
+      incRefCount();   // session shutdown will not wait for this call once records are removed
    m_tcpProxyLock.unlock();
    conn->setTcpProxyCallback(nullptr);
 
@@ -17265,6 +17271,7 @@ void ClientSession::onTcpProxyAgentDisconnect(AgentConnectionEx *conn)
          msg.setField(VID_CHANNEL_ID, clientChannelList.get(i));
          postMessage(msg);
       }
+      decRefCount();
    }
 }
 
