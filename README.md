@@ -2,7 +2,6 @@
 
 [![Build Status](https://github.com/netxms/netxms/actions/workflows/build_and_test.yaml/badge.svg)](https://github.com/netxms/netxms/actions)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
-[![Design Contributions Welcome](https://contribute.design/api/shield/netxms/netxms)](https://contribute.design/)
 
 NetXMS is an open-source network and infrastructure monitoring and management system. It covers performance and
 availability monitoring of network devices, servers and applications, with event processing, alerting, reporting
