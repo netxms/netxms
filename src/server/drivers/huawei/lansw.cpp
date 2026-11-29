@@ -23,8 +23,6 @@
 #include "huawei.h"
 #include <ieee8021x.h>
 
-#define DEBUG_TAG _T("ndd.huawei.lansw")
-
 /**
  * Get driver name
  */

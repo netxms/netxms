@@ -23,8 +23,6 @@
 #include "nxcore.h"
 #include <nms_localization.h>
 
-#define DEBUG_TAG L"localization"
-
 // Composite-key separator: ASCII unit separator, not a legal character in tag or language strings
 #define KEY_SEP L"\x1F"
 

@@ -1182,7 +1182,7 @@ void ExecuteScheduledAgentCommand(const shared_ptr<ScheduledTaskParameters>& par
 
    if (!object->checkAccessRights(parameters->m_userId, OBJECT_ACCESS_READ))
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("ExecuteScheduledPackageDeployment: user [%u] has no read rights on object %s [%u]"), parameters->m_userId, object->getName(), object->getId());
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ExecuteScheduledAgentCommand: user [%u] has no read rights on object %s [%u]"), parameters->m_userId, object->getName(), object->getId());
       return;
    }
 

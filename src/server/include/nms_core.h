@@ -145,7 +145,6 @@ bool SaveFirstFreeDCIId(DB_HANDLE hdb);
 #define DEBUG_TAG_OBJECT_RELATIONS  _T("obj.relations")
 #define DEBUG_TAG_OBJECT_LIFECYCLE  _T("obj.lifecycle")
 #define DEBUG_TAG_OBJECT_DATA       _T("obj.data")
-#define DEBUG_TAG_SMCLP             _T("node.smclp")
 #define DEBUG_TAG_SSH               _T("ssh")
 #define DEBUG_TAG_STATUS_POLL       _T("poll.status")
 #define DEBUG_TAG_TOPOLOGY_POLL     _T("poll.topology")

@@ -22,8 +22,6 @@
 
 #include "moxa.h"
 
-#define DEBUG_TAG _T("ndd.moxa.edr")
-
 /**
  * Get driver name
  */

@@ -23,8 +23,6 @@
 #include "webapi.h"
 #include <nxtools.h>
 
-#define DEBUG_TAG _T("webapi.objtools")
-
 /**
  * Callback for agent action output capture (WebAPI) - synchronous mode
  */

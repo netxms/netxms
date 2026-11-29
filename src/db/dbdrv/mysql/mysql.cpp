@@ -113,7 +113,7 @@ static bool Initialize(const char *options)
 {
 	if (mysql_library_init(0, nullptr, nullptr) != 0)
 	   return false;
-	nxlog_debug_tag(DEBUG_TAG, 4, _T("MariaDB client library version %hs"), mysql_get_client_info());
+	nxlog_debug_tag(DEBUG_TAG, 4, _T("MySQL/MariaDB client library version %hs"), mysql_get_client_info());
 	return true;
 }
 

@@ -38,7 +38,6 @@
 #define DEBUG_TAG_DC_SNMP           _T("dc.snmp")
 #define DEBUG_TAG_ICMP_POLL         _T("poll.icmp")
 #define DEBUG_TAG_NODE_INTERFACES   _T("node.iface")
-#define DEBUG_TAG_ROUTES_POLL       _T("poll.routes")
 #define DEBUG_TAG_SNMP_TRAP_FLOOD   _T("snmp.trap.flood")
 
 /**
@@ -7179,7 +7178,7 @@ bool Node::confPollEthernetIP(StructArray<FirmwareInfo> *firmware)
 
    if (isPortBlocked(m_eipPort, true))
    {
-      nxlog_debug_tag(DEBUG_TAG_DC_MODBUS, 5, _T("Node::confPollEthernetIP(%s [%u]): port %u blocked by port stop list"), m_name, m_id, m_eipPort);
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("Node::confPollEthernetIP(%s [%u]): port %u blocked by port stop list"), m_name, m_id, m_eipPort);
       sendPollerMsg(L"   EtherNet/IP polling skipped because port %u is blocked by port stop list", m_eipPort);
       return false;
    }
