@@ -159,7 +159,6 @@ Prefer NetXMS containers for object collections and ownership management. For ma
 ### Logging
 
 - Use `nxlog_debug_tag(tag, level, format, ...)` for debug output
-- Add new debug tags to `docs/internal/debug_tags.txt`
 
 ### Code Style
 

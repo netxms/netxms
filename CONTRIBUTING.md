@@ -102,7 +102,7 @@ C/C++:
   buffers
 * `nullptr` instead of `NULL`
 * String and character literals contain only ASCII; write other characters as escapes
-* Debug output goes through `nxlog_debug_tag`; new tags are registered in `docs/internal/debug_tags.txt`
+* Debug output goes through `nxlog_debug_tag`
 * Comments describe current behavior, not change history
 
 Java: 3-space indentation, opening brace on a new line, no new external dependencies without discussion. The desktop

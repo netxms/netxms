@@ -156,8 +156,8 @@ Standard new-class touch points, verified against current code:
 - `src/server/core/session.cpp` — NXCP create path (`ClientSession::createObject`)
 - `src/server/include/nms_script.h` + `src/server/core/nxsl_classes.cpp` — NXSL classes
   (declaration, `getAttr`, global instance, `createNXSLObject` in each class)
-- `docs/internal/debug_tags.txt` — new tags (proposed: `traffic.poll`, `traffic.match`,
-  `traffic.sync`, `traffic.connector`)
+- new debug tags (proposed: `traffic.poll`, `traffic.match`, `traffic.sync`,
+  `traffic.connector`)
 
 **Java client library (`src/client/java/netxms-client`):**
 - `AbstractObject.java` — `OBJECT_TRAFFICOBSERVER = 40`, `OBJECT_OBSERVATIONPOINT = 41`
@@ -933,8 +933,7 @@ Carried over from the draft where still relevant, with mitigations now concrete:
      capability-gated like the point view's (no error dialogs against backends
      lacking those capabilities).
    - Docs: `../admin/Traffic_Observer_Admin_Guide.md` (portable draft for the official
-     admin guide, incl. data dictionary tables for the three new DB tables);
-     debug tags registered in `docs/internal/debug_tags.txt`.
+     admin guide, incl. data dictionary tables for the three new DB tables).
    - The review also flagged that the interface's `Shutdown` entry point was never
      invoked; resolved by removing it — connectors are provided by modules, which
      already have a `pfShutdown` hook (the ntopng module clears its caches there).

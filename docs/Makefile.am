@@ -24,6 +24,5 @@ EXTRA_DIST = \
 	design/HA_Design.md \
 	design/Traffic_Observer_Integration_Design.md \
 	design/Traffic_Observer_Phase0_Validation.md \
-	internal/debug_tags.txt \
 	internal/event_code_ranges.txt \
 	internal/nxcp_command_ranges.txt
