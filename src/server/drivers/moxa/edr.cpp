@@ -1,4 +1,4 @@
-/* 
+/*
 ** NetXMS - Network Management System
 ** Driver for Moxa EDR devices
 ** Copyright (C) 2020-2024 Raden Solutions

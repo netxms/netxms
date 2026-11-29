@@ -1,4 +1,4 @@
-/* 
+/*
 ** NetXMS - Network Management System
 ** Ethernet/IP support library
 ** Copyright (C) 2003-2020 Raden Solutions

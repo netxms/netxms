@@ -1,4 +1,4 @@
-/* 
+/*
 ** MySQL Database Driver
 ** Copyright (C) 2003-2023 Victor Kirhenshtein
 **
@@ -809,7 +809,7 @@ static DBDRV_UNBUFFERED_RESULT SelectUnbuffered(DBDRV_CONNECTION connection, con
 		{
 			*errorCode = DBERR_OTHER_ERROR;
 		}
-		
+
 		if (errorText != nullptr)
 		{
 		   utf8_to_wchar(mysql_error(static_cast<MYSQL_CONN*>(connection)->mysql), -1, errorText, DBDRV_MAX_ERROR_TEXT);
@@ -905,7 +905,7 @@ static bool Fetch(DBDRV_UNBUFFERED_RESULT hResult)
       return false;
 
 	bool success = true;
-	
+
 	if (result->isPreparedStatement)
 	{
 	   int rc = mysql_stmt_fetch(result->statement);
@@ -953,7 +953,7 @@ static int32_t GetFieldLengthUnbuffered(DBDRV_UNBUFFERED_RESULT hResult, int col
    // Check if there are valid fetched row
 	if (result->noMoreRows || ((result->pCurrRow == nullptr) && !result->isPreparedStatement))
 		return 0;
-	
+
 	// Check if column number is valid
 	if ((column < 0) || (column >= result->numColumns))
 		return 0;

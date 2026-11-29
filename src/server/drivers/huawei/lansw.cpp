@@ -1,4 +1,4 @@
-/* 
+/*
 ** NetXMS - Network Management System
 ** Driver for Huawei switch devices
 ** Copyright (C) 2003-2024 Raden Solutions
@@ -91,7 +91,7 @@ InterfaceList *HuaweiSWDriver::getInterfaces(DeviceContext *context, NObject *no
    InterfaceList *ifList = NetworkDeviceDriver::getInterfaces(context, node, driverData, true);
    if (ifList == nullptr)
       return nullptr;
-   
+
    // Physical interfaces can be mixed with virtual ones, so we just count ports, assuming single chassis and consequential port numbering.
    uint32_t port = 1;
    for (int i = 0; i < ifList->size(); i++)
