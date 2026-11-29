@@ -24,7 +24,7 @@
 #include <openssl/ssl.h>
 #include <tls_conn.h>
 
-static const TCHAR *startTlsTag = _T("netsvc.starttls");
+#define DEBUG_TAG_STARTTLS _T("netsvc.starttls")
 
 /**
  * Send data once, await response within timeout and checks for "completion" with a supplied regex
@@ -40,7 +40,7 @@ static bool GenericStartTls(SOCKET hSocket, uint32_t timeout, const char *ourLin
 {
    if (!NetWrite(hSocket, ourLine, strlen(ourLine)))
    {
-      nxlog_debug_tag(startTlsTag, 9, _T("%s: Failed to send our line"), descrTag);
+      nxlog_debug_tag(DEBUG_TAG_STARTTLS, 9, _T("%s: Failed to send our line"), descrTag);
       return false;
    }
 
@@ -57,7 +57,7 @@ static bool GenericStartTls(SOCKET hSocket, uint32_t timeout, const char *ourLin
          ssize_t bytesRead = NetRead(hSocket, ptr, bufAvail - 1);
          if (bytesRead <= 0)
          {
-            nxlog_debug_tag(startTlsTag, 9, _T("%s: NetRead returned non-positive value %zd"), descrTag, bytesRead);
+            nxlog_debug_tag(DEBUG_TAG_STARTTLS, 9, _T("%s: NetRead returned non-positive value %zd"), descrTag, bytesRead);
             return false;
          }
          assert(bytesRead > 0 && bytesRead <= bufAvail - 1);
@@ -68,14 +68,14 @@ static bool GenericStartTls(SOCKET hSocket, uint32_t timeout, const char *ourLin
       // check if the response is complete;
       if (RegexpMatchA(buf, expectRegex, false))
       {
-         nxlog_debug_tag(startTlsTag, 7, _T("%s: Response complete, ready to start TLS"), descrTag);
+         nxlog_debug_tag(DEBUG_TAG_STARTTLS, 7, _T("%s: Response complete, ready to start TLS"), descrTag);
          return true;
       }
 
       int64_t now = GetCurrentTimeMs();
       if (now >= deadlineTime)
       {
-         nxlog_debug_tag(startTlsTag, 7, _T("%s: Timeout"), descrTag);
+         nxlog_debug_tag(DEBUG_TAG_STARTTLS, 7, _T("%s: Timeout"), descrTag);
          return false;
       }
       timeout = static_cast<uint32_t>(deadlineTime - now);
@@ -115,7 +115,7 @@ static bool SetupStartTLSSession(SOCKET hSocket, uint32_t timeout, const char *h
       const char expectRegex[] = "\\+OK .*" NL_RE "\\+OK .*" NL_RE;
       return GenericStartTls(hSocket, timeout, ourLine, expectRegex, descrTag);
    }
-   nxlog_write_tag(NXLOG_ERROR, startTlsTag, _T("%s: unknown protocol %s"), descrTag, proto);
+   nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG_STARTTLS, _T("%s: unknown protocol %s"), descrTag, proto);
    return false;
 #undef NL_RE
 }
@@ -357,7 +357,7 @@ LONG H_TLSCertificateInfo(const TCHAR *parameters, const TCHAR *arg, TCHAR *valu
       bool startTlsSuccess = SetupStartTLSSession(hSocket, RemainingTime(deadline), serverName, startTlsProto, descrTag);
       if (!startTlsSuccess)
       {
-         nxlog_debug_tag(startTlsTag, 7, _T("%s: StartTLS error"), descrTag);
+         nxlog_debug_tag(DEBUG_TAG_STARTTLS, 7, _T("%s: StartTLS error"), descrTag);
          NetClose(hSocket);
          return SYSINFO_RC_ERROR;
       }
