@@ -64,7 +64,7 @@ static VolatileCounter64 s_backgroundTaskId = 0;
 static SynchronizedSharedHashMap<uint64_t, BackgroundTask> s_tasks;
 
 /**
- * Completed task retention time
+ * Default retention time for completed tasks
  */
 static uint32_t s_taskRetentionTime = 600;
 
@@ -80,7 +80,8 @@ static void TaskRegistryCleanup()
       s_tasks.forEach(
          [now, &deleteList] (const uint64_t& id, const shared_ptr<BackgroundTask>& task) -> EnumerationCallbackResult
          {
-            if (task->isFinished() && (task->getCompletionTime() < now - s_taskRetentionTime))
+            uint32_t retentionTime = (task->getRetentionTime() != 0) ? task->getRetentionTime() : s_taskRetentionTime;
+            if (task->isFinished() && (task->getCompletionTime() < now - retentionTime))
                deleteList.add(id);
             return _CONTINUE;
          });
@@ -93,9 +94,9 @@ static void TaskRegistryCleanup()
 /**
  * Create and start new background task
  */
-shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description)
+shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description, uint32_t retentionTime)
 {
-   auto task = make_shared<BackgroundTask>(InterlockedIncrement64(&s_backgroundTaskId), f, description);
+   auto task = make_shared<BackgroundTask>(InterlockedIncrement64(&s_backgroundTaskId), f, description, retentionTime);
    s_tasks.set(task->getId(), task);
    ThreadPoolExecute(p, task, &BackgroundTask::run);
    if (task->getId() == 1)
@@ -146,7 +147,7 @@ std::vector<shared_ptr<BackgroundTask>> LIBNETXMS_EXPORTABLE GetBackgroundTasks(
 }
 
 /**
- * Set retention time for completed background tasks
+ * Set default retention time for completed background tasks
  */
 void LIBNETXMS_EXPORTABLE SetBackgroundTaskRetentionTime(uint32_t seconds)
 {

@@ -1132,7 +1132,7 @@ shared_ptr<BackgroundTask> NXCORE_EXPORTABLE StartDataExport(const DataExportReq
 
          ThreadPoolScheduleRelative(g_mainThreadPool, EXPORT_RETENTION_MS, [taskId] () { ReleaseDataExport(taskId); });
          return success;
-      }, L"DCI data export");
+      }, L"DCI data export", EXPORT_RETENTION_MS / 1000);   // Task stays in registry for as long as export files can be downloaded
 
    if (task == nullptr)
       return nullptr;
