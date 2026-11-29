@@ -64,9 +64,18 @@ void TestThreadPool()
    AssertEquals((int32_t)task->getState(), (int32_t)BackgroundTaskState::COMPLETED);
    uint64_t id = task->getId();
    task.reset();
+
+   // Task with own retention time should outlive registry default
+   task = CreateBackgroundTask(p, [] (BackgroundTask *task) -> bool { return true; }, _T("Long retention"), 3600);
+   AssertTrue(task->waitForCompletion());
+   uint64_t longRetentionId = task->getId();
+   task.reset();
+
    AssertNotNull(GetBackgroundTask(id));
+   AssertNotNull(GetBackgroundTask(longRetentionId));
    ThreadSleep(10);
    AssertNull(GetBackgroundTask(id));
+   AssertNotNull(GetBackgroundTask(longRetentionId));
 
    completed = false;
    task = CreateBackgroundTask(p,

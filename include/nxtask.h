@@ -48,14 +48,16 @@ private:
    BackgroundTaskState m_state;
    int m_progress;
    time_t m_completionTime;
+   uint32_t m_retentionTime;  // Time in seconds to keep completed task in registry, 0 to use registry default
    MutableString m_failureReason;
    Condition m_completionCondition;
    String m_description;
 
 public:
-   BackgroundTask(uint64_t id, const std::function<bool (BackgroundTask*)>& body, const TCHAR *description) : m_body(body), m_completionCondition(true), m_description(description)
+   BackgroundTask(uint64_t id, const std::function<bool (BackgroundTask*)>& body, const TCHAR *description, uint32_t retentionTime = 0) : m_body(body), m_completionCondition(true), m_description(description)
    {
       m_id = id;
+      m_retentionTime = retentionTime;
       m_state = BackgroundTaskState::PENDING;
       m_progress = 0;
       m_completionTime = 0;
@@ -100,6 +102,14 @@ public:
       return m_completionTime;
    }
 
+   /**
+    * Get retention time (in seconds) requested for this task, 0 if registry default should be used
+    */
+   uint32_t getRetentionTime() const
+   {
+      return m_retentionTime;
+   }
+
    bool isFailed() const
    {
       return m_state == BackgroundTaskState::FAILED;
@@ -131,9 +141,10 @@ public:
 };
 
 /**
- * Create and start new background task
+ * Create and start new background task. Completed task is kept in registry for given retention time (in seconds);
+ * retention time of 0 means registry default (see SetBackgroundTaskRetentionTime).
  */
-shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description = nullptr);
+shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description = nullptr, uint32_t retentionTime = 0);
 
 /**
  * Create and start new serialized background task
