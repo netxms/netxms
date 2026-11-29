@@ -797,6 +797,7 @@ mibs_DATA = \
 	VMWARE-VCOPS-EVENT-MIB.mib \
 	VMWARE-VMINFO-MIB.mib \
 	VOICE-VLAN-MIB.mib \
+	VPLS-GENERIC-DRAFT-01-MIB.mib \
 	VPN-TC-STD-MIB.mib \
 	VRRP-MIB.mib \
 	WebBase-Access-Control-MIB.mib \
@@ -863,7 +864,6 @@ mibs_DATA = \
 	ZYXEL-MIB.mib \
 	ZYXEL-SYSTEM-MGMT-MIB.mib \
 	ZYXEL-ZYWALL-ZLD-COMMON-MIB.mib
- 	VPLS-GENERIC-DRAFT-01-MIB.mib \
 
 EXTRA_DIST=$(mibs_DATA)
 
