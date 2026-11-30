@@ -710,9 +710,13 @@ public class DataCollectionView extends BaseDataCollectionView
       // If DCI was created by instance discovery, resolve parent on same node
       if (dco.getTemplateId() == dco.getNodeId())
       {
-         dco = dciConfig.findItem(dco.getTemplateItemId());
+         long parentDciId = dco.getTemplateItemId();
+         dco = dciConfig.findItem(parentDciId);
          if (dco == null)
+         {
+            addMessage(MessageArea.WARNING, i18n.tr("Source DCI not found (ID {0})", Long.toString(parentDciId)));
             return;
+         }
       }
 
       if (dco.getTemplateId() == 0)
@@ -767,7 +771,10 @@ public class DataCollectionView extends BaseDataCollectionView
 
             final long targetObjectId = objectId;
             final long targetDciId = dciId;
-            runInUIThread(() -> MainWindow.switchToObject(targetObjectId, targetDciId, openEditor));
+            runInUIThread(() -> {
+               if (!MainWindow.switchToObject(targetObjectId, targetDciId, openEditor))
+                  addMessage(MessageArea.WARNING, i18n.tr("Source object of this DCI not found or not accessible (ID {0})", Long.toString(targetObjectId)));
+            });
          }
 
          @Override
