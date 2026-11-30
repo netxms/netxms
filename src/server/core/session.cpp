@@ -20039,7 +20039,8 @@ void ClientSession::findDci(const NXCPMessage &request)
 }
 
 /**
- * Start export of DCI history (tagged DCIs under root object, or explicit DCI list) as background task.
+ * Start export of DCI history (tagged DCIs under root object, or explicit DCI list) as background task. Export can
+ * also include event log records of selected objects, which requires access to event log.
  *
  * Called by:
  * CMD_EXPORT_DCI_DATA
@@ -20062,6 +20063,11 @@ void ClientSession::exportDciData(const NXCPMessage& request)
       response.setField(VID_RCC, RCC_ACCESS_DENIED);
       writeAuditLog(AUDIT_OBJECTS, false, rootObject->getId(), L"Access denied on DCI data export");
    }
+   else if (exportRequest.includeEvents && !(m_systemAccessRights & SYSTEM_ACCESS_VIEW_EVENT_LOG))
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      writeAuditLog(AUDIT_OBJECTS, false, (rootObject != nullptr) ? rootObject->getId() : 0, L"Access denied on event export (no access to event log)");
+   }
    else if ((exportRequest.timeFrom < 0) || (exportRequest.timeTo <= exportRequest.timeFrom) ||
             ((exportRequest.tier != DCI_TIER_RAW) && (exportRequest.tier != DCI_TIER_HOURLY) && (exportRequest.tier != DCI_TIER_DAILY)) ||
             (exportRequest.format != DATA_EXPORT_FORMAT_CSV))
@@ -20076,10 +20082,10 @@ void ClientSession::exportDciData(const NXCPMessage& request)
          wchar_t timeFrom[64], timeTo[64];
          wchar_t *patterns = exportRequest.tagPatterns.join(L" ");
          writeAuditLog(AUDIT_OBJECTS, true, (rootObject != nullptr) ? rootObject->getId() : 0,
-            L"DCI data export started (task " UINT64_FMT L"): root object \"%s\", %d explicit DCIs, tag patterns \"%s\", period %s - %s, tier %d%s",
+            L"DCI data export started (task " UINT64_FMT L"): root object \"%s\", %d explicit DCIs, tag patterns \"%s\", period %s - %s, tier %d%s%s",
             task->getId(), (rootObject != nullptr) ? rootObject->getName() : L"", static_cast<int>(exportRequest.dciList.size()), patterns,
             FormatTimestampMs(exportRequest.timeFrom, timeFrom), FormatTimestampMs(exportRequest.timeTo, timeTo),
-            static_cast<int>(exportRequest.tier), exportRequest.anonymize ? L", anonymized" : L"");
+            static_cast<int>(exportRequest.tier), exportRequest.includeEvents ? L", with events" : L"", exportRequest.anonymize ? L", anonymized" : L"");
          MemFree(patterns);
          response.setField(VID_TASK_ID, task->getId());
          response.setField(VID_RCC, RCC_SUCCESS);
@@ -20174,6 +20180,7 @@ void ClientSession::getDciDataExportFile(const NXCPMessage& request)
    response.setField(VID_RCC, RCC_SUCCESS);
    response.setField(VID_NUM_ITEMS, info.metricCount);
    response.setField(VID_NUM_RECORDS, info.sampleCount);
+   response.setField(VID_NUM_EVENTS, info.eventCount);
    response.setField(VID_FILE_SIZE, static_cast<uint64_t>(FileSize(fileName)));
    sendMessage(response);
 

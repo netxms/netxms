@@ -30,6 +30,7 @@ public class DataExportResult
    private final File file;
    private final int metricCount;
    private final long sampleCount;
+   private final long eventCount;
    private final long fileSize;
 
    /**
@@ -43,6 +44,7 @@ public class DataExportResult
       this.file = file;
       metricCount = msg.getFieldAsInt32(NXCPCodes.VID_NUM_ITEMS);
       sampleCount = msg.getFieldAsInt64(NXCPCodes.VID_NUM_RECORDS);
+      eventCount = msg.getFieldAsInt64(NXCPCodes.VID_NUM_EVENTS);
       fileSize = msg.getFieldAsInt64(NXCPCodes.VID_FILE_SIZE);
    }
 
@@ -68,6 +70,14 @@ public class DataExportResult
    public long getSampleCount()
    {
       return sampleCount;
+   }
+
+   /**
+    * @return number of exported events
+    */
+   public long getEventCount()
+   {
+      return eventCount;
    }
 
    /**

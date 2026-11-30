@@ -2305,9 +2305,18 @@ paths:
         exports from the same server; numeric object identifiers, serial numbers and the server identifier are omitted from
         the archive.
         "keepMapping" additionally produces a pseudonym-to-identity mapping file that is downloaded separately and is never
-        part of the archive. Requires read access to the root object and to every exported DCI; related objects and
-        spatial ancestors are included only when readable. The period end is clamped to the current time. Every export is
-        recorded in the audit log.
+        part of the archive. With "includeEvents" set, the archive also contains events.csv with event log records of the
+        selected objects for the same period: the root object and every object below it, or the owners of the listed DCIs
+        when "rootObjectId" is not given. Each row carries event identifier, timestamp, source object, event code and name,
+        severity, origin, origin timestamp, metric identifier of the related DCI (as in metrics.csv), identifier of the root
+        event, tags, message text and parameters (JSON array of name/value pairs); rows are ordered by source object and
+        then by time, sources are listed in objects.csv, and manifest.json includes the digest of events.csv. In an
+        anonymized export, message text and parameters are omitted, event identifiers are replaced with stable
+        HMAC-derived pseudonyms (not recorded in the mapping file), and source objects appear under the same pseudonyms
+        as in objects.csv. Requires read access to the root object and to every exported DCI; related objects and
+        spatial ancestors are included only when readable, and events are exported only for objects the user can read.
+        Including events additionally requires the "view event log" system access right. The period end is clamped to the
+        current time. Every export is recorded in the audit log.
       requestBody:
         required: true
         content:
@@ -2331,7 +2340,7 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: No read access to root object
+          description: No read access to root object, or events requested without access to event log
         '404':
           description: Root object not found
       security:
@@ -2346,7 +2355,7 @@ paths:
         Resolve the metrics that the export request given in the body would select, without running the export. The
         result lists each metric with its classifier tag, owner, unit, origin and the history tier that would actually
         be read. Use it to let the operator review and narrow the selection, then pass the chosen metrics to
-        POST /v1/data-export as "dciList". Format and anonymization fields of the request are ignored.
+        POST /v1/data-export as "dciList". Format, anonymization and event fields of the request are ignored.
       requestBody:
         required: true
         content:
@@ -18478,16 +18487,22 @@ components:
       properties:
         rootObjectId:
           type: integer
-          description: Root of the object subtree searched for tagged DCIs; required unless dciList is given
+          description: >-
+            Root of the object subtree searched for tagged DCIs and, with includeEvents, for event sources; required
+            unless dciList is given
         tagPatterns:
           type: array
           items:
             type: string
-          description: Glob patterns (* and ? wildcards) matched against DCI system tag, e.g. "eed.*"
+          description: >-
+            Glob patterns (* and ? wildcards) matched against DCI system tag, e.g. "eed.*". May be empty when
+            includeEvents is set (export of events only).
           example: ["eed.*", "power.*", "cooling.*", "env.*"]
         dciList:
           type: array
-          description: Explicit metric selection; when not empty, rootObjectId and tagPatterns are ignored
+          description: >-
+            Explicit metric selection; when not empty, rootObjectId and tagPatterns are ignored for metric selection
+            (rootObjectId still defines the event scope when includeEvents is set)
           items:
             type: object
             required:
@@ -18536,6 +18551,13 @@ components:
           type: boolean
           default: false
           description: Produce pseudonym mapping file (anonymized exports only), downloadable with type=mapping
+        includeEvents:
+          type: boolean
+          default: false
+          description: >-
+            Add events.csv with event log records of the selected objects for the export period: the root object and
+            every object below it, or the owners of the listed DCIs when rootObjectId is not given. Requires the "view
+            event log" system access right. Anonymized exports omit event message text and parameters.
       required:
         - timeFrom
         - timeTo
@@ -18607,6 +18629,10 @@ components:
           type: integer
           format: int64
           description: Number of sample rows in data.csv (completed tasks only)
+        eventCount:
+          type: integer
+          format: int64
+          description: Number of event rows in events.csv, 0 if events were not requested (completed tasks only)
         archiveSize:
           type: integer
           format: int64

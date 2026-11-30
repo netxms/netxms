@@ -71,7 +71,7 @@ import org.netxms.nxmc.resources.SharedIcons;
 import org.xnap.commons.i18n.I18n;
 
 /**
- * Export of tagged DCI history (CSV in ZIP archive) for external analysis
+ * Export of tagged DCI history, optionally with events of the same objects (CSV in ZIP archive), for external analysis
  */
 public class DataExportView extends View
 {
@@ -96,6 +96,7 @@ public class DataExportView extends View
    private Map<String, Button> tagGroupButtons = new LinkedHashMap<>();
    private LabeledText additionalPatterns;
    private LabeledCombo tierSelector;
+   private Button includeEventsButton;
    private Button anonymizeButton;
    private Button keepMappingButton;
    private Button previewButton;
@@ -205,6 +206,9 @@ public class DataExportView extends View
       tierSelector.add(i18n.tr("Daily aggregates"));
       tierSelector.select(0);
       tierSelector.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+
+      includeEventsButton = new Button(optionsArea, SWT.CHECK);
+      includeEventsButton.setText(i18n.tr("Include events of root object and objects below it"));
 
       anonymizeButton = new Button(optionsArea, SWT.CHECK);
       anonymizeButton.setText(i18n.tr("Anonymize (replace names with pseudonyms)"));
@@ -359,8 +363,10 @@ public class DataExportView extends View
 
    /**
     * Validate selection part of the form. Returns tag patterns or null if validation failed.
+    *
+    * @param patternsRequired true if at least one tag pattern must be selected
     */
-   private List<String> validateSelection()
+   private List<String> validateSelection(boolean patternsRequired)
    {
       clearMessages();
       if (objectSelector.getObjectId() == 0)
@@ -369,7 +375,7 @@ public class DataExportView extends View
          return null;
       }
       List<String> patterns = getTagPatterns();
-      if (patterns.isEmpty())
+      if (patterns.isEmpty() && patternsRequired)
       {
          addMessage(MessageArea.WARNING, i18n.tr("No tag patterns selected"));
          return null;
@@ -382,7 +388,7 @@ public class DataExportView extends View
     */
    private void previewMetrics()
    {
-      final List<String> patterns = validateSelection();
+      final List<String> patterns = validateSelection(true);
       if (patterns == null)
          return;
 
@@ -452,6 +458,7 @@ public class DataExportView extends View
             break;
       }
 
+      request.setIncludeEvents(includeEventsButton.getSelection());
       request.setAnonymize(anonymizeButton.getSelection());
       request.setKeepMapping(anonymizeButton.getSelection() && keepMappingButton.getSelection());
       return request;
@@ -465,7 +472,8 @@ public class DataExportView extends View
       if (exportInProgress)
          return;
 
-      final List<String> patterns = validateSelection();
+      // Export of events alone needs no metrics
+      final List<String> patterns = validateSelection(!includeEventsButton.getSelection());
       if (patterns == null)
          return;
 
@@ -526,7 +534,10 @@ public class DataExportView extends View
                      mappingHandedOver = true;
                      FileDownloadHelper.saveLocalFile(getWindow().getShell(), mapping.getFile(), baseName + "-mapping.csv");
                   }
-                  statusLabel.setText(i18n.tr("Export completed: {0} metric(s), {1} sample(s), {2} bytes", archive.getMetricCount(), archive.getSampleCount(), archive.getFileSize()));
+                  if (request.isIncludeEvents())
+                     statusLabel.setText(i18n.tr("Export completed: {0} metric(s), {1} sample(s), {2} event(s), {3} bytes", archive.getMetricCount(), archive.getSampleCount(), archive.getEventCount(), archive.getFileSize()));
+                  else
+                     statusLabel.setText(i18n.tr("Export completed: {0} metric(s), {1} sample(s), {2} bytes", archive.getMetricCount(), archive.getSampleCount(), archive.getFileSize()));
                   if (saved)
                      addMessage(MessageArea.INFORMATION, i18n.tr("Export saved as {0}", baseName + ".zip"));
                }
