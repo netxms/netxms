@@ -155,6 +155,7 @@ public abstract class AbstractCommandResultView extends ObjectToolResultView
       AbstractCommandResultView view = (AbstractCommandResultView)super.cloneView();
       view.inputValues = inputValues;
       view.maskedFields = maskedFields;
+      view.askInputValues = askInputValues;
       view.outputListener = view.createOutputListener();
       return view;
    }

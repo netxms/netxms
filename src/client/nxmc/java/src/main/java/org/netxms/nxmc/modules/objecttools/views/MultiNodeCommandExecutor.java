@@ -136,6 +136,7 @@ public class MultiNodeCommandExecutor extends ObjectView
       view.applicableObjects = applicableObjects;
       view.objectToolInfo = new CommonContext(objectToolInfo);
       view.sourceObjects = sourceObjects;
+      view.askInputValues = askInputValues;
       return view;
    }
 
