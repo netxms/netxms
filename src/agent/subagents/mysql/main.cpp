@@ -251,7 +251,7 @@ static bool SubAgentInit(Config *config)
          _sntprintf(section, MAX_DB_STRING, _T("mysql/connections/%s"), e->getName());
          if (!config->parseTemplate(section, s_configTemplate))
          {
-            nxlog_debug_tag(DEBUG_TAG, NXLOG_WARNING, _T("MYSQL: error parsing configuration for connection %s"), e->getName());
+            nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("MYSQL: error parsing configuration for connection %s"), e->getName());
             continue;
          }
 
@@ -283,7 +283,7 @@ static bool SubAgentInit(Config *config)
          nxlog_debug_tag(DEBUG_TAG, 3, _T("MYSQL: configuration section [mysql/databases/%s] is deprecated; use [mysql/connections/<id>] instead"), e->getName());
          if (!config->parseTemplate(section, s_configTemplate))
          {
-            nxlog_debug_tag(DEBUG_TAG, NXLOG_WARNING, _T("MYSQL: error parsing configuration for connection %s"), e->getName());
+            nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("MYSQL: error parsing configuration for connection %s"), e->getName());
             continue;
          }
 
@@ -298,7 +298,7 @@ static bool SubAgentInit(Config *config)
 	// Exit if no usable configuration found
    if (s_connections->isEmpty())
 	{
-      nxlog_debug_tag(DEBUG_TAG, NXLOG_WARNING, _T("MYSQL: no connections to monitor, exiting"));
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("MYSQL: no connections to monitor, exiting"));
       delete s_connections;
       return false;
 	}

@@ -503,7 +503,7 @@ int BusinessServiceCheck::execute(const shared_ptr<BusinessServiceTicketData>& t
 			}
 			break;
 		default:
-			nxlog_write_tag(4, DEBUG_TAG, _T("BusinessServiceCheck::execute(%s [%u]) called for undefined check type %d"), m_description.cstr(), m_id, m_type);
+			nxlog_debug_tag(DEBUG_TAG, 4, _T("BusinessServiceCheck::execute(%s [%u]) called for undefined check type %d"), m_description.cstr(), m_id, m_type);
 			m_status = STATUS_NORMAL;
 			break;
 	}

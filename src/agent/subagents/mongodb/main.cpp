@@ -228,7 +228,7 @@ static BOOL LoadConfiguration(Config *config)
          _sntprintf(section, MAX_STR, _T("mongodb/connections/%s"), e->getName());
          if (!config->parseTemplate(section, s_configTemplate))
          {
-            nxlog_debug_tag(DEBUG_TAG, NXLOG_WARNING, _T("error parsing configuration for connection %s"), e->getName());
+            nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("error parsing configuration for connection %s"), e->getName());
             continue;
          }
          AddConnectionFromTemplate();
