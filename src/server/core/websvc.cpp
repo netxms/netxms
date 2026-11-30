@@ -106,7 +106,7 @@ WebServiceDefinition::WebServiceDefinition(json_t *config, uint32_t id)
    m_login = json_object_get_string_t(config, "login", _T(""));
    m_password = json_object_get_string_t(config, "password", _T(""));
    m_cacheRetentionTime = json_object_get_uint32(config, "cacheRetentionTime");
-   m_requestTimeout = json_object_get_uint32(config, "requestTimeout", 30000);
+   m_requestTimeout = json_object_get_uint32(config, "requestTimeout");
    m_flags = json_object_get_uint32(config, "flags");
 
    // Parse headers
