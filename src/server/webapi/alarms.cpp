@@ -152,6 +152,8 @@ static wchar_t *AlarmCommentText(uint32_t alarmId, uint32_t commentId)
 {
    wchar_t *text = nullptr;
    ObjectArray<AlarmComment> *comments = GetAlarmComments(alarmId);
+   if (comments == nullptr)
+      return nullptr;
    for(int i = 0; i < comments->size(); i++)
    {
       AlarmComment *comment = comments->get(i);
@@ -240,8 +242,15 @@ int H_AlarmComments(Context *context)
    if (alarm == nullptr)
       return responseCode;
 
-   json_t *output = json_array();
    ObjectArray<AlarmComment> *comments = GetAlarmComments(alarm->getAlarmId());
+   if (comments == nullptr)
+   {
+      delete alarm;
+      context->setErrorResponse("Database failure");
+      return 500;
+   }
+
+   json_t *output = json_array();
    for(int i = 0; i < comments->size(); i++)
    {
       AlarmComment *comment = comments->get(i);
@@ -381,10 +390,15 @@ int H_AlarmEvents(Context *context)
       return responseCode;
 
    json_t *output = GetAlarmEventsAsJson(alarm->getAlarmId());
+   delete alarm;
+   if (output == nullptr)
+   {
+      context->setErrorResponse("Database failure");
+      return 500;
+   }
+
    context->setResponseData(output);
    json_decref(output);
-
-   delete alarm;
    return 200;
 }
 

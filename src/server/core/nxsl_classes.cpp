@@ -8271,7 +8271,7 @@ NXSL_METHOD_DEFINITION(Alarm, getComments)
 {
    NXSL_Array *array = new NXSL_Array(vm);
    ObjectArray<AlarmComment> *alarmComments = GetAlarmComments(((Alarm *)object->getData())->getAlarmId());
-   for(int i = 0; i < alarmComments->size(); i++)
+   for(int i = 0; (alarmComments != nullptr) && (i < alarmComments->size()); i++)
    {
       array->append(vm->createValue(vm->createObject(&g_nxslAlarmCommentClass, alarmComments->get(i))));
    }
