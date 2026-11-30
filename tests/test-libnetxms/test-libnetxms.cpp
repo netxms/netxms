@@ -3852,6 +3852,31 @@ static void TestDebugTags()
    AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 5), nxlog_get_debug_level());
    EndTest();
 
+   StartTest(_T("Debug tags: clearing subtag keeps level of tag"));
+   nxlog_set_debug_level_tag(_T("rmtest"), 7);
+   nxlog_set_debug_level_tag(_T("rmtest.5"), 2);
+   nxlog_set_debug_level_tag(_T("rmtest.5"), -1);
+   AssertEquals(nxlog_get_debug_level_tag(_T("rmtest")), 7);
+   nxlog_set_debug_level_tag(_T("rmtest.*"), 3);
+   nxlog_set_debug_level_tag(_T("rmtest.*"), -1);
+   AssertEquals(nxlog_get_debug_level_tag(_T("rmtest")), 7);
+   nxlog_set_debug_level_tag(_T("rmtest.99"), -1);  // never set
+   AssertEquals(nxlog_get_debug_level_tag(_T("rmtest")), 7);
+   nxlog_set_debug_level_tag(_T("rmtest.sub.deep"), 4);
+   nxlog_set_debug_level_tag(_T("rmtest.sub.deep"), -1);
+   AssertEquals(nxlog_get_debug_level_tag(_T("rmtest")), 7);
+   AssertEquals(nxlog_get_debug_level_tag(_T("rmtest.sub.deep")), nxlog_get_debug_level());
+   ObjectArray<DebugTagInfo> *rmTags = nxlog_get_all_debug_tags();
+   int rmCount = 0;
+   for(int i = 0; i < rmTags->size(); i++)
+      if (!_tcsncmp(rmTags->get(i)->tag, _T("rmtest"), 6))
+         rmCount++;
+   delete rmTags;
+   AssertEquals(rmCount, 1);  // only "rmtest" itself is left
+   nxlog_set_debug_level_tag(_T("rmtest"), -1);
+   AssertEquals(nxlog_get_debug_level_tag(_T("rmtest")), nxlog_get_debug_level());
+   EndTest();
+
 #if !WITH_ADDRESS_SANITIZER
    StartTest(_T("nxlog_get_debug_level performance with multiple tags"));
    TCHAR tag[64];
