@@ -281,25 +281,16 @@ int LIBNETXMS_EXPORTABLE nxlog_get_debug_level_tag(const TCHAR *tag)
 }
 
 /**
- * Get current debug level for tag with object ID as last element
- */
-static int GetObjectTagDebugLevel(const TCHAR *fullTag)
-{
-   DebugTagTree *tagTree = AcquireTagTree();
-   int level = tagTree->getObjectDebugLevel(fullTag);
-   ReleaseTagTree(tagTree);
-   return level;
-}
-
-/**
- * Get current debug level for tag/object combination. Level set on tag itself applies unless there is
- * more specific setting for tag.objectId or tag.*
+ * Get current debug level for tag/object combination
  */
 int LIBNETXMS_EXPORTABLE nxlog_get_debug_level_tag_object(const TCHAR *tag, uint32_t objectId)
 {
    TCHAR fullTag[256];
    _sntprintf(fullTag, 256, _T("%s.%u"), tag, objectId);
-   return GetObjectTagDebugLevel(fullTag);
+   DebugTagTree *tagTree = AcquireTagTree();
+   int level = tagTree->getDebugLevel(fullTag);
+   ReleaseTagTree(tagTree);
+   return level;
 }
 
 /**
@@ -1414,7 +1405,7 @@ void LIBNETXMS_EXPORTABLE nxlog_debug_tag_object(const TCHAR *tag, UINT32 object
 {
    TCHAR fullTag[256];
    _sntprintf(fullTag, 256, _T("%s.%u"), tag, objectId);
-   if (level > GetObjectTagDebugLevel(fullTag))
+   if (level > nxlog_get_debug_level_tag(fullTag))
       return;
 
    va_list args;
@@ -1430,7 +1421,7 @@ void LIBNETXMS_EXPORTABLE nxlog_debug_tag_object2(const TCHAR *tag, UINT32 objec
 {
    TCHAR fullTag[256];
    _sntprintf(fullTag, 256, _T("%s.%u"), tag, objectId);
-   if (level > GetObjectTagDebugLevel(fullTag))
+   if (level > nxlog_get_debug_level_tag(fullTag))
       return;
 
    WriteLog(NXLOG_DEBUG, fullTag, format, args);
