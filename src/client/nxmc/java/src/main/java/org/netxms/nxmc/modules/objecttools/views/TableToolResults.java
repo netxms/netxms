@@ -99,6 +99,7 @@ public class TableToolResults extends ObjectToolResultView
       TableToolResults view = (TableToolResults)super.cloneView();
       view.inputValues = inputValues;
       view.maskedFields = maskedFields;
+      view.askInputValues = askInputValues;
       return view;
    }
 
