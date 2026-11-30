@@ -120,6 +120,18 @@ public:
       errorText->append((*outcome != 0) ? L"Script execution error" : L"Script not found");
       return ScriptOutcome::FAILED;
    }
+
+   virtual bool isWithinContainer(uint32_t containerId) const override
+   {
+      size_t i;
+      json_t *element;
+      json_array_foreach(json_object_get(m_definition, "containers"), i, element)
+      {
+         if (json_integer_value(element) == static_cast<json_int_t>(containerId))
+            return true;
+      }
+      return false;
+   }
 };
 
 /**
@@ -208,6 +220,94 @@ static void TestInvalidConditions(json_t *root)
          FailVector(L"Invalid condition", i, vector, L"condition accepted");
       if (error.isEmpty())
          FailVector(L"Invalid condition", i, vector, L"no error message");
+   }
+
+   EndTest();
+}
+
+/**
+ * Test selections and policy definitions
+ */
+static void TestPolicies(json_t *root)
+{
+   StartTest(L"Selections");
+
+   json_t *subjects = json_object_get(root, "subjects");
+   json_t *vectors = json_object_get(root, "selection");
+   AssertTrue(json_array_size(vectors) > 0);
+
+   size_t i;
+   json_t *vector;
+   json_array_foreach(vectors, i, vector)
+   {
+      json_t *subjectDefinition = json_object_get(subjects, json_object_get_string_utf8(vector, "subject", ""));
+      if (subjectDefinition == nullptr)
+         FailVector(L"Selection", i, vector, L"unknown subject");
+
+      StringBuffer error;
+      AssessmentSelection *selection = AssessmentSelection::parse(json_object_get(vector, "selection"), &error);
+      if (selection == nullptr)
+         FailVector(L"Selection", i, vector, StringBuffer(L"selection rejected: ").append(error));
+      bool result = selection->matches(TestSubject(subjectDefinition));
+      delete selection;
+      if (result != json_is_true(json_object_get(vector, "result")))
+         FailVector(L"Selection", i, vector, result ? L"object selected" : L"object not selected");
+   }
+
+   vectors = json_object_get(root, "invalidSelection");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      StringBuffer error;
+      AssessmentSelection *selection = AssessmentSelection::parse(json_object_get(vector, "selection"), &error);
+      if (selection != nullptr)
+         FailVector(L"Invalid selection", i, vector, L"selection accepted");
+      if (error.isEmpty())
+         FailVector(L"Invalid selection", i, vector, L"no error message");
+   }
+
+   EndTest();
+
+   StartTest(L"Policy definitions");
+
+   vectors = json_object_get(root, "policies");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      StringBuffer error;
+      PolicyDefinition *policy = PolicyDefinition::parse(json_object_get(vector, "policy"), &error);
+      if (json_is_false(json_object_get(vector, "valid")))
+      {
+         if (policy != nullptr)
+            FailVector(L"Policy", i, vector, L"policy accepted");
+         if (error.isEmpty())
+            FailVector(L"Policy", i, vector, L"no error message");
+         continue;
+      }
+      if (policy == nullptr)
+         FailVector(L"Policy", i, vector, StringBuffer(L"policy rejected: ").append(error));
+
+      json_t *expected;
+      const char *subjectName;
+      json_object_foreach(json_object_get(vector, "results"), subjectName, expected)
+      {
+         json_t *subjectDefinition = json_object_get(subjects, subjectName);
+         if (subjectDefinition == nullptr)
+            FailVector(L"Policy", i, vector, L"unknown subject");
+         TestSubject subject(subjectDefinition);
+         const char *actual = "not-applicable";
+         if (policy->isApplicable(subject))
+         {
+            json_t *evidence = json_array();
+            actual = ConditionResultName(policy->check(subject, evidence).result);
+            json_decref(evidence);
+         }
+         if (strcmp(actual, json_string_value(expected)) != 0)
+            FailVector(L"Policy", i, vector, StringBuffer(L"result for subject ").appendUtf8String(subjectName).append(L" is ").appendUtf8String(actual));
+      }
+      if (strcmp(PolicySeverityName(policy->getSeverity()), json_object_get_string_utf8(json_object_get(vector, "policy"), "severity", "")) != 0)
+         FailVector(L"Policy", i, vector, L"wrong severity");
+      delete policy;
    }
 
    EndTest();
@@ -315,6 +415,7 @@ int main(int argc, char *argv[])
    root = LoadVectors(directory, "assess-conditions.json");
    TestEvaluation(root);
    TestInvalidConditions(root);
+   TestPolicies(root);
    json_decref(root);
    return 0;
 }

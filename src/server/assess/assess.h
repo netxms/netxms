@@ -49,6 +49,93 @@ public:
    virtual AttributeState getAttribute(const wchar_t *name, StringBuffer *value) const override;
    virtual ConfigState getConfiguration(ConfigSource source, ConfigSnapshot *snapshot) const override;
    virtual ScriptOutcome runScript(const wchar_t *name, StringBuffer *errorText) const override;
+   virtual bool isWithinContainer(uint32_t containerId) const override { return m_object->isParent(containerId); }
 };
+
+/**
+ * Policy assignment: selection of objects where policy is enforced
+ */
+struct PolicyAssignment
+{
+   uint32_t id;
+   AssessmentSelection *selection;
+   json_t *selectionJson;
+   int severityOverride;   // -1 = use policy severity
+   bool enabled;
+   uint32_t createdBy;
+
+   PolicyAssignment(uint32_t _id, AssessmentSelection *_selection, json_t *_selectionJson, int _severityOverride, bool _enabled, uint32_t _createdBy)
+   {
+      id = _id;
+      selection = _selection;
+      selectionJson = json_incref(_selectionJson);
+      severityOverride = _severityOverride;
+      enabled = _enabled;
+      createdBy = _createdBy;
+   }
+
+   ~PolicyAssignment()
+   {
+      delete selection;
+      json_decref(selectionJson);
+   }
+};
+
+/**
+ * Policy with its assignments. Objects of this class are never changed after they are placed into registry:
+ * any modification replaces the object, so that a policy obtained from registry can be used without locking.
+ */
+class Policy
+{
+private:
+   shared_ptr<PolicyDefinition> m_definition;
+   bool m_enabled;
+   SharedObjectArray<PolicyAssignment> m_assignments;
+
+public:
+   Policy(const shared_ptr<PolicyDefinition>& definition, bool enabled) : m_definition(definition), m_assignments(0, 8)
+   {
+      m_enabled = enabled;
+   }
+   Policy(const Policy& src, const shared_ptr<PolicyDefinition>& definition, bool enabled) : m_definition(definition), m_assignments(src.m_assignments)
+   {
+      m_enabled = enabled;
+   }
+
+   const PolicyDefinition& getDefinition() const { return *m_definition; }
+   const shared_ptr<PolicyDefinition>& getSharedDefinition() const { return m_definition; }
+   const wchar_t *getId() const { return m_definition->getId(); }
+   bool isEnabled() const { return m_enabled; }
+   const SharedObjectArray<PolicyAssignment>& getAssignments() const { return m_assignments; }
+   int findAssignment(uint32_t id) const;
+
+   void addAssignment(const shared_ptr<PolicyAssignment>& assignment) { m_assignments.add(assignment); }
+   void replaceAssignment(int index, const shared_ptr<PolicyAssignment>& assignment) { m_assignments.replace(index, assignment); }
+   void removeAssignment(int index) { m_assignments.remove(index); }
+
+   bool isInScope(const AssessmentSubject& subject, int *severity) const;
+};
+
+/**
+ * Result of operation on policies and assignments
+ */
+enum class PolicyOperationResult
+{
+   SUCCESS,
+   INVALID_DEFINITION,
+   NOT_FOUND,
+   DB_FAILURE
+};
+
+void LoadPolicies();
+unique_ptr<SharedObjectArray<Policy>> GetPolicies();
+shared_ptr<Policy> FindPolicy(const wchar_t *id);
+PolicyOperationResult UpdatePolicy(json_t *definition, StringBuffer *error);
+PolicyOperationResult SetPolicyEnabled(const wchar_t *id, bool enabled);
+PolicyOperationResult DeletePolicy(const wchar_t *id);
+PolicyOperationResult UpdateAssignment(uint32_t id, const wchar_t *policyId, json_t *selection, int severityOverride, bool enabled, uint32_t userId, uint32_t *assignmentId, StringBuffer *error);
+PolicyOperationResult DeleteAssignment(uint32_t id);
+
+bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);
 
 #endif

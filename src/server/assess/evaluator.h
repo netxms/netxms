@@ -183,6 +183,11 @@ public:
     * Run library script with the object as $object. Error text is set when script has failed.
     */
    virtual ScriptOutcome runScript(const wchar_t *name, StringBuffer *errorText) const = 0;
+
+   /**
+    * Check if object is direct or nested child of given container
+    */
+   virtual bool isWithinContainer(uint32_t containerId) const = 0;
 };
 
 /**
@@ -200,6 +205,65 @@ public:
 
    static AssessmentCondition *parse(json_t *definition, StringBuffer *error);
 };
+
+/**
+ * Selection of objects: tree of combinators over leaf selectors, built from JSON definition.
+ * Selection is two-valued: what cannot be determined for the object does not match.
+ */
+class AssessmentSelection
+{
+public:
+   virtual ~AssessmentSelection() { }
+
+   virtual bool matches(const AssessmentSubject& subject) const = 0;
+
+   static AssessmentSelection *parse(json_t *definition, StringBuffer *error);
+};
+
+/**
+ * Lowest and highest severity of policy (same values as event severity)
+ */
+#define POLICY_SEVERITY_NORMAL     0
+#define POLICY_SEVERITY_CRITICAL   4
+
+/**
+ * Maximum length of policy ID
+ */
+#define MAX_POLICY_ID_LENGTH       128
+
+/**
+ * Policy definition: what the policy requires and which kinds of objects it makes sense for
+ */
+class PolicyDefinition
+{
+private:
+   MutableString m_id;
+   int32_t m_revision;
+   MutableString m_title;
+   int m_severity;
+   AssessmentSelection *m_appliesTo;   // nullptr if policy is applicable to any object
+   AssessmentCondition *m_check;
+   json_t *m_json;
+
+   PolicyDefinition();
+
+public:
+   ~PolicyDefinition();
+
+   const wchar_t *getId() const { return m_id; }
+   int32_t getRevision() const { return m_revision; }
+   const wchar_t *getTitle() const { return m_title; }
+   int getSeverity() const { return m_severity; }
+   json_t *getJson() const { return m_json; }
+
+   bool isApplicable(const AssessmentSubject& subject) const { return (m_appliesTo == nullptr) || m_appliesTo->matches(subject); }
+   ConditionOutcome check(const AssessmentSubject& subject, json_t *evidence) const { return m_check->evaluate(subject, evidence); }
+
+   static PolicyDefinition *parse(json_t *definition, StringBuffer *error);
+};
+
+const char *PolicySeverityName(int severity);
+int PolicySeverityFromName(const char *name);
 
 ConfigDialect GetConfigDialect(const AssessmentSubject& subject);
 void ParseDeviceConfiguration(ConfigDialect dialect, const wchar_t *text, ParsedConfig *config);
