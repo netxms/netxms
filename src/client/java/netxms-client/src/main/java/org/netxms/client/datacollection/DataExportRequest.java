@@ -35,6 +35,7 @@ public class DataExportRequest
 
    public static final int FLAG_ANONYMIZE = 0x0001;
    public static final int FLAG_KEEP_MAPPING = 0x0002;
+   public static final int FLAG_INCLUDE_EVENTS = 0x0004;
 
    /**
     * Reference to DCI by owner object ID and DCI ID
@@ -59,6 +60,7 @@ public class DataExportRequest
    private DciTier tier = DciTier.RAW;
    private boolean anonymize = false;
    private boolean keepMapping = false;
+   private boolean includeEvents = false;
 
    /**
     * Fill NXCP message with request data
@@ -85,6 +87,8 @@ public class DataExportRequest
          flags |= FLAG_ANONYMIZE;
       if (keepMapping)
          flags |= FLAG_KEEP_MAPPING;
+      if (includeEvents)
+         flags |= FLAG_INCLUDE_EVENTS;
       msg.setFieldInt32(NXCPCodes.VID_FLAGS, flags);
    }
 
@@ -97,7 +101,7 @@ public class DataExportRequest
    }
 
    /**
-    * @param rootObjectId root object ID (subtree searched for tagged DCIs)
+    * @param rootObjectId root object ID (subtree searched for tagged DCIs and, when events are included, for event sources)
     */
    public void setRootObjectId(long rootObjectId)
    {
@@ -129,7 +133,7 @@ public class DataExportRequest
    }
 
    /**
-    * @param dciList explicit DCI list; when not empty, root object and tag patterns are ignored
+    * @param dciList explicit DCI list; when not empty, root object and tag patterns are ignored for metric selection
     */
    public void setDciList(List<DciReference> dciList)
    {
@@ -214,5 +218,22 @@ public class DataExportRequest
    public void setKeepMapping(boolean keepMapping)
    {
       this.keepMapping = keepMapping;
+   }
+
+   /**
+    * @return true if event log records of selected objects should be exported
+    */
+   public boolean isIncludeEvents()
+   {
+      return includeEvents;
+   }
+
+   /**
+    * @param includeEvents true to export event log records of selected objects for the same period: root object and all
+    *           objects below it, or owners of explicitly listed DCIs if root object is not set. Requires access to event log.
+    */
+   public void setIncludeEvents(boolean includeEvents)
+   {
+      this.includeEvents = includeEvents;
    }
 }

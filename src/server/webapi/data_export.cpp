@@ -113,6 +113,7 @@ static int ParseExportRequest(Context *context, DataExportRequest *exportRequest
    exportRequest->format = DATA_EXPORT_FORMAT_CSV;
    exportRequest->anonymize = json_object_get_boolean(request, "anonymize", false);
    exportRequest->keepMapping = exportRequest->anonymize && json_object_get_boolean(request, "keepMapping", false);
+   exportRequest->includeEvents = json_object_get_boolean(request, "includeEvents", false);
 
    shared_ptr<NetObj> rootObject = FindObjectById(exportRequest->rootObjectId);
    if (exportRequest->dciList.empty())
@@ -122,7 +123,7 @@ static int ParseExportRequest(Context *context, DataExportRequest *exportRequest
          context->setErrorResponse("Invalid root object ID");
          return 404;
       }
-      if (exportRequest->tagPatterns.isEmpty())
+      if (exportRequest->tagPatterns.isEmpty() && !exportRequest->includeEvents)
       {
          context->setErrorResponse("Tag patterns or DCI list required");
          return 400;
@@ -140,7 +141,7 @@ static int ParseExportRequest(Context *context, DataExportRequest *exportRequest
  * Handler for POST /v1/data-export/metrics
  *
  * Resolves metrics that the export request in the body would select, without running the export. Request body is the
- * same as for POST /v1/data-export (format, anonymize and keepMapping are ignored).
+ * same as for POST /v1/data-export (format, anonymize, keepMapping and includeEvents are ignored).
  */
 int H_DataExportMetrics(Context *context)
 {
@@ -170,14 +171,15 @@ int H_DataExportMetrics(Context *context)
  * Request body:
  * {
  *    "rootObjectId": 123,                      // required unless "dciList" is given
- *    "tagPatterns": ["eed.*", "power.in"],     // glob patterns matched against DCI system tag
+ *    "tagPatterns": ["eed.*", "power.in"],     // glob patterns matched against DCI system tag; optional with "includeEvents"
  *    "dciList": [{"ownerId": 1, "dciId": 2}],  // explicit selection, takes precedence over patterns
  *    "timeFrom": "2026-01-01T00:00:00Z",       // ISO 8601 or UNIX time
  *    "timeTo": "2026-02-01T00:00:00Z",
  *    "tier": "raw" | "hourly" | "daily",
  *    "format": "csv",
  *    "anonymize": false,
- *    "keepMapping": false
+ *    "keepMapping": false,
+ *    "includeEvents": false                    // add events of root object subtree (or of DCI owners if root object is not set)
  * }
  */
 int H_DataExportStart(Context *context)
@@ -186,6 +188,12 @@ int H_DataExportStart(Context *context)
    int rc = ParseExportRequest(context, &exportRequest);
    if (rc != 0)
       return rc;
+
+   if (exportRequest.includeEvents && !context->checkSystemAccessRights(SYSTEM_ACCESS_VIEW_EVENT_LOG))
+   {
+      context->writeAuditLog(AUDIT_OBJECTS, false, exportRequest.rootObjectId, L"Access denied on event export (no access to event log)");
+      return 403;
+   }
 
    shared_ptr<BackgroundTask> task = StartDataExport(exportRequest, context->getUserId());
    if (task == nullptr)
@@ -198,10 +206,10 @@ int H_DataExportStart(Context *context)
    wchar_t timeFromText[64], timeToText[64];
    wchar_t *patternText = exportRequest.tagPatterns.join(L" ");
    context->writeAuditLog(AUDIT_OBJECTS, true, (rootObject != nullptr) ? rootObject->getId() : 0,
-      L"DCI data export started (task " UINT64_FMT L"): root object \"%s\", %d explicit DCIs, tag patterns \"%s\", period %s - %s, tier %d%s",
+      L"DCI data export started (task " UINT64_FMT L"): root object \"%s\", %d explicit DCIs, tag patterns \"%s\", period %s - %s, tier %d%s%s",
       task->getId(), (rootObject != nullptr) ? rootObject->getName() : L"", static_cast<int>(exportRequest.dciList.size()), patternText,
       FormatTimestampMs(exportRequest.timeFrom, timeFromText), FormatTimestampMs(exportRequest.timeTo, timeToText),
-      static_cast<int>(exportRequest.tier), exportRequest.anonymize ? L", anonymized" : L"");
+      static_cast<int>(exportRequest.tier), exportRequest.includeEvents ? L", with events" : L"", exportRequest.anonymize ? L", anonymized" : L"");
    MemFree(patternText);
 
    json_t *output = json_object();
@@ -249,6 +257,7 @@ int H_DataExportState(Context *context)
       json_object_set_new(output, "metricCount", json_integer(info.metricCount));
       json_object_set_new(output, "skippedCount", json_integer(info.skippedCount));
       json_object_set_new(output, "sampleCount", json_integer(static_cast<json_int_t>(info.sampleCount)));
+      json_object_set_new(output, "eventCount", json_integer(static_cast<json_int_t>(info.eventCount)));
       json_object_set_new(output, "archiveSize", json_integer(static_cast<json_int_t>(FileSize(info.archiveFile))));
       json_object_set_new(output, "mappingAvailable", json_boolean(!info.mappingFile.isEmpty()));
    }

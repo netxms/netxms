@@ -1455,7 +1455,7 @@ DciTier NXCORE_EXPORTABLE ResolveDciTier(DciTier requested, const DCObject& dci,
          uint32_t runtimeFlags, int autoSelectThreshold);
 
 /**
- * DCI history export request
+ * DCI history export request (optionally with event log records of selected objects)
  */
 struct NXCORE_EXPORTABLE DataExportRequest
 {
@@ -1468,6 +1468,7 @@ struct NXCORE_EXPORTABLE DataExportRequest
    int format;                                           // DATA_EXPORT_FORMAT_*
    bool anonymize;
    bool keepMapping;                                     // Produce pseudonym mapping file (anonymized exports only)
+   bool includeEvents;                                   // Export event log records of selected objects (root object subtree, or owners of explicitly listed DCIs if root object is not set)
 
    DataExportRequest()
    {
@@ -1478,6 +1479,7 @@ struct NXCORE_EXPORTABLE DataExportRequest
       format = DATA_EXPORT_FORMAT_CSV;
       anonymize = false;
       keepMapping = false;
+      includeEvents = false;
    }
 
    DataExportRequest(const NXCPMessage& msg);
@@ -1513,6 +1515,7 @@ struct DataExportInfo
    uint32_t metricCount;
    uint32_t skippedCount;
    uint64_t sampleCount;
+   uint64_t eventCount;
 };
 
 class BackgroundTask;

@@ -19,8 +19,9 @@
 ** File: dataexport.cpp
 **
 ** Export of DCI history for external analysis: tagged DCIs under a root object (or an explicit DCI list) over a
-** time period, written as a ZIP archive with a metric catalog, sample rows and a manifest. Optional anonymization
-** replaces identities with stable pseudonyms.
+** time period, written as a ZIP archive with a metric catalog, object inventory, sample rows and a manifest.
+** On request the archive also carries event log records of the selected objects for the same period. Optional
+** anonymization replaces identities with stable pseudonyms.
 **/
 
 #include "nxcore.h"
@@ -36,7 +37,7 @@
 #define DEBUG_TAG L"dataexport"
 
 #define DDIR_EXPORT              FS_PATH_SEPARATOR L"export"
-#define EXPORT_FORMAT_VERSION    3
+#define EXPORT_FORMAT_VERSION    4
 #define RAW_READ_CHUNK_MS        (31LL * 86400LL * 1000LL)     // History is read in one-month chunks to bound memory use
 #define EXPORT_RETENTION_MS      3600000                       // Undownloaded export files and failed export state are forgotten after one hour
 #define MAX_TAG_PATTERNS         1024                          // Upper bound for tag pattern count in NXCP request
@@ -62,6 +63,7 @@ struct DataExportState
       info.metricCount = 0;
       info.skippedCount = 0;
       info.sampleCount = 0;
+      info.eventCount = 0;
       archiveDownloaded = false;
       mappingDownloaded = false;
    }
@@ -101,6 +103,7 @@ DataExportRequest::DataExportRequest(const NXCPMessage& msg)
    uint32_t flags = msg.getFieldAsUInt32(VID_FLAGS);
    anonymize = (flags & DATA_EXPORT_FLAG_ANONYMIZE) != 0;
    keepMapping = anonymize && ((flags & DATA_EXPORT_FLAG_KEEP_MAPPING) != 0);
+   includeEvents = (flags & DATA_EXPORT_FLAG_INCLUDE_EVENTS) != 0;
 }
 
 /**
@@ -275,21 +278,26 @@ static void AppendCsvField(std::string& line, double value, bool last = false)
 }
 
 /**
- * Identity replacement for anonymized exports. Metric pseudonyms are HMAC-SHA256(server ID, DCI GUID) and therefore
- * stable across exports from the same server; object pseudonyms are per-export sequence numbers within object class.
- * Server ID is the HMAC key, so anonymized archives must not carry it (or any other real identifier) anywhere.
+ * Identity replacement for anonymized exports. Metric and event pseudonyms are HMAC-SHA256 keyed with server ID (of
+ * DCI GUID and event ID respectively) and therefore stable across exports from the same server; object pseudonyms are
+ * per-export sequence numbers within object class. Server ID is the HMAC key, so anonymized archives must not carry
+ * it (or any other real identifier) anywhere.
  */
 class Anonymizer
 {
 private:
    bool m_enabled;
+   BYTE m_key[8];
    std::map<uint32_t, std::string> m_objectNames;
+   std::map<uint32_t, std::string> m_metricIds;   // Pseudonyms already issued, by DCI ID
    std::map<int, int> m_classCounters;
    std::string m_mapping;   // mapping.csv content
 
 public:
    Anonymizer(bool enabled) : m_enabled(enabled)
    {
+      for(int i = 0; i < 8; i++)
+         m_key[i] = static_cast<BYTE>((g_serverId >> (56 - i * 8)) & 0xFF);
       if (m_enabled)
          m_mapping = "pseudonym,type,id,name\n";
    }
@@ -300,19 +308,21 @@ public:
    /**
     * Get metric identifier for DCI
     */
-   std::string metricId(const DCItem& dci)
+   std::string metricId(const DCObject& dci)
    {
       char buffer[64];
       if (!m_enabled)
          return dci.getGuid().toStringA(buffer);
 
-      BYTE key[8];
-      for(int i = 0; i < 8; i++)
-         key[i] = static_cast<BYTE>((g_serverId >> (56 - i * 8)) & 0xFF);
+      auto it = m_metricIds.find(dci.getId());
+      if (it != m_metricIds.end())
+         return it->second;
+
       BYTE signature[SHA256_DIGEST_SIZE];
-      SignMessage(dci.getGuid().getValue(), UUID_LENGTH, key, sizeof(key), signature);
+      SignMessage(dci.getGuid().getValue(), UUID_LENGTH, m_key, sizeof(m_key), signature);
       uuid pseudonym(signature);
       pseudonym.toStringA(buffer);
+      m_metricIds[dci.getId()] = buffer;
 
       std::string line;
       AppendCsvField(line, buffer);
@@ -322,6 +332,27 @@ public:
       AppendCsvField(line, dci.getDescription().cstr(), true);
       m_mapping.append(line);
       return buffer;
+   }
+
+   /**
+    * Get event identifier. Event pseudonyms are not recorded in the mapping file: it is kept in memory, and events
+    * are too many for that.
+    */
+   std::string eventId(uint64_t id)
+   {
+      char buffer[32];
+      if (!m_enabled)
+      {
+         snprintf(buffer, sizeof(buffer), UINT64_FMTA, id);
+         return buffer;
+      }
+
+      BYTE message[8];
+      for(int i = 0; i < 8; i++)
+         message[i] = static_cast<BYTE>((id >> (56 - i * 8)) & 0xFF);
+      BYTE signature[SHA256_DIGEST_SIZE];
+      SignMessage(message, sizeof(message), m_key, sizeof(m_key), signature);
+      return BinToStrAL(signature, 8, buffer);
    }
 
    /**
@@ -770,10 +801,10 @@ static void CollectObjectInventory(const NetObj& object, ObjectInventory *invent
 }
 
 /**
- * Write inventory of metric owners (objects.csv), one row per distinct owner in metric catalog order. Must be called
- * after metric catalog so that anonymized names match. Anonymized inventory omits object identifiers and serial numbers.
+ * Write inventory of exported objects (objects.csv), one row per distinct object in the order given. Anonymized
+ * inventory omits object identifiers and serial numbers.
  */
-static bool WriteObjectInventory(ZipArchiveWriter& archive, const std::vector<ExportedMetric>& metrics, Anonymizer& anonymizer)
+static bool WriteObjectInventory(ZipArchiveWriter& archive, const std::vector<shared_ptr<NetObj>>& objects, Anonymizer& anonymizer)
 {
    if (!archive.beginEntry("objects.csv"))
       return false;
@@ -781,21 +812,21 @@ static bool WriteObjectInventory(ZipArchiveWriter& archive, const std::vector<Ex
                  "snmp_object_id,platform,os_name,os_version,agent_version,driver,hypervisor_type\n");
 
    std::set<uint32_t> written;
-   for(const ExportedMetric& m : metrics)
+   for(const shared_ptr<NetObj>& object : objects)
    {
-      if (!written.insert(m.owner->getId()).second)
+      if (!written.insert(object->getId()).second)
          continue;
 
       ObjectInventory inventory;
-      CollectObjectInventory(*m.owner, &inventory);
+      CollectObjectInventory(*object, &inventory);
 
       std::string line;
       if (anonymizer.isEnabled())
          AppendCsvField(line, "");
       else
-         AppendCsvField(line, static_cast<uint64_t>(m.owner->getId()));
-      AppendCsvField(line, anonymizer.objectName(*m.owner).c_str());
-      AppendCsvField(line, m.owner->getObjectClassName());
+         AppendCsvField(line, static_cast<uint64_t>(object->getId()));
+      AppendCsvField(line, anonymizer.objectName(*object).c_str());
+      AppendCsvField(line, object->getObjectClassName());
       AppendCsvField(line, inventory.hardwareType);
       AppendCsvField(line, inventory.hardwareSubtype.cstr());
       AppendCsvField(line, inventory.vendor.cstr());
@@ -936,11 +967,236 @@ static int64_t WriteTieredSamples(ZipArchiveWriter& archive, const ExportedMetri
 }
 
 /**
+ * Collect objects whose events are exported: root object and every event source below it when root object is set,
+ * owners of selected metrics otherwise. Only objects readable by the user are included.
+ */
+static void SelectEventSources(const DataExportRequest& request, uint32_t userId, const std::vector<ExportedMetric>& metrics, std::vector<shared_ptr<NetObj>>& sources)
+{
+   shared_ptr<NetObj> rootObject = FindObjectById(request.rootObjectId);
+   if (rootObject != nullptr)
+   {
+      if (IsEventSource(rootObject->getObjectClass()) && rootObject->checkAccessRights(userId, OBJECT_ACCESS_READ))
+         sources.push_back(rootObject);
+      unique_ptr<SharedObjectArray<NetObj>> children = rootObject->getAllChildren(true);
+      for(int i = 0; i < children->size(); i++)
+      {
+         if (children->get(i)->checkAccessRights(userId, OBJECT_ACCESS_READ))
+            sources.push_back(children->getShared(i));
+      }
+      std::sort(sources.begin(), sources.end(),
+         [] (const shared_ptr<NetObj>& a, const shared_ptr<NetObj>& b) -> bool
+         {
+            return a->getId() < b->getId();
+         });
+   }
+   else
+   {
+      // Metrics are sorted by owner ID
+      for(const ExportedMetric& m : metrics)
+      {
+         if (sources.empty() || (sources.back()->getId() != m.owner->getId()))
+            sources.push_back(m.owner);
+      }
+   }
+}
+
+/**
+ * Get event name as UTF-8 string
+ */
+static std::string EventName(uint32_t code)
+{
+   wchar_t name[MAX_EVENT_NAME];
+   EventNameFromCode(code, name);
+   char utf8[MAX_EVENT_NAME * 4];
+   size_t bytes = wchar_to_utf8(name, -1, utf8, sizeof(utf8) - 1);
+   utf8[bytes] = 0;
+   return utf8;
+}
+
+/**
+ * Get lowercase event origin name
+ */
+static std::string EventOriginText(int origin)
+{
+   std::string name(EventOriginName(static_cast<EventOrigin>(origin)));
+   for(char& ch : name)
+      ch = static_cast<char>(tolower(ch));
+   return name;
+}
+
+/**
+ * Extract event parameters from raw event data as compact JSON array of name/value pairs. Returns empty string
+ * if event has no parameters.
+ */
+static std::string EventParameters(const char *rawData)
+{
+   std::string result;
+   if ((rawData == nullptr) || (*rawData == 0))
+      return result;
+
+   json_t *event = json_loads(rawData, 0, nullptr);
+   if (event == nullptr)
+      return result;
+
+   json_t *parameters = json_object_get(event, "parameters");
+   if (json_is_array(parameters) && (json_array_size(parameters) > 0))
+   {
+      char *text = json_dumps(parameters, JSON_COMPACT);
+      if (text != nullptr)
+      {
+         result = text;
+         MemFree(text);
+      }
+   }
+   json_decref(event);
+   return result;
+}
+
+/**
+ * Write event log records of given objects (events.csv), ordered by source object and then by time. Message text and
+ * parameters are free text that routinely carries names, addresses and other identities, so anonymized export leaves
+ * both out and does not even read them; event identifiers are replaced with pseudonyms, and reference to related DCI
+ * uses the same metric identifier as metric catalog. Returns number of rows written or -1 on error.
+ */
+static int64_t WriteEvents(ZipArchiveWriter& archive, const std::vector<shared_ptr<NetObj>>& sources, const DataExportRequest& request,
+         Anonymizer& anonymizer, uint32_t userId, BackgroundTask *task, int progressBase, int progressRange)
+{
+   if (!archive.beginEntry("events.csv"))
+      return -1;
+   archive.write("event_id,timestamp,source_id,source_name,source_class,event_code,event_name,severity,origin,origin_timestamp,"
+                 "metric_id,root_event_id,tags,message,parameters\n");
+
+   StringBuffer query(L"SELECT event_id,");
+   query.append((g_dbSyntax == DB_SYNTAX_TSDB) ? L"date_part('epoch',event_timestamp)::bigint" : L"event_timestamp");
+   query.append(L",event_code,event_severity,origin,origin_timestamp,dci_id,root_event_id,event_tags");
+   if (!anonymizer.isEnabled())
+      query.append(L",event_message,raw_data");
+   query.append(L" FROM event_log WHERE event_source=? AND event_timestamp BETWEEN ");
+   query.append((g_dbSyntax == DB_SYNTAX_TSDB) ? L"to_timestamp(?) AND to_timestamp(?)" : L"? AND ?");
+   query.append(L" ORDER BY event_timestamp,event_id");
+
+   // Event timestamps have one second resolution; export period is inclusive at millisecond resolution
+   int64_t timeFrom = (request.timeFrom + 999) / 1000;
+   int64_t timeTo = request.timeTo / 1000;
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, query);
+   if (hStmt == nullptr)
+   {
+      DBConnectionPoolReleaseConnection(hdb);
+      return -1;
+   }
+
+   int64_t rows = 0;
+   bool success = true;
+   std::map<uint32_t, std::string> eventNames;
+   int completed = 0;
+   for(const shared_ptr<NetObj>& source : sources)
+   {
+      std::string sourceName = anonymizer.objectName(*source);
+      std::map<uint32_t, std::string> metricIds;   // Metric identifiers of DCIs referenced by events of this source (empty if DCI does not exist or is not accessible)
+
+      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, source->getId());
+      DBBind(hStmt, 2, DB_SQLTYPE_BIGINT, timeFrom);
+      DBBind(hStmt, 3, DB_SQLTYPE_BIGINT, timeTo);
+      DB_UNBUFFERED_RESULT hResult = DBSelectPreparedUnbuffered(hStmt);
+      if (hResult == nullptr)
+      {
+         success = false;
+         break;
+      }
+
+      while(DBFetch(hResult))
+      {
+         std::string line;
+         AppendCsvField(line, anonymizer.eventId(DBGetFieldUInt64(hResult, 0)).c_str());
+         AppendCsvField(line, FormatISO8601Timestamp(static_cast<time_t>(DBGetFieldInt64(hResult, 1))).c_str());
+         if (anonymizer.isEnabled())
+            AppendCsvField(line, "");
+         else
+            AppendCsvField(line, static_cast<uint64_t>(source->getId()));
+         AppendCsvField(line, sourceName.c_str());
+         AppendCsvField(line, source->getObjectClassName());
+
+         uint32_t eventCode = DBGetFieldUInt32(hResult, 2);
+         AppendCsvField(line, static_cast<uint64_t>(eventCode));
+         auto nameIterator = eventNames.find(eventCode);
+         if (nameIterator == eventNames.end())
+            nameIterator = eventNames.insert(std::make_pair(eventCode, EventName(eventCode))).first;
+         AppendCsvField(line, nameIterator->second.c_str());
+
+         AppendCsvField(line, CodeToText(DBGetFieldInt32(hResult, 3), g_severityNames, L""));
+         AppendCsvField(line, EventOriginText(DBGetFieldInt32(hResult, 4)).c_str());
+
+         int64_t originTimestamp = DBGetFieldInt64(hResult, 5);
+         AppendCsvField(line, (originTimestamp > 0) ? FormatISO8601Timestamp(static_cast<time_t>(originTimestamp)).c_str() : "");
+
+         uint32_t dciId = DBGetFieldUInt32(hResult, 6);
+         if (dciId != 0)
+         {
+            auto metricIterator = metricIds.find(dciId);
+            if (metricIterator == metricIds.end())
+            {
+               shared_ptr<DCObject> dci = source->isDataCollectionTarget() ? static_cast<DataCollectionTarget&>(*source).getDCObjectById(dciId, userId) : shared_ptr<DCObject>();
+               metricIterator = metricIds.insert(std::make_pair(dciId, (dci != nullptr) ? anonymizer.metricId(*dci) : std::string())).first;
+            }
+            AppendCsvField(line, metricIterator->second.c_str());
+         }
+         else
+         {
+            AppendCsvField(line, "");
+         }
+
+         uint64_t rootEventId = DBGetFieldUInt64(hResult, 7);
+         AppendCsvField(line, (rootEventId != 0) ? anonymizer.eventId(rootEventId).c_str() : "");
+
+         char *tags = DBGetFieldUTF8(hResult, 8, nullptr, 0);
+         if (anonymizer.isEnabled())
+         {
+            AppendCsvField(line, tags);
+            AppendCsvField(line, "");
+            AppendCsvField(line, "", true);
+         }
+         else
+         {
+            char *message = DBGetFieldUTF8(hResult, 9, nullptr, 0);
+            char *rawData = DBGetFieldUTF8(hResult, 10, nullptr, 0);
+            AppendCsvField(line, tags);
+            AppendCsvField(line, message);
+            AppendCsvField(line, EventParameters(rawData).c_str(), true);
+            MemFree(message);
+            MemFree(rawData);
+         }
+         MemFree(tags);
+
+         if (!archive.write(line))
+         {
+            success = false;
+            break;
+         }
+         rows++;
+      }
+      DBFreeResult(hResult);
+      if (!success)
+         break;
+
+      completed++;
+      task->markProgress(progressBase + completed * progressRange / static_cast<int>(sources.size()));
+   }
+   DBFreeStatement(hStmt);
+   DBConnectionPoolReleaseConnection(hdb);
+
+   if (!archive.endEntry())
+      success = false;
+   return success ? rows : -1;
+}
+
+/**
  * Write manifest.json
  */
 static bool WriteManifest(ZipArchiveWriter& archive, const DataExportRequest& request, const DataExportInfo& info)
 {
-   static const char *dataFiles[][2] = { { "metrics", "metrics.csv" }, { "objects", "objects.csv" }, { "data", "data.csv" } };
+   static const char *dataFiles[][2] = { { "metrics", "metrics.csv" }, { "objects", "objects.csv" }, { "data", "data.csv" }, { "events", "events.csv" } };
 
    json_t *manifest = json_object();
    json_object_set_new(manifest, "formatVersion", json_integer(EXPORT_FORMAT_VERSION));
@@ -960,15 +1216,17 @@ static bool WriteManifest(ZipArchiveWriter& archive, const DataExportRequest& re
    json_object_set_new(manifest, "timeFrom", json_time_string_ms(request.timeFrom));
    json_object_set_new(manifest, "timeTo", json_time_string_ms(request.timeTo));
    json_object_set_new(manifest, "tier", json_string(TierName(request.tier)));
-   json_object_set_new(manifest, "rootObjectId", (request.dciList.empty() && !request.anonymize) ? json_integer(request.rootObjectId) : json_null());
+   json_object_set_new(manifest, "rootObjectId", ((request.dciList.empty() || request.includeEvents) && !request.anonymize && (request.rootObjectId != 0)) ? json_integer(request.rootObjectId) : json_null());
    json_object_set_new(manifest, "tagPatterns", request.tagPatterns.toJson());
    json_object_set_new(manifest, "explicitSelection", json_boolean(!request.dciList.empty()));
    json_object_set_new(manifest, "anonymized", json_boolean(request.anonymize));
    json_object_set_new(manifest, "metricCount", json_integer(info.metricCount));
    json_object_set_new(manifest, "skippedCount", json_integer(info.skippedCount));
    json_object_set_new(manifest, "sampleCount", json_integer(static_cast<json_int_t>(info.sampleCount)));
+   json_object_set_new(manifest, "eventsIncluded", json_boolean(request.includeEvents));
+   json_object_set_new(manifest, "eventCount", request.includeEvents ? json_integer(static_cast<json_int_t>(info.eventCount)) : json_null());
    json_t *files = json_object();
-   for(int i = 0; i < 3; i++)
+   for(int i = 0; i < (request.includeEvents ? 4 : 3); i++)
    {
       BYTE digest[SHA256_DIGEST_SIZE];
       if (!archive.getEntryDigest(dataFiles[i][1], digest))
@@ -1011,15 +1269,19 @@ static bool WriteMappingFile(const wchar_t *fileName, const std::string& mapping
 static bool RunDataExport(const DataExportRequest& request, DataExportInfo *info, BackgroundTask *task)
 {
    uint64_t taskId = task->getId();
-   nxlog_debug_tag(DEBUG_TAG, 4, L"Export task " UINT64_FMT L" started (user %u, root object %u, %d explicit DCIs, %d tag patterns, tier %d, anonymize=%s)",
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Export task " UINT64_FMT L" started (user %u, root object %u, %d explicit DCIs, %d tag patterns, tier %d, anonymize=%s, events=%s)",
       taskId, info->userId, request.rootObjectId, static_cast<int>(request.dciList.size()), request.tagPatterns.size(),
-      static_cast<int>(request.tier), BooleanToString(request.anonymize));
+      static_cast<int>(request.tier), BooleanToString(request.anonymize), BooleanToString(request.includeEvents));
 
    std::vector<ExportedMetric> metrics;
    SelectMetrics(request, info->userId, metrics, &info->skippedCount);
    info->metricCount = static_cast<uint32_t>(metrics.size());
 
    ResolveMetricTiers(request, metrics);
+
+   std::vector<shared_ptr<NetObj>> eventSources;
+   if (request.includeEvents)
+      SelectEventSources(request, info->userId, metrics, eventSources);
 
    wchar_t archiveFile[MAX_PATH];
    nx_swprintf(archiveFile, MAX_PATH, L"%s" FS_PATH_SEPARATOR L"export-" UINT64_FMT L".zip", GetExportDirectory().cstr(), taskId);
@@ -1032,12 +1294,20 @@ static bool RunDataExport(const DataExportRequest& request, DataExportInfo *info
    Anonymizer anonymizer(request.anonymize);
    if (!WriteMetricCatalog(archive, metrics, anonymizer, info->userId))
       return task->failure(L"Cannot write metric catalog");
-   if (!WriteObjectInventory(archive, metrics, anonymizer))
+
+   // Metric owners first, so that their pseudonyms do not depend on events being requested
+   std::vector<shared_ptr<NetObj>> objects;
+   objects.reserve(metrics.size() + eventSources.size());
+   for(const ExportedMetric& m : metrics)
+      objects.push_back(m.owner);
+   objects.insert(objects.end(), eventSources.begin(), eventSources.end());
+   if (!WriteObjectInventory(archive, objects, anonymizer))
       return task->failure(L"Cannot write object inventory");
 
    if (!archive.beginEntry("data.csv"))
       return task->failure(L"Cannot write sample data");
    archive.write("metric_id,timestamp,value,min,max,count,quality,lower_bound,upper_bound,completeness,method_id\n");
+   int dataProgressShare = request.includeEvents ? 60 : 95;
    int completed = 0;
    for(const ExportedMetric& m : metrics)
    {
@@ -1048,11 +1318,20 @@ static bool RunDataExport(const DataExportRequest& request, DataExportInfo *info
          return task->failure(L"Cannot read history of DCI \"%s\" [%u] on %s [%u]", m.dci->getDescription().cstr(), m.dci->getId(), m.owner->getName(), m.owner->getId());
       info->sampleCount += rows;
       completed++;
-      task->markProgress(completed * 95 / static_cast<int>(metrics.size()));
+      task->markProgress(completed * dataProgressShare / static_cast<int>(metrics.size()));
       nxlog_debug_tag(DEBUG_TAG, 7, L"Export task " UINT64_FMT L": DCI [%u] on [%u] exported (" INT64_FMT L" rows, tier %hs)", taskId, m.dci->getId(), m.owner->getId(), rows, TierName(m.tier));
    }
    if (!archive.endEntry())
       return task->failure(L"Cannot write sample data");
+
+   if (request.includeEvents)
+   {
+      int64_t rows = WriteEvents(archive, eventSources, request, anonymizer, info->userId, task, dataProgressShare, 95 - dataProgressShare);
+      if (rows < 0)
+         return task->failure(L"Cannot export events");
+      info->eventCount = rows;
+      nxlog_debug_tag(DEBUG_TAG, 5, L"Export task " UINT64_FMT L": " INT64_FMT L" events of %d objects exported", taskId, rows, static_cast<int>(eventSources.size()));
+   }
 
    if (!WriteManifest(archive, request, *info))
       return task->failure(L"Cannot write manifest");
@@ -1070,8 +1349,8 @@ static bool RunDataExport(const DataExportRequest& request, DataExportInfo *info
    }
 
    task->markProgress(100);
-   nxlog_debug_tag(DEBUG_TAG, 4, L"Export task " UINT64_FMT L" completed: %u metrics, " UINT64_FMT L" samples, %u DCIs skipped, archive size " UINT64_FMT,
-      taskId, info->metricCount, info->sampleCount, info->skippedCount, archive.getArchiveSize());
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Export task " UINT64_FMT L" completed: %u metrics, " UINT64_FMT L" samples, " UINT64_FMT L" events, %u DCIs skipped, archive size " UINT64_FMT,
+      taskId, info->metricCount, info->sampleCount, info->eventCount, info->skippedCount, archive.getArchiveSize());
    return true;
 }
 

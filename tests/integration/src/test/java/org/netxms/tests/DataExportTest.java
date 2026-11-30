@@ -31,8 +31,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import org.junit.jupiter.api.Test;
@@ -44,22 +46,26 @@ import org.netxms.client.constants.DataType;
 import org.netxms.client.constants.DciTier;
 import org.netxms.client.constants.NodeType;
 import org.netxms.client.constants.RCC;
+import org.netxms.client.constants.Severity;
 import org.netxms.client.datacollection.DataCollectionConfiguration;
 import org.netxms.client.datacollection.DataCollectionItem;
 import org.netxms.client.datacollection.DataExportMetric;
 import org.netxms.client.datacollection.DataExportRequest;
 import org.netxms.client.datacollection.DataExportResult;
+import org.netxms.client.events.EventTemplate;
 import org.netxms.client.objects.Node;
 import org.netxms.utilities.TestHelper;
+import org.netxms.utilities.TestHelperForEpp;
 
 /**
- * Tests for export of tagged DCI history
+ * Tests for export of tagged DCI history and events
  */
 public class DataExportTest extends AbstractSessionTest
 {
    private static final String DCI_ENERGY = "DataExportTest-IT-Energy";
    private static final String DCI_POWER = "DataExportTest-Feed-Power";
    private static final int PUSHED_VALUES = 3;
+   private static final String EVENT_NAME = "DATA_EXPORT_TEST_EVENT";
 
    /**
     * Read ZIP entry as UTF-8 text
@@ -84,46 +90,46 @@ public class DataExportTest extends AbstractSessionTest
    }
 
    /**
-    * Parse CSV text into rows (RFC 4180 quoting, no line breaks inside fields)
+    * Parse CSV text into rows (RFC 4180 quoting, line breaks allowed inside quoted fields)
     */
    private static List<String[]> parseCsv(String text)
    {
       List<String[]> rows = new ArrayList<>();
-      for(String line : text.split("\n"))
+      List<String> fields = new ArrayList<>();
+      StringBuilder field = new StringBuilder();
+      boolean quoted = false;
+      for(int i = 0; i < text.length(); i++)
       {
-         if (line.isEmpty())
-            continue;
-         List<String> fields = new ArrayList<>();
-         StringBuilder field = new StringBuilder();
-         boolean quoted = false;
-         for(int i = 0; i < line.length(); i++)
+         char ch = text.charAt(i);
+         if (quoted)
          {
-            char ch = line.charAt(i);
-            if (quoted)
-            {
-               if (ch != '"')
-                  field.append(ch);
-               else if ((i + 1 < line.length()) && (line.charAt(i + 1) == '"'))
-                  field.append(line.charAt(++i));
-               else
-                  quoted = false;
-            }
-            else if (ch == '"')
-            {
-               quoted = true;
-            }
-            else if (ch == ',')
-            {
-               fields.add(field.toString());
-               field.setLength(0);
-            }
-            else
-            {
+            if (ch != '"')
                field.append(ch);
-            }
+            else if ((i + 1 < text.length()) && (text.charAt(i + 1) == '"'))
+               field.append(text.charAt(++i));
+            else
+               quoted = false;
          }
-         fields.add(field.toString());
-         rows.add(fields.toArray(new String[fields.size()]));
+         else if (ch == '"')
+         {
+            quoted = true;
+         }
+         else if (ch == ',')
+         {
+            fields.add(field.toString());
+            field.setLength(0);
+         }
+         else if (ch == '\n')
+         {
+            fields.add(field.toString());
+            field.setLength(0);
+            rows.add(fields.toArray(new String[fields.size()]));
+            fields.clear();
+         }
+         else
+         {
+            field.append(ch);
+         }
       }
       return rows;
    }
@@ -264,7 +270,9 @@ public class DataExportTest extends AbstractSessionTest
          try (ZipFile zip = new ZipFile(result.getFile()))
          {
             String manifest = readEntry(zip, "manifest.json");
-            assertTrue(manifest.contains("\"formatVersion\": 3"));
+            assertTrue(manifest.contains("\"formatVersion\": 4"));
+            assertTrue(manifest.contains("\"eventsIncluded\": false"));
+            assertTrue(zip.getEntry("events.csv") == null, "events must not be exported unless requested");
             assertTrue(manifest.contains("\"sha256\": \"" + entryDigest(zip, "metrics.csv") + "\""), "manifest must contain digest of metrics.csv");
             assertTrue(manifest.contains("\"sha256\": \"" + entryDigest(zip, "objects.csv") + "\""), "manifest must contain digest of objects.csv");
             assertTrue(manifest.contains("\"sha256\": \"" + entryDigest(zip, "data.csv") + "\""), "manifest must contain digest of data.csv");
@@ -393,6 +401,162 @@ public class DataExportTest extends AbstractSessionTest
          dcc.deleteObject(energyId);
          dcc.deleteObject(powerId);
          dcc.close();
+         session.disconnect();
+      }
+   }
+
+   /**
+    * Find rows of events.csv produced by test event template
+    */
+   private static List<String[]> findTestEvents(List<String[]> events, Map<String, Integer> columns)
+   {
+      List<String[]> result = new ArrayList<>();
+      for(int i = 1; i < events.size(); i++)
+      {
+         if (events.get(i)[columns.get("event_name")].equals(EVENT_NAME))
+            result.add(events.get(i));
+      }
+      return result;
+   }
+
+   @Test
+   public void testEventExport() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+      try
+      {
+         Node node = TestHelper.findManagementServer(session);
+         assertNotNull(node);
+
+         EventTemplate template = TestHelperForEpp.findOrCreateEvent(session, EVENT_NAME);
+         template.setMessage("Data export test %1");
+         template.setSeverity(Severity.WARNING);
+         session.modifyEventObject(template);
+         template = TestHelperForEpp.findOrCreateEvent(session, EVENT_NAME);
+
+         String marker = "marker-" + System.currentTimeMillis();
+         session.sendEvent(0, EVENT_NAME, node.getObjectId(), new String[] { marker }, new String[] { "testParameter" }, null, null);
+
+         // Events only: no tag patterns, no DCI list
+         DataExportRequest request = new DataExportRequest();
+         request.setRootObjectId(node.getObjectId());
+         request.setTimeFrom(new Date(System.currentTimeMillis() - 3600000L));
+         request.setTimeTo(new Date(System.currentTimeMillis() + 60000L));
+         request.setIncludeEvents(true);
+
+         // Event reaches the database on DB writer flush; retry export until it is present
+         DataExportResult result = null;
+         String[] eventRow = null;
+         Map<String, Integer> columns = null;
+         for(int attempt = 0; (attempt < 12) && (eventRow == null); attempt++)
+         {
+            if (result != null)
+            {
+               result.getFile().delete();
+               Thread.sleep(5000);
+            }
+            result = runExport(session, request);
+            try (ZipFile zip = new ZipFile(result.getFile()))
+            {
+               List<String[]> events = parseCsv(readEntry(zip, "events.csv"));
+               assertEquals("event_id,timestamp,source_id,source_name,source_class,event_code,event_name,severity,origin,origin_timestamp,metric_id,root_event_id,tags,message,parameters",
+                     String.join(",", events.get(0)));
+               columns = columnIndexes(events.get(0));
+               for(String[] row : findTestEvents(events, columns))
+               {
+                  if (row[columns.get("message")].equals("Data export test " + marker))
+                     eventRow = row;
+               }
+            }
+         }
+         assertNotNull(eventRow, "sent event must be exported");
+         assertEquals(0, result.getMetricCount());
+         assertTrue(result.getEventCount() >= 1);
+
+         String eventId = eventRow[columns.get("event_id")];
+         assertTrue(Long.parseLong(eventId) > 0);
+         assertTrue(eventRow[columns.get("timestamp")].endsWith("Z"));
+         assertEquals(String.valueOf(node.getObjectId()), eventRow[columns.get("source_id")]);
+         assertEquals(node.getObjectName(), eventRow[columns.get("source_name")]);
+         assertEquals("Node", eventRow[columns.get("source_class")]);
+         assertEquals(String.valueOf(template.getCode()), eventRow[columns.get("event_code")]);
+         assertEquals("warning", eventRow[columns.get("severity")]);
+         assertEquals("client", eventRow[columns.get("origin")]);
+         assertEquals("", eventRow[columns.get("metric_id")]);
+         assertEquals("", eventRow[columns.get("root_event_id")]);
+         assertEquals("[{\"name\":\"testParameter\",\"value\":\"" + marker + "\"}]", eventRow[columns.get("parameters")]);
+
+         try (ZipFile zip = new ZipFile(result.getFile()))
+         {
+            String manifest = readEntry(zip, "manifest.json");
+            assertTrue(manifest.contains("\"eventsIncluded\": true"));
+            assertTrue(manifest.contains("\"eventCount\": " + result.getEventCount()));
+            assertTrue(manifest.contains("\"sha256\": \"" + entryDigest(zip, "events.csv") + "\""), "manifest must contain digest of events.csv");
+
+            assertEquals(1, parseCsv(readEntry(zip, "metrics.csv")).size(), "no metrics selected");
+            assertEquals(1, parseCsv(readEntry(zip, "data.csv")).size(), "no samples exported");
+
+            // Event sources are part of object inventory even without metrics
+            List<String[]> objects = parseCsv(readEntry(zip, "objects.csv"));
+            Map<String, Integer> objectColumns = columnIndexes(objects.get(0));
+            boolean found = false;
+            for(int i = 1; i < objects.size(); i++)
+               found = found || objects.get(i)[objectColumns.get("object_id")].equals(String.valueOf(node.getObjectId()));
+            assertTrue(found, "event source must be listed in object inventory");
+         }
+         result.getFile().delete();
+
+         // Anonymized export: no names, no real identifiers, no free text
+         request.setAnonymize(true);
+         result = runExport(session, request);
+         Set<String> pseudonyms = new HashSet<>();
+         try (ZipFile zip = new ZipFile(result.getFile()))
+         {
+            String eventsText = readEntry(zip, "events.csv");
+            assertFalse(eventsText.contains(marker), "anonymized events must not contain parameters or message text");
+            assertFalse(eventsText.contains(node.getObjectName()), "anonymized events must not contain object name");
+
+            List<String[]> events = parseCsv(eventsText);
+            columns = columnIndexes(events.get(0));
+            List<String[]> testEvents = findTestEvents(events, columns);
+            assertFalse(testEvents.isEmpty());
+
+            Set<String> inventoryNames = new HashSet<>();
+            List<String[]> objects = parseCsv(readEntry(zip, "objects.csv"));
+            Map<String, Integer> objectColumns = columnIndexes(objects.get(0));
+            for(int i = 1; i < objects.size(); i++)
+               inventoryNames.add(objects.get(i)[objectColumns.get("name")]);
+
+            for(String[] row : testEvents)
+            {
+               String pseudonym = row[columns.get("event_id")];
+               assertTrue(pseudonym.matches("[0-9a-f]{16}"), "event ID must be replaced with pseudonym");
+               assertNotEquals(eventId, pseudonym);
+               pseudonyms.add(pseudonym);
+               assertEquals("", row[columns.get("source_id")], "anonymized events must not contain source ID");
+               assertTrue(row[columns.get("source_name")].startsWith("node-"), "source name must be class-based pseudonym");
+               assertTrue(inventoryNames.contains(row[columns.get("source_name")]), "inventory must use same pseudonym as events");
+               assertEquals("warning", row[columns.get("severity")]);
+               assertEquals("", row[columns.get("message")]);
+               assertEquals("", row[columns.get("parameters")]);
+            }
+         }
+         result.getFile().delete();
+
+         // Event pseudonyms must be stable across exports
+         result = runExport(session, request);
+         try (ZipFile zip = new ZipFile(result.getFile()))
+         {
+            List<String[]> events = parseCsv(readEntry(zip, "events.csv"));
+            Set<String> repeated = new HashSet<>();
+            for(String[] row : findTestEvents(events, columnIndexes(events.get(0))))
+               repeated.add(row[0]);
+            assertTrue(repeated.containsAll(pseudonyms));
+         }
+         result.getFile().delete();
+      }
+      finally
+      {
          session.disconnect();
       }
    }
