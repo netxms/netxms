@@ -2783,6 +2783,8 @@ paths:
           description: User does not have read access to alarm or alarm's source object
         '404':
           description: Alarm with given ID does not exist
+        '500':
+          description: Database failure
       security:
         - BearerAuth: []
       tags:
@@ -2940,6 +2942,8 @@ paths:
           description: User does not have "view event log" system access right, or read access to alarm or alarm's source object
         '404':
           description: Alarm with given ID does not exist
+        '500':
+          description: Database failure
       security:
         - BearerAuth: []
       tags:

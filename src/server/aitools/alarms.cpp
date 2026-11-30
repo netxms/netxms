@@ -367,7 +367,7 @@ std::string F_GetAlarmDetails(json_t *arguments, uint32_t userId)
    // Comment history
    json_t *commentsArray = json_array();
    ObjectArray<AlarmComment> *comments = GetAlarmComments(alarmId);
-   for(int i = 0; i < comments->size(); i++)
+   for(int i = 0; (comments != nullptr) && (i < comments->size()); i++)
    {
       AlarmComment *comment = comments->get(i);
       json_t *commentJson = json_object();

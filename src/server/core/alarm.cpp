@@ -1298,11 +1298,11 @@ static void AddCorrelatedEventsToJson(json_t *events, uint64_t eventId, DB_HANDL
 /**
  * Get alarm's related events as JSON array. Events are ordered from newest to oldest, and each root event
  * is followed by events correlated to it. Correlation is expressed by "parentId" attribute, which is set
- * to 0 for root events.
+ * to 0 for root events. Returns nullptr on database failure.
  */
 json_t NXCORE_EXPORTABLE *GetAlarmEventsAsJson(uint32_t alarmId)
 {
-   json_t *events = json_array();
+   json_t *events = nullptr;
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    DB_STATEMENT hStmt = DBPrepare(hdb, AlarmEventsQuery());
@@ -1312,6 +1312,7 @@ json_t NXCORE_EXPORTABLE *GetAlarmEventsAsJson(uint32_t alarmId)
       DB_RESULT hResult = DBSelectPrepared(hStmt);
       if (hResult != nullptr)
       {
+         events = json_array();
          int count = DBGetNumRows(hResult);
          for(int i = 0; i < count; i++)
          {
@@ -2834,12 +2835,12 @@ uint32_t NXCORE_EXPORTABLE DeleteAlarmCommentByID(uint32_t alarmId, uint32_t not
 
 /**
  * Get alarm's comments
- * Will return object array that is not the owner of objects
+ * Will return object array that is not the owner of objects, or nullptr on database failure
  */
 ObjectArray<AlarmComment> NXCORE_EXPORTABLE *GetAlarmComments(uint32_t alarmId)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   ObjectArray<AlarmComment> *comments = new ObjectArray<AlarmComment>(16, 16, Ownership::False);
+   ObjectArray<AlarmComment> *comments = nullptr;
 
    DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT note_id,change_time,user_id,note_text FROM alarm_notes WHERE alarm_id=?");
    if (hStmt != nullptr)
@@ -2849,7 +2850,7 @@ ObjectArray<AlarmComment> NXCORE_EXPORTABLE *GetAlarmComments(uint32_t alarmId)
       if (hResult != nullptr)
       {
          int count = DBGetNumRows(hResult);
-
+         comments = new ObjectArray<AlarmComment>(16, 16, Ownership::False);
          for(int i = 0; i < count; i++)
          {
             comments->add(new AlarmComment(DBGetFieldULong(hResult, i, 0), DBGetFieldULong(hResult, i, 1),
