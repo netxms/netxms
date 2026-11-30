@@ -181,7 +181,7 @@ void SessionAgentConnector::readThread()
       if (msg == nullptr)
          continue;   // For other errors, wait for next message
 
-      if (nxlog_get_debug_level() >= 8)
+      if (nxlog_get_debug_level_tag_object(DEBUG_TAG, m_id) >= 8)
       {
          NXCP_MESSAGE *rawMsg = msg->serialize(false);
          String msgDump = NXCPMessage::dump(rawMsg, NXCP_VERSION);

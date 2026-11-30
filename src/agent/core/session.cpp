@@ -257,7 +257,7 @@ void CommSession::readThread()
          // Update activity timestamp
          updateTimeStamp();
 
-         if (nxlog_get_debug_level() >= 8)
+         if (nxlog_get_debug_level_tag(m_debugTag) >= 8)
          {
             String msgDump = NXCPMessage::dump(receiver.getRawMessageBuffer(), m_protocolVersion);
             debugPrintf(8, _T("Message dump:\n%s"), msgDump.cstr());
@@ -551,13 +551,13 @@ bool CommSession::sendRawMessage(NXCP_MESSAGE *msg, NXCPEncryptionContext *ctx)
    }
 
    bool success = true;
-   if (nxlog_get_debug_level() >= 6)
+   if (nxlog_get_debug_level_tag(m_debugTag) >= 6)
    {
       TCHAR buffer[128];
       debugPrintf(6, _T("Sending message %s (ID %d; size %d; %s)"), NXCPMessageCodeName(ntohs(msg->code), buffer),
                ntohl(msg->id), ntohl(msg->size),
                ntohs(msg->flags) & MF_COMPRESSED ? _T("compressed") : _T("uncompressed"));
-      if (nxlog_get_debug_level() >= 8)
+      if (nxlog_get_debug_level_tag(m_debugTag) >= 8)
       {
          String msgDump = NXCPMessage::dump(msg, m_protocolVersion);
          debugPrintf(8, _T("Outgoing message dump:\n%s"), (const TCHAR *)msgDump);

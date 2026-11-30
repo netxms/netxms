@@ -393,7 +393,7 @@ void Tunnel::recvThread()
       {
          m_lastMessageTime = GetMonotonicClockTime();
 
-         if (nxlog_get_debug_level() >= 6)
+         if (nxlog_get_debug_level_tag(DEBUG_TAG) >= 6)
          {
             TCHAR buffer[64];
             debugPrintf(6, _T("Received message %s (%u)"), NXCPMessageCodeName(msg->getCode(), buffer), msg->getId());
@@ -512,7 +512,7 @@ bool Tunnel::sendMessage(const NXCPMessage& msg)
    if (!m_connected || m_reset)
       return false;
 
-   if (nxlog_get_debug_level() >= 6)
+   if (nxlog_get_debug_level_tag(DEBUG_TAG) >= 6)
    {
       TCHAR buffer[64];
       debugPrintf(6, _T("Sending message %s (%u)"), NXCPMessageCodeName(msg.getCode(), buffer), msg.getId());

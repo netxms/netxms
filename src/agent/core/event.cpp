@@ -38,7 +38,7 @@ static time_t s_lastEventTimestamp = 0;
  */
 void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp)
 {
-   if (nxlog_get_debug_level() >= 5)
+   if (nxlog_get_debug_level_tag(DEBUG_TAG) >= 5)
    {
       nxlog_debug_tag(DEBUG_TAG, 5, _T("PostEvent(): event_code=%d, event_name=%s, timestamp=") INT64_FMT,
          eventCode, CHECK_NULL(eventName), static_cast<INT64>(timestamp));
@@ -67,7 +67,7 @@ void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp)
  */
 void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp, const StringMap &parameters)
 {
-   if (nxlog_get_debug_level() >= 5)
+   if (nxlog_get_debug_level_tag(DEBUG_TAG) >= 5)
    {
       StringBuffer argsText;
       int i = 0;
@@ -112,7 +112,7 @@ void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp, con
  */
 void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp, const StringMap &parameters, uint64_t targetServerId)
 {
-   if (nxlog_get_debug_level() >= 5)
+   if (nxlog_get_debug_level_tag(DEBUG_TAG) >= 5)
    {
       StringBuffer argsText;
       int i = 0;

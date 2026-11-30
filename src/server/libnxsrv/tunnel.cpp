@@ -148,7 +148,7 @@ MessageReceiverResult AgentTunnel::readMessage(bool allowSocketRead)
 
    InterlockedIncrement(&m_receivedMessageCount);
 
-   if (nxlog_get_debug_level_tag(DEBUG_TAG) >= 6)
+   if (nxlog_get_debug_level_tag_object(DEBUG_TAG, m_id) >= 6)
    {
       wchar_t buffer[64];
       debugPrintf(6, L"Received message %s (%u)", NXCPMessageCodeName(msg->getCode(), buffer), msg->getId());
@@ -333,7 +333,7 @@ bool AgentTunnel::sendMessage(const NXCPMessage& msg)
    if (m_state == AGENT_TUNNEL_SHUTDOWN)
       return false;
 
-   if (nxlog_get_debug_level_tag(DEBUG_TAG) >= 6)
+   if (nxlog_get_debug_level_tag_object(DEBUG_TAG, m_id) >= 6)
    {
       TCHAR buffer[64];
       debugPrintf(6, _T("Sending message %s (%u)"), NXCPMessageCodeName(msg.getCode(), buffer), msg.getId());
