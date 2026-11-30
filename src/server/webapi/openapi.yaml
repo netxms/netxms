@@ -2759,9 +2759,13 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: User does not have read access to alarm or alarm's source object
+          description: User does not have access to alarm or right to update alarms on alarm's source object
         '404':
           description: Alarm with given ID does not exist
+        '409':
+          description: Alarm is not outstanding (already acknowledged or resolved)
+        '500':
+          description: Internal error
       security:
         - BearerAuth: []
       tags:
@@ -3011,9 +3015,13 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: User does not have read access to alarm or alarm's source object
+          description: User does not have access to alarm or right to update alarms on alarm's source object
         '404':
           description: Alarm with given ID does not exist
+        '409':
+          description: Alarm is open in helpdesk system
+        '500':
+          description: Internal error
       security:
         - BearerAuth: []
       tags:
@@ -3035,9 +3043,13 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: User does not have read access to alarm or alarm's source object
+          description: User does not have access to alarm or right to terminate alarms on alarm's source object
         '404':
           description: Alarm with given ID does not exist
+        '409':
+          description: Alarm is open in helpdesk system
+        '500':
+          description: Internal error
       security:
         - BearerAuth: []
       tags:

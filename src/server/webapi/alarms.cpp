@@ -182,6 +182,31 @@ static int AlarmCommentResponseCode(Context *context, uint32_t rcc, int successC
 }
 
 /**
+ * Convert return code of alarm acknowledge, resolve or terminate operation to HTTP response code
+ */
+static int AlarmActionResponseCode(Context *context, uint32_t rcc)
+{
+   switch(rcc)
+   {
+      case RCC_SUCCESS:
+         return 204;
+      case RCC_INVALID_ALARM_ID:
+         return 404;
+      case RCC_ACCESS_DENIED:
+         return 403;
+      case RCC_ALARM_NOT_OUTSTANDING:
+         context->setErrorResponse("Alarm is not outstanding");
+         return 409;
+      case RCC_ALARM_OPEN_IN_HELPDESK:
+         context->setErrorResponse("Alarm is open in helpdesk system");
+         return 409;
+      default:
+         context->setErrorResponse("Internal error");
+         return 500;
+   }
+}
+
+/**
  * Get comment text from request document. Returns nullptr and sets response code if text is missing or empty.
  */
 static wchar_t *CommentTextFromRequest(Context *context, int *responseCode)
@@ -373,9 +398,9 @@ int H_AlarmAcknowledge(Context *context)
    if (alarm == nullptr)
       return responseCode;
 
-   AckAlarmById(alarm->getAlarmId(), context, false, 0, true);
+   uint32_t rcc = AckAlarmById(alarm->getAlarmId(), context, false, 0, true);
    delete alarm;
-   return 204;
+   return AlarmActionResponseCode(context, rcc);
 }
 
 /**
@@ -413,13 +438,13 @@ int H_AlarmAiComment(Context *context)
 int H_AlarmResolve(Context *context)
 {
    int responseCode;
-   Alarm *alarm = AlarmFromRequest(context, OBJECT_ACCESS_TERM_ALARMS, &responseCode);
+   Alarm *alarm = AlarmFromRequest(context, OBJECT_ACCESS_UPDATE_ALARMS, &responseCode);
    if (alarm == nullptr)
       return responseCode;
 
-   ResolveAlarmById(alarm->getAlarmId(), context, false, true);
+   uint32_t rcc = ResolveAlarmById(alarm->getAlarmId(), context, false, true);
    delete alarm;
-   return 204;
+   return AlarmActionResponseCode(context, rcc);
 }
 
 /**
@@ -432,7 +457,7 @@ int H_AlarmTerminate(Context *context)
    if (alarm == nullptr)
       return responseCode;
 
-   ResolveAlarmById(alarm->getAlarmId(), context, true, true);
+   uint32_t rcc = ResolveAlarmById(alarm->getAlarmId(), context, true, true);
    delete alarm;
-   return 204;
+   return AlarmActionResponseCode(context, rcc);
 }
