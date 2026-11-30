@@ -427,13 +427,13 @@ void AccessPoint::updateState(AccessPointState state)
 	lockProperties();
    if (state == AP_DOWN)
       m_prevState = m_apState;
-   if ((state != AP_UP) && (m_downSince == 0))
-   {
-      m_downSince = time(nullptr);
-   }
-   else
+   if (state == AP_UP)
    {
       m_downSince = 0;
+   }
+   else if (m_downSince == 0)
+   {
+      m_downSince = time(nullptr);
    }
    m_apState = state;
    setModified(MODIFY_AP_PROPERTIES);
