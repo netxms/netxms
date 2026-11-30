@@ -196,7 +196,7 @@ static void WriteAuditRecord(const TCHAR *subsys, bool isSuccess, uint32_t userI
       recordId, _time, subsys, success, _userId,
       (workstation != nullptr) && (*workstation != 0) ? workstation : _T("SYSTEM"),
       _sessionId, _objectId, text, nullptr, nullptr, nullptr, nullptr };
-   static int sqlTypes[13] = { DB_SQLTYPE_INTEGER, DB_SQLTYPE_INTEGER, DB_SQLTYPE_VARCHAR, DB_SQLTYPE_INTEGER, DB_SQLTYPE_INTEGER, DB_SQLTYPE_VARCHAR, DB_SQLTYPE_INTEGER, DB_SQLTYPE_INTEGER, DB_SQLTYPE_TEXT, -1, -1, -1, -1 };
+   int sqlTypes[13] = { DB_SQLTYPE_INTEGER, DB_SQLTYPE_INTEGER, DB_SQLTYPE_VARCHAR, DB_SQLTYPE_INTEGER, DB_SQLTYPE_INTEGER, DB_SQLTYPE_VARCHAR, DB_SQLTYPE_INTEGER, DB_SQLTYPE_INTEGER, DB_SQLTYPE_TEXT, -1, -1, -1, -1 };
    _sntprintf(recordId, 16, _T("%d"), InterlockedIncrement(&s_recordId));
    _sntprintf(_time, 32, INT64_FMT, static_cast<int64_t>(time(nullptr)));
    _sntprintf(success, 2, _T("%d"), isSuccess ? 1 : 0);
