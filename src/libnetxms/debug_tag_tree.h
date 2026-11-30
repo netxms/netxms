@@ -43,7 +43,7 @@ public:
    DebugTagTreeNode(const TCHAR *value, size_t len);
    ~DebugTagTreeNode() { free(m_value); delete m_children; }
 
-   int getDebugLevel(const TCHAR *tag) const;
+   int getDebugLevel(const TCHAR *tag, bool objectSuffix) const;
    int getWildcardDebugLevel() const { return m_wildcardLevel; }
    const TCHAR *getValue() const { return m_value; }
    void getAllTags(const TCHAR *prefix, ObjectArray<DebugTagInfo> *tags) const;
@@ -69,6 +69,7 @@ public:
    ~DebugTagTree() { delete m_root; }
 
    int getDebugLevel(const TCHAR *tags);
+   int getObjectDebugLevel(const TCHAR *tags);
    int getRootDebugLevel() { return m_root->getWildcardDebugLevel(); }
    ObjectArray<DebugTagInfo> *getAllTags();
 
