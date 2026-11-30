@@ -3835,6 +3835,25 @@ static void TestDebugTags()
    AssertEquals(nxlog_get_debug_level_tag(_T("db.local.sql.server.status")), nxlog_get_debug_level());
    EndTest();
 
+   StartTest(_T("Debug tags: object ID suffix"));
+   nxlog_set_debug_level_tag(_T("objtest"), 7);
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 5), 7);
+   AssertEquals(nxlog_get_debug_level_tag(_T("objtest.5")), nxlog_get_debug_level());  // plain lookup does not inherit
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest.sub"), 5), nxlog_get_debug_level());  // parent of tag does not apply
+   nxlog_set_debug_level_tag(_T("objtest.*"), 4);
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 5), 4);
+   nxlog_set_debug_level_tag(_T("objtest.5"), 2);
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 5), 2);
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 6), 4);
+   nxlog_set_debug_level_tag(_T("objtest.*"), -1);
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 6), 7);
+   nxlog_set_debug_level_tag(_T("objtest"), -1);
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 6), nxlog_get_debug_level());
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 5), 2);
+   nxlog_set_debug_level_tag(_T("objtest.5"), -1);
+   AssertEquals(nxlog_get_debug_level_tag_object(_T("objtest"), 5), nxlog_get_debug_level());
+   EndTest();
+
 #if !WITH_ADDRESS_SANITIZER
    StartTest(_T("nxlog_get_debug_level performance with multiple tags"));
    TCHAR tag[64];
