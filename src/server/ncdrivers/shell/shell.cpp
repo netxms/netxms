@@ -58,7 +58,7 @@ void OutputLoggingExecutor::onOutput(const char *text, size_t length)
    MemFree(buffer);
    for (int i = 0; i < outputLines.size(); i++)
    {
-      nxlog_write_tag(5, DEBUG_TAG, _T("Output: %s"), outputLines.get(i));
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("Output: %s"), outputLines.get(i));
    }
 }
 
