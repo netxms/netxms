@@ -194,6 +194,10 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
    private ToolItem executeScriptItem;
    private long toolbarObjectId = 0;
    private boolean executeScriptAllowed = false;
+   private ToolItem remoteControlItem;
+   private Node remoteControlNode;
+   private int remoteControlItemPosition;
+   private boolean remoteControlAllowed = false;
    private AbstractObject toolbarRightsWanted = null;
    private boolean toolbarRightsJobRunning = false;
    private long toolbarRightsSequence = 0;
@@ -727,11 +731,14 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
       for(ToolItem item : objectToolBar.getItems())
          item.dispose();
       executeScriptItem = null;
+      remoteControlItem = null;
+      remoteControlNode = null;
 
       Long rights = object.getCachedEffectiveRights();
       if (rights != null)
       {
          executeScriptAllowed = (rights & UserAccessRights.OBJECT_ACCESS_EXECUTE_SCRIPT) != 0;
+         remoteControlAllowed = isRemoteControlAllowed(rights);
          cancelToolbarRightsRequests();
       }
       else
@@ -740,6 +747,7 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
          if (object.getObjectId() != toolbarObjectId)
          {
             executeScriptAllowed = false;
+            remoteControlAllowed = false;
             cancelToolbarRightsRequests();
          }
          requestToolbarRights(object);
@@ -761,7 +769,11 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
 
       if ((object instanceof Node) && ((Node)object).hasVNC())
       {
-         addObjectToolBarItem(i18n.tr("Remote control"), imageRemoteControl, () -> addMainView(new RemoteControlView((Node)object, 0), true, false));
+         // Position is counted without "Execute script" item, which can be added or removed when access rights are retrieved
+         remoteControlNode = (Node)object;
+         remoteControlItemPosition = objectToolBar.getItemCount() - ((executeScriptItem != null) ? 1 : 0);
+         if (remoteControlAllowed)
+            addRemoteControlItem();
       }
 
       if ((object instanceof Node) && ((Node)object).hasSnmpAgent())
@@ -795,6 +807,29 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
    {
       executeScriptItem = new ToolItem(objectToolBar, SWT.PUSH, 1);
       setupObjectToolBarItem(executeScriptItem, i18n.tr("Execute script"), imageExecuteScript, () -> addMainView(new ScriptExecutorView(objectId, objectId), true, false));
+   }
+
+   /**
+    * Add "Remote control" item to object toolbar at the position remembered when toolbar was built.
+    */
+   private void addRemoteControlItem()
+   {
+      final Node node = remoteControlNode;
+      remoteControlItem = new ToolItem(objectToolBar, SWT.PUSH, remoteControlItemPosition + ((executeScriptItem != null) ? 1 : 0));
+      setupObjectToolBarItem(remoteControlItem, i18n.tr("Remote control"), imageRemoteControl, () -> addMainView(new RemoteControlView(node, 0), true, false));
+   }
+
+   /**
+    * Check if remote control session can be opened by current user: system right to initiate TCP proxy sessions and control
+    * access to the node are needed, same as required by the server.
+    *
+    * @param rights effective rights of current user on the node
+    * @return true if remote control is allowed
+    */
+   private static boolean isRemoteControlAllowed(long rights)
+   {
+      return ((Registry.getSession().getUserSystemRights() & UserAccessRights.SYSTEM_ACCESS_SETUP_TCP_PROXY) != 0) &&
+            ((rights & UserAccessRights.OBJECT_ACCESS_CONTROL) != 0);
    }
 
    /**
@@ -884,6 +919,19 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
          {
             executeScriptItem.dispose();
             executeScriptItem = null;
+            headerArea.layout();
+         }
+
+         remoteControlAllowed = isRemoteControlAllowed(rights);
+         if (remoteControlAllowed && (remoteControlItem == null) && (remoteControlNode != null))
+         {
+            addRemoteControlItem();
+            headerArea.layout();
+         }
+         else if (!remoteControlAllowed && (remoteControlItem != null))
+         {
+            remoteControlItem.dispose();
+            remoteControlItem = null;
             headerArea.layout();
          }
       }

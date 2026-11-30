@@ -956,7 +956,7 @@ public class ObjectContextMenuManager extends MenuManager
       if (object instanceof Node)
       {
          Node node = (Node)object;
-         if (node.hasVNC())
+         if (node.hasVNC() && isTcpProxyAllowed(node))
          {
             menu.add(actionOpenRemoteControlView);
          }
@@ -1618,17 +1618,28 @@ public class ObjectContextMenuManager extends MenuManager
    }
 
    /**
+    * Check if user can set up TCP proxy session to given node (needed for remote control and SSH terminal): user should have
+    * system right to initiate TCP proxy sessions and control access to the node, same as required by the server.
+    *
+    * @param node node to check
+    * @return true if TCP proxy session to the node can be set up
+    */
+   private static boolean isTcpProxyAllowed(Node node)
+   {
+      return ((Registry.getSession().getUserSystemRights() & UserAccessRights.SYSTEM_ACCESS_SETUP_TCP_PROXY) != 0) &&
+            ((node.getEffectiveRights() & UserAccessRights.OBJECT_ACCESS_CONTROL) != 0);
+   }
+
+   /**
     * Check if SSH terminal can be opened for given node: node should have valid primary IP address and user should
-    * have rights to setup TCP proxy and control the node (same requirements as for TCP proxy setup on the server).
+    * have rights to set up TCP proxy session to the node.
     *
     * @param node node to check
     * @return true if SSH terminal can be opened
     */
    private static boolean isSshTerminalAllowed(Node node)
    {
-      return node.getPrimaryIP().isValidUnicastAddress() &&
-            ((Registry.getSession().getUserSystemRights() & UserAccessRights.SYSTEM_ACCESS_SETUP_TCP_PROXY) != 0) &&
-            ((node.getEffectiveRights() & UserAccessRights.OBJECT_ACCESS_CONTROL) != 0);
+      return node.getPrimaryIP().isValidUnicastAddress() && isTcpProxyAllowed(node);
    }
 
    /**
