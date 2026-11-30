@@ -23812,10 +23812,10 @@ components:
           description: Password
         cacheRetentionTime:
           type: integer
-          description: Cache retention time in milliseconds
+          description: Cache retention time in seconds
         requestTimeout:
           type: integer
-          description: Request timeout in milliseconds
+          description: Request timeout in seconds (0 = agent default of 10 seconds)
         headers:
           type: array
           items:
@@ -23861,10 +23861,10 @@ components:
           description: Password
         cacheRetentionTime:
           type: integer
-          description: Cache retention time in milliseconds
+          description: Cache retention time in seconds
         requestTimeout:
           type: integer
-          description: Request timeout in milliseconds (default 30000)
+          description: Request timeout in seconds (0 = agent default of 10 seconds; default 0)
         headers:
           type: array
           items:

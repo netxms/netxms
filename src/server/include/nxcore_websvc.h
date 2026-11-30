@@ -49,8 +49,8 @@ private:
    WebServiceAuthType m_authType;
    TCHAR *m_login;   // Or token for "bearer" auth
    TCHAR *m_password;
-   uint32_t m_cacheRetentionTime;  // milliseconds
-   uint32_t m_requestTimeout;      // milliseconds
+   uint32_t m_cacheRetentionTime;  // seconds
+   uint32_t m_requestTimeout;      // seconds, 0 = agent default (10 seconds)
    StringMap m_headers;
    uint32_t m_flags;
 
