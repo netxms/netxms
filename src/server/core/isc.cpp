@@ -162,7 +162,7 @@ static void ProcessingThread(ISCSession *session)
 			NXCP_MESSAGE *pRawMsgOut = response.serialize();
 			nxlog_debug_tag(DEBUG_TAG, 5, _T("%s sending message %s"), dbgPrefix, NXCPMessageCodeName(response.getCode(), buffer));
 			if (SendEx(sock, pRawMsgOut, ntohl(pRawMsgOut->size), 0, NULL) != (int)ntohl(pRawMsgOut->size))
-				nxlog_debug_tag(DEBUG_TAG, 5, _T("%s SendEx() failed in ProcessingThread(): %s"), dbgPrefix, strerror(WSAGetLastError()));
+				nxlog_debug_tag(DEBUG_TAG, 5, _T("%s SendEx() failed in ProcessingThread(): %s"), dbgPrefix, GetLastSocketErrorText(buffer, 256));
 
 			response.deleteAllFields();
 			MemFree(pRawMsgOut);
