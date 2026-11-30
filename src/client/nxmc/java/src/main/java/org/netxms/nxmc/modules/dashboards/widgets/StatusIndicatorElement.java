@@ -74,6 +74,7 @@ public class StatusIndicatorElement extends ElementWidget
 	private ViewRefreshController refreshController;
    private boolean requireScriptRun = false;
    private boolean requireDataCollection = false;
+   private boolean requireObjectSync = false;
    private List<StatusIndicatorElementWidget> elementWidgets = new ArrayList<>();
    private List<StatusIndicatorElementConfig> resolvedElements = new ArrayList<>();
 
@@ -114,7 +115,9 @@ public class StatusIndicatorElement extends ElementWidget
       // Check what types of data sources we have
       for(StatusIndicatorElementConfig e : config.getElements())
       {
-         if (e.getType() == StatusIndicatorConfig.ELEMENT_TYPE_SCRIPT)
+         if (e.getType() == StatusIndicatorConfig.ELEMENT_TYPE_OBJECT)
+            requireObjectSync = true;
+         else if (e.getType() == StatusIndicatorConfig.ELEMENT_TYPE_SCRIPT)
             requireScriptRun = true;
          else if ((e.getType() == StatusIndicatorConfig.ELEMENT_TYPE_DCI) || (e.getType() == StatusIndicatorConfig.ELEMENT_TYPE_DCI_TEMPLATE))
             requireDataCollection = true;
@@ -196,7 +199,7 @@ public class StatusIndicatorElement extends ElementWidget
 
             if (!relatedObjects.isEmpty())
             {
-               session.syncMissingObjects(relatedObjects, NXCSession.OBJECT_SYNC_WAIT);
+               session.syncMissingObjects(relatedObjects, getDashboardObjectId(), NXCSession.OBJECT_SYNC_WAIT | NXCSession.OBJECT_SYNC_ALLOW_PARTIAL);
             }
 
             runInUIThread(() -> {
@@ -257,12 +260,27 @@ public class StatusIndicatorElement extends ElementWidget
       if (elementWidgets.isEmpty())
          return; // Widgets not yet created
 
-      if (requireDataCollection || requireScriptRun)
+      if (requireDataCollection || requireScriptRun || requireObjectSync)
       {
          Job job = new Job(i18n.tr("Update status indicator"), view) {
             @Override
             protected void run(IProgressMonitor monitor) throws Exception
             {
+               if (requireObjectSync)
+               {
+                  // Objects readable only via the dashboard (delegated read) are kept as partial objects
+                  // and do not receive change notifications, so they have to be re-read on each refresh.
+                  // Fully readable objects are skipped by syncMissingObjects.
+                  List<Long> relatedObjects = new ArrayList<>();
+                  for(StatusIndicatorElementConfig e : resolvedElements)
+                  {
+                     if (e.getType() == StatusIndicatorConfig.ELEMENT_TYPE_OBJECT)
+                        relatedObjects.add(getEffectiveObjectId(e.getObjectId()));
+                  }
+                  if (!relatedObjects.isEmpty())
+                     session.syncMissingObjects(relatedObjects, getDashboardObjectId(), NXCSession.OBJECT_SYNC_WAIT | NXCSession.OBJECT_SYNC_ALLOW_PARTIAL);
+               }
+
                final Map<String, String> scriptData;
                if (requireScriptRun)
                {
@@ -331,7 +349,7 @@ public class StatusIndicatorElement extends ElementWidget
          switch(e.getType())
          {
             case StatusIndicatorConfig.ELEMENT_TYPE_OBJECT:
-               final AbstractObject object = session.findObjectById(getEffectiveObjectId(e.getObjectId()));
+               final AbstractObject object = session.findObjectById(getEffectiveObjectId(e.getObjectId()), true);
                w.setStatus((object != null) ? object.getStatus() : ObjectStatus.UNKNOWN);
                break;
             case StatusIndicatorConfig.ELEMENT_TYPE_SCRIPT:
