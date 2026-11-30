@@ -137,7 +137,7 @@ void MobileDeviceListenerThread()
  */
 void DumpMobileDeviceSessions(CONSOLE_CTX pCtx)
 {
-   static const TCHAR *cipherName[] = { _T("NONE"), _T("AES-256"), _T("BLOWFISH"), _T("IDEA"), _T("3DES"), _T("AES-128") };
+   static const TCHAR *cipherName[] = { _T("NONE"), _T("AES-256"), _T("BF-256"), _T("IDEA"), _T("3DES"), _T("AES-128"), _T("BF-128") };
 
    ConsolePrintf(pCtx, _T(" ID  | CIPHER   | USER                 | CLIENT\n"));
    ConsolePrintf(pCtx, _T("-----+----------+----------------------+----------------------------\n"));
