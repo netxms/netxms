@@ -282,7 +282,7 @@ bool Interface::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *prepa
       wchar_t suffixText[128];
       DBGetField(hResult, 0, 31, suffixText, 128);
       Trim(suffixText);
-      if (suffixText[0] == 0)
+      if (suffixText[0] != 0)
       {
          uint32_t suffix[16];
          size_t l = SnmpParseOID(suffixText, suffix, 16);
