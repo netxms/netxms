@@ -1219,18 +1219,20 @@ public class MainWindow extends Window implements MessageAreaHolder
     * @param objectId object id
     * @param dciId dci id
     * @param openEditor true to open DCI editor after navigation
+    * @return true if object was found and is shown in one of the perspectives
     */
-   public static void switchToObject(long objectId, long dciId, boolean openEditor)
+   public static boolean switchToObject(long objectId, long dciId, boolean openEditor)
    {
       AbstractObject object = Registry.getSession().findObjectById(objectId);
       if (object == null)
-         return;
+         return false;
 
       for (Perspective p : Registry.getPerspectives())
       {
          if (p instanceof ObjectsPerspective && ((ObjectsPerspective)p).showObject(object, dciId, openEditor))
-            break;
+            return true;
       }
+      return false;
    }
 
    /**
