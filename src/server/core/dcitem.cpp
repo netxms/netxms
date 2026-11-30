@@ -2713,6 +2713,19 @@ NXSL_Value *DCItem::getValueForNXSL(NXSL_VM *vm, int function, int sampleCount)
             value = vm->createValue();
          }
          break;
+      case F_SUM:
+         if (m_cacheLoaded && (m_cacheSize > 0))
+         {
+            ItemValue result;
+            CalculateItemValueTotal(&result, getTransformedDataType(), m_ppValueCache, std::min(m_cacheSize, static_cast<uint32_t>(sampleCount)));
+            value = vm->createValue(result.getString());
+            CastNXSLValue(value, getTransformedDataType());
+         }
+         else
+         {
+            value = vm->createValue();
+         }
+         break;
       case F_MEAN_DEVIATION:
          if (m_cacheLoaded && (m_cacheSize > 0))
          {
