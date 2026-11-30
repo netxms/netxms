@@ -90,7 +90,7 @@ void BusinessService::updateFromPrototype(const BusinessServicePrototype& protot
    if (m_objectStatusThreshhold != prototype.getObjectStatusThreshhold())
       updateThresholds(prototype.getObjectStatusThreshhold(), BusinessServiceCheckType::OBJECT);
    if (m_dciStatusThreshhold != prototype.getDciStatusThreshhold())
-      updateThresholds(prototype.getDciStatusThreshhold(), BusinessServiceCheckType::OBJECT);
+      updateThresholds(prototype.getDciStatusThreshhold(), BusinessServiceCheckType::DCI);
 
    lockProperties();
    m_objectStatusThreshhold = prototype.getObjectStatusThreshhold();
@@ -157,7 +157,7 @@ uint32_t BusinessService::modifyFromMessageInternal(const NXCPMessage& msg, Clie
    }
    if (msg.isFieldExist(VID_DCI_STATUS_THRESHOLD) && m_dciStatusThreshhold != msg.getFieldAsUInt32(VID_DCI_STATUS_THRESHOLD))
    {
-      updateThresholds(msg.getFieldAsUInt32(VID_DCI_STATUS_THRESHOLD), BusinessServiceCheckType::OBJECT);
+      updateThresholds(msg.getFieldAsUInt32(VID_DCI_STATUS_THRESHOLD), BusinessServiceCheckType::DCI);
    }
    return super::modifyFromMessageInternal(msg, session);
 }
