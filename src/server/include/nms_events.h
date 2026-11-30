@@ -708,7 +708,7 @@ public:
       return
          (m_startTime <= currentTimeBCD && currentTimeBCD <= m_endTime) && // Time is within range
          ((m_dateFilter & (_ULL(1) << localTime->tm_mday)) || ((m_dateFilter & _ULL(1)) && IsLastDayOfMonth(localTime))) && // Day of month is allowed
-         (m_dateFilter & (_ULL(1) << (localTime->tm_wday + 31))) && // Day of week is allowed
+         (m_dateFilter & (_ULL(1) << (((localTime->tm_wday + 6) % 7) + 32))) && // Day of week is allowed (bit 32 is Monday, bit 38 is Sunday)
          (m_dateFilter & (_ULL(1) << (localTime->tm_mon + 7 + 32))); // Month is allowed
    }
 
