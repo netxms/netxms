@@ -205,7 +205,7 @@ void Subnet::setCorrectMask(const InetAddress& addr)
 
 	m_ipAddress = addr;
 	m_flags &= ~SF_SYNTETIC_MASK;
-	setModified(MODIFY_OTHER);
+	setModified(MODIFY_COMMON_PROPERTIES | MODIFY_OTHER);
 	unlockProperties();
 
 	// Update address index outside of the properties lock to avoid lock order inversion: index readers
