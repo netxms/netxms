@@ -53,11 +53,9 @@ DebugTagTreeNode::DebugTagTreeNode(const TCHAR *value, size_t len)
 }
 
 /**
- * Get debug level from tree node, returns longest match (recursive). If objectSuffix is true, last element of the tag
- * is an object ID, and level set directly on the tag without it is used when neither object specific tag nor wildcard
- * matches.
+ * Get debug level from tree node, returns longest match (recursive)
  */
-int DebugTagTreeNode::getDebugLevel(const TCHAR *tag, bool objectSuffix) const
+int DebugTagTreeNode::getDebugLevel(const TCHAR *tag) const
 {
    if (tag == nullptr)
    {
@@ -74,14 +72,10 @@ int DebugTagTreeNode::getDebugLevel(const TCHAR *tag, bool objectSuffix) const
 
    DebugTagTreeNode *child = m_children->get(tag, len);
    if (child != NULL)
-      result = child->getDebugLevel((ptr != NULL) ? ptr + 1 : NULL, objectSuffix);
+      result = child->getDebugLevel((ptr != NULL) ? ptr + 1 : NULL);
 
    if ((result == -1) && m_wildcard)
       return m_wildcardLevel;
-
-   // Remaining part of the tag is object ID
-   if ((result == -1) && objectSuffix && (ptr == NULL) && m_direct)
-      return m_directLevel;
 
    return result;
 }
@@ -207,21 +201,11 @@ int DebugTagTree::getDebugLevel(const TCHAR *tags)
    }
    else
    {
-      result = m_root->getDebugLevel(tags, false);
+      result = m_root->getDebugLevel(tags);
       if (result == -1)
          result = 0;
    }
    return result;
-}
-
-/**
- * Get debug level from tree for tag with object ID as last element. Level set on tag without object ID applies
- * unless there is more specific match (for given object ID or for all object IDs with tag.*).
- */
-int DebugTagTree::getObjectDebugLevel(const TCHAR *tags)
-{
-   int result = m_root->getDebugLevel(tags, true);
-   return (result == -1) ? 0 : result;
 }
 
 /**
