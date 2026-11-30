@@ -123,7 +123,7 @@ void MobileDeviceSession::readThread()
          break;
       }
 
-      if (nxlog_get_debug_level() >= 8)
+      if (nxlog_get_debug_level_tag_object(L"mobile.session", m_id) >= 8)
       {
          String msgDump = NXCPMessage::dump(receiver.getRawMessageBuffer(), NXCP_VERSION);
          debugPrintf(8, _T("Message dump:\n%s"), (const TCHAR *)msgDump);
@@ -245,7 +245,7 @@ void MobileDeviceSession::sendMessage(const NXCPMessage& msg)
    TCHAR szBuffer[128];
 	debugPrintf(6, _T("Sending message %s"), NXCPMessageCodeName(msg.getCode(), szBuffer));
 	NXCP_MESSAGE *rawMsg = msg.serialize();
-   if (nxlog_get_debug_level() >= 8)
+   if (nxlog_get_debug_level_tag_object(L"mobile.session", m_id) >= 8)
    {
       String msgDump = NXCPMessage::dump(rawMsg, NXCP_VERSION);
       debugPrintf(8, _T("Message dump:\n%s"), (const TCHAR *)msgDump);
