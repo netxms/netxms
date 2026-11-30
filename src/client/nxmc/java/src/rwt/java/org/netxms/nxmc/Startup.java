@@ -25,6 +25,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.commons.codec.binary.Base64;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.dialogs.MessageDialog;
@@ -97,11 +98,12 @@ public class Startup implements EntryPoint, StartupParameters
 {
    public static final String LOGIN_COOKIE_NAME = "nxmcSessionLogin";
 
+   private static final String ACTIVITY_TIMESTAMP_PROPERTY = "ActivityTimestamp";
+
    private static final Logger logger = LoggerFactory.getLogger(Startup.class);
 
    private I18n i18n = LocalizationHelper.getI18n(Startup.class);
    private Display display;
-   private volatile long activityTimestamp = System.currentTimeMillis();
 
    static
    {
@@ -332,8 +334,19 @@ public class Startup implements EntryPoint, StartupParameters
       ServerPushSession pushSession = new ServerPushSession();
       pushSession.start();
 
-      if (popoutId == null)
-         setInactivityHandler(session.getClientConfigurationHintAsInt("InactivityTimeout", 0));
+      int inactivityTimeout = session.getClientConfigurationHintAsInt("InactivityTimeout", 0);
+      if (inactivityTimeout > 0)
+      {
+         // Timestamp is kept in registry storage shared with pop-out windows, so input in any of them counts as activity
+         if (popoutId == null)
+            setInactivityHandler(inactivityTimeout);
+         else
+            startActivityTracker((AtomicLong)Registry.getProperty(ACTIVITY_TIMESTAMP_PROPERTY));
+      }
+      else
+      {
+         logger.debug("User inactivity timer not set");
+      }
 
       logger.debug("About to open {} window", (window instanceof MainWindow) ? "main" : "pop-out");
       window.open();
@@ -347,31 +360,15 @@ public class Startup implements EntryPoint, StartupParameters
    }
 
    /**
-    * Set session inactivity handler.
+    * Set session inactivity handler. Must be called only by window that owns client session.
     *
-    * @param display current display
     * @param inactivityTimeout inactivity timeout in seconds
     */
    private void setInactivityHandler(int inactivityTimeout)
    {
-      if (inactivityTimeout <= 0)
-      {
-         logger.debug("User inactivity timer not set");
-         return;
-      }
-
-      // Widget events are not used as activity indicator: RWT sends mouse and key events to the server
-      // only for widgets that listen for them, and fires Modify, FocusIn, Selection etc. on programmatic
-      // changes as well. Real user input is reported by client side script (activitytracker.js).
-      RemoteObject activityTracker = RWT.getUISession().getConnection().createRemoteObject("netxms.ActivityTracker");
-      activityTracker.setHandler(new AbstractOperationHandler() {
-         @Override
-         public void handleNotify(String event, JsonObject properties)
-         {
-            activityTimestamp = System.currentTimeMillis();
-         }
-      });
-      activityTracker.listen("activity", true);
+      final AtomicLong activityTimestamp = new AtomicLong(System.currentTimeMillis());
+      Registry.setProperty(ACTIVITY_TIMESTAMP_PROPERTY, activityTimestamp);
+      startActivityTracker(activityTimestamp);
 
       final long inactivityTimeoutMs = inactivityTimeout * 1000L;
       Thread thread = new Thread(() -> {
@@ -385,7 +382,7 @@ public class Startup implements EntryPoint, StartupParameters
             catch(InterruptedException e)
             {
             }
-            if (activityTimestamp < System.currentTimeMillis() - inactivityTimeoutMs)
+            if (activityTimestamp.get() < System.currentTimeMillis() - inactivityTimeoutMs)
             {
                logger.debug("User inactivity timer fired");
                Registry.getSession(display).disconnectInactiveSession();
@@ -395,6 +392,30 @@ public class Startup implements EntryPoint, StartupParameters
       }, "InactivityTimer");
       thread.setDaemon(true);
       thread.start();
+   }
+
+   /**
+    * Start tracking user input in current window.
+    *
+    * @param activityTimestamp timestamp of last user activity to update
+    */
+   private static void startActivityTracker(final AtomicLong activityTimestamp)
+   {
+      if (activityTimestamp == null)
+         return;
+
+      // Widget events are not used as activity indicator: RWT sends mouse and key events to the server
+      // only for widgets that listen for them, and fires Modify, FocusIn, Selection etc. on programmatic
+      // changes as well. Real user input is reported by client side script (activitytracker.js).
+      RemoteObject activityTracker = RWT.getUISession().getConnection().createRemoteObject("netxms.ActivityTracker");
+      activityTracker.setHandler(new AbstractOperationHandler() {
+         @Override
+         public void handleNotify(String event, JsonObject properties)
+         {
+            activityTimestamp.set(System.currentTimeMillis());
+         }
+      });
+      activityTracker.listen("activity", true);
    }
 
    /**
