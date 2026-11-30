@@ -1,0 +1,9 @@
+#
+# Makefile.w32 - assess (compliance assessment module) for Windows/MinGW
+# Part of NetXMS project
+#
+
+MODULE = assess
+SOURCES = $(wildcard *.cpp)
+
+include $(TOPDIR)/src/server/module-common.mk

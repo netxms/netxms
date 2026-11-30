@@ -139,6 +139,7 @@ SERVER_DIRS = \
     src/server/tools \
     src/server/webapi \
     src/server/aitools \
+    src/server/assess \
     src/server/devbackup \
     src/server/wcc \
     src/server/wlcbridge \

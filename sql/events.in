@@ -2377,6 +2377,50 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'   4) macAddress - MAC address of access point' CONCAT CRLF CONCAT
 		'   5) matchType - How node was matched (mac or ip)'
 	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_POLICY_VIOLATION_OPENED, 'SYS_POLICY_VIOLATION_OPENED', '3a0e949b-fb96-42c7-84eb-07300c486bf8',
+		EVENT_SEVERITY_WARNING, 1,
+		'Compliance policy "%<policyTitle>" is violated',
+		'Generated when violation of compliance policy is detected on the object and policy severity is at or above configured threshold. Not generated for suppressed findings and on first evaluation of the object or of newly assigned policy.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) policyId - Policy ID' CONCAT CRLF CONCAT
+		'   2) policyTitle - Policy title' CONCAT CRLF CONCAT
+		'   3) severity - Policy severity after assignment override (normal, warning, minor, major, critical)' CONCAT CRLF CONCAT
+		'   4) findingId - Finding ID' CONCAT CRLF CONCAT
+		'   5) componentIndex - Component index (-1 for object itself)'
+	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_POLICY_VIOLATION_RESOLVED, 'SYS_POLICY_VIOLATION_RESOLVED', '3dd24728-2596-4b86-8fb0-eee3162fa40d',
+		EVENT_SEVERITY_NORMAL, 1,
+		'Violation of compliance policy "%<policyTitle>" is resolved',
+		'Generated when previously reported violation of compliance policy no longer exists: object became compliant, finding was suppressed, or object left the scope of the policy.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) policyId - Policy ID' CONCAT CRLF CONCAT
+		'   2) policyTitle - Policy title' CONCAT CRLF CONCAT
+		'   3) severity - Policy severity after assignment override (normal, warning, minor, major, critical)' CONCAT CRLF CONCAT
+		'   4) findingId - Finding ID' CONCAT CRLF CONCAT
+		'   5) componentIndex - Component index (-1 for object itself)'
+	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_ASSESSMENT_SUMMARY, 'SYS_ASSESSMENT_SUMMARY', '94338471-0fbd-4265-8dd0-16731aba1fc0',
+		EVENT_SEVERITY_NORMAL, 1,
+		'Compliance assessment completed (%<violations> violations, %<notAssessable> not assessable)',
+		'Generated after evaluation of compliance policies for the object when results were changed and were not reported by individual events.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) policies - Number of policies evaluated' CONCAT CRLF CONCAT
+		'   2) compliant - Number of compliant results' CONCAT CRLF CONCAT
+		'   3) violations - Number of violations' CONCAT CRLF CONCAT
+		'   4) notAssessable - Number of results that cannot be assessed' CONCAT CRLF CONCAT
+		'   5) suppressed - Number of suppressed findings' CONCAT CRLF CONCAT
+		'   6) violationsNormal - Number of violations with severity normal' CONCAT CRLF CONCAT
+		'   7) violationsWarning - Number of violations with severity warning' CONCAT CRLF CONCAT
+		'   8) violationsMinor - Number of violations with severity minor' CONCAT CRLF CONCAT
+		'   9) violationsMajor - Number of violations with severity major' CONCAT CRLF CONCAT
+		'   10) violationsCritical - Number of violations with severity critical'
+	);
 
 /*
 ** SNMP traps

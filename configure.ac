@@ -4878,6 +4878,7 @@ AC_CONFIG_FILES([
 	src/server/include/Makefile
 	src/server/docker/Makefile
 	src/server/ntopng/Makefile
+	src/server/assess/Makefile
 	src/server/kpidirect/Makefile
 	src/server/leef/Makefile
 	src/server/jira/Makefile

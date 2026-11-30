@@ -24,6 +24,124 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.24 to 71.25
+ */
+static bool H_UpgradeFromV24()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE assess_policies ("
+      L"   policy_id varchar(127) not null,"
+      L"   rev integer not null,"
+      L"   definition $SQL:TEXT not null,"
+      L"   enabled char(1) not null,"
+      L"   PRIMARY KEY(policy_id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE assess_assignments ("
+      L"   id integer not null,"
+      L"   policy_id varchar(127) not null,"
+      L"   selection $SQL:TEXT not null,"
+      L"   severity_override integer not null,"
+      L"   enabled char(1) not null,"
+      L"   created_by integer not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE assess_findings ("
+      L"   id $SQL:INT64 not null,"
+      L"   object_id integer not null,"
+      L"   component_index integer not null,"
+      L"   source_type char(1) not null,"
+      L"   source_id varchar(127) not null,"
+      L"   source_sub_id varchar(127) null,"
+      L"   result char(1) not null,"
+      L"   reason integer not null,"
+      L"   severity integer not null,"
+      L"   evidence $SQL:TEXT null,"
+      L"   first_seen integer not null,"
+      L"   last_changed integer not null,"
+      L"   last_evaluated integer not null,"
+      L"   PRIMARY KEY(id))"));
+   CHK_EXEC(SQLQuery(L"CREATE INDEX idx_assess_findings_object ON assess_findings(object_id)"));
+   CHK_EXEC(SQLQuery(L"CREATE INDEX idx_assess_findings_source ON assess_findings(source_type,source_id)"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE assess_suppressions ("
+      L"   id integer not null,"
+      L"   object_id integer not null,"
+      L"   component_index integer not null,"
+      L"   source_type char(1) not null,"
+      L"   source_id varchar(127) not null,"
+      L"   source_sub_id varchar(127) null,"
+      L"   user_id integer not null,"
+      L"   suppression_time integer not null,"
+      L"   comments $SQL:TEXT null,"
+      L"   PRIMARY KEY(id))"));
+   CHK_EXEC(SQLQuery(L"CREATE INDEX idx_assess_suppr_object ON assess_suppressions(object_id)"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE assess_object_state ("
+      L"   object_id integer not null,"
+      L"   firmware_hash varchar(64) null,"
+      L"   config_hash varchar(64) null,"
+      L"   policies_hash varchar(64) null,"
+      L"   last_evaluated integer not null,"
+      L"   PRIMARY KEY(object_id))"));
+
+   CHK_EXEC(CreateConfigParam(L"Assessment.Events.SeverityThreshold", L"3",
+         L"Minimal severity of compliance policy for generating individual events on violation (SYS_POLICY_VIOLATION_OPENED and SYS_POLICY_VIOLATION_RESOLVED). Violations of policies with lower severity are reported only by SYS_ASSESSMENT_SUMMARY event.",
+         nullptr, 'C', true, false, false, false));
+   CHK_EXEC(SQLBatch(
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.SeverityThreshold','0','Normal')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.SeverityThreshold','1','Warning')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.SeverityThreshold','2','Minor')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.SeverityThreshold','3','Major')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.SeverityThreshold','4','Critical')\n"
+      L"<END>"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_POLICY_VIOLATION_OPENED, L"SYS_POLICY_VIOLATION_OPENED",
+            EVENT_SEVERITY_WARNING, EF_LOG, L"3a0e949b-fb96-42c7-84eb-07300c486bf8",
+            L"Compliance policy \"%<policyTitle>\" is violated",
+            L"Generated when violation of compliance policy is detected on the object and policy severity is at or above configured threshold. Not generated for suppressed findings and on first evaluation of the object or of newly assigned policy.\r\n"
+            L"Parameters:\r\n"
+            L"   1) policyId - Policy ID\r\n"
+            L"   2) policyTitle - Policy title\r\n"
+            L"   3) severity - Policy severity after assignment override (normal, warning, minor, major, critical)\r\n"
+            L"   4) findingId - Finding ID\r\n"
+            L"   5) componentIndex - Component index (-1 for object itself)"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_POLICY_VIOLATION_RESOLVED, L"SYS_POLICY_VIOLATION_RESOLVED",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"3dd24728-2596-4b86-8fb0-eee3162fa40d",
+            L"Violation of compliance policy \"%<policyTitle>\" is resolved",
+            L"Generated when previously reported violation of compliance policy no longer exists: object became compliant, finding was suppressed, or object left the scope of the policy.\r\n"
+            L"Parameters:\r\n"
+            L"   1) policyId - Policy ID\r\n"
+            L"   2) policyTitle - Policy title\r\n"
+            L"   3) severity - Policy severity after assignment override (normal, warning, minor, major, critical)\r\n"
+            L"   4) findingId - Finding ID\r\n"
+            L"   5) componentIndex - Component index (-1 for object itself)"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_ASSESSMENT_SUMMARY, L"SYS_ASSESSMENT_SUMMARY",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"94338471-0fbd-4265-8dd0-16731aba1fc0",
+            L"Compliance assessment completed (%<violations> violations, %<notAssessable> not assessable)",
+            L"Generated after evaluation of compliance policies for the object when results were changed and were not reported by individual events.\r\n"
+            L"Parameters:\r\n"
+            L"   1) policies - Number of policies evaluated\r\n"
+            L"   2) compliant - Number of compliant results\r\n"
+            L"   3) violations - Number of violations\r\n"
+            L"   4) notAssessable - Number of results that cannot be assessed\r\n"
+            L"   5) suppressed - Number of suppressed findings\r\n"
+            L"   6) violationsNormal - Number of violations with severity normal\r\n"
+            L"   7) violationsWarning - Number of violations with severity warning\r\n"
+            L"   8) violationsMinor - Number of violations with severity minor\r\n"
+            L"   9) violationsMajor - Number of violations with severity major\r\n"
+            L"   10) violationsCritical - Number of violations with severity critical"));
+
+   CHK_EXEC(SetMinorSchemaVersion(25));
+   return true;
+}
+
+/**
  * Upgrade from 71.23 to 71.24
  */
 static bool H_UpgradeFromV23()
@@ -549,6 +667,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 24, 71, 25, H_UpgradeFromV24 },
    { 23, 71, 24, H_UpgradeFromV23 },
    { 22, 71, 23, H_UpgradeFromV22 },
    { 21, 71, 22, H_UpgradeFromV21 },

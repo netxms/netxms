@@ -4105,3 +4105,86 @@ CREATE TABLE observation_point_hosts
    last_seen integer not null,
    PRIMARY KEY(point_id,host_key)
 ) TABLE_TYPE;
+
+/**
+ * Compliance policies (assessment module)
+ */
+CREATE TABLE assess_policies
+(
+   policy_id varchar(127) not null,
+   rev integer not null,
+   definition SQL_TEXT not null,
+   enabled char(1) not null,
+   PRIMARY KEY(policy_id)
+) TABLE_TYPE;
+
+/**
+ * Compliance policy assignments
+ */
+CREATE TABLE assess_assignments
+(
+   id integer not null,
+   policy_id varchar(127) not null,
+   selection SQL_TEXT not null,
+   severity_override integer not null,  // -1 = use policy severity
+   enabled char(1) not null,
+   created_by integer not null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
+ * Assessment findings
+ */
+CREATE TABLE assess_findings
+(
+   id SQL_INT64 not null,
+   object_id integer not null,
+   component_index integer not null,  // -1 = object itself
+   source_type char(1) not null,  // 0 = policy
+   source_id varchar(127) not null,
+   source_sub_id varchar(127) null,
+   result char(1) not null,  // 0 = pass, 1 = fail, 2 = unknown
+   reason integer not null,  // why result is unknown, 0 = no reason
+   severity integer not null,
+   evidence SQL_TEXT null,
+   first_seen integer not null,
+   last_changed integer not null,
+   last_evaluated integer not null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+CREATE INDEX idx_assess_findings_object ON assess_findings(object_id);
+
+CREATE INDEX idx_assess_findings_source ON assess_findings(source_type,source_id);
+
+/**
+ * Suppressions of assessment findings
+ */
+CREATE TABLE assess_suppressions
+(
+   id integer not null,
+   object_id integer not null,
+   component_index integer not null,  // -1 = object itself
+   source_type char(1) not null,  // 0 = policy
+   source_id varchar(127) not null,
+   source_sub_id varchar(127) null,
+   user_id integer not null,
+   suppression_time integer not null,
+   comments SQL_TEXT null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+CREATE INDEX idx_assess_suppr_object ON assess_suppressions(object_id);
+
+/**
+ * Per-object assessment state
+ */
+CREATE TABLE assess_object_state
+(
+   object_id integer not null,
+   firmware_hash varchar(64) null,
+   config_hash varchar(64) null,
+   policies_hash varchar(64) null,
+   last_evaluated integer not null,
+   PRIMARY KEY(object_id)
+) TABLE_TYPE;
