@@ -155,7 +155,7 @@ bool DebugTagTreeNode::remove(const TCHAR *tag)
       m_directLevel = 0;
    }
 
-   return (m_children->size() == 0) && !m_wildcard;
+   return (m_children->size() == 0) && !m_wildcard && !m_direct;
 }
 
 /**
