@@ -917,6 +917,9 @@ bool User::deleteFromDatabase(DB_HANDLE hdb)
       success = ExecuteQueryOnObject(hdb, m_id, _T("DELETE FROM dci_summary_table_acl WHERE user_id=?"));
 
    if (success)
+      success = ExecuteQueryOnObject(hdb, m_id, _T("DELETE FROM object_access_snapshot WHERE user_id=?"));
+
+   if (success)
       DBCommit(hdb);
    else
       DBRollback(hdb);

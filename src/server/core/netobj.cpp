@@ -595,6 +595,8 @@ bool NetObj::deleteFromDatabase(DB_HANDLE hdb)
    if (success)
       success = executeQueryOnObject(hdb, _T("DELETE FROM dashboard_associations WHERE object_id=?"));
    if (success)
+      success = executeQueryOnObject(hdb, _T("DELETE FROM object_access_snapshot WHERE object_id=?"));
+   if (success)
       success = DeleteAIMemoryForScope(hdb, AIMemoryScope::OBJECT, m_id);
 
    // Delete events
