@@ -101,6 +101,25 @@ public:
       snapshot->text.appendUtf8String(json_string_value(text));
       return ConfigState::AVAILABLE;
    }
+
+   virtual ScriptOutcome runScript(const wchar_t *name, StringBuffer *errorText) const override
+   {
+      char utf8name[256];
+      size_t bytes = wchar_to_utf8(name, -1, utf8name, sizeof(utf8name) - 1);
+      utf8name[bytes] = 0;
+
+      const char *outcome = json_object_get_string_utf8(json_object_get(m_definition, "scripts"), utf8name, "");
+      if (!strcmp(outcome, "true"))
+         return ScriptOutcome::RETURNED_TRUE;
+      if (!strcmp(outcome, "false"))
+         return ScriptOutcome::RETURNED_FALSE;
+      if (!strcmp(outcome, "null"))
+         return ScriptOutcome::NO_RESULT;
+      if (!strcmp(outcome, "timeout"))
+         return ScriptOutcome::TIMEOUT;
+      errorText->append((*outcome != 0) ? L"Script execution error" : L"Script not found");
+      return ScriptOutcome::FAILED;
+   }
 };
 
 /**

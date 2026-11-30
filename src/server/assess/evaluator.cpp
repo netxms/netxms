@@ -60,6 +60,12 @@ const char *AssessmentReasonName(AssessmentReason reason)
          return "no-config-dialect";
       case AssessmentReason::BLOCK_NOT_SUPPORTED:
          return "block-not-supported";
+      case AssessmentReason::SCRIPT_ERROR:
+         return "script-error";
+      case AssessmentReason::SCRIPT_NO_RESULT:
+         return "script-no-result";
+      case AssessmentReason::SCRIPT_TIMEOUT:
+         return "script-timeout";
       default:
          return "none";
    }
@@ -589,6 +595,55 @@ static AssessmentCondition *ParseConfigCondition(json_t *leaf, StringBuffer *err
 }
 
 /**
+ * Leaf condition "nxsl": result of library script executed for the object
+ */
+class ScriptCondition : public AssessmentCondition
+{
+private:
+   MutableString m_script;
+
+public:
+   ScriptCondition(const String& script) : m_script(script) { }
+
+   virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const override;
+};
+
+/**
+ * Evaluate script condition
+ */
+ConditionOutcome ScriptCondition::evaluate(const AssessmentSubject& subject, json_t *evidence) const
+{
+   StringBuffer errorText;
+   ConditionOutcome outcome(ConditionResult::UNKNOWN, AssessmentReason::SCRIPT_ERROR);
+   switch(subject.runScript(m_script, &errorText))
+   {
+      case ScriptOutcome::RETURNED_TRUE:
+         outcome = ConditionOutcome(ConditionResult::MET);
+         break;
+      case ScriptOutcome::RETURNED_FALSE:
+         outcome = ConditionOutcome(ConditionResult::NOT_MET);
+         break;
+      case ScriptOutcome::NO_RESULT:
+         outcome.reason = AssessmentReason::SCRIPT_NO_RESULT;
+         break;
+      case ScriptOutcome::TIMEOUT:
+         outcome.reason = AssessmentReason::SCRIPT_TIMEOUT;
+         break;
+      default:
+         break;
+   }
+
+   json_t *e = json_object();
+   json_object_set_new(e, "type", json_string("nxsl"));
+   json_object_set_new(e, "script", json_string_w(m_script));
+   if (!errorText.isEmpty())
+      json_object_set_new(e, "error", json_string_w(errorText));
+   json_object_set_new(e, "result", json_string(ConditionResultName(outcome.result)));
+   json_array_append_new(evidence, e);
+   return outcome;
+}
+
+/**
  * Parse "firmware" leaf
  */
 static AssessmentCondition *ParseFirmwareCondition(json_t *leaf, StringBuffer *error)
@@ -723,6 +778,16 @@ AssessmentCondition *AssessmentCondition::parse(json_t *definition, StringBuffer
 
    if (!strcmp(type, "config"))
       return ParseConfigCondition(body, error);
+
+   if (!strcmp(type, "nxsl"))
+   {
+      if (!json_is_string(body) || (*json_string_value(body) == 0))
+      {
+         error->append(L"\"nxsl\" condition must be a name of library script");
+         return nullptr;
+      }
+      return new ScriptCondition(String(json_string_value(body), "utf8"));
+   }
 
    error->appendFormattedString(L"unknown condition type \"%hs\"", type);
    return nullptr;

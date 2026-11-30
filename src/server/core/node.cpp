@@ -17910,6 +17910,19 @@ static FlagNameMapping s_capabilityMapping[] =
 };
 
 /**
+ * Get node capability flag by its name in JSON representation of the node. Returns 0 if name is not known.
+ */
+uint64_t NXCORE_EXPORTABLE NodeCapabilityFromName(const char *name)
+{
+   for(int i = 0; s_capabilityMapping[i].name != nullptr; i++)
+   {
+      if (!strcmp(s_capabilityMapping[i].name, name))
+         return s_capabilityMapping[i].bit;
+   }
+   return 0;
+}
+
+/**
  * Node state flag to JSON field name mapping
  */
 static FlagNameMapping s_stateMapping[] =

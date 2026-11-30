@@ -4013,6 +4013,7 @@ unique_ptr<ObjectArray<ObservationPointHostRecord>> NXCORE_EXPORTABLE GetObserva
 unique_ptr<ObjectArray<ObservationPointHostRecord>> NXCORE_EXPORTABLE GetObservationPointMatchedHosts(uint32_t pointId);
 void NXCORE_EXPORTABLE GetObservationPointIdsForNode(uint32_t nodeId, IntegerArray<uint32_t> *pointIds);
 bool NXCORE_EXPORTABLE IsNodeObserved(uint32_t nodeId);
+uint64_t NXCORE_EXPORTABLE NodeCapabilityFromName(const char *name);
 uint32_t NXCORE_EXPORTABLE GetObservationPointActiveHosts(ObservationPoint *point, uint32_t userId, shared_ptr<Table> *table);
 DataCollectionError NXCORE_EXPORTABLE GetObservationPointHostMetric(Node *node, const wchar_t *name, wchar_t *buffer, size_t size);
 DataCollectionError NXCORE_EXPORTABLE GetObservationPointHostTable(Node *node, const wchar_t *name, shared_ptr<Table> *table);

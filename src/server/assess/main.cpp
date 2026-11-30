@@ -29,6 +29,70 @@
 DEFINE_MODULE_METADATA("ASSESS", "Raden Solutions", NETXMS_VERSION_STRING_A, NETXMS_BUILD_TAG_A)
 
 /**
+ * Console command "assess evaluate <object> <condition>": evaluate condition given as JSON against an object
+ */
+static void EvaluateConditionCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t buffer[256];
+   const wchar_t *definition = ExtractWord(arg, buffer);
+   shared_ptr<NetObj> object = FindObjectById(wcstoul(buffer, nullptr, 0));
+   if (object == nullptr)
+   {
+      console->print(L"Invalid object ID\n");
+      return;
+   }
+
+   char *utf8definition = UTF8StringFromWideString(definition);
+   json_error_t jsonError;
+   json_t *json = json_loads(utf8definition, 0, &jsonError);
+   MemFree(utf8definition);
+   if (json == nullptr)
+   {
+      console->printf(L"Cannot parse condition (%hs)\n", jsonError.text);
+      return;
+   }
+
+   StringBuffer error;
+   AssessmentCondition *condition = AssessmentCondition::parse(json, &error);
+   json_decref(json);
+   if (condition == nullptr)
+   {
+      console->printf(L"Invalid condition (%s)\n", error.cstr());
+      return;
+   }
+
+   json_t *evidence = json_array();
+   ConditionOutcome outcome = condition->evaluate(ObjectSubject(object), evidence);
+   delete condition;
+
+   console->printf(L"Result:   %hs\n", ConditionResultName(outcome.result));
+   if (outcome.result == ConditionResult::UNKNOWN)
+      console->printf(L"Reason:   %hs\n", AssessmentReasonName(outcome.reason));
+   char *text = json_dumps(evidence, JSON_COMPACT);
+   console->printf(L"Evidence: %hs\n", text);
+   MemFree(text);
+   json_decref(evidence);
+}
+
+/**
+ * Process server console command
+ */
+static bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
+{
+   wchar_t buffer[256];
+   const wchar_t *arg = ExtractWord(command, buffer);
+   if (!IsCommand(L"ASSESS", buffer, 6))
+      return false;
+
+   arg = ExtractWord(arg, buffer);
+   if (IsCommand(L"EVALUATE", buffer, 2))
+      EvaluateConditionCommand(console, arg);
+   else
+      console->print(L"Invalid ASSESS module command\n");
+   return true;
+}
+
+/**
  * Initialize module
  */
 static bool InitModule(Config *config)
@@ -46,6 +110,7 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
    module->dwSize = sizeof(NXMODULE);
    wcscpy(module->name, L"ASSESS");
    module->pfInitialize = InitModule;
+   module->pfProcessServerConsoleCommand = ProcessModuleConsoleCommand;
    return true;
 }
 

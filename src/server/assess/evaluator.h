@@ -57,7 +57,10 @@ enum class AssessmentReason
    NO_BACKUP = 4,                   // Object has no stored configuration from requested source
    BINARY_BACKUP = 5,               // Stored configuration is binary
    NO_CONFIG_DIALECT = 6,           // Configuration dialect of the object is not known
-   BLOCK_NOT_SUPPORTED = 7          // Condition is restricted to a block, but configuration dialect has no blocks
+   BLOCK_NOT_SUPPORTED = 7,         // Condition is restricted to a block, but configuration dialect has no blocks
+   SCRIPT_ERROR = 8,                // Script cannot be found, compiled or executed
+   SCRIPT_NO_RESULT = 9,            // Script returned null
+   SCRIPT_TIMEOUT = 10              // Script execution was stopped on timeout
 };
 
 /**
@@ -103,6 +106,18 @@ struct ConfigSnapshot
       backupId = 0;
       timestamp = 0;
    }
+};
+
+/**
+ * Outcome of script execution
+ */
+enum class ScriptOutcome
+{
+   RETURNED_TRUE,
+   RETURNED_FALSE,
+   NO_RESULT,     // Script returned null
+   FAILED,        // Script cannot be found, compiled or executed
+   TIMEOUT
 };
 
 /**
@@ -163,6 +178,11 @@ public:
     * Get latest stored configuration of the object. Backup ID and time are set unless there is no backup.
     */
    virtual ConfigState getConfiguration(ConfigSource source, ConfigSnapshot *snapshot) const = 0;
+
+   /**
+    * Run library script with the object as $object. Error text is set when script has failed.
+    */
+   virtual ScriptOutcome runScript(const wchar_t *name, StringBuffer *errorText) const = 0;
 };
 
 /**

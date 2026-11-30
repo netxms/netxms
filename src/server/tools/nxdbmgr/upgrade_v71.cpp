@@ -99,6 +99,10 @@ static bool H_UpgradeFromV24()
       L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.SeverityThreshold','4','Critical')\n"
       L"<END>"));
 
+   CHK_EXEC(CreateConfigParam(L"Assessment.ScriptTimeout", L"10",
+         L"Maximum execution time of library script used as condition in compliance policy. Script that runs longer is stopped and its result is unknown.",
+         L"seconds", 'I', true, false, false, false));
+
    CHK_EXEC(CreateEventTemplate(EVENT_POLICY_VIOLATION_OPENED, L"SYS_POLICY_VIOLATION_OPENED",
             EVENT_SEVERITY_WARNING, EF_LOG, L"3a0e949b-fb96-42c7-84eb-07300c486bf8",
             L"Compliance policy \"%<policyTitle>\" is violated",

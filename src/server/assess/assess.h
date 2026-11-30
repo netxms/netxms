@@ -25,6 +25,7 @@
 
 #include <nms_core.h>
 #include <nxmodule.h>
+#include "evaluator.h"
 
 #define DEBUG_TAG_ASSESS   L"assess"
 
@@ -32,5 +33,22 @@
  * Server component ID reported to clients when module is loaded
  */
 #define ASSESSMENT_COMPONENT   L"ASSESS"
+
+/**
+ * Assessment subject backed by server object
+ */
+class ObjectSubject : public AssessmentSubject
+{
+private:
+   shared_ptr<NetObj> m_object;
+
+public:
+   ObjectSubject(const shared_ptr<NetObj>& object) : m_object(object) { }
+
+   virtual StructArray<FirmwareInfo> getFirmware() const override;
+   virtual AttributeState getAttribute(const wchar_t *name, StringBuffer *value) const override;
+   virtual ConfigState getConfiguration(ConfigSource source, ConfigSnapshot *snapshot) const override;
+   virtual ScriptOutcome runScript(const wchar_t *name, StringBuffer *errorText) const override;
+};
 
 #endif
