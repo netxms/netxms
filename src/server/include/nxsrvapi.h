@@ -1911,6 +1911,18 @@ enum class FirmwareVersionOrder
 };
 
 /**
+ * Configuration dialect: how stored device configuration text is split into lines and blocks
+ */
+enum class ConfigDialect
+{
+   NONE = 0,      // Structure of configuration is not known
+   INDENT = 1,    // Hierarchy by indentation
+   JUNOS = 2,     // Juniper Junos OS: brace-form configuration is converted to "set" lines
+   ROUTEROS = 3,  // MikroTik RouterOS export: "/path" header lines open blocks
+   FLAT = 4       // No hierarchy, every line is top level
+};
+
+/**
  * Firmware platform: firmware or operating system product line whose versions are comparable with one scheme
  */
 struct FirmwarePlatform
@@ -1919,10 +1931,12 @@ struct FirmwarePlatform
    const wchar_t *vendor;  // Vendor ID, empty string if platform is not bound to single vendor
    const wchar_t *name;    // Display name
    FirmwareVersionScheme scheme;
+   ConfigDialect configDialect;   // Dialect of device configuration on this platform
 };
 
 const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *id);
 bool LIBNXSRV_EXPORTABLE ParseFirmwareVersionSchemeName(const wchar_t *name, FirmwareVersionScheme *scheme);
+const wchar_t LIBNXSRV_EXPORTABLE *ConfigDialectName(ConfigDialect dialect);
 
 bool LIBNXSRV_EXPORTABLE IsValidFirmwareVersion(FirmwareVersionScheme scheme, const wchar_t *version);
 FirmwareVersionOrder LIBNXSRV_EXPORTABLE CompareFirmwareVersions(FirmwareVersionScheme scheme, const wchar_t *a, const wchar_t *b);

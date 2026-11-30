@@ -19,8 +19,9 @@ tree reaches it through `TEST_MODULES` instead, so it is in the tarball. The tar
 for building, running, reproducing a failure and the corpus rules.
 
 `data/` holds test vector files shared by several consumers (`vuln-schemes.json`: firmware version
-schemes, read by `test-libnxsrv`; `assess-conditions.json`: condition evaluator of the assessment module,
-read by `test-assess`, which compiles `src/server/assess/evaluator.cpp` without server core). They are installed to `$(pkgdatadir)/test-data`; a test binary reads
+schemes, read by `test-libnxsrv`; `assess-conditions.json` and `assess-config-dialects.json`: condition
+evaluator and configuration dialect parsers of the assessment module, read by `test-assess`, which compiles
+the module's evaluator sources without server core and takes the directory with both files as argument). They are installed to `$(pkgdatadir)/test-data`; a test binary reads
 them from there by default and takes an alternative path as its first argument, which is how the Windows
 runner passes the file from the source tree.
 

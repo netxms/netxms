@@ -1,0 +1,140 @@
+{
+  "description": "Normative test vectors for configuration dialects of the assessment module. Each vector gives configuration text, dialect and expected lines in order; every line has text without leading and trailing whitespace and, unless it is top level, texts of lines opening its enclosing blocks from outermost to innermost.",
+  "vectors": [
+    {
+      "dialect": "indent",
+      "comment": "IOS style: comment lines dropped, nested blocks, return to outer level",
+      "config": "!\n! Last configuration change at 10:11:12 UTC\nversion 15.2\nhostname sw1\n!\nip http server\nno ip http secure-server\n!\ninterface GigabitEthernet0/1\n description uplink\n switchport mode trunk\n ip access-group 101 in\n!\ninterface Vlan10\n ip address 10.0.10.1 255.255.255.0\n ip helper-address 10.0.0.5\n!\nrouter bgp 65000\n neighbor 10.0.0.2 remote-as 65001\n address-family ipv4\n  neighbor 10.0.0.2 activate\n  network 10.0.10.0 mask 255.255.255.0\n exit-address-family\n!\nline vty 0 4\n transport input ssh\nend\n",
+      "lines": [
+        {"text": "version 15.2"},
+        {"text": "hostname sw1"},
+        {"text": "ip http server"},
+        {"text": "no ip http secure-server"},
+        {"text": "interface GigabitEthernet0/1"},
+        {"text": "description uplink", "block": ["interface GigabitEthernet0/1"]},
+        {"text": "switchport mode trunk", "block": ["interface GigabitEthernet0/1"]},
+        {"text": "ip access-group 101 in", "block": ["interface GigabitEthernet0/1"]},
+        {"text": "interface Vlan10"},
+        {"text": "ip address 10.0.10.1 255.255.255.0", "block": ["interface Vlan10"]},
+        {"text": "ip helper-address 10.0.0.5", "block": ["interface Vlan10"]},
+        {"text": "router bgp 65000"},
+        {"text": "neighbor 10.0.0.2 remote-as 65001", "block": ["router bgp 65000"]},
+        {"text": "address-family ipv4", "block": ["router bgp 65000"]},
+        {"text": "neighbor 10.0.0.2 activate", "block": ["router bgp 65000", "address-family ipv4"]},
+        {"text": "network 10.0.10.0 mask 255.255.255.0", "block": ["router bgp 65000", "address-family ipv4"]},
+        {"text": "exit-address-family", "block": ["router bgp 65000"]},
+        {"text": "line vty 0 4"},
+        {"text": "transport input ssh", "block": ["line vty 0 4"]},
+        {"text": "end"}
+      ]
+    },
+    {
+      "dialect": "indent",
+      "comment": "AOS-CX style: # comments, deeper indentation steps, CRLF line ends, trailing whitespace, no newline at end",
+      "config": "# comment\r\nvlan 10\r\n    name users  \r\ninterface 1/1/1\r\n    no shutdown\r\n    vlan access 10\r\n        # nested comment\r\nssh server vrf mgmt",
+      "lines": [
+        {"text": "vlan 10"},
+        {"text": "name users", "block": ["vlan 10"]},
+        {"text": "interface 1/1/1"},
+        {"text": "no shutdown", "block": ["interface 1/1/1"]},
+        {"text": "vlan access 10", "block": ["interface 1/1/1"]},
+        {"text": "ssh server vrf mgmt"}
+      ]
+    },
+    {
+      "dialect": "indent",
+      "comment": "Empty lines do not close blocks; configuration starting with indented line",
+      "config": "  orphan\nblock\n one\n\n two\n",
+      "lines": [
+        {"text": "orphan"},
+        {"text": "block"},
+        {"text": "one", "block": ["block"]},
+        {"text": "two", "block": ["block"]}
+      ]
+    },
+    {
+      "dialect": "flat",
+      "comment": "Every non-empty line is top level, nothing is dropped",
+      "config": "! comment\nsystem name x\n  indented\n\n# other\n",
+      "lines": [
+        {"text": "! comment"},
+        {"text": "system name x"},
+        {"text": "indented"},
+        {"text": "# other"}
+      ]
+    },
+    {
+      "dialect": "routeros",
+      "comment": "Header lines open blocks, continuation lines are joined, comments dropped",
+      "config": "# 2024-03-01 10:00:00 by RouterOS 7.14.2\n# software id = ABCD-1234\n/interface bridge\nadd name=bridge1\n/ip address\nadd address=192.168.88.1/24 comment=defconf interface=bridge1 network=\\\n    192.168.88.0\n/ip service\nset telnet disabled=yes\nset www disabled=no\n/system identity\nset name=gw1\n",
+      "lines": [
+        {"text": "/interface bridge"},
+        {"text": "add name=bridge1", "block": ["/interface bridge"]},
+        {"text": "/ip address"},
+        {"text": "add address=192.168.88.1/24 comment=defconf interface=bridge1 network=192.168.88.0", "block": ["/ip address"]},
+        {"text": "/ip service"},
+        {"text": "set telnet disabled=yes", "block": ["/ip service"]},
+        {"text": "set www disabled=no", "block": ["/ip service"]},
+        {"text": "/system identity"},
+        {"text": "set name=gw1", "block": ["/system identity"]}
+      ]
+    },
+    {
+      "dialect": "routeros",
+      "comment": "Command before first header is top level; header with command on the same line is a header",
+      "config": "set something=1\n/ip dns set servers=1.1.1.1\n/ip route\nadd dst-address=0.0.0.0/0 gateway=10.0.0.1\n",
+      "lines": [
+        {"text": "set something=1"},
+        {"text": "/ip dns set servers=1.1.1.1"},
+        {"text": "/ip route"},
+        {"text": "add dst-address=0.0.0.0/0 gateway=10.0.0.1", "block": ["/ip route"]}
+      ]
+    },
+    {
+      "dialect": "junos",
+      "comment": "Brace form converted to set lines: comments and annotations skipped, inactive statement and subtree removed, protect marker ignored, bracket list expanded, quoted string kept, empty block kept",
+      "config": "## Last commit: 2024-03-01 10:00:00 UTC by admin\nversion 22.4R3-S2.11;\nsystem {\n    host-name r1;\n    /* management access */\n    services {\n        ssh {\n            root-login deny;\n        }\n        inactive: telnet;\n        netconf {\n            ssh;\n        }\n    }\n    login {\n        message \"Authorized access only; all activity is logged\";\n    }\n    ntp {\n        server 10.0.0.1;\n        server 10.0.0.2 prefer;\n    }\n}\napply-groups [ global re0 ];\ninterfaces {\n    ge-0/0/0 {\n        unit 0 {\n            family inet {\n                address 192.0.2.1/30;\n            }\n            family mpls;\n        }\n    }\n    inactive: ge-0/0/1 {\n        unit 0 {\n            family inet {\n                address 192.0.2.5/30;\n            }\n        }\n    }\n    protect: lo0 {\n        unit 0 {\n            family inet;\n        }\n    }\n}\nprotocols {\n    lldp {\n        interface all;\n    }\n    rstp {\n    }\n}\n",
+      "lines": [
+        {"text": "set version 22.4R3-S2.11"},
+        {"text": "set system host-name r1"},
+        {"text": "set system services ssh root-login deny"},
+        {"text": "set system services netconf ssh"},
+        {"text": "set system login message \"Authorized access only; all activity is logged\""},
+        {"text": "set system ntp server 10.0.0.1"},
+        {"text": "set system ntp server 10.0.0.2 prefer"},
+        {"text": "set apply-groups global"},
+        {"text": "set apply-groups re0"},
+        {"text": "set interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/30"},
+        {"text": "set interfaces ge-0/0/0 unit 0 family mpls"},
+        {"text": "set interfaces lo0 unit 0 family inet"},
+        {"text": "set protocols lldp interface all"},
+        {"text": "set protocols rstp"}
+      ]
+    },
+    {
+      "dialect": "junos",
+      "comment": "Set form used as is, deactivated statements and their subtrees removed",
+      "config": "set version 22.4R3-S2.11\nset system host-name r1\nset system services telnet\nset interfaces ge-0/0/1 unit 0 family inet address 192.0.2.5/30\nset interfaces ge-0/0/10 unit 0 family inet\ndeactivate system services telnet\ndeactivate interfaces ge-0/0/1\n",
+      "lines": [
+        {"text": "set version 22.4R3-S2.11"},
+        {"text": "set system host-name r1"},
+        {"text": "set interfaces ge-0/0/10 unit 0 family inet"}
+      ]
+    },
+    {
+      "dialect": "junos",
+      "comment": "Brace form on one line and without final newline",
+      "config": "system { host-name r1; services { ssh; } }",
+      "lines": [
+        {"text": "set system host-name r1"},
+        {"text": "set system services ssh"}
+      ]
+    },
+    {
+      "dialect": "none",
+      "comment": "Unknown dialect gives no lines",
+      "config": "hostname x\n",
+      "lines": []
+    }
+  ]
+}

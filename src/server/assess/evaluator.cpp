@@ -52,6 +52,14 @@ const char *AssessmentReasonName(AssessmentReason reason)
          return "version-not-comparable";
       case AssessmentReason::ATTRIBUTE_NOT_AVAILABLE:
          return "attribute-not-available";
+      case AssessmentReason::NO_BACKUP:
+         return "no-backup";
+      case AssessmentReason::BINARY_BACKUP:
+         return "binary-backup";
+      case AssessmentReason::NO_CONFIG_DIALECT:
+         return "no-config-dialect";
+      case AssessmentReason::BLOCK_NOT_SUPPORTED:
+         return "block-not-supported";
       default:
          return "none";
    }
@@ -297,6 +305,33 @@ ConditionOutcome FirmwareCondition::evaluate(const AssessmentSubject& subject, j
 }
 
 /**
+ * Compiled regular expression
+ */
+class Regex
+{
+private:
+   PCREW *m_code;
+
+public:
+   Regex(PCREW *code) { m_code = code; }
+   ~Regex() { _pcre_free_w(m_code); }
+
+   bool match(const wchar_t *text) const
+   {
+      int ovector[30];
+      return _pcre_exec_w(m_code, nullptr, reinterpret_cast<const PCRE_WCHAR*>(text), static_cast<int>(wcslen(text)), 0, 0, ovector, 30) >= 0;
+   }
+
+   static Regex *compile(const wchar_t *expression)
+   {
+      const char *errptr;
+      int erroffset;
+      PCREW *code = _pcre_compile_w(reinterpret_cast<const PCRE_WCHAR*>(expression), PCRE_COMMON_FLAGS_W, &errptr, &erroffset, nullptr);
+      return (code != nullptr) ? new Regex(code) : nullptr;
+   }
+};
+
+/**
  * Leaf condition "attribute"
  */
 class AttributeCondition : public AssessmentCondition
@@ -305,20 +340,16 @@ private:
    MutableString m_name;
    ConditionOperation m_op;
    MutableString m_value;
-   PCREW *m_regex;
+   Regex *m_regex;
 
 public:
-   AttributeCondition(const String& name, ConditionOperation op, const String& value, PCREW *regex) : m_name(name), m_value(value)
+   AttributeCondition(const String& name, ConditionOperation op, const String& value, Regex *regex) : m_name(name), m_value(value)
    {
       m_op = op;
       m_regex = regex;
    }
 
-   virtual ~AttributeCondition()
-   {
-      if (m_regex != nullptr)
-         _pcre_free_w(m_regex);
-   }
+   virtual ~AttributeCondition() { delete m_regex; }
 
    virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const override;
 };
@@ -350,12 +381,8 @@ ConditionOutcome AttributeCondition::evaluate(const AssessmentSubject& subject, 
             outcome = ToOutcome(!present || (wcscmp(value, m_value) != 0));
             break;
          default:
-         {
-            int ovector[30];
-            outcome = ToOutcome(present &&
-               (_pcre_exec_w(m_regex, nullptr, reinterpret_cast<const PCRE_WCHAR*>(value.cstr()), static_cast<int>(value.length()), 0, 0, ovector, 30) >= 0));
+            outcome = ToOutcome(present && m_regex->match(value));
             break;
-         }
       }
    }
 
@@ -367,6 +394,198 @@ ConditionOutcome AttributeCondition::evaluate(const AssessmentSubject& subject, 
    json_object_set_new(e, "result", json_string(ConditionResultName(outcome.result)));
    json_array_append_new(evidence, e);
    return outcome;
+}
+
+/**
+ * Get configuration dialect of the object: dialect of platform of its main firmware
+ */
+ConfigDialect GetConfigDialect(const AssessmentSubject& subject)
+{
+   StructArray<FirmwareInfo> firmware = subject.getFirmware();
+   for(int i = 0; i < firmware.size(); i++)
+   {
+      const FirmwareInfo *fw = firmware.get(i);
+      if ((fw->role == FirmwareRole::MAIN) && (fw->componentIndex == -1))
+      {
+         const FirmwarePlatform *platform = FindFirmwarePlatform(fw->platform);
+         return (platform != nullptr) ? platform->configDialect : ConfigDialect::NONE;
+      }
+   }
+   return ConfigDialect::NONE;
+}
+
+/**
+ * Leaf condition "config": presence of a line in stored device configuration, optionally within a block
+ */
+class ConfigCondition : public AssessmentCondition
+{
+private:
+   ConfigSource m_source;
+   ObjectArray<Regex> m_block;   // Expressions for lines opening enclosing blocks, outermost first
+   Regex *m_line;
+   bool m_present;
+
+   bool isInBlock(const ParsedConfig& config, int index) const;
+
+public:
+   ConfigCondition(ConfigSource source, Regex *line, bool present) : m_block(0, 8, Ownership::True)
+   {
+      m_source = source;
+      m_line = line;
+      m_present = present;
+   }
+
+   virtual ~ConfigCondition() { delete m_line; }
+
+   void addBlock(Regex *regex) { m_block.add(regex); }
+
+   virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const override;
+};
+
+/**
+ * Check if line is within requested block: lines opening its enclosing blocks, taken from outermost to innermost,
+ * contain matches for all block expressions in order. Other blocks may be in between.
+ */
+bool ConfigCondition::isInBlock(const ParsedConfig& config, int index) const
+{
+   IntegerArray<int32_t> ancestors(16, 16);
+   for(int p = config.parent(index); p != -1; p = config.parent(p))
+      ancestors.add(p);
+
+   int next = 0;
+   for(int i = ancestors.size() - 1; (i >= 0) && (next < m_block.size()); i--)
+   {
+      if (m_block.get(next)->match(config.text(ancestors.get(i))))
+         next++;
+   }
+   return next == m_block.size();
+}
+
+/**
+ * Evaluate configuration condition
+ */
+ConditionOutcome ConfigCondition::evaluate(const AssessmentSubject& subject, json_t *evidence) const
+{
+   json_t *e = json_object();
+   json_object_set_new(e, "type", json_string("config"));
+   json_object_set_new(e, "source", json_string((m_source == ConfigSource::RUNNING) ? "running" : "startup"));
+
+   ConditionOutcome outcome(ConditionResult::UNKNOWN, AssessmentReason::NO_BACKUP);
+   ConfigSnapshot snapshot;
+   ConfigState state = subject.getConfiguration(m_source, &snapshot);
+   if (state != ConfigState::NO_BACKUP)
+   {
+      json_object_set_new(e, "backupId", json_integer(snapshot.backupId));
+      json_object_set_new(e, "backupTime", json_time_string(snapshot.timestamp));
+   }
+
+   if (state == ConfigState::BINARY)
+   {
+      outcome.reason = AssessmentReason::BINARY_BACKUP;
+   }
+   else if (state == ConfigState::AVAILABLE)
+   {
+      ConfigDialect dialect = GetConfigDialect(subject);
+      if (dialect == ConfigDialect::NONE)
+      {
+         outcome.reason = AssessmentReason::NO_CONFIG_DIALECT;
+      }
+      else if ((dialect == ConfigDialect::JUNOS) && (m_block.size() > 0))
+      {
+         outcome.reason = AssessmentReason::BLOCK_NOT_SUPPORTED;
+      }
+      else
+      {
+         ParsedConfig config;
+         ParseDeviceConfiguration(dialect, snapshot.text, &config);
+         int found = -1;
+         for(int i = 0; (i < config.size()) && (found == -1); i++)
+         {
+            if (m_line->match(config.text(i)) && ((m_block.size() == 0) || isInBlock(config, i)))
+               found = i;
+         }
+         if (found != -1)
+            json_object_set_new(e, "line", json_string_w(config.text(found)));
+         outcome = ToOutcome((found != -1) == m_present);
+      }
+   }
+
+   json_object_set_new(e, "result", json_string(ConditionResultName(outcome.result)));
+   json_array_append_new(evidence, e);
+   return outcome;
+}
+
+/**
+ * Parse "config" leaf
+ */
+static AssessmentCondition *ParseConfigCondition(json_t *leaf, StringBuffer *error)
+{
+   if (!json_is_object(leaf))
+   {
+      error->append(L"\"config\" condition is not an object");
+      return nullptr;
+   }
+
+   ConfigSource source = ConfigSource::RUNNING;
+   json_t *sourceName = json_object_get(leaf, "source");
+   if (sourceName != nullptr)
+   {
+      if (json_is_string(sourceName) && !strcmp(json_string_value(sourceName), "startup"))
+      {
+         source = ConfigSource::STARTUP;
+      }
+      else if (!json_is_string(sourceName) || (strcmp(json_string_value(sourceName), "running") != 0))
+      {
+         error->append(L"invalid source in \"config\" condition");
+         return nullptr;
+      }
+   }
+
+   json_t *present = json_object_get(leaf, "present");
+   if ((present != nullptr) && !json_is_boolean(present))
+   {
+      error->append(L"\"present\" in \"config\" condition is not a boolean");
+      return nullptr;
+   }
+
+   if (!json_is_string(json_object_get(leaf, "line")))
+   {
+      error->append(L"missing line expression in \"config\" condition");
+      return nullptr;
+   }
+   String lineExpression = json_object_get_string(leaf, "line", L"");
+   Regex *line = Regex::compile(lineExpression);
+   if (line == nullptr)
+   {
+      error->appendFormattedString(L"invalid regular expression \"%s\" in \"config\" condition", lineExpression.cstr());
+      return nullptr;
+   }
+
+   ConfigCondition *condition = new ConfigCondition(source, line, (present == nullptr) || json_is_true(present));
+   json_t *block = json_object_get(leaf, "block");
+   if (block != nullptr)
+   {
+      if (!json_is_array(block) || (json_array_size(block) == 0))
+      {
+         error->append(L"\"block\" in \"config\" condition must be a non-empty array of regular expressions");
+         delete condition;
+         return nullptr;
+      }
+      size_t i;
+      json_t *element;
+      json_array_foreach(block, i, element)
+      {
+         Regex *regex = json_is_string(element) ? Regex::compile(String(json_string_value(element), "utf8")) : nullptr;
+         if (regex == nullptr)
+         {
+            error->append(L"invalid block expression in \"config\" condition");
+            delete condition;
+            return nullptr;
+         }
+         condition->addBlock(regex);
+      }
+   }
+   return condition;
 }
 
 /**
@@ -439,12 +658,10 @@ static AssessmentCondition *ParseAttributeCondition(json_t *leaf, StringBuffer *
    }
    String value = json_object_get_string(leaf, "value", L"");
 
-   PCREW *regex = nullptr;
+   Regex *regex = nullptr;
    if (op == ConditionOperation::REGEX)
    {
-      const char *errptr;
-      int erroffset;
-      regex = _pcre_compile_w(reinterpret_cast<const PCRE_WCHAR*>(value.cstr()), PCRE_COMMON_FLAGS_W, &errptr, &erroffset, nullptr);
+      regex = Regex::compile(value);
       if (regex == nullptr)
       {
          error->appendFormattedString(L"invalid regular expression \"%s\" in condition on attribute \"%s\"", value.cstr(), name.cstr());
@@ -503,6 +720,9 @@ AssessmentCondition *AssessmentCondition::parse(json_t *definition, StringBuffer
 
    if (!strcmp(type, "attribute"))
       return ParseAttributeCondition(body, error);
+
+   if (!strcmp(type, "config"))
+      return ParseConfigCondition(body, error);
 
    error->appendFormattedString(L"unknown condition type \"%hs\"", type);
    return nullptr;

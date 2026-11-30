@@ -18,9 +18,9 @@
 **
 ** File: test-assess.cpp
 **
-** Runs condition evaluator of the assessment module against assess-conditions.json. The vectors file is taken
-** from the first argument, or from test-data/assess-conditions.json under the NetXMS share directory where
-** the build installs it.
+** Runs condition evaluator and configuration dialect parsers of the assessment module against
+** assess-conditions.json and assess-config-dialects.json. Directory with vector files is taken from
+** the first argument, or is test-data under the NetXMS share directory where the build installs them.
 **
 **/
 
@@ -52,7 +52,7 @@ public:
       {
          FirmwareInfo fw;
          memset(&fw, 0, sizeof(fw));
-         fw.role = FirmwareRole::MAIN;
+         fw.role = !strcmp(json_object_get_string_utf8(element, "role", "main"), "main") ? FirmwareRole::MAIN : FirmwareRole::BOOTLOADER;
          fw.componentIndex = json_object_get_int32(element, "componentIndex", -1);
          wcslcpy(fw.platform, json_object_get_string(element, "platform", L""), 64);
          wcslcpy(fw.version, json_object_get_string(element, "version", L""), 64);
@@ -82,6 +82,24 @@ public:
             return AttributeState::UNKNOWN;
       }
       return AttributeState::ABSENT;
+   }
+
+   virtual ConfigState getConfiguration(ConfigSource source, ConfigSnapshot *snapshot) const override
+   {
+      json_t *config = json_object_get(m_definition, "config");
+      if (config == nullptr)
+         return ConfigState::NO_BACKUP;
+
+      snapshot->backupId = json_object_get_int64(config, "backupId", 0);
+      snapshot->timestamp = static_cast<time_t>(json_object_get_int64(config, "timestamp", 0));
+      if (json_object_get_boolean(config, "binary", false))
+         return ConfigState::BINARY;
+
+      json_t *text = json_object_get(config, (source == ConfigSource::RUNNING) ? "running" : "startup");
+      if (!json_is_string(text))
+         return ConfigState::NO_BACKUP;
+      snapshot->text.appendUtf8String(json_string_value(text));
+      return ConfigState::AVAILABLE;
    }
 };
 
@@ -177,36 +195,107 @@ static void TestInvalidConditions(json_t *root)
 }
 
 /**
+ * Test configuration dialects
+ */
+static void TestConfigDialects(json_t *root)
+{
+   StartTest(L"Configuration dialects");
+
+   static const ConfigDialect dialects[] = { ConfigDialect::NONE, ConfigDialect::INDENT, ConfigDialect::JUNOS, ConfigDialect::ROUTEROS, ConfigDialect::FLAT };
+
+   json_t *vectors = json_object_get(root, "vectors");
+   AssertTrue(json_array_size(vectors) > 0);
+
+   size_t i;
+   json_t *vector;
+   json_array_foreach(vectors, i, vector)
+   {
+      String dialectName = json_object_get_string(vector, "dialect", L"");
+      int dialectIndex = -1;
+      for(int j = 0; j < 5; j++)
+      {
+         if (!wcscmp(ConfigDialectName(dialects[j]), dialectName))
+            dialectIndex = j;
+      }
+      if (dialectIndex == -1)
+         FailVector(L"Dialect", i, vector, L"unknown dialect");
+
+      ParsedConfig config;
+      ParseDeviceConfiguration(dialects[dialectIndex], json_object_get_string(vector, "config", L""), &config);
+
+      json_t *actual = json_array();
+      for(int j = 0; j < config.size(); j++)
+      {
+         json_t *line = json_object();
+         json_object_set_new(line, "text", json_string_w(config.text(j)));
+         if (config.parent(j) != -1)
+         {
+            json_t *block = json_array();
+            for(int p = config.parent(j); p != -1; p = config.parent(p))
+               json_array_insert_new(block, 0, json_string_w(config.text(p)));
+            json_object_set_new(line, "block", block);
+         }
+         json_array_append_new(actual, line);
+      }
+
+      if (!json_equal(actual, json_object_get(vector, "lines")))
+      {
+         char *text = json_dumps(actual, JSON_COMPACT);
+         StringBuffer message(L"parsed as ");
+         message.appendUtf8String(text);
+         MemFree(text);
+         FailVector(L"Dialect", i, vector, message);
+      }
+      json_decref(actual);
+   }
+
+   EndTest();
+}
+
+/**
+ * Load vector file from given directory
+ */
+static json_t *LoadVectors(const char *directory, const char *name)
+{
+   char path[MAX_PATH];
+   snprintf(path, MAX_PATH, "%s" FS_PATH_SEPARATOR_A "%s", directory, name);
+   json_error_t error;
+   json_t *root = json_load_file(path, 0, &error);
+   if (root == nullptr)
+   {
+      WriteToTerminalEx(L"Cannot load test vectors from %hs: %hs (line %d)\n", path, error.text, error.line);
+      exit(1);
+   }
+   return root;
+}
+
+/**
  * main()
  */
 int main(int argc, char *argv[])
 {
    InitNetXMSProcess(true);
 
-   char path[MAX_PATH];
+   char directory[MAX_PATH];
    if (argc > 1)
    {
-      strlcpy(path, argv[1], MAX_PATH);
+      strlcpy(directory, argv[1], MAX_PATH);
    }
    else
    {
       wchar_t shared[MAX_PATH];
       GetNetXMSDirectory(nxDirShare, shared);
-      wcslcat(shared, FS_PATH_SEPARATOR L"test-data" FS_PATH_SEPARATOR L"assess-conditions.json", MAX_PATH);
-      wchar_to_mb(shared, -1, path, MAX_PATH);
+      wcslcat(shared, FS_PATH_SEPARATOR L"test-data", MAX_PATH);
+      wchar_to_mb(shared, -1, directory, MAX_PATH);
    }
 
-   json_error_t error;
-   json_t *root = json_load_file(path, 0, &error);
-   if (root == nullptr)
-   {
-      WriteToTerminalEx(L"Cannot load test vectors from %hs: %hs (line %d)\n", path, error.text, error.line);
-      return 1;
-   }
+   json_t *root = LoadVectors(directory, "assess-config-dialects.json");
+   TestConfigDialects(root);
+   json_decref(root);
 
+   root = LoadVectors(directory, "assess-conditions.json");
    TestEvaluation(root);
    TestInvalidConditions(root);
-
    json_decref(root);
    return 0;
 }

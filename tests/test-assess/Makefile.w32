@@ -3,13 +3,13 @@
 # Part of NetXMS project
 #
 
-# evaluator.cpp is compiled into the test binary rather than linked from the
-# built module. It is located through vpath so its object lands in this test's
-# own object directory instead of the module's.
+# Module sources are compiled into the test binary rather than linked from the
+# built module. They are located through vpath so their objects land in this
+# test's own object directory instead of the module's.
 vpath %.cpp $(TOPDIR)/src/server/assess
 
 TOOL = test-assess
-SOURCES = test-assess.cpp evaluator.cpp
+SOURCES = test-assess.cpp config_dialects.cpp evaluator.cpp
 TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include -I$(TOPDIR)/src/server/assess
 TOOL_LIBS = -lnxsrv -lnxsnmp -lnetxms -lnxjansson
 

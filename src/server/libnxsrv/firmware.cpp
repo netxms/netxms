@@ -79,22 +79,22 @@ void LIBNXSRV_EXPORTABLE AddFirmwareInfo(StructArray<FirmwareInfo> *list, Firmwa
  */
 static const FirmwarePlatform s_platforms[] =
 {
-   { L"aos-s", L"hpe", L"ArubaOS-Switch", FirmwareVersionScheme::INTDOT },
-   { L"aoscx", L"hpe", L"AOS-CX", FirmwareVersionScheme::INTDOT },
-   { L"asa", L"cisco", L"ASA", FirmwareVersionScheme::EXACT },
-   { L"cip-device", L"", L"EtherNet/IP device", FirmwareVersionScheme::INTDOT },
-   { L"hirschmann-classic", L"hirschmann", L"Hirschmann Classic", FirmwareVersionScheme::INTDOT },
-   { L"ilo4", L"hpe", L"iLO 4", FirmwareVersionScheme::INTDOT },
-   { L"ilo5", L"hpe", L"iLO 5", FirmwareVersionScheme::INTDOT },
-   { L"ilo6", L"hpe", L"iLO 6", FirmwareVersionScheme::INTDOT },
-   { L"ilo7", L"hpe", L"iLO 7", FirmwareVersionScheme::INTDOT },
-   { L"ios", L"cisco", L"IOS", FirmwareVersionScheme::EXACT },
-   { L"ios-xe", L"cisco", L"IOS XE", FirmwareVersionScheme::EXACT },
-   { L"junos", L"juniper", L"Junos OS", FirmwareVersionScheme::JUNOS },
-   { L"junos-evo", L"juniper", L"Junos OS Evolved", FirmwareVersionScheme::JUNOS },
-   { L"nx-os", L"cisco", L"NX-OS", FirmwareVersionScheme::EXACT },
-   { L"routerboot", L"mikrotik", L"RouterBOOT", FirmwareVersionScheme::ROUTEROS },
-   { L"routeros", L"mikrotik", L"RouterOS", FirmwareVersionScheme::ROUTEROS }
+   { L"aos-s", L"hpe", L"ArubaOS-Switch", FirmwareVersionScheme::INTDOT, ConfigDialect::INDENT },
+   { L"aoscx", L"hpe", L"AOS-CX", FirmwareVersionScheme::INTDOT, ConfigDialect::INDENT },
+   { L"asa", L"cisco", L"ASA", FirmwareVersionScheme::EXACT, ConfigDialect::NONE },
+   { L"cip-device", L"", L"EtherNet/IP device", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"hirschmann-classic", L"hirschmann", L"Hirschmann Classic", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"ilo4", L"hpe", L"iLO 4", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"ilo5", L"hpe", L"iLO 5", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"ilo6", L"hpe", L"iLO 6", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"ilo7", L"hpe", L"iLO 7", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"ios", L"cisco", L"IOS", FirmwareVersionScheme::EXACT, ConfigDialect::INDENT },
+   { L"ios-xe", L"cisco", L"IOS XE", FirmwareVersionScheme::EXACT, ConfigDialect::INDENT },
+   { L"junos", L"juniper", L"Junos OS", FirmwareVersionScheme::JUNOS, ConfigDialect::JUNOS },
+   { L"junos-evo", L"juniper", L"Junos OS Evolved", FirmwareVersionScheme::JUNOS, ConfigDialect::JUNOS },
+   { L"nx-os", L"cisco", L"NX-OS", FirmwareVersionScheme::EXACT, ConfigDialect::INDENT },
+   { L"routerboot", L"mikrotik", L"RouterBOOT", FirmwareVersionScheme::ROUTEROS, ConfigDialect::NONE },
+   { L"routeros", L"mikrotik", L"RouterOS", FirmwareVersionScheme::ROUTEROS, ConfigDialect::ROUTEROS }
 };
 
 /**
@@ -106,6 +106,26 @@ const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *
       if (!wcscmp(s_platforms[i].id, id))
          return &s_platforms[i];
    return nullptr;
+}
+
+/**
+ * Get name of configuration dialect
+ */
+const wchar_t LIBNXSRV_EXPORTABLE *ConfigDialectName(ConfigDialect dialect)
+{
+   switch(dialect)
+   {
+      case ConfigDialect::INDENT:
+         return L"indent";
+      case ConfigDialect::JUNOS:
+         return L"junos";
+      case ConfigDialect::ROUTEROS:
+         return L"routeros";
+      case ConfigDialect::FLAT:
+         return L"flat";
+      default:
+         return L"none";
+   }
 }
 
 /**

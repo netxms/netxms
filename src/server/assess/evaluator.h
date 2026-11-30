@@ -53,7 +53,11 @@ enum class AssessmentReason
    NONE = 0,
    NO_FIRMWARE = 1,                 // Object has no firmware entry on platform named in condition
    VERSION_NOT_COMPARABLE = 2,      // Version scheme does not define order for versions being compared
-   ATTRIBUTE_NOT_AVAILABLE = 3      // Value of attribute is not known for the object
+   ATTRIBUTE_NOT_AVAILABLE = 3,     // Value of attribute is not known for the object
+   NO_BACKUP = 4,                   // Object has no stored configuration from requested source
+   BINARY_BACKUP = 5,               // Stored configuration is binary
+   NO_CONFIG_DIALECT = 6,           // Configuration dialect of the object is not known
+   BLOCK_NOT_SUPPORTED = 7          // Condition is restricted to a block, but configuration dialect has no blocks
 };
 
 /**
@@ -64,6 +68,61 @@ enum class AttributeState
    PRESENT,    // Attribute is set, value is provided
    ABSENT,     // Attribute is known to be not set
    UNKNOWN     // Attribute cannot be determined for this object
+};
+
+/**
+ * Source of device configuration
+ */
+enum class ConfigSource
+{
+   RUNNING,
+   STARTUP
+};
+
+/**
+ * State of stored device configuration
+ */
+enum class ConfigState
+{
+   AVAILABLE,
+   NO_BACKUP,
+   BINARY
+};
+
+/**
+ * Stored device configuration (text is set only when configuration is available)
+ */
+struct ConfigSnapshot
+{
+   int64_t backupId;
+   time_t timestamp;
+   StringBuffer text;
+
+   ConfigSnapshot()
+   {
+      backupId = 0;
+      timestamp = 0;
+   }
+};
+
+/**
+ * Device configuration as lines and blocks. Lines have no leading and trailing whitespace; each line refers
+ * to the line that opens the block it belongs to.
+ */
+class ParsedConfig
+{
+private:
+   StringList m_lines;
+   IntegerArray<int32_t> m_parents;
+
+public:
+   ParsedConfig() : m_parents(0, 256) { }
+
+   int add(const wchar_t *text, size_t length, int parent);
+
+   int size() const { return m_lines.size(); }
+   const wchar_t *text(int index) const { return m_lines.get(index); }
+   int parent(int index) const { return m_parents.get(index); }   // -1 for top level line
 };
 
 /**
@@ -99,6 +158,11 @@ public:
     * Value is set only when attribute is present.
     */
    virtual AttributeState getAttribute(const wchar_t *name, StringBuffer *value) const = 0;
+
+   /**
+    * Get latest stored configuration of the object. Backup ID and time are set unless there is no backup.
+    */
+   virtual ConfigState getConfiguration(ConfigSource source, ConfigSnapshot *snapshot) const = 0;
 };
 
 /**
@@ -116,6 +180,9 @@ public:
 
    static AssessmentCondition *parse(json_t *definition, StringBuffer *error);
 };
+
+ConfigDialect GetConfigDialect(const AssessmentSubject& subject);
+void ParseDeviceConfiguration(ConfigDialect dialect, const wchar_t *text, ParsedConfig *config);
 
 const char *ConditionResultName(ConditionResult result);
 const char *AssessmentReasonName(AssessmentReason reason);

@@ -10,6 +10,6 @@
 
 testdatadir=$(pkgdatadir)/test-data
 
-testdata_DATA = assess-conditions.json vuln-schemes.json
+testdata_DATA = assess-conditions.json assess-config-dialects.json vuln-schemes.json
 
 EXTRA_DIST = $(testdata_DATA)
