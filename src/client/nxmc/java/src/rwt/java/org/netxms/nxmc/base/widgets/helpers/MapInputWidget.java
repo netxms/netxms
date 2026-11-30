@@ -28,6 +28,7 @@ import org.eclipse.rap.rwt.widgets.WidgetUtil;
 import org.eclipse.swt.events.DisposeEvent;
 import org.eclipse.swt.events.DisposeListener;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
 import org.netxms.nxmc.tools.MapInputListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,16 +62,22 @@ public class MapInputWidget
    {
       this.listener = listener;
 
+      // Taken once: Control.getDisplay() throws when the control is already disposed, and a notification can still arrive then
+      final Display display = control.getDisplay();
+
       Connection connection = RWT.getUISession().getConnection();
       remoteObject = connection.createRemoteObject("netxms.MapInput");
       remoteObject.setHandler(new AbstractOperationHandler() {
          @Override
          public void handleNotify(String event, JsonObject properties)
          {
+            if (display.isDisposed() || control.isDisposed())
+               return;
+
             // RAP calls this while it is still reading the request, but dispatches the SWT events of the same request (such as
             // the mouse events Draw2D drags objects with) later. Queue the gesture so that both apply in the order they
             // happened.
-            control.getDisplay().asyncExec(() -> {
+            display.asyncExec(() -> {
                if (control.isDisposed())
                   return;
                // If a handler throws - most plausibly because the map view is being torn down while a touch is still in
@@ -157,7 +164,7 @@ public class MapInputWidget
       if (EVENT_ZOOM.equals(event))
       {
          double factor = getDoubleProperty(properties, "factor", 1.0);
-         if (factor > 0.0)
+         if ((factor > 0.0) && !Double.isInfinite(factor))
             listener.onZoom(factor, getIntProperty(properties, "x"), getIntProperty(properties, "y"), getIntProperty(properties, "dx"),
                   getIntProperty(properties, "dy"));
       }
