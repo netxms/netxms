@@ -34,6 +34,7 @@ import org.eclipse.jface.action.IContributionItem;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.DisposeListener;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.widgets.Control;
@@ -293,6 +294,8 @@ public final class ObjectMenuFactory
 
    /**
     * Add menu items for given object tools to the end of the menu. Tool names containing "->" are placed into cascade submenus.
+    * Icons of added items are disposed together with the items, so menu that is filled again on each opening does not accumulate
+    * them.
     *
     * @param menu menu to add items to
     * @param tools object tools to add
@@ -302,7 +305,11 @@ public final class ObjectMenuFactory
    private static void addObjectToolItems(Menu menu, List<ObjectTool> tools, final Set<ObjectContext> objects, final ViewPlacement viewPlacement)
    {
       final ImageCache imageCache = new ImageCache();
-      menu.addDisposeListener((e) -> imageCache.dispose());
+      final int[] topLevelItemCount = new int[1];
+      final DisposeListener imageCacheDisposer = (e) -> {
+         if (--topLevelItemCount[0] == 0)
+            imageCache.dispose();
+      };
 
       Map<String, Menu> menus = new HashMap<String, Menu>();
       Map<MenuItem, Long> pendingIcons = new HashMap<MenuItem, Long>();
@@ -322,12 +329,22 @@ public final class ObjectMenuFactory
                item.setText(path[j]);
                item.setMenu(currMenu);
                menus.put(key, currMenu);
+               if (rootMenu == menu)
+               {
+                  topLevelItemCount[0]++;
+                  item.addDisposeListener(imageCacheDisposer);
+               }
             }
             rootMenu = currMenu;
          }
 
          final MenuItem item = new MenuItem(rootMenu, SWT.PUSH);
          item.setText(path[path.length - 1]);
+         if (rootMenu == menu)
+         {
+            topLevelItemCount[0]++;
+            item.addDisposeListener(imageCacheDisposer);
+         }
          ImageDescriptor icon = ObjectToolsCache.getInstance().findIcon(tool.getId());
          if (icon != null)
          {
