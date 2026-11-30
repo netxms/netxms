@@ -1,0 +1,123 @@
+/*
+** NetXMS - Network Management System
+** Copyright (C) 2026 Raden Solutions
+**
+** This program is free software; you can redistribute it and/or modify
+** it under the terms of the GNU General Public License as published by
+** the Free Software Foundation; either version 2 of the License, or
+** (at your option) any later version.
+**
+** This program is distributed in the hope that it will be useful,
+** but WITHOUT ANY WARRANTY; without even the implied warranty of
+** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+** GNU General Public License for more details.
+**
+** You should have received a copy of the GNU General Public License
+** along with this program; if not, write to the Free Software
+** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+**
+** File: evaluator.h
+**
+**/
+
+#ifndef _assess_evaluator_h_
+#define _assess_evaluator_h_
+
+#include <nms_common.h>
+#include <nms_util.h>
+#include <nxsrvapi.h>
+#include <nddrv.h>
+
+/**
+ * This header and evaluator.cpp are shared by the module and by the unit test that does not link server core,
+ * so they depend on libnetxms and libnxsrv only. Everything the evaluator needs to know about the assessed
+ * object comes through AssessmentSubject.
+ */
+
+/**
+ * Result of condition evaluation (three-valued logic)
+ */
+enum class ConditionResult
+{
+   NOT_MET = 0,
+   MET = 1,
+   UNKNOWN = 2
+};
+
+/**
+ * Reason for condition result being unknown. Values are stored in database (assess_findings.reason),
+ * so existing codes cannot be changed.
+ */
+enum class AssessmentReason
+{
+   NONE = 0,
+   NO_FIRMWARE = 1,                 // Object has no firmware entry on platform named in condition
+   VERSION_NOT_COMPARABLE = 2,      // Version scheme does not define order for versions being compared
+   ATTRIBUTE_NOT_AVAILABLE = 3      // Value of attribute is not known for the object
+};
+
+/**
+ * State of object attribute
+ */
+enum class AttributeState
+{
+   PRESENT,    // Attribute is set, value is provided
+   ABSENT,     // Attribute is known to be not set
+   UNKNOWN     // Attribute cannot be determined for this object
+};
+
+/**
+ * Condition evaluation outcome
+ */
+struct ConditionOutcome
+{
+   ConditionResult result;
+   AssessmentReason reason;   // Set only when result is UNKNOWN
+
+   ConditionOutcome(ConditionResult _result, AssessmentReason _reason = AssessmentReason::NONE)
+   {
+      result = _result;
+      reason = _reason;
+   }
+};
+
+/**
+ * Data source for evaluation of conditions against single object
+ */
+class AssessmentSubject
+{
+public:
+   virtual ~AssessmentSubject() { }
+
+   /**
+    * Get firmware running on the object
+    */
+   virtual StructArray<FirmwareInfo> getFirmware() const = 0;
+
+   /**
+    * Get attribute by name as it is written in condition (productCode, capability:<name>, customAttribute:<name>, ...).
+    * Value is set only when attribute is present.
+    */
+   virtual AttributeState getAttribute(const wchar_t *name, StringBuffer *value) const = 0;
+};
+
+/**
+ * Condition: tree of combinators over leaf conditions, built from JSON definition
+ */
+class AssessmentCondition
+{
+public:
+   virtual ~AssessmentCondition() { }
+
+   /**
+    * Evaluate condition. Evidence (JSON array) gets one element for every leaf condition evaluated.
+    */
+   virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const = 0;
+
+   static AssessmentCondition *parse(json_t *definition, StringBuffer *error);
+};
+
+const char *ConditionResultName(ConditionResult result);
+const char *AssessmentReasonName(AssessmentReason reason);
+
+#endif

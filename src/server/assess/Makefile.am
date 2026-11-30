@@ -1,13 +1,14 @@
 MODULE = assess
 
 pkglib_LTLIBRARIES = assess.la
-assess_la_SOURCES = main.cpp
+assess_la_SOURCES = evaluator.cpp main.cpp
 assess_la_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
 assess_la_LDFLAGS = -module -avoid-version
 assess_la_LIBADD = ../../libnetxms/libnetxms.la ../libnxsrv/libnxsrv.la ../core/libnxcore.la
 
 EXTRA_DIST = \
-	assess.h
+	assess.h \
+	evaluator.h
 
 install-exec-hook:
 	if test "x`uname -s`" = "xAIX" ; then OBJECT_MODE=@OBJECT_MODE@ $(AR) x $(DESTDIR)$(pkglibdir)/$(MODULE).a $(DESTDIR)$(pkglibdir)/$(MODULE)@SHLIB_SUFFIX@ ; rm -f $(DESTDIR)$(pkglibdir)/$(MODULE).a ; fi
