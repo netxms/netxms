@@ -375,7 +375,10 @@ void MobileDeviceSession::login(const NXCPMessage& request)
 				TCHAR deviceId[MAX_OBJECT_NAME] = _T("");
 				request.getFieldAsString(VID_DEVICE_ID, deviceId, MAX_OBJECT_NAME);
 				shared_ptr<MobileDevice> md = FindMobileDeviceByDeviceID(deviceId);
-				if ((md != nullptr) && md->checkAccessRights(m_userId, OBJECT_ACCESS_PUSH_DATA))
+				bool accessGranted = (md != nullptr) && md->checkAccessRights(m_userId, OBJECT_ACCESS_PUSH_DATA);
+				if (accessGranted && changePasswd)
+					dwResult = SpendGraceLogin(m_userId, &graceLogins);   // Grace login is spent only by login that passed all checks
+				if (accessGranted && (dwResult == RCC_SUCCESS))
 				{
 					m_deviceObjectId = md->getId();
 					m_authenticated = true;
@@ -389,6 +392,13 @@ void MobileDeviceSession::login(const NXCPMessage& request)
 					debugPrintf(3, _T("User %s authenticated as mobile device"), m_userName);
 					WriteAuditLog(AUDIT_SECURITY, true, m_userId, m_hostName, m_id, 0,
 									  _T("Mobile device logged in as user \"%s\" (client info: %s)"), szLogin, m_clientInfo);
+				}
+				else if (accessGranted)
+				{
+					msg.setField(VID_RCC, dwResult);
+					WriteAuditLog(AUDIT_SECURITY, false, m_userId, m_hostName, m_id, 0,
+								  _T("Mobile device login as user \"%s\" failed with error code %d (client info: %s)"),
+								  szLogin, dwResult, m_clientInfo);
 				}
 				else if (md != nullptr)
 				{

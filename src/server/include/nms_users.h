@@ -582,6 +582,7 @@ void SendUserDBUpdate(uint16_t code, uint32_t id);
 uint32_t NXCORE_EXPORTABLE AuthenticateUser(const TCHAR *login, const char *password, size_t sigLen, void *pCert,
          BYTE *pChallenge, uint32_t *pdwId, uint64_t *pdwSystemRights, bool *pbChangePasswd, bool *pbIntruderLockout,
          bool *closeOtherSessions, bool ssoAuth, uint32_t *graceLogins, RADIUSChallengeData *radiusChallengeData = nullptr);
+uint32_t NXCORE_EXPORTABLE SpendGraceLogin(uint32_t userId, uint32_t *graceLogins);
 
 uint32_t NXCORE_EXPORTABLE ValidateUserPassword(uint32_t userId, const wchar_t *login, const char *password, bool *isValid);
 uint32_t NXCORE_EXPORTABLE SetUserPassword(uint32_t id, const char *newPassword, const char *oldPassword, bool changeOwnPassword);
