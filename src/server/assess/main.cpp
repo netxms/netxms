@@ -34,6 +34,7 @@ DEFINE_MODULE_METADATA("ASSESS", "Raden Solutions", NETXMS_VERSION_STRING_A, NET
 static bool InitModule(Config *config)
 {
    LoadPolicies();
+   InitFindings();
    RegisterComponent(ASSESSMENT_COMPONENT);
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Assessment module initialized");
    return true;

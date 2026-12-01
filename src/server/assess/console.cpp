@@ -220,6 +220,96 @@ static void HandleScopeCommand(ServerConsole *console, const wchar_t *arg)
 }
 
 /**
+ * Find object given as command argument
+ */
+static shared_ptr<NetObj> FindObjectArgument(ServerConsole *console, const wchar_t *arg)
+{
+   shared_ptr<NetObj> object = FindObjectById(wcstoul(arg, nullptr, 0));
+   if (object == nullptr)
+      console->print(L"Invalid object ID\n");
+   return object;
+}
+
+/**
+ * Console command "assess run <object>": evaluate all policies for an object and update its findings
+ */
+static void HandleRunCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t buffer[256];
+   ExtractWord(arg, buffer);
+   shared_ptr<NetObj> object = FindObjectArgument(console, buffer);
+   if (object == nullptr)
+      return;
+
+   EvaluationSummary summary;
+   if (EvaluateObject(object, &summary))
+   {
+      console->printf(L"Policies: %d, compliant: %d, violations: %d, not assessable: %d, suppressed: %d\n", summary.policies, summary.compliant,
+         summary.violations, summary.notAssessable, summary.suppressed);
+      console->printf(L"Findings created: %d, changed: %d, deleted: %d\n", summary.created, summary.changed, summary.deleted);
+   }
+   else
+   {
+      console->print(L"Evaluation failed\n");
+   }
+}
+
+/**
+ * Console command "assess findings <object>": list findings of an object
+ */
+static void HandleFindingsCommand(ServerConsole *console, const wchar_t *arg)
+{
+   static const wchar_t *stateNames[] = { L"compliant", L"violation", L"not assessable", L"suppressed" };
+
+   wchar_t buffer[256];
+   ExtractWord(arg, buffer);
+   shared_ptr<NetObj> object = FindObjectArgument(console, buffer);
+   if (object == nullptr)
+      return;
+
+   ObjectArray<AssessmentFinding> findings(0, 32, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 8, Ownership::True);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = LoadObjectFindings(hdb, object->getId(), &findings) && LoadObjectSuppressions(hdb, object->getId(), &suppressions);
+   DBConnectionPoolReleaseConnection(hdb);
+   if (!success)
+   {
+      console->print(L"Database failure\n");
+      return;
+   }
+
+   for(int i = 0; i < findings.size(); i++)
+   {
+      const AssessmentFinding *f = findings.get(i);
+      console->printf(L"[" INT64_FMT L"] %s: %s (result %hs", f->id, f->sourceId, stateNames[static_cast<int>(GetEffectiveFindingState(*f, suppressions))],
+         ConditionResultName((f->result == FindingResult::PASS) ? ConditionResult::MET : ((f->result == FindingResult::FAIL) ? ConditionResult::NOT_MET : ConditionResult::UNKNOWN)));
+      if (f->result == FindingResult::UNKNOWN)
+         console->printf(L", reason %hs", AssessmentReasonName(static_cast<AssessmentReason>(f->reason)));
+      console->printf(L", severity %hs, first seen %s, changed %s, evaluated %s)\n   %hs\n", PolicySeverityName(f->severity),
+         FormatTimestamp(f->firstSeen).cstr(), FormatTimestamp(f->lastChanged).cstr(), FormatTimestamp(f->lastEvaluated).cstr(), f->evidence.c_str());
+   }
+   console->printf(L"%d findings, %d suppressions\n", findings.size(), suppressions.size());
+}
+
+/**
+ * Console commands "assess suppress <object> <policy> [<comments>]" and "assess unsuppress <object> <policy>"
+ */
+static void HandleSuppressCommand(ServerConsole *console, const wchar_t *arg, bool suppress)
+{
+   wchar_t buffer[256], policyId[256];
+   arg = ExtractWord(arg, buffer);
+   arg = ExtractWord(arg, policyId);
+   shared_ptr<NetObj> object = FindObjectArgument(console, buffer);
+   if (object == nullptr)
+      return;
+
+   bool success = suppress ?
+      SuppressFinding(object->getId(), -1, FindingSourceType::POLICY, policyId, L"", 0, StringBuffer(arg).trim()) :
+      UnsuppressFinding(object->getId(), -1, FindingSourceType::POLICY, policyId, L"");
+   console->print(success ? L"Done\n" : L"Database failure\n");
+}
+
+/**
  * Process server console command
  */
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
@@ -254,6 +344,22 @@ bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
    else if (IsCommand(L"SCOPE", buffer, 2))
    {
       HandleScopeCommand(console, arg);
+   }
+   else if (IsCommand(L"RUN", buffer, 2))
+   {
+      HandleRunCommand(console, arg);
+   }
+   else if (IsCommand(L"FINDINGS", buffer, 2))
+   {
+      HandleFindingsCommand(console, arg);
+   }
+   else if (IsCommand(L"SUPPRESS", buffer, 3))
+   {
+      HandleSuppressCommand(console, arg, true);
+   }
+   else if (IsCommand(L"UNSUPPRESS", buffer, 3))
+   {
+      HandleSuppressCommand(console, arg, false);
    }
    else
    {

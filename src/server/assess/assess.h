@@ -25,6 +25,7 @@
 
 #include <nms_core.h>
 #include <nxmodule.h>
+#include <nxassess.h>
 #include "evaluator.h"
 
 #define DEBUG_TAG_ASSESS   L"assess"
@@ -135,6 +136,53 @@ PolicyOperationResult SetPolicyEnabled(const wchar_t *id, bool enabled);
 PolicyOperationResult DeletePolicy(const wchar_t *id);
 PolicyOperationResult UpdateAssignment(uint32_t id, const wchar_t *policyId, json_t *selection, int severityOverride, bool enabled, uint32_t userId, uint32_t *assignmentId, StringBuffer *error);
 PolicyOperationResult DeleteAssignment(uint32_t id);
+
+/**
+ * Suppression of finding: finding source marked as false positive for an object
+ */
+struct FindingSuppression
+{
+   uint32_t id;
+   uint32_t objectId;
+   int32_t componentIndex;
+   FindingSourceType sourceType;
+   wchar_t sourceId[MAX_FINDING_SOURCE_ID_LENGTH];
+   wchar_t sourceSubId[MAX_FINDING_SOURCE_ID_LENGTH];
+   uint32_t userId;
+   time_t timestamp;
+   MutableString comments;
+
+   bool matches(const AssessmentFinding& f) const
+   {
+      return (componentIndex == f.componentIndex) && (sourceType == f.sourceType) && !wcscmp(sourceId, f.sourceId) && !wcscmp(sourceSubId, f.sourceSubId);
+   }
+};
+
+/**
+ * Summary of object evaluation
+ */
+struct EvaluationSummary
+{
+   int policies;        // Policies the object is in scope of
+   int compliant;
+   int violations;
+   int notAssessable;
+   int suppressed;
+   int created;         // Findings created
+   int changed;         // Findings with changed result
+   int deleted;         // Findings deleted because object left the scope
+
+   EvaluationSummary() { memset(this, 0, sizeof(EvaluationSummary)); }
+};
+
+void InitFindings();
+bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary);
+bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
+bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
+bool DeleteFindingsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
+FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const ObjectArray<FindingSuppression>& suppressions);
+bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments);
+bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId);
 
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);
 

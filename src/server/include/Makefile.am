@@ -43,6 +43,7 @@ serverinclude_HEADERS = \
 	nms_topo.h \
 	nms_users.h \
 	nxai.h \
+	nxassess.h \
 	nxcore_2fa.h \
 	nxcore_agent_tunnel.h \
 	nxcore_anomaly.h \

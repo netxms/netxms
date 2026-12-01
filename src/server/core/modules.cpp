@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <nxassess.h>
 
 #define DEBUG_TAG _T("modules")
 
@@ -215,4 +216,16 @@ bool ModuleData::deleteFromDatabase(DB_HANDLE hdb, uint32_t objectId)
 json_t *ModuleData::toJson() const
 {
    return json_object();
+}
+
+/**
+ * Let all loaded modules adjust effective state of assessment finding. Each module gets state computed so far.
+ */
+FindingState NXCORE_EXPORTABLE AdjustFindingState(const AssessmentFinding& finding, FindingState state)
+{
+   ENUMERATE_MODULES(pfAdjustFindingState)
+   {
+      state = CURRENT_MODULE.pfAdjustFindingState(finding, state);
+   }
+   return state;
 }

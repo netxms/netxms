@@ -92,6 +92,8 @@ public:
    virtual bool deleteFromDatabase(DB_HANDLE hdb, uint32_t objectId);
 };
 
+struct AssessmentFinding;
+enum class FindingState;
 struct DeviceBackupInterface;
 struct ResponsibleUser;
 struct WirelessControllerBridge;
@@ -156,6 +158,7 @@ typedef struct
    void (*pfProcessAuditRecord)(const TCHAR *subsys, bool isSuccess, uint32_t userId, const TCHAR *workstation,
             session_id_t sessionId, uint32_t objectId, const TCHAR *oldValue, const TCHAR *newValue, char valueType, const TCHAR *text);
    WirelessControllerBridge *(*pfGetWLCBridgeInterface)(const wchar_t *bridgeName);
+   FindingState (*pfAdjustFindingState)(const AssessmentFinding& finding, FindingState state);   // Returns effective state of assessment finding, given state computed so far
    DeviceBackupInterface *deviceBackupInterface;
    CloudConnectorInterface *cloudConnector;
    TrafficConnectorInterface *trafficConnector;
