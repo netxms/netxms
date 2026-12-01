@@ -349,6 +349,11 @@ bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
    {
       HandleRunCommand(console, arg);
    }
+   else if (IsCommand(L"SWEEP", buffer, 2))
+   {
+      RequestEvaluationOfAllNodes();
+      console->print(L"Evaluation of all nodes requested\n");
+   }
    else if (IsCommand(L"FINDINGS", buffer, 2))
    {
       HandleFindingsCommand(console, arg);

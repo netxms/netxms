@@ -237,11 +237,12 @@ static inline FindingResult ToFindingResult(ConditionResult result)
 }
 
 /**
- * Evaluate all policies for an object and bring its findings in line with the results: finding exists for
- * every policy the object is in scope of and is deleted when object leaves the scope. Findings of other
- * sources are not touched.
+ * Evaluate given policies for an object and bring its findings in line with the results: finding exists for
+ * every policy the object is in scope of and is deleted when object leaves the scope. If single policy ID
+ * is given, only findings of that policy are touched; otherwise all findings of policies are. Findings of
+ * other sources are never touched.
  */
-bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary)
+static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObjectArray<Policy>& policies, const wchar_t *singlePolicyId, EvaluationSummary *summary)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
@@ -259,10 +260,9 @@ bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary
    ObjectArray<AssessmentFinding> inserts(0, 32, Ownership::True);
    ObjectArray<AssessmentFinding> updates(0, 32, Ownership::False);
    IntegerArray<int64_t> inScope(32, 32);   // IDs of existing findings that stay
-   unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
-   for(int i = 0; i < policies->size(); i++)
+   for(int i = 0; i < policies.size(); i++)
    {
-      const Policy *policy = policies->get(i);
+      const Policy *policy = policies.get(i);
       int severity;
       if (!policy->isInScope(subject, &severity))
          continue;
@@ -351,17 +351,17 @@ bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary
       for(int i = 0; (i < existing.size()) && success; i++)
       {
          const AssessmentFinding *f = existing.get(i);
-         if ((f->sourceType == FindingSourceType::POLICY) && !inScope.contains(f->id))
+         if ((f->sourceType == FindingSourceType::POLICY) && !inScope.contains(f->id) && ((singlePolicyId == nullptr) || !wcscmp(f->sourceId, singlePolicyId)))
          {
             success = ExecuteQueryOnObject(hdb, static_cast<uint64_t>(f->id), L"DELETE FROM assess_findings WHERE id=?");
             summary->deleted++;
          }
       }
-      if (success)
+      for(int i = 0; (i < inScope.size()) && success; i++)
       {
          wchar_t query[256];
-         nx_swprintf(query, 256, L"UPDATE assess_findings SET last_evaluated=%u WHERE source_type='0' AND object_id=?", static_cast<uint32_t>(now));
-         success = ExecuteQueryOnObject(hdb, object->getId(), query);
+         nx_swprintf(query, 256, L"UPDATE assess_findings SET last_evaluated=%u WHERE id=?", static_cast<uint32_t>(now));
+         success = ExecuteQueryOnObject(hdb, static_cast<uint64_t>(inScope.get(i)), query);
       }
       if (success)
          success = DBCommit(hdb);
@@ -374,6 +374,28 @@ bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary
       object->getName(), object->getId(), success ? L"completed" : L"failed", summary->policies, summary->compliant, summary->violations,
       summary->notAssessable, summary->suppressed, summary->created, summary->changed, summary->deleted);
    return success;
+}
+
+/**
+ * Evaluate all policies for an object and update its findings
+ */
+bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary)
+{
+   unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
+   return ReconcileFindings(object, *policies, nullptr, summary);
+}
+
+/**
+ * Evaluate single policy for an object and update finding of that policy. Policy that does not exist
+ * anymore has no objects in scope.
+ */
+bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary)
+{
+   SharedObjectArray<Policy> policies(1, 1);
+   shared_ptr<Policy> policy = FindPolicy(policyId);
+   if (policy != nullptr)
+      policies.add(policy);
+   return ReconcileFindings(object, policies, policyId, summary);
 }
 
 /**

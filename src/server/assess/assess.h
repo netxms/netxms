@@ -138,6 +138,20 @@ PolicyOperationResult UpdateAssignment(uint32_t id, const wchar_t *policyId, jso
 PolicyOperationResult DeleteAssignment(uint32_t id);
 
 /**
+ * Length of buffer for hash kept as hexadecimal string
+ */
+#define HASH_TEXT_LENGTH   (SHA256_DIGEST_SIZE * 2 + 1)
+
+void GetPolicySetHash(char *hash);
+
+void StartEvaluation();
+void StopEvaluation();
+void RequestEvaluation(uint32_t objectId, bool force);
+void RequestEvaluationOfAllNodes();
+void RequestPolicyEvaluation(const wchar_t *policyId, const char *oldPolicySetHash, const char *newPolicySetHash);
+void RequestObjectCleanup(uint32_t objectId);
+
+/**
  * Suppression of finding: finding source marked as false positive for an object
  */
 struct FindingSuppression
@@ -177,6 +191,7 @@ struct EvaluationSummary
 
 void InitFindings();
 bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary);
+bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
 bool DeleteFindingsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);

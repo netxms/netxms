@@ -28,6 +28,65 @@
 static SharedStringObjectMap<Policy> s_policies;
 static Mutex s_registryLock;
 static VolatileCounter s_lastAssignmentId = 0;
+static char s_policySetHash[HASH_TEXT_LENGTH] = "";
+
+/**
+ * Update hash of all policies and assignments (registry lock must be held). Objects evaluated against
+ * policy set with different hash are not up to date.
+ */
+static void UpdatePolicySetHash()
+{
+   StringList ids;
+   auto it = s_policies.begin();
+   while(it.hasNext())
+      ids.add(it.next()->key);
+   ids.sort(true, true);
+
+   SHA256_STATE state;
+   SHA256Init(&state);
+   for(int i = 0; i < ids.size(); i++)
+   {
+      shared_ptr<Policy> policy = s_policies.getShared(ids.get(i));
+      char *text = json_dumps(policy->getDefinition().getJson(), JSON_COMPACT | JSON_SORT_KEYS);
+      SHA256Update(&state, text, strlen(text) + 1);
+      MemFree(text);
+      SHA256Update(&state, policy->isEnabled() ? "E" : "D", 1);
+      for(int j = 0; j < policy->getAssignments().size(); j++)
+      {
+         const PolicyAssignment *a = policy->getAssignments().get(j);
+         text = json_dumps(a->selectionJson, JSON_COMPACT | JSON_SORT_KEYS);
+         SHA256Update(&state, text, strlen(text) + 1);
+         MemFree(text);
+         char properties[64];
+         snprintf(properties, 64, "%u/%d/%d", a->id, a->severityOverride, a->enabled ? 1 : 0);
+         SHA256Update(&state, properties, strlen(properties) + 1);
+      }
+   }
+   BYTE hash[SHA256_DIGEST_SIZE];
+   SHA256Final(&state, hash);
+   BinToStrA(hash, SHA256_DIGEST_SIZE, s_policySetHash);
+}
+
+/**
+ * Get hash of all policies and assignments
+ */
+void GetPolicySetHash(char *hash)
+{
+   LockGuard lockGuard(s_registryLock);
+   memcpy(hash, s_policySetHash, HASH_TEXT_LENGTH);
+}
+
+/**
+ * Process change of policy or its assignments (registry lock must be held): objects in old and new scope
+ * of the policy have to be evaluated against it.
+ */
+static void OnPolicyChange(const wchar_t *policyId)
+{
+   char oldHash[HASH_TEXT_LENGTH];
+   memcpy(oldHash, s_policySetHash, HASH_TEXT_LENGTH);
+   UpdatePolicySetHash();
+   RequestPolicyEvaluation(policyId, oldHash, s_policySetHash);
+}
 
 /**
  * Find assignment by ID. Returns index of assignment or -1.
@@ -141,6 +200,7 @@ void LoadPolicies()
    }
 
    DBConnectionPoolReleaseConnection(hdb);
+   UpdatePolicySetHash();
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"%d compliance policies loaded", s_policies.size());
 }
 
@@ -233,6 +293,7 @@ PolicyOperationResult UpdatePolicy(json_t *definition, StringBuffer *error)
       return PolicyOperationResult::DB_FAILURE;
 
    s_policies.set(parsed->getId(), (current != nullptr) ? make_shared<Policy>(*current, parsed, enabled) : make_shared<Policy>(parsed, enabled));
+   OnPolicyChange(parsed->getId());
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Compliance policy \"%s\" %s (revision %d)", parsed->getId(), (current != nullptr) ? L"updated" : L"created", parsed->getRevision());
    return PolicyOperationResult::SUCCESS;
 }
@@ -252,6 +313,7 @@ PolicyOperationResult SetPolicyEnabled(const wchar_t *id, bool enabled)
       return PolicyOperationResult::DB_FAILURE;
 
    s_policies.set(id, make_shared<Policy>(*current, current->getSharedDefinition(), enabled));
+   OnPolicyChange(id);
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Compliance policy \"%s\" %s", id, enabled ? L"enabled" : L"disabled");
    return PolicyOperationResult::SUCCESS;
 }
@@ -282,6 +344,7 @@ PolicyOperationResult DeletePolicy(const wchar_t *id)
       return PolicyOperationResult::DB_FAILURE;
 
    s_policies.remove(id);
+   OnPolicyChange(id);
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Compliance policy \"%s\" deleted", id);
    return PolicyOperationResult::SUCCESS;
 }
@@ -344,6 +407,7 @@ PolicyOperationResult UpdateAssignment(uint32_t id, const wchar_t *policyId, jso
    else
       updated->replaceAssignment(index, assignment);
    s_policies.set(policyId, updated);
+   OnPolicyChange(policyId);
    *assignmentId = id;
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Assignment [%u] of compliance policy \"%s\" %s", id, policyId, isNew ? L"created" : L"updated");
    return PolicyOperationResult::SUCCESS;
@@ -369,6 +433,7 @@ PolicyOperationResult DeleteAssignment(uint32_t id)
    auto updated = make_shared<Policy>(*current, current->getSharedDefinition(), current->isEnabled());
    updated->removeAssignment(index);
    s_policies.set(current->getId(), updated);
+   OnPolicyChange(current->getId());
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Assignment [%u] of compliance policy \"%s\" deleted", id, current->getId());
    return PolicyOperationResult::SUCCESS;
 }

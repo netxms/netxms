@@ -103,6 +103,9 @@ static bool H_UpgradeFromV24()
          L"Maximum execution time of library script used as condition in compliance policy. Script that runs longer is stopped and its result is unknown.",
          L"seconds", 'I', true, false, false, false));
 
+   CHK_EXEC(CreateConfigParam(L"ThreadPool.Assessment.BaseSize", L"2", L"Base size for thread pool used for evaluation of compliance policies.", nullptr, 'I', true, true, false, false));
+   CHK_EXEC(CreateConfigParam(L"ThreadPool.Assessment.MaxSize", L"16", L"Maximum size for thread pool used for evaluation of compliance policies.", nullptr, 'I', true, true, false, false));
+
    CHK_EXEC(CreateEventTemplate(EVENT_POLICY_VIOLATION_OPENED, L"SYS_POLICY_VIOLATION_OPENED",
             EVENT_SEVERITY_WARNING, EF_LOG, L"3a0e949b-fb96-42c7-84eb-07300c486bf8",
             L"Compliance policy \"%<policyTitle>\" is violated",

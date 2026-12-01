@@ -211,6 +211,7 @@ bool NetObj::linkObjects(const shared_ptr<NetObj>& parent, const shared_ptr<NetO
    child->clearInheritedAccessCache();
    child->notifyClientsOnAccessChange();
    nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 7, _T("NetObj::linkObjects: parent=%s [%u]; child=%s [%u]"), parent->m_name, parent->m_id, child->m_name, child->m_id);
+   CALL_ALL_MODULES(pfOnObjectRelationChange, (*parent, *child, true));
    return true;
 }
 
@@ -227,6 +228,7 @@ void NetObj::unlinkObjects(NetObj *parent, NetObj *child)
    child->clearInheritedAccessCache();
    child->notifyClientsOnAccessChange();
    nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 7, _T("NetObj::unlinkObjects: parent=%s [%u]; child=%s [%u]"), parent->m_name, parent->m_id, child->m_name, child->m_id);
+   CALL_ALL_MODULES(pfOnObjectRelationChange, (*parent, *child, false));
 }
 
 /**
@@ -866,6 +868,7 @@ void NetObj::onCustomAttributeChange(const TCHAR *name, const TCHAR *value)
    else
       nxlog_debug_tag(DEBUG_TAG_OBJECT_DATA, 7, _T("Object \"%s\" [%u] custom attribute \"%s\" deleted"), m_name, m_id, name);
    setModified(MODIFY_CUSTOM_ATTRIBUTES, (name[0] != L'$') || IsInternalCustomAttribute(name));
+   CALL_ALL_MODULES(pfOnCustomAttributeChange, (*this, name));
 }
 
 /**

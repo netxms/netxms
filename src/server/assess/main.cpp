@@ -41,6 +41,60 @@ static bool InitModule(Config *config)
 }
 
 /**
+ * Configuration poll hook: evaluate node if its firmware, device properties or stored configuration were changed
+ */
+static bool ConfigurationPollHook(Node *node, PollerInfo *poller)
+{
+   RequestEvaluation(node->getId(), false);
+   return false;
+}
+
+/**
+ * Event handler: evaluate node when change of its configuration is detected
+ */
+static void EventHandler(Event *event)
+{
+   if ((event->getCode() == EVENT_RUNNING_CONFIG_CHANGED) || (event->getCode() == EVENT_STARTUP_CONFIG_CHANGED))
+      RequestEvaluation(event->getSourceId(), false);
+}
+
+/**
+ * Custom attribute change hook: attribute can be used by conditions and selections
+ */
+static void OnCustomAttributeChange(const NetObj& object, const wchar_t *name)
+{
+   if (object.getObjectClass() == OBJECT_NODE)
+      RequestEvaluation(object.getId(), true);
+}
+
+/**
+ * Object relation change hook: container membership of the child and of all nodes under it was changed
+ */
+static void OnObjectRelationChange(const NetObj& parent, const NetObj& child, bool linked)
+{
+   if (child.getObjectClass() == OBJECT_NODE)
+   {
+      RequestEvaluation(child.getId(), true);
+   }
+   else if ((child.getObjectClass() == OBJECT_CONTAINER) || (child.getObjectClass() == OBJECT_COLLECTOR))
+   {
+      SharedObjectArray<Node> nodes(64, 64);
+      const_cast<NetObj&>(child).addChildNodesToList(&nodes, 0);
+      for(int i = 0; i < nodes.size(); i++)
+         RequestEvaluation(nodes.get(i)->getId(), true);
+   }
+}
+
+/**
+ * Object deletion hook
+ */
+static void OnObjectDelete(NetObj *object)
+{
+   if (object->getObjectClass() == OBJECT_NODE)
+      RequestObjectCleanup(object->getId());
+}
+
+/**
  * Module entry point
  */
 extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
@@ -48,6 +102,14 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
    module->dwSize = sizeof(NXMODULE);
    wcscpy(module->name, L"ASSESS");
    module->pfInitialize = InitModule;
+   module->pfServerStarted = StartEvaluation;
+   module->pfShutdown = StopEvaluation;
+   module->pfConfPollHook = ConfigurationPollHook;
+   module->pfEventHandler = EventHandler;
+   module->pfOnCustomAttributeChange = OnCustomAttributeChange;
+   module->pfOnObjectRelationChange = OnObjectRelationChange;
+   module->pfPreObjectDelete = OnObjectDelete;
+   module->pfHousekeeperHook = RequestEvaluationOfAllNodes;
    module->pfProcessServerConsoleCommand = ProcessModuleConsoleCommand;
    return true;
 }
