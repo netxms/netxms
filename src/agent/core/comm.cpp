@@ -150,7 +150,7 @@ shared_ptr<AbstractCommSession> FindServerSessionByServerId(uint64_t serverId)
    g_sessionLock.lock();
    for(int i = 0; i < g_sessions.size(); i++)
    {
-      if (g_sessions.get(i)->getServerId() == serverId)
+      if ((g_sessions.get(i)->getServerId() == serverId) && !g_sessions.get(i)->isDisconnected())
       {
          session = g_sessions.getShared(i);
          break;
