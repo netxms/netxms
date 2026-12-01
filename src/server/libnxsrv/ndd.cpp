@@ -1662,7 +1662,7 @@ static uint32_t Dot1qTpFdbHandler(SNMP_Variable *var, SNMP_Transport *snmp, Stru
          for(size_t i = oidLen - MAC_ADDR_LENGTH, j = 0; i < oidLen; i++)
             macAddrBytes[j++] = oid.getElement(i);
          entry->macAddr = MacAddress(macAddrBytes, MAC_ADDR_LENGTH);
-         entry->vlanId = static_cast<uint16_t>(oid.getElement(oidLen - MAC_ADDR_LENGTH - 1));
+         entry->fdbId = oid.getElement(oidLen - MAC_ADDR_LENGTH - 1);   // dot1qFdbId, resolved to VLAN ID by server core
          entry->type = static_cast<uint16_t>(status);
       }
       delete response;
@@ -1672,7 +1672,9 @@ static uint32_t Dot1qTpFdbHandler(SNMP_Variable *var, SNMP_Transport *snmp, Stru
 }
 
 /**
- * Get switch forwarding database.
+ * Get switch forwarding database. Entry should have VLAN ID set if driver knows it. If only filtering
+ * database ID is known (as for entries read from dot1qTpFdbTable by default implementation), driver
+ * sets it and leaves VLAN ID at 0, and server core finds VLAN ID using mapping returned by getVlanFdbIds().
  *
  * @param context device context
  * @param node Node
@@ -1720,6 +1722,37 @@ StructArray<ForwardingDatabaseEntry> *NetworkDeviceDriver::getForwardingDatabase
 
    nxlog_debug_tag(DEBUG_TAG_TOPO_FDB, 5, _T("NetworkDeviceDriver::getForwardingDatabase(%s [%u]): %d entries read from dot1dTpFdbTable"), node->getName(), node->getId(), fdb->size() - size);
    return fdb;
+}
+
+/**
+ * Get mapping between VLANs and filtering databases. Server core uses it to find VLAN ID of forwarding
+ * database entries that have only filtering database ID. Default implementation reads dot1qVlanFdbId
+ * from dot1qVlanCurrentTable. Empty mapping means that device does not provide it.
+ *
+ * @param context device context
+ * @param node Node
+ * @param driverData driver-specific data previously created in analyzeDevice
+ * @return VLAN to filtering database mapping or NULL on failure
+ */
+StructArray<VlanFdbId> *NetworkDeviceDriver::getVlanFdbIds(DeviceContext *context, NObject *node, DriverData *driverData)
+{
+   SNMP_Transport *snmp = context->getSNMPTransport();
+   if (snmp == nullptr)
+      return nullptr;
+   auto mapping = new StructArray<VlanFdbId>(0, 64);
+   // dot1qVlanFdbId, indexed by dot1qVlanTimeMark and dot1qVlanIndex
+   if (SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 17, 7, 1, 4, 2, 1, 3 },
+      [mapping] (SNMP_Variable *var) -> uint32_t
+      {
+         VlanFdbId *m = mapping->addPlaceholder();
+         m->vlanId = var->getName().getLastElement();
+         m->fdbId = var->getValueAsUInt();
+         return SNMP_ERR_SUCCESS;
+      }) != SNMP_ERR_SUCCESS)
+   {
+      delete_and_null(mapping);
+   }
+   return mapping;
 }
 
 /**

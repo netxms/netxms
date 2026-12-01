@@ -25,6 +25,7 @@
 #define _juniper_h_
 
 #include <nddrv.h>
+#include <map>
 
 #define JUNIPER_DEBUG_TAG   _T("ndd.juniper")
 
@@ -48,6 +49,7 @@ public:
    virtual bool getFirmwareInformation(DeviceContext *context, NObject *node, DriverData *driverData, StructArray<FirmwareInfo> *firmware) override;
 	virtual InterfaceList *getInterfaces(DeviceContext *context, NObject *node, DriverData *driverData, bool useIfXTable) override;
    virtual VlanList *getVlans(DeviceContext *context, NObject *node, DriverData *driverData) override;
+   virtual StructArray<VlanFdbId> *getVlanFdbIds(DeviceContext *context, NObject *node, DriverData *driverData) override;
    virtual int getModulesOrientation(DeviceContext *context, NObject *node, DriverData *driverData) override;
    virtual void getModuleLayout(DeviceContext *context, NObject *node, DriverData *driverData, int module, NDD_MODULE_LAYOUT *layout) override;
    virtual bool isLldpRemTableUsingIfIndex(const NObject *node, DriverData *driverData) override;

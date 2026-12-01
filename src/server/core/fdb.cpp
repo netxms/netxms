@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <map>
 
 /**
  * FDB entry comparator
@@ -73,6 +74,54 @@ static uint32_t IfIndexFromPort(uint32_t port, const StructArray<BridgePort> *br
    }
 
    return 0;
+}
+
+/**
+ * Set VLAN ID of forwarding database entries for which driver provided only filtering database ID.
+ * VLAN ID set by driver is kept. When device provides mapping between VLANs and filtering databases,
+ * VLAN ID is taken from it, and stays unknown (0) for filtering database that is not in the mapping or
+ * is shared by several VLANs. Without the mapping, filtering database ID is taken as VLAN ID only if
+ * it is ID of a VLAN known on the node.
+ *
+ * @param entries forwarding database entries as returned by driver
+ * @param vlanFdbIds VLAN to filtering database mapping as returned by driver (can be NULL)
+ * @param vlans VLANs known on the node (can be NULL)
+ */
+void NXCORE_EXPORTABLE ResolveFdbVlans(StructArray<ForwardingDatabaseEntry> *entries, const StructArray<VlanFdbId> *vlanFdbIds, VlanList *vlans)
+{
+   std::map<uint32_t, uint16_t> vlanByFdbId;
+   if (vlanFdbIds != nullptr)
+   {
+      for(int i = 0; i < vlanFdbIds->size(); i++)
+      {
+         const VlanFdbId *m = vlanFdbIds->get(i);
+         if ((m->vlanId == 0) || (m->vlanId > 0xFFFF))
+            continue;
+         auto it = vlanByFdbId.find(m->fdbId);
+         if (it == vlanByFdbId.end())
+            vlanByFdbId[m->fdbId] = static_cast<uint16_t>(m->vlanId);
+         else if (it->second != m->vlanId)
+            it->second = 0;   // Filtering database is shared by several VLANs
+      }
+   }
+
+   for(int i = 0; i < entries->size(); i++)
+   {
+      ForwardingDatabaseEntry *e = entries->get(i);
+      if (e->vlanId != 0)
+         continue;
+
+      if (!vlanByFdbId.empty())
+      {
+         auto it = vlanByFdbId.find(e->fdbId);
+         if (it != vlanByFdbId.end())
+            e->vlanId = it->second;
+      }
+      else if ((vlans != nullptr) && (e->fdbId > 0) && (e->fdbId <= 0xFFFF) && (vlans->findById(e->fdbId) != nullptr))
+      {
+         e->vlanId = static_cast<uint16_t>(e->fdbId);
+      }
+   }
 }
 
 /**

@@ -467,6 +467,58 @@ failure:
 }
 
 /**
+ * Get mapping between VLANs and filtering databases. Devices with jnxL2aldVlanTable do not implement
+ * dot1qVlanCurrentTable and use filtering database IDs that are not VLAN IDs (131072 and above); VLAN tag
+ * and filtering database ID are columns of jnxL2aldVlanTable there.
+ *
+ * @param context device context
+ * @param node Node
+ * @param driverData driver-specific data previously created in analyzeDevice
+ * @return VLAN to filtering database mapping or NULL on failure
+ */
+StructArray<VlanFdbId> *JuniperDriver::getVlanFdbIds(DeviceContext *context, NObject *node, DriverData *driverData)
+{
+   SNMP_Transport *snmp = context->getSNMPTransport();
+   if (snmp == nullptr)
+      return nullptr;
+
+   // jnxL2aldVlanTag, indexed by jnxL2aldVlanID
+   std::map<uint32_t, uint32_t> tags;
+   if (SnmpWalk(snmp, { 1, 3, 6, 1, 4, 1, 2636, 3, 48, 1, 3, 1, 1, 3 },
+         [&tags] (SNMP_Variable *var) -> uint32_t
+         {
+            tags[var->getName().getLastElement()] = var->getValueAsUInt();
+            return SNMP_ERR_SUCCESS;
+         }) != SNMP_ERR_SUCCESS)
+      return nullptr;
+
+   if (tags.empty())
+   {
+      nxlog_debug_tag(JUNIPER_DEBUG_TAG, 5, _T("getVlanFdbIds: device does not support jnxL2aldVlanTable, fallback to NetworkDeviceDriver::getVlanFdbIds"));
+      return NetworkDeviceDriver::getVlanFdbIds(context, node, driverData);
+   }
+
+   auto mapping = new StructArray<VlanFdbId>(0, 64);
+   // jnxL2aldVlanFdbId
+   if (SnmpWalk(snmp, { 1, 3, 6, 1, 4, 1, 2636, 3, 48, 1, 3, 1, 1, 5 },
+         [&tags, mapping] (SNMP_Variable *var) -> uint32_t
+         {
+            auto it = tags.find(var->getName().getLastElement());
+            if (it != tags.end())
+            {
+               VlanFdbId *m = mapping->addPlaceholder();
+               m->vlanId = it->second;
+               m->fdbId = var->getValueAsUInt();
+            }
+            return SNMP_ERR_SUCCESS;
+         }) != SNMP_ERR_SUCCESS)
+   {
+      delete_and_null(mapping);
+   }
+   return mapping;
+}
+
+/**
  * Get orientation of the modules in the device
  *
  * @param context device context

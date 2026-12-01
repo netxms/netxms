@@ -29,7 +29,7 @@
 /**
  * API version
  */
-#define NDDRV_API_VERSION           15
+#define NDDRV_API_VERSION           16
 
 /**
  * Device transport types (bit masks for NetworkDeviceDriver::getSupportedTransports() and getRequiredTransports())
@@ -507,6 +507,15 @@ struct BridgePort
 };
 
 /**
+ * VLAN to filtering database mapping (dot1qVlanFdbId)
+ */
+struct VlanFdbId
+{
+   uint32_t vlanId;
+   uint32_t fdbId;
+};
+
+/**
  * FDB entry
  */
 struct ForwardingDatabaseEntry
@@ -515,7 +524,8 @@ struct ForwardingDatabaseEntry
    uint32_t ifIndex;    // Interface index (filled by server core if bridgePort is set)
    MacAddress macAddr;  // MAC address
    uint32_t nodeObject; // ID of node object or 0 if not found (filled by server core)
-   uint16_t vlanId;     // VLAN ID
+   uint32_t fdbId;      // Filtering database ID (dot1qFdbId), used only when VLAN ID is not set
+   uint16_t vlanId;     // VLAN ID or 0 if unknown (filled by server core from filtering database ID if driver leaves it 0)
    uint16_t type;       // Entry type
 };
 
@@ -799,6 +809,7 @@ public:
    virtual MacAddress getStpBridgeId(DeviceContext *context, NObject *node, DriverData *driverData);
    virtual bool isFdbUsingIfIndex(const NObject *node, DriverData *driverData);
    virtual StructArray<ForwardingDatabaseEntry> *getForwardingDatabase(DeviceContext *context, NObject *node, DriverData *driverData);
+   virtual StructArray<VlanFdbId> *getVlanFdbIds(DeviceContext *context, NObject *node, DriverData *driverData);
    virtual VlanList *getVlans(DeviceContext *context, NObject *node, DriverData *driverData);
    virtual int getClusterMode(DeviceContext *context, NObject *node, DriverData *driverData);
    virtual bool isWirelessAccessPoint(DeviceContext *context, NObject *node, DriverData *driverData);

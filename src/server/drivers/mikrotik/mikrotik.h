@@ -59,6 +59,7 @@ public:
    virtual InterfaceList* getInterfaces(DeviceContext *context, NObject *node, DriverData *driverData, bool useIfXTable) override;
    virtual bool lldpNameToInterfaceId(DeviceContext *context, NObject *node, DriverData *driverData, const wchar_t *lldpName, InterfaceId *id) override;
    virtual bool isFdbUsingIfIndex(const NObject *node, DriverData *driverData) override;
+   virtual StructArray<ForwardingDatabaseEntry> *getForwardingDatabase(DeviceContext *context, NObject *node, DriverData *driverData) override;
    virtual bool isWirelessAccessPoint(DeviceContext *context, NObject *node, DriverData *driverData) override;
    virtual StructArray<RadioInterfaceInfo> *getRadioInterfaces(DeviceContext *context, NObject *node, DriverData *driverData) override;
    virtual ObjectArray<WirelessStationInfo> *getWirelessStations(DeviceContext *context, NObject *node, DriverData *driverData) override;

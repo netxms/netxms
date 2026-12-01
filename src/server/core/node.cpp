@@ -8468,6 +8468,26 @@ shared_ptr<ForwardingDatabase> Node::readSwitchForwardingDatabase(NetworkDeviceD
    if (fdbEntries == nullptr)
       return shared_ptr<ForwardingDatabase>();
 
+   // Driver leaves VLAN ID at 0 for entries where it knows only filtering database ID
+   bool vlanResolutionNeeded = false;
+   for(int i = 0; i < fdbEntries->size(); i++)
+   {
+      if (fdbEntries->get(i)->vlanId == 0)
+      {
+         vlanResolutionNeeded = true;
+         break;
+      }
+   }
+   if (vlanResolutionNeeded)
+   {
+      StructArray<VlanFdbId> *vlanFdbIds = driver->getVlanFdbIds(context, this, driverData);
+      nxlog_debug_tag(DEBUG_TAG_TOPO_FDB, 5, L"Node::readSwitchForwardingDatabase(%s [%u]): VLAN to filtering database mapping has %d entries",
+         m_name, m_id, (vlanFdbIds != nullptr) ? vlanFdbIds->size() : 0);
+      shared_ptr<VlanList> vlans = getVlans();
+      ResolveFdbVlans(fdbEntries, vlanFdbIds, vlans.get());
+      delete vlanFdbIds;
+   }
+
    StructArray<BridgePort> *bridgePorts = nullptr;
    if (!driver->isFdbUsingIfIndex(this, driverData))
       bridgePorts = driver->getBridgePorts(context, this, driverData);

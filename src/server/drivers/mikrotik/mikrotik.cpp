@@ -96,6 +96,31 @@ bool MikrotikDriver::isFdbUsingIfIndex(const NObject *node, DriverData *driverDa
 }
 
 /**
+ * Get switch forwarding database. RouterOS uses VLAN ID as filtering database ID in dot1qTpFdbTable
+ * (0 for entries without VLAN) and implements neither dot1qVlanCurrentTable nor dot1qVlanStaticTable,
+ * so server core has nothing to find VLAN ID from and it is set here.
+ *
+ * @param context device context
+ * @param node Node
+ * @param driverData driver-specific data previously created in analyzeDevice
+ * @return switch forwarding database or NULL on failure
+ */
+StructArray<ForwardingDatabaseEntry> *MikrotikDriver::getForwardingDatabase(DeviceContext *context, NObject *node, DriverData *driverData)
+{
+   StructArray<ForwardingDatabaseEntry> *fdb = NetworkDeviceDriver::getForwardingDatabase(context, node, driverData);
+   if (fdb == nullptr)
+      return nullptr;
+
+   for(int i = 0; i < fdb->size(); i++)
+   {
+      ForwardingDatabaseEntry *e = fdb->get(i);
+      if ((e->vlanId == 0) && (e->fdbId > 0) && (e->fdbId < 4095))
+         e->vlanId = static_cast<uint16_t>(e->fdbId);
+   }
+   return fdb;
+}
+
+/**
  * Get hardware information from device.
  *
  * @param context device context

@@ -477,6 +477,7 @@ const ROUTE NXCORE_EXPORTABLE *SelectBestRoute(const RoutingTable& routes, const
 shared_ptr<NetworkPath> NXCORE_EXPORTABLE TraceL2Path(const shared_ptr<Node>& src, const shared_ptr<Node>& dest);
 void BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *filterProvider, int depth, bool includeEndNodes, bool useL1Topology, bool includeWiFiClients = false);
 shared_ptr<NetObj> NXCORE_EXPORTABLE FindInterfaceConnectionPoint(const MacAddress& macAddr, int *type);
+void NXCORE_EXPORTABLE ResolveFdbVlans(StructArray<ForwardingDatabaseEntry> *entries, const StructArray<VlanFdbId> *vlanFdbIds, VlanList *vlans);
 
 void NXCORE_EXPORTABLE FindMacAddresses(const BYTE* macPattern, size_t macPatternSize, ObjectArray<MacAddressInfo>* out, int searchLimit);
 

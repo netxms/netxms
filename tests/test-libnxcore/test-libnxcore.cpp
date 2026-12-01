@@ -34,6 +34,7 @@
 void TestAICheckLogic();
 void TestAIMemoryPromptBlock();
 void TestAnomalyDetection();
+void TestForwardingDatabaseVlans();
 void TestObjectIndex();
 void TestObjectToolMasking();
 void TestPhysicalPlacement();
@@ -101,6 +102,7 @@ int main(int argc, char *argv[])
    TestAICheckLogic();
    TestAIMemoryPromptBlock();
    TestAnomalyDetection();
+   TestForwardingDatabaseVlans();
    TestObjectIndex();
    TestInheritedRightsCache();
    TestAccessChangeStamp();

@@ -409,6 +409,17 @@ StructArray<ForwardingDatabaseEntry> *CiscoDeviceDriver::getForwardingDatabase(D
    VlanList *vlans = getVlans(context, node, driverData);
    if (vlans != nullptr)
    {
+      // Entries read from dot1qTpFdbTable by base class implementation have only filtering database ID.
+      // Where it is ID of a VLAN known on the device it is taken as VLAN ID, so that bridge port numbers
+      // of such entries are resolved within SNMP context of their VLAN below. Other entries are left
+      // for server core.
+      for(int i = 0; i < size; i++)
+      {
+         ForwardingDatabaseEntry *e = fdb->get(i);
+         if ((e->vlanId == 0) && (e->fdbId > 0) && (e->fdbId <= 0xFFFF) && (vlans->findById(e->fdbId) != nullptr))
+            e->vlanId = static_cast<uint16_t>(e->fdbId);
+      }
+
       SNMP_SecurityContext savedSecurityContext(snmp->getSecurityContext());
       for(int i = 0; i < vlans->size(); i++)
       {
