@@ -3051,6 +3051,10 @@ uint32_t ClientSession::finalizeLogin(const NXCPMessage& request, NXCPMessage *r
       debugPrintf(4, _T("Login hook script %s"), (vm.failureReason() == ScriptVMFailureReason::SCRIPT_IS_EMPTY) ? _T("is empty") : _T("not found"));
    }
 
+   // Grace login is spent only by login that passed all checks
+   if ((rcc == RCC_SUCCESS) && m_loginInfo->changePassword)
+      rcc = SpendGraceLogin(m_userId, &m_loginInfo->graceLogins);
+
    if (rcc == RCC_SUCCESS)
    {
       InterlockedOr(&m_flags, CSF_AUTHENTICATED);

@@ -18,9 +18,10 @@
 **
 ** File: user_groups.cpp
 **
-** Tests for effective rights calculation over nested group membership and for user information
-** lookup, executed inside the test server launcher against the initialized server. Users and groups are created through
-** the regular user database API and left in place; the launcher discards its scratch database.
+** Tests for effective rights calculation over nested group membership, user information
+** lookup and password grace logins, executed inside the test server launcher against the
+** initialized server. Users and groups are created through the regular user database API and
+** left in place; the launcher discards its scratch database.
 **
 ** System rights used here are bits that the built-in "Everyone" group does not have by default,
 ** so a right can only reach a user through the membership under test.
@@ -411,6 +412,77 @@ static void TestCloseOtherSessions()
 }
 
 /**
+ * Authenticate user by password and return result code, password change indicator and number of grace logins
+ */
+static uint32_t AuthenticateByPassword(const TCHAR *login, const char *password, bool *changePassword, uint32_t *graceLogins)
+{
+   uint32_t userId;
+   uint64_t systemRights;
+   bool intruderLockout, closeOtherSessions;
+   return AuthenticateUser(login, password, 0, nullptr, nullptr, &userId, &systemRights, changePassword, &intruderLockout,
+         &closeOtherSessions, false, graceLogins);
+}
+
+/**
+ * Password grace logins: authentication of a user who has to change password does not spend grace login
+ * (login can take several authentications or be refused later), each completed login spends one, and
+ * authentication is refused when none are left
+ */
+static void TestGraceLogins()
+{
+   StartTest(_T("Password grace logins"));
+
+   uint32_t user = CreateObject(_T("ug_grace_user"), false, 0);
+   AssertEquals(SetUserPassword(user, "ug_grace_password", nullptr, false), static_cast<uint32_t>(RCC_SUCCESS));
+
+   bool changePassword = true;
+   uint32_t graceLogins = 0;
+   AssertEquals(AuthenticateByPassword(_T("ug_grace_user"), "ug_grace_password", &changePassword, &graceLogins), static_cast<uint32_t>(RCC_SUCCESS));
+   AssertFalse(changePassword);
+   uint32_t initialCount = graceLogins;
+   AssertTrue(initialCount > 1);
+
+   json_t *flags = json_object();
+   json_object_set_new(flags, "changePassword", json_true());
+   json_t *json = json_object();
+   json_object_set_new(json, "flags", flags);
+   ModifyObject(user, json);
+
+   for(int i = 0; i < 3; i++)
+   {
+      graceLogins = 0;
+      AssertEquals(AuthenticateByPassword(_T("ug_grace_user"), "ug_grace_password", &changePassword, &graceLogins), static_cast<uint32_t>(RCC_SUCCESS));
+      AssertTrue(changePassword);
+      AssertEquals(graceLogins, initialCount);
+   }
+
+   for(uint32_t expected = initialCount; expected > 0; expected--)
+   {
+      AssertEquals(AuthenticateByPassword(_T("ug_grace_user"), "ug_grace_password", &changePassword, &graceLogins), static_cast<uint32_t>(RCC_SUCCESS));
+      AssertEquals(SpendGraceLogin(user, &graceLogins), static_cast<uint32_t>(RCC_SUCCESS));
+      AssertEquals(graceLogins, expected - 1);
+   }
+
+   AssertEquals(SpendGraceLogin(user, &graceLogins), static_cast<uint32_t>(RCC_NO_GRACE_LOGINS));
+   AssertEquals(AuthenticateByPassword(_T("ug_grace_user"), "ug_grace_password", &changePassword, &graceLogins), static_cast<uint32_t>(RCC_NO_GRACE_LOGINS));
+
+   // Wrong password is still reported as such
+   AssertEquals(AuthenticateByPassword(_T("ug_grace_user"), "wrong", &changePassword, &graceLogins), static_cast<uint32_t>(RCC_ACCESS_DENIED));
+
+   // New password set by administrator restores grace logins
+   AssertEquals(SetUserPassword(user, "ug_grace_password2", nullptr, false), static_cast<uint32_t>(RCC_SUCCESS));
+   AssertEquals(AuthenticateByPassword(_T("ug_grace_user"), "ug_grace_password2", &changePassword, &graceLogins), static_cast<uint32_t>(RCC_SUCCESS));
+   AssertTrue(changePassword);
+   AssertEquals(graceLogins, initialCount);
+
+   uint32_t group = CreateObject(_T("ug_grace_group"), true, 0);
+   AssertEquals(SpendGraceLogin(group, &graceLogins), static_cast<uint32_t>(RCC_ACCESS_DENIED));
+   AssertEquals(SpendGraceLogin(0x7FFFFFF0, &graceLogins), static_cast<uint32_t>(RCC_ACCESS_DENIED));
+
+   EndTest();
+}
+
+/**
  * Test entry point
  */
 void TestUserGroups()
@@ -424,4 +496,5 @@ void TestUserGroups()
    TestDeepChain();
    TestUserFullName();
    TestCloseOtherSessions();
+   TestGraceLogins();
 }

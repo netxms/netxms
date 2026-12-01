@@ -452,6 +452,9 @@ void SaveUsers(DB_HANDLE hdb, uint32_t watchdogId)
  * int pdwId. If password authentication is used, dwSigLen should be set to zero.
  * If user already authenticated by SSO server, ssoAuth must be set to true. Password expiration,
  * change flag and grace count ignored for SSO logins.
+ * When password has to be changed (*pbChangePasswd set to true), login is refused if user has no grace
+ * logins left, but grace login is not spent here: caller should call SpendGraceLogin when login is
+ * completed. Number of grace logins returned in graceLogins does not include that pending spend.
  * If radiusChallengeData is not nullptr, RADIUS Access-Challenge is handled: the function will
  * return RCC_RADIUS_ACCESS_CHALLENGE and populate radiusChallengeData for subsequent challenge-response.
  */
@@ -609,17 +612,10 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
             if ((authMethod == UserAuthenticationMethod::LOCAL) && (user->getFlags() & UF_CHANGE_PASSWORD))
             {
                nxlog_debug_tag(DEBUG_TAG, 4, _T("Password for user \"%s\" need to be changed"), user->getName());
-               if (user->getId() != 0)	// Do not check grace logins for built-in system user
+               if ((user->getId() != 0) && (user->getGraceLogins() <= 0))	// Do not check grace logins for built-in system user
                {
-                  if (user->getGraceLogins() <= 0)
-                  {
-                     nxlog_debug_tag(DEBUG_TAG, 4, _T("User \"%s\" has no grace logins left"), user->getName());
-                     rcc = RCC_NO_GRACE_LOGINS;
-                  }
-                  else
-                  {
-                     user->decreaseGraceLogins();
-                  }
+                  nxlog_debug_tag(DEBUG_TAG, 4, _T("User \"%s\" has no grace logins left"), user->getName());
+                  rcc = RCC_NO_GRACE_LOGINS;
                }
                *pbChangePasswd = true;
             }
@@ -633,17 +629,10 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
                    (time(nullptr) > user->getPasswordChangeTime() + passwordExpirationTime * 86400))
                {
                   nxlog_debug_tag(DEBUG_TAG, 4, _T("Password for user \"%s\" has expired"), user->getName());
-                  if (user->getId() != 0)	// Do not check grace logins for built-in system user
+                  if ((user->getId() != 0) && (user->getGraceLogins() <= 0))	// Do not check grace logins for built-in system user
                   {
-                     if (user->getGraceLogins() <= 0)
-                     {
-                        nxlog_debug_tag(DEBUG_TAG, 4, _T("User \"%s\" has no grace logins left"), user->getName());
-                        rcc = RCC_NO_GRACE_LOGINS;
-                     }
-                     else
-                     {
-                        user->decreaseGraceLogins();
-                     }
+                     nxlog_debug_tag(DEBUG_TAG, 4, _T("User \"%s\" has no grace logins left"), user->getName());
+                     rcc = RCC_NO_GRACE_LOGINS;
                   }
                   *pbChangePasswd = true;
                }
@@ -677,6 +666,46 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
    {
       user->increaseAuthFailures();
       *pbIntruderLockout = user->isIntruderLockoutActive();
+   }
+   s_userDatabaseLock.unlock();
+   return rcc;
+}
+
+/**
+ * Spend one password grace login of given user. Should be called once per login, at the point where login
+ * of user who has to change password (as reported by AuthenticateUser) is completed. Returns RCC_SUCCESS and
+ * number of remaining grace logins, RCC_NO_GRACE_LOGINS if there are none left (they could be spent by
+ * other logins after authentication), or RCC_ACCESS_DENIED if user no longer exists. Built-in system user
+ * has unlimited grace logins.
+ */
+uint32_t NXCORE_EXPORTABLE SpendGraceLogin(uint32_t userId, uint32_t *graceLogins)
+{
+   uint32_t rcc;
+   s_userDatabaseLock.writeLock();
+   UserDatabaseObject *object = s_userDatabase.get(userId);
+   if ((object == nullptr) || object->isGroup() || object->isDeleted())
+   {
+      rcc = RCC_ACCESS_DENIED;
+   }
+   else
+   {
+      User *user = static_cast<User*>(object);
+      if (userId == 0)
+      {
+         *graceLogins = user->getGraceLogins();
+         rcc = RCC_SUCCESS;
+      }
+      else if (user->getGraceLogins() <= 0)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 4, L"User \"%s\" has no grace logins left", user->getName());
+         rcc = RCC_NO_GRACE_LOGINS;
+      }
+      else
+      {
+         user->decreaseGraceLogins();
+         *graceLogins = user->getGraceLogins();
+         rcc = RCC_SUCCESS;
+      }
    }
    s_userDatabaseLock.unlock();
    return rcc;

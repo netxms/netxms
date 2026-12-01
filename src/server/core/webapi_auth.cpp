@@ -73,16 +73,30 @@ void CheckPendingLoginRequests(const shared_ptr<ScheduledTaskParameters>& parame
 }
 
 /**
- * Complete login. Returns false if access token cannot be issued (user was deleted after
- * authentication had started), in which case response document is left untouched.
+ * Complete login: spend password grace login if password has to be changed, and issue access token.
+ * Returns HTTP response code: 201 on success, 403 with error code in response document if grace login
+ * cannot be spent, or 500 if access token cannot be issued (user was deleted after authentication had
+ * started), in which case response document is left untouched.
  */
-static inline bool CompleteLogin(json_t *response, const LoginRequest& loginRequest)
+static int CompleteLogin(json_t *response, const LoginRequest& loginRequest)
 {
+   uint32_t graceLogins = loginRequest.graceLogins;
+   if (loginRequest.changePassword)
+   {
+      uint32_t rcc = SpendGraceLogin(loginRequest.userId, &graceLogins);
+      if (rcc != RCC_SUCCESS)
+      {
+         nxlog_debug_tag(DEBUG_TAG_WEBAPI, 4, L"Cannot spend grace login for user [%u] (error code %u)", loginRequest.userId, rcc);
+         json_object_set_new(response, "errorCode", json_integer(rcc));
+         return 403;
+      }
+   }
+
    shared_ptr<AuthenticationTokenDescriptor> descriptor = IssueAuthenticationToken(loginRequest.userId, AUTH_TOKEN_VALIDITY_TIME, AuthenticationTokenType::EPHEMERAL, L"Web access token");
    if (descriptor == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG_WEBAPI, 4, L"Cannot issue web access token for user [%u]", loginRequest.userId);
-      return false;
+      return 500;
    }
 
    char encodedToken[64];
@@ -92,8 +106,8 @@ static inline bool CompleteLogin(json_t *response, const LoginRequest& loginRequ
    json_object_set_new(response, "fullName", json_string_w(GetUserFullName(loginRequest.userId)));
    json_object_set_new(response, "systemAccessRights", json_integer(loginRequest.systemAccessRights));
    json_object_set_new(response, "changePassword", json_boolean(loginRequest.changePassword));
-   json_object_set_new(response, "graceLogins", json_integer(loginRequest.graceLogins));
-   return true;
+   json_object_set_new(response, "graceLogins", json_integer(graceLogins));
+   return 201;
 }
 
 /**
@@ -121,7 +135,7 @@ static int Process2FAResponse(Context *context)
       if (Validate2FAResponse(loginRequest->token, userResponse, loginRequest->userId, nullptr, nullptr))
       {
          nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, _T("Two-factor authentication user response validation successful"));
-         responseCode = CompleteLogin(response, *loginRequest) ? 201 : 500;
+         responseCode = CompleteLogin(response, *loginRequest);
       }
       else
       {
@@ -260,15 +274,11 @@ int H_Login(Context *context)
          {
             Decrease2FAGraceLogins(loginRequest.userId);
             nxlog_debug_tag(DEBUG_TAG_WEBAPI, 4, _T("Two-factor authentication enforcement active but not configured, allowing grace login (%d remaining)"), graceLogins - 1);
-            if (CompleteLogin(response, loginRequest))
+            responseCode = CompleteLogin(response, loginRequest);
+            if (responseCode == 201)
             {
                json_object_set_new(response, "twoFASetupRequired", json_true());
                json_object_set_new(response, "twoFAGraceLogins", json_integer(graceLogins - 1));
-               responseCode = 201;
-            }
-            else
-            {
-               responseCode = 500;
             }
          }
          else
@@ -281,7 +291,7 @@ int H_Login(Context *context)
       else
       {
          nxlog_debug_tag(DEBUG_TAG_WEBAPI, 4, _T("Two-factor authentication is not required (not configured)"));
-         responseCode = CompleteLogin(response, loginRequest) ? 201 : 500;
+         responseCode = CompleteLogin(response, loginRequest);
       }
    }
    else
