@@ -228,9 +228,15 @@ static void ProcessingThread(SOCKET sock)
             if (rcc == RCC_SUCCESS)
             {
                if (systemRights & SYSTEM_ACCESS_SERVER_CONSOLE)
-                  isAuthenticated = true;
+               {
+                  if (changePassword)
+                     rcc = SpendGraceLogin(userId, &graceLogins);
+                  isAuthenticated = (rcc == RCC_SUCCESS);
+               }
                else
+               {
                   rcc = RCC_ACCESS_DENIED;
+               }
             }
             response.setField(VID_RCC, rcc);
          }
