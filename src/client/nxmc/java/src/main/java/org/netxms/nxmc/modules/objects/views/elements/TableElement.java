@@ -30,6 +30,7 @@ import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.TableItem;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.objects.views.ObjectOverviewView;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
@@ -65,6 +66,7 @@ public abstract class TableElement extends OverviewPageElement
 	protected Control createClientArea(Composite parent)
 	{
 		table = new Table(parent, SWT.FULL_SELECTION | SWT.HIDE_SELECTION | SWT.SINGLE | SWT.H_SCROLL);
+		WidgetHelper.configureEmbeddedTableScrolling(table);
 		setupTable();
 		createActions();
 		createPopupMenu();
@@ -216,4 +218,15 @@ public abstract class TableElement extends OverviewPageElement
          fillTableInternal();
       }
 	}
+
+   /**
+    * Refill table after an asynchronous data update and resize the element if the number of rows has changed.
+    */
+   protected void updateTable()
+   {
+      int previousRowCount = table.getItemCount();
+      onObjectChange();
+      if (table.getItemCount() != previousRowCount)
+         ((ObjectOverviewView)getObjectView()).requestElementLayout();
+   }
 }

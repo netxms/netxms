@@ -169,7 +169,7 @@ public class DataReconciliation extends TableElement
                if (isDisposed() || (getObject() == null) || (getObject().getObjectId() != nodeId))
                   return;
                status = rs;
-               onObjectChange();
+               updateTable();
             });
          }
 

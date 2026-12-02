@@ -1655,6 +1655,15 @@ public class WidgetHelper
    }
 
    /**
+    * Compatibility hook for native macOS table scrolling.
+    *
+    * @param table table to configure
+    */
+   public static void configureEmbeddedTableScrolling(Table table)
+   {
+   }
+
+   /**
     * Wrapper for <code>GC.setInterpolation(SWT.HIGH)</code> (compatibility layer for RAP).
     *
     * @param gc GC to set high interpolation mode for

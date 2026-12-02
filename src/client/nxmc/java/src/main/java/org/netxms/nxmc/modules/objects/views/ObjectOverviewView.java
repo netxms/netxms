@@ -286,6 +286,12 @@ public class ObjectOverviewView extends ObjectView
     */
    public void requestElementLayout()
    {
+      // Cards report header-only size while the view is hidden
+      if (!isActive())
+      {
+         updateLayoutOnSelect = true;
+         return;
+      }
       viewArea.layout(true, true);
       Rectangle r = scroller.getClientArea();
       scroller.setMinSize(viewArea.computeSize(r.width, SWT.DEFAULT));
