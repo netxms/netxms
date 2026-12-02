@@ -24,6 +24,7 @@
 #define _agent_tunnel_h_
 
 #include <nxsrvapi.h>
+#include <atomic>
 
 class AgentTunnel;
 
@@ -74,9 +75,9 @@ public:
 };
 
 /**
- * Tunnel state
+ * Tunnel state (fixed 32 bit size because it is used as atomic)
  */
-enum AgentTunnelState
+enum AgentTunnelState : int32_t
 {
    AGENT_TUNNEL_INIT = 0,
    AGENT_TUNNEL_UNBOUND = 1,
@@ -115,7 +116,7 @@ protected:
    TCHAR *m_certificatePublicKeyFingerprint;
    time_t m_certificateExpirationTime;
    time_t m_certificateIssueTime;
-   AgentTunnelState m_state;
+   std::atomic<AgentTunnelState> m_state;
    time_t m_startTime;
    GenericId<HARDWARE_ID_LENGTH> m_hardwareId;
    TCHAR *m_serialNumber;
@@ -199,7 +200,7 @@ public:
    const TCHAR *getCertificateTemplateId() const { return CHECK_NULL_EX(m_certificateTemplateId); }
    const TCHAR *getCertificatePublicKeyFingerprint() const { return CHECK_NULL_EX(m_certificatePublicKeyFingerprint); }
    const StructArray<MacAddress>& getMacAddressList() const { return m_macAddressList; }
-   AgentTunnelState getState() const { return m_state; }
+   AgentTunnelState getState() const { return m_state.load(); }
    time_t getStartTime() const { return m_startTime; }
 
    int getChannelCount()
