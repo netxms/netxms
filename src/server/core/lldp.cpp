@@ -511,7 +511,8 @@ static uint32_t FindLocalInterfaceOnRemoteNode(Node *thisNode, Node *remoteNode,
       return 0;
    }
 
-   const TCHAR *oidPrefix = lldpv2mib ? _T(".1.3.111.2.802.1.1.13.1.4.1.1.6.") : _T(".1.0.8802.1.1.2.1.4.1.1.5.");
+   // Keys in remote table cache are OIDs in text form without leading dot
+   const TCHAR *oidPrefix = lldpv2mib ? _T("1.3.111.2.802.1.1.13.1.4.1.1.6.") : _T("1.0.8802.1.1.2.1.4.1.1.5.");
    size_t oidPrefixLen = _tcslen(oidPrefix);
 
    uint32_t localIfIndex = 0;
@@ -779,7 +780,7 @@ static void ProcessLLDPConnectionEntry(Node *node, const StringObjectMap<SNMP_Va
          {
             // Try to find remote interface by description
             if (lldpMibVersion2)
-               newOid[13] = 9;   // lldpV2RemPortDesc
+               newOid[12] = 9;   // lldpV2RemPortDesc
             else
                newOid[10] = 8; // lldpRemPortDesc
             const SNMP_Variable *lldpRemPortDesc = GetVariableFromCache(newOid, oid.length(), connections);
