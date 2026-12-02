@@ -81,7 +81,7 @@ public abstract class TableElement extends OverviewPageElement
       tc.setText(i18n.tr("Name"));
 		tc = new TableColumn(table, SWT.LEFT);
       tc.setText(i18n.tr("Value"));
-		
+
 		table.setHeaderVisible(false);
 		table.setLinesVisible(false);
 	}
@@ -148,10 +148,10 @@ public abstract class TableElement extends OverviewPageElement
 		Menu menu = menuMgr.createContextMenu(table);
 		table.setMenu(menu);
 	}
-	
+
 	/**
 	 * Fill item's context menu
-	 * 
+	 *
 	 * @param manager menu manager
 	 */
 	protected void fillContextMenu(IMenuManager manager)
@@ -165,7 +165,7 @@ public abstract class TableElement extends OverviewPageElement
 	 * Fill table
 	 */
 	abstract protected void fillTable();
-	
+
 	/**
 	 * Fill table - internal wrapper
 	 */
@@ -173,12 +173,12 @@ public abstract class TableElement extends OverviewPageElement
 	{
 		if (getObject() == null)
 			return;
-		
+
 		fillTable();
 		table.getColumn(0).pack();
 		table.getColumn(1).pack();
 	}
-	
+
 	/**
 	 * Add attribute/value pair to list
 	 * @param attr

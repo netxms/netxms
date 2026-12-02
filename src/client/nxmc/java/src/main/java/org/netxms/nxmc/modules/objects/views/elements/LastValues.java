@@ -102,7 +102,7 @@ public class LastValues extends OverviewPageElement
    {
       viewer = new TableViewer(parent, SWT.FULL_SELECTION | SWT.HIDE_SELECTION | SWT.H_SCROLL | SWT.MULTI);
       setupTable();
-     
+
       viewer.setContentProvider(new ArrayContentProvider());
       viewer.setLabelProvider(new OverviewDciLabelProvider());
       viewer.setComparator(new ViewerComparator() {
@@ -143,7 +143,7 @@ public class LastValues extends OverviewPageElement
       for(TableColumn cl : viewer.getTable().getColumns())
       {
          cl.pack();
-         cl.setWidth(cl.getWidth() + 10); // compensate for pack issues on Linux         
+         cl.setWidth(cl.getWidth() + 10); // compensate for pack issues on Linux
       }
    }
 
@@ -208,7 +208,7 @@ public class LastValues extends OverviewPageElement
       viewer.setInput(((DataCollectionTarget)getObject()).getOverviewDciData().toArray());
       adjustCollumns();
    }
-   
+
    /**
     * Refresh element
     */
