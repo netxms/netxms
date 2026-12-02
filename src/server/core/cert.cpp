@@ -189,7 +189,7 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
          {
             int idx = X509_NAME_get_index_by_NID(subject, NID_organizationalUnitName, -1);
             if (idx != -1)
-               X509_NAME_delete_entry(subject, idx);
+               X509_NAME_ENTRY_free(X509_NAME_delete_entry(subject, idx));
             if (!X509_NAME_add_entry_by_txt(subject, "OU", MBSTRING_UTF8, (const BYTE *)ou, -1, -1, 0))
                nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: X509_NAME_add_entry_by_txt failed for OU=%hs"), ou);
          }
@@ -197,7 +197,7 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
          {
             int idx = X509_NAME_get_index_by_NID(subject, NID_commonName, -1);
             if (idx != -1)
-               X509_NAME_delete_entry(subject, idx);
+               X509_NAME_ENTRY_free(X509_NAME_delete_entry(subject, idx));
             if (!X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_UTF8, (const BYTE *)cn, -1, -1, 0))
                nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: X509_NAME_add_entry_by_txt failed for CN=%hs"), cn);
          }
