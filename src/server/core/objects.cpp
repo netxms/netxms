@@ -1523,6 +1523,67 @@ shared_ptr<Zone> NXCORE_EXPORTABLE FindZoneByUIN(int32_t uin)
 }
 
 /**
+ * Serializes zone changes so that two concurrent changes cannot both pass the address conflict check
+ */
+static Mutex s_zoneChangeLock(MutexType::FAST);
+
+/**
+ * Check if node's primary IP address can be used in given zone
+ */
+static bool IsNodeAddressAvailableInZone(const Node& node, int32_t zoneUIN)
+{
+   if (node.getFlags() & NF_EXTERNAL_GATEWAY)
+      return true;
+   const InetAddress& addr = node.getIpAddress();
+   return (FindNodeByIP(zoneUIN, addr) == nullptr) && (FindSubnetByIP(zoneUIN, addr) == nullptr) && (FindAccessPointByIP(zoneUIN, addr) == nullptr);
+}
+
+/**
+ * Move node or cluster (together with its member nodes) to another zone. Nodes that are cluster
+ * members can only be moved together with their cluster. Request to move object into the zone
+ * it is already in succeeds without changes. Returns RCC_SUCCESS, RCC_INCOMPATIBLE_OPERATION,
+ * RCC_INVALID_ZONE_ID, RCC_ZONE_CHANGE_FORBIDDEN, or RCC_ADDRESS_IN_USE.
+ */
+uint32_t NXCORE_EXPORTABLE ChangeObjectZone(const shared_ptr<NetObj>& object, int32_t zoneUIN)
+{
+   int objectClass = object->getObjectClass();
+   if ((objectClass != OBJECT_NODE) && (objectClass != OBJECT_CLUSTER))
+      return RCC_INCOMPATIBLE_OPERATION;
+
+   if (FindZoneByUIN(zoneUIN) == nullptr)
+      return RCC_INVALID_ZONE_ID;
+
+   LockGuard lockGuard(s_zoneChangeLock);
+
+   if (object->getZoneUIN() == zoneUIN)
+      return RCC_SUCCESS;
+
+   if (objectClass == OBJECT_NODE)
+   {
+      Node& node = static_cast<Node&>(*object);
+      if (node.getCluster() != nullptr)
+         return RCC_ZONE_CHANGE_FORBIDDEN;
+      if (!IsNodeAddressAvailableInZone(node, zoneUIN))
+         return RCC_ADDRESS_IN_USE;
+      node.changeZone(zoneUIN);
+   }
+   else
+   {
+      unique_ptr<SharedObjectArray<NetObj>> members = object->getChildren(OBJECT_NODE);
+      for(int i = 0; i < members->size(); i++)
+      {
+         if (!IsNodeAddressAvailableInZone(static_cast<Node&>(*members->get(i)), zoneUIN))
+            return RCC_ADDRESS_IN_USE;
+      }
+      static_cast<Cluster&>(*object).changeZone(zoneUIN);
+   }
+
+   nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 4, L"ChangeObjectZone: %s %s [%u] moved to zone %d",
+      object->getObjectClassName(), object->getName(), object->getId(), zoneUIN);
+   return RCC_SUCCESS;
+}
+
+/**
  * Find zone object by proxy node ID. Can be used to determine if given node is a proxy for any zone.
  */
 shared_ptr<Zone> NXCORE_EXPORTABLE FindZoneByProxyId(uint32_t proxyId)

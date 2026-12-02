@@ -9667,58 +9667,21 @@ void ClientSession::changeObjectZone(const NXCPMessage& request)
 {
    NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
 
-   // Get object id and check prerequisites
    shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
    if (object != nullptr)
    {
       if (object->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY))
       {
-			if (object->getObjectClass() == OBJECT_NODE || object->getObjectClass() == OBJECT_CLUSTER)
-			{
-			   int32_t zoneUIN = request.getFieldAsUInt32(VID_ZONE_UIN);
-				shared_ptr<Zone> zone = FindZoneByUIN(zoneUIN);
-				if (zone != nullptr)
-				{
-					// Check if target zone already have object with same primary IP
-				   if (object->getObjectClass() == OBJECT_NODE)
-				   {
-                  if ((static_cast<Node&>(*object).getFlags() & NF_EXTERNAL_GATEWAY) ||
-                      ((FindNodeByIP(zoneUIN, static_cast<Node&>(*object).getIpAddress()) == nullptr) &&
-                       (FindSubnetByIP(zoneUIN, static_cast<Node&>(*object).getIpAddress()) == nullptr) &&
-                       (FindAccessPointByIP(zoneUIN, static_cast<Node&>(*object).getIpAddress()) == nullptr)))
-                  {
-                     if (static_cast<Node&>(*object).getCluster() == nullptr)
-                     {
-                        static_cast<Node&>(*object).changeZone(zoneUIN);
-                        response.setField(VID_RCC, RCC_SUCCESS);
-                     }
-                     else
-                     {
-                        response.setField(VID_RCC, RCC_ZONE_CHANGE_FORBIDDEN);
-                     }
-                  }
-                  else
-                  {
-                     response.setField(VID_RCC, RCC_ADDRESS_IN_USE);
-                  }
-				   }
-				   else
-				   {
-                  static_cast<Cluster&>(*object).changeZone(zoneUIN);
-				   }
-				}
-				else
-				{
-		         response.setField(VID_RCC, RCC_INVALID_ZONE_ID);
-				}
-         }
-         else
-         {
-	         response.setField(VID_RCC, RCC_INCOMPATIBLE_OPERATION);
-         }
+         int32_t oldZoneUIN = object->getZoneUIN();
+         int32_t zoneUIN = request.getFieldAsInt32(VID_ZONE_UIN);
+         uint32_t rcc = ChangeObjectZone(object, zoneUIN);
+         if ((rcc == RCC_SUCCESS) && (oldZoneUIN != zoneUIN))
+            writeAuditLog(AUDIT_OBJECTS, true, object->getId(), L"Object %s moved from zone %d to zone %d", object->getName(), oldZoneUIN, zoneUIN);
+         response.setField(VID_RCC, rcc);
       }
       else
       {
+         writeAuditLog(AUDIT_OBJECTS, false, object->getId(), L"Access denied on zone change for object %s", object->getName());
          response.setField(VID_RCC, RCC_ACCESS_DENIED);
       }
    }

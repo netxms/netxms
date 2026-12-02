@@ -7276,6 +7276,7 @@ shared_ptr<Node> NXCORE_EXPORTABLE GetParentNodeForObjectTool(const shared_ptr<N
 uint32_t NXCORE_EXPORTABLE FindLocalMgmtNode();
 shared_ptr<Zone> NXCORE_EXPORTABLE FindZoneByUIN(int32_t zoneUIN);
 shared_ptr<Zone> NXCORE_EXPORTABLE FindZoneByProxyId(uint32_t proxyId);
+uint32_t NXCORE_EXPORTABLE ChangeObjectZone(const shared_ptr<NetObj>& object, int32_t zoneUIN);
 int32_t FindUnusedZoneUIN();
 bool NXCORE_EXPORTABLE IsClusterIP(int32_t zoneUIN, const InetAddress& ipAddr, uint32_t *clusterId = nullptr, bool *isResource = nullptr);
 bool NXCORE_EXPORTABLE IsParentObject(uint32_t object1, uint32_t object2);

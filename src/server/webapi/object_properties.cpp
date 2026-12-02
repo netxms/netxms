@@ -67,6 +67,59 @@ int H_ObjectPropertiesUpdate(Context *context)
 }
 
 /**
+ * Handler for POST /v1/objects/:object-id/change-zone - move node or cluster to another zone.
+ * Returns the updated object on success.
+ */
+int H_ObjectChangeZone(Context *context)
+{
+   int httpCode = 0;
+   shared_ptr<NetObj> object = LoadObjectForModify(context, OBJECT_ACCESS_MODIFY, &httpCode);
+   if (object == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   json_t *zoneValue = json_is_object(request) ? json_object_get(request, "zoneUIN") : nullptr;
+   if (!json_is_integer(zoneValue))
+   {
+      context->setErrorResponse("Request body must contain integer property zoneUIN");
+      return 400;
+   }
+
+   int32_t oldZoneUIN = object->getZoneUIN();
+   int32_t zoneUIN = static_cast<int32_t>(json_integer_value(zoneValue));
+   uint32_t rcc = ChangeObjectZone(object, zoneUIN);
+   switch(rcc)
+   {
+      case RCC_SUCCESS:
+         break;
+      case RCC_INCOMPATIBLE_OPERATION:
+         context->setErrorResponse("Zone can only be changed for nodes and clusters");
+         return 400;
+      case RCC_INVALID_ZONE_ID:
+         context->setErrorResponse("Zone with given UIN does not exist");
+         return 400;
+      case RCC_ZONE_CHANGE_FORBIDDEN:
+         context->setErrorResponse("Zone of a cluster member can only be changed together with its cluster");
+         return 409;
+      case RCC_ADDRESS_IN_USE:
+         context->setErrorResponse("IP address is already in use in the target zone");
+         return 409;
+      default:
+         context->setErrorResponse("Zone change failed");
+         return 500;
+   }
+
+   if (oldZoneUIN != zoneUIN)
+      context->writeAuditLog(AUDIT_OBJECTS, true, object->getId(), L"Object %s moved from zone %d to zone %d", object->getName(), oldZoneUIN, zoneUIN);
+
+   json_t *output = object->toJson();
+   AddEffectiveRights(output, *object, context->getUserId());
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
  * Handler for PATCH /v1/objects/:object-id/location - geo location + postal address.
  */
 int H_ObjectLocationUpdate(Context *context)

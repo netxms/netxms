@@ -7372,6 +7372,58 @@ paths:
         - BearerAuth: []
       tags:
         - Objects
+  /v1/objects/{object-id}/change-zone:
+    post:
+      operationId: changeObjectZone
+      summary: Move node or cluster to another zone
+      description: >-
+        Move node or cluster to the zone with given UIN. Moving a cluster also moves all its member nodes; a node that
+        is a cluster member can only be moved together with its cluster. The node is removed from its subnets, its agent
+        connection is dropped and a configuration poll is scheduled, so subnet membership is rebuilt in the new zone.
+        Request to move an object into the zone it already belongs to succeeds without changes. Requires modify access
+        to the object.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - zoneUIN
+              properties:
+                zoneUIN:
+                  type: integer
+                  description: UIN of the target zone
+      responses:
+        '200':
+          description: Object moved to the target zone. Returns the updated object.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObjectDetails'
+        '400':
+          description: >-
+            Missing or invalid zoneUIN, zone with given UIN does not exist, or object is neither a node nor a cluster
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have modify access to given object
+        '404':
+          description: Object with given ID does not exist
+        '409':
+          description: >-
+            Primary IP address of the node (or of a cluster member node) is already in use in the target zone, or the
+            node is a cluster member
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
   /v1/objects/{object-id}/children:
     get:
       operationId: getObjectChildren

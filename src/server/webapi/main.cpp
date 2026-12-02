@@ -212,6 +212,7 @@ int H_GrafanaGetSummaryTable(Context *context);
 int H_GrafanaObjectList(Context *context);
 int H_GrafanaGetObjectQuery(Context *context);
 int H_GrafanaGetObjectsStatus(Context *context);
+int H_ObjectChangeZone(Context *context);
 int H_ObjectChildren(Context *context);
 int H_ObjectBindChild(Context *context);
 int H_ObjectUnbindChild(Context *context);
@@ -912,6 +913,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/objects/:object-id/chassis-layout")
       .GET(H_ChassisLayout)
+      .build();
+   RouteBuilder("v1/objects/:object-id/change-zone")
+      .POST(H_ObjectChangeZone)
       .build();
    RouteBuilder("v1/objects/:object-id/children")
       .GET(H_ObjectChildren)
