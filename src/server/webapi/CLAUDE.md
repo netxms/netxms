@@ -9,6 +9,14 @@ The WebAPI module (`webapi.nxm`) is a server module that provides REST API endpo
 3. Add a new source file to `webapi_la_SOURCES` in `Makefile.am` (alphabetical).
 4. Update `openapi.yaml` for every added, modified or removed endpoint — it is the authoritative API reference for external consumers.
 
+## Reading `openapi.yaml`
+
+The spec is too large to read whole. List the operations and filter with `grep`, then extract the path or schema you need:
+
+```bash
+awk '/^components:/{exit} /^  \//{p=$1} /^    (get|post|put|patch|delete):/{m=$1} /^      summary:/{sub(/^      summary: /,""); print toupper(substr(m,1,length(m)-1)), substr(p,1,length(p)-1), "—", $0}' src/server/webapi/openapi.yaml
+```
+
 ## Modifying Objects — Use `modifyFromJSON`, Not NXCP Translation
 
 Do **not** translate incoming JSON into an `NXCPMessage` just to reuse `modifyFromMessage()` / `updateFromMessage()`. Instead, extend the affected class with a parallel `modifyFromJSON()` / `updateFromJSON()` method that operates on `json_t*` directly (same virtual dispatch, per-class overrides, stage1/stage2 split where applicable). The webapi handler stays thin: load → ACL check → call the JSON method → return the updated representation. No `NXCPMessage` construction belongs in `webapi/` source files.
