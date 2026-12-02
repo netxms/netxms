@@ -199,12 +199,15 @@ json_t *WirelessDomain::toJson(uint32_t flags)
    json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));
    unlockProperties();
 
+   json_object_set_new(root, "effectiveZoneUIN", json_integer(getEffectiveZoneUIN()));
+
    return root;
 }
 
 /**
- * Get effective zone UIN: zone set on domain itself or, if domain inherits zone, zone of its controller.
- * Returns -1 if zone is inherited and domain has no controller nodes.
+ * Get effective zone UIN: zone set on domain itself or, if domain inherits zone, zone of its controllers.
+ * Returns -1 if zone is inherited and domain either has no controller nodes or has controller nodes
+ * in different zones (configuration error - zone should be set explicitly on domain in that case).
  */
 int32_t WirelessDomain::getEffectiveZoneUIN() const
 {
@@ -218,8 +221,15 @@ int32_t WirelessDomain::getEffectiveZoneUIN() const
       NetObj *object = getChildList().get(i);
       if ((object->getObjectClass() == OBJECT_NODE) && static_cast<Node*>(object)->isWirelessController())
       {
-         zoneUIN = object->getZoneUIN();
-         break;
+         if (zoneUIN == -1)
+         {
+            zoneUIN = object->getZoneUIN();
+         }
+         else if (zoneUIN != object->getZoneUIN())
+         {
+            zoneUIN = -1;
+            break;
+         }
       }
    }
    unlockChildList();
@@ -356,6 +366,12 @@ void WirelessDomain::configurationPoll(PollerInfo *poller, PollOutputWriter *out
    {
       pollerUnlock();
       return;
+   }
+
+   if ((getZoneUIN() == -1) && (getEffectiveZoneUIN() == -1) && !getControllers()->isEmpty())
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, L"WirelessDomain::configurationPoll(%s [%u]): wireless controllers are in different zones and zone is not set on domain", m_name, m_id);
+      sendPollerMsg(PollOutputLevel::FAILURE, L"   Wireless controllers in this domain are in different zones; zone for access points should be set explicitly on wireless domain");
    }
 
    poller->setStatus(_T("access points"));

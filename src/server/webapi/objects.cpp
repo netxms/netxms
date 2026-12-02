@@ -390,6 +390,9 @@ int H_ObjectDelete(Context *context)
       case RCC_ZONE_NOT_EMPTY:
          context->setErrorResponse("Zone is not empty");
          return 409;
+      case RCC_ZONE_IN_USE:
+         context->setErrorResponse("Zone is referenced by wireless domain, traffic observer, or observation point");
+         return 409;
       case RCC_ASSET_IS_LINKED:
          context->setErrorResponse("Asset is linked to an object");
          return 409;

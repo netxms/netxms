@@ -97,7 +97,7 @@ int ApplyJsonPatch(Context *context, NetObj *object, const char *groupKey, const
             context->setErrorResponse("Access denied");
             return 403;
          case RCC_IP_ADDRESS_CONFLICT:
-            context->setErrorResponse("IP address is already used by another node or subnet");
+            context->setErrorResponse("IP address is already used by another node, subnet or access point");
             return 409;
          case RCC_SUBNET_OVERLAP:
             context->setErrorResponse("Subnet overlaps with existing one");
@@ -110,6 +110,9 @@ int ApplyJsonPatch(Context *context, NetObj *object, const char *groupKey, const
             return 409;
          case RCC_INVALID_TIME_ZONE:
             context->setErrorResponse("Invalid or unresolvable time zone");
+            return 400;
+         case RCC_INVALID_ZONE_ID:
+            context->setErrorResponse("Zone with given UIN does not exist");
             return 400;
          default:
             context->setErrorResponse("Invalid property values in request");

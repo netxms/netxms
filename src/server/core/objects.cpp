@@ -2664,10 +2664,29 @@ uint32_t NXCORE_EXPORTABLE ValidateObjectBinding(const NetObj& child, const NetO
 }
 
 /**
+ * Check if zone is referenced by objects that are not zone members (wireless domains, traffic observers, observation points)
+ */
+static bool IsZoneReferenced(int32_t zoneUIN)
+{
+   shared_ptr<NetObj> object = g_idxObjectById.find(
+      [zoneUIN] (NetObj *object) -> bool
+      {
+         int objectClass = object->getObjectClass();
+         return ((objectClass == OBJECT_WIRELESSDOMAIN) || (objectClass == OBJECT_TRAFFICOBSERVER) || (objectClass == OBJECT_OBSERVATIONPOINT)) &&
+                !object->isDeleted() && (object->getZoneUIN() == zoneUIN);
+      });
+   if (object == nullptr)
+      return false;
+   nxlog_debug_tag(DEBUG_TAG_OBJECT_LIFECYCLE, 5, L"IsZoneReferenced: zone %d is referenced by %s %s [%u]",
+      zoneUIN, object->getObjectClassName(), object->getName(), object->getId());
+   return true;
+}
+
+/**
  * Validate that object can be deleted. Access rights are not checked - caller is responsible for that.
  * Returns RCC_SUCCESS if deletion is allowed, RCC_ACCESS_DENIED for built-in objects (like "Entire Network"),
- * RCC_ZONE_NOT_EMPTY for non-empty zone, or RCC_ASSET_IS_LINKED for linked asset when
- * Objects.Assets.AllowDeleteIfLinked is not set.
+ * RCC_ZONE_NOT_EMPTY for non-empty zone, RCC_ZONE_IN_USE for zone referenced by wireless domain, traffic observer,
+ * or observation point, or RCC_ASSET_IS_LINKED for linked asset when Objects.Assets.AllowDeleteIfLinked is not set.
  */
 uint32_t NXCORE_EXPORTABLE ValidateObjectDeletion(const NetObj& object)
 {
@@ -2676,6 +2695,8 @@ uint32_t NXCORE_EXPORTABLE ValidateObjectDeletion(const NetObj& object)
       rcc = RCC_ACCESS_DENIED;
    else if ((object.getObjectClass() == OBJECT_ZONE) && !object.isEmpty())
       rcc = RCC_ZONE_NOT_EMPTY;
+   else if ((object.getObjectClass() == OBJECT_ZONE) && IsZoneReferenced(static_cast<const Zone&>(object).getUIN()))
+      rcc = RCC_ZONE_IN_USE;
    else if ((object.getObjectClass() == OBJECT_ASSET) && !ConfigReadBoolean(L"Objects.Assets.AllowDeleteIfLinked", false) &&
             (static_cast<const Asset&>(object).getLinkedObjectId() != 0))
       rcc = RCC_ASSET_IS_LINKED;

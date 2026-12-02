@@ -5113,7 +5113,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ObjectDetails'
         '400':
-          description: Malformed request body or invalid property value.
+          description: >-
+            Malformed request body or invalid property value, including a `zoneUIN` that does
+            not refer to an existing zone.
         '401':
           description: Unauthorized
         '403':
@@ -5126,7 +5128,7 @@ paths:
         '409':
           description: >-
             IP address resolved from the new primary host name is already used by another
-            node or subnet, or the requested `physicalPlacement.containerId` or
+            node, subnet or access point, or the requested `physicalPlacement.containerId` or
             `controllerId` would create a loop in the object tree.
       security:
         - BearerAuth: []
@@ -5178,7 +5180,8 @@ paths:
         '409':
           description: >-
             Object cannot be deleted in its current state — the zone still contains
-            objects, or the asset is linked to an object and
+            objects or is referenced by a wireless domain, traffic observer or observation
+            point, or the asset is linked to an object and
             `Objects.Assets.AllowDeleteIfLinked` is disabled.
       security:
         - BearerAuth: []
@@ -21618,7 +21621,19 @@ components:
                 type: integer
         zoneUIN:
           type: integer
-          description: (Node, Interface) Zone UIN.
+          description: >-
+            (Node, Interface) Zone UIN.
+            (WirelessDomain) Zone of the domain's access points, or -1 when the zone is inherited
+            from the domain's wireless controllers.
+        effectiveZoneUIN:
+          type: integer
+          description: >-
+            (WirelessDomain) Zone the domain resolves for its access points: `zoneUIN` when it is
+            set explicitly, otherwise the zone of the domain's wireless controller nodes. -1 when
+            the zone is inherited and the domain has no controller nodes, or its controllers are
+            in different zones (a configuration error: the zone must then be set on the domain).
+            An access point with its own controller node always uses that controller's zone
+            when the domain inherits its zone.
         # --- Data collection targets ---
         webServiceProxy:
           type: integer
