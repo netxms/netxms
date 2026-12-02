@@ -41,9 +41,11 @@ import org.netxms.nxmc.base.actions.CopyTableCellsAction;
 import org.netxms.nxmc.base.actions.CopyTableRowsAction;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.objects.views.ObjectOverviewView;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
 import org.netxms.nxmc.modules.objects.views.helpers.OverviewDciLabelProvider;
 import org.netxms.nxmc.tools.ViewRefreshController;
+import org.netxms.nxmc.tools.WidgetHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xnap.commons.i18n.I18n;
@@ -101,6 +103,7 @@ public class LastValues extends OverviewPageElement
    protected Control createClientArea(Composite parent)
    {
       viewer = new TableViewer(parent, SWT.FULL_SELECTION | SWT.HIDE_SELECTION | SWT.H_SCROLL | SWT.MULTI);
+      WidgetHelper.configureEmbeddedTableScrolling(viewer.getTable());
       setupTable();
      
       viewer.setContentProvider(new ArrayContentProvider());
@@ -229,8 +232,11 @@ public class LastValues extends OverviewPageElement
                   {
                      if (viewer.getControl().isDisposed() || (getObject().getObjectId() != nodeId))
                         return;
+                     int previousRowCount = viewer.getTable().getItemCount();
                      viewer.setInput(list);
                      adjustCollumns();
+                     if (viewer.getTable().getItemCount() != previousRowCount)
+                        ((ObjectOverviewView)getObjectView()).requestElementLayout();
                   }
                });
             }

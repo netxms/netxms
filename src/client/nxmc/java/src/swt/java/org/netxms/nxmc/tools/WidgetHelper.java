@@ -23,6 +23,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.text.BreakIterator;
 import java.util.Calendar;
 import java.util.Date;
@@ -78,9 +80,11 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.DateTime;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Item;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.ScrollBar;
 import org.eclipse.swt.widgets.Scrollable;
 import org.eclipse.swt.widgets.Shell;
@@ -1553,6 +1557,166 @@ public class WidgetHelper
       ScrollBar bar = (direction == SWT.HORIZONTAL) ? scrollable.getHorizontalBar() : scrollable.getVerticalBar();
       if (bar != null)
          bar.setIncrement(increment);
+   }
+
+   /**
+    * Disable elastic overscroll on macOS and direct vertical gestures to the enclosing scrolled composite.
+    *
+    * @param table table to configure
+    */
+   public static void configureEmbeddedTableScrolling(Table table)
+   {
+      if (!"cocoa".equals(SWT.getPlatform()))
+         return;
+
+      try
+      {
+         // The Cocoa bindings are only present in the macOS SWT build.
+         Class<?> cocoaOS = Class.forName("org.eclipse.swt.internal.cocoa.OS");
+         Method registerSelector = cocoaOS.getMethod("sel_registerName", String.class);
+         Method sendMessage = cocoaOS.getMethod("objc_msgSend", long.class, long.class);
+         Field view = Control.class.getField("view");
+         Field nativeId = view.getType().getField("id");
+         long viewId = nativeId.getLong(view.get(table));
+         long enclosingScrollView = (long)registerSelector.invoke(null, "enclosingScrollView");
+         long scrollViewId = (long)sendMessage.invoke(null, viewId, enclosingScrollView);
+         if (scrollViewId == 0)
+            return;
+
+         Method sendMessageWithArgument = cocoaOS.getMethod("objc_msgSend", long.class, long.class, long.class);
+         long noElasticity = cocoaOS.getField("NSScrollElasticityNone").getLong(null);
+         long setVerticalElasticity = (long)registerSelector.invoke(null, "setVerticalScrollElasticity:");
+         long setHorizontalElasticity = (long)registerSelector.invoke(null, "setHorizontalScrollElasticity:");
+         sendMessageWithArgument.invoke(null, scrollViewId, setVerticalElasticity, noElasticity);
+         sendMessageWithArgument.invoke(null, scrollViewId, setHorizontalElasticity, noElasticity);
+
+         for(Composite parent = table.getParent(); parent != null; parent = parent.getParent())
+         {
+            if (parent instanceof ScrolledComposite)
+            {
+               if ((parent.getStyle() & SWT.V_SCROLL) != 0)
+               {
+                  long parentViewId = nativeId.getLong(view.get(parent));
+                  long parentScrollViewId = (long)sendMessage.invoke(null, parentViewId, enclosingScrollView);
+                  if (parentScrollViewId != 0)
+                  {
+                     Listener forwarder = new EmbeddedTableScrollForwarder(parentScrollViewId, cocoaOS, registerSelector, sendMessage, sendMessageWithArgument);
+                     table.addListener(SWT.MouseWheel, forwarder);
+                     table.addListener(SWT.MouseHorizontalWheel, forwarder);
+                     table.addListener(SWT.Gesture, forwarder);
+                  }
+               }
+               break;
+            }
+         }
+      }
+      catch(ReflectiveOperationException e)
+      {
+         logger.debug("Cannot configure embedded table scrolling", e);
+      }
+   }
+
+   /**
+    * Forwards the original Cocoa event so the page scrolls at its usual speed. The target is chosen by the first
+    * movement of a trackpad gesture and kept through its momentum, so a horizontal swipe with some vertical drift
+    * stays with the table and a vertical swipe with some horizontal drift does not move the table. Mouse wheel events
+    * carry no phase and are judged one by one.
+    */
+   private static class EmbeddedTableScrollForwarder implements Listener
+   {
+      private final long parentScrollViewId;
+      private final Method sendMessage;
+      private final Method sendMessageWithArgument;
+      private final Method sendMessageReturningDouble;
+      private final long application;
+      private final long currentEvent;
+      private final long eventType;
+      private final long scrollWheelType;
+      private final long deltaX;
+      private final long deltaY;
+      private final long phase;
+      private final long momentumPhase;
+      private final long scrollWheel;
+      private boolean gestureStarted = false;
+      private boolean forwardGesture = false;
+
+      EmbeddedTableScrollForwarder(long parentScrollViewId, Class<?> cocoaOS, Method registerSelector, Method sendMessage, Method sendMessageWithArgument) throws ReflectiveOperationException
+      {
+         this.parentScrollViewId = parentScrollViewId;
+         this.sendMessage = sendMessage;
+         this.sendMessageWithArgument = sendMessageWithArgument;
+         sendMessageReturningDouble = cocoaOS.getMethod("objc_msgSend_fpret", long.class, long.class);
+         long applicationClass = cocoaOS.getField("class_NSApplication").getLong(null);
+         long sharedApplication = cocoaOS.getField("sel_sharedApplication").getLong(null);
+         application = (long)sendMessage.invoke(null, applicationClass, sharedApplication);
+         currentEvent = cocoaOS.getField("sel_currentEvent").getLong(null);
+         eventType = cocoaOS.getField("sel_type").getLong(null);
+         scrollWheelType = cocoaOS.getField("NSScrollWheel").getLong(null);
+         deltaX = cocoaOS.getField("sel_deltaX").getLong(null);
+         deltaY = cocoaOS.getField("sel_deltaY").getLong(null);
+         phase = cocoaOS.getField("sel_phase").getLong(null);
+         momentumPhase = (long)registerSelector.invoke(null, "momentumPhase");
+         scrollWheel = cocoaOS.getField("sel_scrollWheel_").getLong(null);
+      }
+
+      /**
+       * @see org.eclipse.swt.widgets.Listener#handleEvent(org.eclipse.swt.widgets.Event)
+       */
+      @Override
+      public void handleEvent(Event event)
+      {
+         // Wheel events are sent only for non-zero delta, so the zero-delta gesture start is seen only as a gesture event
+         if (event.type == SWT.Gesture)
+         {
+            if (event.detail == SWT.GESTURE_BEGIN)
+               gestureStarted = true;
+            return;
+         }
+
+         try
+         {
+            long nativeEvent = (long)sendMessage.invoke(null, application, currentEvent);
+            if ((nativeEvent == 0) || ((long)sendMessage.invoke(null, nativeEvent, eventType) != scrollWheelType))
+               return;
+
+            double horizontal = (double)sendMessageReturningDouble.invoke(null, nativeEvent, deltaX);
+            double vertical = (double)sendMessageReturningDouble.invoke(null, nativeEvent, deltaY);
+
+            // SWT sends both events for a diagonal delta, and the MouseWheel pass has already handled it
+            if ((event.type == SWT.MouseHorizontalWheel) && (vertical != 0))
+               return;
+
+            boolean predominantlyVertical = (vertical != 0) && (Math.abs(vertical) >= Math.abs(horizontal));
+            long gesturePhase = (long)sendMessage.invoke(null, nativeEvent, phase);
+            long gestureMomentumPhase = (long)sendMessage.invoke(null, nativeEvent, momentumPhase);
+            boolean forward;
+            if ((gesturePhase == 0) && (gestureMomentumPhase == 0))
+            {
+               forward = predominantlyVertical;
+            }
+            else
+            {
+               if (gestureStarted)
+               {
+                  forwardGesture = predominantlyVertical;
+                  gestureStarted = false;
+               }
+               forward = forwardGesture;
+            }
+
+            if (forward)
+            {
+               // Horizontal drift of a vertical gesture is dropped rather than forwarded: the page has no horizontal scrolling
+               if (event.type == SWT.MouseWheel)
+                  sendMessageWithArgument.invoke(null, parentScrollViewId, scrollWheel, nativeEvent);
+               event.doit = false;
+            }
+         }
+         catch(ReflectiveOperationException e)
+         {
+            logger.debug("Cannot forward table scroll event", e);
+         }
+      }
    }
 
    /**
