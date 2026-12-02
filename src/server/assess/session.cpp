@@ -376,13 +376,68 @@ static void SetSuppression(const NXCPMessage& request, NXCPMessage *response, Cl
 }
 
 /**
+ * Dry run: evaluate policy definition against selection of objects (or all objects the policy is applicable to)
+ * without storing anything
+ */
+static void EvaluatePolicy(const NXCPMessage& request, NXCPMessage *response, ClientSession *session)
+{
+   json_t *definitionJson = GetJsonField(request, VID_POLICY_DEFINITION, response);
+   if (definitionJson == nullptr)
+      return;
+
+   StringBuffer error;
+   unique_ptr<PolicyDefinition> definition(PolicyDefinition::parse(definitionJson, &error));
+   json_decref(definitionJson);
+
+   unique_ptr<AssessmentSelection> selection;
+   if ((definition != nullptr) && request.isFieldExist(VID_SELECTION))
+   {
+      json_t *selectionJson = GetJsonField(request, VID_SELECTION, response);
+      if (selectionJson == nullptr)
+         return;
+      selection.reset(AssessmentSelection::parse(selectionJson, &error));
+      json_decref(selectionJson);
+      if (selection == nullptr)
+         definition.reset();
+   }
+
+   if (definition == nullptr)
+   {
+      response->setField(VID_RCC, RCC_INVALID_POLICY_DEFINITION);
+      response->setField(VID_ERROR_TEXT, error);
+      return;
+   }
+
+   DryRunResult result;
+   RunPolicyDryRun(*definition, selection.get(), session->getUserId(), &result);
+   response->setField(VID_NUM_OBJECTS, result.examined);
+   response->setField(VID_NUM_IN_SCOPE, result.inScope);
+   response->setField(VID_NUM_PASSED, result.passed);
+   response->setField(VID_NUM_FAILED, result.failed);
+   response->setField(VID_NUM_NOT_ASSESSABLE, result.notAssessable);
+   response->setField(VID_NUM_NOT_EVALUATED, result.notEvaluated);
+   response->setField(VID_NUM_ELEMENTS, static_cast<uint32_t>(result.examples.size()));
+   uint32_t fieldId = VID_ELEMENT_LIST_BASE;
+   for(int i = 0; i < result.examples.size(); i++, fieldId += 0x10)
+   {
+      const DryRunExample *e = result.examples.get(i);
+      response->setField(fieldId, e->objectId);
+      response->setField(fieldId + 1, static_cast<int16_t>(e->result));
+      response->setField(fieldId + 2, e->reason);
+      response->setFieldFromUtf8String(fieldId + 3, e->evidence);
+   }
+   response->setField(VID_RCC, RCC_SUCCESS);
+   session->writeAuditLog(AUDIT_SYSCFG, true, 0, L"Dry run of compliance policy \"%s\" executed", definition->getId());
+}
+
+/**
  * Handler for client commands
  */
 int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *session)
 {
    if ((command != CMD_GET_COMPLIANCE_POLICIES) && (command != CMD_UPDATE_COMPLIANCE_POLICY) && (command != CMD_DELETE_COMPLIANCE_POLICY) &&
        (command != CMD_UPDATE_POLICY_ASSIGNMENT) && (command != CMD_DELETE_POLICY_ASSIGNMENT) && (command != CMD_GET_ASSESSMENT_FINDINGS) &&
-       (command != CMD_SET_FINDING_SUPPRESSION))
+       (command != CMD_SET_FINDING_SUPPRESSION) && (command != CMD_EVALUATE_COMPLIANCE_POLICY))
       return NXMOD_COMMAND_IGNORED;
 
    NXCPMessage response(CMD_REQUEST_COMPLETED, request->getId());
@@ -401,7 +456,7 @@ int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *
    else if (!session->checkSystemAccessRights(SYSTEM_ACCESS_MANAGE_COMPLIANCE_POLICIES))
    {
       response.setField(VID_RCC, RCC_ACCESS_DENIED);
-      session->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on changing compliance policies");
+      session->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on changing or evaluating compliance policies");
    }
    else if (command == CMD_UPDATE_COMPLIANCE_POLICY)
    {
@@ -410,6 +465,10 @@ int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *
    else if (command == CMD_DELETE_COMPLIANCE_POLICY)
    {
       DeletePolicy(*request, &response, session);
+   }
+   else if (command == CMD_EVALUATE_COMPLIANCE_POLICY)
+   {
+      EvaluatePolicy(*request, &response, session);
    }
    else if (command == CMD_UPDATE_POLICY_ASSIGNMENT)
    {

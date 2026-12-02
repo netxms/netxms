@@ -231,6 +231,52 @@ FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const Ob
 bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments);
 bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId);
 
+/**
+ * Object evaluated by dry run
+ */
+struct DryRunExample
+{
+   uint32_t objectId;
+   FindingResult result;
+   int32_t reason;
+   char *evidence;   // JSON document, UTF-8
+
+   DryRunExample(uint32_t _objectId, FindingResult _result, int32_t _reason, char *_evidence)
+   {
+      objectId = _objectId;
+      result = _result;
+      reason = _reason;
+      evidence = _evidence;
+   }
+
+   ~DryRunExample()
+   {
+      MemFree(evidence);
+   }
+};
+
+/**
+ * Result of dry run: evaluation of a policy against selection of objects without storing anything
+ */
+struct DryRunResult
+{
+   int32_t examined;       // Objects checked for being in scope
+   int32_t inScope;        // Objects the policy is applicable to and that match the selection
+   int32_t passed;
+   int32_t failed;
+   int32_t notAssessable;
+   int32_t notEvaluated;   // Objects left out because time limit was reached
+   ObjectArray<DryRunExample> examples;
+
+   DryRunResult() : examples(0, 64, Ownership::True)
+   {
+      examined = inScope = passed = failed = notAssessable = notEvaluated = 0;
+   }
+};
+
+FindingResult ToFindingResult(ConditionResult result);
+void RunPolicyDryRun(const PolicyDefinition& definition, const AssessmentSelection *selection, uint32_t userId, DryRunResult *result);
+
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);
 int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *session);
 

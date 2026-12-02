@@ -574,7 +574,11 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
     */
    private void editAssignment(final PolicyAssignment assignment, String selection)
    {
-      PolicyAssignmentEditDialog dlg = new PolicyAssignmentEditDialog(getWindow().getShell(), assignment, selection);
+      CompliancePolicy policy = findPolicy(assignment.getPolicyId());
+      if (policy == null)
+         return;
+
+      PolicyAssignmentEditDialog dlg = new PolicyAssignmentEditDialog(getWindow().getShell(), assignment, selection, policy.getDefinition());
       if ((dlg.open() != Window.OK) || !canManage)
          return;
 

@@ -19,6 +19,7 @@
 package org.netxms.nxmc.modules.assess.dialogs;
 
 import org.eclipse.jface.dialogs.Dialog;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -40,17 +41,21 @@ import org.xnap.commons.i18n.I18n;
 
 /**
  * Dialog for editing assignment of compliance policy. Selection of objects is edited as JSON document and is
- * validated by the server when assignment is saved.
+ * validated by the server when assignment is saved. Policy can be evaluated against selection being edited
+ * without saving it (dry run).
  */
 public class PolicyAssignmentEditDialog extends Dialog
 {
    private static final String TEMPLATE = "{\n  \"container\": 2\n}";
+
+   private static final int DRY_RUN_ID = IDialogConstants.CLIENT_ID + 1;
 
    private final I18n i18n = LocalizationHelper.getI18n(PolicyAssignmentEditDialog.class);
 
    private PolicyAssignment assignment;
    private boolean create;
    private String selection;
+   private String policyDefinition;
    private JsonViewer editor;
    private Combo severity;
    private Button checkEnabled;
@@ -61,11 +66,13 @@ public class PolicyAssignmentEditDialog extends Dialog
     * @param parentShell parent shell
     * @param assignment assignment to edit (changed when dialog is closed with OK)
     * @param selection text of selection to show (can be null to show selection from assignment)
+    * @param policyDefinition definition of the policy being assigned (used for dry run)
     */
-   public PolicyAssignmentEditDialog(Shell parentShell, PolicyAssignment assignment, String selection)
+   public PolicyAssignmentEditDialog(Shell parentShell, PolicyAssignment assignment, String selection, String policyDefinition)
    {
       super(parentShell);
       this.assignment = assignment;
+      this.policyDefinition = policyDefinition;
       this.create = (assignment.getId() == 0);
       this.selection = (selection != null) ? selection : ((assignment.getSelection() != null) ? assignment.getSelection() : TEMPLATE);
    }
@@ -125,6 +132,28 @@ public class PolicyAssignmentEditDialog extends Dialog
       checkEnabled.setSelection(assignment.isEnabled());
 
       return dialogArea;
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.Dialog#createButtonsForButtonBar(org.eclipse.swt.widgets.Composite)
+    */
+   @Override
+   protected void createButtonsForButtonBar(Composite parent)
+   {
+      createButton(parent, DRY_RUN_ID, i18n.tr("&Dry run..."), false);
+      super.createButtonsForButtonBar(parent);
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.Dialog#buttonPressed(int)
+    */
+   @Override
+   protected void buttonPressed(int buttonId)
+   {
+      if (buttonId == DRY_RUN_ID)
+         PolicyDryRunDialog.run(getShell(), policyDefinition, editor.getContent());
+      else
+         super.buttonPressed(buttonId);
    }
 
    /**

@@ -19,6 +19,7 @@
 package org.netxms.nxmc.modules.assess.dialogs;
 
 import org.eclipse.jface.dialogs.Dialog;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -36,7 +37,8 @@ import org.xnap.commons.i18n.I18n;
 
 /**
  * Dialog for editing compliance policy as JSON document. Definition is checked only for being a JSON object;
- * full validation is done by the server when policy is saved.
+ * full validation is done by the server when policy is saved. Definition being edited can be evaluated against
+ * all nodes it is applicable to without saving it (dry run).
  */
 public class CompliancePolicyEditDialog extends Dialog
 {
@@ -53,6 +55,8 @@ public class CompliancePolicyEditDialog extends Dialog
          "    \"config\": { \"source\": \"running\", \"line\": \"^service password-encryption$\", \"present\": true }\n" +
          "  }\n" +
          "}";
+
+   private static final int DRY_RUN_ID = IDialogConstants.CLIENT_ID + 1;
 
    private final I18n i18n = LocalizationHelper.getI18n(CompliancePolicyEditDialog.class);
 
@@ -127,6 +131,28 @@ public class CompliancePolicyEditDialog extends Dialog
       checkEnabled.setSelection(enabled);
 
       return dialogArea;
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.Dialog#createButtonsForButtonBar(org.eclipse.swt.widgets.Composite)
+    */
+   @Override
+   protected void createButtonsForButtonBar(Composite parent)
+   {
+      createButton(parent, DRY_RUN_ID, i18n.tr("&Dry run..."), false);
+      super.createButtonsForButtonBar(parent);
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.Dialog#buttonPressed(int)
+    */
+   @Override
+   protected void buttonPressed(int buttonId)
+   {
+      if (buttonId == DRY_RUN_ID)
+         PolicyDryRunDialog.run(getShell(), editor.getContent(), null);
+      else
+         super.buttonPressed(buttonId);
    }
 
    /**

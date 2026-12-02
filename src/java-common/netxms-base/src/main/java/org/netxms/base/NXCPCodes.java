@@ -1686,6 +1686,11 @@ public class NXCPCodes
    public static final long VID_SOURCE_SUB_ID = 1090;
    public static final long VID_SUPPRESSED = 1091;
    public static final long VID_NUM_ASSIGNMENTS = 1092;
+   public static final long VID_NUM_IN_SCOPE = 1093;
+   public static final long VID_NUM_PASSED = 1094;
+   public static final long VID_NUM_FAILED = 1095;
+   public static final long VID_NUM_NOT_ASSESSABLE = 1096;
+   public static final long VID_NUM_NOT_EVALUATED = 1097;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;

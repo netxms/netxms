@@ -39,6 +39,7 @@ import org.netxms.client.assess.FindingResult;
 import org.netxms.client.assess.FindingSourceType;
 import org.netxms.client.assess.FindingState;
 import org.netxms.client.assess.PolicyAssignment;
+import org.netxms.client.assess.PolicyDryRunResult;
 import org.netxms.client.constants.RCC;
 import org.netxms.client.constants.Severity;
 import org.netxms.client.objects.AbstractObject;
@@ -249,6 +250,38 @@ public class CompliancePolicyTest extends AbstractSessionTest
          session.updateCompliancePolicy(policy);
          waitForState(session, nodeId, FindingState.VIOLATION);
 
+         // Dry run does not change anything
+         int notificationsBefore = policyNotifications.get();
+         PolicyDryRunResult dryRun = session.evaluateCompliancePolicy(definition(3, "minor", "core"), SELECTION);
+         assertTrue(dryRun.getExaminedCount() >= 1);
+         assertEquals(1, dryRun.getInScopeCount());
+         assertEquals(1, dryRun.getFailedCount());
+         assertEquals(0, dryRun.getPassedCount());
+         assertEquals(0, dryRun.getNotAssessableCount());
+         assertEquals(0, dryRun.getNotEvaluatedCount());
+         assertEquals(1, dryRun.getExamples().size());
+         assertEquals(nodeId, dryRun.getExamples().get(0).getObjectId());
+         assertEquals(FindingResult.FAIL, dryRun.getExamples().get(0).getResult());
+         assertTrue(dryRun.getExamples().get(0).getEvidence().contains("\"internal\""), dryRun.getExamples().get(0).getEvidence());
+
+         dryRun = session.evaluateCompliancePolicy(definition(3, "minor", "internal"), null);
+         assertEquals(dryRun.getExaminedCount(), dryRun.getInScopeCount());
+         assertEquals(1, dryRun.getPassedCount());
+         assertEquals(dryRun.getInScopeCount() - 1, dryRun.getFailedCount());
+
+         dryRun = session.evaluateCompliancePolicy(definition(3, "minor", "internal"), "{\"not\":" + SELECTION + "}");
+         assertEquals(0, dryRun.getPassedCount());
+
+         e = assertThrows(NXCException.class, () -> session.evaluateCompliancePolicy(definition(3, "minor", "internal"), "{\"planet\":\"mars\"}"));
+         assertEquals(RCC.INVALID_POLICY_DEFINITION, e.getErrorCode());
+         assertTrue(e.getAdditionalInfo().contains("planet"), e.getAdditionalInfo());
+         e = assertThrows(NXCException.class, () -> session.evaluateCompliancePolicy(definition(3, "fatal", "internal"), null));
+         assertEquals(RCC.INVALID_POLICY_DEFINITION, e.getErrorCode());
+
+         assertEquals(2, findPolicy(session).getRevision());
+         assertEquals(FindingState.VIOLATION, findFinding(session.getAssessmentFindings(nodeId), nodeId).getState());
+         assertEquals(notificationsBefore, policyNotifications.get());
+
          // Deleted assignment takes node out of scope
          session.deletePolicyAssignment(assignmentId);
          waitForState(session, nodeId, null);
@@ -319,6 +352,8 @@ public class CompliancePolicyTest extends AbstractSessionTest
          e = assertThrows(NXCException.class, () -> user.updatePolicyAssignment(new PolicyAssignment(POLICY_ID, SELECTION)));
          assertEquals(RCC.ACCESS_DENIED, e.getErrorCode());
          e = assertThrows(NXCException.class, () -> user.deletePolicyAssignment(assignmentId));
+         assertEquals(RCC.ACCESS_DENIED, e.getErrorCode());
+         e = assertThrows(NXCException.class, () -> user.evaluateCompliancePolicy(definition(2, "major", "internal"), null));
          assertEquals(RCC.ACCESS_DENIED, e.getErrorCode());
          e = assertThrows(NXCException.class, () -> user.getAssessmentFindings(nodeId));
          assertEquals(RCC.ACCESS_DENIED, e.getErrorCode());

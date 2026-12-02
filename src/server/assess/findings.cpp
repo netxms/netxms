@@ -380,7 +380,7 @@ static bool UpdateFinding(DB_HANDLE hdb, const AssessmentFinding& f)
 /**
  * Convert condition result to finding result
  */
-static inline FindingResult ToFindingResult(ConditionResult result)
+FindingResult ToFindingResult(ConditionResult result)
 {
    switch(result)
    {

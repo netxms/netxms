@@ -94,6 +94,7 @@ import org.netxms.client.ai.AiQuestion;
 import org.netxms.client.assess.AssessmentFinding;
 import org.netxms.client.assess.CompliancePolicy;
 import org.netxms.client.assess.PolicyAssignment;
+import org.netxms.client.assess.PolicyDryRunResult;
 import org.netxms.client.asset.AssetAttribute;
 import org.netxms.client.businessservices.BusinessServiceCheck;
 import org.netxms.client.businessservices.BusinessServiceTicket;
@@ -18185,6 +18186,30 @@ public class NXCSession
       msg.setFieldInt32(NXCPCodes.VID_RECORD_ID, assignmentId);
       sendMessage(msg);
       waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Dry run of compliance policy: evaluate policy definition against nodes accessible by current user that the
+    * policy is applicable to and that match given selection, using current data. Nothing is stored on the server and
+    * no events are generated, but library scripts used by the policy and by the selection are executed. Requires
+    * "manage compliance policies" system access right. If server rejects the definition or the selection, exception
+    * with error code RCC.INVALID_POLICY_DEFINITION is thrown, with problem description as additional information.
+    *
+    * @param definition policy definition (JSON document)
+    * @param selection selection of objects (JSON document) or null to evaluate all nodes the policy is applicable to
+    * @return dry run result
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public PolicyDryRunResult evaluateCompliancePolicy(String definition, String selection) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_EVALUATE_COMPLIANCE_POLICY);
+      msg.setField(NXCPCodes.VID_POLICY_DEFINITION, definition);
+      if (selection != null)
+         msg.setField(NXCPCodes.VID_SELECTION, selection);
+      sendMessage(msg);
+      // Server limits dry run to 60 seconds
+      return new PolicyDryRunResult(waitForRCC(msg.getMessageId(), Math.max(commandTimeout, 90000)));
    }
 
    /**

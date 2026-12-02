@@ -1883,6 +1883,11 @@ __PACK_END__
 #define VID_SOURCE_SUB_ID           ((uint32_t)1090)
 #define VID_SUPPRESSED              ((uint32_t)1091)
 #define VID_NUM_ASSIGNMENTS         ((uint32_t)1092)
+#define VID_NUM_IN_SCOPE            ((uint32_t)1093)
+#define VID_NUM_PASSED              ((uint32_t)1094)
+#define VID_NUM_FAILED              ((uint32_t)1095)
+#define VID_NUM_NOT_ASSESSABLE      ((uint32_t)1096)
+#define VID_NUM_NOT_EVALUATED       ((uint32_t)1097)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)
