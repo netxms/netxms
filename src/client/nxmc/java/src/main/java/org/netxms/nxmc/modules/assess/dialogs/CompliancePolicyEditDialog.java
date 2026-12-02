@@ -1,0 +1,164 @@
+/**
+ * NetXMS - open source network management system
+ * Copyright (C) 2026 Raden Solutions
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+package org.netxms.nxmc.modules.assess.dialogs;
+
+import org.eclipse.jface.dialogs.Dialog;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Shell;
+import org.netxms.nxmc.base.widgets.JsonViewer;
+import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.assess.AssessmentLabels;
+import org.netxms.nxmc.tools.MessageDialogHelper;
+import org.netxms.nxmc.tools.WidgetHelper;
+import org.xnap.commons.i18n.I18n;
+
+/**
+ * Dialog for editing compliance policy as JSON document. Definition is checked only for being a JSON object;
+ * full validation is done by the server when policy is saved.
+ */
+public class CompliancePolicyEditDialog extends Dialog
+{
+   private static final String TEMPLATE =
+         "{\n" +
+         "  \"policy_id\": \"\",\n" +
+         "  \"rev\": 1,\n" +
+         "  \"title\": \"\",\n" +
+         "  \"severity\": \"major\",\n" +
+         "  \"description\": \"\",\n" +
+         "  \"remediation\": \"\",\n" +
+         "  \"applies_to\": { \"platform\": [ \"ios\" ] },\n" +
+         "  \"check\": {\n" +
+         "    \"config\": { \"source\": \"running\", \"line\": \"^service password-encryption$\", \"present\": true }\n" +
+         "  }\n" +
+         "}";
+
+   private final I18n i18n = LocalizationHelper.getI18n(CompliancePolicyEditDialog.class);
+
+   private boolean create;
+   private String definition;
+   private boolean enabled;
+   private JsonViewer editor;
+   private Button checkEnabled;
+
+   /**
+    * Create dialog.
+    *
+    * @param parentShell parent shell
+    * @param definition policy definition to edit or null if new policy to be created
+    * @param enabled true if policy is enabled
+    * @param create true if dialog is for creating new policy
+    */
+   public CompliancePolicyEditDialog(Shell parentShell, String definition, boolean enabled, boolean create)
+   {
+      super(parentShell);
+      this.definition = (definition != null) ? definition : TEMPLATE;
+      this.enabled = enabled;
+      this.create = create;
+   }
+
+   /**
+    * @see org.eclipse.jface.window.Window#configureShell(org.eclipse.swt.widgets.Shell)
+    */
+   @Override
+   protected void configureShell(Shell newShell)
+   {
+      super.configureShell(newShell);
+      newShell.setText(create ? i18n.tr("Create Compliance Policy") : i18n.tr("Edit Compliance Policy"));
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.Dialog#isResizable()
+    */
+   @Override
+   protected boolean isResizable()
+   {
+      return true;
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.Dialog#createDialogArea(org.eclipse.swt.widgets.Composite)
+    */
+   @Override
+   protected Control createDialogArea(Composite parent)
+   {
+      Composite dialogArea = (Composite)super.createDialogArea(parent);
+
+      GridLayout layout = new GridLayout();
+      layout.verticalSpacing = WidgetHelper.DIALOG_SPACING;
+      layout.marginHeight = WidgetHelper.DIALOG_HEIGHT_MARGIN;
+      layout.marginWidth = WidgetHelper.DIALOG_WIDTH_MARGIN;
+      dialogArea.setLayout(layout);
+
+      Label label = new Label(dialogArea, SWT.NONE);
+      label.setText(i18n.tr("Policy definition (JSON)"));
+
+      editor = new JsonViewer(dialogArea, SWT.BORDER);
+      editor.setEditable(true);
+      editor.setContent(definition, !create);
+      GridData gd = new GridData(SWT.FILL, SWT.FILL, true, true);
+      gd.widthHint = 800;
+      gd.heightHint = 500;
+      editor.setLayoutData(gd);
+
+      checkEnabled = new Button(dialogArea, SWT.CHECK);
+      checkEnabled.setText(i18n.tr("Policy is &enabled"));
+      checkEnabled.setSelection(enabled);
+
+      return dialogArea;
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.Dialog#okPressed()
+    */
+   @Override
+   protected void okPressed()
+   {
+      String text = editor.getContent();
+      if (!AssessmentLabels.isJsonObject(text))
+      {
+         MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Policy definition is not a valid JSON object"));
+         return;
+      }
+      definition = text;
+      enabled = checkEnabled.getSelection();
+      super.okPressed();
+   }
+
+   /**
+    * @return policy definition as entered by user
+    */
+   public String getDefinition()
+   {
+      return definition;
+   }
+
+   /**
+    * @return true if policy should be enabled
+    */
+   public boolean isEnabled()
+   {
+      return enabled;
+   }
+}

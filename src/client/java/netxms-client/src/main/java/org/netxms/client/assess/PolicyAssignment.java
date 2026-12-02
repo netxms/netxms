@@ -51,6 +51,21 @@ public class PolicyAssignment
    }
 
    /**
+    * Create copy of assignment.
+    *
+    * @param src source assignment
+    */
+   public PolicyAssignment(PolicyAssignment src)
+   {
+      id = src.id;
+      policyId = src.policyId;
+      selection = src.selection;
+      severityOverride = src.severityOverride;
+      enabled = src.enabled;
+      createdBy = src.createdBy;
+   }
+
+   /**
     * Create assignment from NXCP message.
     *
     * @param msg NXCP message

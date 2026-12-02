@@ -34,6 +34,7 @@ import org.eclipse.jface.viewers.ViewerFilter;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
+import org.netxms.client.NXCSession;
 import org.netxms.nxmc.Memento;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.helpers.TokenizedFilter;
@@ -111,6 +112,9 @@ public class ConfigurationPerspective extends Perspective
    @Override
    protected void configureViews()
    {
+      final NXCSession session = Registry.getSession();
+      elements.removeIf((e) -> (e.getRequiredComponentId() != null) && !session.isServerComponentRegistered(e.getRequiredComponentId()));
+
       navigationView = new NavigationView(i18n.tr("Configuration"), null, "Configuration", true, false, false) {
          private ImageCache imageCache;
          private TableViewer viewer;

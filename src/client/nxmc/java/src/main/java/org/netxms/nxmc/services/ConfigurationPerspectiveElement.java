@@ -46,4 +46,14 @@ public interface ConfigurationPerspectiveElement
     * @return view
     */
    public ConfigurationView createView();
+
+   /**
+    * Get ID of server component that is required for this element.
+    *
+    * @return ID of required component or null if there are no restrictions
+    */
+   default public String getRequiredComponentId()
+   {
+      return null;
+   }
 }
