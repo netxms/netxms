@@ -2408,18 +2408,19 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		EVENT_ASSESSMENT_SUMMARY, 'SYS_ASSESSMENT_SUMMARY', '94338471-0fbd-4265-8dd0-16731aba1fc0',
 		EVENT_SEVERITY_NORMAL, 1,
 		'Compliance assessment completed (%<violations> violations, %<notAssessable> not assessable)',
-		'Generated after evaluation of compliance policies for the object when results were changed and were not reported by individual events.' CONCAT CRLF CONCAT
+		'Generated after evaluation of compliance policies when effective state of findings was changed and changes were not reported by individual events: on first evaluation of the object, for changes that do not open or resolve a violation, and for policies with severity below configured threshold. After change of a policy or its assignments single event with the server as source is generated for all objects, with policy ID set and counts covering findings of that policy.' CONCAT CRLF CONCAT
 		'Parameters:' CONCAT CRLF CONCAT
-		'   1) policies - Number of policies evaluated' CONCAT CRLF CONCAT
-		'   2) compliant - Number of compliant results' CONCAT CRLF CONCAT
-		'   3) violations - Number of violations' CONCAT CRLF CONCAT
-		'   4) notAssessable - Number of results that cannot be assessed' CONCAT CRLF CONCAT
-		'   5) suppressed - Number of suppressed findings' CONCAT CRLF CONCAT
-		'   6) violationsNormal - Number of violations with severity normal' CONCAT CRLF CONCAT
-		'   7) violationsWarning - Number of violations with severity warning' CONCAT CRLF CONCAT
-		'   8) violationsMinor - Number of violations with severity minor' CONCAT CRLF CONCAT
-		'   9) violationsMajor - Number of violations with severity major' CONCAT CRLF CONCAT
-		'   10) violationsCritical - Number of violations with severity critical'
+		'   1) policyId - Policy ID if event is for single policy on all objects, otherwise empty' CONCAT CRLF CONCAT
+		'   2) findings - Number of findings' CONCAT CRLF CONCAT
+		'   3) compliant - Number of compliant findings' CONCAT CRLF CONCAT
+		'   4) violations - Number of violations' CONCAT CRLF CONCAT
+		'   5) notAssessable - Number of findings that cannot be assessed' CONCAT CRLF CONCAT
+		'   6) suppressed - Number of suppressed findings' CONCAT CRLF CONCAT
+		'   7) violationsNormal - Number of violations with severity normal' CONCAT CRLF CONCAT
+		'   8) violationsWarning - Number of violations with severity warning' CONCAT CRLF CONCAT
+		'   9) violationsMinor - Number of violations with severity minor' CONCAT CRLF CONCAT
+		'   10) violationsMajor - Number of violations with severity major' CONCAT CRLF CONCAT
+		'   11) violationsCritical - Number of violations with severity critical'
 	);
 
 /*

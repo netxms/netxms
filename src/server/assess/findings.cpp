@@ -237,13 +237,103 @@ static inline FindingResult ToFindingResult(ConditionResult result)
 }
 
 /**
+ * Add other summary to this one
+ */
+void EvaluationSummary::add(const EvaluationSummary& other)
+{
+   policies += other.policies;
+   compliant += other.compliant;
+   violations += other.violations;
+   notAssessable += other.notAssessable;
+   suppressed += other.suppressed;
+   for(int i = 0; i <= POLICY_SEVERITY_CRITICAL; i++)
+      violationsBySeverity[i] += other.violationsBySeverity[i];
+   created += other.created;
+   changed += other.changed;
+   deleted += other.deleted;
+   unreported += other.unreported;
+}
+
+/**
+ * Event for violation opened or resolved, to be posted when database is updated
+ */
+struct ViolationEvent
+{
+   uint32_t code;
+   AssessmentFinding finding;
+
+   ViolationEvent(uint32_t _code, const AssessmentFinding& _finding) : finding(_finding)
+   {
+      code = _code;
+   }
+};
+
+/**
+ * Post event for violation opened or resolved
+ */
+static void PostViolationEvent(uint32_t code, const AssessmentFinding& finding)
+{
+   shared_ptr<Policy> policy = FindPolicy(finding.sourceId);
+   EventBuilder(code, finding.objectId)
+      .param(L"policyId", finding.sourceId)
+      .param(L"policyTitle", (policy != nullptr) ? policy->getDefinition().getTitle() : finding.sourceId)
+      .param(L"severity", String(PolicySeverityName(finding.severity), "ASCII"))
+      .param(L"findingId", finding.id)
+      .param(L"componentIndex", finding.componentIndex)
+      .post();
+}
+
+/**
+ * Post summary event
+ */
+void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const EvaluationSummary& summary)
+{
+   EventBuilder(EVENT_ASSESSMENT_SUMMARY, objectId)
+      .param(L"policyId", policyId)
+      .param(L"findings", static_cast<int32_t>(summary.policies))
+      .param(L"compliant", static_cast<int32_t>(summary.compliant))
+      .param(L"violations", static_cast<int32_t>(summary.violations))
+      .param(L"notAssessable", static_cast<int32_t>(summary.notAssessable))
+      .param(L"suppressed", static_cast<int32_t>(summary.suppressed))
+      .param(L"violationsNormal", static_cast<int32_t>(summary.violationsBySeverity[0]))
+      .param(L"violationsWarning", static_cast<int32_t>(summary.violationsBySeverity[1]))
+      .param(L"violationsMinor", static_cast<int32_t>(summary.violationsBySeverity[2]))
+      .param(L"violationsMajor", static_cast<int32_t>(summary.violationsBySeverity[3]))
+      .param(L"violationsCritical", static_cast<int32_t>(summary.violationsBySeverity[4]))
+      .post();
+}
+
+/**
+ * Register change of effective state of a finding: violation that is opened or resolved is reported by individual
+ * event if severity is at or above threshold and evaluation mode allows it; any other change is counted as unreported.
+ * State is given as -1 when finding does not exist (before creation or after deletion).
+ */
+static void RegisterStateChange(const AssessmentFinding& finding, int oldState, int newState, EvaluationMode mode, int32_t eventThreshold,
+   ObjectArray<ViolationEvent> *events, EvaluationSummary *summary)
+{
+   if (oldState == newState)
+      return;
+
+   int violation = static_cast<int>(FindingState::VIOLATION);
+   bool individual = ((oldState == violation) || (newState == violation)) && (finding.severity >= eventThreshold) &&
+      (mode != EvaluationMode::FIRST_EVALUATION) && !((mode == EvaluationMode::POLICY_CHANGE) && (oldState == -1));
+   if (individual)
+      events->add(new ViolationEvent((newState == violation) ? EVENT_POLICY_VIOLATION_OPENED : EVENT_POLICY_VIOLATION_RESOLVED, finding));
+   else
+      summary->unreported++;
+}
+
+/**
  * Evaluate given policies for an object and bring its findings in line with the results: finding exists for
  * every policy the object is in scope of and is deleted when object leaves the scope. If single policy ID
  * is given, only findings of that policy are touched; otherwise all findings of policies are. Findings of
- * other sources are never touched.
+ * other sources are never touched. Changes of effective state are reported by events after database is updated.
  */
-static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObjectArray<Policy>& policies, const wchar_t *singlePolicyId, EvaluationSummary *summary)
+static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObjectArray<Policy>& policies, const wchar_t *singlePolicyId, EvaluationMode mode, EvaluationSummary *summary)
 {
+   int32_t eventThreshold = ConfigReadInt(L"Assessment.Events.SeverityThreshold", 3);
+   ObjectArray<ViolationEvent> events(0, 8, Ownership::True);
+
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    ObjectArray<AssessmentFinding> existing(0, 32, Ownership::True);
@@ -285,6 +375,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
          }
       }
 
+      int oldState = (finding != nullptr) ? static_cast<int>(GetEffectiveFindingState(*finding, suppressions)) : -1;
       if (finding == nullptr)
       {
          finding = new AssessmentFinding();
@@ -324,13 +415,16 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
       MemFree(evidence);
 
       summary->policies++;
-      switch(GetEffectiveFindingState(*finding, suppressions))
+      FindingState newState = GetEffectiveFindingState(*finding, suppressions);
+      RegisterStateChange(*finding, oldState, static_cast<int>(newState), mode, eventThreshold, &events, summary);
+      switch(newState)
       {
          case FindingState::COMPLIANT:
             summary->compliant++;
             break;
          case FindingState::VIOLATION:
             summary->violations++;
+            summary->violationsBySeverity[std::min(std::max(finding->severity, POLICY_SEVERITY_NORMAL), POLICY_SEVERITY_CRITICAL)]++;
             break;
          case FindingState::NOT_ASSESSABLE:
             summary->notAssessable++;
@@ -355,6 +449,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
          {
             success = ExecuteQueryOnObject(hdb, static_cast<uint64_t>(f->id), L"DELETE FROM assess_findings WHERE id=?");
             summary->deleted++;
+            RegisterStateChange(*f, static_cast<int>(GetEffectiveFindingState(*f, suppressions)), -1, mode, eventThreshold, &events, summary);
          }
       }
       for(int i = 0; (i < inScope.size()) && success; i++)
@@ -370,6 +465,14 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
    }
    DBConnectionPoolReleaseConnection(hdb);
 
+   if (success)
+   {
+      for(int i = 0; i < events.size(); i++)
+         PostViolationEvent(events.get(i)->code, events.get(i)->finding);
+      if ((summary->unreported > 0) && (mode != EvaluationMode::POLICY_CHANGE))
+         PostSummaryEvent(object->getId(), L"", *summary);
+   }
+
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 5, L"Evaluation of object %s [%u] %s (%d policies, %d compliant, %d violations, %d not assessable, %d suppressed; %d findings created, %d changed, %d deleted)",
       object->getName(), object->getId(), success ? L"completed" : L"failed", summary->policies, summary->compliant, summary->violations,
       summary->notAssessable, summary->suppressed, summary->created, summary->changed, summary->deleted);
@@ -379,15 +482,16 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
 /**
  * Evaluate all policies for an object and update its findings
  */
-bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary)
+bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationMode mode, EvaluationSummary *summary)
 {
    unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
-   return ReconcileFindings(object, *policies, nullptr, summary);
+   return ReconcileFindings(object, *policies, nullptr, mode, summary);
 }
 
 /**
- * Evaluate single policy for an object and update finding of that policy. Policy that does not exist
- * anymore has no objects in scope.
+ * Evaluate single policy for an object after change of that policy and update finding of that policy. Policy
+ * that does not exist anymore has no objects in scope. Summary event is left to the caller, which evaluates
+ * the policy for all objects.
  */
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary)
 {
@@ -395,18 +499,15 @@ bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *po
    shared_ptr<Policy> policy = FindPolicy(policyId);
    if (policy != nullptr)
       policies.add(policy);
-   return ReconcileFindings(object, policies, policyId, summary);
+   return ReconcileFindings(object, policies, policyId, EvaluationMode::POLICY_CHANGE, summary);
 }
 
 /**
- * Delete all findings and suppressions of given source (within transaction started by caller)
+ * Delete all suppressions of given source (within transaction started by caller)
  */
-bool DeleteFindingsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId)
+bool DeleteSuppressionsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId)
 {
    wchar_t query[256];
-   nx_swprintf(query, 256, L"DELETE FROM assess_findings WHERE source_type='%d' AND source_id=?", static_cast<int>(sourceType));
-   if (!ExecuteQueryOnObject(hdb, sourceId, query))
-      return false;
    nx_swprintf(query, 256, L"DELETE FROM assess_suppressions WHERE source_type='%d' AND source_id=?", static_cast<int>(sourceType));
    return ExecuteQueryOnObject(hdb, sourceId, query);
 }
@@ -447,11 +548,55 @@ static bool DeleteSuppression(DB_HANDLE hdb, uint32_t objectId, int32_t componen
 }
 
 /**
+ * Get finding of given source for an object together with its effective state. Returns false if there is no such finding.
+ */
+static bool GetFindingWithState(DB_HANDLE hdb, uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId,
+   const wchar_t *sourceSubId, AssessmentFinding *finding, FindingState *state)
+{
+   ObjectArray<AssessmentFinding> findings(0, 32, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 8, Ownership::True);
+   if (!LoadObjectFindings(hdb, objectId, &findings) || !LoadObjectSuppressions(hdb, objectId, &suppressions))
+      return false;
+   for(int i = 0; i < findings.size(); i++)
+   {
+      const AssessmentFinding *f = findings.get(i);
+      if ((f->componentIndex == componentIndex) && (f->sourceType == sourceType) && !wcscmp(f->sourceId, sourceId) && !wcscmp(f->sourceSubId, sourceSubId))
+      {
+         *finding = *f;
+         *state = GetEffectiveFindingState(*f, suppressions);
+         return true;
+      }
+   }
+   return false;
+}
+
+/**
+ * Report change of effective state caused by change of suppression: suppressed violation is resolved,
+ * violation that is no longer suppressed is opened. Computed result of the finding is not changed.
+ */
+static void ReportSuppressionChange(DB_HANDLE hdb, const AssessmentFinding& before, FindingState stateBefore)
+{
+   AssessmentFinding after;
+   FindingState stateAfter;
+   if (!GetFindingWithState(hdb, before.objectId, before.componentIndex, before.sourceType, before.sourceId, before.sourceSubId, &after, &stateAfter) ||
+       (stateAfter == stateBefore) || (after.severity < ConfigReadInt(L"Assessment.Events.SeverityThreshold", 3)))
+      return;
+
+   if (stateAfter == FindingState::VIOLATION)
+      PostViolationEvent(EVENT_POLICY_VIOLATION_OPENED, after);
+   else if (stateBefore == FindingState::VIOLATION)
+      PostViolationEvent(EVENT_POLICY_VIOLATION_RESOLVED, after);
+}
+
+/**
  * Mark finding source as false positive for an object. Existing suppression for the same source is replaced.
  */
 bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   AssessmentFinding before;
+   FindingState stateBefore;
+   bool findingExists = GetFindingWithState(hdb, objectId, componentIndex, sourceType, sourceId, sourceSubId, &before, &stateBefore);
    bool success = DBBegin(hdb);
    if (success)
    {
@@ -482,6 +627,8 @@ bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceTyp
       else
          DBRollback(hdb);
    }
+   if (success && findingExists)
+      ReportSuppressionChange(hdb, before, stateBefore);
    DBConnectionPoolReleaseConnection(hdb);
    return success;
 }
@@ -492,7 +639,12 @@ bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceTyp
 bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   AssessmentFinding before;
+   FindingState stateBefore;
+   bool findingExists = GetFindingWithState(hdb, objectId, componentIndex, sourceType, sourceId, sourceSubId, &before, &stateBefore);
    bool success = DeleteSuppression(hdb, objectId, componentIndex, sourceType, sourceId, sourceSubId);
+   if (success && findingExists)
+      ReportSuppressionChange(hdb, before, stateBefore);
    DBConnectionPoolReleaseConnection(hdb);
    return success;
 }

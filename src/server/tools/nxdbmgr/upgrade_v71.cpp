@@ -131,18 +131,19 @@ static bool H_UpgradeFromV24()
    CHK_EXEC(CreateEventTemplate(EVENT_ASSESSMENT_SUMMARY, L"SYS_ASSESSMENT_SUMMARY",
             EVENT_SEVERITY_NORMAL, EF_LOG, L"94338471-0fbd-4265-8dd0-16731aba1fc0",
             L"Compliance assessment completed (%<violations> violations, %<notAssessable> not assessable)",
-            L"Generated after evaluation of compliance policies for the object when results were changed and were not reported by individual events.\r\n"
+            L"Generated after evaluation of compliance policies when effective state of findings was changed and changes were not reported by individual events: on first evaluation of the object, for changes that do not open or resolve a violation, and for policies with severity below configured threshold. After change of a policy or its assignments single event with the server as source is generated for all objects, with policy ID set and counts covering findings of that policy.\r\n"
             L"Parameters:\r\n"
-            L"   1) policies - Number of policies evaluated\r\n"
-            L"   2) compliant - Number of compliant results\r\n"
-            L"   3) violations - Number of violations\r\n"
-            L"   4) notAssessable - Number of results that cannot be assessed\r\n"
-            L"   5) suppressed - Number of suppressed findings\r\n"
-            L"   6) violationsNormal - Number of violations with severity normal\r\n"
-            L"   7) violationsWarning - Number of violations with severity warning\r\n"
-            L"   8) violationsMinor - Number of violations with severity minor\r\n"
-            L"   9) violationsMajor - Number of violations with severity major\r\n"
-            L"   10) violationsCritical - Number of violations with severity critical"));
+            L"   1) policyId - Policy ID if event is for single policy on all objects, otherwise empty\r\n"
+            L"   2) findings - Number of findings\r\n"
+            L"   3) compliant - Number of compliant findings\r\n"
+            L"   4) violations - Number of violations\r\n"
+            L"   5) notAssessable - Number of findings that cannot be assessed\r\n"
+            L"   6) suppressed - Number of suppressed findings\r\n"
+            L"   7) violationsNormal - Number of violations with severity normal\r\n"
+            L"   8) violationsWarning - Number of violations with severity warning\r\n"
+            L"   9) violationsMinor - Number of violations with severity minor\r\n"
+            L"   10) violationsMajor - Number of violations with severity major\r\n"
+            L"   11) violationsCritical - Number of violations with severity critical"));
 
    CHK_EXEC(SetMinorSchemaVersion(25));
    return true;

@@ -319,7 +319,8 @@ PolicyOperationResult SetPolicyEnabled(const wchar_t *id, bool enabled)
 }
 
 /**
- * Delete policy with all its assignments, findings and suppressions
+ * Delete policy with all its assignments and suppressions. Findings are deleted by evaluation that follows
+ * policy change (deleted policy has no objects in scope), so that open violations are reported as resolved.
  */
 PolicyOperationResult DeletePolicy(const wchar_t *id)
 {
@@ -333,7 +334,7 @@ PolicyOperationResult DeletePolicy(const wchar_t *id)
    {
       success = ExecuteQueryOnObject(hdb, id, L"DELETE FROM assess_assignments WHERE policy_id=?") &&
                 ExecuteQueryOnObject(hdb, id, L"DELETE FROM assess_policies WHERE policy_id=?") &&
-                DeleteFindingsBySource(hdb, FindingSourceType::POLICY, id);
+                DeleteSuppressionsBySource(hdb, FindingSourceType::POLICY, id);
       if (success)
          success = DBCommit(hdb);
       else

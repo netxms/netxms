@@ -182,19 +182,34 @@ struct EvaluationSummary
    int violations;
    int notAssessable;
    int suppressed;
+   int violationsBySeverity[POLICY_SEVERITY_CRITICAL + 1];
    int created;         // Findings created
    int changed;         // Findings with changed result
    int deleted;         // Findings deleted because object left the scope
+   int unreported;      // Changes of effective state not reported by individual events
+
+   void add(const EvaluationSummary& other);
 
    EvaluationSummary() { memset(this, 0, sizeof(EvaluationSummary)); }
 };
 
+/**
+ * How changes found by evaluation are reported
+ */
+enum class EvaluationMode
+{
+   NORMAL,              // Violations opened and resolved are reported by individual events, other changes by summary event
+   FIRST_EVALUATION,    // First evaluation of the object: summary event only
+   POLICY_CHANGE        // Evaluation after policy change: new findings are not reported individually, no summary event for the object
+};
+
 void InitFindings();
-bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationSummary *summary);
+void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const EvaluationSummary& summary);
+bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationMode mode, EvaluationSummary *summary);
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
-bool DeleteFindingsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
+bool DeleteSuppressionsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
 FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const ObjectArray<FindingSuppression>& suppressions);
 bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments);
 bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId);

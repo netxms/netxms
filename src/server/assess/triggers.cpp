@@ -181,7 +181,7 @@ static void EvaluationTask(void *arg)
    }
 
    EvaluationSummary summary;
-   if (EvaluateObject(object, &summary))
+   if (EvaluateObject(object, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
    {
       hdb = DBConnectionPoolAcquireConnection();
       SaveObjectState(hdb, objectId, current, stored.exists);
@@ -227,10 +227,33 @@ void RequestEvaluationOfAllNodes()
 }
 
 /**
+ * Results of evaluation of single policy for all nodes. Shared by all requests created for one policy change;
+ * summary event is posted when last of them is completed.
+ */
+struct PolicyChangeSummary
+{
+   Mutex mutex;
+   wchar_t policyId[MAX_POLICY_ID_LENGTH];
+   EvaluationSummary total;
+
+   PolicyChangeSummary(const wchar_t *_policyId) : mutex(MutexType::FAST)
+   {
+      wcslcpy(policyId, _policyId, MAX_POLICY_ID_LENGTH);
+   }
+
+   ~PolicyChangeSummary()
+   {
+      if (total.unreported > 0)
+         PostSummaryEvent(g_dwMgmtNode, policyId, total);
+   }
+};
+
+/**
  * Evaluation of single policy for an object
  */
 struct PolicyEvaluationRequest
 {
+   shared_ptr<PolicyChangeSummary> changeSummary;
    uint32_t objectId;
    wchar_t policyId[MAX_POLICY_ID_LENGTH];
    char oldPolicySetHash[HASH_TEXT_LENGTH];
@@ -249,6 +272,10 @@ static void PolicyEvaluationTask(PolicyEvaluationRequest *request)
       EvaluationSummary summary;
       if (EvaluateObjectForPolicy(object, request->policyId, &summary))
       {
+         request->changeSummary->mutex.lock();
+         request->changeSummary->total.add(summary);
+         request->changeSummary->mutex.unlock();
+
          DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
          DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE assess_object_state SET policies_hash=? WHERE object_id=? AND policies_hash=?");
          if (hStmt != nullptr)
@@ -273,10 +300,12 @@ void RequestPolicyEvaluation(const wchar_t *policyId, const char *oldPolicySetHa
    if (s_threadPool == nullptr)
       return;
 
+   shared_ptr<PolicyChangeSummary> changeSummary = make_shared<PolicyChangeSummary>(policyId);
    unique_ptr<SharedObjectArray<NetObj>> nodes = g_idxNodeById.getObjects();
    for(int i = 0; i < nodes->size(); i++)
    {
       auto request = new PolicyEvaluationRequest();
+      request->changeSummary = changeSummary;
       request->objectId = nodes->get(i)->getId();
       wcslcpy(request->policyId, policyId, MAX_POLICY_ID_LENGTH);
       memcpy(request->oldPolicySetHash, oldPolicySetHash, HASH_TEXT_LENGTH);

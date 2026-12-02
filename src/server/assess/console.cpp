@@ -242,7 +242,7 @@ static void HandleRunCommand(ServerConsole *console, const wchar_t *arg)
       return;
 
    EvaluationSummary summary;
-   if (EvaluateObject(object, &summary))
+   if (EvaluateObject(object, EvaluationMode::NORMAL, &summary))
    {
       console->printf(L"Policies: %d, compliant: %d, violations: %d, not assessable: %d, suppressed: %d\n", summary.policies, summary.compliant,
          summary.violations, summary.notAssessable, summary.suppressed);
