@@ -1,6 +1,6 @@
 /* 
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2024 Victor Kirhenshtein
+** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -72,63 +72,17 @@ static bool AddDriverNeighbors(Node *node, LinkLayerNeighbors *nbs)
       nxlog_debug_tag(DEBUG_TAG_TOPO_DRIVER, 5, _T("%d link layer neighbors reported by driver for node %s [%u]"), neighbors->size(), node->getName(), node->getId());
       for(LinkLayerNeighborInfo *n : *neighbors)
       {
-         shared_ptr<Node> remoteNode;
-         if (n->remoteIP.isValidUnicast())
-         {
-            remoteNode = FindNodeByIP(node->getZoneUIN(), false, n->remoteIP);
-         }
-         else if (n->remoteMAC.isValid())
-         {
-            remoteNode = FindNodeByMAC(n->remoteMAC);
-         }
-         else if (n->remoteName[0] != 0)
-         {
-            remoteNode = FindNodeBySysName(n->remoteName);
-            if (remoteNode == nullptr)
-            {
-               InetAddress a = ResolveHostName(node->getZoneUIN(), n->remoteName);
-               if (a.isValidUnicast())
-                  remoteNode = FindNodeByIP(node->getZoneUIN(), a);
-            }
-         }
-
-         TCHAR ipAddrText[64], macAddrText[64];
-         if (remoteNode != nullptr)
-         {
-            nxlog_debug_tag(DEBUG_TAG_TOPO_DRIVER, 5, _T("AddDriverNeighbors(%s [%u]): found remote node %s [%u] for entry %s / %s"),
-               node->getName(), node->getId(), remoteNode->getName(), remoteNode->getId(), n->remoteIP.toString(ipAddrText), n->remoteMAC.toString(macAddrText));
-
-            shared_ptr<Interface> ifRemote;
-            switch(n->ifRemote.type)
-            {
-               case InterfaceIdType::INDEX:
-                  ifRemote = remoteNode->findInterfaceByIndex(n->ifRemote.value.ifIndex);
-                  break;
-               case InterfaceIdType::NAME:
-                  ifRemote = remoteNode->findInterfaceByName(n->ifRemote.value.ifName);
-                  break;
-            }
-
-            if (ifRemote != nullptr)
-            {
-               nxlog_debug_tag(DEBUG_TAG_TOPO_DRIVER, 5, _T("AddDriverNeighbors(%s [%u]): found remote interface %s [%u] on remote node %s [%u]"),
-                  node->getName(), node->getId(), ifRemote->getName(), ifRemote->getId(), remoteNode->getName(), remoteNode->getId());
-
-               LL_NEIGHBOR_INFO info;
-               info.ifLocal = n->ifLocal;
-               info.objectId = remoteNode->getId();
-               info.ifRemote = ifRemote->getIfIndex();
-               info.isPtToPt = n->isPtToPt;
-               info.protocol = n->protocol;
-               info.isCached = false;
-               nbs->addConnection(info);
-            }
-         }
+         auto observation = new LinkLayerObservation(LinkLayerDataSource::DRIVER, n->protocol);
+         observation->isPtToPt = n->isPtToPt;
+         observation->localPort = n->ifLocal;
+         if (n->ifRemote.type == InterfaceIdType::NAME)
+            observation->remotePortName = n->ifRemote.value.ifName;
          else
-         {
-            nxlog_debug_tag(DEBUG_TAG_TOPO_DRIVER, 5, _T("AddDriverNeighbors(%s [%u]): cannot find remote node (name=\"%s\", ip=%s, mac=%s)"),
-               node->getName(), node->getId(), n->remoteName, n->remoteIP.toString(ipAddrText), n->remoteMAC.toString(macAddrText));
-         }
+            observation->remotePortNumber = n->ifRemote.value.ifIndex;
+         observation->remoteSystemName = n->remoteName;
+         observation->remoteIpAddress = n->remoteIP;
+         observation->remoteMacAddress = n->remoteMAC;
+         nbs->addObservation(observation);
       }
       delete neighbors;
    }
@@ -140,7 +94,84 @@ static bool AddDriverNeighbors(Node *node, LinkLayerNeighbors *nbs)
 }
 
 /**
- * Gather link layer connectivity information from node
+ * Resolve neighbor reported by driver to objects
+ */
+static void ResolveDriverNeighbor(Node *node, LinkLayerObservation *observation)
+{
+   observation->localIfIndex = observation->localPort;
+
+   shared_ptr<Node> remoteNode;
+   if (observation->remoteIpAddress.isValidUnicast())
+   {
+      remoteNode = FindNodeByIP(node->getZoneUIN(), false, observation->remoteIpAddress);
+   }
+   else if (observation->remoteMacAddress.isValid())
+   {
+      remoteNode = FindNodeByMAC(observation->remoteMacAddress);
+   }
+   else if (!observation->remoteSystemName.isEmpty())
+   {
+      remoteNode = FindNodeBySysName(observation->remoteSystemName);
+      if (remoteNode == nullptr)
+      {
+         InetAddress a = ResolveHostName(node->getZoneUIN(), observation->remoteSystemName);
+         if (a.isValidUnicast())
+            remoteNode = FindNodeByIP(node->getZoneUIN(), a);
+      }
+   }
+
+   TCHAR ipAddrText[64], macAddrText[64];
+   if (remoteNode == nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPO_DRIVER, 5, _T("ResolveDriverNeighbor(%s [%u]): cannot find remote node (name=\"%s\", ip=%s, mac=%s)"),
+         node->getName(), node->getId(), observation->remoteSystemName.cstr(), observation->remoteIpAddress.toString(ipAddrText), observation->remoteMacAddress.toString(macAddrText));
+      return;
+   }
+
+   nxlog_debug_tag(DEBUG_TAG_TOPO_DRIVER, 5, _T("ResolveDriverNeighbor(%s [%u]): found remote node %s [%u] for entry %s / %s"),
+      node->getName(), node->getId(), remoteNode->getName(), remoteNode->getId(), observation->remoteIpAddress.toString(ipAddrText), observation->remoteMacAddress.toString(macAddrText));
+   observation->remoteObjectId = remoteNode->getId();
+
+   shared_ptr<Interface> ifRemote = !observation->remotePortName.isEmpty() ?
+         remoteNode->findInterfaceByName(observation->remotePortName) : remoteNode->findInterfaceByIndex(observation->remotePortNumber);
+   if (ifRemote != nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPO_DRIVER, 5, _T("ResolveDriverNeighbor(%s [%u]): found remote interface %s [%u] on remote node %s [%u]"),
+         node->getName(), node->getId(), ifRemote->getName(), ifRemote->getId(), remoteNode->getName(), remoteNode->getId());
+      observation->remoteIfIndex = ifRemote->getIfIndex();
+   }
+}
+
+/**
+ * Resolve neighbor found in switch forwarding database to objects
+ */
+static void ResolveFDBNeighbor(Node *node, LinkLayerObservation *observation)
+{
+   observation->localIfIndex = observation->localPort;
+
+   shared_ptr<Interface> ifRemote = FindInterfaceByMAC(observation->remoteMacAddress);
+   if (ifRemote == nullptr)
+      return;
+
+   nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 6, _T("ResolveFDBNeighbor(%s [%u]): found remote interface %s [%u]"), node->getName(), node->getId(), ifRemote->getName(), ifRemote->getId());
+   shared_ptr<Node> peerNode = ifRemote->getParentNode();
+   if (peerNode == nullptr)
+      return;
+
+   if (peerNode->getId() == node->getId())
+   {
+      TCHAR macAddrText[64];
+      nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 6, _T("ResolveFDBNeighbor(%s [%u]): found own MAC address %s"), node->getName(), node->getId(), observation->remoteMacAddress.toString(macAddrText));
+      return;
+   }
+
+   observation->remoteObjectId = peerNode->getId();
+   observation->remoteIfIndex = ifRemote->getIfIndex();
+}
+
+/**
+ * Gather link layer connectivity information from node. Neighbor records are collected from all sources first,
+ * then resolved to objects, and then neighbor list is built from resolved records.
  */
 shared_ptr<LinkLayerNeighbors> BuildLinkLayerNeighborList(Node *node)
 {
@@ -174,6 +205,50 @@ shared_ptr<LinkLayerNeighbors> BuildLinkLayerNeighborList(Node *node)
 	      AddSTPNeighbors(node, nbs);
 		node->addHostConnections(nbs);
 	}
+
+   nxlog_debug_tag(DEBUG_TAG_TOPO_LINK, 5, _T("BuildLinkLayerNeighborList(%s [%u]): %d neighbor records collected"), node->getName(), node->getId(), nbs->getObservationCount());
+
+   // Resolve neighbor records to objects and build neighbor list from them. Records are processed in the order
+   // they were collected, so when sources disagree, the source collected first wins.
+   for(int i = 0; i < nbs->getObservationCount(); i++)
+   {
+      LinkLayerObservation *observation = nbs->getObservation(i);
+      switch(observation->source)
+      {
+         case LinkLayerDataSource::DRIVER:
+            ResolveDriverNeighbor(node, observation);
+            break;
+         case LinkLayerDataSource::LLDP:
+         case LinkLayerDataSource::LLDP_V2:
+         case LinkLayerDataSource::LLDP_AGENT:
+            ResolveLLDPNeighbor(node, observation);
+            break;
+         case LinkLayerDataSource::CDP:
+            ResolveCDPNeighbor(node, observation);
+            break;
+         case LinkLayerDataSource::NDP:
+            ResolveNDPNeighbor(node, observation);
+            break;
+         case LinkLayerDataSource::STP:
+            ResolveSTPNeighbor(node, observation);
+            break;
+         case LinkLayerDataSource::FDB:
+            ResolveFDBNeighbor(node, observation);
+            break;
+      }
+
+      if (observation->remoteObjectId != 0)
+      {
+         LL_NEIGHBOR_INFO info;
+         info.ifLocal = observation->localIfIndex;
+         info.ifRemote = observation->remoteIfIndex;
+         info.objectId = observation->remoteObjectId;
+         info.isPtToPt = observation->isPtToPt;
+         info.protocol = observation->protocol;
+         info.isCached = false;
+         nbs->addConnection(info);
+      }
+   }
 
    nxlog_debug_tag(DEBUG_TAG_TOPO_LINK, 5, _T("BuildLinkLayerNeighborList(%s [%u]): %d connections found"), node->getName(), node->getId(), nbs->size());
 
@@ -210,5 +285,33 @@ const TCHAR NXCORE_EXPORTABLE *GetLinkLayerProtocolName(LinkLayerProtocol p)
          return _T("OTHER");
       default:
          return _T("UNKNOWN");
+   }
+}
+
+/**
+ * Return name of link layer data source
+ */
+const wchar_t NXCORE_EXPORTABLE *GetLinkLayerDataSourceName(LinkLayerDataSource s)
+{
+   switch(s)
+   {
+      case LinkLayerDataSource::DRIVER:
+         return L"DRIVER";
+      case LinkLayerDataSource::LLDP:
+         return L"LLDP";
+      case LinkLayerDataSource::LLDP_V2:
+         return L"LLDP-V2";
+      case LinkLayerDataSource::LLDP_AGENT:
+         return L"LLDP-AGENT";
+      case LinkLayerDataSource::CDP:
+         return L"CDP";
+      case LinkLayerDataSource::NDP:
+         return L"NDP";
+      case LinkLayerDataSource::STP:
+         return L"STP";
+      case LinkLayerDataSource::FDB:
+         return L"FDB";
+      default:
+         return L"UNKNOWN";
    }
 }

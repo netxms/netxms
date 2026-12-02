@@ -432,18 +432,6 @@ static shared_ptr<AccessPoint> FindRemoteLldpAccessPoint(Node *node, uint32_t id
 }
 
 /**
- * Find remote access point (SNMP variant)
- */
-static shared_ptr<AccessPoint> FindRemoteAccessPoint(Node *node, const SNMP_Variable *lldpRemChassisId, const SNMP_Variable *lldpRemChassisIdSubtype, const SNMP_Variable *lldpRemSysName)
-{
-   TCHAR sysName[256] = _T("");
-   lldpRemSysName->getValueAsString(sysName, 256);
-   Trim(sysName);
-   return FindRemoteLldpAccessPoint(node, lldpRemChassisIdSubtype->getValueAsUInt(),
-            lldpRemChassisId->getValue(), lldpRemChassisId->getValueLength(), sysName);
-}
-
-/**
  * Find remote node by chassis ID (byte form) and fallback sysName.
  */
 static shared_ptr<Node> FindRemoteLldpNode(Node *node, uint32_t idSubType, const BYTE *chassisId, size_t chassisIdLen, const TCHAR *sysName)
@@ -609,12 +597,10 @@ static uint32_t FindLocalInterfaceOnRemoteNode(Node *thisNode, Node *remoteNode,
 }
 
 /**
- * Find local interface index from given OID within lldpRemTable
+ * Get local port number for lldpRemTable entry
  */
-static uint32_t FindLocalInterfaceIndex(Node *node, const SNMP_ObjectId& oid, bool lldpMibVersion2, Node *remoteNode, Interface *ifRemote, const SNMP_Variable *lldpRemLocalPortNum)
+static uint32_t GetLLDPLocalPortNumber(Node *node, const SNMP_ObjectId& oid, bool lldpMibVersion2, const SNMP_Variable *lldpRemLocalPortNum)
 {
-   uint32_t ifIndexLocal = 0;
-
    // Some devices may use incorrect indexing (without time mark and/or misplaced remote index).
    // Noticed on Alpha Bridge switches. To remedy this issue first try to use
    // value of lldpRemLocalPortNum from cached lldpRemTable, if available
@@ -622,18 +608,29 @@ static uint32_t FindLocalInterfaceIndex(Node *node, const SNMP_ObjectId& oid, bo
    if (lldpRemLocalPortNum != nullptr)
    {
       localPort = lldpRemLocalPortNum->getValueAsUInt();
-      nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("FindLocalInterfaceIndex(%s [%u], %s): lldpRemLocalPortNum is available, value=%u"),
+      nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("GetLLDPLocalPortNumber(%s [%u], %s): lldpRemLocalPortNum is available, value=%u"),
             node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2), localPort);
    }
 
    // Index to lldpRemTable is lldpRemTimeMark, lldpRemLocalPortNum, lldpRemIndex
+   // (lldpV2RemTimeMark, lldpV2RemLocalIfIndex, lldpV2RemLocalDestMACAddress, lldpV2RemIndex for LLDP-V2-MIB).
    // Normally lldpRemLocalPortNum should not be zero, but many (if not all)
    // Mikrotik RouterOS versions always report zero for any port. The only way to find
    // correct port number in that case is to try and find matching information on remote node.
-   // Some devices are known to be returning invalid values for lldpRemLocalPortNum (some TP-Link models for example).
-   // In that case do not attempt local port search by interface index or bridge port number.
    if (localPort == 0)
       localPort = lldpMibVersion2 ? oid.getElement(14) : oid.getElement(oid.length() - 2);
+   return localPort;
+}
+
+/**
+ * Find local interface index for local port number reported in lldpRemTable
+ */
+static uint32_t FindLocalInterfaceIndex(Node *node, uint32_t localPort, bool lldpMibVersion2, Node *remoteNode, Interface *ifRemote)
+{
+   uint32_t ifIndexLocal = 0;
+
+   // Some devices are known to be returning invalid values for lldpRemLocalPortNum (some TP-Link models for example).
+   // In that case do not attempt local port search by interface index or bridge port number.
    bool doRemoteLookup = (localPort == 0) || !node->isValidLldpRemLocalPortNum();
 
    nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("FindLocalInterfaceIndex(%s [%u], %s): localPort=%u doRemoteLookup=%s"),
@@ -727,33 +724,28 @@ static void ProcessLLDPConnectionEntry(Node *node, const StringObjectMap<SNMP_Va
 {
 	const SNMP_ObjectId& oid = lldpRemChassisId->getName();
 
-	// Get additional info for current record
+	// Get additional info for current record (element 12 for LLDP-V2-MIB and element 10 for LLDP-MIB is column number)
 	uint32_t newOid[128];
 	memcpy(newOid, oid.value(), oid.length() * sizeof(uint32_t));
+	uint32_t& column = lldpMibVersion2 ? newOid[12] : newOid[10];
 
-   if (lldpMibVersion2)
-      newOid[12] = 5;   // lldpV2RemChassisIdSubtype
-   else
-      newOid[10] = 4;	// lldpRemChassisIdSubtype
+	column = lldpMibVersion2 ? 5 : 4;   // lldpRemChassisIdSubtype
 	const SNMP_Variable *lldpRemChassisIdSubtype = GetVariableFromCache(newOid, oid.length(), connections);
 
-   if (lldpMibVersion2)
-      newOid[12] = 8;   // lldpV2RemPortId
-   else
-      newOid[10] = 7;	// lldpRemPortId
+	column = lldpMibVersion2 ? 8 : 7;   // lldpRemPortId
    const SNMP_Variable *lldpRemPortId = GetVariableFromCache(newOid, oid.length(), connections);
 
-   if (lldpMibVersion2)
-      newOid[12] = 7;   // lldpV2RemPortIdSubtype
-   else
-      newOid[10] = 6;	// lldpRemPortIdSubtype
+	column = lldpMibVersion2 ? 7 : 6;   // lldpRemPortIdSubtype
 	const SNMP_Variable *lldpRemPortIdSubtype = GetVariableFromCache(newOid, oid.length(), connections);
 
-   if (lldpMibVersion2)
-      newOid[12] = 10;   // lldpV2RemSysName
-   else
-      newOid[10] = 9;   // lldpRemSysName
+	column = lldpMibVersion2 ? 9 : 8;   // lldpRemPortDesc
+	const SNMP_Variable *lldpRemPortDesc = GetVariableFromCache(newOid, oid.length(), connections);
+
+	column = lldpMibVersion2 ? 10 : 9;  // lldpRemSysName
    const SNMP_Variable *lldpRemSysName = GetVariableFromCache(newOid, oid.length(), connections);
+
+	column = lldpMibVersion2 ? 11 : 10; // lldpRemSysDesc
+   const SNMP_Variable *lldpRemSysDesc = GetVariableFromCache(newOid, oid.length(), connections);
 
    const SNMP_Variable *lldpRemLocalPortNum;
    if (!lldpMibVersion2)
@@ -766,78 +758,103 @@ static void ProcessLLDPConnectionEntry(Node *node, const StringObjectMap<SNMP_Va
       lldpRemLocalPortNum = nullptr;
    }
 
-	if ((lldpRemChassisIdSubtype != nullptr) && (lldpRemPortId != nullptr) && (lldpRemPortIdSubtype != nullptr) && (lldpRemSysName != nullptr))
-   {
-	   shared_ptr<Node> remoteNode = FindRemoteNode(node, lldpRemChassisId, lldpRemChassisIdSubtype, lldpRemSysName);
-		if (remoteNode != nullptr)
-		{
-	      nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("ProcessLLDPConnectionEntry(%s [%u], %s): remoteNode=%s [%u]"), node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2), remoteNode->getName(), remoteNode->getId());
-
-			BYTE remoteIfId[1024];
-			size_t remoteIfIdLen = lldpRemPortId->getRawValue(remoteIfId, 1024);
-			shared_ptr<Interface> ifRemote = FindRemoteInterface(remoteNode.get(), lldpRemPortIdSubtype->getValueAsUInt(), remoteIfId, remoteIfIdLen);
-         if (ifRemote == nullptr)
-         {
-            // Try to find remote interface by description
-            if (lldpMibVersion2)
-               newOid[12] = 9;   // lldpV2RemPortDesc
-            else
-               newOid[10] = 8; // lldpRemPortDesc
-            const SNMP_Variable *lldpRemPortDesc = GetVariableFromCache(newOid, oid.length(), connections);
-            if (lldpRemPortDesc != nullptr)
-            {
-               TCHAR *ifDescr = lldpRemPortDesc->getValueAsString((TCHAR *)remoteIfId, 1024 / sizeof(TCHAR));
-               Trim(ifDescr);
-               nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("ProcessLLDPConnectionEntry(%s [%u], %s): FindRemoteInterface failed, lookup by description (\"%s\")"),
-                     node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2), CHECK_NULL(ifDescr));
-               if (ifDescr != nullptr)
-                  ifRemote = remoteNode->findInterfaceByName(ifDescr);
-            }
-            else
-            {
-               nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("ProcessLLDPConnectionEntry(%s [%u], %s): FindRemoteInterface failed and lldpRemPortDesc is not available"), node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2));
-            }
-         }
-
-			LL_NEIGHBOR_INFO info;
-			info.objectId = remoteNode->getId();
-         info.ifLocal = FindLocalInterfaceIndex(node, oid, lldpMibVersion2, remoteNode.get(), ifRemote.get(), lldpRemLocalPortNum);
-			info.ifRemote = (ifRemote != nullptr) ? ifRemote->getIfIndex() : 0;
-			info.isPtToPt = true;
-			info.protocol = LL_PROTO_LLDP;
-         info.isCached = false;
-			nbs->addConnection(info);
-         nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("ProcessLLDPConnectionEntry(%s [%u], %s): added connection: objectId=%u (node) ifRemote=%u ifLocal=%u"),
-            node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2), info.objectId, info.ifRemote, info.ifLocal);
-		}
-		else
-		{
-		   shared_ptr<AccessPoint> remoteAP = FindRemoteAccessPoint(node, lldpRemChassisId, lldpRemChassisIdSubtype, lldpRemSysName);
-		   if (remoteAP != nullptr)
-		   {
-	         LL_NEIGHBOR_INFO info;
-	         info.objectId = remoteAP->getId();
-	         info.ifLocal = FindLocalInterfaceIndex(node, oid, lldpMibVersion2, nullptr, nullptr, lldpRemLocalPortNum);
-	         info.ifRemote = 1;
-	         info.isPtToPt = true;
-	         info.protocol = LL_PROTO_LLDP;
-	         info.isCached = false;
-	         nbs->addConnection(info);
-	         nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("ProcessLLDPConnectionEntry(%s [%u], %s): added connection: objectId=%u (access point) ifLocal=%u"),
-	            node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2), info.objectId, info.ifLocal);
-		   }
-		   else
-		   {
-		      nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("ProcessLLDPConnectionEntry(%s [%u], %s): remote node not found"), node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2));
-		   }
-		}
-	}
-	else
+	if ((lldpRemChassisIdSubtype == nullptr) || (lldpRemPortId == nullptr) || (lldpRemPortIdSubtype == nullptr) || (lldpRemSysName == nullptr))
 	{
       TCHAR remoteId[LLDP_ID_TEXT_BUFFER_SIZE];
       BinToStr(lldpRemChassisId->getValue(), MIN(lldpRemChassisId->getValueLength(), MAX_LLDP_ID_TEXT_LEN), remoteId);
 	   nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, _T("ProcessLLDPConnectionEntry(%s [%u], %s): SNMP get failed for remote ID %s"), node->getName(), node->getId(), LLDP_MIB_NAME(lldpMibVersion2), remoteId);
+	   return;
 	}
+
+   auto observation = new LinkLayerObservation(lldpMibVersion2 ? LinkLayerDataSource::LLDP_V2 : LinkLayerDataSource::LLDP, LL_PROTO_LLDP);
+   observation->localPort = GetLLDPLocalPortNumber(node, oid, lldpMibVersion2, lldpRemLocalPortNum);
+   observation->setRemoteChassisId(lldpRemChassisIdSubtype->getValueAsUInt(), lldpRemChassisId->getValue(), lldpRemChassisId->getValueLength());
+
+   BYTE portId[256];
+   size_t portIdLength = lldpRemPortId->getRawValue(portId, sizeof(portId));
+   observation->setRemotePortId(lldpRemPortIdSubtype->getValueAsUInt(), portId, portIdLength);
+
+   wchar_t buffer[256];
+   observation->remoteSystemName = Trim(lldpRemSysName->getValueAsString(buffer, 256));
+   if (lldpRemPortDesc != nullptr)
+      observation->remotePortName = Trim(lldpRemPortDesc->getValueAsString(buffer, 256));
+   if (lldpRemSysDesc != nullptr)
+      observation->remoteSystemDescription = Trim(lldpRemSysDesc->getValueAsString(buffer, 256));
+
+   nbs->addObservation(observation);
+}
+
+/**
+ * Resolve LLDP neighbor (reported by any source) to objects
+ */
+void ResolveLLDPNeighbor(Node *node, LinkLayerObservation *observation)
+{
+   bool lldpMibVersion2 = (observation->source == LinkLayerDataSource::LLDP_V2);
+   const wchar_t *sourceName = GetLinkLayerDataSourceName(observation->source);
+
+   // Agent reports local interface index and name directly
+   shared_ptr<Interface> ifLocal;
+   if (observation->source == LinkLayerDataSource::LLDP_AGENT)
+   {
+      if (observation->localPort != 0)
+         ifLocal = node->findInterfaceByIndex(observation->localPort);
+      if ((ifLocal == nullptr) && !observation->localPortName.isEmpty())
+         ifLocal = node->findInterfaceByName(observation->localPortName);
+      if (ifLocal == nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"ResolveLLDPNeighbor(%s [%u], %s): cannot find local interface (ifIndex=%u name=\"%s\")",
+                  node->getName(), node->getId(), sourceName, observation->localPort, observation->localPortName.cstr());
+         return;
+      }
+      observation->localIfIndex = ifLocal->getIfIndex();
+   }
+
+   shared_ptr<Node> remoteNode = FindRemoteLldpNode(node, observation->remoteChassisIdSubtype, observation->remoteChassisId, observation->remoteChassisIdLength, observation->remoteSystemName);
+   if (remoteNode != nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"ResolveLLDPNeighbor(%s [%u], %s): remoteNode=%s [%u]", node->getName(), node->getId(), sourceName, remoteNode->getName(), remoteNode->getId());
+      observation->remoteObjectId = remoteNode->getId();
+
+      shared_ptr<Interface> ifRemote = FindRemoteInterface(remoteNode.get(), observation->remotePortIdSubtype, observation->remotePortId, observation->remotePortIdLength);
+      if (ifRemote == nullptr)
+      {
+         // Try to find remote interface by description
+         if (!observation->remotePortName.isEmpty())
+         {
+            nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"ResolveLLDPNeighbor(%s [%u], %s): FindRemoteInterface failed, lookup by description (\"%s\")",
+                  node->getName(), node->getId(), sourceName, observation->remotePortName.cstr());
+            ifRemote = remoteNode->findInterfaceByName(observation->remotePortName);
+         }
+         else
+         {
+            nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"ResolveLLDPNeighbor(%s [%u], %s): FindRemoteInterface failed and port description is not available", node->getName(), node->getId(), sourceName);
+         }
+      }
+      if (ifRemote != nullptr)
+         observation->remoteIfIndex = ifRemote->getIfIndex();
+
+      if (ifLocal == nullptr)
+         observation->localIfIndex = FindLocalInterfaceIndex(node, observation->localPort, lldpMibVersion2, remoteNode.get(), ifRemote.get());
+
+      nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"ResolveLLDPNeighbor(%s [%u], %s): resolved to objectId=%u (node) ifRemote=%u ifLocal=%u",
+         node->getName(), node->getId(), sourceName, observation->remoteObjectId, observation->remoteIfIndex, observation->localIfIndex);
+      return;
+   }
+
+   shared_ptr<AccessPoint> remoteAP = FindRemoteLldpAccessPoint(node, observation->remoteChassisIdSubtype, observation->remoteChassisId, observation->remoteChassisIdLength, observation->remoteSystemName);
+   if (remoteAP != nullptr)
+   {
+      observation->remoteObjectId = remoteAP->getId();
+      observation->remoteIfIndex = 1;  // Access point has single logical port
+      if (ifLocal == nullptr)
+         observation->localIfIndex = FindLocalInterfaceIndex(node, observation->localPort, lldpMibVersion2, nullptr, nullptr);
+      nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"ResolveLLDPNeighbor(%s [%u], %s): resolved to objectId=%u (access point) ifLocal=%u",
+         node->getName(), node->getId(), sourceName, observation->remoteObjectId, observation->localIfIndex);
+      return;
+   }
+
+   nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"ResolveLLDPNeighbor(%s [%u], %s): remote node not found (chassisIdSubtype=%u sysName=\"%s\")",
+            node->getName(), node->getId(), sourceName, observation->remoteChassisIdSubtype, observation->remoteSystemName.cstr());
 }
 
 /**
@@ -1021,6 +1038,7 @@ void AddLLDPNeighborsFromAgent(Node *node, LinkLayerNeighbors *nbs)
    int cPortIdSubtype = table->getColumnIndex(L"PORT_ID_SUBTYPE");
    int cPortId = table->getColumnIndex(L"PORT_ID");
    int cPortDescr = table->getColumnIndex(L"PORT_DESCRIPTION");
+   int cSysDescr = table->getColumnIndex(L"SYS_DESCRIPTION");
 
    if ((cLocalIfIndex < 0) || (cLocalIfName < 0) || (cChassisIdSubtype < 0) || (cChassisId < 0) ||
        (cSysName < 0) || (cPortIdSubtype < 0) || (cPortId < 0))
@@ -1031,74 +1049,23 @@ void AddLLDPNeighborsFromAgent(Node *node, LinkLayerNeighbors *nbs)
 
    for(int r = 0; r < table->getNumRows(); r++)
    {
-      uint32_t localIfIndex = table->getAsUInt(r, cLocalIfIndex);
-      const TCHAR *localIfName = table->getAsString(r, cLocalIfName);
+      auto observation = new LinkLayerObservation(LinkLayerDataSource::LLDP_AGENT, LL_PROTO_LLDP);
+      observation->localPort = table->getAsUInt(r, cLocalIfIndex);
+      observation->localPortName = table->getAsString(r, cLocalIfName, L"");
 
-      shared_ptr<Interface> ifLocal;
-      if (localIfIndex != 0)
-         ifLocal = node->findInterfaceByIndex(localIfIndex);
-      if ((ifLocal == nullptr) && (localIfName != nullptr) && (localIfName[0] != 0))
-         ifLocal = node->findInterfaceByName(localIfName);
-      if (ifLocal == nullptr)
-      {
-         nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"AddLLDPNeighborsFromAgent(%s [%u]): cannot find local interface (ifIndex=%u name=\"%s\")",
-                  node->getName(), node->getId(), localIfIndex, CHECK_NULL(localIfName));
-         continue;
-      }
+      BYTE id[256];
+      size_t idLength = LldpTextToBytes(table->getAsString(r, cChassisId), id, sizeof(id));
+      observation->setRemoteChassisId(table->getAsUInt(r, cChassisIdSubtype), id, idLength);
+      idLength = LldpTextToBytes(table->getAsString(r, cPortId), id, sizeof(id));
+      observation->setRemotePortId(table->getAsUInt(r, cPortIdSubtype), id, idLength);
 
-      uint32_t chassisIdSubtype = table->getAsUInt(r, cChassisIdSubtype);
-      const TCHAR *chassisIdStr = table->getAsString(r, cChassisId);
-      const TCHAR *sysName = table->getAsString(r, cSysName);
+      observation->remoteSystemName = table->getAsString(r, cSysName, L"");
+      if (cPortDescr >= 0)
+         observation->remotePortName = table->getAsString(r, cPortDescr, L"");
+      if (cSysDescr >= 0)
+         observation->remoteSystemDescription = table->getAsString(r, cSysDescr, L"");
 
-      BYTE chassisIdBytes[256];
-      size_t chassisIdLen = LldpTextToBytes(chassisIdStr, chassisIdBytes, sizeof(chassisIdBytes));
-
-      LL_NEIGHBOR_INFO info;
-      info.ifLocal = ifLocal->getIfIndex();
-      info.isPtToPt = true;
-      info.protocol = LL_PROTO_LLDP;
-      info.isCached = false;
-
-      shared_ptr<Node> remoteNode = FindRemoteLldpNode(node, chassisIdSubtype, chassisIdBytes, chassisIdLen, sysName);
-      if (remoteNode != nullptr)
-      {
-         uint32_t portIdSubtype = table->getAsUInt(r, cPortIdSubtype);
-         const TCHAR *portIdStr = table->getAsString(r, cPortId);
-
-         BYTE portIdBytes[1024];
-         size_t portIdLen = LldpTextToBytes(portIdStr, portIdBytes, sizeof(portIdBytes));
-
-         shared_ptr<Interface> ifRemote = FindRemoteInterface(remoteNode.get(), portIdSubtype, portIdBytes, portIdLen);
-         if ((ifRemote == nullptr) && (cPortDescr >= 0))
-         {
-            const TCHAR *portDescr = table->getAsString(r, cPortDescr);
-            if ((portDescr != nullptr) && (portDescr[0] != 0))
-               ifRemote = remoteNode->findInterfaceByName(portDescr);
-         }
-
-         info.objectId = remoteNode->getId();
-         info.ifRemote = (ifRemote != nullptr) ? ifRemote->getIfIndex() : 0;
-         nbs->addConnection(info);
-         nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"AddLLDPNeighborsFromAgent(%s [%u]): added connection: ifLocal=%u objectId=%u (node) ifRemote=%u",
-                  node->getName(), node->getId(), info.ifLocal, info.objectId, info.ifRemote);
-      }
-      else
-      {
-         shared_ptr<AccessPoint> ap = FindRemoteLldpAccessPoint(node, chassisIdSubtype, chassisIdBytes, chassisIdLen, sysName);
-         if (ap != nullptr)
-         {
-            info.objectId = ap->getId();
-            info.ifRemote = 1;
-            nbs->addConnection(info);
-            nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"AddLLDPNeighborsFromAgent(%s [%u]): added connection: ifLocal=%u objectId=%u (access point)",
-                     node->getName(), node->getId(), info.ifLocal, info.objectId);
-         }
-         else
-         {
-            nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"AddLLDPNeighborsFromAgent(%s [%u]): remote node not found (chassisIdSubtype=%u chassisId=\"%s\" sysName=\"%s\")",
-                     node->getName(), node->getId(), chassisIdSubtype, CHECK_NULL(chassisIdStr), CHECK_NULL(sysName));
-         }
-      }
+      nbs->addObservation(observation);
    }
 
    nxlog_debug_tag(DEBUG_TAG_TOPO_LLDP, 5, L"Finished collecting agent LLDP topology information for node %s [%u]", node->getName(), node->getId());

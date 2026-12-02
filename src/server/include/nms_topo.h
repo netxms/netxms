@@ -185,21 +185,115 @@ struct LL_NEIGHBOR_INFO
 };
 
 /**
- * link layer neighbors
+ * Source of link layer neighbor information
+ */
+enum class LinkLayerDataSource
+{
+   DRIVER = 0,       // Network device driver
+   LLDP = 1,         // LLDP-MIB via SNMP
+   LLDP_V2 = 2,      // LLDP-V2-MIB via SNMP
+   LLDP_AGENT = 3,   // LLDP.Neighbors table provided by agent
+   CDP = 4,          // CISCO-CDP-MIB
+   NDP = 5,          // Nortel topology MIB
+   STP = 6,          // BRIDGE-MIB spanning tree port table
+   FDB = 7           // Single MAC address on switch port in forwarding database
+};
+
+/**
+ * Link layer neighbor as reported by single source, together with result of its resolution to objects.
+ * Fields not provided by the source are left empty.
+ */
+struct LinkLayerObservation
+{
+   LinkLayerDataSource source;
+   LinkLayerProtocol protocol;
+   bool isPtToPt;                         // Point-to-point link flag (reported by driver, always set for other sources)
+
+   uint32_t localPort;                    // Local port as reported: LLDP port number, interface index (driver, agent LLDP, CDP, FDB), bridge port (STP), slot in high 16 bits and port in low 16 bits (NDP)
+   MutableString localPortName;           // Local interface name (agent LLDP)
+
+   uint32_t remoteChassisIdSubtype;       // LLDP chassis ID subtype
+   size_t remoteChassisIdLength;
+   BYTE remoteChassisId[256];             // LLDP chassis ID or STP designated bridge ID
+   uint32_t remotePortIdSubtype;          // LLDP port ID subtype
+   size_t remotePortIdLength;
+   BYTE remotePortId[256];                // LLDP port ID
+   uint32_t remotePortNumber;             // Designated port (STP), slot in high 16 bits and port in low 16 bits (NDP), interface index (driver)
+   MutableString remotePortName;          // Port description (LLDP), device port (CDP), interface name (driver)
+   MutableString remoteSystemName;        // System name (LLDP), device ID (CDP), sysName or DNS name (driver)
+   MutableString remoteSystemDescription; // System description (LLDP), platform (CDP)
+   InetAddress remoteIpAddress;           // Address (CDP, NDP, driver)
+   MacAddress remoteMacAddress;           // MAC address (FDB, driver), MAC address part of designated bridge ID (STP)
+
+   uint32_t localIfIndex;                 // Resolved local interface index (0 if not resolved)
+   uint32_t remoteObjectId;               // Resolved remote node or access point (0 if not resolved)
+   uint32_t remoteIfIndex;                // Resolved remote interface index (0 if not resolved, 1 for access point)
+
+   LinkLayerObservation(LinkLayerDataSource _source, LinkLayerProtocol _protocol)
+   {
+      source = _source;
+      protocol = _protocol;
+      isPtToPt = true;
+      localPort = 0;
+      remoteChassisIdSubtype = 0;
+      remoteChassisIdLength = 0;
+      remotePortIdSubtype = 0;
+      remotePortIdLength = 0;
+      remotePortNumber = 0;
+      localIfIndex = 0;
+      remoteObjectId = 0;
+      remoteIfIndex = 0;
+   }
+
+   void setRemoteChassisId(uint32_t subtype, const BYTE *id, size_t length)
+   {
+      remoteChassisIdSubtype = subtype;
+      remoteChassisIdLength = MIN(length, sizeof(remoteChassisId));
+      memcpy(remoteChassisId, id, remoteChassisIdLength);
+   }
+
+   void setRemotePortId(uint32_t subtype, const BYTE *id, size_t length)
+   {
+      remotePortIdSubtype = subtype;
+      remotePortIdLength = MIN(length, sizeof(remotePortId));
+      memcpy(remotePortId, id, remotePortIdLength);
+   }
+};
+
+#ifdef _WIN32
+template class NXCORE_EXPORTABLE ObjectArray<LinkLayerObservation>;
+#endif
+
+/**
+ * Link layer neighbors of a node: neighbor records reported by all sources (observations) and neighbor list selected from them
  */
 class NXCORE_EXPORTABLE LinkLayerNeighbors
 {
 private:
+   ObjectArray<LinkLayerObservation> m_observations;
    StructArray<LL_NEIGHBOR_INFO> m_connections;
    HashSet<uint32_t> m_multipointInterfaces;  // List of interfaces where more than one MAC was found
-   void *m_data[4];
 
    bool isDuplicate(const LL_NEIGHBOR_INFO& info);
 
 public:
-   LinkLayerNeighbors() : m_connections(0, 16)
+   LinkLayerNeighbors() : m_observations(0, 16, Ownership::True), m_connections(0, 16)
    {
-      memset(m_data, 0, sizeof(m_data));
+   }
+
+   void addObservation(LinkLayerObservation *observation)
+   {
+      m_observations.add(observation);
+   }
+
+   int getObservationCount() const
+   {
+      return m_observations.size();
+   }
+
+   LinkLayerObservation *getObservation(int index) const
+   {
+      return m_observations.get(index);
    }
 
    void addConnection(const LL_NEIGHBOR_INFO& info)
@@ -218,24 +312,6 @@ public:
       return m_connections.get(index);
    }
 
-   void setData(int index, void *data)
-   {
-      if ((index >= 0) && (index < 4))
-         m_data[index] = data;
-   }
-   void *getData(int index) const
-   {
-      return ((index >= 0) && (index < 4)) ? m_data[index] : nullptr;
-   }
-   void setData(void *data)
-   {
-      setData(0, data);
-   }
-   void *getData() const
-   {
-      return getData(0);
-   }
-
    int size() const
    {
       return m_connections.size();
@@ -250,9 +326,15 @@ public:
       return m_multipointInterfaces.contains(ifIndex);
    }
 
+   /**
+    * Create copy of neighbor list without entries for given local interface. Observations are copied
+    * unchanged, because they describe what devices reported and not the decision about neighbors.
+    */
    shared_ptr<LinkLayerNeighbors> copyWithoutLocalInterface(uint32_t ifIndex) const
    {
       auto copy = make_shared<LinkLayerNeighbors>();
+      for(int i = 0; i < m_observations.size(); i++)
+         copy->m_observations.add(new LinkLayerObservation(*m_observations.get(i)));
       copy->m_multipointInterfaces = m_multipointInterfaces;
       for(int i = 0; i < m_connections.size(); i++)
       {
@@ -492,6 +574,10 @@ void AddLLDPNeighborsFromAgent(Node *node, LinkLayerNeighbors *nbs);
 void AddNDPNeighbors(Node *node, LinkLayerNeighbors *nbs);
 void AddCDPNeighbors(Node *node, LinkLayerNeighbors *nbs);
 void AddSTPNeighbors(Node *node, LinkLayerNeighbors *nbs);
+void ResolveLLDPNeighbor(Node *node, LinkLayerObservation *observation);
+void ResolveNDPNeighbor(Node *node, LinkLayerObservation *observation);
+void ResolveCDPNeighbor(Node *node, LinkLayerObservation *observation);
+void ResolveSTPNeighbor(Node *node, LinkLayerObservation *observation);
 String BuildLldpId(uint32_t type, const BYTE *data, size_t length);
 
 const wchar_t NXCORE_EXPORTABLE *STPPortStateToText(SpanningTreePortState state);
@@ -499,6 +585,7 @@ const wchar_t NXCORE_EXPORTABLE *STPPortStateToText(SpanningTreePortState state)
 VrrpInfo *GetVRRPInfo(Node *node);
 
 const TCHAR NXCORE_EXPORTABLE *GetLinkLayerProtocolName(LinkLayerProtocol p);
+const wchar_t NXCORE_EXPORTABLE *GetLinkLayerDataSourceName(LinkLayerDataSource s);
 
 unique_ptr<NetworkMapObjectList> NXCORE_EXPORTABLE BuildIPTopology(const shared_ptr<Node>& root, NetworkMap *filterProvider, int radius, bool includeEndNodes);
 

@@ -15640,7 +15640,8 @@ void Node::topologyPoll(PollerInfo *poller, PollOutputWriter *output)
 }
 
 /**
- * Update host connections using forwarding database information
+ * Add host connections from forwarding database information (ports with single MAC address) to
+ * neighbor records and mark ports with more than one MAC address as multipoint
  */
 void Node::addHostConnections(LinkLayerNeighbors *nbs)
 {
@@ -15663,31 +15664,10 @@ void Node::addHostConnections(LinkLayerNeighbors *nbs)
          TCHAR macAddrText[64];
          nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 6, _T("Node::addHostConnections(%s [%u]): found single MAC %s on interface %s"),
             m_name, m_id, macAddr.toString(macAddrText), ifLocal->getName());
-         shared_ptr<Interface> ifRemote = FindInterfaceByMAC(macAddr);
-         if (ifRemote != nullptr)
-         {
-            nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 6, _T("Node::addHostConnections(%s [%u]): found remote interface %s [%u]"),
-               m_name, m_id, ifRemote->getName(), ifRemote->getId());
-            shared_ptr<Node> peerNode = ifRemote->getParentNode();
-            if (peerNode != nullptr)
-            {
-               if (peerNode->getId() != m_id)
-               {
-                  LL_NEIGHBOR_INFO info;
-                  info.ifLocal = ifLocal->getIfIndex();
-                  info.ifRemote = ifRemote->getIfIndex();
-                  info.objectId = peerNode->getId();
-                  info.isPtToPt = true;
-                  info.protocol = LL_PROTO_FDB;
-                  info.isCached = false;
-                  nbs->addConnection(info);
-               }
-               else
-               {
-                  nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 6, _T("Node::addHostConnections(%s [%u]): found own MAC address %s"), m_name, m_id, macAddrText);
-               }
-            }
-         }
+         auto observation = new LinkLayerObservation(LinkLayerDataSource::FDB, LL_PROTO_FDB);
+         observation->localPort = ifLocal->getIfIndex();
+         observation->remoteMacAddress = macAddr;
+         nbs->addObservation(observation);
       }
       else
       {

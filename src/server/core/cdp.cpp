@@ -1,6 +1,6 @@
-/* 
+/*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2024 Victor Kirhenshtein
+** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -20,67 +20,65 @@
 **/
 
 #include "nxcore.h"
-#include <netxms_maps.h>
+#include <map>
 
 /**
- * Topology table walker's callback for CDP topology table
+ * Build key for cdpCacheTable entry from its index (cdpCacheIfIndex, cdpCacheDeviceIndex)
  */
-static uint32_t CDPTopoHandler(SNMP_Variable *var, SNMP_Transport *transport, LinkLayerNeighbors *nbs)
+static inline uint64_t CDPCacheEntryKey(const SNMP_ObjectId& oid)
 {
-	Node *node = static_cast<Node*>(nbs->getData());
-	const SNMP_ObjectId& oid = var->getName();
+   return (static_cast<uint64_t>(oid.getElement(oid.length() - 2)) << 32) | static_cast<uint64_t>(oid.getElement(oid.length() - 1));
+}
 
-	uint32_t remoteIp;
-	var->getRawValue((BYTE *)&remoteIp, sizeof(UINT32));
-	remoteIp = ntohl(remoteIp);
-	
-   TCHAR ipAddrText[16];
-	nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): remote IP address %s"), node->getName(), node->getId(), IpToStr(remoteIp, ipAddrText));
-	shared_ptr<Node> remoteNode = FindNodeByIP(node->getZoneUIN(), remoteIp);
-	if (remoteNode == nullptr)
-	{
-		nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): node object for remote IP %s not found"), node->getName(), node->getId(), ipAddrText);
-		return SNMP_ERR_SUCCESS;
-	}
-	nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): remote node is %s [%u]"), node->getName(), node->getId(), remoteNode->getName(), remoteNode->getId());
+/**
+ * Context for cdpCacheTable walk
+ */
+struct CDPWalkContext
+{
+   Node *node;
+   std::map<uint64_t, LinkLayerObservation*> entries;  // Ordered by table index, same as order of entries returned by device
+   MutableString LinkLayerObservation::*field;
+};
 
-	// Get additional info for current record
-   SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), transport->getSnmpVersion());
+/**
+ * Walker's callback for cdpCacheAddress column - creates entries
+ */
+static uint32_t CDPAddressHandler(SNMP_Variable *var, SNMP_Transport *transport, CDPWalkContext *context)
+{
+   const SNMP_ObjectId& oid = var->getName();
+   if (oid.length() < 16)
+      return SNMP_ERR_SUCCESS;
 
-   SNMP_ObjectId newOid(oid);
-	newOid.changeElement(13, 7);	// cdpCacheDevicePort
-	request.bindVariable(new SNMP_Variable(newOid));
+   uint32_t remoteIp = 0;
+   var->getRawValue(reinterpret_cast<BYTE*>(&remoteIp), sizeof(uint32_t));
 
-   SNMP_PDU *response = nullptr;
-   uint32_t rcc = transport->doRequest(&request, &response);
-	if (rcc == SNMP_ERR_SUCCESS)
+   auto observation = new LinkLayerObservation(LinkLayerDataSource::CDP, LL_PROTO_CDP);
+   observation->localPort = oid.getElement(oid.length() - 2);  // cdpCacheIfIndex
+   observation->remoteIpAddress = InetAddress(ntohl(remoteIp));
+   if (!context->entries.emplace(CDPCacheEntryKey(oid), observation).second)
    {
-		if (response->getNumVariables() >= 1)
-		{
-			TCHAR ifName[MAX_CONNECTOR_NAME] = _T("");
-			response->getVariable(0)->getValueAsString(ifName, MAX_CONNECTOR_NAME);
-			nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): remote port is \"%s\""), node->getName(), node->getId(), ifName);
-			shared_ptr<Interface> ifRemote = remoteNode->findInterfaceByName(ifName);
-			if (ifRemote != nullptr)
-			{
-				nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): remote interface object is %s [%d]"), node->getName(), node->getId(), ifRemote->getName(), ifRemote->getId());
-		
-				// Index for cdpCacheTable is cdpCacheIfIndex, cdpCacheDeviceIndex
-            LL_NEIGHBOR_INFO info;
-				info.ifLocal = oid.value()[oid.length() - 2];
-				info.ifRemote = ifRemote->getIfIndex();
-				info.objectId = remoteNode->getId();
-				info.isPtToPt = true;
-				info.protocol = LL_PROTO_CDP;
-            info.isCached = false;
+      delete observation;  // Duplicate index, should not happen in correct walk
+      return SNMP_ERR_SUCCESS;
+   }
 
-				nbs->addConnection(info);
-			}
-		}
-      delete response;
-	}
+   TCHAR ipAddrText[64];
+   nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): remote IP address %s on local interface %u"), context->node->getName(), context->node->getId(),
+         observation->remoteIpAddress.toString(ipAddrText), observation->localPort);
+   return SNMP_ERR_SUCCESS;
+}
 
-	return rcc;
+/**
+ * Walker's callback for text columns of cdpCacheTable - sets field selected in context on already known entries
+ */
+static uint32_t CDPTextColumnHandler(SNMP_Variable *var, SNMP_Transport *transport, CDPWalkContext *context)
+{
+   auto it = context->entries.find(CDPCacheEntryKey(var->getName()));
+   if (it != context->entries.end())
+   {
+      wchar_t buffer[256];
+      it->second->*(context->field) = var->getValueAsString(buffer, 256);
+   }
+   return SNMP_ERR_SUCCESS;
 }
 
 /**
@@ -92,7 +90,50 @@ void AddCDPNeighbors(Node *node, LinkLayerNeighbors *nbs)
 		return;
 
 	nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 5, _T("CDP: collecting topology information for node %s [%u]"), node->getName(), node->getId());
-	nbs->setData(node);
-	node->callSnmpEnumerate(_T(".1.3.6.1.4.1.9.9.23.1.2.1.1.4"), CDPTopoHandler, nbs);
-	nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 5, _T("CDP: finished collecting topology information for node %s [%u]"), node->getName(), node->getId());
+
+   CDPWalkContext context;
+   context.node = node;
+   context.field = nullptr;
+   node->callSnmpEnumerate(_T(".1.3.6.1.4.1.9.9.23.1.2.1.1.4"), CDPAddressHandler, &context);  // cdpCacheAddress
+   if (!context.entries.empty())
+   {
+      context.field = &LinkLayerObservation::remoteSystemName;
+      node->callSnmpEnumerate(_T(".1.3.6.1.4.1.9.9.23.1.2.1.1.6"), CDPTextColumnHandler, &context);  // cdpCacheDeviceId
+      context.field = &LinkLayerObservation::remotePortName;
+      node->callSnmpEnumerate(_T(".1.3.6.1.4.1.9.9.23.1.2.1.1.7"), CDPTextColumnHandler, &context);  // cdpCacheDevicePort
+      context.field = &LinkLayerObservation::remoteSystemDescription;
+      node->callSnmpEnumerate(_T(".1.3.6.1.4.1.9.9.23.1.2.1.1.8"), CDPTextColumnHandler, &context);  // cdpCachePlatform
+   }
+
+   std::map<uint64_t, LinkLayerObservation*>& entries = context.entries;
+   for(auto it = entries.begin(); it != entries.end(); it++)
+      nbs->addObservation(it->second);
+
+	nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 5, _T("CDP: finished collecting topology information for node %s [%u] (%d entries)"), node->getName(), node->getId(), static_cast<int>(entries.size()));
+}
+
+/**
+ * Resolve CDP neighbor to objects
+ */
+void ResolveCDPNeighbor(Node *node, LinkLayerObservation *observation)
+{
+   observation->localIfIndex = observation->localPort;
+
+   TCHAR ipAddrText[64];
+   shared_ptr<Node> remoteNode = FindNodeByIP(node->getZoneUIN(), observation->remoteIpAddress);
+   if (remoteNode == nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): node object for remote IP %s not found"), node->getName(), node->getId(), observation->remoteIpAddress.toString(ipAddrText));
+      return;
+   }
+   nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): remote node is %s [%u], remote port is \"%s\""), node->getName(), node->getId(),
+         remoteNode->getName(), remoteNode->getId(), observation->remotePortName.cstr());
+   observation->remoteObjectId = remoteNode->getId();
+
+   shared_ptr<Interface> ifRemote = !observation->remotePortName.isEmpty() ? remoteNode->findInterfaceByName(observation->remotePortName) : shared_ptr<Interface>();
+   if (ifRemote != nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPO_CDP, 6, _T("CDP(%s [%u]): remote interface object is %s [%u]"), node->getName(), node->getId(), ifRemote->getName(), ifRemote->getId());
+      observation->remoteIfIndex = ifRemote->getIfIndex();
+   }
 }

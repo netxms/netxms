@@ -582,6 +582,100 @@ static void ExecuteScriptFromConsole(ServerConsole *console, const wchar_t *scri
 }
 
 /**
+ * Handler for console command "show topology"
+ */
+static void HandleShowTopologyCommand(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   uint32_t nodeId = wcstoul(buffer, nullptr, 0);
+   if (nodeId == 0)
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing node ID\n\n");
+      return;
+   }
+
+   shared_ptr<Node> node = static_pointer_cast<Node>(FindObjectById(nodeId, OBJECT_NODE));
+   if (node == nullptr)
+   {
+      ConsolePrintf(console, L"ERROR: Node with ID %u does not exist\n\n", nodeId);
+      return;
+   }
+
+   shared_ptr<LinkLayerNeighbors> nbs = node->getLinkLayerNeighbors();
+   if (nbs == nullptr)
+   {
+      ConsoleWrite(console, L"Link layer neighbor list is not available\n\n");
+      return;
+   }
+
+   ConsolePrintf(console, L"Proto   | PtP | ifLocal | ifRemote | Peer\n"
+                          L"--------+-----+---------+----------+------------------------------------\n");
+   for(int i = 0; i < nbs->size(); i++)
+   {
+      LL_NEIGHBOR_INFO *ni = nbs->getConnection(i);
+      wchar_t peer[256];
+      if (ni->objectId != 0)
+      {
+         shared_ptr<NetObj> object = FindObjectById(ni->objectId);
+         if (object != nullptr)
+            nx_swprintf(peer, 256, L"%s [%u]", object->getName(), ni->objectId);
+         else
+            nx_swprintf(peer, 256, L"[%u]", ni->objectId);
+      }
+      else
+      {
+         peer[0] = 0;
+      }
+      ConsolePrintf(console, L"%-7s | %c   | %7u | %8u | %s%s\n",
+         GetLinkLayerProtocolName(ni->protocol), ni->isPtToPt ? L'Y' : L'N', ni->ifLocal, ni->ifRemote, peer, ni->isCached ? L" (cached)" : L"");
+   }
+
+   ConsolePrintf(console, L"\nNeighbor records:\n"
+                          L"Source     | Local port | ifLocal | Remote system                  | Remote port          | Resolved to\n"
+                          L"-----------+------------+---------+--------------------------------+----------------------+------------------------------\n");
+   for(int i = 0; i < nbs->getObservationCount(); i++)
+   {
+      LinkLayerObservation *o = nbs->getObservation(i);
+
+      StringBuffer remoteSystem(o->remoteSystemName);
+      if (remoteSystem.isEmpty())
+      {
+         if (o->remoteChassisIdLength > 0)
+            remoteSystem = BuildLldpId(o->remoteChassisIdSubtype, o->remoteChassisId, o->remoteChassisIdLength);
+         else if (o->remoteIpAddress.isValid())
+            remoteSystem = o->remoteIpAddress.toString();
+         else if (o->remoteMacAddress.isValid())
+            remoteSystem = o->remoteMacAddress.toString();
+      }
+
+      StringBuffer remotePort(o->remotePortName);
+      if (remotePort.isEmpty())
+      {
+         if (o->remotePortIdLength > 0)
+            remotePort = BuildLldpId(o->remotePortIdSubtype, o->remotePortId, o->remotePortIdLength);
+         else if (o->remotePortNumber != 0)
+            remotePort.append(o->remotePortNumber);
+      }
+
+      StringBuffer resolved;
+      if (o->remoteObjectId != 0)
+      {
+         shared_ptr<NetObj> object = FindObjectById(o->remoteObjectId);
+         resolved.append((object != nullptr) ? object->getName() : L"");
+         resolved.append(L" [");
+         resolved.append(o->remoteObjectId);
+         resolved.append(L"] ifIndex ");
+         resolved.append(o->remoteIfIndex);
+      }
+
+      ConsolePrintf(console, L"%-10s | %10u | %7u | %-30s | %-20s | %s\n", GetLinkLayerDataSourceName(o->source), o->localPort, o->localIfIndex,
+         remoteSystem.cstr(), remotePort.cstr(), resolved.cstr());
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
  * Handler for console command "ha"
  */
 static void HandleHACommand(ServerConsole *console, const wchar_t *args)
@@ -1960,52 +2054,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
       }
       else if (IsCommand(_T("TOPOLOGY"), szBuffer, 1))
       {
-         ExtractWord(pArg, szBuffer);
-         uint32_t nodeId = _tcstoul(szBuffer, nullptr, 0);
-         if (nodeId != 0)
-         {
-            shared_ptr<Node> node = static_pointer_cast<Node>(FindObjectById(nodeId, OBJECT_NODE));
-            if (node != nullptr)
-            {
-               shared_ptr<LinkLayerNeighbors> nbs = node->getLinkLayerNeighbors();
-               if (nbs != nullptr)
-               {
-                  ConsolePrintf(console, _T("Proto   | PtP | ifLocal | ifRemote | Peer\n")
-                                      _T("--------+-----+---------+----------+------------------------------------\n"));
-                  for(int i = 0; i < nbs->size(); i++)
-                  {
-                     LL_NEIGHBOR_INFO *ni = nbs->getConnection(i);
-                     TCHAR peer[256];
-                     if (ni->objectId != 0)
-                     {
-                        shared_ptr<NetObj> object = FindObjectById(ni->objectId);
-                        if (object != nullptr)
-                           _sntprintf(peer, 256, _T("%s [%d]"), object->getName(), ni->objectId);
-                        else
-                           _sntprintf(peer, 256, _T("[%d]"), ni->objectId);
-                     }
-                     else
-                     {
-                        peer[0] = 0;
-                     }
-                     ConsolePrintf(console, _T("%-7s | %c   | %7d | %7d | %s\n"),
-                        GetLinkLayerProtocolName(ni->protocol), ni->isPtToPt ? _T('Y') : _T('N'), ni->ifLocal, ni->ifRemote, peer);
-                  }
-               }
-               else
-               {
-                  ConsoleWrite(console, _T("ERROR: call to BuildLinkLayerNeighborList failed\n\n"));
-               }
-            }
-            else
-            {
-               ConsolePrintf(console, _T("ERROR: Node with ID %d does not exist\n\n"), nodeId);
-            }
-         }
-         else
-         {
-            ConsoleWrite(console, _T("ERROR: Invalid or missing node ID\n\n"));
-         }
+         HandleShowTopologyCommand(console, pArg);
       }
       else if (IsCommand(_T("TUNNELS"), szBuffer, 2))
       {
