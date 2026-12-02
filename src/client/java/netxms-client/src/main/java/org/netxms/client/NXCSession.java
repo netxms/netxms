@@ -51,6 +51,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
@@ -90,6 +91,9 @@ import org.netxms.client.ai.AiOperator;
 import org.netxms.client.ai.AiOperatorCheck;
 import org.netxms.client.ai.AiOperatorInstructionsHistoryRecord;
 import org.netxms.client.ai.AiQuestion;
+import org.netxms.client.assess.AssessmentFinding;
+import org.netxms.client.assess.CompliancePolicy;
+import org.netxms.client.assess.PolicyAssignment;
 import org.netxms.client.asset.AssetAttribute;
 import org.netxms.client.businessservices.BusinessServiceCheck;
 import org.netxms.client.businessservices.BusinessServiceTicket;
@@ -18079,6 +18083,205 @@ public class NXCSession
       msg.setFieldUInt32(NXCPCodes.VID_RECORD_ID, entryId);
       sendMessage(msg);
       waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Get list of compliance policies with their assignments and number of findings by effective state. Finding counts
+    * cover all objects regardless of access rights of current user.
+    *
+    * @return list of compliance policies
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<CompliancePolicy> getCompliancePolicies() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_COMPLIANCE_POLICIES);
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      Map<String, CompliancePolicy> policies = new LinkedHashMap<>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x10)
+      {
+         CompliancePolicy policy = new CompliancePolicy(response, fieldId);
+         policies.put(policy.getId(), policy);
+      }
+
+      count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ASSIGNMENTS);
+      fieldId = NXCPCodes.VID_ASSIGNMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x10)
+      {
+         PolicyAssignment assignment = new PolicyAssignment(response, fieldId);
+         CompliancePolicy policy = policies.get(assignment.getPolicyId());
+         if (policy != null)
+            policy.getAssignments().add(assignment);
+      }
+      return new ArrayList<>(policies.values());
+   }
+
+   /**
+    * Create compliance policy or update definition and state of existing policy (policy is identified by ID within
+    * its definition). Assignments are not changed by this call. Requires "manage compliance policies" system access
+    * right. If server rejects the definition, exception with error code RCC.INVALID_POLICY_DEFINITION is thrown,
+    * with problem description as additional information.
+    *
+    * @param policy compliance policy
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void updateCompliancePolicy(CompliancePolicy policy) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_UPDATE_COMPLIANCE_POLICY);
+      policy.fillMessage(msg);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Delete compliance policy with all its assignments, findings and suppressions. Requires "manage compliance
+    * policies" system access right.
+    *
+    * @param policyId policy ID
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void deleteCompliancePolicy(String policyId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_DELETE_COMPLIANCE_POLICY);
+      msg.setField(NXCPCodes.VID_POLICY_ID, policyId);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Create or update assignment of compliance policy. Assignment with ID 0 will be created on the server. Requires
+    * "manage compliance policies" system access right. If server rejects the selection, exception with error code
+    * RCC.INVALID_POLICY_DEFINITION is thrown, with problem description as additional information.
+    *
+    * @param assignment policy assignment
+    * @return assignment ID (assigned by server for new assignment)
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public int updatePolicyAssignment(PolicyAssignment assignment) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_UPDATE_POLICY_ASSIGNMENT);
+      assignment.fillMessage(msg);
+      sendMessage(msg);
+      return waitForRCC(msg.getMessageId()).getFieldAsInt32(NXCPCodes.VID_RECORD_ID);
+   }
+
+   /**
+    * Delete assignment of compliance policy. Requires "manage compliance policies" system access right.
+    *
+    * @param assignmentId assignment ID
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void deletePolicyAssignment(int assignmentId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_DELETE_POLICY_ASSIGNMENT);
+      msg.setFieldInt32(NXCPCodes.VID_RECORD_ID, assignmentId);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Read list of assessment findings from server response.
+    *
+    * @param response server response
+    * @return list of findings
+    */
+   private static List<AssessmentFinding> readAssessmentFindings(NXCPMessage response)
+   {
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<AssessmentFinding> findings = new ArrayList<>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x20)
+         findings.add(new AssessmentFinding(response, fieldId));
+      return findings;
+   }
+
+   /**
+    * Get assessment findings of an object. Requires read access to the object.
+    *
+    * @param objectId object ID
+    * @return list of findings
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<AssessmentFinding> getAssessmentFindings(long objectId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_ASSESSMENT_FINDINGS);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, objectId);
+      sendMessage(msg);
+      return readAssessmentFindings(waitForRCC(msg.getMessageId()));
+   }
+
+   /**
+    * Get findings of compliance policy for all objects current user has read access to.
+    *
+    * @param policyId policy ID
+    * @return list of findings
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<AssessmentFinding> getCompliancePolicyFindings(String policyId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_ASSESSMENT_FINDINGS);
+      msg.setField(NXCPCodes.VID_POLICY_ID, policyId);
+      sendMessage(msg);
+      return readAssessmentFindings(waitForRCC(msg.getMessageId()));
+   }
+
+   /**
+    * Send request for change of finding suppression.
+    *
+    * @param finding assessment finding
+    * @param suppress true to suppress finding, false to remove suppression
+    * @param comments comments (can be null)
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   private void setFindingSuppression(AssessmentFinding finding, boolean suppress, String comments) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_SET_FINDING_SUPPRESSION);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, finding.getObjectId());
+      msg.setFieldInt32(NXCPCodes.VID_COMPONENT_INDEX, finding.getComponentIndex());
+      msg.setFieldInt32(NXCPCodes.VID_SOURCE_TYPE, finding.getSourceType().getValue());
+      msg.setField(NXCPCodes.VID_SOURCE_ID, finding.getSourceId());
+      msg.setField(NXCPCodes.VID_SOURCE_SUB_ID, finding.getSourceSubId());
+      msg.setField(NXCPCodes.VID_SUPPRESSED, suppress);
+      msg.setField(NXCPCodes.VID_COMMENTS, (comments != null) ? comments : "");
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Suppress assessment finding: mark its source as false positive for the object. Suppression stays in effect
+    * until removed. Requires modify access to the object.
+    *
+    * @param finding assessment finding
+    * @param comments comments (reason for suppression)
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void suppressAssessmentFinding(AssessmentFinding finding, String comments) throws IOException, NXCException
+   {
+      setFindingSuppression(finding, true, comments);
+   }
+
+   /**
+    * Remove suppression of assessment finding. Requires modify access to the object.
+    *
+    * @param finding assessment finding
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void unsuppressAssessmentFinding(AssessmentFinding finding) throws IOException, NXCException
+   {
+      setFindingSuppression(finding, false, null);
    }
 
    /**

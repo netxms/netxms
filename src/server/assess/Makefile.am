@@ -1,7 +1,7 @@
 MODULE = assess
 
 pkglib_LTLIBRARIES = assess.la
-assess_la_SOURCES = config_dialects.cpp console.cpp evaluator.cpp findings.cpp main.cpp policy.cpp registry.cpp subject.cpp triggers.cpp
+assess_la_SOURCES = config_dialects.cpp console.cpp evaluator.cpp findings.cpp main.cpp policy.cpp registry.cpp session.cpp subject.cpp triggers.cpp
 assess_la_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
 assess_la_LDFLAGS = -module -avoid-version
 assess_la_LIBADD = ../../libnetxms/libnetxms.la ../libnxsrv/libnxsrv.la ../core/libnxcore.la

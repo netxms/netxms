@@ -98,7 +98,7 @@ public class NXCPCodes
 	public static final int CMD_ACK_ALARM = 0x0048;
 	public static final int CMD_ALARM_UPDATE = 0x0049;
 	public static final int CMD_ALARM_DATA = 0x004A;
-//	public static final int CMD_DELETE_ALARM = 0x004B;
+	public static final int CMD_GET_COMPLIANCE_POLICIES = 0x004B;
 	public static final int CMD_ADD_CLUSTER_NODE = 0x004C;
 	public static final int CMD_GET_POLICY_INVENTORY = 0x004D;
 	public static final int CMD_LOAD_ACTIONS = 0x004E;
@@ -117,7 +117,7 @@ public class NXCPCodes
 	public static final int CMD_COPY_DCI = 0x005B;
 	public static final int CMD_WAKEUP_NODE = 0x005C;
 	public static final int CMD_DELETE_EVENT_TEMPLATE = 0x005D;
-//	public static final int CMD_GENERATE_EVENT_CODE = 0x005E;
+	public static final int CMD_UPDATE_COMPLIANCE_POLICY = 0x005E;
 	public static final int CMD_FIND_NODE_CONNECTION = 0x005F;
 	public static final int CMD_FIND_MAC_LOCATION = 0x0060;
 	public static final int CMD_CREATE_TRAP = 0x0061;
@@ -174,14 +174,14 @@ public class NXCPCodes
 	public static final int CMD_DELETE_OBJECT_TOOL = 0x0094;
 	public static final int CMD_SETUP_PROXY_CONNECTION = 0x0095;
 	public static final int CMD_GENERATE_OBJECT_TOOL_ID = 0x0096;
-//	public static final int CMD_GET_SERVER_STATS = 0x0097;
+	public static final int CMD_DELETE_COMPLIANCE_POLICY = 0x0097;
 	public static final int CMD_GET_SCRIPT_LIST = 0x0098;
 	public static final int CMD_GET_SCRIPT = 0x0099;
 	public static final int CMD_UPDATE_SCRIPT = 0x009A;
 	public static final int CMD_DELETE_SCRIPT = 0x009B;
 	public static final int CMD_RENAME_SCRIPT = 0x009C;
-//	public static final int CMD_GET_SESSION_LIST = 0x009D;
-//	public static final int CMD_KILL_SESSION = 0x009E;
+	public static final int CMD_UPDATE_POLICY_ASSIGNMENT = 0x009D;
+	public static final int CMD_DELETE_POLICY_ASSIGNMENT = 0x009E;
 	public static final int CMD_SET_DB_PASSWORD = 0x009F;
 	public static final int CMD_TRAP_LOG_RECORDS = 0x00A0;
    public static final int CMD_START_SNMP_WALK = 0x00A1;
@@ -265,7 +265,7 @@ public class NXCPCodes
 	public static final int CMD_GET_IMAGE = 0x00EF;
 	public static final int CMD_UPDATE_IMAGE = 0x00F0;
 	public static final int CMD_DELETE_IMAGE = 0x00F1;
-//	public static final int CMD_MODIFY_IMAGE = 0x00F2;
+	public static final int CMD_GET_ASSESSMENT_FINDINGS = 0x00F2;
 	public static final int CMD_LIST_IMAGES = 0x00F3;
 	public static final int CMD_LIST_SERVER_FILES = 0x00F4;
 	public static final int CMD_GET_TABLE = 0x00F5;
@@ -311,7 +311,7 @@ public class NXCPCodes
 	public static final int CMD_FILE_MONITORING = 0x011D;
 	public static final int CMD_CANCEL_FILE_MONITORING = 0x011E;
 	public static final int CMD_CHANGE_OBJECT_TOOL_STATUS = 0x011F;
-//	public static final int CMD_SET_ALARM_STATUS_FLOW = 0x0120;
+	public static final int CMD_SET_FINDING_SUPPRESSION = 0x0120;
 	public static final int CMD_DELETE_ALARM_COMMENT = 0x0121;
 	public static final int CMD_GET_EFFECTIVE_RIGHTS = 0x0122;
 	public static final int CMD_GET_DCI_VALUES = 0x0123;
@@ -382,7 +382,7 @@ public class NXCPCodes
    public static final int CMD_HOST_BY_IP = 0x0167;
    public static final int CMD_CANCEL_FILE_DOWNLOAD = 0x0168;
    public static final int CMD_FILEMGR_COPY_FILE = 0x0169;
-//   public static final int CMD_QUERY_OBJECTS = 0x016A;
+   public static final int CMD_EVALUATE_COMPLIANCE_POLICY = 0x016A;
    public static final int CMD_QUERY_OBJECT_DETAILS = 0x016B;
    public static final int CMD_SETUP_TCP_PROXY = 0x016C;
    public static final int CMD_TCP_PROXY_DATA = 0x016D;
@@ -1678,6 +1678,14 @@ public class NXCPCodes
    public static final long VID_ANOMALY_SETTINGS = 1082;
    public static final long VID_NO_CACHE = 1083;
    public static final long VID_RIGHTS_GENERATION = 1084;
+   public static final long VID_POLICY_DEFINITION = 1085;
+   public static final long VID_SELECTION = 1086;
+   public static final long VID_COMPONENT_INDEX = 1087;
+   public static final long VID_SOURCE_TYPE = 1088;
+   public static final long VID_SOURCE_ID = 1089;
+   public static final long VID_SOURCE_SUB_ID = 1090;
+   public static final long VID_SUPPRESSED = 1091;
+   public static final long VID_NUM_ASSIGNMENTS = 1092;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;
@@ -1779,6 +1787,7 @@ public class NXCPCodes
 	public static final long VID_ORDERING_COLUMNS_BASE = 0x40000000L;
 	public static final long VID_USM_CRED_LIST_BASE = 0x10000000L;
 	public static final long VID_ELEMENT_LIST_BASE = 0x10000000L;
+	public static final long VID_ASSIGNMENT_LIST_BASE = 0x20000000L;
 	public static final long VID_LINK_LIST_BASE = 0x40000000L;
 	public static final long VID_VLAN_LIST_BASE = 0x10000000L;
 	public static final long VID_NETWORK_PATH_BASE = 0x40000000L;

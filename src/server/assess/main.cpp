@@ -111,6 +111,7 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
    module->pfPreObjectDelete = OnObjectDelete;
    module->pfHousekeeperHook = RequestEvaluationOfAllNodes;
    module->pfProcessServerConsoleCommand = ProcessModuleConsoleCommand;
+   module->pfClientCommandHandler = ProcessClientCommand;
    return true;
 }
 

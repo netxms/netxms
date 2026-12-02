@@ -78,7 +78,7 @@ void GetPolicySetHash(char *hash)
 
 /**
  * Process change of policy or its assignments (registry lock must be held): objects in old and new scope
- * of the policy have to be evaluated against it.
+ * of the policy have to be evaluated against it, and clients have to reload list of policies.
  */
 static void OnPolicyChange(const wchar_t *policyId)
 {
@@ -86,6 +86,7 @@ static void OnPolicyChange(const wchar_t *policyId)
    memcpy(oldHash, s_policySetHash, HASH_TEXT_LENGTH);
    UpdatePolicySetHash();
    RequestPolicyEvaluation(policyId, oldHash, s_policySetHash);
+   NotifyClientSessions(NX_NOTIFY_COMPLIANCE_POLICY_CHANGED, 0);
 }
 
 /**
@@ -277,10 +278,10 @@ static bool SavePolicy(const PolicyDefinition& definition, bool enabled, bool is
 }
 
 /**
- * Create policy or replace definition of existing policy. State and assignments of existing policy are kept;
- * new policy is enabled and has no assignments.
+ * Create policy or replace definition and state of existing policy. Assignments of existing policy are kept;
+ * new policy has no assignments.
  */
-PolicyOperationResult UpdatePolicy(json_t *definition, StringBuffer *error)
+PolicyOperationResult UpdatePolicy(json_t *definition, bool enabled, StringBuffer *error)
 {
    shared_ptr<PolicyDefinition> parsed(PolicyDefinition::parse(definition, error));
    if (parsed == nullptr)
@@ -288,13 +289,15 @@ PolicyOperationResult UpdatePolicy(json_t *definition, StringBuffer *error)
 
    LockGuard lockGuard(s_registryLock);
    shared_ptr<Policy> current = s_policies.getShared(parsed->getId());
-   bool enabled = (current != nullptr) ? current->isEnabled() : true;
+   if ((current != nullptr) && (current->isEnabled() == enabled) && json_equal(current->getDefinition().getJson(), definition))
+      return PolicyOperationResult::SUCCESS;
    if (!SavePolicy(*parsed, enabled, current == nullptr))
       return PolicyOperationResult::DB_FAILURE;
 
    s_policies.set(parsed->getId(), (current != nullptr) ? make_shared<Policy>(*current, parsed, enabled) : make_shared<Policy>(parsed, enabled));
    OnPolicyChange(parsed->getId());
-   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Compliance policy \"%s\" %s (revision %d)", parsed->getId(), (current != nullptr) ? L"updated" : L"created", parsed->getRevision());
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Compliance policy \"%s\" %s (revision %d, %s)", parsed->getId(), (current != nullptr) ? L"updated" : L"created",
+      parsed->getRevision(), enabled ? L"enabled" : L"disabled");
    return PolicyOperationResult::SUCCESS;
 }
 

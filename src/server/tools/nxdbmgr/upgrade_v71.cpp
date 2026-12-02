@@ -106,6 +106,20 @@ static bool H_UpgradeFromV24()
    CHK_EXEC(CreateConfigParam(L"ThreadPool.Assessment.BaseSize", L"2", L"Base size for thread pool used for evaluation of compliance policies.", nullptr, 'I', true, true, false, false));
    CHK_EXEC(CreateConfigParam(L"ThreadPool.Assessment.MaxSize", L"16", L"Maximum size for thread pool used for evaluation of compliance policies.", nullptr, 'I', true, true, false, false));
 
+   // Add SYSTEM_ACCESS_MANAGE_COMPLIANCE_POLICIES (bit 62 = 0x4000000000000000 = 4611686018427387904) to Admins group
+   if ((g_dbSyntax == DB_SYNTAX_DB2) || (g_dbSyntax == DB_SYNTAX_ORACLE))
+   {
+      CHK_EXEC(SQLQuery(L"UPDATE user_groups SET system_access=system_access+4611686018427387904 WHERE id=1073741825 AND BITAND(system_access, 4611686018427387904)=0"));
+   }
+   else if (g_dbSyntax == DB_SYNTAX_MSSQL)
+   {
+      CHK_EXEC(SQLQuery(L"UPDATE user_groups SET system_access=system_access+4611686018427387904 WHERE id=1073741825 AND (CAST(system_access AS bigint) & CAST(4611686018427387904 AS bigint))=0"));
+   }
+   else
+   {
+      CHK_EXEC(SQLQuery(L"UPDATE user_groups SET system_access=system_access+4611686018427387904 WHERE id=1073741825 AND (system_access & 4611686018427387904)=0"));
+   }
+
    CHK_EXEC(CreateEventTemplate(EVENT_POLICY_VIOLATION_OPENED, L"SYS_POLICY_VIOLATION_OPENED",
             EVENT_SEVERITY_WARNING, EF_LOG, L"3a0e949b-fb96-42c7-84eb-07300c486bf8",
             L"Compliance policy \"%<policyTitle>\" is violated",

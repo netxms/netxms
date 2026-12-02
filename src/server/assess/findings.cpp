@@ -52,13 +52,82 @@ void InitFindings()
 }
 
 /**
+ * Columns of finding without evidence and timestamps, and all columns
+ */
+#define FINDING_KEY_COLUMNS   L"id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity"
+#define FINDING_COLUMNS       FINDING_KEY_COLUMNS L",evidence,first_seen,last_changed,last_evaluated"
+
+/**
+ * Read findings from query result. Evidence and timestamps are read only if result has all columns.
+ */
+static void ReadFindings(DB_RESULT hResult, bool allColumns, ObjectArray<AssessmentFinding> *findings)
+{
+   int count = DBGetNumRows(hResult);
+   for(int i = 0; i < count; i++)
+   {
+      auto f = new AssessmentFinding();
+      f->id = DBGetFieldInt64(hResult, i, 0);
+      f->objectId = DBGetFieldUInt32(hResult, i, 1);
+      f->componentIndex = DBGetFieldLong(hResult, i, 2);
+      f->sourceType = static_cast<FindingSourceType>(DBGetFieldLong(hResult, i, 3));
+      DBGetField(hResult, i, 4, f->sourceId, MAX_FINDING_SOURCE_ID_LENGTH);
+      DBGetField(hResult, i, 5, f->sourceSubId, MAX_FINDING_SOURCE_ID_LENGTH);
+      f->result = static_cast<FindingResult>(DBGetFieldLong(hResult, i, 6));
+      f->reason = DBGetFieldLong(hResult, i, 7);
+      f->severity = DBGetFieldLong(hResult, i, 8);
+      if (allColumns)
+      {
+         char *evidence = DBGetFieldUTF8(hResult, i, 9, nullptr, 0);
+         if (evidence != nullptr)
+         {
+            f->evidence = evidence;
+            MemFree(evidence);
+         }
+         f->firstSeen = static_cast<time_t>(DBGetFieldInt64(hResult, i, 10));
+         f->lastChanged = static_cast<time_t>(DBGetFieldInt64(hResult, i, 11));
+         f->lastEvaluated = static_cast<time_t>(DBGetFieldInt64(hResult, i, 12));
+      }
+      else
+      {
+         f->firstSeen = f->lastChanged = f->lastEvaluated = 0;
+      }
+      findings->add(f);
+   }
+}
+
+/**
+ * Columns of suppression
+ */
+#define SUPPRESSION_COLUMNS   L"id,object_id,component_index,source_type,source_id,source_sub_id,user_id,suppression_time,comments"
+
+/**
+ * Read suppressions from query result
+ */
+static void ReadSuppressions(DB_RESULT hResult, ObjectArray<FindingSuppression> *suppressions)
+{
+   int count = DBGetNumRows(hResult);
+   for(int i = 0; i < count; i++)
+   {
+      auto s = new FindingSuppression();
+      s->id = DBGetFieldUInt32(hResult, i, 0);
+      s->objectId = DBGetFieldUInt32(hResult, i, 1);
+      s->componentIndex = DBGetFieldLong(hResult, i, 2);
+      s->sourceType = static_cast<FindingSourceType>(DBGetFieldLong(hResult, i, 3));
+      DBGetField(hResult, i, 4, s->sourceId, MAX_FINDING_SOURCE_ID_LENGTH);
+      DBGetField(hResult, i, 5, s->sourceSubId, MAX_FINDING_SOURCE_ID_LENGTH);
+      s->userId = DBGetFieldUInt32(hResult, i, 6);
+      s->timestamp = static_cast<time_t>(DBGetFieldInt64(hResult, i, 7));
+      s->comments = DBGetFieldAsString(hResult, i, 8);
+      suppressions->add(s);
+   }
+}
+
+/**
  * Load findings of an object
  */
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb,
-      L"SELECT id,component_index,source_type,source_id,source_sub_id,result,reason,severity,evidence,first_seen,last_changed,last_evaluated"
-      L" FROM assess_findings WHERE object_id=?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " FINDING_COLUMNS L" FROM assess_findings WHERE object_id=?");
    if (hStmt == nullptr)
       return false;
 
@@ -66,30 +135,7 @@ bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<Assessment
    DB_RESULT hResult = DBSelectPrepared(hStmt);
    if (hResult != nullptr)
    {
-      int count = DBGetNumRows(hResult);
-      for(int i = 0; i < count; i++)
-      {
-         auto f = new AssessmentFinding();
-         f->id = DBGetFieldInt64(hResult, i, 0);
-         f->objectId = objectId;
-         f->componentIndex = DBGetFieldLong(hResult, i, 1);
-         f->sourceType = static_cast<FindingSourceType>(DBGetFieldLong(hResult, i, 2));
-         DBGetField(hResult, i, 3, f->sourceId, MAX_FINDING_SOURCE_ID_LENGTH);
-         DBGetField(hResult, i, 4, f->sourceSubId, MAX_FINDING_SOURCE_ID_LENGTH);
-         f->result = static_cast<FindingResult>(DBGetFieldLong(hResult, i, 5));
-         f->reason = DBGetFieldLong(hResult, i, 6);
-         f->severity = DBGetFieldLong(hResult, i, 7);
-         char *evidence = DBGetFieldUTF8(hResult, i, 8, nullptr, 0);
-         if (evidence != nullptr)
-         {
-            f->evidence = evidence;
-            MemFree(evidence);
-         }
-         f->firstSeen = static_cast<time_t>(DBGetFieldInt64(hResult, i, 9));
-         f->lastChanged = static_cast<time_t>(DBGetFieldInt64(hResult, i, 10));
-         f->lastEvaluated = static_cast<time_t>(DBGetFieldInt64(hResult, i, 11));
-         findings->add(f);
-      }
+      ReadFindings(hResult, true, findings);
       DBFreeResult(hResult);
    }
    DBFreeStatement(hStmt);
@@ -101,8 +147,7 @@ bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<Assessment
  */
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb,
-      L"SELECT id,component_index,source_type,source_id,source_sub_id,user_id,suppression_time,comments FROM assess_suppressions WHERE object_id=?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE object_id=?");
    if (hStmt == nullptr)
       return false;
 
@@ -110,25 +155,137 @@ bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<Findin
    DB_RESULT hResult = DBSelectPrepared(hStmt);
    if (hResult != nullptr)
    {
-      int count = DBGetNumRows(hResult);
-      for(int i = 0; i < count; i++)
-      {
-         auto s = new FindingSuppression();
-         s->id = DBGetFieldUInt32(hResult, i, 0);
-         s->objectId = objectId;
-         s->componentIndex = DBGetFieldLong(hResult, i, 1);
-         s->sourceType = static_cast<FindingSourceType>(DBGetFieldLong(hResult, i, 2));
-         DBGetField(hResult, i, 3, s->sourceId, MAX_FINDING_SOURCE_ID_LENGTH);
-         DBGetField(hResult, i, 4, s->sourceSubId, MAX_FINDING_SOURCE_ID_LENGTH);
-         s->userId = DBGetFieldUInt32(hResult, i, 5);
-         s->timestamp = static_cast<time_t>(DBGetFieldInt64(hResult, i, 6));
-         s->comments = DBGetFieldAsString(hResult, i, 7);
-         suppressions->add(s);
-      }
+      ReadSuppressions(hResult, suppressions);
       DBFreeResult(hResult);
    }
    DBFreeStatement(hStmt);
    return hResult != nullptr;
+}
+
+/**
+ * Load findings of a policy for all objects
+ */
+bool LoadPolicyFindings(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<AssessmentFinding> *findings)
+{
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " FINDING_COLUMNS L" FROM assess_findings WHERE source_type='0' AND source_id=?");
+   if (hStmt == nullptr)
+      return false;
+
+   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, policyId, DB_BIND_STATIC);
+   DB_RESULT hResult = DBSelectPrepared(hStmt);
+   if (hResult != nullptr)
+   {
+      ReadFindings(hResult, true, findings);
+      DBFreeResult(hResult);
+   }
+   DBFreeStatement(hStmt);
+   return hResult != nullptr;
+}
+
+/**
+ * Load suppressions of a policy defined for all objects
+ */
+bool LoadPolicySuppressions(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<FindingSuppression> *suppressions)
+{
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE source_type='0' AND source_id=?");
+   if (hStmt == nullptr)
+      return false;
+
+   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, policyId, DB_BIND_STATIC);
+   DB_RESULT hResult = DBSelectPrepared(hStmt);
+   if (hResult != nullptr)
+   {
+      ReadSuppressions(hResult, suppressions);
+      DBFreeResult(hResult);
+   }
+   DBFreeStatement(hStmt);
+   return hResult != nullptr;
+}
+
+/**
+ * Count findings of every policy by effective state. Policy without findings has no entry.
+ */
+bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
+{
+   ObjectArray<AssessmentFinding> findings(0, 1024, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 64, Ownership::True);
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, L"SELECT " FINDING_KEY_COLUMNS L" FROM assess_findings WHERE source_type='0' ORDER BY object_id");
+   bool success = (hResult != nullptr);
+   if (success)
+   {
+      ReadFindings(hResult, false, &findings);
+      DBFreeResult(hResult);
+
+      hResult = DBSelect(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions ORDER BY object_id");
+      success = (hResult != nullptr);
+      if (success)
+      {
+         ReadSuppressions(hResult, &suppressions);
+         DBFreeResult(hResult);
+      }
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   if (!success)
+      return false;
+
+   // Both lists are ordered by object, so suppressions of the object being processed are selected by moving position in suppression list
+   ObjectArray<FindingSuppression> objectSuppressions(0, 8, Ownership::False);
+   uint32_t objectId = 0;
+   int pos = 0;
+   for(int i = 0; i < findings.size(); i++)
+   {
+      const AssessmentFinding *f = findings.get(i);
+      if (f->objectId != objectId)
+      {
+         objectId = f->objectId;
+         objectSuppressions.clear();
+         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId < objectId))
+            pos++;
+         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId == objectId))
+            objectSuppressions.add(suppressions.get(pos++));
+      }
+
+      PolicyFindingCounts *c = counts->get(f->sourceId);
+      if (c == nullptr)
+      {
+         c = new PolicyFindingCounts();
+         counts->set(f->sourceId, c);
+      }
+      c->total++;
+      switch(GetEffectiveFindingState(*f, objectSuppressions))
+      {
+         case FindingState::COMPLIANT:
+            c->compliant++;
+            break;
+         case FindingState::VIOLATION:
+            c->violations++;
+            break;
+         case FindingState::NOT_ASSESSABLE:
+            c->notAssessable++;
+            break;
+         case FindingState::SUPPRESSED:
+            c->suppressed++;
+            break;
+      }
+   }
+   return true;
+}
+
+/**
+ * Notify clients with read access to the object that its findings or their effective state were changed
+ */
+static void NotifyOnFindingsChange(const shared_ptr<NetObj>& object)
+{
+   NXCPMessage msg(CMD_NOTIFY, 0);
+   msg.setField(VID_NOTIFICATION_CODE, static_cast<uint32_t>(NX_NOTIFY_ASSESSMENT_FINDINGS_CHANGED));
+   msg.setField(VID_NOTIFICATION_DATA, object->getId());
+   NotifyClientSessions(msg,
+      [&object] (ClientSession *session) -> bool
+      {
+         return object->checkAccessRights(session->getUserId(), OBJECT_ACCESS_READ);
+      });
 }
 
 /**
@@ -435,6 +592,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
       }
    }
 
+   bool modified = !inserts.isEmpty() || !updates.isEmpty();
    bool success = DBBegin(hdb);
    if (success)
    {
@@ -449,6 +607,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
          {
             success = ExecuteQueryOnObject(hdb, static_cast<uint64_t>(f->id), L"DELETE FROM assess_findings WHERE id=?");
             summary->deleted++;
+            modified = true;
             RegisterStateChange(*f, static_cast<int>(GetEffectiveFindingState(*f, suppressions)), -1, mode, eventThreshold, &events, summary);
          }
       }
@@ -471,6 +630,8 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
          PostViolationEvent(events.get(i)->code, events.get(i)->finding);
       if ((summary->unreported > 0) && (mode != EvaluationMode::POLICY_CHANGE))
          PostSummaryEvent(object->getId(), L"", *summary);
+      if (modified)
+         NotifyOnFindingsChange(object);
    }
 
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 5, L"Evaluation of object %s [%u] %s (%d policies, %d compliant, %d violations, %d not assessable, %d suppressed; %d findings created, %d changed, %d deleted)",
@@ -630,6 +791,12 @@ bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceTyp
    if (success && findingExists)
       ReportSuppressionChange(hdb, before, stateBefore);
    DBConnectionPoolReleaseConnection(hdb);
+   if (success)
+   {
+      shared_ptr<NetObj> object = FindObjectById(objectId);
+      if (object != nullptr)
+         NotifyOnFindingsChange(object);
+   }
    return success;
 }
 
@@ -646,5 +813,11 @@ bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceT
    if (success && findingExists)
       ReportSuppressionChange(hdb, before, stateBefore);
    DBConnectionPoolReleaseConnection(hdb);
+   if (success)
+   {
+      shared_ptr<NetObj> object = FindObjectById(objectId);
+      if (object != nullptr)
+         NotifyOnFindingsChange(object);
+   }
    return success;
 }

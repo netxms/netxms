@@ -131,7 +131,7 @@ enum class PolicyOperationResult
 void LoadPolicies();
 unique_ptr<SharedObjectArray<Policy>> GetPolicies();
 shared_ptr<Policy> FindPolicy(const wchar_t *id);
-PolicyOperationResult UpdatePolicy(json_t *definition, StringBuffer *error);
+PolicyOperationResult UpdatePolicy(json_t *definition, bool enabled, StringBuffer *error);
 PolicyOperationResult SetPolicyEnabled(const wchar_t *id, bool enabled);
 PolicyOperationResult DeletePolicy(const wchar_t *id);
 PolicyOperationResult UpdateAssignment(uint32_t id, const wchar_t *policyId, json_t *selection, int severityOverride, bool enabled, uint32_t userId, uint32_t *assignmentId, StringBuffer *error);
@@ -168,7 +168,7 @@ struct FindingSuppression
 
    bool matches(const AssessmentFinding& f) const
    {
-      return (componentIndex == f.componentIndex) && (sourceType == f.sourceType) && !wcscmp(sourceId, f.sourceId) && !wcscmp(sourceSubId, f.sourceSubId);
+      return (objectId == f.objectId) && (componentIndex == f.componentIndex) && (sourceType == f.sourceType) && !wcscmp(sourceId, f.sourceId) && !wcscmp(sourceSubId, f.sourceSubId);
    }
 };
 
@@ -194,6 +194,20 @@ struct EvaluationSummary
 };
 
 /**
+ * Number of findings of a policy by effective state
+ */
+struct PolicyFindingCounts
+{
+   int32_t total;
+   int32_t compliant;
+   int32_t violations;
+   int32_t notAssessable;
+   int32_t suppressed;
+
+   PolicyFindingCounts() { memset(this, 0, sizeof(PolicyFindingCounts)); }
+};
+
+/**
  * How changes found by evaluation are reported
  */
 enum class EvaluationMode
@@ -209,11 +223,15 @@ bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationMode mode, Evalu
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
+bool LoadPolicyFindings(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<AssessmentFinding> *findings);
+bool LoadPolicySuppressions(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<FindingSuppression> *suppressions);
+bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts);
 bool DeleteSuppressionsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
 FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const ObjectArray<FindingSuppression>& suppressions);
 bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments);
 bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId);
 
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);
+int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *session);
 
 #endif

@@ -279,7 +279,7 @@ __PACK_END__
 #define CMD_ACK_ALARM                     0x0048
 #define CMD_ALARM_UPDATE                  0x0049
 #define CMD_ALARM_DATA                    0x004A
-//#define CMD_DELETE_ALARM                  0x004B
+#define CMD_GET_COMPLIANCE_POLICIES        0x004B
 #define CMD_ADD_CLUSTER_NODE              0x004C
 #define CMD_GET_POLICY_INVENTORY          0x004D
 #define CMD_LOAD_ACTIONS                  0x004E
@@ -298,7 +298,7 @@ __PACK_END__
 #define CMD_COPY_DCI                      0x005B
 #define CMD_WAKEUP_NODE                   0x005C
 #define CMD_DELETE_EVENT_TEMPLATE         0x005D
-//#define CMD_GENERATE_EVENT_CODE           0x005E
+#define CMD_UPDATE_COMPLIANCE_POLICY       0x005E
 #define CMD_FIND_NODE_CONNECTION          0x005F
 #define CMD_FIND_MAC_LOCATION             0x0060
 #define CMD_CREATE_TRAP                   0x0061
@@ -355,14 +355,14 @@ __PACK_END__
 #define CMD_DELETE_OBJECT_TOOL            0x0094
 #define CMD_SETUP_PROXY_CONNECTION        0x0095
 #define CMD_GENERATE_OBJECT_TOOL_ID       0x0096
-//#define CMD_GET_SERVER_STATS              0x0097
+#define CMD_DELETE_COMPLIANCE_POLICY       0x0097
 #define CMD_GET_SCRIPT_LIST               0x0098
 #define CMD_GET_SCRIPT                    0x0099
 #define CMD_UPDATE_SCRIPT                 0x009A
 #define CMD_DELETE_SCRIPT                 0x009B
 #define CMD_RENAME_SCRIPT                 0x009C
-//#define CMD_GET_SESSION_LIST              0x009D
-//#define CMD_KILL_SESSION                  0x009E
+#define CMD_UPDATE_POLICY_ASSIGNMENT       0x009D
+#define CMD_DELETE_POLICY_ASSIGNMENT       0x009E
 #define CMD_SET_DB_PASSWORD               0x009F
 #define CMD_TRAP_LOG_RECORDS              0x00A0
 #define CMD_START_SNMP_WALK               0x00A1
@@ -446,7 +446,7 @@ __PACK_END__
 #define CMD_GET_IMAGE                     0x00EF
 #define CMD_UPDATE_IMAGE                  0x00F0
 #define CMD_DELETE_IMAGE                  0x00F1
-//#define CMD_MODIFY_IMAGE                  0x00F2
+#define CMD_GET_ASSESSMENT_FINDINGS        0x00F2
 #define CMD_LIST_IMAGES                   0x00F3
 #define CMD_LIST_SERVER_FILES             0x00F4
 #define CMD_GET_TABLE                     0x00F5
@@ -492,7 +492,7 @@ __PACK_END__
 #define CMD_FILE_MONITORING               0x011D
 #define CMD_CANCEL_FILE_MONITORING        0x011E
 #define CMD_CHANGE_OBJECT_TOOL_STATUS     0x011F
-//#define CMD_SET_ALARM_STATUS_FLOW         0x0120
+#define CMD_SET_FINDING_SUPPRESSION        0x0120
 #define CMD_DELETE_ALARM_COMMENT          0x0121
 #define CMD_GET_EFFECTIVE_RIGHTS          0x0122
 #define CMD_GET_DCI_VALUES                0x0123
@@ -566,7 +566,7 @@ __PACK_END__
 #define CMD_GET_HOSTNAME_BY_IPADDR        0x0167
 #define CMD_CANCEL_FILE_DOWNLOAD          0x0168
 #define CMD_FILEMGR_COPY_FILE             0x0169
-//#define CMD_QUERY_OBJECTS                 0x016A
+#define CMD_EVALUATE_COMPLIANCE_POLICY     0x016A
 #define CMD_QUERY_OBJECT_DETAILS          0x016B
 #define CMD_SETUP_TCP_PROXY               0x016C
 #define CMD_TCP_PROXY_DATA                0x016D
@@ -1875,6 +1875,14 @@ __PACK_END__
 #define VID_ANOMALY_SETTINGS        ((uint32_t)1082)
 #define VID_NO_CACHE                ((uint32_t)1083)
 #define VID_RIGHTS_GENERATION       ((uint32_t)1084)
+#define VID_POLICY_DEFINITION       ((uint32_t)1085)
+#define VID_SELECTION               ((uint32_t)1086)
+#define VID_COMPONENT_INDEX         ((uint32_t)1087)
+#define VID_SOURCE_TYPE             ((uint32_t)1088)
+#define VID_SOURCE_ID               ((uint32_t)1089)
+#define VID_SOURCE_SUB_ID           ((uint32_t)1090)
+#define VID_SUPPRESSED              ((uint32_t)1091)
+#define VID_NUM_ASSIGNMENTS         ((uint32_t)1092)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)
@@ -1896,6 +1904,9 @@ __PACK_END__
 
 // Base variabe for single threshold in message
 #define VID_THRESHOLD_BASE          ((uint32_t)0x00800000)
+
+// Policy assignment list base (used together with VID_ELEMENT_LIST_BASE in list of compliance policies)
+#define VID_ASSIGNMENT_LIST_BASE    ((uint32_t)0x20000000)
 
 // Map elements list base
 #define VID_ELEMENT_LIST_BASE       ((uint32_t)0x10000000)

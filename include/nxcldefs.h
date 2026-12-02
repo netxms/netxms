@@ -710,6 +710,8 @@ enum SessionState
 #define NX_NOTIFY_EPP_CHAIN_UPDATED           69
 #define NX_NOTIFY_EPP_CHAIN_DELETED           70
 #define NX_NOTIFY_OBJECT_RIGHTS_CHANGED       71
+#define NX_NOTIFY_COMPLIANCE_POLICY_CHANGED   72
+#define NX_NOTIFY_ASSESSMENT_FINDINGS_CHANGED 73
 
 /**
  * Request completion codes
@@ -920,6 +922,7 @@ enum SessionState
 #define RCC_NO_AGENT_LOG_FILE             ((uint32_t)203)
 #define RCC_OBJECT_TOOL_DISABLED          ((uint32_t)204)
 #define RCC_ZONE_IN_USE                   ((uint32_t)205)
+#define RCC_INVALID_POLICY_DEFINITION     ((uint32_t)206)
 
 /**
  * Mask bits for NXCModifyEventTemplate()
@@ -1040,8 +1043,9 @@ enum SessionState
 #define SYSTEM_ACCESS_HTTP_REQUESTS           MASK_BIT64(59)
 #define SYSTEM_ACCESS_MANAGE_AI_MEMORY        MASK_BIT64(60)
 #define SYSTEM_ACCESS_NXSL_FILE_IO            MASK_BIT64(61)
+#define SYSTEM_ACCESS_MANAGE_COMPLIANCE_POLICIES MASK_BIT64(62)
 
-#define SYSTEM_ACCESS_FULL                    _ULL(0x3FFFFFFFFFFFFEFF)  // all defined bits; bit 8 is currently unassigned
+#define SYSTEM_ACCESS_FULL                    _ULL(0x7FFFFFFFFFFFFEFF)  // all defined bits; bit 8 is currently unassigned
 
 #endif	/* NETXMS_CUSTOM_USER_RIGHTS */
 

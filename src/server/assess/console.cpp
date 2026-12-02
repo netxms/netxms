@@ -134,7 +134,9 @@ static void HandlePolicyCommand(ServerConsole *console, const wchar_t *arg)
       json_t *json = ParseJsonArgument(console, arg);
       if (json == nullptr)
          return;
-      PrintOperationResult(console, UpdatePolicy(json, &error), error);
+      // State of existing policy is kept, new policy is enabled
+      shared_ptr<Policy> current = FindPolicy(json_object_get_string(json, "policy_id", L""));
+      PrintOperationResult(console, UpdatePolicy(json, (current == nullptr) || current->isEnabled(), &error), error);
       json_decref(json);
    }
    else if (IsCommand(L"ENABLE", buffer, 1) || IsCommand(L"DISABLE", buffer, 2))
