@@ -356,36 +356,163 @@ json_t NXCORE_EXPORTABLE *GetAgentTunnelsAsJson()
 }
 
 /**
- * Show tunnels in console
+ * Split tunnel filter into tokens. Same rules as TokenizedFilter in the management console:
+ * space and tab separate tokens, text in double quotes is added to the current token as is,
+ * unmatched double quote is a literal character.
  */
-void ShowAgentTunnels(CONSOLE_CTX console)
+static void TokenizeTunnelFilter(const wchar_t *text, StringList *tokens)
 {
+   StringBuffer token;
+   for(const wchar_t *p = text; *p != 0; p++)
+   {
+      if (*p == L'"')
+      {
+         const wchar_t *end = wcschr(p + 1, L'"');
+         if (end != nullptr)
+         {
+            token.append(p + 1, static_cast<size_t>(end - p - 1));
+            p = end;
+         }
+         else
+         {
+            token.append(L'"');
+         }
+      }
+      else if ((*p == L' ') || (*p == L'\t'))
+      {
+         if (!token.isEmpty())
+         {
+            tokens->add(token);
+            token.clear();
+         }
+      }
+      else
+      {
+         token.append(*p);
+      }
+   }
+   if (!token.isEmpty())
+      tokens->add(token);
+}
+
+/**
+ * Check if every token is a case-insensitive substring of at least one tunnel field
+ */
+static bool MatchTunnel(const AgentTunnel& tunnel, const StringList& tokens)
+{
+   if (tokens.isEmpty())
+      return true;
+
+   wchar_t id[16], nodeId[16], address[64], hardwareId[HARDWARE_ID_LENGTH * 2 + 1];
+   const wchar_t *fields[12];
+   int count = 0;
+   fields[count++] = IntegerToString(tunnel.getId(), id);
+   fields[count++] = tunnel.getAddress().toString(address);
+   fields[count++] = tunnel.getSystemName();
+   fields[count++] = tunnel.getHostname();
+   fields[count++] = tunnel.getPlatformName();
+   fields[count++] = tunnel.getAgentVersion();
+   fields[count++] = tunnel.getAgentBuildTag();
+   fields[count++] = tunnel.getSystemInfo();
+   if (!tunnel.getHardwareId().isNull())
+      fields[count++] = BinToStr(tunnel.getHardwareId().value(), HARDWARE_ID_LENGTH, hardwareId);
+
+   shared_ptr<NetObj> node;
+   if (tunnel.getNodeId() != 0)
+   {
+      fields[count++] = IntegerToString(tunnel.getNodeId(), nodeId);
+      node = FindObjectById(tunnel.getNodeId(), OBJECT_NODE);
+      if (node != nullptr)
+         fields[count++] = node->getName();
+   }
+
+   for(int i = 0; i < tokens.size(); i++)
+   {
+      const wchar_t *token = tokens.get(i);
+      int j = 0;
+      while((j < count) && (wcsistr(fields[j], token) == nullptr))
+         j++;
+      if (j == count)
+         return false;
+   }
+   return true;
+}
+
+/**
+ * Show tunnels in console. Arguments: [bound|unbound|all] [<filter>]
+ */
+void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args)
+{
+   while((*args == L' ') || (*args == L'\t'))
+      args++;
+   const wchar_t *wordEnd = args;
+   while((*wordEnd != 0) && (*wordEnd != L' ') && (*wordEnd != L'\t'))
+      wordEnd++;
+   size_t wordLen = static_cast<size_t>(wordEnd - args);
+
+   bool showBound = true, showUnbound = true;
+   if ((wordLen == 5) && !wcsnicmp(args, L"bound", 5))
+   {
+      showUnbound = false;
+      args = wordEnd;
+   }
+   else if ((wordLen == 7) && !wcsnicmp(args, L"unbound", 7))
+   {
+      showBound = false;
+      args = wordEnd;
+   }
+   else if ((wordLen == 3) && !wcsnicmp(args, L"all", 3))
+   {
+      args = wordEnd;
+   }
+
+   StringList tokens;
+   TokenizeTunnelFilter(args, &tokens);
+
+   // Rows are formatted under the lock so tunnel objects do not outlive their registration (tunnel destructor
+   // touches the socket poller freed at shutdown), and written after unlocking so slow console does not block registration
+   StringList output;
+   wchar_t row[16384];   // same limit as ConsolePrintf
    s_tunnelListLock.lock();
-
-   ConsolePrintf(console,
-            _T("\n\x1b[1mBOUND TUNNELS\x1b[0m\n")
-            _T(" ID  | Node ID | Dir | EP  | Chan. | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n")
-            _T("-----+---------+-----+-----+-------+--------------------------+--------------------------+--------------------------+------------------+---------------+--------------------------\n"));
-   for(const shared_ptr<AgentTunnel>& t : s_boundTunnels)
+   if (showBound)
    {
-      TCHAR ipAddrBuffer[64];
-      ConsolePrintf(console, _T("%4d | %7u | %-3s | %-3s | %5d | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n"), t->getId(), t->getNodeId(),
-               t->isInbound() ? _T("IN") : _T("OUT"), t->isExtProvCertificate() ? _T("YES") : _T("NO"), t->getChannelCount(),
-               t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
+      output.add(
+               L"\n\x1b[1mBOUND TUNNELS\x1b[0m\n"
+               L" ID  | Node ID | Dir | EP  | Chan. | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
+               L"-----+---------+-----+-----+-------+--------------------------+--------------------------+--------------------------+------------------+---------------+--------------------------\n");
+      for(const shared_ptr<AgentTunnel>& t : s_boundTunnels)
+      {
+         if (!MatchTunnel(*t, tokens))
+            continue;
+         wchar_t ipAddrBuffer[64];
+         nx_swprintf(row, 16384, L"%4d | %7u | %-3s | %-3s | %5d | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->getNodeId(),
+                  t->isInbound() ? L"IN" : L"OUT", t->isExtProvCertificate() ? L"YES" : L"NO", t->getChannelCount(),
+                  t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
+         row[16383] = 0;
+         output.add(row);
+      }
    }
-
-   ConsolePrintf(console,
-            _T("\n\x1b[1mUNBOUND TUNNELS\x1b[0m\n")
-            _T(" ID  | EP  | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n")
-            _T("-----+-----+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n"));
-   for(const shared_ptr<InboundAgentTunnel>& t : s_unboundTunnels)
+   if (showUnbound)
    {
-      TCHAR ipAddrBuffer[64];
-      ConsolePrintf(console, _T("%4d | %-3s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n"), t->getId(), t->isExtProvCertificate() ? _T("YES") : _T("NO"),
-               t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
+      output.add(
+               L"\n\x1b[1mUNBOUND TUNNELS\x1b[0m\n"
+               L" ID  | EP  | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
+               L"-----+-----+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n");
+      for(const shared_ptr<InboundAgentTunnel>& t : s_unboundTunnels)
+      {
+         if (!MatchTunnel(*t, tokens))
+            continue;
+         wchar_t ipAddrBuffer[64];
+         nx_swprintf(row, 16384, L"%4d | %-3s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
+                  t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
+         row[16383] = 0;
+         output.add(row);
+      }
    }
-
    s_tunnelListLock.unlock();
+
+   for(int i = 0; i < output.size(); i++)
+      ConsoleWrite(console, output.get(i));
 }
 
 /**

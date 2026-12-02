@@ -43,7 +43,7 @@ extern ObjectQueue<WindowsEvent> g_windowsEventWriterQueue;
 extern ThreadPool *g_schedulerThreadPool;
 extern ThreadPool *g_dataCollectorThreadPool;
 
-void ShowAgentTunnels(CONSOLE_CTX console);
+void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args);
 int64_t GetAlarmDbWriterQueueSize();
 int64_t GetEventLogWriterQueueSize();
 int64_t GetEventProcessorQueueSize();
@@ -2009,7 +2009,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
       }
       else if (IsCommand(_T("TUNNELS"), szBuffer, 2))
       {
-         ShowAgentTunnels(console);
+         ShowAgentTunnels(console, pArg);
       }
       else if (IsCommand(_T("USERS"), szBuffer, 1))
       {
@@ -2371,7 +2371,8 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   show tasks                        - Show background tasks\n")
             _T("   show threads [<pool>]             - Show thread statistics\n")
             _T("   show topology <node>              - Collect and show link layer topology for node\n")
-            _T("   show tunnels                      - Show active agent tunnels\n")
+            _T("   show tunnels [bound|unbound|all] [<filter>]\n")
+            _T("                                     - Show active agent tunnels\n")
             _T("   show users                        - Show users\n")
             _T("   show version                      - Show NetXMS server version\n")
             _T("   show vlans <node>                 - Show cached VLAN information for node\n")
