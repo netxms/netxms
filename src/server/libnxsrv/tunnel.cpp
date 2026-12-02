@@ -406,16 +406,26 @@ void AgentTunnel::setup(const NXCPMessage *request)
       for(int i = 0; i < count; i++)
          m_macAddressList.add(request->getFieldAsMacAddress(fieldId++));
 
-      m_state = (m_nodeId != 0) ? AGENT_TUNNEL_BOUND : AGENT_TUNNEL_UNBOUND;
-      response.setField(VID_RCC, ERR_SUCCESS);
-      response.setField(VID_IS_ACTIVE, m_state == AGENT_TUNNEL_BOUND);
-
       // For bound tunnels zone UIN taken from node object
-      if (m_state != AGENT_TUNNEL_BOUND)
+      if (m_nodeId == 0)
          m_zoneUIN = request->getFieldAsUInt32(VID_ZONE_UIN);
 
+      // All setup data must be written before tunnel leaves INIT state. Tunnel shut down
+      // concurrently with setup stays in SHUTDOWN state and setup is not completed.
+      // Outbound tunnels are always created for known peer and are immediately active.
+      AgentTunnelState newState = ((m_nodeId != 0) || !isInbound()) ? AGENT_TUNNEL_BOUND : AGENT_TUNNEL_UNBOUND;
+      AgentTunnelState expectedState = AGENT_TUNNEL_INIT;
+      if (!m_state.compare_exchange_strong(expectedState, newState))
+      {
+         debugPrintf(4, _T("Tunnel was shut down during setup"));
+         return;  // Response cannot be sent on tunnel in shutdown state
+      }
+
+      response.setField(VID_RCC, ERR_SUCCESS);
+      response.setField(VID_IS_ACTIVE, newState == AGENT_TUNNEL_BOUND);
+
       TCHAR hardwareIdText[HARDWARE_ID_LENGTH * 2 + 1];
-      debugPrintf(3, _T("%s tunnel initialized"), (m_state == AGENT_TUNNEL_BOUND) ? _T("Bound") : _T("Unbound"));
+      debugPrintf(3, _T("%s tunnel initialized"), (newState == AGENT_TUNNEL_BOUND) ? _T("Bound") : _T("Unbound"));
       debugPrintf(4, _T("   System name..............: %s"), m_systemName);
       debugPrintf(4, _T("   Hostname.................: %s"), m_hostname);
       debugPrintf(4, _T("   System information.......: %s"), m_systemInfo);
@@ -1037,7 +1047,6 @@ bool OutboundAgentTunnel::processCustomMessage(NXCPMessage *msg)
  */
 void OutboundAgentTunnel::onSetupComplete()
 {
-   m_state = AGENT_TUNNEL_BOUND;   // Outbound tunnels are always created for known peer and are immediately active
    m_setupCondition.set();
 }
 

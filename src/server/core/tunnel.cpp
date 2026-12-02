@@ -46,7 +46,8 @@ static inline bool IsValidCertificateMappingMethod(CertificateMappingMethod meth
 /**
  * Tunnel registration
  */
-static SharedHashMap<uint32_t, AgentTunnel> s_tunnels;   // All tunnels indexed by tunnel ID
+static SharedHashMap<uint32_t, AgentTunnel> s_tunnels;   // All registered tunnels indexed by tunnel ID
+static SharedHashMap<uint32_t, InboundAgentTunnel> s_pendingTunnels;   // Inbound tunnels waiting for setup request from agent, indexed by tunnel ID
 static SharedHashMap<uint32_t, AgentTunnel> s_boundTunnels;   // Bound tunnels (inbound and outbound) indexed by node ID
 static SharedObjectArray<InboundAgentTunnel> s_unboundTunnels(16, 16);
 static Mutex s_tunnelListLock(MutexType::FAST);
@@ -90,12 +91,24 @@ static void ExecuteTunnelHookScript(const shared_ptr<AgentTunnel>& tunnel)
 }
 
 /**
- * Register tunnel
+ * Add inbound tunnel waiting for setup request from agent. Such tunnel is not visible through
+ * bound and unbound tunnel lists until agent provides setup data and tunnel is registered.
+ */
+static void AddPendingTunnel(const shared_ptr<InboundAgentTunnel>& tunnel)
+{
+   s_tunnelListLock.lock();
+   s_pendingTunnels.set(tunnel->getId(), tunnel);
+   s_tunnelListLock.unlock();
+}
+
+/**
+ * Register tunnel after successful setup
  */
 static void RegisterTunnel(const shared_ptr<InboundAgentTunnel>& tunnel)
 {
    shared_ptr<AgentTunnel> replacedTunnel;
    s_tunnelListLock.lock();
+   s_pendingTunnels.remove(tunnel->getId());
    s_tunnels.set(tunnel->getId(), tunnel);
    if (tunnel->isBound())
    {
@@ -122,8 +135,10 @@ static void UnregisterTunnel(AgentTunnel *tunnel)
    s_tunnelListLock.lock();
    if (s_tunnels.get(tunnel->getId()) == nullptr)
    {
+      // Tunnel is already unregistered or was closed before setup completion
+      s_pendingTunnels.remove(tunnel->getId());
       s_tunnelListLock.unlock();
-      return;  // already unregistered
+      return;
    }
    tunnel->debugPrintf(4, _T("Tunnel unregistered"));
    if (tunnel->isBound())
@@ -595,6 +610,7 @@ static void BackgroundRenewCertificate(const shared_ptr<InboundAgentTunnel>& tun
  */
 void InboundAgentTunnel::onSetupComplete()
 {
+   RegisterTunnel(self());
    ExecuteTunnelHookScript(self());
 
    auto msg = new NXCPMessage(CMD_AGENT_TUNNEL_UPDATE, 0);
@@ -1257,7 +1273,7 @@ static void SetupTunnel(ConnectionRequest *request)
    s_pollerListLock.unlock();
 
    tunnel = InboundAgentTunnel::create(context, ssl, request->sock, request->addr, nodeId, zoneUIN, certInfo, sp);
-   RegisterTunnel(tunnel);
+   AddPendingTunnel(tunnel);
    tunnel->start();
 
    delete request;
@@ -1375,6 +1391,8 @@ void CloseAgentTunnels()
    }
    for(int i = 0; i < s_unboundTunnels.size(); i++)
       s_unboundTunnels.get(i)->shutdown();
+   for(const shared_ptr<InboundAgentTunnel>& t : s_pendingTunnels)
+      t->shutdown();
    s_tunnelListLock.unlock();
 
    bool wait = true;
@@ -1382,7 +1400,7 @@ void CloseAgentTunnels()
    {
       ThreadSleepMs(500);
       s_tunnelListLock.lock();
-      if ((s_boundTunnels.size() == 0) && (s_unboundTunnels.size() == 0))
+      if ((s_boundTunnels.size() == 0) && (s_unboundTunnels.size() == 0) && (s_pendingTunnels.size() == 0))
          wait = false;
       s_tunnelListLock.unlock();
    }
