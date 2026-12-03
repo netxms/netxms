@@ -1060,6 +1060,9 @@ do_wait:
       }
    }
 
+   // Output pipe can be closed before process object is signaled, and then GetExitCodeProcess would return STILL_ACTIVE
+   WaitForSingleObject(executor->m_phandle, INFINITE);
+
    DWORD exitCode;
    if (GetExitCodeProcess(executor->m_phandle, &exitCode))
       executor->m_exitCode = exitCode;
