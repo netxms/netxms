@@ -13,6 +13,7 @@ IMPLIB = $(LIB_DIR)/nxjansson.dll.a
 
 # Source files
 SOURCES = \
+	dtoa.c \
 	dump.c \
 	error.c \
 	hashtable.c \
@@ -23,7 +24,8 @@ SOURCES = \
 	strbuffer.c \
 	strconv.c \
 	utf.c \
-	value.c
+	value.c \
+	version.c
 
 # Object files
 # Objects go to a per-architecture directory so multiple ARCH builds coexist
@@ -33,6 +35,7 @@ OBJECTS = $(addprefix $(OBJDIR)/,$(SOURCES:.c=.o))
 # Compiler flags
 CFLAGS = $(COMMON_CFLAGS) \
 	-I. \
+	-I$(TOPDIR)/include/jansson \
 	-DHAVE_CONFIG_H \
 	-DJANSSON_EXPORTS
 

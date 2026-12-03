@@ -359,7 +359,7 @@ static inline json_t *json_object_get_by_path_w(json_t *root, const WCHAR *path)
 #define json_object_get_by_path json_object_get_by_path_a
 #endif
 
-#if !HAVE_DECL_JSON_OBJECT_UPDATE_NEW
+#if JANSSON_VERSION_HEX < 0x020D00
 
 /**
  * Update json object with new object
@@ -371,7 +371,7 @@ static inline int json_object_update_new(json_t *object, json_t *other)
     return ret;
 }
 
-#endif /* HAVE_DECL_JSON_OBJECT_UPDATE_NEW */
+#endif
 
 /**
  * Mapping between bitmask flag values and JSON field names

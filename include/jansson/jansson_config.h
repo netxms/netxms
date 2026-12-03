@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2013 Petri Lehtinen <petri@digip.org>
+ * Copyright (c) 2010-2016 Petri Lehtinen <petri@digip.org>
  *
  * Jansson is free software; you can redistribute it and/or modify
  * it under the terms of the MIT license. See LICENSE for details.
@@ -44,9 +44,21 @@
    otherwise to 0. */
 #define JSON_INTEGER_IS_LONG_LONG 1
 
-/* If locale.h and localeconv() are available, define to 1,
-   otherwise to 0. */
-#define JSON_HAVE_LOCALECONV 1
+/* If __atomic builtins are available they will be used to manage
+   reference counts of json_t. */
+#if HAVE_ATOMIC_BUILTINS
+#define JSON_HAVE_ATOMIC_BUILTINS 1
+#else
+#define JSON_HAVE_ATOMIC_BUILTINS 0
+#endif
+
+/* If __atomic builtins are not available we try using __sync builtins
+   to manage reference counts of json_t. */
+#if HAVE_SYNC_BUILTINS
+#define JSON_HAVE_SYNC_BUILTINS 1
+#else
+#define JSON_HAVE_SYNC_BUILTINS 0
+#endif
 
 /* Maximum recursion depth for parsing JSON input.
    This limits the depth of e.g. array-within-array constructions. */

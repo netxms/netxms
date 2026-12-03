@@ -24,6 +24,9 @@
 #undef HAVE_STRTOLL
 #define HAVE_STRTOLL 1
 
+/* Define to 1 to use dtoa to convert floating points to strings */
+#define DTOA_ENABLED 1
+
 /* Number of buckets new object hashtables contain is 2 raised to this power.
    E.g. 3 -> 2^3 = 8. */
 #define INITIAL_HASHTABLE_ORDER 3
