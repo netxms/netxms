@@ -78,6 +78,34 @@ static bool ParseAnomalyDetectionMode(const char *mode, uint32_t *flags)
 }
 
 /**
+ * Error message for invalid anomaly detection settings
+ */
+static const char *s_invalidAnomalyDetectionSettings =
+   "Invalid anomaly detection settings specified. Expected object with any of the following elements: "
+   "sensitivity (number above 0 and up to 100), direction (both, up, down), mode (auto, value, rate), "
+   "minTrainingDays (integer from 1 to 365), hardBounds (object with numbers min and max, min not greater than max), "
+   "detector (object with numbers k, 0 or above, and h, above 0)";
+
+/**
+ * Helper: Apply anomaly detection settings from tool arguments, if present. Only settings present in
+ * arguments are changed. Returns false, without changing anything, if settings are not valid.
+ */
+static bool ApplyAnomalySettingsFromArguments(DCItem *dci, json_t *arguments)
+{
+   json_t *value = json_object_get(arguments, "anomalyDetectionSettings");
+   if ((value == nullptr) || json_is_null(value))
+      return true;
+
+   json_t *settings = json_object_get_object_ex(arguments, "anomalyDetectionSettings");
+   if (settings == nullptr)
+      return false;
+
+   bool success = dci->updateAnomalySettings(settings);
+   json_decref(settings);
+   return success;
+}
+
+/**
  * Get detailed configuration of a single metric
  */
 AIToolResult F_GetMetricDetails(json_t *arguments, uint32_t userId)
@@ -209,6 +237,7 @@ AIToolResult F_GetMetricDetails(json_t *arguments, uint32_t userId)
       {
          json_object_set_new(output, "anomalyDetection", json_string(dci->isAnomalyTuningEnabled() ? "tuned" : "enabled"));
          json_object_set_new(output, "anomalyDetectionSettings", dci->getAnomalySettings().toJson());
+         json_object_set_new(output, "anomalyDetectionState", dci->anomalyDetectionStateToJson());
       }
       else
       {
@@ -512,7 +541,9 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
    if (!transformationScript.isEmpty())
       dci->setTransformationScript(transformationScript);
    if (anomalyFlags != 0)
-      dci->setFlag(anomalyFlags);
+      dci->setAnomalyDetectionFlags(anomalyFlags);
+   if (!ApplyAnomalySettingsFromArguments(dci, arguments))
+      { delete dci; return AIToolResult::error(s_invalidAnomalyDetectionSettings); }
 
    // Comments and tags
    const char *commentsStr = json_object_get_string_utf8(arguments, "comments", nullptr);
@@ -745,10 +776,10 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
       uint32_t anomalyFlags;
       if (!ParseAnomalyDetectionMode(anomalyStr, &anomalyFlags))
          return AIToolResult::error(s_invalidAnomalyDetectionMode);
-      dci->clearFlag(DCF_DETECT_ANOMALIES | DCF_ANOMALY_LLM_TUNING);
-      if (anomalyFlags != 0)
-         dci->setFlag(anomalyFlags);
+      dci->setAnomalyDetectionFlags(anomalyFlags);
    }
+   if (!ApplyAnomalySettingsFromArguments(dci, arguments))
+      return AIToolResult::error(s_invalidAnomalyDetectionSettings);
 
    // Boolean flags
    ApplyFlagFromArguments(dci, arguments, "showOnObjectTooltip", DCF_SHOW_ON_OBJECT_TOOLTIP);

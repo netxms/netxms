@@ -677,6 +677,7 @@ protected:
    json_t *createAnomalyProfileDocument() const;
    json_t *anomalyScoreToJson() const;
    json_t *anomalyDetectionToJson() const;
+   void addAnomalyModelStateToJson(json_t *json) const;
    bool isAnomalyModelLearning() const { return (m_anomalyModel == nullptr) || m_anomalyModel->isLearning(m_anomalyEffectiveSettings); }
 
    void markLastThresholdEvent(uint32_t thresholdId, int severity, const wchar_t *message)
@@ -750,6 +751,7 @@ public:
 	AnomalySettings getAnomalyEffectiveSettings() const { return GetAttributeWithLock(m_anomalyEffectiveSettings, m_mutex); }
 	shared_ptr<AnomalyModel> getAnomalyModel() const { return GetAttributeWithLock(m_anomalyModel, m_mutex); }
 	json_t *getAnomalyTuning() const;
+	json_t *anomalyDetectionStateToJson() const;
 	time_t getAnomalyProfileTimestamp() const { return m_anomalyProfileTimestamp; }
 	time_t getAnomalyBaselineStart() const { return m_anomalyBaselineStart; }
 	SharedString getAIHint() const { return GetAttributeWithLock(m_aiHint, m_mutex); }
@@ -767,6 +769,8 @@ public:
 
 	void setAnomalyProfile(const shared_ptr<AnomalyModel>& model, json_t *tuning);
 	void setAnomalyTuning(json_t *tuning);
+	void setAnomalyDetectionFlags(uint32_t flags);
+	bool updateAnomalySettings(json_t *update);
 	void setAnomalyTrainingFailed(bool failed) { m_anomalyTrainingFailed = failed; }
 	bool startAnomalyTuningRequest();
 	void endAnomalyTuningRequest() { m_anomalyTuningPending = false; }

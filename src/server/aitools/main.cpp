@@ -403,6 +403,7 @@ static void CreateAISkillList()
                { "transformationScript", "NXSL transformation script source code (optional)" },
                { "status", "status: active, disabled (default: active)" },
                { "anomalyDetection", "anomaly detection: none, enabled, tuned (enabled, with detection settings tuned by LLM) (default: none)" },
+               { "anomalyDetectionSettings", "anomaly detection settings (optional, defaults are used for omitted elements): object with any of sensitivity (allowed deviation from expected value in standard deviations, default 3.5, lower value reports more anomalies), direction (deviations to report: both, up, down; default both), mode (auto, value, rate; default auto, rate checks rate of change and is for values that only grow or only shrink), minTrainingDays (days of data needed before values are checked, default 7), hardBounds ({min, max}, value outside is always an anomaly), detector ({k, h}, slack and decision threshold of level shift detection, defaults 1 and 5)", "object" },
                { "comments", "notes or comments about the metric (optional)" },
                { "userTag", "user-defined tag for categorization (optional)" },
                { "sourceNode", "name or ID of proxy node for data collection (optional)" },
@@ -433,6 +434,7 @@ static void CreateAISkillList()
                { "transformationScript", "new NXSL transformation script source code (optional)" },
                { "status", "new status: active, disabled (optional)" },
                { "anomalyDetection", "anomaly detection: none, enabled, tuned (enabled, with detection settings tuned by LLM) (optional)" },
+               { "anomalyDetectionSettings", "anomaly detection settings to change (optional, omitted elements keep current values, null resets element to default): object with any of sensitivity (allowed deviation from expected value in standard deviations, default 3.5, lower value reports more anomalies), direction (deviations to report: both, up, down), mode (auto, value, rate; rate checks rate of change and is for values that only grow or only shrink), minTrainingDays (days of data needed before values are checked), hardBounds ({min, max}, value outside is always an anomaly), detector ({k, h}, slack and decision threshold of level shift detection)", "object" },
                { "comments", "new notes or comments (optional)" },
                { "userTag", "new user-defined tag (optional)" },
                { "systemTag", "new system tag (optional)" },
@@ -456,7 +458,7 @@ static void CreateAISkillList()
             F_DeleteMetric, AI_TOOL_DESTRUCTIVE),
          AITool(
             "get-metric-details",
-            "Get full configuration details of a single data collection item (metric), including all properties, flags, thresholds count, transformation script, and metadata. Use this before editing a metric to see its current configuration.",
+            "Get full configuration details of a single data collection item (metric), including all properties, flags, thresholds count, transformation script, anomaly detection settings and state (learning, training issues, result of last check, trained model), and metadata. Use this before editing a metric to see its current configuration.",
             {
                { "object", "name or ID of an object (mandatory)" },
                { "metric", "name or ID of the metric (mandatory)" }

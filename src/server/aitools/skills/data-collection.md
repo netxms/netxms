@@ -17,6 +17,8 @@ This skill provides comprehensive data collection management capabilities for Ne
 - Flexible data types: integers, counters, floats, strings
 - Transformation scripts for value processing
 - Anomaly detection: values are compared with a baseline learned from history (per hour of day and day type) and checked for being out of expected range, sudden change, and level shift. Modes: `none`, `enabled`, `tuned` (enabled, with sensitivity and direction tuned by LLM). An anomaly produces an event only if the metric has a threshold with function `anomaly`. Detection reports nothing while the baseline is being learned (7 days of data by default).
+- Anomaly detection settings (`anomalyDetectionSettings` of `create-metric` and `edit-metric`): `sensitivity` (allowed deviation from expected value in standard deviations, default 3.5; raise it when too many anomalies are reported), `direction` (`both`, `up`, `down`), `mode` (`auto`, `value`, `rate`), `minTrainingDays`, `hardBounds` (`min`, `max`), `detector` (`k`, `h` of level shift detection). `edit-metric` changes only the elements given; null resets an element to its default.
+- `get-metric-details` reports state of anomaly detection in `anomalyDetectionState`: `learning` (baseline is not ready, values are checked only against hard bounds), `trainingIssues` (why the baseline cannot be learned or is less accurate: `storageDisabled`, `dataReadError`, `sparseSamples`, `shortRetention`), result of the last check (`type`, `score`, `expectedLow`, `expectedHigh`, `slot`), `baselineStart`, `tuning` (settings suggested by LLM, which override configured ones in `tuned` mode), and `model` (time of training, days of data used). Check it before concluding that a metric has no anomalies.
 - Proxy polling via source node
 - Custom SNMP port configuration
 - Display flags: tooltip, overview, status calculation
@@ -47,7 +49,7 @@ The `edit-metric` tool supports modifying nearly all DCI properties. Always use 
 Editable properties include:
 - **Basic**: name, description, status, comments, tags
 - **Collection**: origin, polling interval, retention time, delta calculation, sample count
-- **Display**: unit name, multiplier, anomaly detection mode
+- **Display**: unit name, multiplier, anomaly detection mode and settings
 - **Processing**: transformation script, data type
 - **Network**: source node (proxy), SNMP port
 - **Flags**: tooltip display, overview display, node status calculation, store changes only, hide on last values, cluster aggregation

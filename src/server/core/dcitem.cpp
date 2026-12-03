@@ -3674,26 +3674,12 @@ uint32_t DCItem::updateFromJSON(json_t *json, bool create)
          mask |= DCF_ANOMALY_LLM_TUNING;
       }
 
-      json_t *settings = m_anomalySettings.toJson();
-      const char *key;
-      json_t *value;
-      json_object_foreach(anomalyDetection, key, value)
+      if (!updateAnomalySettings(anomalyDetection))
       {
-         json_t *current = json_object_get(settings, key);
-         if (json_is_object(current) && json_is_object(value))
-            json_object_update(current, value);
-         else
-            json_object_set(settings, key, value);
-      }
-      if (!AnomalySettings::validate(settings))
-      {
-         json_decref(settings);
          unlock();
          return RCC_INVALID_ARGUMENT;
       }
       m_flags = (m_flags & ~mask) | setFlags;
-      m_anomalySettings = AnomalySettings(settings);
-      json_decref(settings);
    }
    else if ((anomalyDetection != nullptr) && !json_is_null(anomalyDetection))
    {
@@ -4073,6 +4059,49 @@ void DCItem::updateAnomalyEffectiveSettings()
 }
 
 /**
+ * Enable or disable anomaly detection and LLM tuning of its settings (flags DCF_DETECT_ANOMALIES and
+ * DCF_ANOMALY_LLM_TUNING, other flags are not changed)
+ */
+void DCItem::setAnomalyDetectionFlags(uint32_t flags)
+{
+   lock();
+   m_flags = (m_flags & ~(DCF_DETECT_ANOMALIES | DCF_ANOMALY_LLM_TUNING)) | (flags & (DCF_DETECT_ANOMALIES | DCF_ANOMALY_LLM_TUNING));
+   normalizeAnomalyDetectionFlags();
+   updateAnomalyEffectiveSettings();
+   unlock();
+}
+
+/**
+ * Update anomaly detection settings from JSON document. Elements present in the document replace current
+ * values (null resets element to default), other settings are kept. Returns false, without changing
+ * anything, if resulting settings are not valid.
+ */
+bool DCItem::updateAnomalySettings(json_t *update)
+{
+   lock();
+   json_t *settings = m_anomalySettings.toJson();
+   const char *key;
+   json_t *value;
+   json_object_foreach(update, key, value)
+   {
+      json_t *current = json_object_get(settings, key);
+      if (json_is_object(current) && json_is_object(value))
+         json_object_update(current, value);
+      else
+         json_object_set(settings, key, value);
+   }
+   bool valid = AnomalySettings::validate(settings);
+   if (valid)
+   {
+      m_anomalySettings = AnomalySettings(settings);
+      updateAnomalyEffectiveSettings();
+   }
+   json_decref(settings);
+   unlock();
+   return valid;
+}
+
+/**
  * Set trained model and LLM tuning. Drift detector keeps its state unless detection mode has changed.
  */
 void DCItem::setAnomalyProfileInternal(const shared_ptr<AnomalyModel>& model, json_t *tuning, time_t timestamp)
@@ -4434,12 +4463,35 @@ json_t *DCItem::anomalyDetectionToJson() const
    json_t *json = m_anomalySettings.toJson();
    json_object_set_new(json, "enabled", json_boolean((m_flags & DCF_DETECT_ANOMALIES) != 0));
    json_object_set_new(json, "llmTuning", json_boolean((m_flags & DCF_ANOMALY_LLM_TUNING) != 0));
+   if (isAnomalyDetectionEnabled())
+      AddAnomalyTrainingIssuesToJson(json, getAnomalyTrainingIssues());
+   addAnomalyModelStateToJson(json);
+   return json;
+}
+
+/**
+ * Create JSON document describing state of anomaly detection: result of last check (as in last value),
+ * baseline start time, settings suggested by LLM, and trained model
+ */
+json_t *DCItem::anomalyDetectionStateToJson() const
+{
+   lock();
+   json_t *json = anomalyScoreToJson();
+   addAnomalyModelStateToJson(json);
+   unlock();
+   return json;
+}
+
+/**
+ * Add baseline start time, settings suggested by LLM, and description of trained model to JSON object
+ * (each is omitted if not set). Should be called with DCI locked.
+ */
+void DCItem::addAnomalyModelStateToJson(json_t *json) const
+{
    if (m_anomalyBaselineStart != 0)
       json_object_set_new(json, "baselineStart", json_time_string(m_anomalyBaselineStart));
    if (m_anomalyTuning != nullptr)
       json_object_set_new(json, "tuning", json_deep_copy(m_anomalyTuning));
-   if (isAnomalyDetectionEnabled())
-      AddAnomalyTrainingIssuesToJson(json, getAnomalyTrainingIssues());
    if (m_anomalyModel != nullptr)
    {
       json_t *model = json_object();
@@ -4452,5 +4504,4 @@ json_t *DCItem::anomalyDetectionToJson() const
       json_object_set_new(model, "individualWeekdays", json_boolean(m_anomalyModel->isUsingWeekdays()));
       json_object_set_new(json, "model", model);
    }
-   return json;
 }

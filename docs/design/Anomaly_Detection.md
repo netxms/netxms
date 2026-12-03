@@ -306,9 +306,13 @@ See schemas `DCIAnomalyDetection` and `DCIAnomalyState` in `src/server/webapi/op
 
 ### AI tools
 
-`create-metric` and `edit-metric` accept `anomalyDetection` = `none`, `enabled` or `tuned`;
-`get-metric-details` reports it together with settings. The operational overview tool reports type,
-score and expected range for DCIs with anomalies.
+`create-metric` and `edit-metric` accept `anomalyDetection` = `none`, `enabled` or `tuned`, and
+`anomalyDetectionSettings` - object with settings to set (`edit-metric` keeps settings that are not
+given; null resets a setting to its default). `get-metric-details` reports both, and for a DCI with
+anomaly detection enabled also `anomalyDetectionState`: `anomaly` object of the current value as in
+WebAPI (`learning`, `trainingIssues`, `type`, `mode`, `score`, `expectedLow`, `expectedHigh`, `slot`)
+with `baselineStart`, `tuning` and `model` added. The operational overview tool reports type, score
+and expected range for DCIs with anomalies.
 
 ### Management console
 
