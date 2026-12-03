@@ -703,6 +703,13 @@ void PackageDeploymentJob::execute()
       return;
    }
 
+   if (node->getStatus() == STATUS_UNMANAGED)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"PackageDeploymentJob::execute(): node %s [%u] in job [%u] is unmanaged", node->getName(), m_nodeId, m_id);
+      markAsFailed(L"Target node is unmanaged", false);
+      return;
+   }
+
    if (node->isLocalManagement() && !wcscmp(m_packageType, L"agent-installer"))
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"PackageDeploymentJob::execute(): attempt to deploy agent on management node in job [%u]", m_id);
@@ -1197,7 +1204,7 @@ void ExecuteScheduledPackageDeployment(const shared_ptr<ScheduledTaskParameters>
 
    if (nodeList.isEmpty())
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("ExecuteScheduledPackageDeployment: no accessible nodes under object %s [%u]"), parameters->m_userId, object->getName(), object->getId());
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ExecuteScheduledPackageDeployment: no accessible nodes under object %s [%u]"), object->getName(), object->getId());
       return;
    }
 
@@ -1213,6 +1220,11 @@ void ExecuteScheduledPackageDeployment(const shared_ptr<ScheduledTaskParameters>
    for(int i = 0; i < nodeList.size(); i++)
    {
       Node *node = nodeList.get(i);
+      if (node->getStatus() == STATUS_UNMANAGED)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, L"ExecuteScheduledPackageDeployment: deployment of package [%u] skipped for unmanaged node \"%s\" [%u]", packageId, node->getName(), node->getId());
+         continue;
+      }
       auto job = make_shared<PackageDeploymentJob>(node->getId(), parameters->m_userId, now, package);
       if (job->createDatabaseRecord())
       {
