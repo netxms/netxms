@@ -160,7 +160,7 @@ const TCHAR LIBNXCLIENT_EXPORTABLE *NXCGetErrorText(uint32_t error)
 		_T("Bad certificate"),
 		_T("Invalid certificate ID"),
 		_T("SNMP failure"),
-		_T("Node has no support for layer 2 topology discovery"),
+		_T("Topology information for node is not available yet"),
 		_T("Invalid persistent storage key"),
 		_T("No such instance"),
 		_T("Invalid event ID"),

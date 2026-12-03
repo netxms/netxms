@@ -258,6 +258,8 @@ struct LinkLayerObservation
       remotePortIdLength = MIN(length, sizeof(remotePortId));
       memcpy(remotePortId, id, remotePortIdLength);
    }
+
+   bool equals(const LinkLayerObservation& other) const;
 };
 
 #ifdef _WIN32
@@ -280,6 +282,11 @@ public:
    LinkLayerNeighbors() : m_observations(0, 16, Ownership::True), m_connections(0, 16)
    {
    }
+
+   static shared_ptr<LinkLayerNeighbors> loadFromDatabase(DB_HANDLE hdb, uint32_t nodeId);
+   bool saveToDatabase(DB_HANDLE hdb, uint32_t nodeId) const;
+
+   bool equals(const LinkLayerNeighbors& other) const;
 
    void addObservation(LinkLayerObservation *observation)
    {
@@ -557,7 +564,7 @@ class NetworkMapLink;
 shared_ptr<NetworkPath> NXCORE_EXPORTABLE TraceRoute(const shared_ptr<Node>& src, const shared_ptr<Node>& dest);
 const ROUTE NXCORE_EXPORTABLE *SelectBestRoute(const RoutingTable& routes, const InetAddress& destination);
 shared_ptr<NetworkPath> NXCORE_EXPORTABLE TraceL2Path(const shared_ptr<Node>& src, const shared_ptr<Node>& dest);
-void BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *filterProvider, int depth, bool includeEndNodes, bool useL1Topology, bool includeWiFiClients = false);
+bool BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *filterProvider, int depth, bool includeEndNodes, bool useL1Topology, bool includeWiFiClients = false);
 shared_ptr<NetObj> NXCORE_EXPORTABLE FindInterfaceConnectionPoint(const MacAddress& macAddr, int *type);
 void NXCORE_EXPORTABLE ResolveFdbVlans(StructArray<ForwardingDatabaseEntry> *entries, const StructArray<VlanFdbId> *vlanFdbIds, VlanList *vlans);
 

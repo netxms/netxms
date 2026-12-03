@@ -31,6 +31,8 @@ Found threshold configuration for non-existing DCI [999002]. Delete?
 1 node component records refer to non-existing node [999124] (node_components.node_id). Delete them?
 1 OSPF area records refer to non-existing node [999125] (ospf_areas.node_id). Delete them?
 1 OSPF neighbor records refer to non-existing node [999126] (ospf_neighbors.node_id). Delete them?
+1 link layer neighbor records refer to non-existing node [999987] (link_layer_observations.node_id). Delete them?
+1 link layer neighbors refer to non-existing node [999988] (link_layer_neighbors.node_id). Delete them?
 1 SNMP agent records refer to non-existing node [999127] (node_snmp_agents.node_id). Delete them?
 1 interface IP addresses refer to non-existing interface [999128] (interface_address_list.iface_id). Delete them?
 1 interface VLAN assignments refer to non-existing interface [999129] (interface_vlan_list.iface_id). Delete them?

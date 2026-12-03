@@ -1272,6 +1272,15 @@ bool Node::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedSt
          nxlog_debug_tag(DEBUG_TAG_OBJECT_INIT, 3, _T("Cannot load OSPF area information for node %s [%u]"), m_name, m_id);
    }
 
+   if (bResult)
+   {
+      // Link layer neighbors are optional - node is loaded without them if they cannot be read
+      m_linkLayerNeighbors = LinkLayerNeighbors::loadFromDatabase(hdb, m_id);
+      if (m_linkLayerNeighbors != nullptr)
+         nxlog_debug_tag(DEBUG_TAG_OBJECT_INIT, 6, L"Loaded %d link layer neighbor records and %d neighbors for node %s [%u]",
+               m_linkLayerNeighbors->getObservationCount(), m_linkLayerNeighbors->size(), m_name, m_id);
+   }
+
    if (bResult && isIcmpStatCollectionEnabled())
    {
       m_icmpStatCollectors = new StringObjectMap<IcmpStatCollector>(Ownership::True);
@@ -1835,6 +1844,19 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
+   if (success && (m_modified & MODIFY_LINK_LAYER_NEIGHBORS))
+   {
+      success = executeQueryOnObject(hdb, L"DELETE FROM link_layer_observations WHERE node_id=?");
+      if (success)
+         success = executeQueryOnObject(hdb, L"DELETE FROM link_layer_neighbors WHERE node_id=?");
+      if (success)
+      {
+         shared_ptr<LinkLayerNeighbors> nbs = getLinkLayerNeighbors();
+         if (nbs != nullptr)
+            success = nbs->saveToDatabase(hdb, m_id);
+      }
+   }
+
    // Save ICMP pollers
    if (success && (m_modified & MODIFY_ICMP_POLL_SETTINGS))
    {
@@ -1987,6 +2009,10 @@ bool Node::deleteFromDatabase(DB_HANDLE hdb)
       success = executeQueryOnObject(hdb, _T("DELETE FROM ospf_areas WHERE node_id=?"));
    if (success)
       success = executeQueryOnObject(hdb, _T("DELETE FROM ospf_neighbors WHERE node_id=?"));
+   if (success)
+      success = executeQueryOnObject(hdb, L"DELETE FROM link_layer_observations WHERE node_id=?");
+   if (success)
+      success = executeQueryOnObject(hdb, L"DELETE FROM link_layer_neighbors WHERE node_id=?");
    if (success)
       success = executeQueryOnObject(hdb, L"DELETE FROM node_snmp_agents WHERE node_id=?");
    if (success)
@@ -15085,8 +15111,20 @@ bool Node::resolveName(bool useOnlyDNS, wchar_t *name, const wchar_t **facility)
 }
 
 /**
- * Get current layer 2 topology cache or rebuild it
- * Will return nullptr if there are no topology information
+ * Check if link layer neighbor list is not available yet while it is expected to be built by topology poll
+ */
+bool Node::isLinkLayerNeighborListPending() const
+{
+   if (!isSNMPSupported() || ((m_capabilities & (NC_IS_CDP | NC_IS_LLDP | NC_IS_NDP | NC_IS_BRIDGE)) == 0) ||
+       (m_status == STATUS_UNMANAGED) || (m_flags & NF_DISABLE_TOPOLOGY_POLL))
+      return false;
+   return getLinkLayerNeighbors() == nullptr;
+}
+
+/**
+ * Get current layer 2 topology cache or rebuild it. Will return nullptr if link layer neighbor list of this node
+ * is not available yet. Topology that is incomplete because neighbor list of some other node is not available yet
+ * is returned but not cached.
  */
 shared_ptr<NetworkMapObjectList> Node::getAndUpdateL2Topology(uint32_t *status, int radius, bool useL1Topology)
 {
@@ -15101,51 +15139,50 @@ shared_ptr<NetworkMapObjectList> Node::getAndUpdateL2Topology(uint32_t *status, 
    }
    m_topologyMutex.unlock();
 
-   if (result == nullptr)
+   if (result != nullptr)
+      return result;
+
+   if (isLinkLayerNeighborListPending())
    {
       m_topologyMutex.lock();
-      if (m_linkLayerNeighbors != nullptr || !isSNMPSupported() ||
-               ((m_capabilities & (NC_IS_CDP | NC_IS_LLDP | NC_IS_NDP | NC_IS_BRIDGE)) == 0)) // Fail only if topology information is not available when it should be
-      {
-         m_topologyMutex.unlock();
-
-         result = make_shared<NetworkMapObjectList>();
-         BuildL2Topology(*result, this, nullptr, nDepth, true, useL1Topology);
-
-         m_topologyMutex.lock();
-         m_topology = result;
-         m_l1TopologyUsed = useL1Topology;
-         m_topologyDepth = nDepth;
-         m_topologyRebuildTimestamp = time(nullptr);
-      }
-      else
-      {
-         m_topology.reset();
-         *status = RCC_NO_L2_TOPOLOGY_SUPPORT;
-      }
+      m_topology.reset();
       m_topologyMutex.unlock();
+      *status = RCC_NO_L2_TOPOLOGY_SUPPORT;
+      return result;
    }
+
+   result = make_shared<NetworkMapObjectList>();
+   bool complete = BuildL2Topology(*result, this, nullptr, nDepth, true, useL1Topology);
+
+   m_topologyMutex.lock();
+   if (complete)
+   {
+      m_topology = result;
+      m_l1TopologyUsed = useL1Topology;
+      m_topologyDepth = nDepth;
+      m_topologyRebuildTimestamp = time(nullptr);
+   }
+   else
+   {
+      m_topology.reset();
+   }
+   m_topologyMutex.unlock();
    return result;
 }
 
 /**
- * Rebuild layer 2 topology and return it
+ * Rebuild layer 2 topology and return it. Will return nullptr if link layer neighbor list of this node or any other
+ * node within given radius is not available yet.
  */
 shared_ptr<NetworkMapObjectList> Node::buildL2Topology(int radius, bool includeEndNodes, bool useL1Topology, bool includeWiFiClients, NetworkMap *filterProvider)
 {
-   m_topologyMutex.lock();
-   if ((m_linkLayerNeighbors == nullptr) && isSNMPSupported() &&
-            ((m_capabilities & (NC_IS_CDP | NC_IS_LLDP | NC_IS_NDP | NC_IS_BRIDGE)) != 0)) // Fail only if topology information is not available when it should be
-   {
-      m_topologyMutex.unlock();
-      return shared_ptr<NetworkMapObjectList>();
-
-   }
-   m_topologyMutex.unlock();
-
    shared_ptr<NetworkMapObjectList> result = make_shared<NetworkMapObjectList>();
    int nDepth = ((radius <= 0) || (radius > MAX_DISCOVERY_RADIUS)) ? ConfigReadInt(_T("Topology.DefaultDiscoveryRadius"), 5) : radius;
-   BuildL2Topology(*result, this, filterProvider, nDepth, includeEndNodes, useL1Topology, includeWiFiClients);
+   if (!BuildL2Topology(*result, this, filterProvider, nDepth, includeEndNodes, useL1Topology, includeWiFiClients))
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 5, L"Node::buildL2Topology(%s [%u]): link layer neighbor list of some nodes within radius %d is not available yet", m_name, m_id, nDepth);
+      return shared_ptr<NetworkMapObjectList>();
+   }
    return result;
 }
 
@@ -15293,8 +15330,11 @@ void Node::topologyPoll(PollerInfo *poller, PollOutputWriter *output)
       nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 5, _T("Link layer topology retrieved for node %s [%d] (%d connections found)"), m_name, (int)m_id, nbs->size());
 
       m_topologyMutex.lock();
+      bool changed = (m_linkLayerNeighbors == nullptr) || !m_linkLayerNeighbors->equals(*nbs);
       m_linkLayerNeighbors = nbs;
       m_topologyMutex.unlock();
+      if (changed)
+         setModified(MODIFY_LINK_LAYER_NEIGHBORS, false);
 
       // Walk through interfaces and update peers
       sendPollerMsg(_T("Updating peer information on interfaces"));
@@ -15714,13 +15754,18 @@ void Node::addExistingConnections(LinkLayerNeighbors *nbs)
  */
 void Node::invalidateLinkLayerNeighbor(uint32_t ifIndex)
 {
+   bool changed = false;
    m_topologyMutex.lock();
    if (m_linkLayerNeighbors != nullptr)
    {
-      m_linkLayerNeighbors = m_linkLayerNeighbors->copyWithoutLocalInterface(ifIndex);
+      shared_ptr<LinkLayerNeighbors> nbs = m_linkLayerNeighbors->copyWithoutLocalInterface(ifIndex);
+      changed = (nbs->size() != m_linkLayerNeighbors->size());
+      m_linkLayerNeighbors = nbs;
       nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 5, _T("Node::invalidateLinkLayerNeighbor(%s [%u]): removed cached entry for ifIndex %u"), m_name, m_id, ifIndex);
    }
    m_topologyMutex.unlock();
+   if (changed)
+      setModified(MODIFY_LINK_LAYER_NEIGHBORS, false);
 }
 
 /**

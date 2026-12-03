@@ -1090,6 +1090,8 @@ static void CheckNodes()
             success = success && SQLQuery(StringBuffer(_T("DELETE FROM node_components WHERE node_id=")).append(nodeId));
             success = success && SQLQuery(StringBuffer(_T("DELETE FROM ospf_areas WHERE node_id=")).append(nodeId));
             success = success && SQLQuery(StringBuffer(_T("DELETE FROM ospf_neighbors WHERE node_id=")).append(nodeId));
+            success = success && SQLQuery(StringBuffer(L"DELETE FROM link_layer_observations WHERE node_id=").append(nodeId));
+            success = success && SQLQuery(StringBuffer(L"DELETE FROM link_layer_neighbors WHERE node_id=").append(nodeId));
             success = success && SQLQuery(StringBuffer(_T("DELETE FROM node_snmp_agents WHERE node_id=")).append(nodeId));
             success = success && SQLQuery(StringBuffer(_T("DELETE FROM agent_config_cache WHERE node_id=")).append(nodeId));
             success = success && SQLQuery(StringBuffer(_T("DELETE FROM device_configs WHERE node_id=")).append(nodeId));
@@ -2875,6 +2877,8 @@ static const OrphanRelation s_orphanRelations[] =
    { OrphanStage::Object, L"node component records", L"node_components", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"OSPF area records", L"ospf_areas", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"OSPF neighbor records", L"ospf_neighbors", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
+   { OrphanStage::Object, L"link layer neighbor records", L"link_layer_observations", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
+   { OrphanStage::Object, L"link layer neighbors", L"link_layer_neighbors", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"SNMP agent records", L"node_snmp_agents", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"interface IP addresses", L"interface_address_list", L"iface_id", L"object_properties", L"object_id", L"interface", OrphanFix::DeleteRow, false, nullptr },
    { OrphanStage::Object, L"interface VLAN assignments", L"interface_vlan_list", L"iface_id", L"object_properties", L"object_id", L"interface", OrphanFix::DeleteRow, false, nullptr },

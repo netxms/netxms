@@ -24,6 +24,50 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.27 to 71.28
+ */
+static bool H_UpgradeFromV27()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE link_layer_observations ("
+      L"   node_id integer not null,"
+      L"   sequence_number integer not null,"
+      L"   source integer not null,"
+      L"   protocol integer not null,"
+      L"   is_pt_to_pt char(1) not null,"
+      L"   local_port integer not null,"
+      L"   local_port_name varchar(255) null,"
+      L"   chassis_id_subtype integer not null,"
+      L"   chassis_id varchar(344) null,"
+      L"   port_id_subtype integer not null,"
+      L"   port_id varchar(344) null,"
+      L"   remote_port_number integer not null,"
+      L"   remote_port_name varchar(255) null,"
+      L"   remote_system_name varchar(255) null,"
+      L"   remote_system_description $SQL:TEXT null,"
+      L"   remote_ip_address varchar(48) null,"
+      L"   remote_mac_address varchar(16) null,"
+      L"   local_if_index integer not null,"
+      L"   remote_object_id integer not null,"
+      L"   remote_if_index integer not null,"
+      L"   PRIMARY KEY(node_id,sequence_number))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE link_layer_neighbors ("
+      L"   node_id integer not null,"
+      L"   local_if_index integer not null,"
+      L"   remote_object_id integer not null,"
+      L"   remote_if_index integer not null,"
+      L"   protocol integer not null,"
+      L"   is_pt_to_pt char(1) not null,"
+      L"   is_cached char(1) not null,"
+      L"   PRIMARY KEY(node_id,local_if_index))"));
+
+   CHK_EXEC(SetMinorSchemaVersion(28));
+   return true;
+}
+
+/**
  * Upgrade from 71.26 to 71.27
  */
 static bool H_UpgradeFromV26()
@@ -735,6 +779,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 27, 71, 28, H_UpgradeFromV27 },
    { 26, 71, 27, H_UpgradeFromV26 },
    { 25, 71, 26, H_UpgradeFromV25 },
    { 24, 71, 25, H_UpgradeFromV24 },

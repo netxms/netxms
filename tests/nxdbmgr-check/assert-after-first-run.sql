@@ -34,6 +34,8 @@ INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM ass
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM node_components WHERE node_id=999124)=0 THEN 123 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM ospf_areas WHERE node_id=999125)=0 THEN 124 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM ospf_neighbors WHERE node_id=999126)=0 THEN 125 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
+INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM link_layer_observations WHERE node_id=999987)=0 THEN 190 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
+INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM link_layer_neighbors WHERE node_id=999988)=0 THEN 191 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM node_snmp_agents WHERE node_id=999127)=0 THEN 126 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM interface_address_list WHERE iface_id=999128)=0 THEN 127 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM interface_vlan_list WHERE iface_id=999129)=0 THEN 128 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;

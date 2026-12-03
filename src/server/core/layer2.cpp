@@ -26,15 +26,16 @@
 #define DEBUG_TAG _T("topo.layer2")
 
 /**
- * Build layer 2 topology for switch
+ * Build layer 2 topology for switch. Returns false if topology is incomplete because link layer neighbor list
+ * of some node within given depth is not available yet.
  */
-void BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *filterProvider, int depth, bool includeEndNodes, bool useL1Topology, bool includeWiFiClients)
+bool BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *filterProvider, int depth, bool includeEndNodes, bool useL1Topology, bool includeWiFiClients)
 {
 	if (topology.isObjectExist(root->getId()))
-		return;  // loop in object connections
+		return true;  // loop in object connections
 
    if ((filterProvider != nullptr) && !filterProvider->isAllowedOnMap(root->self()))
-      return;
+      return true;
 
 	topology.addObject(root->getId());
 
@@ -68,11 +69,20 @@ void BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *fil
    }
 
 	if (depth <= 0)
-	   return;
+	   return true;
 
 	shared_ptr<LinkLayerNeighbors> nbs = root->getLinkLayerNeighbors();
 	if (nbs == nullptr)
-		return;
+	{
+	   if (root->isLinkLayerNeighborListPending())
+	   {
+	      nxlog_debug_tag(DEBUG_TAG, 5, L"BuildL2Topology: link layer neighbor list for node %s [%u] is not available yet", root->getName(), root->getId());
+	      return false;
+	   }
+		return true;
+	}
+
+	bool complete = true;
 
 	for(int i = 0; i < nbs->size(); i++)
 	{
@@ -83,7 +93,8 @@ void BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *fil
 
       if ((peer->getObjectClass() == OBJECT_NODE) && (static_cast<Node&>(*peer).isBridge() || includeEndNodes))
       {
-         BuildL2Topology(topology, static_cast<Node*>(peer.get()), filterProvider, depth - 1, includeEndNodes, useL1Topology, includeWiFiClients);
+         if (!BuildL2Topology(topology, static_cast<Node*>(peer.get()), filterProvider, depth - 1, includeEndNodes, useL1Topology, includeWiFiClients))
+            complete = false;
          shared_ptr<Interface> ifLocal = root->findInterfaceByIndex(info->ifLocal);
          shared_ptr<Interface> ifRemote = static_cast<Node&>(*peer).findInterfaceByIndex(info->ifRemote);
          nxlog_debug_tag(DEBUG_TAG, 5, _T("BuildL2Topology: root=%s [%u], node=%s [%u], ifLocal=[ifIndex=%u ifName=%s], ifRemote=[ifIndex=%u ifName=%s]"),
@@ -133,7 +144,7 @@ void BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *fil
 	}
 
 	if (!useL1Topology)
-	   return;
+	   return complete;
 
 	const ObjectArray<L1_NEIGHBOR_INFO>& l1Neighbors = GetL1Neighbors(root);
    for(int i = 0; i < l1Neighbors.size(); i++)
@@ -151,13 +162,15 @@ void BuildL2Topology(NetworkMapObjectList &topology, Node *root, NetworkMap *fil
             continue;
          }
 
-         BuildL2Topology(topology, node.get(), filterProvider, depth - 1, includeEndNodes, useL1Topology, includeWiFiClients);
+         if (!BuildL2Topology(topology, node.get(), filterProvider, depth - 1, includeEndNodes, useL1Topology, includeWiFiClients))
+            complete = false;
          nxlog_debug_tag(DEBUG_TAG, 5, L"BuildL1Topology: root=%s [%u], node=%s [%u], ifLocal=%u %s, ifRemote=%u %s",
                root->getName(), root->getId(), node->getName(), node->getId(), ifLocal->getIfIndex(), ifLocal->getName(),
                ifRemote->getIfIndex(), ifRemote->getName());
          topology.linkObjects(root->getId(), ifLocal.get(), node->getId(), ifRemote.get(), info->routeInfo);
       }
    }
+   return complete;
 }
 
 /**

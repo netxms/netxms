@@ -688,6 +688,49 @@ CREATE TABLE ospf_neighbors
 ) TABLE_TYPE;
 
 /**
+ * Link layer neighbor records reported by data sources (LLDP, CDP, NDP, STP, FDB, driver) and their resolution to objects
+ */
+CREATE TABLE link_layer_observations
+(
+  node_id integer not null,
+  sequence_number integer not null,
+  source integer not null,
+  protocol integer not null,
+  is_pt_to_pt char(1) not null,
+  local_port integer not null,
+  local_port_name varchar(255) null,
+  chassis_id_subtype integer not null,
+  chassis_id varchar(344) null,
+  port_id_subtype integer not null,
+  port_id varchar(344) null,
+  remote_port_number integer not null,
+  remote_port_name varchar(255) null,
+  remote_system_name varchar(255) null,
+  remote_system_description SQL_TEXT null,
+  remote_ip_address varchar(48) null,
+  remote_mac_address varchar(16) null,
+  local_if_index integer not null,
+  remote_object_id integer not null,
+  remote_if_index integer not null,
+  PRIMARY KEY(node_id,sequence_number)
+) TABLE_TYPE;
+
+/**
+ * Link layer neighbors selected from link layer observations
+ */
+CREATE TABLE link_layer_neighbors
+(
+  node_id integer not null,
+  local_if_index integer not null,
+  remote_object_id integer not null,
+  remote_if_index integer not null,
+  protocol integer not null,
+  is_pt_to_pt char(1) not null,
+  is_cached char(1) not null,
+  PRIMARY KEY(node_id,local_if_index)
+) TABLE_TYPE;
+
+/**
  * Clusters information
  */
 CREATE TABLE clusters

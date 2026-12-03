@@ -315,3 +315,244 @@ const wchar_t NXCORE_EXPORTABLE *GetLinkLayerDataSourceName(LinkLayerDataSource 
          return L"UNKNOWN";
    }
 }
+
+/**
+ * Check if two optional values are equal (all invalid values are considered equal)
+ */
+template<typename T> static inline bool IsSameOptionalValue(const T& a, const T& b)
+{
+   return (a.isValid() || b.isValid()) ? a.equals(b) : true;
+}
+
+/**
+ * Compare two observations
+ */
+bool LinkLayerObservation::equals(const LinkLayerObservation& other) const
+{
+   return (source == other.source) && (protocol == other.protocol) && (isPtToPt == other.isPtToPt) &&
+          (localPort == other.localPort) && localPortName.equals(other.localPortName) &&
+          (remoteChassisIdSubtype == other.remoteChassisIdSubtype) && (remoteChassisIdLength == other.remoteChassisIdLength) &&
+          !memcmp(remoteChassisId, other.remoteChassisId, remoteChassisIdLength) &&
+          (remotePortIdSubtype == other.remotePortIdSubtype) && (remotePortIdLength == other.remotePortIdLength) &&
+          !memcmp(remotePortId, other.remotePortId, remotePortIdLength) &&
+          (remotePortNumber == other.remotePortNumber) && remotePortName.equals(other.remotePortName) &&
+          remoteSystemName.equals(other.remoteSystemName) && remoteSystemDescription.equals(other.remoteSystemDescription) &&
+          IsSameOptionalValue(remoteIpAddress, other.remoteIpAddress) && IsSameOptionalValue(remoteMacAddress, other.remoteMacAddress) &&
+          (localIfIndex == other.localIfIndex) && (remoteObjectId == other.remoteObjectId) && (remoteIfIndex == other.remoteIfIndex);
+}
+
+/**
+ * Compare two sets of link layer neighbors. Observations are compared in order, because order defines which source
+ * wins. Neighbor list is compared regardless of order (it has at most one entry for each local interface). List of
+ * multipoint interfaces is not compared, because it is used only by the topology poll that built the object.
+ */
+bool LinkLayerNeighbors::equals(const LinkLayerNeighbors& other) const
+{
+   if ((m_observations.size() != other.m_observations.size()) || (m_connections.size() != other.m_connections.size()))
+      return false;
+
+   for(int i = 0; i < m_observations.size(); i++)
+      if (!m_observations.get(i)->equals(*other.m_observations.get(i)))
+         return false;
+
+   for(int i = 0; i < m_connections.size(); i++)
+   {
+      LL_NEIGHBOR_INFO *a = m_connections.get(i);
+      LL_NEIGHBOR_INFO *b = nullptr;
+      for(int j = 0; j < other.m_connections.size(); j++)
+      {
+         if (other.m_connections.get(j)->ifLocal == a->ifLocal)
+         {
+            b = other.m_connections.get(j);
+            break;
+         }
+      }
+      if ((b == nullptr) || (a->ifRemote != b->ifRemote) || (a->objectId != b->objectId) ||
+          (a->isPtToPt != b->isPtToPt) || (a->protocol != b->protocol) || (a->isCached != b->isCached))
+         return false;
+   }
+   return true;
+}
+
+/**
+ * Bind string to statement, or NULL if string is empty
+ */
+static inline void BindOptionalString(DB_STATEMENT hStmt, int pos, const MutableString& value, int maxLen)
+{
+   if (value.isEmpty())
+      DBBind(hStmt, pos, DB_SQLTYPE_VARCHAR, static_cast<const wchar_t*>(nullptr), DB_BIND_STATIC);
+   else if (maxLen > 0)
+      DBBind(hStmt, pos, DB_SQLTYPE_VARCHAR, value, DB_BIND_STATIC, maxLen);
+   else
+      DBBind(hStmt, pos, DB_SQLTYPE_TEXT, value, DB_BIND_STATIC);
+}
+
+/**
+ * Save link layer neighbors of given node to database. Existing records should be deleted by caller.
+ */
+bool LinkLayerNeighbors::saveToDatabase(DB_HANDLE hdb, uint32_t nodeId) const
+{
+   bool success = true;
+
+   if (!m_observations.isEmpty())
+   {
+      DB_STATEMENT hStmt = DBPrepare(hdb,
+            L"INSERT INTO link_layer_observations (node_id,sequence_number,source,protocol,is_pt_to_pt,local_port,local_port_name,"
+            L"chassis_id_subtype,chassis_id,port_id_subtype,port_id,remote_port_number,remote_port_name,remote_system_name,"
+            L"remote_system_description,remote_ip_address,remote_mac_address,local_if_index,remote_object_id,remote_if_index) "
+            L"VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", m_observations.size() > 1);
+      if (hStmt != nullptr)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, nodeId);
+         for(int i = 0; (i < m_observations.size()) && success; i++)
+         {
+            LinkLayerObservation *o = m_observations.get(i);
+            DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, i);
+            DBBind(hStmt, 3, DB_SQLTYPE_INTEGER, static_cast<int32_t>(o->source));
+            DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, static_cast<int32_t>(o->protocol));
+            DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, o->isPtToPt ? L"1" : L"0", DB_BIND_STATIC);
+            DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, o->localPort);
+            BindOptionalString(hStmt, 7, o->localPortName, 255);
+            DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, o->remoteChassisIdSubtype);
+            if (o->remoteChassisIdLength > 0)
+               DBBind(hStmt, 9, DB_SQLTYPE_VARCHAR, o->remoteChassisId, o->remoteChassisIdLength, DB_BIND_STATIC);
+            else
+               DBBind(hStmt, 9, DB_SQLTYPE_VARCHAR, static_cast<const wchar_t*>(nullptr), DB_BIND_STATIC);
+            DBBind(hStmt, 10, DB_SQLTYPE_INTEGER, o->remotePortIdSubtype);
+            if (o->remotePortIdLength > 0)
+               DBBind(hStmt, 11, DB_SQLTYPE_VARCHAR, o->remotePortId, o->remotePortIdLength, DB_BIND_STATIC);
+            else
+               DBBind(hStmt, 11, DB_SQLTYPE_VARCHAR, static_cast<const wchar_t*>(nullptr), DB_BIND_STATIC);
+            DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, o->remotePortNumber);
+            BindOptionalString(hStmt, 13, o->remotePortName, 255);
+            BindOptionalString(hStmt, 14, o->remoteSystemName, 255);
+            BindOptionalString(hStmt, 15, o->remoteSystemDescription, 0);
+            if (o->remoteIpAddress.isValid())
+               DBBind(hStmt, 16, DB_SQLTYPE_VARCHAR, o->remoteIpAddress);
+            else
+               DBBind(hStmt, 16, DB_SQLTYPE_VARCHAR, static_cast<const wchar_t*>(nullptr), DB_BIND_STATIC);
+            if (o->remoteMacAddress.isValid())
+               DBBind(hStmt, 17, DB_SQLTYPE_VARCHAR, o->remoteMacAddress);
+            else
+               DBBind(hStmt, 17, DB_SQLTYPE_VARCHAR, static_cast<const wchar_t*>(nullptr), DB_BIND_STATIC);
+            DBBind(hStmt, 18, DB_SQLTYPE_INTEGER, o->localIfIndex);
+            DBBind(hStmt, 19, DB_SQLTYPE_INTEGER, o->remoteObjectId);
+            DBBind(hStmt, 20, DB_SQLTYPE_INTEGER, o->remoteIfIndex);
+            success = DBExecute(hStmt);
+         }
+         DBFreeStatement(hStmt);
+      }
+      else
+      {
+         success = false;
+      }
+   }
+
+   if (success && !m_connections.isEmpty())
+   {
+      DB_STATEMENT hStmt = DBPrepare(hdb,
+            L"INSERT INTO link_layer_neighbors (node_id,local_if_index,remote_object_id,remote_if_index,protocol,is_pt_to_pt,is_cached) VALUES (?,?,?,?,?,?,?)",
+            m_connections.size() > 1);
+      if (hStmt != nullptr)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, nodeId);
+         for(int i = 0; (i < m_connections.size()) && success; i++)
+         {
+            LL_NEIGHBOR_INFO *n = m_connections.get(i);
+            DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, n->ifLocal);
+            DBBind(hStmt, 3, DB_SQLTYPE_INTEGER, n->objectId);
+            DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, n->ifRemote);
+            DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, static_cast<int32_t>(n->protocol));
+            DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, n->isPtToPt ? L"1" : L"0", DB_BIND_STATIC);
+            DBBind(hStmt, 7, DB_SQLTYPE_VARCHAR, n->isCached ? L"1" : L"0", DB_BIND_STATIC);
+            success = DBExecute(hStmt);
+         }
+         DBFreeStatement(hStmt);
+      }
+      else
+      {
+         success = false;
+      }
+   }
+
+   return success;
+}
+
+/**
+ * Load link layer neighbors of given node from database. Returns nullptr if there are no saved records
+ * (neighbor list is not known yet) or on database error.
+ */
+shared_ptr<LinkLayerNeighbors> LinkLayerNeighbors::loadFromDatabase(DB_HANDLE hdb, uint32_t nodeId)
+{
+   auto nbs = make_shared<LinkLayerNeighbors>();
+
+   DB_STATEMENT hStmt = DBPrepare(hdb,
+         L"SELECT source,protocol,is_pt_to_pt,local_port,local_port_name,chassis_id_subtype,chassis_id,port_id_subtype,port_id,"
+         L"remote_port_number,remote_port_name,remote_system_name,remote_system_description,remote_ip_address,remote_mac_address,"
+         L"local_if_index,remote_object_id,remote_if_index FROM link_layer_observations WHERE node_id=? ORDER BY sequence_number");
+   if (hStmt == nullptr)
+      return shared_ptr<LinkLayerNeighbors>();
+
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, nodeId);
+   DB_RESULT hResult = DBSelectPrepared(hStmt);
+   if (hResult == nullptr)
+   {
+      DBFreeStatement(hStmt);
+      return shared_ptr<LinkLayerNeighbors>();
+   }
+
+   int count = DBGetNumRows(hResult);
+   for(int i = 0; i < count; i++)
+   {
+      auto o = new LinkLayerObservation(static_cast<LinkLayerDataSource>(DBGetFieldInt32(hResult, i, 0)), static_cast<LinkLayerProtocol>(DBGetFieldInt32(hResult, i, 1)));
+      o->isPtToPt = (DBGetFieldInt32(hResult, i, 2) != 0);
+      o->localPort = DBGetFieldUInt32(hResult, i, 3);
+      o->localPortName = DBGetFieldAsString(hResult, i, 4);
+      o->remoteChassisIdSubtype = DBGetFieldUInt32(hResult, i, 5);
+      o->remoteChassisIdLength = DBGetFieldBinary(hResult, i, 6, o->remoteChassisId, sizeof(o->remoteChassisId));
+      o->remotePortIdSubtype = DBGetFieldUInt32(hResult, i, 7);
+      o->remotePortIdLength = DBGetFieldBinary(hResult, i, 8, o->remotePortId, sizeof(o->remotePortId));
+      o->remotePortNumber = DBGetFieldUInt32(hResult, i, 9);
+      o->remotePortName = DBGetFieldAsString(hResult, i, 10);
+      o->remoteSystemName = DBGetFieldAsString(hResult, i, 11);
+      o->remoteSystemDescription = DBGetFieldAsString(hResult, i, 12);
+      o->remoteIpAddress = DBGetFieldInetAddr(hResult, i, 13);
+      o->remoteMacAddress = DBGetFieldMacAddr(hResult, i, 14);
+      o->localIfIndex = DBGetFieldUInt32(hResult, i, 15);
+      o->remoteObjectId = DBGetFieldUInt32(hResult, i, 16);
+      o->remoteIfIndex = DBGetFieldUInt32(hResult, i, 17);
+      nbs->m_observations.add(o);
+   }
+   DBFreeResult(hResult);
+   DBFreeStatement(hStmt);
+
+   hStmt = DBPrepare(hdb, L"SELECT local_if_index,remote_object_id,remote_if_index,protocol,is_pt_to_pt,is_cached FROM link_layer_neighbors WHERE node_id=? ORDER BY local_if_index");
+   if (hStmt == nullptr)
+      return shared_ptr<LinkLayerNeighbors>();
+
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, nodeId);
+   hResult = DBSelectPrepared(hStmt);
+   if (hResult == nullptr)
+   {
+      DBFreeStatement(hStmt);
+      return shared_ptr<LinkLayerNeighbors>();
+   }
+
+   count = DBGetNumRows(hResult);
+   for(int i = 0; i < count; i++)
+   {
+      LL_NEIGHBOR_INFO *n = nbs->m_connections.addPlaceholder();
+      n->ifLocal = DBGetFieldUInt32(hResult, i, 0);
+      n->objectId = DBGetFieldUInt32(hResult, i, 1);
+      n->ifRemote = DBGetFieldUInt32(hResult, i, 2);
+      n->protocol = static_cast<LinkLayerProtocol>(DBGetFieldInt32(hResult, i, 3));
+      n->isPtToPt = (DBGetFieldInt32(hResult, i, 4) != 0);
+      n->isCached = (DBGetFieldInt32(hResult, i, 5) != 0);
+   }
+   DBFreeResult(hResult);
+   DBFreeStatement(hStmt);
+
+   if (nbs->m_observations.isEmpty() && nbs->m_connections.isEmpty())
+      return shared_ptr<LinkLayerNeighbors>();
+   return nbs;
+}

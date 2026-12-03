@@ -954,6 +954,7 @@ struct NXCORE_EXPORTABLE NewNodeData
 #define MODIFY_NODE_PROPERTIES      0x00000040
 #define MODIFY_INTERFACE_PROPERTIES 0x00000080
 #define MODIFY_CLUSTER_RESOURCES    0x00000100
+#define MODIFY_LINK_LAYER_NEIGHBORS 0x00000100   /* nodes only, shares bit with MODIFY_CLUSTER_RESOURCES */
 #define MODIFY_MAP_CONTENT          0x00000200
 #define MODIFY_SENSOR_PROPERTIES    0x00000400
 #define MODIFY_MODULE_DATA          0x00000800
@@ -4989,6 +4990,7 @@ public:
    shared_ptr<RoutingTable> getCachedRoutingTable() const { return GetAttributeWithLock(m_routingTable, m_routingTableMutex); }
    shared_ptr<NetworkPath> getLastKnownNetworkPath() const { return GetAttributeWithLock(m_lastKnownNetworkPath, m_mutexProperties); }
    shared_ptr<LinkLayerNeighbors> getLinkLayerNeighbors() const { return GetAttributeWithLock(m_linkLayerNeighbors, m_topologyMutex); }
+   bool isLinkLayerNeighborListPending() const;
    void invalidateLinkLayerNeighbor(uint32_t ifIndex);
    shared_ptr<VlanList> getVlans() const { return GetAttributeWithLock(m_vlans, m_topologyMutex); }
    shared_ptr<VrrpInfo> getVrrpInfo() const { return GetAttributeWithLock(m_vrrpInfo, m_mutexProperties); }

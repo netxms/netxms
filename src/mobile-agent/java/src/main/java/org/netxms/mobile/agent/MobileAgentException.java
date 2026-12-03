@@ -102,7 +102,7 @@ public class MobileAgentException extends Exception
 		"Bad certificate",
 		"Invalid certificate ID",
 		"SNMP failure",
-		"Node has no support for layer 2 topology discovery",
+		"Topology information for node is not available yet",
 		"Invalid persistent storage key",
 		"Named instance not found",
 		"Invalid event ID",

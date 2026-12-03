@@ -2419,7 +2419,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   show syncer                       - Show syncer statistics\n")
             _T("   show tasks                        - Show background tasks\n")
             _T("   show threads [<pool>]             - Show thread statistics\n")
-            _T("   show topology <node>              - Collect and show link layer topology for node\n")
+            _T("   show topology <node>              - Show link layer topology for node\n")
             _T("   show tunnels [bound|unbound|all] [<filter>]\n")
             _T("                                     - Show active agent tunnels\n")
             _T("   show users                        - Show users\n")

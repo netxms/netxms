@@ -34,6 +34,8 @@ INSERT INTO assess_object_state (object_id,firmware_hash,config_hash,policies_ha
 INSERT INTO node_components (node_id,component_index,parent_index,position,component_class,if_index,name,description,model,serial_number,vendor,firmware) VALUES (999124,1,0,0,0,0,NULL,NULL,NULL,NULL,NULL,NULL);
 INSERT INTO ospf_areas (node_id,area_id) VALUES (999125,'0.0.0.0');
 INSERT INTO ospf_neighbors (node_id,router_id,area_id,ip_address,remote_node_id,if_index,is_virtual,neighbor_state) VALUES (999126,'1.1.1.1',NULL,'10.99.0.9',0,0,'0',0);
+INSERT INTO link_layer_observations (node_id,sequence_number,source,protocol,is_pt_to_pt,local_port,local_port_name,chassis_id_subtype,chassis_id,port_id_subtype,port_id,remote_port_number,remote_port_name,remote_system_name,remote_system_description,remote_ip_address,remote_mac_address,local_if_index,remote_object_id,remote_if_index) VALUES (999987,0,1,2,'1',1,NULL,4,NULL,5,NULL,0,NULL,NULL,NULL,NULL,NULL,1,0,0);
+INSERT INTO link_layer_neighbors (node_id,local_if_index,remote_object_id,remote_if_index,protocol,is_pt_to_pt,is_cached) VALUES (999988,1,990002,1,2,'1','0');
 INSERT INTO node_snmp_agents (node_id,name,ip_addr,port,snmp_version,auth_name,auth_password,priv_password,usm_methods,context_name) VALUES (999127,'x',NULL,161,0,NULL,NULL,NULL,0,NULL);
 INSERT INTO interface_address_list (iface_id,ip_addr,ip_netmask) VALUES (999128,'10.99.0.9',24);
 INSERT INTO interface_vlan_list (iface_id,vlan_id) VALUES (999129,1);
