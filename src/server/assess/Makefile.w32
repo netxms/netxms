@@ -6,4 +6,6 @@
 MODULE = assess
 SOURCES = $(wildcard *.cpp)
 
+MOD_LIBS = -lnxsl -lnxsnmp -lnxdb -lnxjansson $(PCRE_LIBS)
+
 include $(TOPDIR)/src/server/module-common.mk
