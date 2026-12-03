@@ -1459,14 +1459,24 @@ void CommSession::installPackage(const NXCPMessage& request, NXCPMessage *respon
    TCHAR fullPath[MAX_PATH];
    BuildFullPath(packageName, fullPath);
 
-   // Agent's own default is used when server does not send installation timeout
-   uint32_t timeout = request.getFieldAsUInt32(VID_TIMEOUT);
-   if (timeout == 0)
+   // Servers that send installation timeout also send keepalive messages while waiting for installation result.
+   // For older servers agent uses its own default timeout and keeps session active by itself.
+   uint32_t timeout;
+   CommSession *keepaliveSession;
+   if (request.isFieldExist(VID_TIMEOUT))
+   {
+      timeout = request.getFieldAsUInt32(VID_TIMEOUT);
+      keepaliveSession = nullptr;
+   }
+   else
+   {
       timeout = std::max(g_config->getValueAsUInt(_T("/CORE/PackageInstallationTimeout"), 600), 30u) * 1000;
+      keepaliveSession = this;
+   }
 
    TCHAR *command = request.getFieldAsString(VID_COMMAND);
    uint32_t exitCode = 0;
-   uint32_t rcc = InstallSoftwarePackage(this, packageType, fullPath, command, timeout, &exitCode);
+   uint32_t rcc = InstallSoftwarePackage(keepaliveSession, packageType, fullPath, command, timeout, &exitCode);
    MemFree(command);
 
    response->setField(VID_RCC, rcc);

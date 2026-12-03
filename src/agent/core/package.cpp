@@ -28,34 +28,109 @@
 
 #include <Msi.h>
 
-/**
- * Install MSI package
- */
-static uint32_t InstallMsiMspPackage(const wchar_t *package, const wchar_t *userOptions, bool msp, uint32_t *exitCode)
-{
-   MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
+#endif
 
-   StringBuffer options(msp ? L"REINSTALL=ALL REINSTALLMODE=ecmus REBOOT=ReallySuppress" : L"REBOOT=ReallySuppress");
+/**
+ * Wait for installer completion using given wait function. If session is not null, it is kept active while
+ * waiting by sending keepalive messages to server, otherwise server is expected to send keepalive messages by itself.
+ */
+static bool WaitForInstallerCompletion(const std::function<bool (uint32_t)>& waitForCompletion, uint32_t timeout, CommSession *session)
+{
+   if (session == nullptr)
+      return waitForCompletion(timeout);
+
+   // Keepalive message resets receive timeout on server side, local timestamp update prevents session idle timeout on agent side
+   int64_t interval = std::min(static_cast<int64_t>(30000), static_cast<int64_t>(g_dwIdleTimeout) * 500);
+   int64_t deadline = GetMonotonicClockTime() + timeout;
+   while(true)
+   {
+      int64_t remaining = deadline - GetMonotonicClockTime();
+      if (remaining <= 0)
+         return false;
+      if (waitForCompletion(static_cast<uint32_t>(std::min(remaining, interval))))
+         return true;
+
+      session->updateTimeStamp();
+      NXCPMessage msg(CMD_KEEPALIVE, session->generateRequestId());
+      session->sendMessage(msg);
+   }
+}
+
+#ifdef _WIN32
+
+/**
+ * MSI or MSP package installation running in background thread
+ */
+struct MsiInstallation
+{
+   String package;
+   StringBuffer options;
+   bool msp;
+   UINT rc;
+   Condition completed;
+
+   MsiInstallation(const wchar_t *_package, bool _msp) : package(_package), completed(true)
+   {
+      msp = _msp;
+      rc = ERROR_SUCCESS;
+   }
+};
+
+/**
+ * Install MSI or MSP package. Windows Installer API call cannot be interrupted, so it runs in separate thread to keep
+ * session active and to stop waiting on timeout. Installation that did not finish within timeout continues in background
+ * and its result is only logged.
+ */
+static uint32_t InstallMsiMspPackage(const wchar_t *package, const wchar_t *userOptions, bool msp, uint32_t timeout, CommSession *session, uint32_t *exitCode)
+{
+   auto installation = make_shared<MsiInstallation>(package, msp);
+   installation->options.append(msp ? L"REINSTALL=ALL REINSTALLMODE=ecmus REBOOT=ReallySuppress" : L"REBOOT=ReallySuppress");
    if (userOptions[0] != 0)
    {
-      options.append(L' ');
-      options.append(userOptions);
+      installation->options.append(L' ');
+      installation->options.append(userOptions);
    }
 
-   UINT rc = msp ?
-      MsiApplyPatchW(package, nullptr, INSTALLTYPE_DEFAULT, options) :
-      MsiInstallProductW(package, options);
-   if ((rc == ERROR_SUCCESS) || (rc == ERROR_SUCCESS_REBOOT_REQUIRED))
+   bool threadCreated = ThreadCreate(
+      [installation] () -> void
+      {
+         const wchar_t *type = installation->msp ? L"MSP" : L"MSI";
+         MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
+         UINT rc = installation->msp ?
+            MsiApplyPatchW(installation->package, nullptr, INSTALLTYPE_DEFAULT, installation->options) :
+            MsiInstallProductW(installation->package, installation->options);
+         if ((rc == ERROR_SUCCESS) || (rc == ERROR_SUCCESS_REBOOT_REQUIRED))
+         {
+            nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"%s package \"%s\" with options \"%s\" installed successfully", type, installation->package.cstr(), installation->options.cstr());
+            if (rc == ERROR_SUCCESS_REBOOT_REQUIRED)
+               nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"System restart is required for completing the installation");
+         }
+         else
+         {
+            wchar_t buffer[1024];
+            nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"%s package \"%s\" with options \"%s\" installation failed (%s)", type,
+               installation->package.cstr(), installation->options.cstr(), GetSystemErrorText(rc, buffer, 1024));
+         }
+         installation->rc = rc;
+         installation->completed.set();
+      });
+   if (!threadCreated)
    {
-      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"%s package \"%s\" with options \"%s\" installed successfully", msp ? L"MSP" : L"MSI", package, options.cstr());
-      if (rc == ERROR_SUCCESS_REBOOT_REQUIRED)
-         nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"System restart is required for completing the installation");
-      return ERR_SUCCESS;
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Cannot start installation thread for package \"%s\"", package);
+      return ERR_INTERNAL_ERROR;
    }
 
-   wchar_t buffer[1024];
-   nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"%s package \"%s\" with options \"%s\" installation failed (%s)", msp ? L"MSP" : L"MSI", package, options.cstr(), GetSystemErrorText(rc, buffer, 1024));
-   *exitCode = rc;
+   if (!WaitForInstallerCompletion([installation] (uint32_t t) -> bool { return installation->completed.wait(t); }, timeout, session))
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"%s package \"%s\" installation did not finish within %u seconds (installation continues in background)",
+         msp ? L"MSP" : L"MSI", package, timeout / 1000);
+      return ERR_REQUEST_TIMEOUT;
+   }
+
+   if ((installation->rc == ERROR_SUCCESS) || (installation->rc == ERROR_SUCCESS_REBOOT_REQUIRED))
+      return ERR_SUCCESS;
+
+   *exitCode = installation->rc;
    return ERR_EXEC_FAILED;
 }
 
@@ -114,15 +189,16 @@ static bool IsSuccessfulExitCode(const char *packageType, uint32_t exitCode, boo
 }
 
 /**
- * Install package. On installer failure, exit code reported by installer is returned in exitCode.
+ * Install package. On installer failure, exit code reported by installer is returned in exitCode. If session
+ * is not null, keepalive messages are sent to that session while installer is running.
  */
 uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout, uint32_t *exitCode)
 {
 #ifdef _WIN32
    if (!stricmp(packageType, "msi"))
-      return InstallMsiMspPackage(packageFile, command, false, exitCode);
+      return InstallMsiMspPackage(packageFile, command, false, timeout, session, exitCode);
    if (!stricmp(packageType, "msp"))
-      return InstallMsiMspPackage(packageFile, command, true, exitCode);
+      return InstallMsiMspPackage(packageFile, command, true, timeout, session, exitCode);
 #endif
 
    const TCHAR *workingDirectory = nullptr;
@@ -238,7 +314,7 @@ uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, c
       return ERR_EXEC_FAILED;
    }
 
-   if (!executor.waitForCompletion(timeout))
+   if (!WaitForInstallerCompletion([&executor] (uint32_t t) -> bool { return executor.waitForCompletion(t); }, timeout, session))
    {
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Package installer did not finish within %u seconds, command = %s"), timeout / 1000, commandLine.cstr());
       return ERR_REQUEST_TIMEOUT;
