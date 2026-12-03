@@ -147,6 +147,13 @@ uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, c
       commandLine.append(_T("wusa.exe \""));
       commandLine.append(packageFile);
       commandLine.append(_T("\" /quiet"));
+      // In quiet mode wusa restarts system by itself when update requires it, which would happen before
+      // agent reports installation result. Restart is suppressed unless options request restart explicitly.
+      if ((_tcsistr(command, _T("/forcerestart")) == nullptr) && (_tcsistr(command, _T("/warnrestart")) == nullptr) &&
+          (_tcsistr(command, _T("/promptrestart")) == nullptr) && (_tcsistr(command, _T("/norestart")) == nullptr))
+      {
+         commandLine.append(_T(" /norestart"));
+      }
       if (command[0] != 0)
       {
          commandLine.append(_T(" "));
