@@ -128,6 +128,7 @@ import org.netxms.nxmc.modules.objects.views.DhcpView;
 import org.netxms.nxmc.modules.objects.views.Dot1xStatusView;
 import org.netxms.nxmc.modules.objects.views.HardwareInventoryView;
 import org.netxms.nxmc.modules.objects.views.InterfacesView;
+import org.netxms.nxmc.modules.objects.views.LinkLayerNeighborsView;
 import org.netxms.nxmc.modules.objects.views.MaintenanceJournalView;
 import org.netxms.nxmc.modules.objects.views.NetworkServiceView;
 import org.netxms.nxmc.modules.objects.views.NodesView;
@@ -284,6 +285,7 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
       addMainView(new Dot1xStatusView());
       addMainView(new HardwareInventoryView());
       addMainView(new InterfacesView());
+      addMainView(new LinkLayerNeighborsView());
       addMainView(new MaintenanceJournalView());
       addMainView(new NetworkServiceView());
       addMainView(new NodesView());

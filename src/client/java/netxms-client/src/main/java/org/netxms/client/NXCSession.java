@@ -265,6 +265,7 @@ import org.netxms.client.topology.ArpCacheEntry;
 import org.netxms.client.topology.ConnectionHistoryRecord;
 import org.netxms.client.topology.ConnectionPoint;
 import org.netxms.client.topology.FdbEntry;
+import org.netxms.client.topology.LinkLayerNeighborRecord;
 import org.netxms.client.topology.NetworkPath;
 import org.netxms.client.topology.OSPFInfo;
 import org.netxms.client.topology.Route;
@@ -14098,6 +14099,30 @@ public class NXCSession
          varId += 10;
       }
       return fdb;
+   }
+
+   /**
+    * Get link layer neighbor records of given node: neighbors as reported by each data source (driver, LLDP, CDP, NDP, STP, FDB),
+    * including unresolved ones, with result of their resolution to objects. Records are in the order they were collected.
+    *
+    * @param nodeId node object ID
+    * @return list of link layer neighbor records
+    * @throws IOException if socket or file I/O error occurs
+    * @throws NXCException if NetXMS server returns an error (RCC.NO_L2_TOPOLOGY_SUPPORT if topology poll has not built neighbor
+    *            information for this node yet) or operation was timed out
+    */
+   public List<LinkLayerNeighborRecord> getLinkLayerNeighborRecords(long nodeId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_LINK_LAYER_NEIGHBORS);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, nodeId);
+      sendMessage(msg);
+      final NXCPMessage response = waitForRCC(msg.getMessageId());
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<LinkLayerNeighborRecord> records = new ArrayList<LinkLayerNeighborRecord>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 32)
+         records.add(new LinkLayerNeighborRecord(response, fieldId));
+      return records;
    }
 
    /**

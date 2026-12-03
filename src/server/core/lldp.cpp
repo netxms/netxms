@@ -25,7 +25,7 @@
 /**
  * Get LLDP chassis ID subtype value as text
  */
-static const TCHAR *ChassisIdSubtypeAsText(uint32_t chassisIdSubtype)
+const wchar_t *ChassisIdSubtypeAsText(uint32_t chassisIdSubtype)
 {
    switch(chassisIdSubtype)
    {
@@ -50,7 +50,7 @@ static const TCHAR *ChassisIdSubtypeAsText(uint32_t chassisIdSubtype)
 /**
  * Get LLDP port ID subtype value as text
  */
-static const TCHAR *PortIdSubtypeAsText(uint32_t portIdSubtype)
+const wchar_t *PortIdSubtypeAsText(uint32_t portIdSubtype)
 {
    switch(portIdSubtype)
    {

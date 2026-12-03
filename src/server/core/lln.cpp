@@ -556,3 +556,213 @@ shared_ptr<LinkLayerNeighbors> LinkLayerNeighbors::loadFromDatabase(DB_HANDLE hd
       return shared_ptr<LinkLayerNeighbors>();
    return nbs;
 }
+
+/**
+ * Convert LLDP chassis or port ID to text. MAC addresses and network addresses are converted to their usual text
+ * form, IDs consisting of printable characters are returned as is, everything else is returned as hex string.
+ */
+static String LldpIdToText(uint32_t subtype, const BYTE *data, size_t length, uint32_t macAddressSubtype, uint32_t networkAddressSubtype)
+{
+   if (length == 0)
+      return String();
+
+   if (subtype == macAddressSubtype)
+   {
+      // Some devices return MAC address followed by zero bytes
+      bool trailingZeroes = (length >= MAC_ADDR_LENGTH);
+      for(size_t i = MAC_ADDR_LENGTH; (i < length) && trailingZeroes; i++)
+         if (data[i] != 0)
+            trailingZeroes = false;
+      if (trailingZeroes)
+         return MacAddress(data, MAC_ADDR_LENGTH).toString();
+   }
+   else if (subtype == networkAddressSubtype)
+   {
+      // First byte is IANA address family
+      if ((length == 5) && (data[0] == 1))
+      {
+         uint32_t addr;
+         memcpy(&addr, &data[1], 4);
+         return InetAddress(ntohl(addr)).toString();
+      }
+      if ((length == 17) && (data[0] == 2))
+         return InetAddress(&data[1]).toString();
+   }
+
+   size_t textLength = length;
+   while((textLength > 0) && (data[textLength - 1] == 0))
+      textLength--;
+   bool printable = (textLength > 0);
+   for(size_t i = 0; (i < textLength) && printable; i++)
+      if ((data[i] < 0x20) || (data[i] == 0x7F))
+         printable = false;
+   if (printable)
+   {
+      wchar_t text[260];
+      size_t chars = utf8_to_wchar(reinterpret_cast<const char*>(data), textLength, text, 259);
+      text[chars] = 0;
+      return String(text);
+   }
+
+   StringBuffer sb;
+   sb.appendAsHexString(data, length);
+   return sb;
+}
+
+/**
+ * Get remote chassis ID as text. For STP records chassis ID is designated bridge ID, which is returned as priority and MAC address.
+ */
+String LinkLayerObservation::getRemoteChassisIdAsText() const
+{
+   if ((source == LinkLayerDataSource::STP) && (remoteChassisIdLength == 8))
+   {
+      wchar_t buffer[64];
+      nx_swprintf(buffer, 64, L"%u/%s", (static_cast<uint32_t>(remoteChassisId[0]) << 8) | remoteChassisId[1],
+            MacAddress(&remoteChassisId[2], MAC_ADDR_LENGTH).toString().cstr());
+      return String(buffer);
+   }
+   return LldpIdToText(remoteChassisIdSubtype, remoteChassisId, remoteChassisIdLength, 4, 5);
+}
+
+/**
+ * Get remote port ID as text
+ */
+String LinkLayerObservation::getRemotePortIdAsText() const
+{
+   return LldpIdToText(remotePortIdSubtype, remotePortId, remotePortIdLength, 3, 4);
+}
+
+/**
+ * Check if given observation was selected into neighbor list
+ */
+bool LinkLayerNeighbors::isSelected(const LinkLayerObservation& observation) const
+{
+   if (observation.remoteObjectId == 0)
+      return false;
+   for(int i = 0; i < m_connections.size(); i++)
+   {
+      LL_NEIGHBOR_INFO *n = m_connections.get(i);
+      if ((n->ifLocal == observation.localIfIndex) && (n->objectId == observation.remoteObjectId) && (n->ifRemote == observation.remoteIfIndex) && !n->isCached)
+         return true;
+   }
+   return false;
+}
+
+/**
+ * Get interface of remote node referenced by observation (nullptr if remote object is not a node or interface is not known)
+ */
+static shared_ptr<Interface> GetRemoteInterface(const shared_ptr<NetObj>& remoteObject, uint32_t ifIndex)
+{
+   if ((remoteObject == nullptr) || (remoteObject->getObjectClass() != OBJECT_NODE) || (ifIndex == 0))
+      return shared_ptr<Interface>();
+   return static_cast<Node&>(*remoteObject).findInterfaceByIndex(ifIndex);
+}
+
+/**
+ * Fill NXCP message with neighbor records
+ */
+void LinkLayerNeighbors::fillMessage(NXCPMessage *msg, const Node& owner) const
+{
+   msg->setField(VID_NUM_ELEMENTS, m_observations.size());
+   uint32_t fieldId = VID_ELEMENT_LIST_BASE;
+   for(int i = 0; i < m_observations.size(); i++, fieldId += 32)
+   {
+      LinkLayerObservation *o = m_observations.get(i);
+      msg->setField(fieldId, static_cast<int16_t>(o->source));
+      msg->setField(fieldId + 1, static_cast<int16_t>(o->protocol));
+      msg->setField(fieldId + 2, o->isPtToPt);
+      msg->setField(fieldId + 3, o->localPort);
+      msg->setField(fieldId + 4, o->localPortName);
+      msg->setField(fieldId + 5, o->remoteChassisIdSubtype);
+      msg->setField(fieldId + 6, o->getRemoteChassisIdAsText());
+      msg->setField(fieldId + 7, o->remotePortIdSubtype);
+      msg->setField(fieldId + 8, o->getRemotePortIdAsText());
+      msg->setField(fieldId + 9, o->remotePortNumber);
+      msg->setField(fieldId + 10, o->remotePortName);
+      msg->setField(fieldId + 11, o->remoteSystemName);
+      msg->setField(fieldId + 12, o->remoteSystemDescription);
+      msg->setField(fieldId + 13, o->remoteIpAddress);
+      msg->setField(fieldId + 14, o->remoteMacAddress);
+      msg->setField(fieldId + 15, o->localIfIndex);
+      shared_ptr<Interface> localInterface = (o->localIfIndex != 0) ? owner.findInterfaceByIndex(o->localIfIndex) : shared_ptr<Interface>();
+      msg->setField(fieldId + 16, (localInterface != nullptr) ? localInterface->getId() : 0);
+      msg->setField(fieldId + 17, o->remoteObjectId);
+      msg->setField(fieldId + 18, o->remoteIfIndex);
+      shared_ptr<Interface> remoteInterface = GetRemoteInterface(FindObjectById(o->remoteObjectId), o->remoteIfIndex);
+      msg->setField(fieldId + 19, (remoteInterface != nullptr) ? remoteInterface->getId() : 0);
+      msg->setField(fieldId + 20, isSelected(*o));
+   }
+}
+
+/**
+ * Create JSON representation of neighbor record with given index. Empty values are omitted. Resolved remote object
+ * is included only if given user has read access to it.
+ */
+json_t *LinkLayerNeighbors::observationToJson(int index, const Node& owner, uint32_t userId) const
+{
+   LinkLayerObservation *o = m_observations.get(index);
+   if (o == nullptr)
+      return json_null();
+
+   json_t *json = json_object();
+   json_object_set_new(json, "source", json_string_w(GetLinkLayerDataSourceName(o->source)));
+   json_object_set_new(json, "protocol", json_string_w(GetLinkLayerProtocolName(o->protocol)));
+   json_object_set_new(json, "pointToPoint", json_boolean(o->isPtToPt));
+   json_object_set_new(json, "selected", json_boolean(isSelected(*o)));
+
+   json_object_set_new(json, "localPort", json_integer(o->localPort));
+   if (!o->localPortName.isEmpty())
+      json_object_set_new(json, "localPortName", json_string_w(o->localPortName));
+   if (o->localIfIndex != 0)
+   {
+      json_object_set_new(json, "localIfIndex", json_integer(o->localIfIndex));
+      shared_ptr<Interface> localInterface = owner.findInterfaceByIndex(o->localIfIndex);
+      if (localInterface != nullptr)
+      {
+         json_object_set_new(json, "localInterfaceId", json_integer(localInterface->getId()));
+         json_object_set_new(json, "localInterfaceName", json_string_w(localInterface->getName()));
+      }
+   }
+
+   if (o->remoteChassisIdLength > 0)
+   {
+      json_object_set_new(json, "remoteChassisIdSubtype", json_string_w((o->source == LinkLayerDataSource::STP) ? L"bridgeId" : ChassisIdSubtypeAsText(o->remoteChassisIdSubtype)));
+      json_object_set_new(json, "remoteChassisId", json_string_w(o->getRemoteChassisIdAsText()));
+   }
+   if (o->remotePortIdLength > 0)
+   {
+      json_object_set_new(json, "remotePortIdSubtype", json_string_w(PortIdSubtypeAsText(o->remotePortIdSubtype)));
+      json_object_set_new(json, "remotePortId", json_string_w(o->getRemotePortIdAsText()));
+   }
+   if (o->remotePortNumber != 0)
+      json_object_set_new(json, "remotePortNumber", json_integer(o->remotePortNumber));
+   if (!o->remotePortName.isEmpty())
+      json_object_set_new(json, "remotePortName", json_string_w(o->remotePortName));
+   if (!o->remoteSystemName.isEmpty())
+      json_object_set_new(json, "remoteSystemName", json_string_w(o->remoteSystemName));
+   if (!o->remoteSystemDescription.isEmpty())
+      json_object_set_new(json, "remoteSystemDescription", json_string_w(o->remoteSystemDescription));
+   if (o->remoteIpAddress.isValid())
+      json_object_set_new(json, "remoteIpAddress", json_string_w(o->remoteIpAddress.toString()));
+   if (o->remoteMacAddress.isValid())
+      json_object_set_new(json, "remoteMacAddress", o->remoteMacAddress.toJson());
+
+   shared_ptr<NetObj> remoteObject = (o->remoteObjectId != 0) ? FindObjectById(o->remoteObjectId) : shared_ptr<NetObj>();
+   if ((remoteObject != nullptr) && remoteObject->checkAccessRights(userId, OBJECT_ACCESS_READ))
+   {
+      json_object_set_new(json, "remoteObjectId", json_integer(o->remoteObjectId));
+      json_object_set_new(json, "remoteObjectName", json_string_w(remoteObject->getName()));
+      json_object_set_new(json, "remoteObjectClass", json_string(NetObj::getObjectClassNameA(remoteObject->getObjectClass())));
+      if (o->remoteIfIndex != 0)
+      {
+         json_object_set_new(json, "remoteIfIndex", json_integer(o->remoteIfIndex));
+         shared_ptr<Interface> remoteInterface = GetRemoteInterface(remoteObject, o->remoteIfIndex);
+         if (remoteInterface != nullptr)
+         {
+            json_object_set_new(json, "remoteInterfaceId", json_integer(remoteInterface->getId()));
+            json_object_set_new(json, "remoteInterfaceName", json_string_w(remoteInterface->getName()));
+         }
+      }
+   }
+   return json;
+}

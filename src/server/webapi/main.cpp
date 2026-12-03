@@ -392,6 +392,7 @@ int H_SoftwareInventory(Context *context);
 int H_UserSessions(Context *context);
 int H_RoutingTable(Context *context);
 int H_SwitchForwardingDatabase(Context *context);
+int H_LinkLayerNeighbors(Context *context);
 int H_Users(Context *context);
 int H_UserDetails(Context *context);
 int H_UserCreate(Context *context);
@@ -1143,6 +1144,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/objects/:object-id/routing-table")
       .GET(H_RoutingTable)
+      .build();
+   RouteBuilder("v1/objects/:object-id/link-layer-neighbors")
+      .GET(H_LinkLayerNeighbors)
       .build();
    RouteBuilder("v1/objects/:object-id/switch-forwarding-database")
       .GET(H_SwitchForwardingDatabase)

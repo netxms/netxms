@@ -18,6 +18,7 @@
  */
 package org.netxms.tests;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.io.IOException;
@@ -37,7 +38,9 @@ import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objects.Node;
 import org.netxms.client.objects.Subnet;
 import org.netxms.client.objects.Zone;
+import org.netxms.client.constants.RCC;
 import org.netxms.client.topology.FdbEntry;
+import org.netxms.client.topology.LinkLayerNeighborRecord;
 import org.netxms.client.topology.Route;
 import org.netxms.utilities.TestHelper;
 
@@ -115,6 +118,32 @@ public class TopologyTest extends AbstractSessionTest
       for(FdbEntry e : fdb)
          System.out.println(e.toString());
 
+   }
+
+   @Test
+   public void testLinkLayerNeighborRecords() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+      Node node = TestHelper.getTopologyNode(session);
+      assertNotNull(node);
+
+      try
+      {
+         List<LinkLayerNeighborRecord> records = session.getLinkLayerNeighborRecords(node.getObjectId());
+         for(LinkLayerNeighborRecord r : records)
+         {
+            assertNotNull(r.getSource());
+            assertNotNull(r.getProtocol());
+            System.out.println(r.getSource() + " " + r.getProtocol() + " local=" + r.getLocalPort() + "/" + r.getLocalIfIndex() + " remote=" +
+                  r.getRemoteSystemName() + " " + r.getRemoteChassisId() + " " + r.getRemotePortId() + " -> " + r.getRemoteObjectId() + "/" +
+                  r.getRemoteIfIndex() + (r.isSelected() ? " (selected)" : ""));
+         }
+      }
+      catch(NXCException e)
+      {
+         // Topology poll may not have built neighbor information for test node yet
+         assertEquals(RCC.NO_L2_TOPOLOGY_SUPPORT, e.getErrorCode());
+      }
    }
 
    @Test

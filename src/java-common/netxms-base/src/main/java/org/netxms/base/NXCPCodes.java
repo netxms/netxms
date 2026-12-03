@@ -590,6 +590,7 @@ public class NXCPCodes
    public static final int CMD_GET_DHCP_LEASES = 0x023C;
    public static final int CMD_GET_AGENT_LOG_FILE = 0x023D;
    public static final int CMD_GET_FIRMWARE_PLATFORMS = 0x023E;
+   public static final int CMD_GET_LINK_LAYER_NEIGHBORS = 0x023F;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;

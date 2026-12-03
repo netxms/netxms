@@ -642,7 +642,7 @@ static void HandleShowTopologyCommand(ServerConsole *console, const wchar_t *arg
       if (remoteSystem.isEmpty())
       {
          if (o->remoteChassisIdLength > 0)
-            remoteSystem = BuildLldpId(o->remoteChassisIdSubtype, o->remoteChassisId, o->remoteChassisIdLength);
+            remoteSystem = o->getRemoteChassisIdAsText();
          else if (o->remoteIpAddress.isValid())
             remoteSystem = o->remoteIpAddress.toString();
          else if (o->remoteMacAddress.isValid())
@@ -653,7 +653,7 @@ static void HandleShowTopologyCommand(ServerConsole *console, const wchar_t *arg
       if (remotePort.isEmpty())
       {
          if (o->remotePortIdLength > 0)
-            remotePort = BuildLldpId(o->remotePortIdSubtype, o->remotePortId, o->remotePortIdLength);
+            remotePort = o->getRemotePortIdAsText();
          else if (o->remotePortNumber != 0)
             remotePort.append(o->remotePortNumber);
       }
@@ -669,8 +669,8 @@ static void HandleShowTopologyCommand(ServerConsole *console, const wchar_t *arg
          resolved.append(o->remoteIfIndex);
       }
 
-      ConsolePrintf(console, L"%-10s | %10u | %7u | %-30s | %-20s | %s\n", GetLinkLayerDataSourceName(o->source), o->localPort, o->localIfIndex,
-         remoteSystem.cstr(), remotePort.cstr(), resolved.cstr());
+      ConsolePrintf(console, L"%-10s | %10u | %7u | %-30s | %-20s | %s%s\n", GetLinkLayerDataSourceName(o->source), o->localPort, o->localIfIndex,
+         remoteSystem.cstr(), remotePort.cstr(), resolved.cstr(), nbs->isSelected(*o) ? L" (selected)" : L"");
    }
    ConsoleWrite(console, L"\n");
 }

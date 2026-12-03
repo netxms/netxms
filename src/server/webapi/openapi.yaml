@@ -10451,6 +10451,43 @@ paths:
           description: Object does not exist, is not a node, or the OTLP module is not loaded
       security:
         - BearerAuth: []
+  /v1/objects/{object-id}/link-layer-neighbors:
+    get:
+      operationId: getLinkLayerNeighbors
+      summary: Get link layer neighbor records of node
+      description: >-
+        List link layer neighbors of the given node as reported by each data source (network device driver, LLDP,
+        CDP, NDP, spanning tree, switch forwarding database), including neighbors that could not be resolved to
+        monitored objects. Each record shows how it was resolved and whether it was selected into the neighbor list
+        used for topology. Records are in the order they were collected; when sources disagree, the source collected
+        first wins. Returns `available` false and an empty list when topology poll has not built neighbor
+        information for this node yet.
+      tags:
+        - Objects
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Node object ID
+      responses:
+        '200':
+          description: Link layer neighbor records retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkLayerNeighbors'
+        '400':
+          description: Invalid object ID or object is not a node
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have read access to given object
+        '404':
+          description: Object with given ID does not exist
+      security:
+        - BearerAuth: []
   /v1/objects/{object-id}/switch-forwarding-database:
     get:
       operationId: getSwitchForwardingDatabase
@@ -23007,6 +23044,115 @@ components:
         protocolText:
           type: string
           description: Textual representation of the routing protocol
+    LinkLayerNeighbors:
+      type: object
+      description: Link layer neighbor records of a node
+      properties:
+        available:
+          type: boolean
+          description: False when topology poll has not built neighbor information for this node yet
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/LinkLayerNeighborRecord'
+    LinkLayerNeighborRecord:
+      type: object
+      description: >-
+        Link layer neighbor as reported by single data source, with result of its resolution to monitored objects.
+        Properties without value are omitted.
+      required:
+        - source
+        - protocol
+        - pointToPoint
+        - selected
+        - localPort
+      properties:
+        source:
+          type: string
+          enum: [DRIVER, LLDP, LLDP-V2, LLDP-AGENT, CDP, NDP, STP, FDB]
+          description: >-
+            Data source: network device driver, LLDP-MIB, LLDP-V2-MIB, LLDP table provided by agent, CISCO-CDP-MIB,
+            Nortel topology MIB, spanning tree port table, or single MAC address on switch port in forwarding database
+        protocol:
+          type: string
+          description: Discovery protocol reported for the neighbor (LLDP, CDP, NDP, STP, FDB, ...)
+        pointToPoint:
+          type: boolean
+          description: True if the link is point-to-point
+        selected:
+          type: boolean
+          description: True if this record was selected into the neighbor list used for topology
+        localPort:
+          type: integer
+          description: >-
+            Local port as reported by the source: LLDP local port number, interface index (driver, agent LLDP, CDP,
+            FDB), bridge port (STP), or slot in high 16 bits and port in low 16 bits (NDP)
+        localPortName:
+          type: string
+          description: Local interface name as reported by the source (agent LLDP)
+        localIfIndex:
+          type: integer
+          description: Index of resolved local interface. Omitted when local interface could not be resolved.
+        localInterfaceId:
+          type: integer
+          description: ID of resolved local interface object
+        localInterfaceName:
+          type: string
+          description: Name of resolved local interface object
+        remoteChassisIdSubtype:
+          type: string
+          description: LLDP chassis ID subtype (macAddress, networkAddress, local, ...), or bridgeId for STP records
+        remoteChassisId:
+          type: string
+          description: >-
+            Remote chassis ID in text form: MAC or IP address, text, or hex string for binary values. For STP records
+            designated bridge ID as priority/MAC.
+        remotePortIdSubtype:
+          type: string
+          description: LLDP port ID subtype (interfaceName, macAddress, local, ...)
+        remotePortId:
+          type: string
+          description: Remote port ID in text form
+        remotePortNumber:
+          type: integer
+          description: >-
+            Remote port number: designated port (STP), slot in high 16 bits and port in low 16 bits (NDP), or
+            interface index (driver)
+        remotePortName:
+          type: string
+          description: Remote port description (LLDP), device port (CDP), or interface name (driver)
+        remoteSystemName:
+          type: string
+          description: Remote system name (LLDP), device ID (CDP), or system or DNS name (driver)
+        remoteSystemDescription:
+          type: string
+          description: Remote system description (LLDP) or platform (CDP)
+        remoteIpAddress:
+          type: string
+          description: Remote management address (CDP, NDP, driver)
+        remoteMacAddress:
+          type: string
+          description: Remote MAC address in colon-separated notation (FDB, driver), or MAC address part of designated bridge ID (STP)
+        remoteObjectId:
+          type: integer
+          description: >-
+            ID of the node or access point the record was resolved to. Omitted when the record was not resolved or the
+            caller has no read access to the object.
+        remoteObjectName:
+          type: string
+          description: Name of resolved remote object
+        remoteObjectClass:
+          type: string
+          description: Class of resolved remote object
+        remoteIfIndex:
+          type: integer
+          description: Index of resolved remote interface
+        remoteInterfaceId:
+          type: integer
+          description: ID of resolved remote interface object
+        remoteInterfaceName:
+          type: string
+          description: Name of resolved remote interface object
     SwitchForwardingDatabase:
       type: object
       description: Switch forwarding database (FDB) of a node

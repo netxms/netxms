@@ -438,6 +438,29 @@ int H_SwitchForwardingDatabase(Context *context)
 }
 
 /**
+ * Handler for GET /v1/objects/:object-id/link-layer-neighbors
+ */
+int H_LinkLayerNeighbors(Context *context)
+{
+   int httpCode;
+   shared_ptr<Node> node = LoadNodeForTableRequest(context, &httpCode);
+   if (node == nullptr)
+      return httpCode;
+
+   json_t *records = json_array();
+   shared_ptr<LinkLayerNeighbors> nbs = node->getLinkLayerNeighbors();
+   for(int i = 0; (nbs != nullptr) && (i < nbs->getObservationCount()); i++)
+      json_array_append_new(records, nbs->observationToJson(i, *node, context->getUserId()));
+
+   json_t *output = json_object();
+   json_object_set_new(output, "available", json_boolean(nbs != nullptr));
+   json_object_set_new(output, "records", records);
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
  * Load node, access point, or wireless domain for wireless information request
  */
 static shared_ptr<NetObj> LoadWirelessObject(Context *context, int *httpCode)

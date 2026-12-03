@@ -1858,6 +1858,9 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_GET_SWITCH_FDB:
          getSwitchForwardingDatabase(*request);
          break;
+      case CMD_GET_LINK_LAYER_NEIGHBORS:
+         getLinkLayerNeighbors(*request);
+         break;
       case CMD_GET_ROUTING_TABLE:
          getRoutingTable(*request);
          break;
@@ -16113,6 +16116,43 @@ void ClientSession::getSwitchForwardingDatabase(const NXCPMessage& request)
 
    // Send response
    sendMessage(&response);
+}
+
+/**
+ * Get link layer neighbor records of a node
+ */
+void ClientSession::getLinkLayerNeighbors(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+
+   shared_ptr<NetObj> node = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID), OBJECT_NODE);
+   if (node != nullptr)
+   {
+      if (node->checkAccessRights(m_userId, OBJECT_ACCESS_READ))
+      {
+         shared_ptr<LinkLayerNeighbors> nbs = static_cast<Node&>(*node).getLinkLayerNeighbors();
+         if (nbs != nullptr)
+         {
+            response.setField(VID_RCC, RCC_SUCCESS);
+            nbs->fillMessage(&response, static_cast<Node&>(*node));
+         }
+         else
+         {
+            response.setField(VID_RCC, RCC_NO_L2_TOPOLOGY_SUPPORT);
+         }
+      }
+      else
+      {
+         response.setField(VID_RCC, RCC_ACCESS_DENIED);
+         writeAuditLog(AUDIT_OBJECTS, false, node->getId(), L"Access denied on reading link layer neighbors");
+      }
+   }
+   else
+   {
+      response.setField(VID_RCC, RCC_INVALID_OBJECT_ID);
+   }
+
+   sendMessage(response);
 }
 
 /**

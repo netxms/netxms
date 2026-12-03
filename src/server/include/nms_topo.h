@@ -203,7 +203,7 @@ enum class LinkLayerDataSource
  * Link layer neighbor as reported by single source, together with result of its resolution to objects.
  * Fields not provided by the source are left empty.
  */
-struct LinkLayerObservation
+struct NXCORE_EXPORTABLE LinkLayerObservation
 {
    LinkLayerDataSource source;
    LinkLayerProtocol protocol;
@@ -249,17 +249,22 @@ struct LinkLayerObservation
    {
       remoteChassisIdSubtype = subtype;
       remoteChassisIdLength = MIN(length, sizeof(remoteChassisId));
-      memcpy(remoteChassisId, id, remoteChassisIdLength);
+      if (remoteChassisIdLength > 0)
+         memcpy(remoteChassisId, id, remoteChassisIdLength);
    }
 
    void setRemotePortId(uint32_t subtype, const BYTE *id, size_t length)
    {
       remotePortIdSubtype = subtype;
       remotePortIdLength = MIN(length, sizeof(remotePortId));
-      memcpy(remotePortId, id, remotePortIdLength);
+      if (remotePortIdLength > 0)
+         memcpy(remotePortId, id, remotePortIdLength);
    }
 
    bool equals(const LinkLayerObservation& other) const;
+
+   String getRemoteChassisIdAsText() const;
+   String getRemotePortIdAsText() const;
 };
 
 #ifdef _WIN32
@@ -287,6 +292,10 @@ public:
    bool saveToDatabase(DB_HANDLE hdb, uint32_t nodeId) const;
 
    bool equals(const LinkLayerNeighbors& other) const;
+
+   bool isSelected(const LinkLayerObservation& observation) const;
+   void fillMessage(NXCPMessage *msg, const Node& owner) const;
+   json_t *observationToJson(int index, const Node& owner, uint32_t userId) const;
 
    void addObservation(LinkLayerObservation *observation)
    {
@@ -586,6 +595,8 @@ void ResolveNDPNeighbor(Node *node, LinkLayerObservation *observation);
 void ResolveCDPNeighbor(Node *node, LinkLayerObservation *observation);
 void ResolveSTPNeighbor(Node *node, LinkLayerObservation *observation);
 String BuildLldpId(uint32_t type, const BYTE *data, size_t length);
+const wchar_t *ChassisIdSubtypeAsText(uint32_t chassisIdSubtype);
+const wchar_t *PortIdSubtypeAsText(uint32_t portIdSubtype);
 
 const wchar_t NXCORE_EXPORTABLE *STPPortStateToText(SpanningTreePortState state);
 
