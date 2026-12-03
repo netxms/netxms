@@ -9418,6 +9418,11 @@ void ClientSession::deployPackage(const NXCPMessage& request)
          for(int i = 0; i < nodeList.size(); i++)
          {
             Node *node = nodeList.get(i);
+            if (node->getStatus() == STATUS_UNMANAGED)
+            {
+               debugPrintf(5, L"Deployment of package [%u] skipped for unmanaged node \"%s\" [%u]", packageId, node->getName(), node->getId());
+               continue;
+            }
             auto job = make_shared<PackageDeploymentJob>(node->getId(), m_userId, now, package);
             if (job->createDatabaseRecord())
             {
