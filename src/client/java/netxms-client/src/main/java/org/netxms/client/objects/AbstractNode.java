@@ -226,6 +226,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    protected int icmpMaxResponseTime;
    protected int icmpAverageResponseTime;
    protected int icmpPacketLoss;
+   protected int icmpJitter;
    protected ChassisPlacement chassisPlacement;
    protected int etherNetIpPort;
    protected InetAddress etherNetIpAddress;
@@ -376,6 +377,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
       icmpMaxResponseTime = msg.getFieldAsInt32(NXCPCodes.VID_ICMP_MAX_RESPONSE_TIME);
       icmpMinResponseTime = msg.getFieldAsInt32(NXCPCodes.VID_ICMP_MIN_RESPONSE_TIME);
       icmpPacketLoss = msg.getFieldAsInt32(NXCPCodes.VID_ICMP_PACKET_LOSS);
+      icmpJitter = msg.getFieldAsInt32(NXCPCodes.VID_ICMP_JITTER);
       etherNetIpPort = msg.getFieldAsInt32(NXCPCodes.VID_ETHERNET_IP_PORT);
       etherNetIpAddress = msg.getFieldAsInetAddress(NXCPCodes.VID_ETHERNET_IP_ADDRESS);
       cipDeviceType = msg.getFieldAsInt32(NXCPCodes.VID_CIP_DEVICE_TYPE);
@@ -1550,9 +1552,10 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    }
 
    /**
-    * Check if ICMP statistics is collected for this node.
+    * Check if ICMP statistics of primary IP address is available for this node (collection is enabled and at least one
+    * ICMP poll result is recorded).
     * 
-    * @return true if ICMP statistics is collected for this node
+    * @return true if ICMP statistics is available for this node
     */
    public boolean isIcmpStatisticsCollected()
    {
@@ -1597,6 +1600,16 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    public int getIcmpPacketLoss()
    {
       return icmpPacketLoss;
+   }
+
+   /**
+    * Get ICMP response time jitter (average difference between consecutive response times) in milliseconds.
+    *
+    * @return ICMP response time jitter in milliseconds
+    */
+   public int getIcmpJitter()
+   {
+      return icmpJitter;
    }
 
    /**

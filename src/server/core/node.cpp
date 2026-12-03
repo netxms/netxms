@@ -11228,17 +11228,17 @@ void Node::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
    msg->setField(VID_RACK_ORIENTATION, static_cast<int16_t>(m_rackOrientation));
    msg->setField(VID_ICMP_COLLECTION_MODE, static_cast<int16_t>(m_icmpStatCollectionMode));
    msg->setFieldFromUtf8String(VID_CHASSIS_PLACEMENT, m_chassisPlacementConf);
-   if (isIcmpStatCollectionEnabled() && (m_icmpStatCollectors != nullptr) && m_ipAddress.isValidUnicast())
+   // Statistics of the primary address are reported only after at least one ICMP poll result is recorded
+   IcmpStatCollector *collector = (isIcmpStatCollectionEnabled() && (m_icmpStatCollectors != nullptr) && m_ipAddress.isValidUnicast()) ?
+            m_icmpStatCollectors->get(L"PRI") : nullptr;
+   if ((collector != nullptr) && !collector->empty())
    {
-      IcmpStatCollector *collector = m_icmpStatCollectors->get(L"PRI");
-      if (collector != nullptr)
-      {
-         msg->setField(VID_ICMP_LAST_RESPONSE_TIME, collector->last());
-         msg->setField(VID_ICMP_MIN_RESPONSE_TIME, collector->min());
-         msg->setField(VID_ICMP_MAX_RESPONSE_TIME, collector->max());
-         msg->setField(VID_ICMP_AVG_RESPONSE_TIME, collector->average());
-         msg->setField(VID_ICMP_PACKET_LOSS, collector->packetLoss());
-      }
+      msg->setField(VID_ICMP_LAST_RESPONSE_TIME, collector->last());
+      msg->setField(VID_ICMP_MIN_RESPONSE_TIME, collector->min());
+      msg->setField(VID_ICMP_MAX_RESPONSE_TIME, collector->max());
+      msg->setField(VID_ICMP_AVG_RESPONSE_TIME, collector->average());
+      msg->setField(VID_ICMP_PACKET_LOSS, collector->packetLoss());
+      msg->setField(VID_ICMP_JITTER, collector->jitter());
       msg->setField(VID_HAS_ICMP_DATA, true);
    }
    else

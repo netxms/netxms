@@ -142,6 +142,7 @@ public class Communications extends TableElement
             {
                addPair(i18n.tr("ICMP average response time"), node.getIcmpAverageResponseTime() + " ms");
                addPair(i18n.tr("ICMP packet loss"), node.getIcmpPacketLoss() + "%");
+               addPair(i18n.tr("ICMP jitter"), node.getIcmpJitter() + " ms");
             }
 				break;
          case AbstractObject.OBJECT_SENSOR:

@@ -1889,6 +1889,7 @@ __PACK_END__
 #define VID_NUM_NOT_ASSESSABLE      ((uint32_t)1096)
 #define VID_NUM_NOT_EVALUATED       ((uint32_t)1097)
 #define VID_OS_HOSTNAME             ((uint32_t)1098)
+#define VID_ICMP_JITTER             ((uint32_t)1099)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)
