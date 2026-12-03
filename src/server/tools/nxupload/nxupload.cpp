@@ -113,11 +113,14 @@ static int UpgradeAgent(AgentConnection *conn, const TCHAR *pszPkgName, RSA_KEY 
  */
 static int InstallPackage(AgentConnection *conn, const TCHAR *pszPkgName)
 {
-   uint32_t rcc = conn->installPackage(pszPkgName, s_packageType, s_packageOptions, s_installationTimeout * 1000);
+   uint32_t exitCode;
+   uint32_t rcc = conn->installPackage(pszPkgName, s_packageType, s_packageOptions, s_installationTimeout * 1000, &exitCode);
    if (s_verbose)
    {
       if (rcc == ERR_SUCCESS)
          _tprintf(_T("Package installation completed successfully\n"));
+      else if (exitCode != 0)
+         _ftprintf(stderr, _T("Cannot install package (installer failed with exit code %u (0x%08X))\n"), exitCode, exitCode);
       else
          _ftprintf(stderr, _T("Cannot install package (%d: %s)\n"), rcc, AgentErrorCodeToText(rcc));
    }

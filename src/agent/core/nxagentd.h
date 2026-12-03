@@ -431,7 +431,7 @@ private:
    void action(NXCPMessage *request, NXCPMessage *response);
    void recvFile(NXCPMessage *request, NXCPMessage *response);
    uint32_t setupAgentUpgrade(NXCPMessage *request);
-   uint32_t installPackage(NXCPMessage *request);
+   void installPackage(const NXCPMessage& request, NXCPMessage *response);
    uint32_t upgrade(NXCPMessage *request);
    uint32_t setupProxyConnection(NXCPMessage *pRequest);
    void setupTcpProxy(NXCPMessage *request, NXCPMessage *response);

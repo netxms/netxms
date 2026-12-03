@@ -2352,9 +2352,12 @@ uint32_t AgentConnection::startUpgrade(const TCHAR *pkgName, uint32_t transferId
 
 /**
  * Send package installation command. Timeout (in milliseconds) is passed to agent as maximum installer execution time.
+ * Exit code of failed installer is returned in exitCode (0 if installer did not run to completion or agent does not report it).
  */
-uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgType, const TCHAR *command, uint32_t timeout)
+uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgType, const TCHAR *command, uint32_t timeout, uint32_t *exitCode)
 {
+   *exitCode = 0;
+
    if (!m_isConnected)
       return ERR_NOT_CONNECTED;
 
@@ -2383,6 +2386,7 @@ uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgT
       if (response != nullptr)
       {
          uint32_t rcc = response->getFieldAsUInt32(VID_RCC);
+         *exitCode = response->getFieldAsUInt32(VID_EXECUTION_RESULT);
          delete response;
          return rcc;
       }

@@ -31,7 +31,7 @@
 /**
  * Install MSI package
  */
-static uint32_t InstallMsiMspPackage(const wchar_t *package, const wchar_t *userOptions, bool msp)
+static uint32_t InstallMsiMspPackage(const wchar_t *package, const wchar_t *userOptions, bool msp, uint32_t *exitCode)
 {
    MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
 
@@ -55,6 +55,7 @@ static uint32_t InstallMsiMspPackage(const wchar_t *package, const wchar_t *user
 
    wchar_t buffer[1024];
    nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"%s package \"%s\" with options \"%s\" installation failed (%s)", msp ? L"MSP" : L"MSI", package, options.cstr(), GetSystemErrorText(rc, buffer, 1024));
+   *exitCode = rc;
    return ERR_EXEC_FAILED;
 }
 
@@ -68,7 +69,8 @@ class PackageInstallerProcessExecutor : public ProcessExecutor
 protected:
    virtual void onOutput(const char *text, size_t length) override
    {
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("Installer output: %hs"), text);
+      if (length > 0)
+         nxlog_debug_tag(DEBUG_TAG, 4, _T("Installer output: %hs"), text);
    }
 
 public:
@@ -79,15 +81,48 @@ public:
 };
 
 /**
- * Install package
+ * Check if installer exit code indicates successful installation. Sets restartRequired to true if installer reported that
+ * system restart is needed to complete installation.
  */
-uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout)
+static bool IsSuccessfulExitCode(const char *packageType, uint32_t exitCode, bool *restartRequired)
+{
+   *restartRequired = false;
+   if (exitCode == 0)
+      return true;
+
+#ifdef _WIN32
+   // Windows Installer convention, followed by wusa.exe and most setup programs
+   if ((exitCode == ERROR_SUCCESS_REBOOT_REQUIRED) || (exitCode == ERROR_SUCCESS_REBOOT_INITIATED))
+   {
+      *restartRequired = true;
+      return true;
+   }
+   if (!stricmp(packageType, "msu"))
+   {
+      if (exitCode == 0x00240005)   // WU_S_REBOOT_REQUIRED
+      {
+         *restartRequired = true;
+         return true;
+      }
+      if (exitCode == 0x00240006)   // WU_S_ALREADY_INSTALLED
+         return true;
+   }
+#endif
+
+   // unzip reports warnings with exit code 1, files are extracted
+   return !stricmp(packageType, "zip") && (exitCode == 1);
+}
+
+/**
+ * Install package. On installer failure, exit code reported by installer is returned in exitCode.
+ */
+uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout, uint32_t *exitCode)
 {
 #ifdef _WIN32
    if (!stricmp(packageType, "msi"))
-      return InstallMsiMspPackage(packageFile, command, false);
+      return InstallMsiMspPackage(packageFile, command, false, exitCode);
    if (!stricmp(packageType, "msp"))
-      return InstallMsiMspPackage(packageFile, command, true);
+      return InstallMsiMspPackage(packageFile, command, true, exitCode);
 #endif
 
    const TCHAR *workingDirectory = nullptr;
@@ -196,12 +231,23 @@ uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, c
       return ERR_EXEC_FAILED;
    }
 
-   if (executor.waitForCompletion(timeout))
+   if (!executor.waitForCompletion(timeout))
    {
-      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Package installer successfully completed, command = %s"), commandLine.cstr());
-      return ERR_SUCCESS;
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Package installer did not finish within %u seconds, command = %s"), timeout / 1000, commandLine.cstr());
+      return ERR_REQUEST_TIMEOUT;
    }
 
-   nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Package installer did not finish within %u seconds, command = %s"), timeout / 1000, commandLine.cstr());
-   return ERR_REQUEST_TIMEOUT;
+   uint32_t installerExitCode = executor.getExitCode();
+   bool restartRequired;
+   if (!IsSuccessfulExitCode(packageType, installerExitCode, &restartRequired))
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Package installer failed with exit code %u (0x%08X), command = %s"), installerExitCode, installerExitCode, commandLine.cstr());
+      *exitCode = installerExitCode;
+      return ERR_EXEC_FAILED;
+   }
+
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Package installer successfully completed with exit code %u, command = %s"), installerExitCode, commandLine.cstr());
+   if (restartRequired)
+      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("System restart is required for completing the installation"));
+   return ERR_SUCCESS;
 }

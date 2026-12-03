@@ -838,7 +838,8 @@ void PackageDeploymentJob::execute()
       uint32_t timeout = ConfigReadULong(L"PackageDeployment.InstallationTimeout", 600);
       if (timeout < 30)
          timeout = 30;
-      rcc = agentConn->installPackage(m_packageFile, m_packageType, (m_command.charAt(0) == '@') ? node->expandText(m_command.cstr() + 1) : m_command, timeout * 1000);
+      uint32_t exitCode;
+      rcc = agentConn->installPackage(m_packageFile, m_packageType, (m_command.charAt(0) == '@') ? node->expandText(m_command.cstr() + 1) : m_command, timeout * 1000, &exitCode);
       if (rcc == ERR_SUCCESS)
       {
          success = true;
@@ -846,9 +847,18 @@ void PackageDeploymentJob::execute()
       else
       {
          success = false;
-         const wchar_t *errorMessage = AgentErrorCodeToText(rcc);
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("PackageDeploymentJob::execute(): installation of package \"%s\" [%u] failed on node \"%s\" [%u] (%s)"),
-            m_packageFile.cstr(), m_packageId, node->getName(), node->getId(), errorMessage);
+         StringBuffer errorMessage;
+         if (exitCode != 0)
+         {
+            // Large exit codes are usually Windows error codes or HRESULTs, which are easier to recognize in hex
+            errorMessage.appendFormattedString((exitCode > 0xFFFF) ? L"Installer failed with exit code 0x%08X" : L"Installer failed with exit code %u", exitCode);
+         }
+         else
+         {
+            errorMessage.append(AgentErrorCodeToText(rcc));
+         }
+         nxlog_debug_tag(DEBUG_TAG, 5, L"PackageDeploymentJob::execute(): installation of package \"%s\" [%u] failed on node \"%s\" [%u] (%s)",
+            m_packageFile.cstr(), m_packageId, node->getName(), node->getId(), errorMessage.cstr());
          markAsFailed(errorMessage, false);
       }
    }

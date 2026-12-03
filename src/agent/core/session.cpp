@@ -39,7 +39,7 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session);
 void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId);
 void FlushPendingNotifications(uint64_t serverId);
 void SetLocalSystemTime(int64_t newTime);
-uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout);
+uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout, uint32_t *exitCode);
 void NotifyExtSubagentsOnComponentToken(const AgentComponentToken *token);
 
 extern VolatileCounter g_authenticationFailures;
@@ -691,7 +691,7 @@ void CommSession::processCommand(NXCPMessage *request)
             recvFile(request, &response);
             break;
          case CMD_INSTALL_PACKAGE:
-            response.setField(VID_RCC, installPackage(request));
+            installPackage(*request, &response);
             break;
          case CMD_SETUP_AGENT_UPGRADE:
             response.setField(VID_RCC, setupAgentUpgrade(request));
@@ -1440,33 +1440,38 @@ uint32_t CommSession::upgrade(NXCPMessage *request)
 }
 
 /**
- * Install package previously uploaded to the file store
+ * Install package previously uploaded to the file store. If installer fails, its exit code is returned in VID_EXECUTION_RESULT.
  */
-uint32_t CommSession::installPackage(NXCPMessage *request)
+void CommSession::installPackage(const NXCPMessage& request, NXCPMessage *response)
 {
    if (!m_masterServer)
    {
       writeLog(NXLOG_WARNING, _T("Package installation request from server which is not master (installation will not start)"));
-      return ERR_ACCESS_DENIED;
+      response->setField(VID_RCC, ERR_ACCESS_DENIED);
+      return;
    }
 
    char packageType[16] = "";
-   request->getFieldAsMBString(VID_PACKAGE_TYPE, packageType, 16);
+   request.getFieldAsMBString(VID_PACKAGE_TYPE, packageType, 16);
 
    TCHAR packageName[MAX_PATH] = _T("");
-   request->getFieldAsString(VID_FILE_NAME, packageName, MAX_PATH);
+   request.getFieldAsString(VID_FILE_NAME, packageName, MAX_PATH);
    TCHAR fullPath[MAX_PATH];
    BuildFullPath(packageName, fullPath);
 
    // Agent's own default is used when server does not send installation timeout
-   uint32_t timeout = request->getFieldAsUInt32(VID_TIMEOUT);
+   uint32_t timeout = request.getFieldAsUInt32(VID_TIMEOUT);
    if (timeout == 0)
       timeout = std::max(g_config->getValueAsUInt(_T("/CORE/PackageInstallationTimeout"), 600), 30u) * 1000;
 
-   TCHAR *command = request->getFieldAsString(VID_COMMAND);
-   uint32_t rcc = InstallSoftwarePackage(this, packageType, fullPath, command, timeout);
+   TCHAR *command = request.getFieldAsString(VID_COMMAND);
+   uint32_t exitCode = 0;
+   uint32_t rcc = InstallSoftwarePackage(this, packageType, fullPath, command, timeout, &exitCode);
    MemFree(command);
-   return rcc;
+
+   response->setField(VID_RCC, rcc);
+   if (exitCode != 0)
+      response->setField(VID_EXECUTION_RESULT, exitCode);
 }
 
 /**
