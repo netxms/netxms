@@ -2740,7 +2740,7 @@ bool NXCORE_EXPORTABLE CreateObjectAccessSnapshot(uint32_t userId, int objClass)
             {
                auto e = accessList.get(i);
                DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, e->userId);
-               DBBind(hStmt, 3, DB_SQLTYPE_BIGINT, e->accessRights);
+               DBBind(hStmt, 3, DB_SQLTYPE_BIGINT, static_cast<int64_t>(e->accessRights));
                success = DBExecute(hStmt);
             }
             DBFreeStatement(hStmt);
