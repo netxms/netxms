@@ -5787,6 +5787,12 @@ void LIBNETXMS_EXPORTABLE nxlog_debug_tag_object(const TCHAR *tag, UINT32 object
 void LIBNETXMS_EXPORTABLE nxlog_debug_tag_object2(const TCHAR *tag, UINT32 objectId, int level, const TCHAR *format, va_list args);
 bool LIBNETXMS_EXPORTABLE nxlog_set_rotation_policy(int rotationMode, UINT64 maxLogSize, int historySize, const TCHAR *dailySuffix);
 bool LIBNETXMS_EXPORTABLE nxlog_rotate();
+/**
+ * Lowest debug level whose output may contain sensitive information (credentials, keys, message and query contents).
+ * Debug levels from this one and above are intended only for short-term troubleshooting.
+ */
+#define NXLOG_SENSITIVE_DEBUG_LEVEL 7
+
 void LIBNETXMS_EXPORTABLE nxlog_set_debug_level(int level);
 void LIBNETXMS_EXPORTABLE nxlog_set_debug_level_tag(const TCHAR *tags, int level, bool replace = true);
 void LIBNETXMS_EXPORTABLE nxlog_set_debug_level_tag(const char *definition);
@@ -5811,6 +5817,9 @@ struct DebugTagInfo
 };
 
 ObjectArray<DebugTagInfo> LIBNETXMS_EXPORTABLE *nxlog_get_all_debug_tags();
+
+String LIBNETXMS_EXPORTABLE nxlog_get_sensitive_debug_level_warning(int level, const TCHAR *tag);
+void LIBNETXMS_EXPORTABLE nxlog_write_sensitive_debug_level_warnings();
 
 typedef void (*NxLogDebugWriter)(const TCHAR *, const TCHAR *, va_list);
 void LIBNETXMS_EXPORTABLE nxlog_set_debug_writer(NxLogDebugWriter writer);

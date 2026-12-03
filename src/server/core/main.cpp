@@ -1156,6 +1156,7 @@ bool NXCORE_EXPORTABLE Initialize()
    wchar_t timezone[32];
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_STARTUP, _T("System time zone is %s"), GetSystemTimeZone(timezone, 32));
    nxlog_write_tag(NXLOG_INFO, _T("logger"), _T("Debug level set to %d"), nxlog_get_debug_level());
+   nxlog_write_sensitive_debug_level_warnings();
    nxlog_write_tag(NXLOG_INFO, _T("config"), _T("Main configuration file: %s"), g_szConfigFile);
    nxlog_write_tag(NXLOG_INFO, _T("config"), _T("Configuration tree:"));
    g_serverConfig.print();
@@ -1163,7 +1164,8 @@ bool NXCORE_EXPORTABLE Initialize()
    nxlog_set_rotation_hook(
       [] () -> void
       {
-         nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_STARTUP, _T("NetXMS server version ") NETXMS_VERSION_STRING _T(" build tag ") NETXMS_BUILD_TAG);;
+         nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_STARTUP, _T("NetXMS server version ") NETXMS_VERSION_STRING _T(" build tag ") NETXMS_BUILD_TAG);
+         nxlog_write_sensitive_debug_level_warnings();
          nxlog_write_tag(NXLOG_INFO, _T("config"), _T("Main configuration file: %s"), g_szConfigFile);
          nxlog_write_tag(NXLOG_INFO, _T("config"), _T("Configuration tree:"));
          g_serverConfig.print();

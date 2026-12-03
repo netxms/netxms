@@ -747,6 +747,21 @@ static void HandleHACommand(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Warn that debug level just set from console may cause sensitive information to be written to the log. Does nothing
+ * for levels below NXLOG_SENSITIVE_DEBUG_LEVEL. Tag nullptr means default debug level. Warning is written to the
+ * server log and printed to the console.
+ */
+static void WarnOnSensitiveDebugLevel(int level, const wchar_t *tag, ServerConsole *console)
+{
+   String text = nxlog_get_sensitive_debug_level_warning(level, tag);
+   if (text.isEmpty())
+      return;
+
+   nxlog_write_tag(NXLOG_WARNING, L"logger", L"%s", text.cstr());
+   ConsolePrintf(console, L"WARNING: %s\n", text.cstr());
+}
+
+/**
  * Process command entered from command line in standalone mode
  * Return CMD_EXIT_CLOSE_SESSION if command was "exit" and CMD_EXIT_SHUTDOWN if command was "down"
  */
@@ -990,6 +1005,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             {
                DBEnableQueryTrace(true);
                nxlog_set_debug_level_tag(_T("db.query"), 9);
+               WarnOnSensitiveDebugLevel(9, L"db.query", console);
             }
             else if (!_tcsicmp(list->get(1), _T("OFF")))
             {
@@ -1034,6 +1050,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
                nxlog_set_debug_level(level);
                ConsolePrintf(console, (level == 0) ? _T("Debug mode turned off\n") : _T("Debug level set to %d\n"), level);
                nxlog_write_tag(NXLOG_INFO, _T("logger"), _T("Default debug level set to %d"), level);
+               WarnOnSensitiveDebugLevel(level, nullptr, console);
             }
             else if (list->size() == 2)
             {
@@ -1048,6 +1065,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
                {
                   ConsolePrintf(console,  _T("Debug level for tag \"%s\" set to %d\n"), tag, level);
                   nxlog_write_tag(NXLOG_INFO, _T("logger"), _T("Debug level for tag \"%s\" set to %d"), tag, level);
+                  WarnOnSensitiveDebugLevel(level, tag, console);
                }
             }
          }

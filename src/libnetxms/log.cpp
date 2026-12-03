@@ -305,6 +305,44 @@ ObjectArray<DebugTagInfo> LIBNETXMS_EXPORTABLE *nxlog_get_all_debug_tags()
 }
 
 /**
+ * Get warning text for debug level that may cause sensitive information to be written to the log. Returns empty
+ * string for levels below NXLOG_SENSITIVE_DEBUG_LEVEL. Tag nullptr or "*" means default debug level.
+ */
+String LIBNETXMS_EXPORTABLE nxlog_get_sensitive_debug_level_warning(int level, const TCHAR *tag)
+{
+   if (level < NXLOG_SENSITIVE_DEBUG_LEVEL)
+      return String();
+
+   StringBuffer text;
+   if ((tag != nullptr) && _tcscmp(tag, _T("*")))
+      text.appendFormattedString(_T("Debug level for tag \"%s\" is set to %d"), tag, level);
+   else
+      text.appendFormattedString(_T("Default debug level is set to %d"), level);
+   text.appendFormattedString(_T("; debug levels %d and above may write sensitive information (passwords, keys, message contents, SQL queries with data) to the log and should be used only for short-term troubleshooting"), NXLOG_SENSITIVE_DEBUG_LEVEL);
+   return text;
+}
+
+/**
+ * Write warning to the log for default debug level and for every debug tag set to NXLOG_SENSITIVE_DEBUG_LEVEL or above
+ */
+void LIBNETXMS_EXPORTABLE nxlog_write_sensitive_debug_level_warnings()
+{
+   String text = nxlog_get_sensitive_debug_level_warning(nxlog_get_debug_level(), nullptr);
+   if (!text.isEmpty())
+      nxlog_write_tag(NXLOG_WARNING, _T("logger"), _T("%s"), text.cstr());
+
+   ObjectArray<DebugTagInfo> *tags = nxlog_get_all_debug_tags();
+   for(int i = 0; i < tags->size(); i++)
+   {
+      const DebugTagInfo *t = tags->get(i);
+      String tagText = nxlog_get_sensitive_debug_level_warning(t->level, t->tag);
+      if (!tagText.isEmpty())
+         nxlog_write_tag(NXLOG_WARNING, _T("logger"), _T("%s"), tagText.cstr());
+   }
+   delete tags;
+}
+
+/**
  * Set additional debug writer callback. It will be called for each line written with nxlog_debug.
  */
 void LIBNETXMS_EXPORTABLE nxlog_set_debug_writer(NxLogDebugWriter writer)

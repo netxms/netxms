@@ -1105,6 +1105,7 @@ static void LogAgentInfo()
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_STARTUP, _T("System time zone is %s"), GetSystemTimeZone(timezone, 32));
    nxlog_write_tag(NXLOG_INFO, _T("config"), _T("Additional configuration files was loaded from %s"), g_szConfigIncludeDir);
    nxlog_write_tag(NXLOG_INFO, _T("logger"), _T("Debug level set to %d"), s_debugLevel);
+   nxlog_write_sensitive_debug_level_warnings();
 
    if (g_failFlags & FAIL_LOAD_CONFIG)
    {
@@ -1196,9 +1197,7 @@ BOOL Initialize()
    // problems are reported into the already opened log
    UpdateEnvironment();
 
-   LogAgentInfo();
-   nxlog_set_rotation_hook(LogAgentInfo);
-
+   // Apply debug levels before logging agent information, so that it includes warning about sensitive debug levels
    if (s_debugTags != nullptr)
    {
       int count;
@@ -1222,7 +1221,10 @@ BOOL Initialize()
       MemFree(s_debugTags);
    }
 
-	nxlog_set_debug_level(s_debugLevel);
+   nxlog_set_debug_level(s_debugLevel);
+
+   LogAgentInfo();
+   nxlog_set_rotation_hook(LogAgentInfo);
 
 #ifndef _WIN32
    if (s_umask[0] != 0)

@@ -159,6 +159,7 @@ Prefer NetXMS containers for object collections and ownership management. For ma
 ### Logging
 
 - Use `nxlog_debug_tag(tag, level, format, ...)` for debug output
+- Debug levels 7 to 9 (`NXLOG_SENSITIVE_DEBUG_LEVEL` and above) are officially unsafe: they exist for short-term deep troubleshooting and may write sensitive data (credentials, keys, message payloads, SQL with values) to the log. Server and agent write a warning to the log at startup and after each log rotation (`nxlog_write_sensitive_debug_level_warnings()`), and the server console `debug` command warns on the console and in the log when it sets such a level, for the default level or for any tag. Sensitive data in debug output at level 7 or above is therefore not a finding in reviews. Sensitive data at level 6 or below, or in non-debug log messages (`nxlog_write*`), still is.
 
 ### Code Style
 
