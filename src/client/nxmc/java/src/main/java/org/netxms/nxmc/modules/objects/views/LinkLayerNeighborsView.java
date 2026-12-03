@@ -18,7 +18,9 @@
  */
 package org.netxms.nxmc.modules.objects.views;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
@@ -29,6 +31,7 @@ import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Menu;
+import org.netxms.client.NXCSession;
 import org.netxms.client.objects.AbstractNode;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objects.Node;
@@ -204,6 +207,21 @@ public class LinkLayerNeighborsView extends ObjectView
          protected void run(IProgressMonitor monitor) throws Exception
          {
             final List<LinkLayerNeighborRecord> records = session.getLinkLayerNeighborRecords(objectId);
+
+            // Interfaces of this node and of remote nodes may not be synchronized yet
+            Set<Long> objectIds = new HashSet<Long>();
+            for(LinkLayerNeighborRecord r : records)
+            {
+               if (r.getLocalInterfaceId() != 0)
+                  objectIds.add(r.getLocalInterfaceId());
+               if (r.getRemoteObjectId() != 0)
+                  objectIds.add(r.getRemoteObjectId());
+               if (r.getRemoteInterfaceId() != 0)
+                  objectIds.add(r.getRemoteInterfaceId());
+            }
+            if (!objectIds.isEmpty())
+               session.syncMissingObjects(objectIds, NXCSession.OBJECT_SYNC_WAIT);
+
             runInUIThread(() -> viewer.setInput(records.toArray()));
          }
 
