@@ -547,9 +547,11 @@ void Tunnel::prepareSetupMessage(NXCPMessage *msg, bool extProvCertificate)
    if (GetHardwareSerialNumber(serial, sizeof(serial)))
       msg->setFieldFromMBString(VID_SERIAL_NUMBER, serial);
 
-   TCHAR fqdn[256];
-   if (GetLocalHostName(fqdn, 256, true))
-      msg->setField(VID_HOSTNAME, fqdn);
+   TCHAR hostname[256];
+   if (GetLocalHostName(hostname, 256, true))
+      msg->setField(VID_HOSTNAME, hostname);
+   if (GetLocalHostName(hostname, 256, false))
+      msg->setField(VID_OS_HOSTNAME, hostname);
 
    VirtualSession session(0);
    TCHAR buffer[MAX_RESULT_LENGTH];

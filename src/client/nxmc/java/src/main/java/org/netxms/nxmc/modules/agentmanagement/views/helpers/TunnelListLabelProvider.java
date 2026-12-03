@@ -98,6 +98,12 @@ public class TunnelListLabelProvider extends LabelProvider implements ITableLabe
             return t.getSystemName();
          case TunnelManager.COL_HOSTNAME:
             return t.getHostname();
+         case TunnelManager.COL_OS_HOSTNAME:
+            return t.getOSHostname();
+         case TunnelManager.COL_CERTIFICATE_HOSTNAME:
+            return t.getCertificateHostname();
+         case TunnelManager.COL_CERTIFICATE_HARDWARE_ID:
+            return t.getCertificateHardwareIdAsText();
          case TunnelManager.COL_USER_AGENT:
             return t.isUserAgentInstalled() ? "Yes" : "No";
          case TunnelManager.COL_CONNECTION_TIME:

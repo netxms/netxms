@@ -60,6 +60,8 @@ public class TunnelManagerFilter extends ViewerFilter implements AbstractViewerF
             t.isBound() ? "bound" : "unbound",
             t.getSystemInformation(),
             t.getSystemName(),
+            t.getHostname(),
+            t.getOSHostname(),
             t.getHardwareIdAsText());
    }
 

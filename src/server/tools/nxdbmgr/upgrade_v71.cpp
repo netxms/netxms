@@ -24,6 +24,40 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.25 to 71.26
+ */
+static bool H_UpgradeFromV25()
+{
+   CHK_EXEC(CreateConfigParam(L"AgentTunnels.Certificates.IdentityAttributes", L"0",
+         L"Agent identity attributes embedded into agent certificates issued by server. If certificate presented by agent contains identity attributes, they are validated against data provided by agent on tunnel setup, and on mismatch tunnel is not bound to the node.",
+         nullptr, 'C', true, false, false, false));
+   CHK_EXEC(SQLBatch(
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('AgentTunnels.Certificates.IdentityAttributes','0','None')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('AgentTunnels.Certificates.IdentityAttributes','1','Host name')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('AgentTunnels.Certificates.IdentityAttributes','2','Hardware ID')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('AgentTunnels.Certificates.IdentityAttributes','3','Host name and hardware ID')\n"
+      L"<END>"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_TUNNEL_IDENTITY_MISMATCH, L"SYS_TUNNEL_IDENTITY_MISMATCH",
+            EVENT_SEVERITY_WARNING, EF_LOG, L"6116dc37-2250-45ba-8ae4-01126b7f6526",
+            L"Agent identity in certificate does not match agent data on tunnel from %<ipAddress>",
+            L"Generated when agent connects with certificate containing identity attributes (host name, hardware ID) that do not match data provided by agent. Tunnel is not bound to the node and can only be bound manually. Usually indicates cloned system with copy of agent certificate, but can also be caused by legitimate change of host name or hardware.\r\n"
+            L"Parameters:\r\n"
+            L"   1) tunnelId - Tunnel ID\r\n"
+            L"   2) ipAddress - Remote system IP address\r\n"
+            L"   3) systemName - Remote system name\r\n"
+            L"   4) hostName - Remote system FQDN\r\n"
+            L"   5) certificateHostName - Host name in certificate\r\n"
+            L"   6) agentHostName - Host name provided by agent\r\n"
+            L"   7) certificateHardwareId - Hardware ID in certificate\r\n"
+            L"   8) agentHardwareId - Hardware ID provided by agent\r\n"
+            L"   9) agentId - Agent ID"));
+
+   CHK_EXEC(SetMinorSchemaVersion(26));
+   return true;
+}
+
+/**
  * Upgrade from 71.24 to 71.25
  */
 static bool H_UpgradeFromV24()
@@ -689,6 +723,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 25, 71, 26, H_UpgradeFromV25 },
    { 24, 71, 25, H_UpgradeFromV24 },
    { 23, 71, 24, H_UpgradeFromV23 },
    { 22, 71, 23, H_UpgradeFromV22 },

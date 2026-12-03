@@ -2422,6 +2422,23 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'   10) violationsMajor - Number of violations with severity major' CONCAT CRLF CONCAT
 		'   11) violationsCritical - Number of violations with severity critical'
 	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_TUNNEL_IDENTITY_MISMATCH, 'SYS_TUNNEL_IDENTITY_MISMATCH', '6116dc37-2250-45ba-8ae4-01126b7f6526',
+		EVENT_SEVERITY_WARNING, 1,
+		'Agent identity in certificate does not match agent data on tunnel from %<ipAddress>',
+		'Generated when agent connects with certificate containing identity attributes (host name, hardware ID) that do not match data provided by agent. Tunnel is not bound to the node and can only be bound manually. Usually indicates cloned system with copy of agent certificate, but can also be caused by legitimate change of host name or hardware.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) tunnelId - Tunnel ID' CONCAT CRLF CONCAT
+		'   2) ipAddress - Remote system IP address' CONCAT CRLF CONCAT
+		'   3) systemName - Remote system name' CONCAT CRLF CONCAT
+		'   4) hostName - Remote system FQDN' CONCAT CRLF CONCAT
+		'   5) certificateHostName - Host name in certificate' CONCAT CRLF CONCAT
+		'   6) agentHostName - Host name provided by agent' CONCAT CRLF CONCAT
+		'   7) certificateHardwareId - Hardware ID in certificate' CONCAT CRLF CONCAT
+		'   8) agentHardwareId - Hardware ID provided by agent' CONCAT CRLF CONCAT
+		'   9) agentId - Agent ID'
+	);
 
 /*
 ** SNMP traps

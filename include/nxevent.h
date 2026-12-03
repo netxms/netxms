@@ -246,6 +246,7 @@
 #define EVENT_POLICY_VIOLATION_OPENED               192
 #define EVENT_POLICY_VIOLATION_RESOLVED             193
 #define EVENT_ASSESSMENT_SUMMARY                    194
+#define EVENT_TUNNEL_IDENTITY_MISMATCH              195
 
 #define EVENT_SNMP_UNMATCHED_TRAP                   500
 #define EVENT_SNMP_COLD_START                       501

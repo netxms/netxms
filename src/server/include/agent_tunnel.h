@@ -116,12 +116,15 @@ protected:
    TCHAR *m_certificatePublicKeyFingerprint;
    time_t m_certificateExpirationTime;
    time_t m_certificateIssueTime;
+   TCHAR *m_certificateHostname;    // Host name embedded into certificate as identity attribute
+   GenericId<HARDWARE_ID_LENGTH> m_certificateHardwareId;  // Hardware ID embedded into certificate as identity attribute
    std::atomic<AgentTunnelState> m_state;
    time_t m_startTime;
    GenericId<HARDWARE_ID_LENGTH> m_hardwareId;
    TCHAR *m_serialNumber;
    TCHAR *m_systemName;
    TCHAR m_hostname[MAX_DNS_NAME];
+   TCHAR *m_osHostname;    // Host name as set in operating system (not resolved, without domain)
    TCHAR *m_platformName;
    TCHAR *m_systemInfo;
    TCHAR *m_agentVersion;
@@ -159,6 +162,7 @@ protected:
    void setup(const NXCPMessage *request);
 
    virtual bool processCustomMessage(NXCPMessage *msg);  // returns true if message was consumed
+   virtual void onSetupDataReceived();
    virtual void onSetupComplete();
    virtual void onTunnelClose();
 
@@ -184,6 +188,8 @@ public:
    const TCHAR *getSerialNumber() const { return CHECK_NULL_EX(m_serialNumber); }
    const TCHAR *getSystemName() const { return CHECK_NULL_EX(m_systemName); }
    const TCHAR *getHostname() const { return m_hostname; }
+   const TCHAR *getOSHostname() const { return CHECK_NULL_EX(m_osHostname); }
+   const TCHAR *getIdentityHostname() const { return ((m_osHostname != nullptr) && (*m_osHostname != 0)) ? m_osHostname : CHECK_NULL_EX(m_systemName); }
    const TCHAR *getDisplayName() const { return (m_hostname[0] != 0) ? m_hostname : CHECK_NULL_EX(m_systemName); }
    const TCHAR *getSystemInfo() const { return CHECK_NULL_EX(m_systemInfo); }
    const TCHAR *getPlatformName() const { return CHECK_NULL_EX(m_platformName); }
@@ -199,6 +205,8 @@ public:
    const TCHAR *getCertificateCN() const { return CHECK_NULL_EX(m_certificateCN); }
    const TCHAR *getCertificateTemplateId() const { return CHECK_NULL_EX(m_certificateTemplateId); }
    const TCHAR *getCertificatePublicKeyFingerprint() const { return CHECK_NULL_EX(m_certificatePublicKeyFingerprint); }
+   const TCHAR *getCertificateHostname() const { return CHECK_NULL_EX(m_certificateHostname); }
+   const GenericId<HARDWARE_ID_LENGTH>& getCertificateHardwareId() const { return m_certificateHardwareId; }
    const StructArray<MacAddress>& getMacAddressList() const { return m_macAddressList; }
    AgentTunnelState getState() const { return m_state.load(); }
    time_t getStartTime() const { return m_startTime; }

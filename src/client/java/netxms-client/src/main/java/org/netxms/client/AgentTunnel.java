@@ -57,6 +57,9 @@ public class AgentTunnel
    private String certificateCommonName;
    private String certificateTemplateId;
    private String certificatePublicKeyFingerprint;
+   private String osHostname;
+   private String certificateHostname;
+   private byte[] certificateHardwareId;
 
    /**
     * Create from NXCP message
@@ -94,6 +97,9 @@ public class AgentTunnel
       certificateCommonName = msg.getFieldAsString(baseId + 25);
       certificateTemplateId = msg.getFieldAsString(baseId + 26);
       certificatePublicKeyFingerprint = msg.getFieldAsString(baseId + 27);
+      osHostname = msg.getFieldAsString(baseId + 28);
+      certificateHostname = msg.getFieldAsString(baseId + 29);
+      certificateHardwareId = msg.getFieldAsBinary(baseId + 30);
    }
 
    /**
@@ -177,13 +183,24 @@ public class AgentTunnel
     */
    public String getHardwareIdAsText()
    {
-      if (hardwareId == null)
+      return hardwareIdToText(hardwareId);
+   }
+
+   /**
+    * Convert hardware ID to text form.
+    *
+    * @param id hardware ID (can be null)
+    * @return hardware ID in text form (empty string if ID is null)
+    */
+   private static String hardwareIdToText(byte[] id)
+   {
+      if (id == null)
          return "";
       StringBuilder sb = new StringBuilder();
-      for(byte b : hardwareId)
+      for(byte b : id)
       {
          int i = Byte.toUnsignedInt(b);
-         if (i < 10)
+         if (i < 16)
             sb.append('0');
          sb.append(Integer.toString(i, 16));
       }
@@ -334,6 +351,47 @@ public class AgentTunnel
       return hostname;
    }
    
+   /**
+    * Get host name as set in remote system's operating system (not resolved via DNS, without domain part). Empty string if
+    * not provided by agent.
+    *
+    * @return host name as set in operating system
+    */
+   public String getOSHostname()
+   {
+      return osHostname;
+   }
+
+   /**
+    * Get host name embedded into agent certificate as identity attribute.
+    *
+    * @return host name from agent certificate (empty string if certificate does not contain host name)
+    */
+   public String getCertificateHostname()
+   {
+      return certificateHostname;
+   }
+
+   /**
+    * Get hardware ID embedded into agent certificate as identity attribute.
+    *
+    * @return hardware ID from agent certificate or null if certificate does not contain hardware ID
+    */
+   public byte[] getCertificateHardwareId()
+   {
+      return certificateHardwareId;
+   }
+
+   /**
+    * Get hardware ID embedded into agent certificate as identity attribute in text form.
+    *
+    * @return hardware ID from agent certificate in text form (empty string if certificate does not contain hardware ID)
+    */
+   public String getCertificateHardwareIdAsText()
+   {
+      return hardwareIdToText(certificateHardwareId);
+   }
+
    /**
     * Check if agent proxy is enabled on this agent.
     * 

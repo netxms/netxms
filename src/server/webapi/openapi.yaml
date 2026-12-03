@@ -16031,6 +16031,10 @@ components:
           nullable: true
         hostname:
           type: string
+        osHostname:
+          type: string
+          nullable: true
+          description: Host name as set in operating system of remote system (not resolved via DNS, without domain part); null if not provided by agent
         platformName:
           type: string
           nullable: true
@@ -16080,6 +16084,14 @@ components:
           type: string
           nullable: true
           description: SHA-256 fingerprint of the agent certificate public key (SPKI DER, upper case hex), usable as mapping data for the `publicKey` mapping method.
+        certificateHostname:
+          type: string
+          nullable: true
+          description: Host name embedded into server-issued agent certificate as identity attribute (null if certificate does not contain it).
+        certificateHardwareId:
+          type: string
+          nullable: true
+          description: Hardware ID (hex string) embedded into server-issued agent certificate as identity attribute (null if certificate does not contain it).
         certificateExpirationTime:
           type: string
           format: date-time

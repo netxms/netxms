@@ -89,6 +89,9 @@ public class TunnelManager extends ConfigurationView implements SessionListener
    public static final int COL_CONNECTION_TIME = 19;
    public static final int COL_DIRECTION = 20;
    public static final int COL_CERTIFICATE = 21;
+   public static final int COL_OS_HOSTNAME = 22;
+   public static final int COL_CERTIFICATE_HOSTNAME = 23;
+   public static final int COL_CERTIFICATE_HARDWARE_ID = 24;
 
    private NXCSession session = Registry.getSession();
    private Map<Integer, AgentTunnel> tunnels = new HashMap<>();
@@ -120,8 +123,9 @@ public class TunnelManager extends ConfigurationView implements SessionListener
          { i18n.tr("ID"), i18n.tr("State"), i18n.tr("Node"), i18n.tr("IP address"), i18n.tr("Channels"), i18n.tr("System name"), i18n.tr("Hostname"),
            i18n.tr("Platform"), i18n.tr("System information"), i18n.tr("Hardware ID"), i18n.tr("Serial number"), i18n.tr("Agent version"),
            i18n.tr("Agent ID"), i18n.tr("Agent proxy"), i18n.tr("SNMP proxy"), i18n.tr("SNMP trap proxy"), i18n.tr("Syslog proxy"), i18n.tr("User agent"),
-           i18n.tr("Certificate expiration"), i18n.tr("Connection time"), i18n.tr("Direction"), i18n.tr("Certificate") };
-      final int[] widths = { 80, 80, 140, 150, 80, 150, 150, 250, 300, 180, 150, 150, 150, 80, 80, 80, 80, 80, 130, 130, 80, 110 };
+           i18n.tr("Certificate expiration"), i18n.tr("Connection time"), i18n.tr("Direction"), i18n.tr("Certificate"),
+           i18n.tr("OS hostname"), i18n.tr("Certificate hostname"), i18n.tr("Certificate hardware ID") };
+      final int[] widths = { 80, 80, 140, 150, 80, 150, 150, 250, 300, 180, 150, 150, 150, 80, 80, 80, 80, 80, 130, 130, 80, 110, 150, 150, 180 };
       viewer = new SortableTableViewer(parent, names, widths, 0, SWT.UP, SWT.FULL_SELECTION | SWT.MULTI, ID);
       viewer.setContentProvider(new ArrayContentProvider());
       viewer.setLabelProvider(new TunnelListLabelProvider());

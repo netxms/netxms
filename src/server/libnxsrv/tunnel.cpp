@@ -63,6 +63,7 @@ AgentTunnel::AgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddr
    m_certificatePublicKeyFingerprint = nullptr;
    m_certificateExpirationTime = 0;
    m_certificateIssueTime = 0;
+   m_certificateHostname = nullptr;
    m_state = AGENT_TUNNEL_INIT;
    m_serialNumber = nullptr;
    m_systemName = nullptr;
@@ -71,6 +72,7 @@ AgentTunnel::AgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddr
    m_agentVersion = nullptr;
    m_agentBuildTag = nullptr;
    m_hostname[0] = 0;
+   m_osHostname = nullptr;
    m_startTime = time(nullptr);
    m_userAgentInstalled = false;
    m_agentProxy = false;
@@ -100,6 +102,8 @@ AgentTunnel::~AgentTunnel()
    MemFree(m_certificateCN);
    MemFree(m_certificateTemplateId);
    MemFree(m_certificatePublicKeyFingerprint);
+   MemFree(m_certificateHostname);
+   MemFree(m_osHostname);
    delete m_messageReceiver;
    InterlockedDecrement(&m_socketPoller->usageCount);
    debugPrintf(4, _T("Tunnel destroyed"));
@@ -227,6 +231,14 @@ void AgentTunnel::processMessage(NXCPMessage *msg)
 bool AgentTunnel::processCustomMessage(NXCPMessage *msg)
 {
    return false;
+}
+
+/**
+ * Called when tunnel setup data is received from agent, before tunnel leaves INIT state.
+ * Handler may reset node ID to make tunnel unbound.
+ */
+void AgentTunnel::onSetupDataReceived()
+{
 }
 
 /**
@@ -385,6 +397,7 @@ void AgentTunnel::setup(const NXCPMessage *request)
       m_syslogProxy = request->getFieldAsBoolean(VID_SYSLOG_PROXY);
       m_extProvCertificate = request->getFieldAsBoolean(VID_EXTPROV_CERTIFICATE);
       request->getFieldAsString(VID_HOSTNAME, m_hostname, MAX_DNS_NAME);
+      m_osHostname = request->getFieldAsString(VID_OS_HOSTNAME);
       m_agentVersion = request->getFieldAsString(VID_AGENT_VERSION);
       m_agentBuildTag = request->getFieldAsString(VID_AGENT_BUILD_TAG);
       if (m_agentBuildTag == nullptr)
@@ -405,6 +418,8 @@ void AgentTunnel::setup(const NXCPMessage *request)
       uint32_t fieldId = VID_MAC_ADDR_LIST_BASE;
       for(int i = 0; i < count; i++)
          m_macAddressList.add(request->getFieldAsMacAddress(fieldId++));
+
+      onSetupDataReceived();
 
       // For bound tunnels zone UIN taken from node object
       if (m_nodeId == 0)
@@ -428,6 +443,7 @@ void AgentTunnel::setup(const NXCPMessage *request)
       debugPrintf(3, _T("%s tunnel initialized"), (newState == AGENT_TUNNEL_BOUND) ? _T("Bound") : _T("Unbound"));
       debugPrintf(4, _T("   System name..............: %s"), m_systemName);
       debugPrintf(4, _T("   Hostname.................: %s"), m_hostname);
+      debugPrintf(4, L"   OS hostname..............: %s", CHECK_NULL(m_osHostname));
       debugPrintf(4, _T("   System information.......: %s"), m_systemInfo);
       debugPrintf(4, _T("   Platform name............: %s"), m_platformName);
       debugPrintf(4, _T("   Hardware ID..............: %s"), BinToStr(m_hardwareId.value(), HARDWARE_ID_LENGTH, hardwareIdText));
@@ -458,6 +474,10 @@ void AgentTunnel::setup(const NXCPMessage *request)
          debugPrintf(4, _T("   Externally provisioned...: %s"), m_extProvCertificate ? _T("YES") : _T("NO"));
          debugPrintf(4, _T("   Certificate subject......: %s"), CHECK_NULL(m_certificateSubject));
          debugPrintf(4, _T("   Certificate issuer.......: %s"), CHECK_NULL(m_certificateIssuer));
+         if (m_certificateHostname != nullptr)
+            debugPrintf(4, L"   Certificate hostname.....: %s", m_certificateHostname);
+         if (!m_certificateHardwareId.isNull())
+            debugPrintf(4, L"   Certificate hardware ID..: %s", BinToStr(m_certificateHardwareId.value(), HARDWARE_ID_LENGTH, hardwareIdText));
       }
 
       onSetupComplete();
@@ -643,6 +663,10 @@ void AgentTunnel::fillMessage(NXCPMessage *msg, uint32_t baseId) const
    msg->setField(baseId + 25, m_certificateCN);
    msg->setField(baseId + 26, m_certificateTemplateId);
    msg->setField(baseId + 27, m_certificatePublicKeyFingerprint);
+   msg->setField(baseId + 28, m_osHostname);
+   msg->setField(baseId + 29, m_certificateHostname);
+   if (!m_certificateHardwareId.isNull())
+      msg->setField(baseId + 30, m_certificateHardwareId.value(), HARDWARE_ID_LENGTH);
 }
 
 /**
@@ -661,6 +685,7 @@ json_t *AgentTunnel::toJson() const
    json_object_set_new(root, "systemName", json_string_t(m_systemName));
    json_object_set_new(root, "systemInformation", json_string_t(m_systemInfo));
    json_object_set_new(root, "hostname", json_string_t(m_hostname));
+   json_object_set_new(root, "osHostname", json_string_t(m_osHostname));
    json_object_set_new(root, "platformName", json_string_t(m_platformName));
    json_object_set_new(root, "agentVersion", json_string_t(m_agentVersion));
    json_object_set_new(root, "agentBuildTag", json_string_t(m_agentBuildTag));
@@ -688,6 +713,16 @@ json_t *AgentTunnel::toJson() const
    json_object_set_new(root, "certificateCommonName", json_string_t(m_certificateCN));
    json_object_set_new(root, "certificateTemplateId", json_string_t(m_certificateTemplateId));
    json_object_set_new(root, "certificatePublicKeyFingerprint", json_string_t(m_certificatePublicKeyFingerprint));
+   json_object_set_new(root, "certificateHostname", json_string_t(m_certificateHostname));
+   if (!m_certificateHardwareId.isNull())
+   {
+      char hardwareId[HARDWARE_ID_LENGTH * 2 + 1];
+      json_object_set_new(root, "certificateHardwareId", json_string(BinToStrA(m_certificateHardwareId.value(), HARDWARE_ID_LENGTH, hardwareId)));
+   }
+   else
+   {
+      json_object_set_new(root, "certificateHardwareId", json_null());
+   }
    json_object_set_new(root, "certificateExpirationTime", json_time_string(m_certificateExpirationTime));
    json_object_set_new(root, "externallyProvisionedCertificate", json_boolean(m_extProvCertificate));
    json_object_set_new(root, "connectionTime", json_time_string(m_startTime));

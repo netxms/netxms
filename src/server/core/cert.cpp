@@ -125,9 +125,137 @@ static bool VerifyCertificateRequestSignature(X509_REQ *request, EVP_PKEY *pubke
 #endif   /* OPENSSL_VERSION_NUMBER >= 0x30000000L */
 
 /**
+ * OIDs of private certificate extensions carrying agent identity attributes (non-critical)
+ */
+#define OID_AGENT_IDENTITY_HARDWARE_ID "1.3.6.1.4.1.57163.2.1"
+#define OID_AGENT_IDENTITY_HOSTNAME    "1.3.6.1.4.1.57163.2.2"
+
+/**
+ * Add non-critical private extension with given DER encoded value to certificate
+ */
+static bool AddPrivateExtension(X509 *cert, const char *oid, const BYTE *der, int derLen)
+{
+   ASN1_OBJECT *obj = OBJ_txt2obj(oid, 1);
+   if (obj == nullptr)
+      return false;
+
+   bool success = false;
+   ASN1_OCTET_STRING *data = ASN1_OCTET_STRING_new();
+   if ((data != nullptr) && ASN1_OCTET_STRING_set(data, der, derLen))
+   {
+      X509_EXTENSION *ext = X509_EXTENSION_create_by_OBJ(nullptr, obj, 0, data);
+      if (ext != nullptr)
+      {
+         success = (X509_add_ext(cert, ext, -1) == 1);
+         X509_EXTENSION_free(ext);
+      }
+   }
+   ASN1_OCTET_STRING_free(data);
+   ASN1_OBJECT_free(obj);
+   return success;
+}
+
+/**
+ * Add agent identity attributes to certificate
+ */
+static bool AddAgentIdentityAttributes(X509 *cert, const wchar_t *hostname, const BYTE *hardwareId)
+{
+   if (hardwareId != nullptr)
+   {
+      ASN1_OCTET_STRING *value = ASN1_OCTET_STRING_new();
+      if (value == nullptr)
+         return false;
+      BYTE *der = nullptr;
+      int len = ASN1_OCTET_STRING_set(value, hardwareId, HARDWARE_ID_LENGTH) ? i2d_ASN1_OCTET_STRING(value, &der) : 0;
+      ASN1_OCTET_STRING_free(value);
+      bool success = (len > 0) && AddPrivateExtension(cert, OID_AGENT_IDENTITY_HARDWARE_ID, der, len);
+      OPENSSL_free(der);
+      if (!success)
+         return false;
+   }
+
+   if ((hostname != nullptr) && (*hostname != 0))
+   {
+      ASN1_UTF8STRING *value = ASN1_UTF8STRING_new();
+      if (value == nullptr)
+         return false;
+      char *utf8name = UTF8StringFromWideString(hostname);
+      BYTE *der = nullptr;
+      int len = ASN1_STRING_set(value, utf8name, -1) ? i2d_ASN1_UTF8STRING(value, &der) : 0;
+      MemFree(utf8name);
+      ASN1_UTF8STRING_free(value);
+      bool success = (len > 0) && AddPrivateExtension(cert, OID_AGENT_IDENTITY_HOSTNAME, der, len);
+      OPENSSL_free(der);
+      if (!success)
+         return false;
+   }
+
+   return true;
+}
+
+/**
+ * Get DER encoded value of certificate extension with given OID
+ */
+static const ASN1_OCTET_STRING *GetExtensionValue(const X509 *cert, const char *oid)
+{
+   ASN1_OBJECT *obj = OBJ_txt2obj(oid, 1);
+   if (obj == nullptr)
+      return nullptr;
+#if OPENSSL_VERSION_NUMBER >= 0x10100000L
+   int index = X509_get_ext_by_OBJ(cert, obj, -1);
+#else
+   int index = X509_get_ext_by_OBJ(const_cast<X509*>(cert), obj, -1);
+#endif
+   ASN1_OBJECT_free(obj);
+   if (index == -1)
+      return nullptr;
+#if OPENSSL_VERSION_NUMBER >= 0x10100000L
+   X509_EXTENSION *ext = X509_get_ext(cert, index);
+#else
+   X509_EXTENSION *ext = X509_get_ext(const_cast<X509*>(cert), index);
+#endif
+   return (ext != nullptr) ? X509_EXTENSION_get_data(ext) : nullptr;
+}
+
+/**
+ * Get agent identity attributes from certificate. Hardware ID is left unchanged and hostname
+ * is set to empty string if corresponding attribute is not present in certificate.
+ */
+void GetAgentCertificateIdentity(const X509 *cert, StringBuffer *hostname, GenericId<HARDWARE_ID_LENGTH> *hardwareId)
+{
+   hostname->clear();
+
+   const ASN1_OCTET_STRING *ext = GetExtensionValue(cert, OID_AGENT_IDENTITY_HARDWARE_ID);
+   if (ext != nullptr)
+   {
+      const unsigned char *bytes = ASN1_STRING_get0_data(ext);
+      ASN1_OCTET_STRING *value = d2i_ASN1_OCTET_STRING(nullptr, &bytes, ASN1_STRING_length(ext));
+      if (value != nullptr)
+      {
+         if (ASN1_STRING_length(value) == HARDWARE_ID_LENGTH)
+            *hardwareId = GenericId<HARDWARE_ID_LENGTH>(ASN1_STRING_get0_data(value), HARDWARE_ID_LENGTH);
+         ASN1_OCTET_STRING_free(value);
+      }
+   }
+
+   ext = GetExtensionValue(cert, OID_AGENT_IDENTITY_HOSTNAME);
+   if (ext != nullptr)
+   {
+      const unsigned char *bytes = ASN1_STRING_get0_data(ext);
+      ASN1_UTF8STRING *value = d2i_ASN1_UTF8STRING(nullptr, &bytes, ASN1_STRING_length(ext));
+      if (value != nullptr)
+      {
+         hostname->appendUtf8String(reinterpret_cast<const char*>(ASN1_STRING_get0_data(value)), ASN1_STRING_length(value));
+         ASN1_UTF8STRING_free(value);
+      }
+   }
+}
+
+/**
  * Issue certificate signed with server's certificate
  */
-X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int days, bool acceptLegacyVersion)
+X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int days, const wchar_t *identityHostname,
+         const BYTE *identityHardwareId, bool acceptLegacyVersion)
 {
    nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: new certificate request (CN override: %hs, OU override: %hs)"),
             (cn != nullptr) ? cn : "<not set>", (ou != nullptr) ? ou : "<not set>");
@@ -286,6 +414,13 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
    if (X509_gmtime_adj(X509_getm_notAfter(cert), days * 86400) == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: cannot set end time"));
+      X509_free(cert);
+      return nullptr;
+   }
+
+   if (!AddAgentIdentityAttributes(cert, identityHostname, identityHardwareId))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"IssueCertificate: cannot add identity attributes");
       X509_free(cert);
       return nullptr;
    }

@@ -65,6 +65,18 @@ public class TunnelListComparator extends ViewerComparator
          case TunnelManager.COL_HARDWARE_ID:
             result = t1.getHardwareIdAsText().compareTo(t2.getHardwareIdAsText());
             break;
+         case TunnelManager.COL_CERTIFICATE_HARDWARE_ID:
+            result = t1.getCertificateHardwareIdAsText().compareTo(t2.getCertificateHardwareIdAsText());
+            break;
+         case TunnelManager.COL_CERTIFICATE_HOSTNAME:
+            result = t1.getCertificateHostname().compareToIgnoreCase(t2.getCertificateHostname());
+            break;
+         case TunnelManager.COL_HOSTNAME:
+            result = t1.getHostname().compareToIgnoreCase(t2.getHostname());
+            break;
+         case TunnelManager.COL_OS_HOSTNAME:
+            result = t1.getOSHostname().compareToIgnoreCase(t2.getOSHostname());
+            break;
          case TunnelManager.COL_ID:
             result = t1.getId() - t2.getId();
             break;

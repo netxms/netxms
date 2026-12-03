@@ -42,6 +42,8 @@ struct AgentCertificateInfo
    StringBuffer commonName;
    StringBuffer templateId;
    StringBuffer publicKeyFingerprint;
+   StringBuffer identityHostname;
+   GenericId<HARDWARE_ID_LENGTH> identityHardwareId;
    time_t expirationTime;
    time_t issueTime;
 
@@ -55,6 +57,7 @@ protected:
    uuid m_bindGuid;
    uint32_t m_bindUserId;
    bool m_resetPending;
+   bool m_identityMismatch;   // Identity attributes in certificate do not match agent data
    shared_ptr<AgentTunnel> m_replacedTunnel; // Tunnel that was replaced by this tunnel
 
    void processCertificateRequest(NXCPMessage *request);
@@ -63,6 +66,7 @@ protected:
    uint32_t bindWithCertificateMapping(Node& node, uint32_t userId, CertificateMappingMethod mappingMethod);
 
    virtual bool processCustomMessage(NXCPMessage *msg) override;
+   virtual void onSetupDataReceived() override;
    virtual void onSetupComplete() override;
    virtual void onTunnelClose() override;
 
@@ -82,6 +86,7 @@ public:
    void setReplacedTunnel(const shared_ptr<AgentTunnel>& tunnel) { m_replacedTunnel = tunnel; }
 
    bool isResetPending() const { return m_resetPending; }
+   bool isIdentityMismatch() const { return m_identityMismatch; }
 };
 
 /**

@@ -1904,7 +1904,9 @@ bool NXCORE_EXPORTABLE CertificateMappingMethodFromName(const char *name, Certif
 void ReloadCertificates();
 bool GetServerCertificateCountry(TCHAR *buffer, size_t size);
 bool GetServerCertificateOrganization(TCHAR *buffer, size_t size);
-X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int days, bool acceptLegacyVersion = false);
+X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int days, const wchar_t *identityHostname = nullptr,
+         const BYTE *identityHardwareId = nullptr, bool acceptLegacyVersion = false);
+void GetAgentCertificateIdentity(const X509 *cert, StringBuffer *hostname, GenericId<HARDWARE_ID_LENGTH> *hardwareId);
 void LogCertificateAction(CertificateOperation operation, uint32_t userId, uint32_t nodeId, const uuid& nodeGuid, CertificateType type, X509 *cert);
 void LogCertificateAction(CertificateOperation operation, uint32_t userId, uint32_t nodeId, const uuid& nodeGuid, CertificateType type, const TCHAR *subject, int32_t serial);
 String GetServerCertificateExpirationDate();

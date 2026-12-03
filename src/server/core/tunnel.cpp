@@ -419,12 +419,13 @@ static bool MatchTunnel(const AgentTunnel& tunnel, const StringList& tokens)
       return true;
 
    wchar_t id[16], nodeId[16], address[64], hardwareId[HARDWARE_ID_LENGTH * 2 + 1];
-   const wchar_t *fields[12];
+   const wchar_t *fields[13];
    int count = 0;
    fields[count++] = IntegerToString(tunnel.getId(), id);
    fields[count++] = tunnel.getAddress().toString(address);
    fields[count++] = tunnel.getSystemName();
    fields[count++] = tunnel.getHostname();
+   fields[count++] = tunnel.getOSHostname();
    fields[count++] = tunnel.getPlatformName();
    fields[count++] = tunnel.getAgentVersion();
    fields[count++] = tunnel.getAgentBuildTag();
@@ -511,14 +512,15 @@ void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args)
    {
       output.add(
                L"\n\x1b[1mUNBOUND TUNNELS\x1b[0m\n"
-               L" ID  | EP  | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
-               L"-----+-----+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n");
+               L" ID  | EP  | IDM | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
+               L"-----+-----+-----+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n");
       for(const shared_ptr<InboundAgentTunnel>& t : s_unboundTunnels)
       {
          if (!MatchTunnel(*t, tokens))
             continue;
          wchar_t ipAddrBuffer[64];
-         nx_swprintf(row, 16384, L"%4d | %-3s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
+         nx_swprintf(row, 16384, L"%4d | %-3s | %-3s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
+                  t->isIdentityMismatch() ? L"YES" : L"NO",
                   t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
          row[16383] = 0;
          output.add(row);
@@ -555,9 +557,12 @@ InboundAgentTunnel::InboundAgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, 
    m_certificatePublicKeyFingerprint = certificate.publicKeyFingerprint.isEmpty() ? nullptr : MemCopyString(certificate.publicKeyFingerprint.cstr());
    m_certificateExpirationTime = certificate.expirationTime;
    m_certificateIssueTime = certificate.issueTime;
+   m_certificateHostname = certificate.identityHostname.isEmpty() ? nullptr : MemCopyString(certificate.identityHostname.cstr());
+   m_certificateHardwareId = certificate.identityHardwareId;
    m_bindRequestId = 0;
    m_bindUserId = 0;
    m_resetPending = false;
+   m_identityMismatch = false;
    setCommandTimeout(g_agentCommandTimeout);
 }
 
@@ -603,6 +608,56 @@ static void BackgroundRenewCertificate(const shared_ptr<InboundAgentTunnel>& tun
    else
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Agent certificate renewal failed for %s (%s) with error %u"),
                tunnel->getDisplayName(), tunnel->getAddress().toString().cstr(), rcc);
+}
+
+/**
+ * Validate agent identity attributes embedded into certificate against data provided by agent. On mismatch tunnel
+ * is not attached to the node and stays unbound.
+ */
+void InboundAgentTunnel::onSetupDataReceived()
+{
+   if ((m_nodeId == 0) || ((m_certificateHostname == nullptr) && m_certificateHardwareId.isNull()))
+      return;
+
+   bool hardwareIdMismatch = !m_certificateHardwareId.isNull() && !m_certificateHardwareId.equals(m_hardwareId);
+   bool hostnameMismatch = (m_certificateHostname != nullptr) && _tcsicmp(m_certificateHostname, getIdentityHostname());
+   if (!hardwareIdMismatch && !hostnameMismatch)
+   {
+      debugPrintf(5, L"Agent identity attributes in certificate match agent data");
+      return;
+   }
+
+   wchar_t certificateHardwareId[HARDWARE_ID_LENGTH * 2 + 1], agentHardwareId[HARDWARE_ID_LENGTH * 2 + 1];
+   if (!m_certificateHardwareId.isNull())
+      BinToStr(m_certificateHardwareId.value(), HARDWARE_ID_LENGTH, certificateHardwareId);
+   else
+      certificateHardwareId[0] = 0;
+   if (!m_hardwareId.isNull())
+      BinToStr(m_hardwareId.value(), HARDWARE_ID_LENGTH, agentHardwareId);
+   else
+      agentHardwareId[0] = 0;
+
+   shared_ptr<NetObj> node = FindObjectById(m_nodeId, OBJECT_NODE);
+   nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+            L"Agent identity in certificate does not match agent data on tunnel from %s for node %s [%u] (host name: \"%s\" / \"%s\", hardware ID: %s / %s), tunnel will not be bound to node",
+            m_address.toString().cstr(), (node != nullptr) ? node->getName() : L"<unknown>", m_nodeId,
+            CHECK_NULL_EX(m_certificateHostname), getIdentityHostname(),
+            (certificateHardwareId[0] != 0) ? certificateHardwareId : L"none", (agentHardwareId[0] != 0) ? agentHardwareId : L"none");
+
+   EventBuilder(EVENT_TUNNEL_IDENTITY_MISMATCH, m_nodeId)
+      .param(L"tunnelId", m_id)
+      .param(L"ipAddress", m_address)
+      .param(L"systemName", m_systemName)
+      .param(L"hostName", m_hostname)
+      .param(L"certificateHostName", CHECK_NULL_EX(m_certificateHostname))
+      .param(L"agentHostName", getIdentityHostname())
+      .param(L"certificateHardwareId", certificateHardwareId)
+      .param(L"agentHardwareId", agentHardwareId)
+      .param(L"agentId", m_agentId)
+      .post();
+
+   m_identityMismatch = true;
+   m_nodeId = 0;
 }
 
 /**
@@ -876,7 +931,12 @@ void InboundAgentTunnel::processCertificateRequest(NXCPMessage *request)
                }
             }
 
-            X509 *cert = IssueCertificate(certRequest, ou.c_str(), cn.c_str(), days, acceptLegacyVersion);
+            // Identity attributes are taken from the agent requesting certificate
+            int32_t identityAttributes = ConfigReadInt(L"AgentTunnels.Certificates.IdentityAttributes", 0);
+            const wchar_t *identityHostname = (identityAttributes & 1) ? getIdentityHostname() : nullptr;
+            const BYTE *identityHardwareId = ((identityAttributes & 2) && !m_hardwareId.isNull()) ? m_hardwareId.value() : nullptr;
+
+            X509 *cert = IssueCertificate(certRequest, ou.c_str(), cn.c_str(), days, identityHostname, identityHardwareId, acceptLegacyVersion);
             if (cert != nullptr)
             {
                LogCertificateAction(ISSUE_CERTIFICATE, m_bindUserId, m_nodeId, m_bindGuid, CERT_TYPE_AGENT, cert);
@@ -1131,6 +1191,7 @@ static void SetupTunnel(ConnectionRequest *request)
       certInfo.subject = GetCertificateSubjectString(cert);
       certInfo.issuer = GetCertificateIssuerString(cert);
       certInfo.templateId = GetCertificateTemplateId(cert);
+      GetAgentCertificateIdentity(cert, &certInfo.identityHostname, &certInfo.identityHardwareId);
 
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
       EVP_PKEY *pkey = X509_get0_pubkey(cert);
@@ -1629,6 +1690,13 @@ void ProcessUnboundTunnels(const shared_ptr<ScheduledTaskParameters>& parameters
             break;
          case BIND_NODE:
          case BIND_OR_CREATE_NODE:
+            if (t->isIdentityMismatch())
+            {
+               nxlog_debug_tag(DEBUG_TAG, 4, L"Tunnel %u from %s (%s) failed agent identity validation and can only be bound manually",
+                        t->getId(), t->getDisplayName(), t->getAddress().toString().cstr());
+               t->resetStartTime();
+               break;
+            }
             shared_ptr<Node> node = FindMatchingNode(t);
             if (node != nullptr)
             {
