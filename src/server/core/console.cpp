@@ -2311,6 +2311,55 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             ConsoleWrite(console, _T("ERROR: Invalid or missing argument(s)\n\n"));
          }
       }
+      else if (IsCommand(L"REISSUE", szBuffer, 1))
+      {
+         // Node name may contain spaces, so take the rest of the line
+         wcslcpy(szBuffer, pArg, 256);
+         Trim(szBuffer);
+         if (IsCommand(L"ALL", szBuffer, 3))
+         {
+            int count = ReissueAgentCertificates();
+            if (count > 0)
+               ConsolePrintf(console, L"Certificate reissue started for %d agent tunnels (results will be written to server log)\n\n", count);
+            else
+               ConsoleWrite(console, L"No bound agent tunnels with server-issued certificates\n\n");
+         }
+         else if (szBuffer[0] != 0)
+         {
+            shared_ptr<NetObj> object;
+            wchar_t *eptr;
+            uint32_t objectId = wcstoul(szBuffer, &eptr, 0);
+            if ((objectId != 0) && (*eptr == 0))
+               object = FindObjectById(objectId);
+            else
+               object = FindObjectByName(szBuffer, OBJECT_NODE);
+            if ((object == nullptr) || object->isDeleted())
+            {
+               ConsolePrintf(console, L"ERROR: Object \"%s\" does not exist\n\n", szBuffer);
+            }
+            else if (object->getObjectClass() != OBJECT_NODE)
+            {
+               ConsoleWrite(console, L"ERROR: Object is not a node\n\n");
+            }
+            else
+            {
+               ConsolePrintf(console, L"Reissuing certificate for node %s [%u]...\n", object->getName(), object->getId());
+               uint32_t rcc = ReissueAgentCertificate(object->getId());
+               if (rcc == RCC_SUCCESS)
+                  ConsoleWrite(console, L"Certificate reissued\n\n");
+               else if (rcc == RCC_NO_CONNECTION_TO_AGENT)
+                  ConsoleWrite(console, L"ERROR: Node does not have bound agent tunnel\n\n");
+               else if (rcc == RCC_INCOMPATIBLE_OPERATION)
+                  ConsoleWrite(console, L"ERROR: Agent tunnel is not authenticated with server-issued certificate\n\n");
+               else
+                  ConsolePrintf(console, L"ERROR: Certificate reissue failed (RCC = %u)\n\n", rcc);
+            }
+         }
+         else
+         {
+            ConsoleWrite(console, L"ERROR: Invalid or missing node ID or name\n\n");
+         }
+      }
       else
       {
          ConsoleWrite(console, _T("ERROR: Invalid TUNNEL subcommand\n\n"));
@@ -2431,6 +2480,8 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   tp loadtest <pool> <tasks>        - Start test tasks in given thread pool\n")
             _T("   trace <node1> <node2>             - Show network path trace between two nodes\n")
             _T("   tunnel bind <tunnel> <node>       - Bind agent tunnel to node\n")
+            _T("   tunnel reissue <node>             - Reissue agent certificate for node\n")
+            _T("   tunnel reissue all                - Reissue agent certificates for all nodes\n")
             _T("   tunnel unbind <node>              - Unbind agent tunnel from node\n")
             _T("   v5migrate pause                   - Pause background migration of V5 collected data\n")
             _T("   v5migrate resume                  - Resume paused migration of V5 collected data\n")

@@ -597,17 +597,26 @@ void InboundAgentTunnel::onTunnelClose()
 }
 
 /**
+ * Renew certificate for given tunnel and log result
+ */
+static uint32_t RenewTunnelCertificate(InboundAgentTunnel *tunnel)
+{
+   uint32_t rcc = tunnel->renewCertificate();
+   if (rcc == RCC_SUCCESS)
+      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"Agent certificate successfully renewed for %s (%s)",
+               tunnel->getDisplayName(), tunnel->getAddress().toString().cstr());
+   else
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Agent certificate renewal failed for %s (%s) with error %u",
+               tunnel->getDisplayName(), tunnel->getAddress().toString().cstr(), rcc);
+   return rcc;
+}
+
+/**
  * Background certificate renewal
  */
 static void BackgroundRenewCertificate(const shared_ptr<InboundAgentTunnel>& tunnel)
 {
-   uint32_t rcc = tunnel->renewCertificate();
-   if (rcc == RCC_SUCCESS)
-      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Agent certificate successfully renewed for %s (%s)"),
-               tunnel->getDisplayName(), tunnel->getAddress().toString().cstr());
-   else
-      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Agent certificate renewal failed for %s (%s) with error %u"),
-               tunnel->getDisplayName(), tunnel->getAddress().toString().cstr(), rcc);
+   RenewTunnelCertificate(tunnel.get());
 }
 
 /**
@@ -1755,45 +1764,102 @@ void ProcessUnboundTunnels(const shared_ptr<ScheduledTaskParameters>& parameters
 /**
  * Scheduled task for automatic renewal of agent certificates
  */
-void RenewAgentCertificates(const shared_ptr<ScheduledTaskParameters>& parameters)
+/**
+ * Check if tunnel is an inbound tunnel authenticated with server-issued certificate
+ */
+static inline bool HasServerIssuedCertificate(const AgentTunnel& tunnel)
 {
-   SharedObjectArray<InboundAgentTunnel> processingList(16, 16);
+   return tunnel.isInbound() && !tunnel.isExtProvCertificate() && (tunnel.getCertificateExpirationTime() > 0);
+}
 
+/**
+ * Select bound tunnels with server-issued certificates matching given filter
+ */
+static SharedObjectArray<InboundAgentTunnel> *SelectTunnelsForCertificateRenewal(const std::function<bool (const AgentTunnel&)>& filter)
+{
+   auto tunnels = new SharedObjectArray<InboundAgentTunnel>(16, 16);
    s_tunnelListLock.lock();
-   time_t now = time(nullptr);
-   int32_t reissueInterval = ConfigReadInt(_T("AgentTunnels.Certificates.ReissueInterval"), 30) * 86400;
    auto it = s_boundTunnels.begin();
    while(it.hasNext())
    {
       shared_ptr<AgentTunnel> t = it.next();
-      if (t->isInbound() && !t->isExtProvCertificate() && (t->getCertificateExpirationTime() > 0) &&
-          ((t->getCertificateExpirationTime() - now <= 2592000) || (now - t->getCertificateIssueTime() >= reissueInterval))) // 30 days
-      {
-         processingList.add(static_pointer_cast<InboundAgentTunnel>(t));
-      }
+      if (HasServerIssuedCertificate(*t) && filter(*t))
+         tunnels->add(static_pointer_cast<InboundAgentTunnel>(t));
    }
    s_tunnelListLock.unlock();
+   return tunnels;
+}
 
-   if (processingList.isEmpty())
+/**
+ * Renew certificates for tunnels in given list. List is destroyed after processing.
+ */
+static void RenewTunnelCertificates(SharedObjectArray<InboundAgentTunnel> *tunnels)
+{
+   for(int i = 0; i < tunnels->size(); i++)
    {
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("No tunnel requires certificate renewal"));
+      InboundAgentTunnel *t = tunnels->get(i);
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Renewing certificate for tunnel from %s (%s)", t->getDisplayName(), t->getAddress().toString().cstr());
+      RenewTunnelCertificate(t);
+   }
+   delete tunnels;
+}
+
+/**
+ * Scheduled task for agent certificate renewal
+ */
+void RenewAgentCertificates(const shared_ptr<ScheduledTaskParameters>& parameters)
+{
+   time_t now = time(nullptr);
+   int32_t reissueInterval = ConfigReadInt(L"AgentTunnels.Certificates.ReissueInterval", 30) * 86400;
+   SharedObjectArray<InboundAgentTunnel> *tunnels = SelectTunnelsForCertificateRenewal(
+      [now, reissueInterval] (const AgentTunnel& t) -> bool
+      {
+         return (t.getCertificateExpirationTime() - now <= 2592000) || (now - t.getCertificateIssueTime() >= reissueInterval); // 30 days
+      });
+
+   if (tunnels->isEmpty())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"No tunnel requires certificate renewal");
+      delete tunnels;
       return;
    }
 
-   nxlog_debug_tag(DEBUG_TAG, 4, _T("%d tunnels selected for certificate renewal"), processingList.size());
+   nxlog_debug_tag(DEBUG_TAG, 4, L"%d tunnels selected for certificate renewal", tunnels->size());
+   RenewTunnelCertificates(tunnels);
+}
 
-   for(int i = 0; i < processingList.size(); i++)
+/**
+ * Reissue certificate for agent tunnel bound to given node. Returns when certificate issuing process is completed.
+ */
+uint32_t NXCORE_EXPORTABLE ReissueAgentCertificate(uint32_t nodeId)
+{
+   shared_ptr<AgentTunnel> tunnel = GetTunnelForNode(nodeId);
+   if (tunnel == nullptr)
+      return RCC_NO_CONNECTION_TO_AGENT;
+   if (!HasServerIssuedCertificate(*tunnel))
+      return RCC_INCOMPATIBLE_OPERATION;
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Reissuing certificate for tunnel from %s (%s) on request", tunnel->getDisplayName(), tunnel->getAddress().toString().cstr());
+   return RenewTunnelCertificate(static_cast<InboundAgentTunnel*>(tunnel.get()));
+}
+
+/**
+ * Reissue certificates for all bound agent tunnels with server-issued certificates. Certificates are reissued
+ * in background. Returns number of tunnels selected for certificate reissue.
+ */
+int NXCORE_EXPORTABLE ReissueAgentCertificates()
+{
+   SharedObjectArray<InboundAgentTunnel> *tunnels = SelectTunnelsForCertificateRenewal([] (const AgentTunnel& t) -> bool { return true; });
+   int count = tunnels->size();
+   if (count > 0)
    {
-      InboundAgentTunnel *t = processingList.get(i);
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("Renewing certificate for tunnel from %s (%s)"), t->getDisplayName(), t->getAddress().toString().cstr());
-      uint32_t rcc = t->renewCertificate();
-      if (rcc == RCC_SUCCESS)
-         nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Agent certificate successfully renewed for %s (%s)"),
-                  t->getDisplayName(), t->getAddress().toString().cstr());
-      else
-         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Agent certificate renewal failed for %s (%s) with error %u"),
-                  t->getDisplayName(), t->getAddress().toString().cstr(), rcc);
+      nxlog_debug_tag(DEBUG_TAG, 4, L"%d tunnels selected for certificate reissue", count);
+      ThreadPoolExecute(g_mainThreadPool, RenewTunnelCertificates, tunnels);
    }
+   else
+   {
+      delete tunnels;
+   }
+   return count;
 }
 
 /**

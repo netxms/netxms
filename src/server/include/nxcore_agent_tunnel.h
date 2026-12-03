@@ -106,6 +106,16 @@ uint32_t NXCORE_EXPORTABLE BindAgentTunnel(uint32_t tunnelId, uint32_t nodeId, u
 uint32_t NXCORE_EXPORTABLE UnbindAgentTunnel(uint32_t nodeId, uint32_t userId);
 
 /**
+ * Reissue certificate for agent tunnel bound to given node
+ */
+uint32_t NXCORE_EXPORTABLE ReissueAgentCertificate(uint32_t nodeId);
+
+/**
+ * Reissue certificates for all agent tunnels with server-issued certificates (in background)
+ */
+int NXCORE_EXPORTABLE ReissueAgentCertificates();
+
+/**
  * Get tunnel for node
  */
 shared_ptr<AgentTunnel> NXCORE_EXPORTABLE GetTunnelForNode(uint32_t nodeId);
