@@ -28,6 +28,7 @@
 #include <ai_messages.h>
 #include <ai_provider.h>
 #include <nms_users.h>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -248,6 +249,30 @@ bool NXCORE_EXPORTABLE RemoveAIDisabledItem(char type, const char *name)
 static thread_local Chat* s_currentChat = nullptr;
 
 /**
+ * Timestamp formats accepted by AI tools (shared by system prompts and MCP server instructions)
+ */
+#define AI_PROMPT_TIMESTAMP_FORMATS \
+   "TIMESTAMP FORMATS:\n" \
+   "All tools accepting timestamp arguments support the following formats (always pass them as strings):\n" \
+   "- Relative: [+|-]<number>[s|m|h|d|w] where s=seconds, m=minutes, h=hours, d=days, w=weeks (no suffix defaults to minutes)\n" \
+   "  Examples: -30m (30 minutes ago), +2h (2 hours in future), -1d (1 day ago), -30 (30 minutes ago)\n" \
+   "- UNIX timestamp: seconds since epoch (e.g., 1704067200)\n" \
+   "- ISO 8601: YYYY-MM-DDTHH:MM:SS optionally followed by Z for UTC or by UTC offset (e.g., 2024-01-01T12:00:00Z, 2024-01-01T15:00:00+03:00); " \
+   "without Z or offset the time is interpreted as server local time\n"
+
+/**
+ * Agent tools usage (shared by system prompts and MCP server instructions)
+ */
+#define AI_PROMPT_AGENT_TOOLS \
+   "AGENT TOOLS:\n" \
+   "- Network nodes may have AI tools available on their agents for diagnostics, log analysis, file operations, etc.\n" \
+   "- WORKFLOW: (1) Call get-node-ai-tools ONCE to discover available tools on a node, " \
+   "(2) Then call execute-agent-tool with the tool name and parameters to run the tool. " \
+   "NEVER call get-node-ai-tools multiple times for the same node - once you have the tool list, proceed directly to execute-agent-tool.\n" \
+   "- Agent tools extend your capabilities to interact directly with monitored systems\n" \
+   "- Tool availability depends on agent configuration - not all nodes will have the same tools\n\n"
+
+/**
  * System prompt
  */
 static const char *s_systemPrompt =
@@ -277,13 +302,7 @@ static const char *s_systemPrompt =
          "- Use tool calls to access real-time data when possible\n"
          "- Before suggesting user how to use UI, check if you can use available skills or tools to perform the task directly\n"
          "- Create background tasks for complex or time-consuming operations\n\n"
-         "TIMESTAMP FORMATS:\n"
-         "All tools accepting timestamp arguments support the following formats (always pass them as strings):\n"
-         "- Relative: [+|-]<number>[s|m|h|d|w] where s=seconds, m=minutes, h=hours, d=days, w=weeks (no suffix defaults to minutes)\n"
-         "  Examples: -30m (30 minutes ago), +2h (2 hours in future), -1d (1 day ago), -30 (30 minutes ago)\n"
-         "- UNIX timestamp: seconds since epoch (e.g., 1704067200)\n"
-         "- ISO 8601: YYYY-MM-DDTHH:MM:SS optionally followed by Z for UTC or by UTC offset (e.g., 2024-01-01T12:00:00Z, 2024-01-01T15:00:00+03:00); "
-         "without Z or offset the time is interpreted as server local time\n"
+         AI_PROMPT_TIMESTAMP_FORMATS
          "Current server time is given at the end of this prompt; use it as the reference point for time ranges.\n\n"
          "SKILL MANAGEMENT AND DISCOVERY:\n"
          "- When you lack capabilities for ANY user request, IMMEDIATELY check available skills using get-available-skills\n"
@@ -314,13 +333,7 @@ static const char *s_systemPrompt =
          "- Each worker starts with an empty context: give it a complete, self-contained task description including object names or IDs, "
          "time ranges, and what result to report\n"
          "- Workers cannot ask the user questions and cannot start other workers; they report missing information back to you\n\n"
-         "AGENT TOOLS:\n"
-         "- Network nodes may have AI tools available on their agents for diagnostics, log analysis, file operations, etc.\n"
-         "- WORKFLOW: (1) Call get-node-ai-tools ONCE to discover available tools on a node, "
-         "(2) Then call execute-agent-tool with the tool name and parameters to run the tool. "
-         "NEVER call get-node-ai-tools multiple times for the same node - once you have the tool list, proceed directly to execute-agent-tool.\n"
-         "- Agent tools extend your capabilities to interact directly with monitored systems\n"
-         "- Tool availability depends on agent configuration - not all nodes will have the same tools\n\n"
+         AI_PROMPT_AGENT_TOOLS
          "LIMITATION REPORTING:\n"
          "- Only report inability to perform tasks AFTER checking and attempting relevant skills\n"
          "- When reporting limitations, always mention which skills were checked\n"
@@ -355,13 +368,7 @@ static const char *s_systemPromptBackground =
          "- Use tool calls to access real-time data when possible\n"
          "- Before suggesting user how to use UI, check if you can use available skills or tools to perform the task directly\n"
          "- Create background tasks for complex or time-consuming operations\n\n"
-         "TIMESTAMP FORMATS:\n"
-         "All tools accepting timestamp arguments support the following formats (always pass them as strings):\n"
-         "- Relative: [+|-]<number>[s|m|h|d|w] where s=seconds, m=minutes, h=hours, d=days, w=weeks (no suffix defaults to minutes)\n"
-         "  Examples: -30m (30 minutes ago), +2h (2 hours in future), -1d (1 day ago), -30 (30 minutes ago)\n"
-         "- UNIX timestamp: seconds since epoch (e.g., 1704067200)\n"
-         "- ISO 8601: YYYY-MM-DDTHH:MM:SS optionally followed by Z for UTC or by UTC offset (e.g., 2024-01-01T12:00:00Z, 2024-01-01T15:00:00+03:00); "
-         "without Z or offset the time is interpreted as server local time\n"
+         AI_PROMPT_TIMESTAMP_FORMATS
          "Current server time is given at the end of this prompt; use it as the reference point for time ranges.\n\n"
          "SKILL MANAGEMENT AND DISCOVERY:\n"
          "- When you lack capabilities for ANY task, IMMEDIATELY check available skills using get-available-skills\n"
@@ -391,13 +398,7 @@ static const char *s_systemPromptBackground =
          "- Each worker starts with an empty context: give it a complete, self-contained task description including object names or IDs, "
          "time ranges, and what result to report\n"
          "- Workers cannot ask the user questions and cannot start other workers; they report missing information back to you\n\n"
-         "AGENT TOOLS:\n"
-         "- Network nodes may have AI tools available on their agents for diagnostics, log analysis, file operations, etc.\n"
-         "- WORKFLOW: (1) Call get-node-ai-tools ONCE to discover available tools on a node, "
-         "(2) Then call execute-agent-tool with the tool name and parameters to run the tool. "
-         "NEVER call get-node-ai-tools multiple times for the same node - once you have the tool list, proceed directly to execute-agent-tool.\n"
-         "- Agent tools extend your capabilities to interact directly with monitored systems\n"
-         "- Tool availability depends on agent configuration - not all nodes will have the same tools\n\n"
+         AI_PROMPT_AGENT_TOOLS
          "LIMITATION REPORTING:\n"
          "- Only report inability to perform tasks AFTER checking and attempting relevant skills\n"
          "- When reporting limitations, always mention which skills were checked\n"
@@ -439,6 +440,17 @@ static const char *s_scopeBoundary =
          "When a request is borderline or ambiguous but plausibly connected to the "
          "user's NetXMS work, answer it. A false refusal on a legitimate question "
          "is worse than occasionally answering a tangential one.";
+
+/**
+ * How to get operator's sign-off requested by skills or tools
+ */
+static const char *s_signOffPrompt =
+         "OPERATOR SIGN-OFF:\n"
+         "When a skill or tool requires the operator's sign-off (approval) before an action, check the session type with get-session-info first:\n"
+         "- Interactive session: use ask-user-confirmation with the reason in 'intent' and the exact action in 'action'; proceed only if approved.\n"
+         "- Background session: use create-approval-request and do not perform the action yourself; when approved, it runs as a new task, "
+         "so the task prompt must describe the action completely, including tool arguments.\n"
+         "- NEVER use ask-user-confirmation in background sessions (it blocks until timeout), and NEVER use create-approval-request in interactive sessions.";
 
 /**
  * Security boundary prompt appended at the end of combined system prompt
@@ -981,24 +993,20 @@ static json_t *BuildMCPToolDescriptor(const AITool& function)
 }
 
 /**
- * Get unified tool list for MCP clients
+ * Get unified tool list for MCP clients, sorted by tool name
  */
 json_t NXCORE_EXPORTABLE *GetMCPToolsAsJson()
 {
    auto disabledTools = GetAIDisabledTools();
    auto disabledSkills = GetAIDisabledSkills();
 
-   json_t *tools = json_array();
-   std::unordered_set<std::string> names;
-
+   // Global tools take precedence over skill tools with the same name
+   std::map<std::string, shared_ptr<AITool>> selected;
    s_globalToolsMutex.lock();
    for(const auto& pair : s_globalTools)
    {
-      const AITool& function = *pair.second;
-      if ((function.flags & AI_TOOL_NOT_FOR_MCP) || disabledTools.count(function.name))
-         continue;
-      json_array_append_new(tools, BuildMCPToolDescriptor(function));
-      names.insert(function.name);
+      if (!(pair.second->flags & AI_TOOL_NOT_FOR_MCP) && !disabledTools.count(pair.first))
+         selected.emplace(pair.first, pair.second);
    }
    s_globalToolsMutex.unlock();
 
@@ -1006,11 +1014,13 @@ json_t NXCORE_EXPORTABLE *GetMCPToolsAsJson()
    CollectSkillTools(skillTools, disabledSkills);
    for(const auto& function : skillTools)
    {
-      if ((function->flags & AI_TOOL_NOT_FOR_MCP) || disabledTools.count(function->name) || !names.insert(function->name).second)
-         continue;
-      json_array_append_new(tools, BuildMCPToolDescriptor(*function));
+      if (!(function->flags & AI_TOOL_NOT_FOR_MCP) && !disabledTools.count(function->name))
+         selected.emplace(function->name, function);
    }
 
+   json_t *tools = json_array();
+   for(const auto& pair : selected)
+      json_array_append_new(tools, BuildMCPToolDescriptor(*pair.second));
    return tools;
 }
 
@@ -1228,6 +1238,8 @@ Chat::Chat(NetObj *context, json_t *eventData, uint32_t userId, const char *syst
    m_messages = json_array();
    addMessage("system", (systemPrompt != nullptr) ? systemPrompt : s_systemPrompt);
    addMessage("system", s_concepts);
+   if (enableTools)
+      addMessage("system", s_signOffPrompt);
    if (context != nullptr)
    {
       addMessage("system", "This request is made in the context of the following object:");
@@ -1269,6 +1281,7 @@ Chat::Chat(NetObj *context, json_t *eventData, uint32_t userId, const char *syst
          addMessage("system", identity.c_str());
       }
    }
+   addMessage("system", GetAIMemoryPrompt());
    std::string memory = BuildAIMemoryPromptBlock(AIMemoryScope::ENVIRONMENT, 0);
    if (!memory.empty())
       addMessage("system", memory.c_str());
@@ -2601,6 +2614,27 @@ void NXCORE_EXPORTABLE AddAIAssistantPromptFromFile(const wchar_t *fileName)
    {
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Cannot load AI assistant prompt file \"%s\"", path);
    }
+}
+
+/**
+ * Get general guidance on NetXMS and its AI tools for AI clients connected over MCP: NetXMS concepts,
+ * timestamp formats, agent tools workflow, and prompts added by modules
+ */
+std::string NXCORE_EXPORTABLE GetAIAssistantGuidance()
+{
+   std::string guidance(s_concepts);   // ends with empty line
+   guidance.append(
+      AI_PROMPT_TIMESTAMP_FORMATS
+      "Relative timestamps are counted from the current server time.\n\n"
+      AI_PROMPT_AGENT_TOOLS);
+   for(const std::string& p : s_prompts)
+   {
+      guidance.append(p);
+      if (guidance.back() != '\n')
+         guidance.append("\n");
+      guidance.append("\n");
+   }
+   return guidance;
 }
 
 /**

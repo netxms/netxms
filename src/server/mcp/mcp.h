@@ -30,9 +30,44 @@
 #define DEBUG_TAG_MCP L"mcp"
 
 /**
- * MCP protocol revision implemented by this endpoint
+ * MCP protocol revision served statelessly with per-request metadata
  */
-#define MCP_PROTOCOL_VERSION "2025-06-18"
+#define MCP_PROTOCOL_VERSION "2026-07-28"
+
+/**
+ * Legacy MCP protocol revision served after "initialize" handshake
+ */
+#define MCP_LEGACY_PROTOCOL_VERSION "2025-06-18"
+
+/**
+ * Skills extension identifier
+ */
+#define MCP_SKILLS_EXTENSION "io.modelcontextprotocol/skills"
+
+/**
+ * File of a skill served as MCP resource
+ */
+struct MCPSkillFile
+{
+   std::string uri;
+   std::string name;
+   std::string description;
+   std::string content;
+};
+
+/**
+ * Skill served over MCP. First file is always SKILL.md.
+ */
+struct MCPSkill
+{
+   std::string name;
+   std::string description;
+   std::vector<MCPSkillFile> files;
+};
+
+std::vector<MCPSkill> GetMCPSkills();
+json_t *CreateSkillDescriptor(const MCPSkill& skill);
+std::string BuildServerInstructions(const std::vector<MCPSkill>& skills);
 
 int H_MCPRequest(Context *context);
 

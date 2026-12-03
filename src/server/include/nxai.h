@@ -743,6 +743,11 @@ void FillAIMemoryListMessage(NXCPMessage *msg, uint32_t userId);
 std::string BuildAIMemoryPromptBlock(AIMemoryScope scope, uint32_t scopeId);
 
 /**
+ * Get system prompt describing persistent memory and memory tools
+ */
+const char *GetAIMemoryPrompt();
+
+/**
  * Format memory entries into system prompt block: most recently updated entries first, total size limited
  * to maxSize bytes (0 = unlimited; UTF-8 sequences are never split). Returns empty string for empty list.
  */
@@ -957,16 +962,9 @@ json_t NXCORE_EXPORTABLE *GetMCPToolsAsJson();
 AIToolResult NXCORE_EXPORTABLE CallMCPTool(const char *name, json_t *arguments, uint32_t userId, bool *found = nullptr);
 
 /**
- * Get skill prompt list for MCP clients (excluding disabled skills) as JSON array of objects with name and description.
- * Caller must call json_decref on result.
+ * Get enabled AI skills sorted by name. Reference documents of a skill are registered as skills named <skill>:<document>.
  */
-json_t NXCORE_EXPORTABLE *GetMCPPromptsAsJson();
-
-/**
- * Get single skill prompt for MCP clients as JSON object with name, description, and prompt text.
- * Returns nullptr if skill does not exist or is disabled. Caller must call json_decref on result.
- */
-json_t NXCORE_EXPORTABLE *GetMCPPromptAsJson(const char *name);
+std::vector<shared_ptr<AISkill>> NXCORE_EXPORTABLE GetEnabledAISkills();
 
 /**
  * Fill message with registered skills and tools list (including disabled status)
@@ -1046,7 +1044,8 @@ void NXCORE_EXPORTABLE RegisterAISkill(const char *name, const char *description
    const std::vector<AITool>& tools, bool supportsWorker, SkillExecutionMode defaultMode);
 
 /**
- * Add custom prompt
+ * Add custom prompt. Prompt carries domain guidance: it is added to every chat and sent to MCP clients as part of
+ * server instructions, so it must not refer to chat-only tools (load-skill, run-workers, get-session-info, ask-user-*, create-approval-request).
  */
 void NXCORE_EXPORTABLE AddAIAssistantPrompt(const char *text);
 
@@ -1054,6 +1053,12 @@ void NXCORE_EXPORTABLE AddAIAssistantPrompt(const char *text);
  * Add custom prompt from file
  */
 void NXCORE_EXPORTABLE AddAIAssistantPromptFromFile(const wchar_t *fileName);
+
+/**
+ * Get general guidance on NetXMS and its AI tools for AI clients connected over MCP: NetXMS concepts,
+ * timestamp formats, agent tools workflow, and prompts added with AddAIAssistantPrompt
+ */
+std::string NXCORE_EXPORTABLE GetAIAssistantGuidance();
 
 /**
  * Result of prompt injection guard classification

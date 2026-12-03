@@ -52,5 +52,5 @@ Some alarms group related child ("subordinate") alarms under a root-cause alarm.
 - Acknowledge before investigating so other operators know the alarm is being handled; use a sticky acknowledgment with a timeout when you expect the condition to flap while you work.
 - Add a comment whenever you take a non-obvious action — the comment history is the audit trail other operators see.
 - Prefer resolve over terminate when the condition could recur and you want it tracked; terminate only when you are confident the alarm should disappear.
-- When terminating a large batch you are not fully confident about, use `create-approval-request` to get the operator's sign-off first.
+- When terminating a large batch you are not fully confident about, get the operator's sign-off first.
 - Alarm actions taken through this skill are recorded as performed by the NetXMS server (the same as actions from event processing policy or NXSL scripts), not by an individual user account.

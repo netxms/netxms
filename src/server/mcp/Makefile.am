@@ -1,7 +1,7 @@
 MODULE = mcp
 
 pkglib_LTLIBRARIES = mcp.la
-mcp_la_SOURCES = endpoint.cpp main.cpp
+mcp_la_SOURCES = endpoint.cpp main.cpp skill_resources.cpp
 mcp_la_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build @MICROHTTPD_CPPFLAGS@
 mcp_la_LDFLAGS = -module -avoid-version @MICROHTTPD_LDFLAGS@
 mcp_la_LIBADD = ../../libnetxms/libnetxms.la ../libnxsrv/libnxsrv.la ../core/libnxcore.la @MICROHTTPD_LIBS@

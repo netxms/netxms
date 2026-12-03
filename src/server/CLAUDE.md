@@ -79,6 +79,15 @@ Use these terms consistently in code, prompts, UI strings and documentation:
 
 "Agent" always means the NetXMS agent; never use "AI agent". Do not use "delegation" or "iteration" for AI concepts.
 
+## AI Skill Texts
+
+Skill prompts (`RegisterAISkill`, `skills/*.md`) and `AddAIAssistantPrompt` fragments reach both the AI assistant and MCP clients (as `skill://` resources and server instructions), so they say what to do, not how the chat does it:
+
+- Never name chat-only tools: `load-skill`, `run-workers`, `get-session-info`, `ask-user-*`, `create-approval-request`. Write "load the `ssh` skill" or "get the operator's sign-off"; the chat system prompt maps these to tools (`s_signOffPrompt` in `core/ai_core.cpp`), MCP clients use their own mechanisms.
+- Do not list a skill's own reference documents (skills registered as `<skill>:<document>`). `Chat::loadSkill` appends the list for the chat; the MCP module serves them as `skill://<skill>/references/<document>.md` and lists them in the generated `SKILL.md`.
+- Skill and reference document names use lowercase letters, digits and single hyphens (at most 64 characters), descriptions are at most 1024 characters (Agent Skills specification). The MCP module skips skills that do not conform.
+- Chat-only guidance (memory, sign-off) is added in the `Chat` constructor, not through `AddAIAssistantPrompt`.
+
 ## AI Tool Results
 
 A tool handler (`AIToolHandler`, `include/nxai.h`) returns `AIToolResult`: text plus a `failed` flag. The flag drives `isError` and the audit success flag for MCP calls, and `is_error` on tool results sent to Anthropic models.

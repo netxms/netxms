@@ -1184,6 +1184,14 @@ static void RegisterScopeTools(AIMemoryScope scope, const char *rememberName, co
 }
 
 /**
+ * Get system prompt describing persistent memory and memory tools
+ */
+const char *GetAIMemoryPrompt()
+{
+   return s_memoryPrompt;
+}
+
+/**
  * Initialize AI memory store
  */
 void InitAIMemory()
@@ -1211,8 +1219,6 @@ void InitAIMemory()
       nxlog_debug_tag(DEBUG_TAG, 2, L"%d memory entries loaded", count);
    }
    DBConnectionPoolReleaseConnection(hdb);
-
-   AddAIAssistantPrompt(s_memoryPrompt);
 
    RegisterScopeTools(AIMemoryScope::ENVIRONMENT, "remember-environment-fact", "update-environment-fact", "forget-environment-fact",
       "Store a fact about the monitored environment as a whole in persistent memory (naming conventions, site layout, ownership, "

@@ -23,6 +23,7 @@
 #include "nxcore.h"
 #include <nxai.h>
 #include <ai_provider.h>
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -240,46 +241,24 @@ shared_ptr<AITool> FindSkillTool(const char *name)
 }
 
 /**
- * Get skill prompt list for MCP clients (excluding disabled skills)
+ * Get enabled AI skills sorted by name
  */
-json_t NXCORE_EXPORTABLE *GetMCPPromptsAsJson()
+std::vector<shared_ptr<AISkill>> NXCORE_EXPORTABLE GetEnabledAISkills()
 {
    auto disabledSkills = GetAIDisabledSkills();
 
-   json_t *prompts = json_array();
-   LockGuard lockGuard(s_skillsMutex);
+   std::vector<shared_ptr<AISkill>> skills;
+   s_skillsMutex.lock();
    for(const auto& pair : s_skills)
    {
-      if (disabledSkills.count(pair.first))
-         continue;
-      const AISkill& skill = *pair.second;
-      json_t *entry = json_object();
-      json_object_set_new(entry, "name", json_string(skill.name.c_str()));
-      json_object_set_new(entry, "description", json_string(skill.description.c_str()));
-      json_array_append_new(prompts, entry);
+      if (!disabledSkills.count(pair.first))
+         skills.push_back(pair.second);
    }
-   return prompts;
-}
+   s_skillsMutex.unlock();
 
-/**
- * Get single skill prompt for MCP clients
- */
-json_t NXCORE_EXPORTABLE *GetMCPPromptAsJson(const char *name)
-{
-   if (IsAISkillDisabled(name))
-      return nullptr;
-
-   LockGuard lockGuard(s_skillsMutex);
-   auto it = s_skills.find(name);
-   if (it == s_skills.end())
-      return nullptr;
-
-   const AISkill& skill = *it->second;
-   json_t *entry = json_object();
-   json_object_set_new(entry, "name", json_string(skill.name.c_str()));
-   json_object_set_new(entry, "description", json_string(skill.description.c_str()));
-   json_object_set_new(entry, "prompt", json_string(skill.prompt.c_str()));
-   return entry;
+   std::sort(skills.begin(), skills.end(),
+      [] (const shared_ptr<AISkill>& a, const shared_ptr<AISkill>& b) -> bool { return a->name < b->name; });
+   return skills;
 }
 
 /**
@@ -357,12 +336,36 @@ AIToolResult Chat::loadSkill(const char *skillName)
       m_tools.emplace(tool.name, make_shared<AITool>(tool));
       nxlog_debug_tag(DEBUG_TAG, 6, L"Loaded AI tool \"%hs\" from skill \"%hs\"", tool.name.c_str(), skill.name.c_str());
    }
+
+   // Reference documents are registered as skills named <skill>:<document>
+   auto disabledSkills = GetAIDisabledSkills();
+   std::string prefix = skill.name + ":";
+   std::vector<shared_ptr<AISkill>> references;
+   for(const auto& pair : s_skills)
+   {
+      if (!pair.first.compare(0, prefix.length(), prefix) && !disabledSkills.count(pair.first))
+         references.push_back(pair.second);
+   }
    s_skillsMutex.unlock();
+
+   std::string prompt(skill.prompt);
+   if (!references.empty())
+   {
+      std::sort(references.begin(), references.end(),
+         [] (const shared_ptr<AISkill>& a, const shared_ptr<AISkill>& b) -> bool { return a->name < b->name; });
+      if (!prompt.empty() && (prompt.back() != '\n'))
+         prompt.append("\n");
+      prompt.append("\n## Reference Documents\n\nThis skill has reference documents with further details. Load them with load-skill when you need them:\n");
+      for(const shared_ptr<AISkill>& r : references)
+      {
+         prompt.append("- `").append(r->name).append("` - ").append(r->description).append("\n");
+      }
+   }
 
    json_decref(m_toolDeclarations);
    m_toolDeclarations = RebuildToolDeclarations(m_tools);
 
-   return skill.prompt;
+   return prompt;
 }
 
 /**
