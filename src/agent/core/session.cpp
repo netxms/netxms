@@ -1458,10 +1458,10 @@ uint32_t CommSession::installPackage(NXCPMessage *request)
    TCHAR fullPath[MAX_PATH];
    BuildFullPath(packageName, fullPath);
 
-   // Servers that do not send installation timeout expect installer to be stopped after 10 minutes
+   // Agent's own default is used when server does not send installation timeout
    uint32_t timeout = request->getFieldAsUInt32(VID_TIMEOUT);
    if (timeout == 0)
-      timeout = 600000;
+      timeout = std::max(g_config->getValueAsUInt(_T("/CORE/PackageInstallationTimeout"), 600), 30u) * 1000;
 
    TCHAR *command = request->getFieldAsString(VID_COMMAND);
    uint32_t rcc = InstallSoftwarePackage(this, packageType, fullPath, command, timeout);

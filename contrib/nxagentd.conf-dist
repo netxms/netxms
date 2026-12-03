@@ -211,6 +211,18 @@
 # FileStore = /var/nxagentd
 
 #
+# PackageInstallationTimeout
+#
+# Maximum execution time in seconds for package installer started by package
+# deployment, used when server does not specify timeout in installation request
+# (servers that do send it use their PackageDeployment.InstallationTimeout
+# setting). If installer does not complete within this time, installation is
+# reported as failed. Minimum value is 30 seconds. Default value is 600 seconds.
+#
+# Example:
+# PackageInstallationTimeout = 3600
+
+#
 # TimeOut
 #
 # GET request timeout in seconds. If GET request cannot be completed for
