@@ -892,6 +892,7 @@ private:
 	void getWirelessStations(const NXCPMessage& request);
    void getDhcpScopes(const NXCPMessage& request);
    void getDhcpLeases(const NXCPMessage& request);
+   void getFirmwarePlatforms(const NXCPMessage& request);
    shared_ptr<Node> findDhcpServerNode(const NXCPMessage& request, NXCPMessage *response);
    void getSummaryTables(const NXCPMessage& request);
    void getSummaryTableDetails(const NXCPMessage& request);

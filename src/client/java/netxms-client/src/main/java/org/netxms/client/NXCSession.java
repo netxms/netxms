@@ -18087,6 +18087,26 @@ public class NXCSession
    }
 
    /**
+    * Get firmware platforms known to the server (ordered by platform ID).
+    *
+    * @return list of firmware platforms
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<FirmwarePlatform> getFirmwarePlatforms() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_FIRMWARE_PLATFORMS);
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<FirmwarePlatform> platforms = new ArrayList<>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 10)
+         platforms.add(new FirmwarePlatform(response, fieldId));
+      return platforms;
+   }
+
+   /**
     * Get list of compliance policies with their assignments and number of findings by effective state. Finding counts
     * cover all objects regardless of access rights of current user.
     *

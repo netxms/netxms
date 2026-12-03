@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.netxms.client.FirmwarePlatform;
 import org.netxms.client.NXCException;
 import org.netxms.client.NXCSession;
 import org.netxms.client.ProtocolVersion;
@@ -40,6 +41,8 @@ import org.netxms.client.assess.FindingSourceType;
 import org.netxms.client.assess.FindingState;
 import org.netxms.client.assess.PolicyAssignment;
 import org.netxms.client.assess.PolicyDryRunResult;
+import org.netxms.client.constants.ConfigDialect;
+import org.netxms.client.constants.FirmwareVersionScheme;
 import org.netxms.client.constants.RCC;
 import org.netxms.client.constants.Severity;
 import org.netxms.client.objects.AbstractObject;
@@ -305,6 +308,36 @@ public class CompliancePolicyTest extends AbstractSessionTest
       assertEquals(RCC.INVALID_POLICY_ID, e.getErrorCode());
       e = assertThrows(NXCException.class, () -> session.getAssessmentFindings(0x7FFFFFF0L));
       assertEquals(RCC.INVALID_OBJECT_ID, e.getErrorCode());
+
+      session.disconnect();
+   }
+
+   /**
+    * Firmware platform registry is available to any user
+    */
+   @Test
+   public void testFirmwarePlatforms() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+
+      List<FirmwarePlatform> platforms = session.getFirmwarePlatforms();
+      assertFalse(platforms.isEmpty());
+      FirmwarePlatform junos = null;
+      String previousId = "";
+      for(FirmwarePlatform p : platforms)
+      {
+         assertFalse(p.getId().isEmpty());
+         assertFalse(p.getName().isEmpty());
+         assertTrue(previousId.compareTo(p.getId()) < 0, "platforms are ordered by ID: " + previousId + ", " + p.getId());
+         previousId = p.getId();
+         if (p.getId().equals("junos"))
+            junos = p;
+      }
+      assertNotNull(junos);
+      assertEquals("juniper", junos.getVendor());
+      assertEquals("Junos OS", junos.getName());
+      assertEquals(FirmwareVersionScheme.JUNOS, junos.getVersionScheme());
+      assertEquals(ConfigDialect.JUNOS, junos.getConfigDialect());
 
       session.disconnect();
    }

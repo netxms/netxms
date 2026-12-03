@@ -39,6 +39,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
+import org.netxms.client.FirmwarePlatform;
 import org.netxms.client.NXCException;
 import org.netxms.client.NXCSession;
 import org.netxms.client.SessionListener;
@@ -92,6 +93,7 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
    private NXCSession session;
    private boolean canManage;
    private List<CompliancePolicy> policies = new ArrayList<>();
+   private List<FirmwarePlatform> firmwarePlatforms = new ArrayList<>();
    private SortableTableViewer policyViewer;
    private SortableTableViewer assignmentViewer;
    private PolicyFilter filter = new PolicyFilter();
@@ -402,7 +404,7 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
     */
    private void createPolicy(String definition)
    {
-      CompliancePolicyEditDialog dlg = new CompliancePolicyEditDialog(getWindow().getShell(), definition, true, true);
+      CompliancePolicyEditDialog dlg = new CompliancePolicyEditDialog(getWindow().getShell(), definition, true, true, firmwarePlatforms);
       if (dlg.open() != Window.OK)
          return;
 
@@ -438,7 +440,7 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
     */
    private void editPolicy(String definition, boolean enabled)
    {
-      CompliancePolicyEditDialog dlg = new CompliancePolicyEditDialog(getWindow().getShell(), definition, enabled, false);
+      CompliancePolicyEditDialog dlg = new CompliancePolicyEditDialog(getWindow().getShell(), definition, enabled, false, firmwarePlatforms);
       if ((dlg.open() != Window.OK) || !canManage)
          return;
 
@@ -654,9 +656,12 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
          protected void run(IProgressMonitor monitor) throws Exception
          {
             final List<CompliancePolicy> list = session.getCompliancePolicies();
+            final List<FirmwarePlatform> platforms = session.getFirmwarePlatforms();
             runInUIThread(() -> {
                if (policyViewer.getControl().isDisposed())
                   return;
+
+               firmwarePlatforms = platforms;
 
                List<String> selectedPolicies = new ArrayList<>();
                for(Object o : policyViewer.getStructuredSelection().toList())

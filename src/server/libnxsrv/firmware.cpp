@@ -109,6 +109,15 @@ const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *
 }
 
 /**
+ * Get built-in firmware platform registry (ordered by platform ID)
+ */
+const FirmwarePlatform LIBNXSRV_EXPORTABLE *GetFirmwarePlatforms(size_t *count)
+{
+   *count = sizeof(s_platforms) / sizeof(FirmwarePlatform);
+   return s_platforms;
+}
+
+/**
  * Get name of configuration dialect
  */
 const wchar_t LIBNXSRV_EXPORTABLE *ConfigDialectName(ConfigDialect dialect)

@@ -1656,6 +1656,9 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_GET_AGENT_LOG_FILE:
          getAgentLogFile(*request);
          break;
+      case CMD_GET_FIRMWARE_PLATFORMS:
+         getFirmwarePlatforms(*request);
+         break;
       case CMD_CANCEL_FILE_MONITORING:
          cancelFileMonitoring(*request);
          break;
@@ -15410,6 +15413,28 @@ void ClientSession::getDhcpScopes(const NXCPMessage& request)
       }
       response.setField(VID_RCC, rcc);
    }
+   sendMessage(response);
+}
+
+/**
+ * Get firmware platform registry
+ */
+void ClientSession::getFirmwarePlatforms(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   size_t count;
+   const FirmwarePlatform *platforms = GetFirmwarePlatforms(&count);
+   uint32_t fieldId = VID_ELEMENT_LIST_BASE;
+   for(size_t i = 0; i < count; i++, fieldId += 10)
+   {
+      response.setField(fieldId, platforms[i].id);
+      response.setField(fieldId + 1, platforms[i].vendor);
+      response.setField(fieldId + 2, platforms[i].name);
+      response.setField(fieldId + 3, static_cast<int16_t>(platforms[i].scheme));
+      response.setField(fieldId + 4, static_cast<int16_t>(platforms[i].configDialect));
+   }
+   response.setField(VID_NUM_ELEMENTS, static_cast<uint32_t>(count));
+   response.setField(VID_RCC, RCC_SUCCESS);
    sendMessage(response);
 }
 
