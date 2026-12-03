@@ -2351,9 +2351,9 @@ uint32_t AgentConnection::startUpgrade(const TCHAR *pkgName, uint32_t transferId
 }
 
 /**
- * Send package installation command
+ * Send package installation command. Timeout (in milliseconds) is passed to agent as maximum installer execution time.
  */
-uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgType, const TCHAR *command)
+uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgType, const TCHAR *command, uint32_t timeout)
 {
    if (!m_isConnected)
       return ERR_NOT_CONNECTED;
@@ -2364,17 +2364,32 @@ uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgT
    request.setField(VID_FILE_NAME, &pkgName[i + 1]);
    request.setField(VID_PACKAGE_TYPE, pkgType);
    request.setField(VID_COMMAND, command);
+   request.setField(VID_TIMEOUT, timeout);
 
-   uint32_t rcc;
-   if (sendMessage(&request))
+   if (!sendMessage(&request))
+      return ERR_CONNECTION_BROKEN;
+
+   // Agent reports installer timeout by itself, so wait a bit longer to receive its response.
+   // No other messages are exchanged while installer is running, so keepalive requests are sent
+   // to prevent session idle timeout on agent side and receive timeout on server side.
+   int64_t deadline = GetMonotonicClockTime() + timeout + 30000;
+   while(true)
    {
-      rcc = waitForRCC(request.getId(), m_commandTimeout);
+      int64_t now = GetMonotonicClockTime();
+      if (now >= deadline)
+         return ERR_REQUEST_TIMEOUT;
+
+      NXCPMessage *response = waitForMessage(CMD_REQUEST_COMPLETED, request.getId(), static_cast<uint32_t>(std::min(deadline - now, static_cast<int64_t>(30000))));
+      if (response != nullptr)
+      {
+         uint32_t rcc = response->getFieldAsUInt32(VID_RCC);
+         delete response;
+         return rcc;
+      }
+
+      if (nop() == ERR_CONNECTION_BROKEN)
+         return ERR_CONNECTION_BROKEN;
    }
-   else
-   {
-      rcc = ERR_CONNECTION_BROKEN;
-   }
-   return rcc;
 }
 
 /**

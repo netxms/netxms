@@ -81,7 +81,7 @@ public:
 /**
  * Install package
  */
-uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command)
+uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout)
 {
 #ifdef _WIN32
    if (!stricmp(packageType, "msi"))
@@ -196,12 +196,12 @@ uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, c
       return ERR_EXEC_FAILED;
    }
 
-   if (executor.waitForCompletion(600000))  // Matches server-side Agent.Upgrade.WaitTime default
+   if (executor.waitForCompletion(timeout))
    {
       nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Package installer successfully completed, command = %s"), commandLine.cstr());
       return ERR_SUCCESS;
    }
 
-   nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Package installer did not finished within timeout, command = %s"), commandLine.cstr());
+   nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Package installer did not finish within %u seconds, command = %s"), timeout / 1000, commandLine.cstr());
    return ERR_REQUEST_TIMEOUT;
 }

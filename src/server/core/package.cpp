@@ -835,11 +835,10 @@ void PackageDeploymentJob::execute()
    }
    else
    {
-      uint32_t maxWaitTime = ConfigReadULong(L"Agent.Upgrade.WaitTime", 600);
-      if (maxWaitTime < 30)
-         maxWaitTime = 30;
-      agentConn->setCommandTimeout(maxWaitTime * 1000);
-      rcc = agentConn->installPackage(m_packageFile, m_packageType, (m_command.charAt(0) == '@') ? node->expandText(m_command.cstr() + 1) : m_command);
+      uint32_t timeout = ConfigReadULong(L"PackageDeployment.InstallationTimeout", 600);
+      if (timeout < 30)
+         timeout = 30;
+      rcc = agentConn->installPackage(m_packageFile, m_packageType, (m_command.charAt(0) == '@') ? node->expandText(m_command.cstr() + 1) : m_command, timeout * 1000);
       if (rcc == ERR_SUCCESS)
       {
          success = true;

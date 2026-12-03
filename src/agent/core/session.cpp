@@ -39,7 +39,7 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session);
 void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId);
 void FlushPendingNotifications(uint64_t serverId);
 void SetLocalSystemTime(int64_t newTime);
-uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command);
+uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout);
 void NotifyExtSubagentsOnComponentToken(const AgentComponentToken *token);
 
 extern VolatileCounter g_authenticationFailures;
@@ -1458,8 +1458,13 @@ uint32_t CommSession::installPackage(NXCPMessage *request)
    TCHAR fullPath[MAX_PATH];
    BuildFullPath(packageName, fullPath);
 
+   // Servers that do not send installation timeout expect installer to be stopped after 10 minutes
+   uint32_t timeout = request->getFieldAsUInt32(VID_TIMEOUT);
+   if (timeout == 0)
+      timeout = 600000;
+
    TCHAR *command = request->getFieldAsString(VID_COMMAND);
-   uint32_t rcc = InstallSoftwarePackage(this, packageType, fullPath, command);
+   uint32_t rcc = InstallSoftwarePackage(this, packageType, fullPath, command, timeout);
    MemFree(command);
    return rcc;
 }

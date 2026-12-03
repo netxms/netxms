@@ -37,6 +37,7 @@ static bool s_upgrade = false;
 static TCHAR s_destinationFile[MAX_PATH] = _T("");
 static TCHAR s_packageType[16] = _T("executable");
 static TCHAR s_packageOptions[256] = _T("");
+static uint32_t s_installationTimeout = 600;
 static NXCPStreamCompressionMethod s_compression = NXCP_STREAM_COMPRESSION_NONE;
 
 /**
@@ -112,7 +113,7 @@ static int UpgradeAgent(AgentConnection *conn, const TCHAR *pszPkgName, RSA_KEY 
  */
 static int InstallPackage(AgentConnection *conn, const TCHAR *pszPkgName)
 {
-   uint32_t rcc = conn->installPackage(pszPkgName, s_packageType, s_packageOptions);
+   uint32_t rcc = conn->installPackage(pszPkgName, s_packageType, s_packageOptions, s_installationTimeout * 1000);
    if (s_verbose)
    {
       if (rcc == ERR_SUCCESS)
@@ -154,6 +155,18 @@ static bool ParseAdditionalOptionCb(const char ch, const TCHAR *optarg)
       case 't':
         _tcslcpy(s_packageType, optarg, 16);
         break;
+      case 'T':   // Installation timeout
+      {
+         TCHAR *eptr;
+         long timeout = _tcstol(optarg, &eptr, 0);
+         if ((*eptr != 0) || (timeout < 1))
+         {
+            _ftprintf(stderr, _T("Invalid installation timeout \"%s\"\n"), optarg);
+            return false;
+         }
+         s_installationTimeout = static_cast<uint32_t>(timeout);
+         break;
+      }
       case 'u':   // Upgrade agent
          s_upgrade = true;
          s_install = false;
@@ -237,10 +250,11 @@ int main(int argc, char *argv[])
                        _T("   -i           : Start installation of uploaded package.\n")
                        _T("   -q           : Quiet mode.\n")
                        _T("   -t <type>    : Set package type (default is \"executable\").\n")
+                       _T("   -T <seconds> : Package installation timeout (default is 600 seconds).\n")
                        _T("   -u           : Start agent upgrade from uploaded package.\n")
                        _T("   -z           : Compress data stream with LZ4.\n")
                        _T("   -Z           : Compress data stream with DEFLATE.\n");
-   tool.additionalOptions = "C:d:inqt:uzZ";
+   tool.additionalOptions = "C:d:inqt:T:uzZ";
    tool.executeCommandCb = &ExecuteCommandCb;
    tool.parseAdditionalOptionCb = &ParseAdditionalOptionCb;
    tool.isArgMissingCb = &IsArgMissingCb;

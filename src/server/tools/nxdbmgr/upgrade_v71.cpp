@@ -24,6 +24,18 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.26 to 71.27
+ */
+static bool H_UpgradeFromV26()
+{
+   CHK_EXEC(CreateConfigParam(L"PackageDeployment.InstallationTimeout", L"600",
+         L"Maximum execution time in seconds for package installer on agent. If installer does not complete within this time, installation is considered as failed. Agents that do not support configurable timeout stop waiting for installer after 600 seconds.",
+         L"seconds", 'I', true, false, false, false));
+   CHK_EXEC(SetMinorSchemaVersion(27));
+   return true;
+}
+
+/**
  * Upgrade from 71.25 to 71.26
  */
 static bool H_UpgradeFromV25()
@@ -723,6 +735,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 26, 71, 27, H_UpgradeFromV26 },
    { 25, 71, 26, H_UpgradeFromV25 },
    { 24, 71, 25, H_UpgradeFromV24 },
    { 23, 71, 24, H_UpgradeFromV23 },
