@@ -18,6 +18,10 @@
  */
 package org.netxms.nxmc.modules.assess.views;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -39,6 +43,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.FileDialog;
 import org.netxms.client.FirmwarePlatform;
 import org.netxms.client.NXCException;
 import org.netxms.client.NXCSession;
@@ -56,6 +61,7 @@ import org.netxms.nxmc.base.views.AbstractViewerFilter;
 import org.netxms.nxmc.base.views.ConfigurationView;
 import org.netxms.nxmc.base.widgets.SortableTableViewer;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.assess.PolicyExportFile;
 import org.netxms.nxmc.modules.assess.dialogs.CompliancePolicyEditDialog;
 import org.netxms.nxmc.modules.assess.dialogs.PolicyAssignmentEditDialog;
 import org.netxms.nxmc.resources.ResourceManager;
@@ -63,6 +69,7 @@ import org.netxms.nxmc.resources.SharedIcons;
 import org.netxms.nxmc.resources.StatusDisplayInfo;
 import org.netxms.nxmc.tools.MessageDialogHelper;
 import org.netxms.nxmc.tools.ViewerElementUpdater;
+import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
 /**
@@ -103,6 +110,8 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
    private Action actionEnablePolicy;
    private Action actionDisablePolicy;
    private Action actionDeletePolicy;
+   private Action actionExportPolicies;
+   private Action actionImportPolicies;
    private Action actionNewAssignment;
    private Action actionEditAssignment;
    private Action actionDeleteAssignment;
@@ -264,6 +273,22 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
       };
       addKeyBinding("M1+D", actionDeletePolicy);
 
+      actionExportPolicies = new Action(i18n.tr("E&xport..."), SharedIcons.EXPORT) {
+         @Override
+         public void run()
+         {
+            exportPolicies();
+         }
+      };
+
+      actionImportPolicies = new Action(i18n.tr("I&mport..."), SharedIcons.IMPORT) {
+         @Override
+         public void run()
+         {
+            importPolicies();
+         }
+      };
+
       actionNewAssignment = new Action(i18n.tr("New &assignment..."), SharedIcons.ADD_OBJECT) {
          @Override
          public void run()
@@ -305,6 +330,9 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
          m.add(actionDisablePolicy);
          m.add(actionDeletePolicy);
          m.add(new Separator());
+         m.add(actionExportPolicies);
+         m.add(actionImportPolicies);
+         m.add(new Separator());
          m.add(actionNewAssignment);
       });
       policyViewer.getControl().setMenu(policyMenuManager.createContextMenu(policyViewer.getControl()));
@@ -330,6 +358,9 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
       manager.add(actionEnablePolicy);
       manager.add(actionDisablePolicy);
       manager.add(actionDeletePolicy);
+      manager.add(new Separator());
+      manager.add(actionExportPolicies);
+      manager.add(actionImportPolicies);
       manager.add(new Separator());
       manager.add(actionNewAssignment);
       manager.add(actionEditAssignment);
@@ -378,6 +409,8 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
       actionEnablePolicy.setEnabled(canManage && hasDisabled);
       actionDisablePolicy.setEnabled(canManage && hasEnabled);
       actionDeletePolicy.setEnabled(canManage && !policySelection.isEmpty());
+      actionExportPolicies.setEnabled(!policies.isEmpty());
+      actionImportPolicies.setEnabled(canManage);
       actionNewAssignment.setEnabled(canManage && (policySelection.size() == 1));
       actionEditAssignment.setEnabled(assignmentSelection.size() == 1);
       actionDeleteAssignment.setEnabled(canManage && !assignmentSelection.isEmpty());
@@ -554,6 +587,118 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
          protected String getErrorMessage()
          {
             return i18n.tr("Cannot delete compliance policy");
+         }
+      }.start();
+   }
+
+   /**
+    * Export selected policies (all policies if nothing is selected) to file. Only policy definitions are exported.
+    */
+   private void exportPolicies()
+   {
+      List<CompliancePolicy> exportList = new ArrayList<>();
+      for(Object o : policyViewer.getStructuredSelection().toList())
+         exportList.add((CompliancePolicy)o);
+      if (exportList.isEmpty())
+         exportList.addAll(policies);
+      if (exportList.isEmpty())
+         return;
+
+      String fileName = (exportList.size() == 1) ? exportList.get(0).getId().replaceAll("[^A-Za-z0-9._-]", "_") + ".json" : "compliance-policies.json";
+      WidgetHelper.saveTextToFile(this, fileName, new String[] { "*.json", "*.*" }, new String[] { i18n.tr("JSON files"), i18n.tr("All files") },
+            PolicyExportFile.build(exportList));
+   }
+
+   /**
+    * Import policies from file. Existing policy keeps its state and assignments; new policy is created enabled and without
+    * assignments. Definitions rejected by the server are reported after import of remaining ones.
+    */
+   private void importPolicies()
+   {
+      FileDialog dlg = new FileDialog(getWindow().getShell(), SWT.OPEN);
+      WidgetHelper.setFileDialogFilterExtensions(dlg, new String[] { "*.json", "*.*" });
+      WidgetHelper.setFileDialogFilterNames(dlg, new String[] { i18n.tr("JSON files"), i18n.tr("All files") });
+      String fileName = dlg.open();
+      if (fileName == null)
+         return;
+
+      List<String> definitions;
+      try
+      {
+         definitions = PolicyExportFile.parse(new String(Files.readAllBytes(new File(fileName).toPath()), StandardCharsets.UTF_8));
+      }
+      catch(IOException e)
+      {
+         MessageDialogHelper.openError(getWindow().getShell(), i18n.tr("Import Compliance Policies"),
+               String.format(i18n.tr("Cannot import compliance policies: %s"), e.getLocalizedMessage()));
+         return;
+      }
+
+      final List<CompliancePolicy> importList = new ArrayList<>();
+      List<String> existing = new ArrayList<>();
+      for(String d : definitions)
+      {
+         CompliancePolicy policy = new CompliancePolicy(d);
+         CompliancePolicy current = findPolicy(policy.getId());
+         if (current != null)
+         {
+            policy.setEnabled(current.isEnabled());
+            existing.add(policy.getId());
+         }
+         importList.add(policy);
+      }
+      if (importList.isEmpty())
+      {
+         MessageDialogHelper.openWarning(getWindow().getShell(), i18n.tr("Import Compliance Policies"), i18n.tr("File contains no compliance policies"));
+         return;
+      }
+
+      if (!existing.isEmpty())
+      {
+         int answer = MessageDialogHelper.openQuestionWithCancel(getWindow().getShell(), i18n.tr("Import Compliance Policies"),
+               String.format(i18n.tr("The following compliance policies already exist: %s\n\nDo you want to replace them? Click \"No\" to import only new policies."),
+                     String.join(", ", existing)));
+         if (answer == MessageDialogHelper.CANCEL)
+            return;
+         if (answer == MessageDialogHelper.NO)
+         {
+            importList.removeIf((p) -> existing.contains(p.getId()));
+            if (importList.isEmpty())
+               return;
+         }
+      }
+
+      new Job(i18n.tr("Importing compliance policies"), this) {
+         @Override
+         protected void run(IProgressMonitor monitor) throws Exception
+         {
+            final StringBuilder errors = new StringBuilder();
+            int failures = 0;
+            for(CompliancePolicy p : importList)
+            {
+               try
+               {
+                  session.updateCompliancePolicy(p);
+               }
+               catch(NXCException e)
+               {
+                  if (e.getErrorCode() != RCC.INVALID_POLICY_DEFINITION)
+                     throw e;
+                  failures++;
+                  errors.append("\n").append(p.getId()).append(": ").append(e.getAdditionalInfo());
+               }
+            }
+            if (failures > 0)
+            {
+               final String message = String.format(i18n.tr("%d of %d compliance policies were rejected by the server:\n%s"), failures, importList.size(), errors.toString());
+               runInUIThread(() -> MessageDialogHelper.openError(getWindow().getShell(), i18n.tr("Import Compliance Policies"), message));
+            }
+         }
+
+         @Override
+         protected String getErrorMessage()
+         {
+            return i18n.tr("Cannot import compliance policies");
          }
       }.start();
    }
