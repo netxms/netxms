@@ -32,6 +32,7 @@
 #include <nxai.h>
 #include <nddrv.h>
 #include <device-backup.h>
+#include <nxassess.h>
 #include <nxcore_netconf.h>
 #include <nxnetconf.h>
 
@@ -1303,6 +1304,15 @@ NXSL_Value *NXSL_NetObjClass::getAttr(NXSL_Object *_object, const NXSL_Identifie
          array->append(vm->createValue(vm->createObject(&g_nxslAlarmClass, alarms->get(i))));
       value = vm->createValue(array);
       delete alarms;
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("findings"))
+   {
+      ObjectArray<FindingDetails> findings(0, 32, Ownership::False);
+      GetObjectFindings(object->getId(), &findings);
+      NXSL_Array *array = new NXSL_Array(vm);
+      for(int i = 0; i < findings.size(); i++)
+         array->append(vm->createValue(vm->createObject(&g_nxslFindingClass, findings.get(i))));
+      value = vm->createValue(array);
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("alarmStats"))
    {
@@ -8611,6 +8621,113 @@ NXSL_Value *NXSL_AlarmClass::getAttr(NXSL_Object *object, const NXSL_Identifier&
 }
 
 /**
+ * NXSL class Finding: constructor
+ */
+NXSL_FindingClass::NXSL_FindingClass() : NXSL_Class()
+{
+   setName(L"Finding");
+}
+
+/**
+ * NXSL object destructor
+ */
+void NXSL_FindingClass::onObjectDelete(NXSL_Object *object)
+{
+   delete static_cast<FindingDetails*>(object->getData());
+}
+
+/**
+ * NXSL class Finding: get attribute
+ */
+NXSL_Value *NXSL_FindingClass::getAttr(NXSL_Object *object, const NXSL_Identifier& attr)
+{
+   NXSL_Value *value = NXSL_Class::getAttr(object, attr);
+   if (value != nullptr)
+      return value;
+
+   NXSL_VM *vm = object->vm();
+   FindingDetails *details = static_cast<FindingDetails*>(object->getData());
+
+   if (NXSL_COMPARE_ATTRIBUTE_NAME("componentIndex"))
+   {
+      value = vm->createValue(details->finding.componentIndex);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("evidence"))
+   {
+      value = vm->createValue(String(details->finding.evidence.c_str(), "utf8"));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("firstSeen"))
+   {
+      value = vm->createValue(static_cast<int64_t>(details->finding.firstSeen));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("id"))
+   {
+      value = vm->createValue(details->finding.id);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("isSuppressed"))
+   {
+      value = vm->createValue(details->state == FindingState::SUPPRESSED);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("lastChanged"))
+   {
+      value = vm->createValue(static_cast<int64_t>(details->finding.lastChanged));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("lastEvaluated"))
+   {
+      value = vm->createValue(static_cast<int64_t>(details->finding.lastEvaluated));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("objectId"))
+   {
+      value = vm->createValue(details->finding.objectId);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("reason"))
+   {
+      value = vm->createValue(details->reason);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("result"))
+   {
+      value = vm->createValue(FindingResultName(details->finding.result));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("severity"))
+   {
+      value = vm->createValue(details->finding.severity);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("sourceId"))
+   {
+      value = vm->createValue(details->finding.sourceId);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("sourceSubId"))
+   {
+      value = vm->createValue(details->finding.sourceSubId);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("sourceType"))
+   {
+      value = vm->createValue(FindingSourceTypeName(details->finding.sourceType));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("state"))
+   {
+      value = vm->createValue(FindingStateName(details->state));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("suppressionComments"))
+   {
+      value = details->suppressionDefined ? vm->createValue(details->suppressionComments) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("suppressionTime"))
+   {
+      value = details->suppressionDefined ? vm->createValue(static_cast<int64_t>(details->suppressionTime)) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("suppressionUserId"))
+   {
+      value = details->suppressionDefined ? vm->createValue(details->suppressionUserId) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("title"))
+   {
+      value = vm->createValue(details->title);
+   }
+   return value;
+}
+
+/**
  * NXSL class Alarm: constructor
  */
 NXSL_AlarmCommentClass::NXSL_AlarmCommentClass() : NXSL_Class()
@@ -12324,6 +12441,7 @@ NXSL_AccessPointClass g_nxslAccessPointClass;
 NXSL_AIOperatorClass g_nxslAIOperatorClass;
 NXSL_AlarmClass g_nxslAlarmClass;
 NXSL_AlarmCommentClass g_nxslAlarmCommentClass;
+NXSL_FindingClass g_nxslFindingClass;
 NXSL_AssetClass g_nxslAssetClass;
 NXSL_AssetPropertiesClass g_nxslAssetPropertiesClass;
 NXSL_BusinessServiceClass g_nxslBusinessServiceClass;

@@ -36,6 +36,7 @@ static bool InitModule(Config *config)
    LoadPolicies();
    InitFindings();
    RegisterComponent(ASSESSMENT_COMPONENT);
+   RegisterWebAPIRoutes();
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Assessment module initialized");
    return true;
 }
@@ -95,6 +96,14 @@ static void OnObjectDelete(NetObj *object)
 }
 
 /**
+ * Get findings of an object for server core (used by NXSL)
+ */
+static void GetObjectFindingsHook(uint32_t objectId, ObjectArray<FindingDetails> *findings)
+{
+   LoadObjectFindingDetails(objectId, findings);
+}
+
+/**
  * Module entry point
  */
 extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
@@ -112,6 +121,8 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
    module->pfHousekeeperHook = RequestEvaluationOfAllNodes;
    module->pfProcessServerConsoleCommand = ProcessModuleConsoleCommand;
    module->pfClientCommandHandler = ProcessClientCommand;
+   module->pfGetObjectFindings = GetObjectFindingsHook;
+   module->pfGetInternalTable = GetAssessmentTable;
    return true;
 }
 

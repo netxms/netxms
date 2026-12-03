@@ -101,6 +101,8 @@ tags:
     description: Agent tunnel management (listing connected tunnels, binding tunnels to nodes)
   - name: OTLP
     description: OpenTelemetry (OTLP) receiver data. Available only when the OTLP module is loaded.
+  - name: Compliance
+    description: Compliance policies and assessment findings (read-only). Available only when the ASSESS module is loaded.
 paths:
   /:
     get:
@@ -10275,6 +10277,138 @@ paths:
           description: User does not have read access to given object
         '404':
           description: Object with given ID does not exist
+      security:
+        - BearerAuth: []
+  /v1/objects/{object-id}/assessment-findings:
+    get:
+      operationId: getObjectAssessmentFindings
+      summary: Get assessment findings of object
+      description: >-
+        List assessment findings of the given object: one entry for every compliance policy the object is in
+        scope of, with the computed result, the effective state (which takes suppression into account), the
+        evidence collected by the last evaluation and suppression details. Returns an empty array when the
+        object is not in scope of any policy. Provided by the ASSESS module; when the module is not loaded the
+        route does not exist and every request returns 404.
+      tags:
+        - Objects
+        - Compliance
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Object ID
+      responses:
+        '200':
+          description: Findings retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssessmentFinding'
+        '400':
+          description: Invalid object ID
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have read access to given object
+        '404':
+          description: Object does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/compliance-policies:
+    get:
+      operationId: listCompliancePolicies
+      summary: List compliance policies
+      description: >-
+        List all compliance policies with their definitions, assignments and number of findings by effective
+        state. Finding counts cover all objects regardless of access rights of the user. Provided by the
+        ASSESS module; when the module is not loaded the route does not exist and every request returns 404.
+      tags:
+        - Compliance
+      responses:
+        '200':
+          description: Policies retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CompliancePolicy'
+        '401':
+          description: Unauthorized
+        '404':
+          description: The ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/compliance-policies/{policy-id}:
+    get:
+      operationId: getCompliancePolicy
+      summary: Get compliance policy
+      description: >-
+        Get single compliance policy with its definition, assignments and number of findings by effective state.
+        Provided by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+      responses:
+        '200':
+          description: Policy retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompliancePolicy'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Policy does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/compliance-policies/{policy-id}/findings:
+    get:
+      operationId: getCompliancePolicyFindings
+      summary: Get findings of compliance policy
+      description: >-
+        List findings of the given compliance policy for all objects the user has read access to. Findings of
+        other objects are left out without notice. Provided by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+      responses:
+        '200':
+          description: Findings retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssessmentFinding'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Policy does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
       security:
         - BearerAuth: []
   /v1/objects/{object-id}/otlp-metrics:
@@ -22285,6 +22419,139 @@ components:
                   lane:
                     type: integer
                     description: Lane on a split (breakout) port; absent when the port is not split.
+    AssessmentFinding:
+      type: object
+      description: Result of checking an object against single compliance policy.
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Finding ID.
+        objectId:
+          type: integer
+          description: ID of assessed object.
+        componentIndex:
+          type: integer
+          description: Index of object's component the finding is for; -1 for the object itself.
+        sourceType:
+          type: string
+          enum: [policy]
+          description: Type of finding source.
+        sourceId:
+          type: string
+          description: ID of finding source (compliance policy ID).
+        sourceSubId:
+          type: string
+          description: ID of element within finding source; empty when not used.
+        title:
+          type: string
+          description: Title of the compliance policy.
+        state:
+          type: string
+          enum: [compliant, violation, not-assessable, suppressed]
+          description: >-
+            Effective state. Unlike `result`, it takes suppression into account: finding with result `fail` or
+            `unknown` that is marked as false positive for the object is `suppressed`.
+        result:
+          type: string
+          enum: [pass, fail, unknown]
+          description: Computed result of the last evaluation.
+        reason:
+          type: string
+          nullable: true
+          enum: [no-firmware, version-not-comparable, attribute-not-available, no-backup, binary-backup, no-config-dialect, block-not-supported, script-error, script-no-result, script-timeout]
+          description: Why the result is `unknown`; null otherwise.
+        severity:
+          type: string
+          enum: [normal, warning, minor, major, critical]
+          description: Severity of the finding (severity of the policy or override set by policy assignment).
+        evidence:
+          type: array
+          description: One entry for every leaf condition evaluated, with the data the condition was evaluated on and its result.
+          items:
+            type: object
+        firstSeen:
+          type: string
+          format: date-time
+          description: Time when the finding was created (object got into scope of the policy).
+        lastChanged:
+          type: string
+          format: date-time
+          description: Time of the last change of computed result.
+        lastEvaluated:
+          type: string
+          format: date-time
+          description: Time of the last evaluation.
+        suppression:
+          type: object
+          nullable: true
+          description: >-
+            Set when the policy is marked as false positive for the object. Suppression can be defined for a
+            finding in any state; it changes the effective state only when the result is not `pass`.
+          properties:
+            userId:
+              type: integer
+              description: ID of the user that suppressed the finding.
+            time:
+              type: string
+              format: date-time
+              description: Time when the finding was suppressed.
+            comments:
+              type: string
+              description: Reason given for suppression.
+    CompliancePolicy:
+      type: object
+      description: Compliance policy with its assignments and number of findings by effective state.
+      properties:
+        id:
+          type: string
+          description: Policy ID.
+        enabled:
+          type: boolean
+          description: Disabled policy has no objects in scope.
+        definition:
+          type: object
+          description: >-
+            Policy definition document: `policy_id`, `rev`, `title`, `severity`, `check` (condition tree) and
+            optional `description`, `remediation`, `applies_to`, `tags` and `links`.
+        assignments:
+          type: array
+          description: Selections of objects where the policy is enforced.
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+                description: Assignment ID.
+              selection:
+                type: object
+                description: Selection of objects (tree of `all`, `any` and `not` over `platform`, `attribute`, `container` and `filter_script`).
+              severityOverride:
+                type: string
+                nullable: true
+                enum: [normal, warning, minor, major, critical]
+                description: Severity used instead of severity of the policy for objects selected by this assignment; null to use policy severity.
+              enabled:
+                type: boolean
+                description: Disabled assignment selects no objects.
+              createdBy:
+                type: integer
+                description: ID of the user that created the assignment.
+        findings:
+          type: object
+          description: Number of findings of the policy by effective state, over all objects.
+          properties:
+            total:
+              type: integer
+              description: Number of objects in scope of the policy.
+            compliant:
+              type: integer
+            violations:
+              type: integer
+            notAssessable:
+              type: integer
+            suppressed:
+              type: integer
     OtlpMetric:
       type: object
       description: OpenTelemetry metric received for a node by the OTLP receiver.

@@ -274,6 +274,114 @@ bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
 }
 
 /**
+ * Add details (effective state, source title, suppression) for loaded findings. Suppressions should include all
+ * suppressions defined for objects the findings belong to. Findings are copied, so both source arrays can be
+ * destroyed after the call.
+ */
+static void BuildFindingDetails(const ObjectArray<AssessmentFinding>& findings, const ObjectArray<FindingSuppression>& suppressions, ObjectArray<FindingDetails> *details)
+{
+   for(int i = 0; i < findings.size(); i++)
+   {
+      const AssessmentFinding *f = findings.get(i);
+      auto d = new FindingDetails();
+      d->finding = *f;
+      d->state = GetEffectiveFindingState(*f, suppressions);
+      shared_ptr<Policy> policy = (f->sourceType == FindingSourceType::POLICY) ? FindPolicy(f->sourceId) : shared_ptr<Policy>();
+      d->title = (policy != nullptr) ? policy->getDefinition().getTitle() : f->sourceId;
+      if (f->reason != 0)
+         d->reason = String(AssessmentReasonName(static_cast<AssessmentReason>(f->reason)), "ASCII");
+      d->suppressionDefined = false;
+      d->suppressionUserId = 0;
+      d->suppressionTime = 0;
+      for(int j = 0; j < suppressions.size(); j++)
+      {
+         const FindingSuppression *s = suppressions.get(j);
+         if (s->matches(*f))
+         {
+            d->suppressionDefined = true;
+            d->suppressionUserId = s->userId;
+            d->suppressionTime = s->timestamp;
+            d->suppressionComments = s->comments;
+            break;
+         }
+      }
+      details->add(d);
+   }
+}
+
+/**
+ * Load findings of an object with details
+ */
+bool LoadObjectFindingDetails(uint32_t objectId, ObjectArray<FindingDetails> *details)
+{
+   ObjectArray<AssessmentFinding> findings(0, 32, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 8, Ownership::True);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = LoadObjectFindings(hdb, objectId, &findings) && LoadObjectSuppressions(hdb, objectId, &suppressions);
+   DBConnectionPoolReleaseConnection(hdb);
+   if (success)
+      BuildFindingDetails(findings, suppressions, details);
+   return success;
+}
+
+/**
+ * Load findings of a policy for all objects with details
+ */
+bool LoadPolicyFindingDetails(const wchar_t *policyId, ObjectArray<FindingDetails> *details)
+{
+   ObjectArray<AssessmentFinding> findings(0, 256, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 16, Ownership::True);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = LoadPolicyFindings(hdb, policyId, &findings) && LoadPolicySuppressions(hdb, policyId, &suppressions);
+   DBConnectionPoolReleaseConnection(hdb);
+   if (success)
+      BuildFindingDetails(findings, suppressions, details);
+   return success;
+}
+
+/**
+ * Get findings of an object as table for data collection
+ */
+DataCollectionError GetAssessmentTable(DataCollectionTarget *object, const wchar_t *name, shared_ptr<Table> *value)
+{
+   if (wcsicmp(name, L"Assessment.Findings") != 0)
+      return DCE_NOT_SUPPORTED;
+
+   ObjectArray<FindingDetails> details(0, 32, Ownership::True);
+   if (!LoadObjectFindingDetails(object->getId(), &details))
+      return DCE_COLLECTION_ERROR;
+
+   auto table = make_shared<Table>();
+   table->addColumn(L"SOURCE_ID", DCI_DT_STRING, L"Policy ID", true);
+   table->addColumn(L"TITLE", DCI_DT_STRING, L"Title");
+   table->addColumn(L"STATE", DCI_DT_STRING, L"State");
+   table->addColumn(L"RESULT", DCI_DT_STRING, L"Result");
+   table->addColumn(L"SEVERITY", DCI_DT_INT, L"Severity");
+   table->addColumn(L"REASON", DCI_DT_STRING, L"Reason");
+   table->addColumn(L"SUPPRESSED", DCI_DT_INT, L"Suppressed");
+   table->addColumn(L"FIRST_SEEN", DCI_DT_INT64, L"First seen");
+   table->addColumn(L"LAST_CHANGED", DCI_DT_INT64, L"Last changed");
+   table->addColumn(L"LAST_EVALUATED", DCI_DT_INT64, L"Last evaluated");
+   for(int i = 0; i < details.size(); i++)
+   {
+      const FindingDetails *d = details.get(i);
+      table->addRow();
+      table->set(0, d->finding.sourceId);
+      table->set(1, d->title);
+      table->set(2, FindingStateName(d->state));
+      table->set(3, FindingResultName(d->finding.result));
+      table->set(4, d->finding.severity);
+      table->set(5, d->reason);
+      table->set(6, (d->state == FindingState::SUPPRESSED) ? 1 : 0);
+      table->set(7, static_cast<int64_t>(d->finding.firstSeen));
+      table->set(8, static_cast<int64_t>(d->finding.lastChanged));
+      table->set(9, static_cast<int64_t>(d->finding.lastEvaluated));
+   }
+   *value = table;
+   return DCE_SUCCESS;
+}
+
+/**
  * Notify clients with read access to the object that its findings or their effective state were changed
  */
 static void NotifyOnFindingsChange(const shared_ptr<NetObj>& object)

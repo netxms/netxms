@@ -26,6 +26,7 @@
 #include <nms_core.h>
 #include <nxmodule.h>
 #include <nxassess.h>
+#include <netxms-webapi.h>
 #include "evaluator.h"
 
 #define DEBUG_TAG_ASSESS   L"assess"
@@ -226,6 +227,8 @@ bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<Findin
 bool LoadPolicyFindings(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<AssessmentFinding> *findings);
 bool LoadPolicySuppressions(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<FindingSuppression> *suppressions);
 bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts);
+bool LoadObjectFindingDetails(uint32_t objectId, ObjectArray<FindingDetails> *details);
+bool LoadPolicyFindingDetails(const wchar_t *policyId, ObjectArray<FindingDetails> *details);
 bool DeleteSuppressionsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
 FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const ObjectArray<FindingSuppression>& suppressions);
 bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments);
@@ -279,5 +282,7 @@ void RunPolicyDryRun(const PolicyDefinition& definition, const AssessmentSelecti
 
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);
 int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *session);
+DataCollectionError GetAssessmentTable(DataCollectionTarget *object, const wchar_t *name, shared_ptr<Table> *value);
+void RegisterWebAPIRoutes();
 
 #endif

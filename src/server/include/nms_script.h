@@ -467,6 +467,18 @@ public:
 };
 
 /**
+ * NXSL "Finding" class
+ */
+class NXSL_FindingClass : public NXSL_Class
+{
+public:
+   NXSL_FindingClass();
+
+   virtual NXSL_Value *getAttr(NXSL_Object *object, const NXSL_Identifier& attr) override;
+   virtual void onObjectDelete(NXSL_Object *object) override;
+};
+
+/**
  * NXSL "DataPoint" class
  */
 class NXSL_DataPointClass : public NXSL_Class
@@ -1014,6 +1026,7 @@ extern NXSL_AccessPointClass g_nxslAccessPointClass;
 extern NXSL_AIOperatorClass g_nxslAIOperatorClass;
 extern NXSL_AlarmClass g_nxslAlarmClass;
 extern NXSL_AlarmCommentClass g_nxslAlarmCommentClass;
+extern NXSL_FindingClass g_nxslFindingClass;
 extern NXSL_AssetClass g_nxslAssetClass;
 extern NXSL_AssetPropertiesClass g_nxslAssetPropertiesClass;
 extern NXSL_BusinessServiceClass g_nxslBusinessServiceClass;

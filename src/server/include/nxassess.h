@@ -80,6 +80,27 @@ struct AssessmentFinding
    time_t lastEvaluated;
 };
 
+/**
+ * Assessment finding as it is presented to users and scripts: finding with its effective state, description of
+ * its source and suppression (if finding source is marked as false positive for the object)
+ */
+struct FindingDetails
+{
+   AssessmentFinding finding;
+   FindingState state;
+   MutableString title;          // Title of finding source (policy title)
+   MutableString reason;         // Name of the reason why result is unknown (empty if there is no reason)
+   bool suppressionDefined;      // Suppression can be defined for finding in any state
+   uint32_t suppressionUserId;
+   time_t suppressionTime;
+   MutableString suppressionComments;
+};
+
 FindingState NXCORE_EXPORTABLE AdjustFindingState(const AssessmentFinding& finding, FindingState state);
+void NXCORE_EXPORTABLE GetObjectFindings(uint32_t objectId, ObjectArray<FindingDetails> *findings);
+
+const wchar_t NXCORE_EXPORTABLE *FindingSourceTypeName(FindingSourceType type);
+const wchar_t NXCORE_EXPORTABLE *FindingResultName(FindingResult result);
+const wchar_t NXCORE_EXPORTABLE *FindingStateName(FindingState state);
 
 #endif

@@ -219,6 +219,56 @@ json_t *ModuleData::toJson() const
 }
 
 /**
+ * Get assessment findings of an object from all loaded modules
+ */
+void NXCORE_EXPORTABLE GetObjectFindings(uint32_t objectId, ObjectArray<FindingDetails> *findings)
+{
+   CALL_ALL_MODULES(pfGetObjectFindings, (objectId, findings));
+}
+
+/**
+ * Get name of finding source type
+ */
+const wchar_t NXCORE_EXPORTABLE *FindingSourceTypeName(FindingSourceType type)
+{
+   return L"policy";
+}
+
+/**
+ * Get name of finding result
+ */
+const wchar_t NXCORE_EXPORTABLE *FindingResultName(FindingResult result)
+{
+   switch(result)
+   {
+      case FindingResult::PASS:
+         return L"pass";
+      case FindingResult::FAIL:
+         return L"fail";
+      default:
+         return L"unknown";
+   }
+}
+
+/**
+ * Get name of effective state of finding
+ */
+const wchar_t NXCORE_EXPORTABLE *FindingStateName(FindingState state)
+{
+   switch(state)
+   {
+      case FindingState::COMPLIANT:
+         return L"compliant";
+      case FindingState::VIOLATION:
+         return L"violation";
+      case FindingState::SUPPRESSED:
+         return L"suppressed";
+      default:
+         return L"not-assessable";
+   }
+}
+
+/**
  * Let all loaded modules adjust effective state of assessment finding. Each module gets state computed so far.
  */
 FindingState NXCORE_EXPORTABLE AdjustFindingState(const AssessmentFinding& finding, FindingState state)
