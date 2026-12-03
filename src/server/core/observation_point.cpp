@@ -175,9 +175,12 @@ json_t *ObservationPoint::toJson(uint32_t flags)
    json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));
    json_object_set_new(root, "samplingRate", json_integer(m_samplingRate));
    json_object_set_new(root, "localNetworks", json_string(m_localNetworks.c_str()));
-   json_object_set_new(root, "pointState", json_integer(m_pointState));
-   json_object_set_new(root, "providerState", json_string(m_providerState.c_str()));
-   json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "pointState", json_integer(m_pointState));
+      json_object_set_new(root, "providerState", json_string(m_providerState.c_str()));
+      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+   }
    unlockProperties();
 
    return root;

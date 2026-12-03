@@ -242,9 +242,12 @@ json_t *CloudDomain::toJson(uint32_t flags)
    json_object_set_new(root, "connectorName", json_string_t(m_connectorName));
    json_object_set_new(root, "removalPolicy", json_integer(m_removalPolicy));
    json_object_set_new(root, "gracePeriod", json_integer(m_gracePeriod));
-   json_object_set_new(root, "lastDiscoveryStatus", json_integer(m_lastDiscoveryStatus));
-   json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
-   json_object_set_new(root, "lastDiscoveryMessage", json_string(m_lastDiscoveryMessage.c_str()));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "lastDiscoveryStatus", json_integer(m_lastDiscoveryStatus));
+      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+      json_object_set_new(root, "lastDiscoveryMessage", json_string(m_lastDiscoveryMessage.c_str()));
+   }
    unlockProperties();
 
    return root;

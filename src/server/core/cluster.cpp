@@ -1058,7 +1058,8 @@ json_t *Cluster::toJson(uint32_t flags)
       json_object_set_new(r, "id", json_integer(m_pResourceList[i].dwId));
       json_object_set_new(r, "name", json_string_t(m_pResourceList[i].szName));
       json_object_set_new(r, "address", m_pResourceList[i].ipAddr.toJson());
-      json_object_set_new(r, "currentOwner", json_integer(m_pResourceList[i].dwCurrOwner));
+      if (flags & OBJECT_JSON_RUNTIME_DATA)
+         json_object_set_new(r, "currentOwner", json_integer(m_pResourceList[i].dwCurrOwner));
       json_array_append_new(resources, r);
    }
    json_object_set_new(root, "resources", resources);

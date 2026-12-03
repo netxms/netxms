@@ -75,7 +75,7 @@ AIToolResult F_GetObject(json_t *arguments, uint32_t userId)
    if (!object->checkAccessRights(userId, OBJECT_ACCESS_READ))
       return AIToolResult::error("Access denied");
 
-   return JsonToString(object->toJson(OBJECT_JSON_SERVER_SIDE_ATTRIBUTES));
+   return JsonToString(object->toJson(OBJECT_JSON_SERVER_SIDE_ATTRIBUTES | OBJECT_JSON_RUNTIME_DATA));
 }
 
 /**
@@ -456,7 +456,7 @@ AIToolResult F_GetNodeInterfaces(json_t *arguments, uint32_t userId)
    json_t *output = json_array();
    for(int i = 0; i < interfaces->size(); i++)
    {
-      json_array_append_new(output, interfaces->get(i)->toJson(OBJECT_JSON_SERVER_SIDE_ATTRIBUTES));
+      json_array_append_new(output, interfaces->get(i)->toJson(OBJECT_JSON_SERVER_SIDE_ATTRIBUTES | OBJECT_JSON_RUNTIME_DATA));
    }
    return JsonToString(output);
 }

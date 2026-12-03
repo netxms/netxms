@@ -2311,33 +2311,36 @@ json_t *Interface::toJson(uint32_t flags)
    json_object_set_new(root, "mtu", json_integer(m_mtu));
    json_object_set_new(root, "speed", json_integer(m_speed));
    json_object_set_new(root, "maxSpeed", json_integer(m_maxSpeed));
-   json_object_set_new(root, "lastKnownSpeed", json_integer(m_lastKnownSpeed));
-   json_object_set_new(root, "inboundUtilization", json_integer(m_inboundUtilization));
-   json_object_set_new(root, "outboundUtilization", json_integer(m_outboundUtilization));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "lastKnownSpeed", json_integer(m_lastKnownSpeed));
+      json_object_set_new(root, "inboundUtilization", json_integer(m_inboundUtilization));
+      json_object_set_new(root, "outboundUtilization", json_integer(m_outboundUtilization));
+      json_object_set_new(root, "peerLastUpdated", json_time_string(m_peerLastUpdated));
+      json_object_set_new(root, "adminState", json_integer(m_adminState));
+      json_object_set_new(root, "adminStateText", json_string(InterfaceAdminStateToText(static_cast<InterfaceAdminState>(m_adminState))));
+      json_object_set_new(root, "operState", json_integer(m_operState));
+      json_object_set_new(root, "operStateText", json_string(InterfaceOperStateToText(static_cast<InterfaceOperState>(m_operState))));
+      json_object_set_new(root, "stpPortState", json_integer(static_cast<json_int_t>(m_stpPortState)));
+      json_object_set_new(root, "stpPortStateText", json_string_t(STPPortStateToText(m_stpPortState)));
+      json_object_set_new(root, "lastKnownOperState", json_integer(m_lastKnownOperState));
+      json_object_set_new(root, "lastKnownAdminState", json_integer(m_lastKnownAdminState));
+      json_object_set_new(root, "pendingOperState", json_integer(m_pendingOperState));
+      json_object_set_new(root, "confirmedOperState", json_integer(m_confirmedOperState));
+      json_object_set_new(root, "dot1xPaeAuthState", json_integer(m_dot1xPaeAuthState));
+      json_object_set_new(root, "dot1xBackendAuthState", json_integer(m_dot1xBackendAuthState));
+      json_object_set_new(root, "lastDownEventId", json_integer(m_lastDownEventId));
+      json_object_set_new(root, "pendingStatus", json_integer(m_pendingStatus));
+      json_object_set_new(root, "statusPollCount", json_integer(m_statusPollCount));
+      json_object_set_new(root, "operStatePollCount", json_integer(m_operStatePollCount));
+   }
    json_object_set_new(root, "bridgePortNumber", json_integer(m_bridgePortNumber));
    json_object_set_new(root, "peerNodeId", json_integer(m_peerNodeId));
    json_object_set_new(root, "peerInterfaceId", json_integer(m_peerInterfaceId));
-   json_object_set_new(root, "peerLastUpdated", json_time_string(m_peerLastUpdated));
    json_object_set_new(root, "aggregateInterfaceId", json_integer(m_aggregateInterfaceId));
    json_object_set_new(root, "parentInterfaceId", json_integer(m_parentInterfaceId));
    json_object_set_new(root, "peerDiscoveryProtocol", json_integer(m_peerDiscoveryProtocol));
    json_object_set_new(root, "peerDiscoveryProtocolText", json_string_t(GetLinkLayerProtocolName(m_peerDiscoveryProtocol)));
-   json_object_set_new(root, "adminState", json_integer(m_adminState));
-   json_object_set_new(root, "adminStateText", json_string(InterfaceAdminStateToText(static_cast<InterfaceAdminState>(m_adminState))));
-   json_object_set_new(root, "operState", json_integer(m_operState));
-   json_object_set_new(root, "operStateText", json_string(InterfaceOperStateToText(static_cast<InterfaceOperState>(m_operState))));
-   json_object_set_new(root, "stpPortState", json_integer(static_cast<json_int_t>(m_stpPortState)));
-   json_object_set_new(root, "stpPortStateText", json_string_t(STPPortStateToText(m_stpPortState)));
-   json_object_set_new(root, "lastKnownOperState", json_integer(m_lastKnownOperState));
-   json_object_set_new(root, "lastKnownAdminState", json_integer(m_lastKnownAdminState));
-   json_object_set_new(root, "pendingOperState", json_integer(m_pendingOperState));
-   json_object_set_new(root, "confirmedOperState", json_integer(m_confirmedOperState));
-   json_object_set_new(root, "dot1xPaeAuthState", json_integer(m_dot1xPaeAuthState));
-   json_object_set_new(root, "dot1xBackendAuthState", json_integer(m_dot1xBackendAuthState));
-   json_object_set_new(root, "lastDownEventId", json_integer(m_lastDownEventId));
-   json_object_set_new(root, "pendingStatus", json_integer(m_pendingStatus));
-   json_object_set_new(root, "statusPollCount", json_integer(m_statusPollCount));
-   json_object_set_new(root, "operStatePollCount", json_integer(m_operStatePollCount));
    json_object_set_new(root, "requiredPollCount", json_integer(m_requiredPollCount));
    json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));
    json_object_set_new(root, "ifTableSuffixLen", json_integer(m_ifTableSuffixLen));
@@ -2351,7 +2354,8 @@ json_t *Interface::toJson(uint32_t flags)
       char text[64];
       json_object_set_new(root, "ospfArea", json_string(IpToStrA(m_ospfArea, text)));
       json_object_set_new(root, "ospfType", json_integer(static_cast<json_int_t>(m_ospfType)));
-      json_object_set_new(root, "ospfState", json_integer(static_cast<json_int_t>(m_ospfState)));
+      if (flags & OBJECT_JSON_RUNTIME_DATA)
+         json_object_set_new(root, "ospfState", json_integer(static_cast<json_int_t>(m_ospfState)));
    }
 
    MacAddress macAddress = m_macAddress;

@@ -354,18 +354,21 @@ json_t *MobileDevice::toJson(uint32_t flags)
    json_t *root = super::toJson(flags);
 
    lockProperties();
-   json_object_set_new(root, "altitude", json_integer(m_altitude));
-   json_object_set_new(root, "batteryLevel", json_integer(m_batteryLevel));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "altitude", json_integer(m_altitude));
+      json_object_set_new(root, "batteryLevel", json_integer(m_batteryLevel));
+      json_object_set_new(root, "direction", json_integer(m_direction));
+      json_object_set_new(root, "lastReportTime", json_integer(m_lastReportTime));
+      json_object_set_new(root, "speed", json_real(m_speed));
+   }
    json_object_set_new(root, "commProtocol", json_string_t(m_commProtocol));
    json_object_set_new(root, "deviceId", json_string_t(m_deviceId));
-   json_object_set_new(root, "direction", json_integer(m_direction));
    json_object_set_new(root, "ipAddress", m_ipAddress.toJson());
-   json_object_set_new(root, "lastReportTime", json_integer(m_lastReportTime));
    json_object_set_new(root, "model", json_string_t(m_model));
    json_object_set_new(root, "osName", json_string_t(m_osName));
    json_object_set_new(root, "osVersion", json_string_t(m_osVersion));
    json_object_set_new(root, "serialNumber", json_string_t(m_serialNumber));
-   json_object_set_new(root, "speed", json_real(m_speed));
    json_object_set_new(root, "userId", json_string_t(m_userId));
    json_object_set_new(root, "vendor", json_string_t(m_vendor));
    unlockProperties();

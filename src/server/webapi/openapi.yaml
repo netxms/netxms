@@ -21720,6 +21720,37 @@ components:
         driverName:
           type: string
           description: (Node) Name of the network device driver selected for the node.
+        productName:
+          type: string
+          description: (Node) Product name reported by the device (driver or agent hardware information).
+        productCode:
+          type: string
+          description: (Node) Product code reported by the device.
+        productVersion:
+          type: string
+          description: (Node) Product (hardware) version reported by the device.
+        serialNumber:
+          type: string
+          description: (Node) Serial number reported by the device.
+        hypervisorType:
+          type: string
+          description: (Node) Hypervisor type for virtual nodes, empty when not known.
+        hypervisorInfo:
+          type: string
+          description: (Node) Additional hypervisor information, empty when not known.
+        agentId:
+          type: string
+          format: uuid
+          nullable: true
+          description: (Node) ID of the NetXMS agent; null when there is no agent or its ID is not known.
+        hardwareId:
+          type: string
+          nullable: true
+          description: (Node) Hardware ID reported by the agent, as hex string; null when not known.
+        ospfRouterId:
+          type: string
+          nullable: true
+          description: (Node) OSPF router ID in dotted notation; null when OSPF is not supported or the router ID is not known.
         downSince:
           type: string
           format: date-time
@@ -21730,6 +21761,55 @@ components:
           format: date-time
           nullable: true
           description: (Node) System boot time; null when not known.
+        lastAgentCommTime:
+          type: string
+          format: date-time
+          nullable: true
+          description: (Node) Time of the last successful communication with the NetXMS agent; null when never.
+        icmpStatistics:
+          type: object
+          nullable: true
+          description: |
+            (Node) ICMP response statistics of the primary IP address over the period set by
+            ICMP.StatisticPeriod. Null when ICMP statistics collection is disabled for the node,
+            the node has no valid primary IP address, or no ICMP poll result is recorded yet.
+          properties:
+            last:
+              type: integer
+              description: Last response time in milliseconds.
+            min:
+              type: integer
+              description: Minimum response time in milliseconds.
+            max:
+              type: integer
+              description: Maximum response time in milliseconds.
+            average:
+              type: integer
+              description: Average response time in milliseconds.
+            packetLoss:
+              type: integer
+              description: Packet loss in percent.
+            jitter:
+              type: integer
+              description: Jitter in milliseconds.
+        networkPathCheck:
+          type: object
+          nullable: true
+          description: (Node) Result of the last network path check; null when no problem on the network path was found.
+          properties:
+            reason:
+              type: string
+              enum: [routerDown, switchDown, wirelessApDown, proxyNodeDown, proxyAgentUnreachable, vpnTunnelDown, routingLoop, interfaceDisabled, agentTunnelDown]
+              description: Failure reason.
+            description:
+              type: string
+              description: Human-readable description of the failure.
+            rootCauseNodeId:
+              type: integer
+              description: ID of the node identified as root cause.
+            rootCauseInterfaceId:
+              type: integer
+              description: ID of the interface identified as root cause, 0 when not applicable.
         lastEvents:
           type: array
           minItems: 8
@@ -21850,6 +21930,18 @@ components:
         cipState:
           type: integer
           description: (Node) EtherNet/IP (CIP) identity object state.
+        cipStatusText:
+          type: string
+          nullable: true
+          description: (Node) Decoded EtherNet/IP (CIP) status word; null when the node is not an EtherNet/IP device.
+        cipExtendedStatusText:
+          type: string
+          nullable: true
+          description: (Node) Decoded EtherNet/IP (CIP) extended device status; null when the node is not an EtherNet/IP device.
+        cipStateText:
+          type: string
+          nullable: true
+          description: (Node) EtherNet/IP (CIP) identity object state as text; null when the node is not an EtherNet/IP device.
         radioInterfaces:
           type: array
           description: (Node) Radio interfaces of a wireless access point or controller node. `ownerId` and `ownerName` are not included here.
@@ -22047,7 +22139,9 @@ components:
         vendor:
           type: string
           nullable: true
-          description: (Interface) Vendor resolved from the MAC address OUI; null when unknown.
+          description: |
+            (Node) Vendor reported by the device (driver or agent hardware information); empty when not known.
+            (Interface) Vendor resolved from the MAC address OUI; null when unknown.
         peerVendor:
           type: string
           nullable: true

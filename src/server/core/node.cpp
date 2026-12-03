@@ -17861,6 +17861,23 @@ static const char *s_nodeTypeNames[] =
 };
 
 /**
+ * Network path check failure reason names (indexed by NetworkPathFailureReason)
+ */
+static const char *s_networkPathFailureReasonNames[] =
+{
+   "none",
+   "routerDown",
+   "switchDown",
+   "wirelessApDown",
+   "proxyNodeDown",
+   "proxyAgentUnreachable",
+   "vpnTunnelDown",
+   "routingLoop",
+   "interfaceDisabled",
+   "agentTunnelDown"
+};
+
+/**
  * Node capability flag to JSON field name mapping
  */
 static FlagNameMapping s_capabilityMapping[] =
@@ -18069,9 +18086,6 @@ json_t *Node::toJson(uint32_t flags)
    json_object_set_new(root, "stateFlags", json_integer(m_state));
    json_object_set_new(root, "type", json_string(s_nodeTypeNames[(int)m_type]));
    json_object_set_new(root, "subType", json_string_t(m_subType));
-   json_object_set_new(root, "pendingState", json_integer(m_pendingState));
-   json_object_set_new(root, "pollCountSNMP", json_integer(m_pollCountSNMP));
-   json_object_set_new(root, "pollCountAgent", json_integer(m_pollCountAgent));
    json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));
    json_object_set_new(root, "agentVersion", json_string_t(m_agentVersion));
    json_object_set_new(root, "platformName", json_string_t(m_platformName));
@@ -18083,10 +18097,25 @@ json_t *Node::toJson(uint32_t flags)
    json_object_set_new(root, "sysContact", json_string_t(m_sysContact));
    json_object_set_new(root, "lldpNodeId", json_string_t(m_lldpNodeId));
    json_object_set_new(root, "driverName", json_string_t(m_driver->getName()));
-   json_object_set_new(root, "downSince", json_time_string(m_downSince));
-   json_object_set_new(root, "bootTime", json_time_string(m_bootTime));
+   json_object_set_new(root, "vendor", json_string_t(m_vendor));
+   json_object_set_new(root, "productName", json_string_t(m_productName));
+   json_object_set_new(root, "productCode", json_string_t(m_productCode));
+   json_object_set_new(root, "productVersion", json_string_t(m_productVersion));
+   json_object_set_new(root, "serialNumber", json_string_t(m_serialNumber));
+   json_object_set_new(root, "hypervisorType", json_string_t(m_hypervisorType));
+   json_object_set_new(root, "hypervisorInfo", json_string_t(m_hypervisorInfo));
+   json_object_set_new(root, "agentId", m_agentId.isNull() ? json_null() : m_agentId.toJson());
+   json_object_set_new(root, "hardwareId", m_hardwareId.isNull() ? json_null() : json_string_t(m_hardwareId.toString()));
+   if (isOSPFSupported() && (m_ospfRouterId != 0))
+   {
+      char routerId[16];
+      json_object_set_new(root, "ospfRouterId", json_string(IpToStrA(m_ospfRouterId, routerId)));
+   }
+   else
+   {
+      json_object_set_new(root, "ospfRouterId", json_null());
+   }
 
-   json_object_set_new(root, "lastEvents", json_integer_array(m_lastEvents, MAX_LAST_EVENTS));
    json_object_set_new(root, "baseBridgeAddress", m_baseBridgeAddress.toJson());
    json_object_set_new(root, "rackHeight", json_integer(m_rackHeight));
    json_object_set_new(root, "rackPosition", json_integer(m_rackPosition));
@@ -18102,8 +18131,6 @@ json_t *Node::toJson(uint32_t flags)
    json_t *chassisPlacement = chassisPlacementToJsonLocked();
    json_object_set_new(physicalPlacement, "chassisPlacement", (chassisPlacement != nullptr) ? json_incref(chassisPlacement) : json_null());
    json_object_set_new(root, "physicalPlacement", physicalPlacement);
-   json_object_set_new(root, "syslogMessageCount", json_integer(m_syslogMessageCount));
-   json_object_set_new(root, "snmpTrapCount", json_integer(m_snmpTrapCount));
    // Per-protocol property groups. Same shape as accepted on the write path
    // (see modifyJsonProtocolGroups); credentials are included only for privileged callers.
    json_t *ssh = json_object();
@@ -18157,11 +18184,78 @@ json_t *Node::toJson(uint32_t flags)
    json_object_set_new(root, "portRowCount", json_integer(m_portRowCount));
    json_object_set_new(root, "cipDeviceType", json_integer(m_cipDeviceType));
    json_object_set_new(root, "cipVendorCode", json_integer(m_cipVendorCode));
-   json_object_set_new(root, "cipStatus", json_integer(m_cipStatus));
-   json_object_set_new(root, "cipState", json_integer(m_cipState));
    json_object_set_new(root, "radioInterfaces", json_struct_array(m_radioInterfaces));
    json_object_set_new(root, "firmware", json_struct_array(m_firmware));
+
+   bool includeRuntimeData = (flags & OBJECT_JSON_RUNTIME_DATA) != 0;
+   NetworkPathCheckResult pathCheckResult;
+   if (includeRuntimeData)
+   {
+      json_object_set_new(root, "pendingState", json_integer(m_pendingState));
+      json_object_set_new(root, "pollCountSNMP", json_integer(m_pollCountSNMP));
+      json_object_set_new(root, "pollCountAgent", json_integer(m_pollCountAgent));
+      json_object_set_new(root, "downSince", json_time_string(m_downSince));
+      json_object_set_new(root, "bootTime", json_time_string(m_bootTime));
+      json_object_set_new(root, "lastAgentCommTime", json_time_string(m_lastAgentCommTime));
+      json_object_set_new(root, "lastEvents", json_integer_array(m_lastEvents, MAX_LAST_EVENTS));
+      json_object_set_new(root, "syslogMessageCount", json_integer(m_syslogMessageCount));
+      json_object_set_new(root, "snmpTrapCount", json_integer(m_snmpTrapCount));
+
+      // Statistics of the primary address; null until at least one ICMP poll result is recorded
+      IcmpStatCollector *collector = (isIcmpStatCollectionEnabled() && (m_icmpStatCollectors != nullptr) && m_ipAddress.isValidUnicast()) ?
+               m_icmpStatCollectors->get(L"PRI") : nullptr;
+      if ((collector != nullptr) && !collector->empty())
+      {
+         json_t *icmpStatistics = json_object();
+         json_object_set_new(icmpStatistics, "last", json_integer(collector->last()));
+         json_object_set_new(icmpStatistics, "min", json_integer(collector->min()));
+         json_object_set_new(icmpStatistics, "max", json_integer(collector->max()));
+         json_object_set_new(icmpStatistics, "average", json_integer(collector->average()));
+         json_object_set_new(icmpStatistics, "packetLoss", json_integer(collector->packetLoss()));
+         json_object_set_new(icmpStatistics, "jitter", json_integer(collector->jitter()));
+         json_object_set_new(root, "icmpStatistics", icmpStatistics);
+      }
+      else
+      {
+         json_object_set_new(root, "icmpStatistics", json_null());
+      }
+
+      json_object_set_new(root, "cipStatus", json_integer(m_cipStatus));
+      json_object_set_new(root, "cipState", json_integer(m_cipState));
+      if (m_capabilities & NC_IS_ETHERNET_IP)
+      {
+         json_object_set_new(root, "cipStatusText", json_string_t(CIP_DecodeDeviceStatus(m_cipStatus)));
+         json_object_set_new(root, "cipExtendedStatusText", json_string_t(CIP_DecodeExtendedDeviceStatus(m_cipStatus)));
+         json_object_set_new(root, "cipStateText", json_string_t(CIP_DeviceStateTextFromCode(m_cipState)));
+      }
+      else
+      {
+         json_object_set_new(root, "cipStatusText", json_null());
+         json_object_set_new(root, "cipExtendedStatusText", json_null());
+         json_object_set_new(root, "cipStateText", json_null());
+      }
+
+      pathCheckResult = m_pathCheckResult;
+   }
    unlockProperties();
+
+   // Description resolves object names, so it is built outside of object properties lock
+   if (includeRuntimeData)
+   {
+      if (pathCheckResult.rootCauseFound)
+      {
+         json_t *pathCheck = json_object();
+         json_object_set_new(pathCheck, "reason", json_string(s_networkPathFailureReasonNames[static_cast<int>(pathCheckResult.reason)]));
+         json_object_set_new(pathCheck, "description", json_string_t(pathCheckResult.buildDescription()));
+         json_object_set_new(pathCheck, "rootCauseNodeId", json_integer(pathCheckResult.rootCauseNodeId));
+         json_object_set_new(pathCheck, "rootCauseInterfaceId", json_integer(pathCheckResult.rootCauseInterfaceId));
+         json_object_set_new(root, "networkPathCheck", pathCheck);
+      }
+      else
+      {
+         json_object_set_new(root, "networkPathCheck", json_null());
+      }
+   }
 
    json_object_set_new(root, "polling", pollingConfigToJson());
    json_object_set_new(root, "snmp", snmpConfigToJson(includeSensitiveData));

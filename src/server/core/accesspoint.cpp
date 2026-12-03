@@ -1027,12 +1027,15 @@ json_t *AccessPoint::toJson(uint32_t flags)
    json_object_set_new(root, "model", json_string_t(m_model));
    json_object_set_new(root, "serialNumber", json_string_t(m_serialNumber));
    json_object_set_new(root, "radioInterfaces", json_struct_array(m_radioInterfaces));
-   json_object_set_new(root, "state", json_integer(m_apState));
-   json_object_set_new(root, "prevState", json_integer(m_prevState));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "state", json_integer(m_apState));
+      json_object_set_new(root, "prevState", json_integer(m_prevState));
+      json_object_set_new(root, "downSince", json_integer(m_downSince));
+   }
    json_object_set_new(root, "peerNodeId", json_integer(m_peerNodeId));
    json_object_set_new(root, "peerInterfaceId", json_integer(m_peerInterfaceId));
    json_object_set_new(root, "peerDiscoveryProtocol", json_integer(m_peerDiscoveryProtocol));
-   json_object_set_new(root, "downSince", json_integer(m_downSince));
    unlockProperties();
 
    return root;

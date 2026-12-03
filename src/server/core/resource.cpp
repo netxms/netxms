@@ -222,11 +222,14 @@ json_t *Resource::toJson(uint32_t flags)
       json_object_set_new(root, "connectorName", json_string_t(domain->getConnectorName()));
    json_object_set_new(root, "resourceType", json_string(m_resourceType.c_str()));
    json_object_set_new(root, "cloudRegion", json_string(m_region.c_str()));
-   json_object_set_new(root, "resourceState", json_integer(m_resourceState));
-   json_object_set_new(root, "providerState", json_string(m_providerState.c_str()));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "resourceState", json_integer(m_resourceState));
+      json_object_set_new(root, "providerState", json_string(m_providerState.c_str()));
+      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+   }
    json_object_set_new(root, "linkedNodeId", json_integer(m_linkedNodeId));
    json_object_set_new(root, "accountId", json_string(m_accountId.c_str()));
-   json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
    if (m_tags != nullptr)
       json_object_set_new(root, "tags", m_tags->toJson());
    unlockProperties();

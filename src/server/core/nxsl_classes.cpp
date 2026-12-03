@@ -1276,7 +1276,7 @@ void NXSL_NetObjClass::onObjectDelete(NXSL_Object *object)
  */
 json_t *NXSL_NetObjClass::toJson(NXSL_Object *object, int depth)
 {
-   return SharedObjectFromData<NetObj>(object)->toJson(OBJECT_JSON_SERVER_SIDE_ATTRIBUTES);
+   return SharedObjectFromData<NetObj>(object)->toJson(OBJECT_JSON_SERVER_SIDE_ATTRIBUTES | OBJECT_JSON_RUNTIME_DATA);
 }
 
 /**

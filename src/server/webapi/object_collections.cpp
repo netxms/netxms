@@ -923,7 +923,7 @@ int H_ObjectBindChild(Context *context)
    if (rcc != RCC_SUCCESS)
       return BindingErrorResponse(context, rcc, *parent, *child, conflictingTemplateName);
 
-   json_t *output = child->toJson(OBJECT_JSON_SENSITIVE_DATA);
+   json_t *output = child->toJson(OBJECT_JSON_SENSITIVE_DATA | OBJECT_JSON_RUNTIME_DATA);
    AddEffectiveRights(output, *child, context->getUserId());
    context->setResponseData(output);
    json_decref(output);

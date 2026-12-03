@@ -562,8 +562,11 @@ json_t *ConditionObject::toJson(uint32_t flags)
    json_object_set_new(root, "sourceObject", json_integer(m_sourceObject));
    json_object_set_new(root, "activeStatus", json_integer(m_activeStatus));
    json_object_set_new(root, "inactiveStatus", json_integer(m_inactiveStatus));
-   json_object_set_new(root, "isActive", json_boolean(m_isActive));
-   json_object_set_new(root, "lastPoll", json_integer(m_lastPoll));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "isActive", json_boolean(m_isActive));
+      json_object_set_new(root, "lastPoll", json_integer(m_lastPoll));
+   }
 
    unlockProperties();
    return root;

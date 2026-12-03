@@ -3941,7 +3941,9 @@ void NetObj::executeHookScript(const TCHAR *hookName)
 
 /**
  * Serialize object to JSON. Flags are combination of OBJECT_JSON_* values. Server-internal custom attributes
- * (prefixed with $$) are never included.
+ * (prefixed with $$) are never included. Values that change during normal operation (poll state, counters,
+ * measured values, operational state) are included only with OBJECT_JSON_RUNTIME_DATA, so snapshots taken
+ * without it (audit log) differ only in configuration.
  */
 json_t *NetObj::toJson(uint32_t flags)
 {
@@ -4054,7 +4056,7 @@ json_t *NetObj::toJson(uint32_t flags)
    }
    m_moduleDataLock.unlock();
 
-   if (isPollable())
+   if ((flags & OBJECT_JSON_RUNTIME_DATA) && isPollable())
       getAsPollable()->pollStateToJson(root);
 
    return root;

@@ -363,7 +363,14 @@ json_t *TrafficObserver::toJson(uint32_t flags)
    lockProperties();
    TrafficConnectorInterface *connector = FindTrafficConnector(m_connectorName);
    json_object_set_new(root, "connectorName", json_string_t(m_connectorName));
-   json_object_set_new(root, "connectorLoaded", json_boolean(connector != nullptr));
+   if (flags & OBJECT_JSON_RUNTIME_DATA)
+   {
+      json_object_set_new(root, "connectorLoaded", json_boolean(connector != nullptr));
+      json_object_set_new(root, "lastDiscoveryStatus", json_integer(m_lastDiscoveryStatus));
+      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+      json_object_set_new(root, "lastDiscoveryMessage", json_string(m_lastDiscoveryMessage.c_str()));
+      json_object_set_new(root, "connectionState", json_integer(m_connectionState));
+   }
    json_t *credentials = sanitizedCredentials(connector);
    json_object_set_new(root, "credentials", (credentials != nullptr) ? credentials : json_null());
    json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));
@@ -375,10 +382,6 @@ json_t *TrafficObserver::toJson(uint32_t flags)
       json_t *syncConfig = json_loads(m_syncConfig, 0, nullptr);
       json_object_set_new(root, "syncConfig", (syncConfig != nullptr) ? syncConfig : json_string(m_syncConfig));
    }
-   json_object_set_new(root, "lastDiscoveryStatus", json_integer(m_lastDiscoveryStatus));
-   json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
-   json_object_set_new(root, "lastDiscoveryMessage", json_string(m_lastDiscoveryMessage.c_str()));
-   json_object_set_new(root, "connectionState", json_integer(m_connectionState));
    json_object_set_new(root, "backendProduct", json_string(m_backendProduct.c_str()));
    json_object_set_new(root, "backendVersion", json_string(m_backendVersion.c_str()));
    json_object_set_new(root, "backendEdition", json_string(m_backendEdition.c_str()));

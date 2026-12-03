@@ -939,6 +939,7 @@ struct NXCORE_EXPORTABLE NewNodeData
  */
 #define OBJECT_JSON_SENSITIVE_DATA           0x0001   /* include sensitive data (credentials, secrets) */
 #define OBJECT_JSON_SERVER_SIDE_ATTRIBUTES   0x0002   /* include server-side custom attributes (prefixed with $) */
+#define OBJECT_JSON_RUNTIME_DATA             0x0004   /* include values that change during normal operation (poll state, counters, operational state) */
 
 /**
  * Object modification flags
