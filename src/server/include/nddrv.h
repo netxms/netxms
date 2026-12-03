@@ -773,6 +773,7 @@ protected:
    void registerHostMibMetrics(ObjectArray<AgentParameterDefinition> *metrics);
    DataCollectionError getHostMibMetric(SNMP_Transport *snmp, HostMibDriverData *driverData, const TCHAR *name, TCHAR *value, size_t size);
    bool getFirmwareInformationFromSnmpObject(DeviceContext *context, NObject *node, DriverData *driverData, const SNMP_ObjectId& oid, const wchar_t *name, StructArray<FirmwareInfo> *firmware);
+   static uint32_t readDot1dTpFdbTable(SNMP_Transport *snmp, uint16_t vlanId, StructArray<ForwardingDatabaseEntry> *fdb);
 
 public:
    NetworkDeviceDriver();

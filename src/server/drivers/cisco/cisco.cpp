@@ -329,47 +329,6 @@ failure:
 }
 
 /**
- * FDB walker's callback
- */
-static uint32_t FDBHandler(SNMP_Variable *var, SNMP_Transport *snmp, uint16_t vlanId, StructArray<ForwardingDatabaseEntry> *fdb)
-{
-   SNMP_ObjectId oid(var->getName());
-
-   // Get port number and status
-   SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
-
-   oid.changeElement(10, 2);  // 1.3.6.1.2.1.17.4.3.1.2 - port number
-   request.bindVariable(new SNMP_Variable(oid));
-
-   oid.changeElement(10, 3);  // 1.3.6.1.2.1.17.4.3.1.3 - status
-   request.bindVariable(new SNMP_Variable(oid));
-
-   SNMP_PDU *response;
-   uint32_t rcc = snmp->doRequest(&request, &response);
-   if (rcc == SNMP_ERR_SUCCESS)
-   {
-      SNMP_Variable *varPort = response->getVariable(0);
-      SNMP_Variable *varStatus = response->getVariable(1);
-      if (varPort != nullptr && varStatus != nullptr)
-      {
-         uint32_t port = varPort->getValueAsUInt();
-         int status = varStatus->getValueAsInt();
-         if ((port > 0) && ((status == 3) || (status == 5) || (status == 6)))  // status: 3 == learned, 5 == static, 6 == secure (possibly H3C specific)
-         {
-            ForwardingDatabaseEntry *entry = new(fdb->addPlaceholder()) ForwardingDatabaseEntry();
-            entry->bridgePort = port;
-            entry->macAddr = var->getValueAsMACAddr();
-            entry->vlanId = vlanId;
-            entry->type = static_cast<uint16_t>(status);
-         }
-      }
-      delete response;
-   }
-
-   return rcc;
-}
-
-/**
  * Set per-VLAN SNMP security context (community@vlan for SNMP v1/v2c, context name "vlan-N" for SNMP v3)
  */
 static void SetVlanSecurityContext(SNMP_Transport *snmp, const SNMP_SecurityContext& baseSecurityContext, uint16_t vlanId)
@@ -426,11 +385,7 @@ StructArray<ForwardingDatabaseEntry> *CiscoDeviceDriver::getForwardingDatabase(D
          uint16_t vlanId = vlans->get(i)->getVlanId();
          SetVlanSecurityContext(snmp, savedSecurityContext, vlanId);
 
-         uint32_t rc = SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 17, 4, 3, 1, 1 },
-            [snmp, vlanId, fdb] (SNMP_Variable *var) -> uint32_t
-            {
-               return FDBHandler(var, snmp, vlanId, fdb);
-            }, false, true);
+         uint32_t rc = readDot1dTpFdbTable(snmp, vlanId, fdb);
          if (rc == SNMP_ERR_ABORTED)
          {
             delete_and_null(fdb);

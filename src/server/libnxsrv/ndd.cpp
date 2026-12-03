@@ -26,6 +26,7 @@
 #include <ieee8021x.h>
 #include <nxnetconf.h>
 #include <netxms-xml.h>
+#include <map>
 
 #define DEBUG_TAG _T("ndd.common")
 
@@ -1589,86 +1590,114 @@ bool NetworkDeviceDriver::isFdbUsingIfIndex(const NObject *node, DriverData *dri
 }
 
 /**
- * FDB walker's callback
+ * Instance of forwarding database table row: filtering database ID (dot1qTpFdbTable only) and MAC address
  */
-static uint32_t FDBHandler(SNMP_Variable *var, SNMP_Transport *snmp, StructArray<ForwardingDatabaseEntry> *fdb)
+struct FdbRowInstance
 {
-   SNMP_ObjectId oid(var->getName());
+   uint32_t fdbId;
+   BYTE macAddr[MAC_ADDR_LENGTH];
 
-   // Get port number and status
-   SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
-
-   oid.changeElement(10, 2);  // 1.3.6.1.2.1.17.4.3.1.2 - port number
-   request.bindVariable(new SNMP_Variable(oid));
-
-   oid.changeElement(10, 3);  // 1.3.6.1.2.1.17.4.3.1.3 - status
-   request.bindVariable(new SNMP_Variable(oid));
-
-   SNMP_PDU *response;
-   uint32_t rcc = snmp->doRequest(&request, &response);
-   if (rcc == SNMP_ERR_SUCCESS)
+   /**
+    * Parse instance part of column object name. Returns false if it does not have expected form.
+    */
+   bool parse(const SNMP_ObjectId& name, size_t columnOidLen, bool hasFdbId)
    {
-      SNMP_Variable *varPort = response->getVariable(0);
-      SNMP_Variable *varStatus = response->getVariable(1);
-      if (varPort != nullptr && varStatus != nullptr)
+      if (name.length() != columnOidLen + (hasFdbId ? MAC_ADDR_LENGTH + 1 : MAC_ADDR_LENGTH))
+         return false;
+      const uint32_t *instance = name.value() + columnOidLen;
+      fdbId = hasFdbId ? *instance++ : 0;
+      for(int i = 0; i < MAC_ADDR_LENGTH; i++)
       {
-         uint32_t port = varPort->getValueAsUInt();
-         int status = varStatus->getValueAsInt();
-         // status: 1 == other (forwarding controlled by another MIB object, e.g. port security or 802.1X), 3 == learned, 5 == static, 6 == secure (possibly H3C specific)
-         if ((port > 0) && ((status == 1) || (status == 3) || (status == 5) || (status == 6)))
-         {
-            ForwardingDatabaseEntry *entry = new(fdb->addPlaceholder()) ForwardingDatabaseEntry();
-            entry->bridgePort = port;
-            entry->macAddr = var->getValueAsMACAddr();
-            entry->vlanId = 1;
-            entry->type = static_cast<uint16_t>(status);
-         }
+         if (instance[i] > 255)
+            return false;
+         macAddr[i] = static_cast<BYTE>(instance[i]);
       }
-      delete response;
+      return true;
    }
 
+   /**
+    * Key for joining columns of same row
+    */
+   std::pair<uint32_t, uint64_t> key() const
+   {
+      uint64_t mac = 0;
+      for(int i = 0; i < MAC_ADDR_LENGTH; i++)
+         mac = (mac << 8) | macAddr[i];
+      return std::pair<uint32_t, uint64_t>(fdbId, mac);
+   }
+};
+
+/**
+ * Read dot1dTpFdbTable or dot1qTpFdbTable (both have port in column 2 and status in column 3) by walking
+ * status and port columns and joining them by row instance. Rows with status other than other(1)
+ * (forwarding controlled by another MIB object, e.g. port security or 802.1X), learned(3), mgmt(5) or 6
+ * (secure, possibly H3C specific), with port 0, or missing in one of columns (because table changed between
+ * walks) are skipped. Entries are added to given array only if both walks succeed.
+ *
+ * @param snmp SNMP transport
+ * @param entryOid OID of table entry (dot1dTpFdbEntry or dot1qTpFdbEntry)
+ * @param hasFdbId true if row instance starts with filtering database ID (dot1qTpFdbTable)
+ * @param vlanId VLAN ID to set in entries
+ * @param fdb array to add entries to
+ * @return SNMP error code
+ */
+static uint32_t ReadFdbTable(SNMP_Transport *snmp, std::initializer_list<uint32_t> entryOid, bool hasFdbId, uint16_t vlanId, StructArray<ForwardingDatabaseEntry> *fdb)
+{
+   uint32_t columnOid[MAX_OID_LEN];
+   memcpy(columnOid, entryOid.begin(), entryOid.size() * sizeof(uint32_t));
+   size_t columnOidLen = entryOid.size() + 1;
+
+   std::map<std::pair<uint32_t, uint64_t>, uint16_t> rowStatus;
+   columnOid[columnOidLen - 1] = 3;
+   uint32_t rcc = SnmpWalk(snmp, columnOid, columnOidLen,
+      [columnOidLen, hasFdbId, &rowStatus] (SNMP_Variable *var) -> uint32_t
+      {
+         int status = var->getValueAsInt();
+         FdbRowInstance instance;
+         if (((status == 1) || (status == 3) || (status == 5) || (status == 6)) && instance.parse(var->getName(), columnOidLen, hasFdbId))
+            rowStatus.emplace(instance.key(), static_cast<uint16_t>(status));
+         return SNMP_ERR_SUCCESS;
+      }, false, true);
+   if ((rcc != SNMP_ERR_SUCCESS) || rowStatus.empty())
+      return rcc;
+
+   int startSize = fdb->size();
+   columnOid[columnOidLen - 1] = 2;
+   rcc = SnmpWalk(snmp, columnOid, columnOidLen,
+      [columnOidLen, hasFdbId, vlanId, &rowStatus, fdb] (SNMP_Variable *var) -> uint32_t
+      {
+         uint32_t port = var->getValueAsUInt();
+         FdbRowInstance instance;
+         if ((port == 0) || !instance.parse(var->getName(), columnOidLen, hasFdbId))
+            return SNMP_ERR_SUCCESS;
+         auto status = rowStatus.find(instance.key());
+         if (status == rowStatus.end())
+            return SNMP_ERR_SUCCESS;
+         ForwardingDatabaseEntry *entry = new(fdb->addPlaceholder()) ForwardingDatabaseEntry();
+         entry->bridgePort = port;
+         entry->macAddr = MacAddress(instance.macAddr, MAC_ADDR_LENGTH);
+         entry->fdbId = instance.fdbId;
+         entry->vlanId = vlanId;
+         entry->type = status->second;
+         return SNMP_ERR_SUCCESS;
+      }, false, true);
+   if (rcc != SNMP_ERR_SUCCESS)
+      fdb->shrinkTo(startSize);
    return rcc;
 }
 
 /**
- * dot1qTpFdbEntry walker's callback
+ * Read dot1dTpFdbTable in current SNMP context and add its entries to given array. Entries are added only if
+ * whole table was read successfully.
+ *
+ * @param snmp SNMP transport
+ * @param vlanId VLAN ID to set in entries
+ * @param fdb array to add entries to
+ * @return SNMP error code
  */
-static uint32_t Dot1qTpFdbHandler(SNMP_Variable *var, SNMP_Transport *snmp, StructArray<ForwardingDatabaseEntry> *fdb)
+uint32_t NetworkDeviceDriver::readDot1dTpFdbTable(SNMP_Transport *snmp, uint16_t vlanId, StructArray<ForwardingDatabaseEntry> *fdb)
 {
-   uint32_t port = var->getValueAsUInt();
-   if (port == 0)
-      return SNMP_ERR_SUCCESS;
-
-   // Get port number and status
-   SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
-
-   SNMP_ObjectId oid(var->getName());
-   oid.changeElement(12, 3);  // 1.3.6.1.2.1.17.7.1.2.2.1.3 - status
-   request.bindVariable(new SNMP_Variable(oid));
-
-   SNMP_PDU *response;
-   uint32_t rcc = snmp->doRequest(&request, &response);
-   if (rcc == SNMP_ERR_SUCCESS)
-   {
-      SNMP_Variable *varStatus = response->getVariable(0);
-      int status = (varStatus != nullptr) ? varStatus->getValueAsInt() : 0;
-      // status: 1 == other (forwarding controlled by another MIB object, e.g. port security or 802.1X), 3 == learned, 5 == static, 6 == secure (possibly H3C specific)
-      if ((status == 1) || (status == 3) || (status == 5) || (status == 6))
-      {
-         ForwardingDatabaseEntry *entry = new(fdb->addPlaceholder()) ForwardingDatabaseEntry();
-         entry->bridgePort = port;
-         size_t oidLen = oid.length();
-         BYTE macAddrBytes[MAC_ADDR_LENGTH];
-         for(size_t i = oidLen - MAC_ADDR_LENGTH, j = 0; i < oidLen; i++)
-            macAddrBytes[j++] = oid.getElement(i);
-         entry->macAddr = MacAddress(macAddrBytes, MAC_ADDR_LENGTH);
-         entry->fdbId = oid.getElement(oidLen - MAC_ADDR_LENGTH - 1);   // dot1qFdbId, resolved to VLAN ID by server core
-         entry->type = static_cast<uint16_t>(status);
-      }
-      delete response;
-   }
-
-   return rcc;
+   return ReadFdbTable(snmp, { 1, 3, 6, 1, 2, 1, 17, 4, 3, 1 }, false, vlanId, fdb);
 }
 
 /**
@@ -1688,11 +1717,8 @@ StructArray<ForwardingDatabaseEntry> *NetworkDeviceDriver::getForwardingDatabase
       return nullptr;
    auto fdb = new StructArray<ForwardingDatabaseEntry>(64, 64);
 
-   if (SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 17, 7, 1, 2, 2, 1, 2 },
-      [snmp, fdb] (SNMP_Variable *var) -> uint32_t
-      {
-         return Dot1qTpFdbHandler(var, snmp, fdb);
-      }, false, true) != SNMP_ERR_SUCCESS)
+   // VLAN ID is left 0, entries have filtering database ID instead
+   if (ReadFdbTable(snmp, { 1, 3, 6, 1, 2, 1, 17, 7, 1, 2, 2, 1 }, true, 0, fdb) != SNMP_ERR_SUCCESS)
    {
       delete fdb;
       return nullptr;
@@ -1701,11 +1727,7 @@ StructArray<ForwardingDatabaseEntry> *NetworkDeviceDriver::getForwardingDatabase
    int size = fdb->size();
    nxlog_debug_tag(DEBUG_TAG_TOPO_FDB, 5, _T("NetworkDeviceDriver::getForwardingDatabase(%s [%u]): %d entries read from dot1qTpFdbTable"), node->getName(), node->getId(), size);
 
-   if (SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 17, 4, 3, 1, 1 },
-      [snmp, fdb] (SNMP_Variable *var) -> uint32_t
-      {
-         return FDBHandler(var, snmp, fdb);
-      }, false, true) != SNMP_ERR_SUCCESS)
+   if (readDot1dTpFdbTable(snmp, 1, fdb) != SNMP_ERR_SUCCESS)
    {
       delete fdb;
       return nullptr;
