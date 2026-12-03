@@ -18055,10 +18055,8 @@ components:
           description: ID of user the incident is assigned to, or 0 when unassigned.
         assignedUserName:
           type: string
-          description: >
-            Login name of assigned user. Unassigned incidents must be detected by testing
-            assignedUserId for 0, not by matching on this name - user ID 0 resolves to the
-            built-in "system" account.
+          nullable: true
+          description: Login name of assigned user, or null when unassigned.
         alarmCount:
           type: integer
           description: Number of alarms linked to the incident.
@@ -18092,7 +18090,8 @@ components:
               description: ID of user who resolved the incident, or 0 if not resolved yet.
             resolvedByUserName:
               type: string
-              description: Login name of resolving user. Meaningful only when resolvedByUser is not 0.
+              nullable: true
+              description: Login name of resolving user, or null if not resolved yet.
             resolveTime:
               type: string
               format: date-time
@@ -18103,7 +18102,8 @@ components:
               description: ID of user who closed the incident, or 0 if not closed yet.
             closedByUserName:
               type: string
-              description: Login name of closing user. Meaningful only when closedByUser is not 0.
+              nullable: true
+              description: Login name of closing user, or null if not closed yet.
             closeTime:
               type: string
               format: date-time

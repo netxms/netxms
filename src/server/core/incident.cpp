@@ -492,12 +492,13 @@ uint32_t Incident::assign(uint32_t userId, uint32_t assignedBy)
 
    unlock();
 
+   // User ID 0 clears assignment - pass empty user name instead of name of built-in "system" account
    wchar_t userName[MAX_USER_NAME];
    EventBuilder(EVENT_INCIDENT_ASSIGNED, m_sourceObjectId)
       .param(L"incidentId", m_id)
       .param(L"title", m_title)
       .param(L"assignedUserId", userId)
-      .param(L"assignedUserName", ResolveUserId(userId, userName, true))
+      .param(L"assignedUserName", (userId != 0) ? ResolveUserId(userId, userName, true) : L"")
       .param(L"assignedByUserId", assignedBy)
       .post();
 
@@ -743,13 +744,20 @@ static inline json_t *OptionalFieldToJson(DB_RESULT hResult, int row, int col)
 }
 
 /**
+ * Create JSON value with name of user referenced by optional user ID field (assigned to, resolved by,
+ * closed by), or JSON null if ID is 0 ("not set"). User ID 0 belongs to the built-in "system" account,
+ * so it should not be resolved for such fields.
+ */
+static inline json_t *OptionalUserNameToJson(uint32_t userId, wchar_t *buffer)
+{
+   return (userId != 0) ? json_string_t(ResolveUserId(userId, buffer, true)) : json_null();
+}
+
+/**
  * Create JSON representation
  */
 json_t *Incident::toJson(bool includeComments) const
 {
-   // User IDs are always reported together with resolved user names, including ID 0 used as
-   // "unassigned" / "created by event processing rule" sentinel - it resolves to built-in
-   // "system" account, and interpreting the sentinel is left to the client.
    wchar_t userName[MAX_USER_NAME];
 
    // Serialization is done under lock, because title can be replaced and linked alarm
@@ -764,7 +772,7 @@ json_t *Incident::toJson(bool includeComments) const
    json_object_set_new(root, "state", json_integer(m_state));
    json_object_set_new(root, "stateName", json_string_t(GetIncidentStateName(m_state)));
    json_object_set_new(root, "assignedUserId", json_integer(m_assignedUserId));
-   json_object_set_new(root, "assignedUserName", json_string_t(ResolveUserId(m_assignedUserId, userName, true)));
+   json_object_set_new(root, "assignedUserName", OptionalUserNameToJson(m_assignedUserId, userName));
    json_object_set_new(root, "title", json_string_t(CHECK_NULL_EX(m_title)));
    json_object_set_new(root, "sourceAlarmId", json_integer(m_sourceAlarmId));
    json_object_set_new(root, "sourceObjectId", json_integer(m_sourceObjectId));
@@ -772,9 +780,9 @@ json_t *Incident::toJson(bool includeComments) const
    json_object_set_new(root, "createdByUser", json_integer(m_createdByUser));
    json_object_set_new(root, "createdByUserName", json_string_t(ResolveUserId(m_createdByUser, userName, true)));
    json_object_set_new(root, "resolvedByUser", json_integer(m_resolvedByUser));
-   json_object_set_new(root, "resolvedByUserName", json_string_t(ResolveUserId(m_resolvedByUser, userName, true)));
+   json_object_set_new(root, "resolvedByUserName", OptionalUserNameToJson(m_resolvedByUser, userName));
    json_object_set_new(root, "closedByUser", json_integer(m_closedByUser));
-   json_object_set_new(root, "closedByUserName", json_string_t(ResolveUserId(m_closedByUser, userName, true)));
+   json_object_set_new(root, "closedByUserName", OptionalUserNameToJson(m_closedByUser, userName));
    json_object_set_new(root, "resolveTime", json_time_string(m_resolveTime));
    json_object_set_new(root, "closeTime", json_time_string(m_closeTime));
 
@@ -1382,7 +1390,7 @@ json_t NXCORE_EXPORTABLE *GetIncidentSummariesAsJson(uint32_t userId, uint32_t o
          json_object_set_new(summary, "sourceObjectId", json_integer(object.getId()));
          json_object_set_new(summary, "sourceObjectName", json_string_t(object.getName()));
          json_object_set_new(summary, "assignedUserId", json_integer(assignedUserId));
-         json_object_set_new(summary, "assignedUserName", json_string_t(ResolveUserId(assignedUserId, userName, true)));
+         json_object_set_new(summary, "assignedUserName", OptionalUserNameToJson(assignedUserId, userName));
          json_object_set_new(summary, "alarmCount", json_integer(DBGetFieldInt32(hResult, 7)));
          json_object_set_new(summary, "creationTime", json_time_string(DBGetFieldTime(hResult, 1)));
          json_object_set_new(summary, "lastChangeTime", json_time_string(DBGetFieldTime(hResult, 2)));

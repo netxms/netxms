@@ -638,13 +638,22 @@ AIToolResult F_AssignIncident(json_t *arguments, uint32_t userId)
       if ((userName != nullptr) && (userName[0] != 0))
       {
          assigneeId = ResolveUserName(String(userName, "utf-8"));
-         if (assigneeId == 0)
+         if (assigneeId == INVALID_UID)
             return AIToolResult::error("User not found");
+         if (assigneeId == 0)
+            return AIToolResult::error("Incident cannot be assigned to built-in system user");
+      }
+      else
+      {
+         return AIToolResult::error("User ID or user name must be provided");
       }
    }
-
-   if (assigneeId == 0)
-      return AIToolResult::error("User ID or user name must be provided");
+   else
+   {
+      wchar_t name[MAX_USER_NAME];
+      if ((assigneeId & GROUP_FLAG) || (ResolveUserId(assigneeId, name) == nullptr))
+         return AIToolResult::error("User not found");
+   }
 
    uint32_t rcc = AssignIncident(incidentId, assigneeId, userId);
    if (rcc != RCC_SUCCESS)
