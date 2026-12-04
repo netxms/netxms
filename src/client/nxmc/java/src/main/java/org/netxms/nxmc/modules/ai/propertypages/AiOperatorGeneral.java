@@ -93,7 +93,7 @@ public class AiOperatorGeneral extends PropertyPage
       textName.setLayoutData(gd);
 
       textModelSlot = new LabeledText(dialogArea, SWT.NONE);
-      textModelSlot.setLabel(i18n.tr("Model slot (empty to use default)"));
+      textModelSlot.setLabel(i18n.tr("Model slot (empty to use background slot)"));
       textModelSlot.getTextControl().setTextLimit(63);
       textModelSlot.setText(operator.getModelSlot());
       gd = new GridData(SWT.FILL, SWT.CENTER, true, false);

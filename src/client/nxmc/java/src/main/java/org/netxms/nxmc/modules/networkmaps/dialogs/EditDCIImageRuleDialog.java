@@ -99,11 +99,11 @@ public class EditDCIImageRuleDialog extends Dialog
 		
       operation = WidgetHelper.createLabeledCombo(conditionGroup, SWT.BORDER | SWT.DROP_DOWN | SWT.READ_ONLY, i18n.tr("Operation"), WidgetHelper.DEFAULT_LAYOUT_DATA);
 
-      operation.add(i18n.tr("< : less then"));
-      operation.add(i18n.tr("<= : less then or equals"));
+      operation.add(i18n.tr("< : less than"));
+      operation.add(i18n.tr("<= : less than or equals"));
       operation.add(i18n.tr("== : equals"));
-      operation.add(i18n.tr(">= : greater then or equals"));
-      operation.add(i18n.tr("> : greater then"));
+      operation.add(i18n.tr(">= : greater than or equals"));
+      operation.add(i18n.tr("> : greater than"));
       operation.add(i18n.tr("!= : not equals"));
       operation.add(i18n.tr("like"));
       operation.add(i18n.tr("not like"));

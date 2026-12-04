@@ -268,7 +268,7 @@ int main(int argc, char *argv[])
                        _T("   -l           : Requested parameter is a list.\n")
                        _T("   -m method    : HTTP request method. Valid methods are GET, POST, PUT, PATCH, DELETE.\n")
                        _T("   -L login     : Web service login name.\n")
-                       _T("   -P passwod   : Web service password.\n")
+                       _T("   -P password  : Web service password.\n")
                        _T("   -r seconds   : Cache retention time.\n")
                        _T("   -t           : Use text parsing.\n");
    tool.additionalOptions = "a:cCd:FH:i:lm:L:P:r:t";

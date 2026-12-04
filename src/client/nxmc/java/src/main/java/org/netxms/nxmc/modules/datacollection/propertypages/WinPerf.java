@@ -42,7 +42,7 @@ public class WinPerf extends AbstractDCIPropertyPage
    
    public WinPerf(DataCollectionObjectEditor editor)
    {
-      super(LocalizationHelper.getI18n(WinPerf.class).tr("Windows Performace Counters"), editor);
+      super(LocalizationHelper.getI18n(WinPerf.class).tr("Windows Performance Counters"), editor);
    }
 
 	/* (non-Javadoc)

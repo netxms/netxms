@@ -159,7 +159,7 @@ public class Gauge extends DashboardElementPropertyPage
       gd.horizontalAlignment = SWT.FILL;
       expectedTextWidth.setLayoutData(gd);
 
-      final String valueInputHint = i18n.tr("Multiplier suffixes K, M, G, T (decimal) and Ki, Mi, Gi, Ti (binary) are supported");
+      final String valueInputHint = i18n.tr("Multiplier suffixes K, M, G, T, P (decimal) and Ki, Mi, Gi, Ti, Pi (binary) are supported");
 
 		minValue = new LabeledText(dialogArea, SWT.NONE);
       minValue.setLabel(i18n.tr("Minimum value"));

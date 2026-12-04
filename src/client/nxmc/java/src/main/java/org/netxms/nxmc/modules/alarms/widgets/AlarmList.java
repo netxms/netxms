@@ -960,7 +960,7 @@ public class AlarmList extends CompositeWithMessageArea
          @Override
          protected String getErrorMessage()
          {
-            return i18n.tr("Cannot filter alartm list");
+            return i18n.tr("Cannot filter alarm list");
          }
       };
       job.setUser(false);

@@ -153,7 +153,7 @@ public class DCIContainerDataSources extends PropertyPage
       upButton.setEnabled(false);
 
       downButton = new Button(leftButtons, SWT.PUSH);
-      downButton.setText(i18n.tr("Down&n"));
+      downButton.setText(i18n.tr("Dow&n"));
       rd = new RowData();
       rd.width = WidgetHelper.BUTTON_WIDTH_HINT;
       downButton.setLayoutData(rd);

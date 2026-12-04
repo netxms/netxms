@@ -87,7 +87,7 @@ public class YAxisRangeEditor extends Composite
       radioManual = new Button(group, SWT.RADIO);
       radioManual.setText(i18n.tr("Manual range"));
 
-      final String rangeInputHint = i18n.tr("Multiplier suffixes K, M, G, T (decimal) and Ki, Mi, Gi, Ti (binary) are supported");
+      final String rangeInputHint = i18n.tr("Multiplier suffixes K, M, G, T, P (decimal) and Ki, Mi, Gi, Ti, Pi (binary) are supported");
 
       from = new LabeledText(group, SWT.NONE);
       from.setLabel(i18n.tr("From"));

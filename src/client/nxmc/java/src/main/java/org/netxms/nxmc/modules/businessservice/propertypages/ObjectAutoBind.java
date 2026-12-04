@@ -124,7 +124,7 @@ public class ObjectAutoBind extends ObjectPropertyPage
       checkboxEnableUnbind.setSelection(businessService.isAutoUnbindEnabled());
       checkboxEnableUnbind.setEnabled(businessService.isAutoBindEnabled());
       
-      thresholdCombo = WidgetHelper.createLabeledCombo(dialogArea, SWT.READ_ONLY, i18n.tr("Status Threashold"), new GridData());
+      thresholdCombo = WidgetHelper.createLabeledCombo(dialogArea, SWT.READ_ONLY, i18n.tr("Status Threshold"), new GridData());
       thresholdCombo.add(i18n.tr("Default"));   
       for (int i = 1; i <= 4; i++)
          thresholdCombo.add(StatusDisplayInfo.getStatusText(i)); 
