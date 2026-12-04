@@ -629,6 +629,7 @@ protected:
    time_t m_anomalyScoreTimestamp;     // Timestamp of last scored value
    time_t m_anomalyTrainingRequestTime;   // Time of last model training request made by the DCI itself
    bool m_anomalyTrainingFailed;       // Last model training failed because collected values could not be read
+   bool m_anomalyHistoryInsufficient;  // Model was trained on all history that can be available and it has less days than required
    bool m_anomalyTuningPending;        // Request for LLM tuning is queued or being processed
    bool m_anomalyStateModified;        // Drift sums were changed since detector state was saved to database
    SharedString m_aiHint;              // Hint for LLM tuning of anomaly detection
@@ -768,7 +769,7 @@ public:
 	bool tryAdvanceAggregationWatermark(int64_t expectedStart, int64_t newWatermark, int64_t *currentOut);
 	bool setInitialAggregationWatermark(int64_t timestampMs);
 
-	void setAnomalyProfile(const shared_ptr<AnomalyModel>& model, json_t *tuning);
+	void setAnomalyProfile(const shared_ptr<AnomalyModel>& model, json_t *tuning, bool insufficientHistory);
 	void setAnomalyTuning(json_t *tuning);
 	void setAnomalyDetectionFlags(uint32_t flags);
 	bool updateAnomalySettings(json_t *update);

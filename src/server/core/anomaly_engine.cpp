@@ -263,8 +263,8 @@ AnomalySettings::AnomalySettings(json_t *json) : AnomalySettings()
    mode = static_cast<AnomalyDetectionMode>(IndexFromName(json_object_get_string_utf8(json, "mode", nullptr), s_modeNames, 3, 0));
 
    int32_t days = json_object_get_int32(json, "minTrainingDays", DEFAULT_MIN_TRAINING_DAYS);
-   if ((days >= 1) && (days <= 365))
-      minTrainingDays = days;
+   if (days >= 1)
+      minTrainingDays = std::min(days, ANOMALY_MAX_TRAINING_DAYS);
 
    json_t *hardBounds = json_object_get(json, "hardBounds");
    if (json_is_object(hardBounds))
@@ -326,7 +326,7 @@ bool AnomalySettings::validate(json_t *json)
 
    json_t *days = json_object_get(json, "minTrainingDays");
    if ((days != nullptr) && !json_is_null(days) &&
-       (!json_is_integer(days) || (json_integer_value(days) < 1) || (json_integer_value(days) > 365)))
+       (!json_is_integer(days) || (json_integer_value(days) < 1) || (json_integer_value(days) > ANOMALY_MAX_TRAINING_DAYS)))
       return false;
 
    json_t *hardBounds = json_object_get(json, "hardBounds");

@@ -11890,6 +11890,10 @@ msgid "Cannot learn (collected values cannot be read)"
 msgstr ""
 
 #: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
+msgid "Cannot learn (retained history is too short)"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
 msgid "Learning"
 msgstr ""
 

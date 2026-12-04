@@ -201,6 +201,7 @@ DCItem::DCItem(const DCItem *src, bool shadowCopy, bool copyThresholds) : DCObje
    m_anomalyDetected = shadowCopy ? src->m_anomalyDetected : false;
    m_anomalyTrainingRequestTime = 0;
    m_anomalyTrainingFailed = false;
+   m_anomalyHistoryInsufficient = false;
    m_anomalyTuningPending = false;
    m_anomalyStateModified = false;
    m_anomalySettings = src->m_anomalySettings;
@@ -292,6 +293,7 @@ DCItem::DCItem(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hResul
    m_anomalyDetected = false;
    m_anomalyTrainingRequestTime = 0;
    m_anomalyTrainingFailed = false;
+   m_anomalyHistoryInsufficient = false;
    m_anomalyTuningPending = false;
    m_anomalyStateModified = false;
    m_flags = DBGetFieldUInt32(hResult, row, 13);
@@ -400,6 +402,7 @@ DCItem::DCItem(uint32_t id, const TCHAR *name, int source, int dataType, BYTE sc
    m_anomalyDetected = false;
    m_anomalyTrainingRequestTime = 0;
    m_anomalyTrainingFailed = false;
+   m_anomalyHistoryInsufficient = false;
    m_anomalyTuningPending = false;
    m_anomalyStateModified = false;
    m_anomalyTuning = nullptr;
@@ -440,6 +443,7 @@ DCItem::DCItem(ConfigEntry *config, const shared_ptr<DataCollectionOwner>& owner
    m_anomalyDetected = false;
    m_anomalyTrainingRequestTime = 0;
    m_anomalyTrainingFailed = false;
+   m_anomalyHistoryInsufficient = false;
    m_anomalyTuningPending = false;
    m_anomalyStateModified = false;
    m_anomalyTuning = nullptr;
@@ -505,6 +509,7 @@ DCItem::DCItem(json_t *json, const shared_ptr<DataCollectionOwner>& owner, Impor
    m_anomalyDetected = false;
    m_anomalyTrainingRequestTime = 0;
    m_anomalyTrainingFailed = false;
+   m_anomalyHistoryInsufficient = false;
    m_anomalyTuningPending = false;
    m_anomalyStateModified = false;
    m_anomalyTuning = nullptr;
@@ -4138,15 +4143,20 @@ void DCItem::setAnomalyProfileFromJson(json_t *profile, time_t timestamp)
    shared_ptr<AnomalyModel> model = AnomalyModel::createFromJson(profile);
    json_t *tuning = json_object_get(profile, "tuning");
    setAnomalyProfileInternal(model, json_is_object(tuning) ? tuning : nullptr, (model != nullptr) ? timestamp : 0);
+   m_anomalyHistoryInsufficient = json_object_get_boolean(profile, "insufficientHistory", false);
 }
 
 /**
  * Set anomaly detection profile - trained model and optional LLM tuning
+ *
+ * @param insufficientHistory true if model was trained on all history that can be available and it has less days with
+ *                            data than minimum number of training days
  */
-void DCItem::setAnomalyProfile(const shared_ptr<AnomalyModel>& model, json_t *tuning)
+void DCItem::setAnomalyProfile(const shared_ptr<AnomalyModel>& model, json_t *tuning, bool insufficientHistory)
 {
    lock();
    setAnomalyProfileInternal(model, tuning, time(nullptr));
+   m_anomalyHistoryInsufficient = insufficientHistory;
    unlock();
 }
 
@@ -4189,6 +4199,8 @@ uint32_t DCItem::getAnomalyTrainingIssues() const
       issues |= ANOMALY_TRAINING_SPARSE_SAMPLES;
    if (getEffectiveRetentionTime() * 86400 < ANOMALY_TRAINING_LAG + ANOMALY_RAW_TRAINING_RANGE)
       issues |= ANOMALY_TRAINING_SHORT_RETENTION;
+   if (m_anomalyHistoryInsufficient && (m_anomalyModel != nullptr) && isAnomalyModelLearning())
+      issues |= ANOMALY_TRAINING_INSUFFICIENT_HISTORY;   // model is no longer learning if minimum number of training days was lowered after training
    return issues;
 }
 
@@ -4200,7 +4212,7 @@ static void AddAnomalyTrainingIssuesToJson(json_t *json, uint32_t issues)
    if (issues == 0)
       return;
 
-   static const char *names[] = { "storageDisabled", "dataReadError", "sparseSamples", "shortRetention", "changesOnly" };
+   static const char *names[] = { "storageDisabled", "dataReadError", "sparseSamples", "shortRetention", "changesOnly", "insufficientHistory" };
    json_t *list = json_array();
    for(size_t i = 0; i < sizeof(names) / sizeof(const char *); i++)
       if (issues & (1 << i))
@@ -4230,6 +4242,8 @@ json_t *DCItem::createAnomalyProfileDocument() const
    json_t *profile = m_anomalyModel->toJson();
    if (m_anomalyTuning != nullptr)
       json_object_set(profile, "tuning", m_anomalyTuning);
+   if (m_anomalyHistoryInsufficient)
+      json_object_set_new(profile, "insufficientHistory", json_true());
    return profile;
 }
 

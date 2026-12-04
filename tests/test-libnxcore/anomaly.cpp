@@ -179,6 +179,13 @@ static void TestSettings()
    AssertEquals(invalid.minTrainingDays, 7);
    AssertTrue((invalid.driftK == 1.0) && (invalid.driftH == 5.0));
 
+   // Minimum number of training days above the limit is reduced to the limit
+   json = json_loads("{\"minTrainingDays\":90}", 0, nullptr);
+   AssertNotNull(json);
+   AnomalySettings limited(json);
+   json_decref(json);
+   AssertEquals(limited.minTrainingDays, 30);
+
    AssertTrue(defaults.isDefault());
    AssertTrue(invalid.isDefault());
    AssertFalse(parsed.isDefault());
@@ -228,7 +235,7 @@ static void TestSettingsValidation()
    AssertFalse(ValidateSettings("{\"direction\":1}"));
    AssertFalse(ValidateSettings("{\"mode\":\"delta\"}"));
    AssertFalse(ValidateSettings("{\"minTrainingDays\":0}"));
-   AssertFalse(ValidateSettings("{\"minTrainingDays\":366}"));
+   AssertFalse(ValidateSettings("{\"minTrainingDays\":31}"));
    AssertFalse(ValidateSettings("{\"minTrainingDays\":7.5}"));
    AssertFalse(ValidateSettings("{\"hardBounds\":5}"));
    AssertFalse(ValidateSettings("{\"hardBounds\":{\"min\":\"0\"}}"));

@@ -51,6 +51,12 @@
 #define ANOMALY_TRAINING_LAG           (7 * 86400)
 
 /**
+ * Largest allowed minimum number of training days. Collected values are the only training data that is
+ * always available, so that many days fit into training range without reducing training lag.
+ */
+#define ANOMALY_MAX_TRAINING_DAYS      (ANOMALY_RAW_TRAINING_RANGE / 86400)
+
+/**
  * Anomaly type
  */
 enum class AnomalyType

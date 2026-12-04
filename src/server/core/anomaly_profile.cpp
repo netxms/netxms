@@ -608,12 +608,25 @@ static bool TrainAnomalyModel(const shared_ptr<DCItem>& dci, const shared_ptr<Da
    bool tuningNeeded = dci->isAnomalyTuningEnabled() && !model->isLearning(settings) &&
        (refreshTuning || (tuning == nullptr) || (now - json_object_get_time(tuning, "generatedAt") > TUNING_LIFETIME));
 
+   // Model will not leave learning state if minimum number of training days does not fit into history that can be
+   // available (limited by training range and by retention time of data that expected level is trained from), or if
+   // training data already starts where that history starts and still has less days with data than required
+   bool insufficientHistory = false;
+   if (model->isLearning(settings))
+   {
+      int32_t retentionTime = !hourlyTier ? dci->getEffectiveRetentionTime() :
+         ((dci->getHourlyRetention() > 0) ? dci->getHourlyRetention() : ConfigReadInt(L"DataCollection.Aggregation.DefaultHourlyRetentionTime", 365));
+      time_t historyRange = std::min(static_cast<time_t>(TRAINING_LAG + (hourlyTier ? HOURLY_TRAINING_RANGE : RAW_TRAINING_RANGE)), static_cast<time_t>(retentionTime) * 86400);
+      insufficientHistory = (historyRange < static_cast<time_t>(settings.minTrainingDays) * 86400) || (hourly.front().timestamp < now - historyRange + 86400);
+   }
+
    nxlog_debug_tag(DEBUG_TAG, 5, L"DCI \"%s\" [%u] on %s [%u]: model trained (%s mode, %d days, %d hourly %s, %d collected values, %d slots at spread floor%s%s)",
       dci->getName().cstr(), dci->getId(), owner->getName(), owner->getId(), (model->getMode() == AnomalyDetectionMode::RATE) ? L"rate" : L"value",
       model->getTrainingDays(), model->getHourlySampleCount(), hourlyTier ? L"aggregates" : L"averages", model->getRawSampleCount(), model->getFlooredSlotCount(),
-      model->isUsingWeekdays() ? L", individual days of week" : L"", model->isLearning(settings) ? L", learning" : L"");
+      model->isUsingWeekdays() ? L", individual days of week" : L"",
+      !model->isLearning(settings) ? L"" : (insufficientHistory ? L", learning, history cannot provide required number of days" : L", learning"));
 
-   dci->setAnomalyProfile(model, tuning);
+   dci->setAnomalyProfile(model, tuning, insufficientHistory);
    json_decref(tuning);
    dci->saveAnomalyProfileToDatabase();
    if (tuningNeeded)

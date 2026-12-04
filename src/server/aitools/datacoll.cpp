@@ -83,7 +83,7 @@ static bool ParseAnomalyDetectionMode(const char *mode, uint32_t *flags)
 static const char *s_invalidAnomalyDetectionSettings =
    "Invalid anomaly detection settings specified. Expected object with any of the following elements: "
    "sensitivity (number above 0 and up to 100), direction (both, up, down), mode (auto, value, rate), "
-   "minTrainingDays (integer from 1 to 365), hardBounds (object with numbers min and max, min not greater than max), "
+   "minTrainingDays (integer from 1 to 30), hardBounds (object with numbers min and max, min not greater than max), "
    "detector (object with numbers k, 0 or above, and h, above 0)";
 
 /**

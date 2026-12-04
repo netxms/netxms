@@ -187,6 +187,8 @@ public class LastValuesLabelProvider extends LabelProvider implements ITableLabe
             return i18n.tr("Cannot learn (only changed values are stored)");
          if ((value.getAnomalyTrainingIssues() & DciValue.ANOMALY_TRAINING_READ_ERROR) != 0)
             return i18n.tr("Cannot learn (collected values cannot be read)");
+         if ((value.getAnomalyTrainingIssues() & DciValue.ANOMALY_TRAINING_INSUFFICIENT_HISTORY) != 0)
+            return i18n.tr("Cannot learn (retained history is too short)");
          return i18n.tr("Learning");
       }
 

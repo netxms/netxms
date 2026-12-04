@@ -24349,7 +24349,7 @@ components:
           type: integer
           default: 7
           description: |
-            Minimum number of days with collected data (1 to 365). Model trained on fewer days is
+            Minimum number of days with collected data (1 to 30). Model trained on fewer days is
             in learning state and anomalies are not reported.
         hardBounds:
           type: object
@@ -24428,10 +24428,13 @@ components:
             the model cannot be trained and the item stays in learning state. With `sparseSamples`
             (not every collected value is stored) or `shortRetention` (retention time is shorter
             than the training range of 37 days) the model is trained on less data than intended and
-            detection is less accurate.
+            detection is less accurate. With `insufficientHistory` the model is trained, but history
+            that can be available (limited by retention time and training range) has fewer days
+            with data than `minTrainingDays`, so the item stays in learning state until that
+            setting is lowered or retention time is increased.
           items:
             type: string
-            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention, changesOnly]
+            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention, changesOnly, insufficientHistory]
         model:
           type: object
           readOnly: true
@@ -24483,10 +24486,13 @@ components:
             the model cannot be trained and the item stays in learning state. With `sparseSamples`
             (not every collected value is stored) or `shortRetention` (retention time is shorter
             than the training range of 37 days) the model is trained on less data than intended and
-            detection is less accurate.
+            detection is less accurate. With `insufficientHistory` the model is trained, but history
+            that can be available (limited by retention time and training range) has fewer days
+            with data than `minTrainingDays`, so the item stays in learning state until that
+            setting is lowered or retention time is increased.
           items:
             type: string
-            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention, changesOnly]
+            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention, changesOnly, insufficientHistory]
         type:
           type: string
           enum: [none, range, step, drift]

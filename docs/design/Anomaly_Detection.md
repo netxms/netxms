@@ -116,10 +116,15 @@ are checked only against hard bounds (which do not need a model), and no other a
 reported. This is the state of every DCI right after anomaly detection is enabled on a new DCI,
 and after new baseline is started.
 
-A DCI can stay in learning state because its model cannot be trained, or have a model trained on
-less data than intended. Such problems are reported as *training issues* in the last values
-(NXCP), in WebAPI (`trainingIssues` in `anomalyDetection` and in `anomaly` of the last value), and
-in the debug log:
+`minTrainingDays` can be set from 1 to 30. The upper limit is the training range of collected
+values: they are the only training data that is always available (hourly aggregates may be
+missing), and that many days fit into the training range without giving up the training lag. A
+larger value found in stored settings is reduced to 30 when settings are loaded.
+
+A DCI can stay in learning state because its model cannot be trained or because history cannot
+provide enough days, or have a model trained on less data than intended. Such problems are reported
+as *training issues* in the last values (NXCP), in WebAPI (`trainingIssues` in `anomalyDetection`
+and in `anomaly` of the last value), and in the debug log:
 
 | Issue | Meaning |
 |---|---|
@@ -128,6 +133,7 @@ in the debug log:
 | `dataReadError` | Collected values could not be read from the database at last training |
 | `sparseSamples` | `sampleSaveInterval` is greater than 1, spread is trained from part of collected values |
 | `shortRetention` | Retention time is shorter than 37 days, less data than intended is available for spread |
+| `insufficientHistory` | The model is trained, but history that can be available has fewer days with data than `minTrainingDays`, so the model will not leave learning state |
 
 With `storageDisabled` or `changesOnly` the DCI has no model, whatever way it got into this
 configuration: existing model, LLM tuning and detector state are dropped on the next collected
@@ -135,13 +141,26 @@ value, in memory and in the database, and values are checked only against hard b
 configuration is not rejected when DCI is saved (it can also come from a template or from import);
 only AI tools refuse to create it (see below).
 
-The console shows `storageDisabled`, `changesOnly` and `dataReadError` in the anomaly column of
-last values instead of "Learning". The DCI properties dialog (also for template DCIs) shows a
-warning next to the *Detect anomalies* option when storage is disabled, only changed values are
-stored, retention time is shorter than 37 days, or not every value is stored, using storage
-settings as currently selected on the *General* page. Default retention time
-(`DataCollection.DefaultDCIRetentionTime`) is 40 days on new installations for this reason;
-upgrade does not change the configured value.
+`insufficientHistory` is determined at training, for a model that is still learning. History that
+can be available is limited by the training range (37 days for collected values, 91 days for hourly
+aggregates, both including the training lag) and by the retention time of the data the expected
+level is trained from (collected values or hourly aggregates). The issue is reported if that period
+is shorter than `minTrainingDays`, or if training data already starts within one day from its
+start: older data is then removed as fast as new data arrives, which happens when data is collected
+with regular gaps (days are counted as distinct days with data). A DCI that simply did not collect
+enough data yet has its first value later than that and is not reported. The flag is stored with
+the model, so it is kept over server restart, and it is not reported once the model is no longer
+learning (`minTrainingDays` was lowered). The fix is to lower `minTrainingDays` or to increase the
+retention time. The issue is evaluated again at the next training, so after such change it can be
+reported until then.
+
+The console shows `storageDisabled`, `changesOnly`, `dataReadError` and `insufficientHistory` in
+the anomaly column of last values instead of "Learning". The DCI properties dialog (also for
+template DCIs) shows a warning next to the *Detect anomalies* option when storage is disabled, only
+changed values are stored, retention time is shorter than 37 days, or not every value is stored,
+using storage settings as currently selected on the *General* page. Default retention time
+(`DataCollection.DefaultDCIRetentionTime`) is 40 days on new installations for this reason; upgrade
+does not change the configured value.
 
 ## Detection
 
@@ -199,7 +218,7 @@ Per-DCI settings are set by the user and are never changed by training.
 | `sensitivity` | 3.5 | Largest deviation, in standard deviations, that is still normal. Lower value is more sensitive. |
 | `direction` | `both` | Direction of deviations that are reported. |
 | `mode` | `auto` | `value`, `rate`, or selected by training. |
-| `minTrainingDays` | 7 | Days of data needed before values are checked. |
+| `minTrainingDays` | 7 | Days of data needed before values are checked (1 to 30). |
 | `hardBounds.min`, `hardBounds.max` | not set | Limits the value cannot cross under normal conditions. |
 | `detector.k` | 1.0 | Slack of level shift detector. |
 | `detector.h` | 5.0 | Decision threshold of level shift detector. |
@@ -279,7 +298,7 @@ If the DCI has no model yet, baseline start is not moved.
 |---|---|
 | `items.anomaly_settings` | Settings as JSON; NULL when all are default |
 | `items.anomaly_baseline_start` | Baseline start time |
-| `items.anomaly_profile` | Trained model (format version 2) with `tuning` |
+| `items.anomaly_profile` | Trained model (format version 2) with `tuning` and `insufficientHistory` flag |
 | `items.anomaly_profile_timestamp` | Time of last training |
 | `raw_dci_values.anomaly_state` | Level shift detector sums and their onset times, as JSON |
 

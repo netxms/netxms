@@ -11947,6 +11947,10 @@ msgid "Cannot learn (collected values cannot be read)"
 msgstr "无法学习（无法读取采集的值）"
 
 #: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
+msgid "Cannot learn (retained history is too short)"
+msgstr "无法学习（保留的历史数据过短）"
+
+#: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
 msgid "Learning"
 msgstr "学习中"
 
