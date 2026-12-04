@@ -154,6 +154,7 @@ private:
 	union t_ColumnFilterValue
 	{
 		int64_t numericValue;   // numeric value for <, >, and = operations
+		wchar_t text[2];        // value for = operation on char columns (LCF_CHAR_COLUMN), empty if client value is not a single character
 		struct
 		{
 		   int64_t start;
@@ -180,6 +181,8 @@ private:
 
 	void setColumn(const wchar_t *column, LogHandle *log);
 	bool readNumericValue(json_t *json, const char *tag, int64_t *value);
+	bool setCharValue(int64_t value);
+	bool setCharValue(const char *value);
 
 public:
 	ColumnFilter(const NXCPMessage& msg, const wchar_t *column, uint32_t baseId, LogHandle *log);

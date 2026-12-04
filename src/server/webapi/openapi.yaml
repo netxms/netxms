@@ -17576,7 +17576,10 @@ components:
           type: string
           description: |
             Column data type. Values `timestamp` are returned as ISO 8601 strings,
-            `text`, `textDetails`, and `macAddress` as strings, `jsonDetails` as a JSON
+            `text`, `textDetails`, and `macAddress` as strings, `aiTaskStatus` and
+            `aiOperatorExecutionStatus` as single letter code strings (AI task: `S` scheduled,
+            `R` running, `C` completed, `F` failed; AI operator: `C` completed, `F` failed,
+            `S` skipped, `K` check fired, `E` check error), `jsonDetails` as a JSON
             document, and all other types as integers. Coded types (`severity`, `objectId`,
             `userId`, `eventCode`, `alarmState`, `alarmHelpdeskState`, `zoneUIN`,
             `eventOrigin`, `completionStatus`, `actionCode`, `atmTransactionCode`,
@@ -17635,7 +17638,9 @@ components:
         type:
           type: string
           description: |
-            Filter type. `equals`, `less`, `greater`, and `range` require numeric values;
+            Filter type. `equals`, `less`, `greater`, and `range` require numeric values,
+            except `equals` on `aiTaskStatus` and `aiOperatorExecutionStatus` columns, which
+            takes the letter code as a string;
             `like` performs an SQL LIKE match (use `%` and `_` as wildcards, empty string
             matches empty and NULL values); `childOf` matches objects below the given object;
             `relative` matches a timestamp column within the last N units; `currentPeriod`
@@ -17663,7 +17668,8 @@ components:
           description: |
             Value for `equals`, `less`, `greater`, `childOf` (object ID), `like` (pattern),
             and `relative` (number of units). String values on numeric columns are parsed as
-            timestamps.
+            timestamps. For `equals` on `aiTaskStatus` and `aiOperatorExecutionStatus` columns
+            the value is the letter code (for example `"F"`).
         from:
           oneOf:
             - type: integer

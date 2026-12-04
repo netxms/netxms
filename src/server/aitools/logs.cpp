@@ -367,6 +367,8 @@ static const char *GetColumnTypeName(int type)
       case LC_ASSET_OPERATION:  return "asset_operation";
       case LC_DEPLOYMENT_STATUS: return "deployment_status";
       case LC_AI_TASK_STATUS:   return "ai_task_status";
+      case LC_AI_OP_EXEC_STATUS: return "ai_operator_execution_status";
+      case LC_OBSERVATION_STATE: return "observation_state";
       default:                  return "unknown";
    }
 }
@@ -665,9 +667,11 @@ AIToolResult F_SearchLog(json_t *arguments, uint32_t userId)
          {
             if (!wcsicmp(log->columns[i].name, keyW))
             {
+               // Values for char columns are quoted so that integer codes can be compared with column content
+               const wchar_t *quote = (log->columns[i].flags & LCF_CHAR_COLUMN) ? L"'" : L"";
                if (json_is_integer(value))
                {
-                  query.appendFormattedString(_T(" AND %s=%lld"), log->columns[i].name, (long long)json_integer_value(value));
+                  query.appendFormattedString(L" AND %s=%s%lld%s", log->columns[i].name, quote, (long long)json_integer_value(value), quote);
                }
                else if (json_is_string(value))
                {
@@ -687,7 +691,7 @@ AIToolResult F_SearchLog(json_t *arguments, uint32_t userId)
                         query.append(_T(","));
                      first = false;
                      if (json_is_integer(elem))
-                        query.appendFormattedString(_T("%lld"), (long long)json_integer_value(elem));
+                        query.appendFormattedString(L"%s%lld%s", quote, (long long)json_integer_value(elem), quote);
                      else if (json_is_string(elem))
                         query.append(DBPrepareStringUTF8(hdb, json_string_value(elem)));
                   }
@@ -743,7 +747,6 @@ AIToolResult F_SearchLog(json_t *arguments, uint32_t userId)
                case LC_ATM_TXN_OUTCOME:
                case LC_ASSET_OPERATION:
                case LC_DEPLOYMENT_STATUS:
-               case LC_AI_TASK_STATUS:
                   json_object_set_new(record, colNameUtf8, json_integer(DBGetFieldInt64(hResult, row, colIndex)));
                   break;
 

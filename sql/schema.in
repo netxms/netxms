@@ -3770,7 +3770,7 @@ CREATE TABLE ai_task_execution_log
    task_id integer not null,
    task_description varchar(255),
    user_id integer not null,
-   status char(1) not null, // C=completed, F=failed, S=scheduled
+   status char(1) not null, // C=completed, F=failed, S=scheduled, R=running, U=unknown
    iteration integer not null,
    explanation SQL_TEXT,
 #ifdef DB_TSDB

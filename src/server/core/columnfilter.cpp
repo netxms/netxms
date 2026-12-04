@@ -88,6 +88,31 @@ bool ColumnFilter::readNumericValue(json_t *json, const char *tag, int64_t *valu
 }
 
 /**
+ * Set value for equality filter on char column from integer (digit code). Value is left empty and
+ * false is returned if given integer is not a single digit.
+ */
+bool ColumnFilter::setCharValue(int64_t value)
+{
+   bool valid = (value >= 0) && (value <= 9);
+   m_value.text[0] = valid ? static_cast<wchar_t>(L'0' + value) : 0;
+   m_value.text[1] = 0;
+   return valid;
+}
+
+/**
+ * Set value for equality filter on char column from UTF-8 text. Codes stored in char columns are
+ * ASCII characters, so value is left empty and false is returned if given text is not a single
+ * ASCII character.
+ */
+bool ColumnFilter::setCharValue(const char *value)
+{
+   bool valid = (value != nullptr) && (value[0] != 0) && (static_cast<unsigned char>(value[0]) < 0x80) && (value[1] == 0);
+   m_value.text[0] = valid ? static_cast<wchar_t>(value[0]) : 0;
+   m_value.text[1] = 0;
+   return valid;
+}
+
+/**
  * Create column filter object from JSON document
  */
 ColumnFilter::ColumnFilter(json_t *json, const wchar_t *column, LogHandle *log)
@@ -101,6 +126,18 @@ ColumnFilter::ColumnFilter(json_t *json, const wchar_t *column, LogHandle *log)
    switch(m_type)
    {
       case FILTER_EQUALS:
+         if (m_columnFlags & LCF_CHAR_COLUMN)
+         {
+            // Char columns hold single character codes (letters or digits); integer value is accepted for digit codes
+            json_t *v = json_object_get(json, "value");
+            if (json_is_string(v))
+               m_valid = setCharValue(json_string_value(v));
+            else
+               m_valid = json_is_integer(v) && setCharValue(static_cast<int64_t>(json_integer_value(v)));
+            break;
+         }
+         m_valid = readNumericValue(json, "value", &m_value.numericValue);
+         break;
       case FILTER_LESS:
       case FILTER_GREATER:
       case FILTER_CHILDOF:
@@ -164,6 +201,28 @@ ColumnFilter::ColumnFilter(const NXCPMessage& msg, const wchar_t *column, uint32
 	switch(m_type)
 	{
 		case FILTER_EQUALS:
+         if (m_columnFlags & LCF_CHAR_COLUMN)
+         {
+            // Char columns hold single character codes (letters or digits); integer value is accepted for digit codes.
+            // Value that cannot be stored in char column is left empty and generates condition that never matches.
+            int fieldType = msg.getFieldType(baseId + 1);
+            if ((fieldType == NXCP_DT_STRING) || (fieldType == NXCP_DT_UTF8_STRING))
+            {
+               char buffer[3];   // longer value does not fit into single character and fails validation
+               m_valid = setCharValue(msg.getFieldAsUtf8String(baseId + 1, buffer, sizeof(buffer)));
+            }
+            else
+            {
+               m_valid = setCharValue(msg.getFieldAsInt64(baseId + 1));
+            }
+         }
+         else
+         {
+            m_value.numericValue = msg.getFieldAsInt64(baseId + 1);
+         }
+         m_negated = msg.getFieldAsBoolean(baseId + 2);
+         m_varCount = 3;
+         break;
 		case FILTER_LESS:
 		case FILTER_GREATER:
 		case FILTER_CHILDOF:
@@ -261,82 +320,66 @@ StringBuffer ColumnFilter::generateSql()
 		}
 	};
 
+	// Append value given by client for comparison with column value
+	auto appendValue = [&](int64_t value)
+	{
+		if ((m_columnFlags & LCF_TSDB_TIMESTAMPTZ) && (g_dbSyntax == DB_SYNTAX_TSDB))
+		{
+			sql.append(tsToTimestamp);
+			sql.append(value);
+			sql.append(L")");
+		}
+		else if (m_columnFlags & LCF_CHAR_COLUMN)
+		{
+			sql.append(L'\'');
+			sql.append(value);
+			sql.append(L'\'');
+		}
+		else
+		{
+			sql.append(value);
+		}
+	};
+
 	switch(m_type)
 	{
 		case FILTER_EQUALS:
+			if ((m_columnFlags & LCF_CHAR_COLUMN) && (m_value.text[0] == 0))
+			{
+				sql.append(m_negated ? L"1=1" : L"0=1");   // value given by client cannot be stored in char column
+				break;
+			}
 			if (m_negated)
-				sql.append(_T("NOT "));
+				sql.append(L"NOT ");
 			sql.append(m_column);
-			sql.append(_T(" = "));
-			if ((m_columnFlags & LCF_TSDB_TIMESTAMPTZ) && (g_dbSyntax == DB_SYNTAX_TSDB))
-			{
-	         sql.append(tsToTimestamp);
-            sql.append(m_value.numericValue);
-            sql.append(_T(")"));
-			}
-         else if (m_columnFlags & LCF_CHAR_COLUMN)
-         {
-            sql.append(_T('\''));
-            sql.append(m_value.numericValue);
-            sql.append(_T('\''));
-         }
+			sql.append(L" = ");
+			if (m_columnFlags & LCF_CHAR_COLUMN)
+				sql.append(DBPrepareString(g_dbDriver, m_value.text));
 			else
-			{
-			   sql.append(m_value.numericValue);
-			}
+				appendValue(m_value.numericValue);
 			break;
 		case FILTER_LESS:
 			if (m_negated)
-            sql.append(_T("NOT "));
-         sql.append(m_column);
-         sql.append(_T(" < "));
-         if ((m_columnFlags & LCF_TSDB_TIMESTAMPTZ) && (g_dbSyntax == DB_SYNTAX_TSDB))
-         {
-            sql.append(tsToTimestamp);
-            sql.append(m_value.numericValue);
-            sql.append(_T(")"));
-         }
-         else
-         {
-            sql.append(m_value.numericValue);
-         }
+				sql.append(L"NOT ");
+			sql.append(m_column);
+			sql.append(L" < ");
+			appendValue(m_value.numericValue);
 			break;
 		case FILTER_GREATER:
 			if (m_negated)
-            sql.append(_T("NOT "));
-         sql.append(m_column);
-         sql.append(_T(" > "));
-         if ((m_columnFlags & LCF_TSDB_TIMESTAMPTZ) && (g_dbSyntax == DB_SYNTAX_TSDB))
-         {
-            sql.append(tsToTimestamp);
-            sql.append(m_value.numericValue);
-            sql.append(_T(")"));
-         }
-         else
-         {
-            sql.append(m_value.numericValue);
-         }
+				sql.append(L"NOT ");
+			sql.append(m_column);
+			sql.append(L" > ");
+			appendValue(m_value.numericValue);
 			break;
 		case FILTER_RANGE:
 			if (m_negated)
-            sql.append(_T("NOT "));
-         sql.append(m_column);
-         sql.append(_T(" BETWEEN "));
-         if ((m_columnFlags & LCF_TSDB_TIMESTAMPTZ) && (g_dbSyntax == DB_SYNTAX_TSDB))
-         {
-            sql.append(tsToTimestamp);
-            sql.append(m_value.range.start);
-            sql.append(L") AND ");
-            sql.append(tsToTimestamp);
-            sql.append(m_value.range.end);
-            sql.append(_T(")"));
-         }
-         else
-         {
-            sql.append(m_value.range.start);
-            sql.append(_T(" AND "));
-            sql.append(m_value.range.end);
-         }
+				sql.append(L"NOT ");
+			sql.append(m_column);
+			sql.append(L" BETWEEN ");
+			appendValue(m_value.range.start);
+			sql.append(L" AND ");
+			appendValue(m_value.range.end);
 			break;
 		case FILTER_RELATIVE:
 		{

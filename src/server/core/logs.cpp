@@ -30,7 +30,7 @@ static NXCORE_LOG s_logs[] =
 {
    { L"AIOperatorExecutionLog", L"ai_operator_execution_log", L"record_id", nullptr, SYSTEM_ACCESS_VIEW_EVENT_LOG,
       "AI operator execution log. Tracks AI operator instance executions (monitoring cycles) including instance name, "
-      "status (completed, failed, skipped, check fired, check error), cycle number, duration, token usage, and explanation of results or errors. "
+      "status code (C=completed, F=failed, S=skipped, K=check fired, E=check error), cycle number, duration, token usage, and explanation of results or errors. "
       "Standing check runs are logged only when a check fires or fails.",
       {
          { L"record_id", L"Record ID", LC_INTEGER, LCF_RECORD_ID },
@@ -49,7 +49,7 @@ static NXCORE_LOG s_logs[] =
    { L"AIOperatorObservations", L"ai_operator_observations", L"id", L"object_id", SYSTEM_ACCESS_VIEW_EVENT_LOG,
       "AI operator observations. Persistent stream of notable findings recorded by AI operator instances "
       "(anomalies, degradations, recoveries, trends) with severity, related object, supporting references, "
-      "and review state (new, acknowledged, dismissed).",
+      "and review state (0=new, 1=acknowledged, 2=dismissed).",
       {
          { L"id", L"ID", LC_INTEGER, LCF_RECORD_ID },
          { L"observation_timestamp", L"Timestamp", LC_TIMESTAMP, LCF_TSDB_TIMESTAMPTZ },
@@ -65,7 +65,7 @@ static NXCORE_LOG s_logs[] =
    },
    { L"AITaskLog", L"ai_task_execution_log", L"record_id", nullptr, SYSTEM_ACCESS_VIEW_EVENT_LOG,
       "AI task execution log. Tracks AI assistant task executions including task descriptions, user, status "
-      "(pending, running, completed, failed), run number, and explanations of results or errors.",
+      "code (S=scheduled, R=running, C=completed, F=failed), run number, and explanations of results or errors.",
       {
          { L"record_id", L"Record ID", LC_INTEGER, LCF_RECORD_ID },
          { L"execution_timestamp", L"Timestamp", LC_TIMESTAMP, LCF_TSDB_TIMESTAMPTZ },

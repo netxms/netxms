@@ -556,8 +556,6 @@ static json_t *ColumnValueToJson(DB_RESULT hResult, int row, int column, const L
       case LC_TIMESTAMP_MS:
          return json_time_string_ms(DBGetFieldInt64(hResult, row, column));
       case LC_ACTION_CODE:
-      case LC_AI_OP_EXEC_STATUS:
-      case LC_AI_TASK_STATUS:
       case LC_ALARM_HD_STATE:
       case LC_ALARM_STATE:
       case LC_ASSET_OPERATION:
@@ -570,7 +568,7 @@ static json_t *ColumnValueToJson(DB_RESULT hResult, int row, int column, const L
       case LC_EVENT_ORIGIN:
       case LC_INTEGER:
       case LC_OBJECT_ID:
-      case LC_OBSERVATION_STATE:
+      case LC_OBSERVATION_STATE:   // char column holding digit codes
       case LC_SEVERITY:
       case LC_USER_ID:
       case LC_ZONE_UIN:
@@ -586,7 +584,7 @@ static json_t *ColumnValueToJson(DB_RESULT hResult, int row, int column, const L
             MemFree(value);
             return json;
          }
-      default:
+      default:   // text columns and char columns holding letter codes (LC_AI_OP_EXEC_STATUS, LC_AI_TASK_STATUS)
          {
             wchar_t *value = DBGetField(hResult, row, column, nullptr, 0);
             json_t *json = json_string_w(value);
