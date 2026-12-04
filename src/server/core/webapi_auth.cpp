@@ -195,7 +195,7 @@ int H_Login(Context *context)
 #if WITH_PRIVATE_EXTENSIONS
    if (!IsComponentRegistered(_T("EMCL")) && !IsComponentRegistered(_T("WEBAPI")))
    {
-      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, _T("Password missing in login request"));
+      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, L"Login request rejected: required license not installed");
       MemFree(username);
       context->setErrorResponse("Required license not installed");
       return 403;
