@@ -163,6 +163,7 @@ typedef struct
    void (*pfGetObjectFindings)(uint32_t objectId, ObjectArray<FindingDetails> *findings);   // Adds assessment findings of the object kept by the module
    void (*pfOnCustomAttributeChange)(const NetObj& object, const wchar_t *name);   // Custom attribute of the object was set, changed or deleted
    void (*pfOnObjectRelationChange)(const NetObj& parent, const NetObj& child, bool linked);   // Child object was linked to or unlinked from parent
+   void (*pfOnObjectChange)(const NetObj& object, bool accessChange);   // Object was modified, deleted or published, or effective access rights to it could change; called on every change (often with object locks held), so it must only queue work
    DeviceBackupInterface *deviceBackupInterface;
    CloudConnectorInterface *cloudConnector;
    TrafficConnectorInterface *trafficConnector;

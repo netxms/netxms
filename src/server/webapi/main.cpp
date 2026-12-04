@@ -37,6 +37,8 @@ void CleanupExpiredTcpProxySessions();
  * Cleanup expired SSH terminal sessions
  */
 void CleanupExpiredSshTerminalSessions();
+void InitObjectChangeSessions();
+void OnObjectChange(const NetObj& object, bool accessChange);
 
 /**
  * Cleanup expired server console sessions
@@ -214,6 +216,8 @@ int H_GrafanaObjectList(Context *context);
 int H_GrafanaGetObjectQuery(Context *context);
 int H_GrafanaGetObjectsStatus(Context *context);
 int H_ObjectChangeZone(Context *context);
+int H_ObjectChanges(Context *context);
+int H_ObjectChangeStreamCreate(Context *context);
 int H_ObjectChildren(Context *context);
 int H_ObjectBindChild(Context *context);
 int H_ObjectUnbindChild(Context *context);
@@ -442,6 +446,9 @@ void WS_PollOutputConnect(void *cls, MHD_Connection *connection, void *con_cls,
 void WS_SnmpWalkOutputConnect(void *cls, MHD_Connection *connection, void *con_cls,
                               const char *extra_in, size_t extra_in_size, MHD_socket sock,
                               MHD_UpgradeResponseHandle *urh);
+void WS_ObjectChangeStreamConnect(void *cls, MHD_Connection *connection, void *con_cls,
+                                  const char *extra_in, size_t extra_in_size, MHD_socket sock,
+                                  MHD_UpgradeResponseHandle *urh);
 
 /**
  * Initialize module
@@ -1186,6 +1193,17 @@ static bool InitModule(Config *config)
    RouteBuilder("v1/objects/details")
       .POST(H_ObjectDetailsBulk)
       .build();
+   RouteBuilder("v1/objects/changes")
+      .GET(H_ObjectChanges)
+      .build();
+   RouteBuilder("v1/objects/changes/stream")
+      .POST(H_ObjectChangeStreamCreate)
+      .build();
+   RouteBuilder("v1/objects/changes/stream/:token")
+      .GET([](Context *context) { context->setErrorResponse("WebSocket connection required"); return 426; })
+      .upgradeProtocol(WS_ObjectChangeStreamConnect)
+      .noauth()  // Token-based auth
+      .build();
    RouteBuilder("v1/objects/query")
       .POST(H_ObjectQuery)
       .build();
@@ -1371,6 +1389,7 @@ static bool InitModule(Config *config)
    ThreadPoolScheduleRelative(g_mainThreadPool, 300000, CleanupExpiredTcpProxySessions);  // In 5 minutes
    ThreadPoolScheduleRelative(g_mainThreadPool, 300000, CleanupExpiredServerConsoleSessions);  // In 5 minutes
    ThreadPoolScheduleRelative(g_mainThreadPool, 60000, CleanupExpiredSshTerminalSessions);  // In 1 minute
+   InitObjectChangeSessions();
    return true;
 }
 
@@ -1382,6 +1401,7 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
    module->dwSize = sizeof(NXMODULE);
    wcscpy(module->name, L"WEBAPI");
    module->pfInitialize = InitModule;
+   module->pfOnObjectChange = OnObjectChange;
    return true;
 }
 

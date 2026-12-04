@@ -11605,6 +11605,164 @@ paths:
         - BearerAuth: []
       tags:
         - Object Tools
+  /v1/objects/changes:
+    get:
+      operationId: getObjectChanges
+      summary: Get objects changed since given time
+      description: |
+        Return objects readable by the calling user that were changed at or after the given time.
+        Status changes count as changes, as do renames, moves and changes of properties.
+
+        Use `time` from the response as `since` for the next call. Timestamps have one second
+        resolution and the comparison is inclusive, so objects changed in the same second as `time`
+        are returned again by the next call; clients should treat repeated objects as updates.
+        The same call resynchronizes a client of `/v1/objects/changes/stream` after reconnect: pass
+        the `time` of the last `changes` or `sync` message received.
+
+        Deleted objects are not reported (requests for them return 404). Objects that became readable
+        only because access rights were granted on one of their parents are not reported either,
+        because such a change does not modify the object itself; the change stream reports them.
+      parameters:
+        - name: since
+          in: query
+          required: true
+          schema:
+            type: string
+          description: |
+            Return objects changed at or after this time. Accepts ISO 8601 time, UNIX timestamp,
+            relative offset (`-10m`) or `now`.
+          example: "2026-12-04T10:15:00Z"
+        - name: rootObject
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: Return only objects below this object in the object tree
+        - name: class
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Comma separated list of object classes to return (for example `node,interface`)
+      responses:
+        '200':
+          description: Changed objects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  time:
+                    type: string
+                    format: date-time
+                    description: Server time taken before objects were selected; use as `since` for the next call
+                  objects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChangedObject'
+        '400':
+          description: Missing or invalid `since` parameter, or `class` contains no valid object class.
+        '401':
+          description: Unauthorized
+        '403':
+          description: User has no read access to the root object.
+        '404':
+          description: Root object does not exist.
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+  /v1/objects/changes/stream:
+    post:
+      operationId: createObjectChangeStream
+      summary: Start streaming of object changes
+      description: |
+        Create a stream of changes of objects readable by the calling user and return a short-lived
+        token for WebSocket connection to `/v1/objects/changes/stream/{token}`. The stream is meant
+        to stay open for the lifetime of a console tab.
+      responses:
+        '201':
+          description: Stream created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    format: uuid
+                    description: Single-use token for WebSocket connection
+                  expiresIn:
+                    type: integer
+                    description: Token validity period in seconds
+                  wsUrl:
+                    type: string
+                    description: WebSocket URL path to connect to
+              example:
+                token: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+                expiresIn: 30
+                wsUrl: "/v1/objects/changes/stream/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        '401':
+          description: Unauthorized
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+  /v1/objects/changes/stream/{token}:
+    get:
+      operationId: connectObjectChangeStream
+      summary: Connect to object change stream (WebSocket)
+      description: |
+        WebSocket endpoint streaming changes of objects readable by the user who created the stream.
+        The token is obtained from `POST /v1/objects/changes/stream`; it is single-use and expires
+        after 30 seconds.
+
+        Server sends JSON text frames:
+        - `{"type":"connected","time":"..."}` - sent once after connection. Changes made at or after
+          `time` are delivered through the stream; read earlier changes with
+          `GET /v1/objects/changes?since=...` (for example, since the time the client loaded its objects).
+        - `{"type":"changes","time":"...","objects":[...],"removed":[...]}` - changes collected over about
+          one second; each changed object is sent once. `objects` contains `ChangedObject` entries
+          (created, changed, moved, or became readable); `removed` contains IDs of objects that were
+          deleted or are no longer readable by the user. `removed` may also contain IDs the client
+          never received.
+        - `{"type":"sync","time":"..."}` - sent every 30 seconds when there are no changes.
+        - `{"type":"outOfSync"}` - too many objects changed to send them; the client should
+          resynchronize with `GET /v1/objects/changes?since=...` using the last `time` it received.
+          Changes are delivered through the stream again after this message.
+        - `{"type":"error","message":"Access denied"}` - the user account was disabled or deleted;
+          server closes the connection after this message.
+
+        `time` in `changes` and `sync` messages is the server time up to which all changes have been
+        sent. After reconnect, pass the last received `time` as `since` to
+        `GET /v1/objects/changes` to read changes missed while the stream was down.
+
+        Client may send `{"type":"ping"}` at any time; server answers with `{"type":"pong"}`.
+        Server closes the connection when the client does not read messages (send blocked for
+        5 seconds); the client should reconnect and resynchronize.
+      tags:
+        - Objects
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Single-use token from the stream create response
+      responses:
+        '101':
+          description: |
+            Switching protocols to WebSocket. If the token is invalid, expired or already used,
+            the connection is closed right after the upgrade with WebSocket close code 1008
+            (Policy Violation) - no HTTP error status is returned in that case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObjectChangesMessage'
+        '426':
+          description: Upgrade required - request did not ask for a protocol upgrade to WebSocket.
+      security: []
   /v1/objects/query:
     post:
       operationId: queryObjects
@@ -23759,6 +23917,42 @@ components:
             ID of the effective SSH proxy node of the target node: the proxy configured on the node
             (`ssh.proxy`), or the zone proxy or the management server node selected by the server when
             none is configured. 0 when no proxy could be selected.
+    ChangedObject:
+      description: Object summary with IDs of parent objects, as reported by object change endpoints
+      allOf:
+        - $ref: '#/components/schemas/ObjectSummary'
+        - type: object
+          properties:
+            parentIds:
+              type: array
+              items:
+                type: integer
+              description: IDs of parent objects readable by the user
+    ObjectChangesMessage:
+      type: object
+      description: WebSocket text message sent by object change stream
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [connected, changes, sync, outOfSync, error, pong]
+        time:
+          type: string
+          format: date-time
+          description: Server time up to which all changes have been sent (`connected`, `changes` and `sync` messages)
+        objects:
+          type: array
+          description: Created, changed or moved objects, or objects that became readable (`changes` message)
+          items:
+            $ref: '#/components/schemas/ChangedObject'
+        removed:
+          type: array
+          description: IDs of objects that were deleted or are no longer readable (`changes` message)
+          items:
+            type: integer
+        message:
+          type: string
+          description: Error message (`error` message)
     ObjectSummary:
       type: object
       properties:

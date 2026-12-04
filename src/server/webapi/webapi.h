@@ -77,6 +77,7 @@ private:
    void disconnectOnSendFailure();
 
 protected:
+   virtual void onConnect();
    virtual void onTextFrame(json_t *msg);
    virtual void onDisconnect();
 
@@ -97,6 +98,7 @@ public:
 };
 
 uuid RegisterWebSocketOutputSession(const shared_ptr<WebSocketOutputSession>& session);
+bool UnregisterWebSocketOutputSession(const uuid& token);
 void ConnectWebSocketOutputSession(Context *context, MHD_socket sock, MHD_UpgradeResponseHandle *responseHandle);
 json_t *CreateWebSocketOutputResponse(const uuid& token, const char *urlPrefix);
 

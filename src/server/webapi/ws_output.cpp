@@ -59,6 +59,20 @@ uuid RegisterWebSocketOutputSession(const shared_ptr<WebSocketOutputSession>& se
 }
 
 /**
+ * Remove session waiting for client connection. Returns false if token was already used by connecting client
+ * (or was not registered).
+ */
+bool UnregisterWebSocketOutputSession(const uuid& token)
+{
+   s_pendingSessionsLock.lock();
+   bool found = s_pendingSessions.contains(token);
+   if (found)
+      s_pendingSessions.remove(token);
+   s_pendingSessionsLock.unlock();
+   return found;
+}
+
+/**
  * Create response document for request that started streaming output. URL prefix is the WebSocket endpoint
  * path without token (for example "/v1/object-tools/output").
  */
@@ -86,13 +100,7 @@ bool WebSocketOutputSession::waitForConnection()
       return true;
 
    // Token may be consumed by connection handler right at timeout, in that case connection will be established shortly
-   s_pendingSessionsLock.lock();
-   bool expired = s_pendingSessions.contains(m_token);
-   if (expired)
-      s_pendingSessions.remove(m_token);
-   s_pendingSessionsLock.unlock();
-
-   if (expired)
+   if (UnregisterWebSocketOutputSession(m_token))
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"Output session cancelled: client did not connect within %d seconds", WS_OUTPUT_TOKEN_VALIDITY);
       return false;
@@ -112,6 +120,7 @@ void WebSocketOutputSession::connect(MHD_UpgradeResponseHandle *responseHandle, 
    m_socket = s;
    m_socketLock.unlock();
    m_connected.set();
+   onConnect();
 }
 
 /**
@@ -203,6 +212,13 @@ void WebSocketOutputSession::sendError(const char *message)
    json_object_set_new(msg, "message", json_string(message));
    finish(msg);
    json_decref(msg);
+}
+
+/**
+ * Handle client connection (called on connection handler thread before reader thread starts). Default implementation does nothing.
+ */
+void WebSocketOutputSession::onConnect()
+{
 }
 
 /**

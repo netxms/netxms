@@ -2033,6 +2033,7 @@ void NetObj::setModified(uint32_t flags, bool notify)
          {
             session->onObjectChange(object);
          });
+      CALL_ALL_MODULES(pfOnObjectChange, (*this, false));
    }
 }
 
@@ -2718,6 +2719,8 @@ void NetObj::notifyClientsOnAccessChange()
          for(int i = 0; i < affected->size(); i++)
             session->onObjectChange(affected->getShared(i), true);
       });
+   for(int i = 0; i < affected->size(); i++)
+      CALL_ALL_MODULES(pfOnObjectChange, (*affected->get(i), true));
 }
 
 /**
@@ -2929,6 +2932,7 @@ void NetObj::publish()
       {
          session->onObjectChange(object);
       });
+   CALL_ALL_MODULES(pfOnObjectChange, (*this, false));
    unlockProperties();
 
    readLockChildList();
