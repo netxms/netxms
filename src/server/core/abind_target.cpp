@@ -305,18 +305,31 @@ AutoBindDecision AutoBindTarget::isApplicable(NXSL_VM **cachedFilterVM, const sh
       return result;
 
    filter->setGlobalVariable("$container", m_this->createNXSLObject(filter));
-   if (m_this->getObjectClass() == OBJECT_DASHBOARD)
-      filter->setGlobalVariable("$dashboard", m_this->createNXSLObject(filter));
-   if (m_this->getObjectClass() == OBJECT_NETWORKMAP)
-      filter->setGlobalVariable("$map", m_this->createNXSLObject(filter));
-   if (m_this->getObjectClass() == OBJECT_BUSINESSSERVICE)
-      filter->setGlobalVariable("$service", m_this->createNXSLObject(filter));
-   if (m_this->getObjectClass() == OBJECT_TEMPLATE || m_this->getObjectClass() == OBJECT_DASHBOARDTEMPLATE)
-      filter->setGlobalVariable("$template", m_this->createNXSLObject(filter));
+   switch(m_this->getObjectClass())
+   {
+      case OBJECT_CLUSTER:
+         filter->setGlobalVariable("$cluster", m_this->createNXSLObject(filter));
+         break;
+      case OBJECT_DASHBOARD:
+         filter->setGlobalVariable("$dashboard", m_this->createNXSLObject(filter));
+         break;
+      case OBJECT_NETWORKMAP:
+         filter->setGlobalVariable("$map", m_this->createNXSLObject(filter));
+         break;
+      case OBJECT_BUSINESSSERVICE:
+         filter->setGlobalVariable("$service", m_this->createNXSLObject(filter));
+         break;
+      case OBJECT_TEMPLATE:
+      case OBJECT_DASHBOARDTEMPLATE:
+         filter->setGlobalVariable("$template", m_this->createNXSLObject(filter));
+         break;
+   }
+
    if (dci != nullptr)
       filter->setGlobalVariable("$dci", dci->createNXSLObject(filter));
    else
       filter->removeGlobalVariable("$dci");
+
    filter->setUserData((pollContext != nullptr) ? pollContext : target.get());  // For PollerTrace()
    if (filter->run())
    {
