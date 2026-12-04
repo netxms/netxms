@@ -1131,6 +1131,17 @@ static void TestString()
    AssertEquals(list.get(2), _T("delta"));
    EndTest();
 
+   StartTest(_T("String - split (string shorter than separator)"));
+   s = _T("a");
+   list = s.split(_T(";;"));
+   AssertEquals(list.size(), 1);
+   AssertEquals(list.get(0), _T("a"));
+   s = _T(" a");
+   list = s.split(_T(";;;"), true);
+   AssertEquals(list.size(), 1);
+   AssertEquals(list.get(0), _T("a"));
+   EndTest();
+
    StartTest(_T("String - split with callback"));
    s = _T("alpha;; beta;gamma ;; delta");
    int count = 0;
@@ -1159,6 +1170,16 @@ static void TestString()
       count++;
    });
    AssertEquals(count, 3);
+   EndTest();
+
+   StartTest(_T("String - split with callback (string shorter than separator)"));
+   s = _T(" a");
+   count = 0;
+   s.split(_T(";;;"), true, [&count] (const String& s) {
+      AssertEquals(s, _T("a"));
+      count++;
+   });
+   AssertEquals(count, 1);
    EndTest();
 
    StartTest(_T("String - appendAsHexString"));

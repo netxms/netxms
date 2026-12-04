@@ -507,7 +507,11 @@ StringList String::split(TCHAR *str, size_t len, const TCHAR *separator, bool tr
    }
    if (len < slen)
    {
-      result.add(_T(""));
+      // String is shorter than separator and cannot contain it
+      if (trim)
+         result.addPreallocated(Trim(MemCopyString(CHECK_NULL_EX(str))));
+      else
+         result.add(CHECK_NULL_EX(str));
       return result;
    }
 
@@ -552,7 +556,17 @@ void String::split(const TCHAR *str, size_t len, const TCHAR *separator, bool tr
    }
 
    if (len < slen)
+   {
+      // String is shorter than separator and cannot contain it; empty string produces no elements
+      if (len > 0)
+      {
+         StringBuffer s(str, len);
+         if (trim)
+            s.trim();
+         callback(s);
+      }
       return;
+   }
 
    const TCHAR *curr = str;
    while(true)
