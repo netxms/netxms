@@ -1,7 +1,18 @@
 openapi: 3.0.2
 info:
   title: NetXMS API
-  description: REST API for NetXMS network monitoring server
+  description: |
+    REST API for NetXMS network monitoring server
+
+    **WebSocket endpoints.** Streaming endpoints are opened with a single-use token obtained from a
+    regular authenticated request, because browser WebSocket API cannot send an Authorization header.
+    All of them follow RFC 6455: fragmented messages are reassembled (limit 4 MB per message),
+    ping frames are answered with a pong frame carrying the ping payload, and a protocol violation
+    (unmasked or fragmented control frame, control frame payload over 125 bytes, unexpected
+    continuation frame, unknown opcode) closes the connection with close code 1002, a message over
+    the size limit with close code 1009. Browsers cannot send ping frames, so endpoints exchanging
+    JSON text messages (everything except TCP proxy) answer the application level message
+    `{"type":"ping"}` with `{"type":"pong"}`; clients can use it to detect half-open connections.
   version: 1.0.0
   license:
     name: GNU Free Documentation License
@@ -476,6 +487,7 @@ paths:
 
         All messages are JSON text frames. Client sends:
         - `{"type":"command","command":"..."}` - execute console command line (up to 255 characters)
+        - `{"type":"ping"}` - answered with `{"type":"pong"}`
 
         Server sends:
         - `{"type":"ready"}` - server is ready to accept next command; sent after connection and after each command
@@ -747,6 +759,7 @@ paths:
 
         **Control Messages (client to server):**
         - Terminal resize: `SshTerminalResizeMessage`, e.g. `{"type": "resize", "columns": 132, "rows": 43}`
+        - Ping: `{"type": "ping"}`, answered with `{"type": "pong"}`
       parameters:
         - name: token
           in: path
@@ -9067,6 +9080,7 @@ paths:
         - `{"type":"completed"}` - poll finished
 
         Server closes the connection after `completed` message.
+        Client may send `{"type":"ping"}` at any time; server answers with `{"type":"pong"}`.
       tags:
         - Objects
       parameters:
@@ -11974,6 +11988,7 @@ paths:
         - `{"type":"error","message":"...","diagnostic":{...}}` - execution failed; `diagnostic` holds NXSL error details
 
         Server closes the connection after `completed`, `stopped` or `error` message.
+        Client may send `{"type":"ping"}` at any time; server answers with `{"type":"pong"}`.
 
         Client can send JSON text frames:
         - `{"type":"stop"}` - stop script execution
@@ -13630,6 +13645,7 @@ paths:
           were already delivered
 
         Server closes the connection after `completed` or `error` message.
+        Client may send `{"type":"ping"}` at any time; server answers with `{"type":"pong"}`.
       tags:
         - Objects
       parameters:
@@ -14617,6 +14633,7 @@ paths:
         - `{"type":"error","message":"..."}` - execution failed
 
         Server closes the connection after `completed` or `error` message.
+        Client may send `{"type":"ping"}` at any time; server answers with `{"type":"pong"}`.
       tags:
         - Object Tools
       parameters:

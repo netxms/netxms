@@ -110,81 +110,175 @@ static bool WSCalculateAcceptValue(MHD_Connection *connection, MHD_Response *res
 }
 
 /**
- * Read websocket frame sent by client. Cannot be used for reading server side frames because
- * according to RFC 6455 only client to server frames are masked.
+ * Maximum size of data message received from WebSocket client (after reassembly of fragments)
  */
-bool NXCORE_EXPORTABLE ReadWebsocketFrame(SOCKET socketHandle, ByteStream *out, BYTE *frameType)
-{
-   BYTE buffer[16];
+#define WS_MAX_MESSAGE_SIZE   (4 * 1024 * 1024)
 
-   // Read the first 2 bytes to get the frame header
-   if (!RecvAll(socketHandle, buffer, 2, INFINITE))
+/**
+ * Fail reading because client violated protocol. Always returns false.
+ */
+bool WebSocketReader::fail(uint16_t closeStatus, const wchar_t *reason)
+{
+   nxlog_debug_tag(DEBUG_TAG_WEBAPI, 5, L"WebSocket protocol error: %s", reason);
+   m_closeStatus = closeStatus;
+   return false;
+}
+
+/**
+ * Read one frame sent by client. Cannot be used for reading server side frames because according to RFC 6455 only
+ * client to server frames are masked. On success, opcode of received control frame or complete data message is
+ * stored in "opcode" and its payload is written to "out". When frame is a fragment of data message that is not
+ * complete yet, opcode is set to WS_OPCODE_CONTINUATION and nothing is written - caller should just read again.
+ * Returns false on read error or if client violated protocol; in latter case getCloseStatus() returns status
+ * code for close frame.
+ */
+bool WebSocketReader::read(ByteStream *out, BYTE *opcode)
+{
+   *opcode = WS_OPCODE_CONTINUATION;
+
+   BYTE header[2];
+   if (!RecvAll(m_socket, header, 2, INFINITE))
    {
       nxlog_debug_tag(DEBUG_TAG_WEBAPI, 7, L"Error reading websocket frame header");
       return false;
    }
 
-   // Parse header
-   *frameType = buffer[0] & 0x0F;
-   bool masked = ((buffer[1] & 0x80) != 0);
-   size_t payloadLength = buffer[1] & 0x7F;
+   bool finalFrame = ((header[0] & 0x80) != 0);
+   BYTE frameOpcode = header[0] & 0x0F;
+   bool controlFrame = ((frameOpcode & 0x08) != 0);
+   uint64_t payloadLength = header[1] & 0x7F;
+
+   // No extensions are negotiated, so reserved bits must not be set
+   if ((header[0] & 0x70) != 0)
+      return fail(WS_CLOSE_PROTOCOL_ERROR, L"reserved bits set in frame header");
 
    // RFC 6455 requires client to mask every frame sent to the server
-   if (!masked)
+   if ((header[1] & 0x80) == 0)
+      return fail(WS_CLOSE_PROTOCOL_ERROR, L"unmasked frame");
+
+   if (controlFrame)
    {
-      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 7, L"Received unmasked websocket frame from client (frame type %d)", *frameType);
-      return false;
+      if ((frameOpcode != WS_OPCODE_CLOSE) && (frameOpcode != WS_OPCODE_PING) && (frameOpcode != WS_OPCODE_PONG))
+         return fail(WS_CLOSE_PROTOCOL_ERROR, L"unknown control frame opcode");
+      if (!finalFrame)
+         return fail(WS_CLOSE_PROTOCOL_ERROR, L"fragmented control frame");
+      if (payloadLength > WS_MAX_CONTROL_PAYLOAD)
+         return fail(WS_CLOSE_PROTOCOL_ERROR, L"control frame payload too large");
+   }
+   else if (frameOpcode == WS_OPCODE_CONTINUATION)
+   {
+      if (m_messageOpcode == WS_OPCODE_CONTINUATION)
+         return fail(WS_CLOSE_PROTOCOL_ERROR, L"continuation frame without fragmented message in progress");
+   }
+   else if ((frameOpcode == WS_OPCODE_TEXT) || (frameOpcode == WS_OPCODE_BINARY))
+   {
+      if (m_messageOpcode != WS_OPCODE_CONTINUATION)
+         return fail(WS_CLOSE_PROTOCOL_ERROR, L"new data frame while fragmented message is in progress");
+   }
+   else
+   {
+      return fail(WS_CLOSE_PROTOCOL_ERROR, L"unknown data frame opcode");
    }
 
    // Read extended payload length if needed
    if (payloadLength == 126)
    {
-      if (!RecvAll(socketHandle, buffer, 2, 1000))
+      BYTE length[2];
+      if (!RecvAll(m_socket, length, 2, 1000))
       {
          nxlog_debug_tag(DEBUG_TAG_WEBAPI, 7, L"Error reading websocket frame payload length");
          return false;
       }
-      payloadLength = (static_cast<size_t>(buffer[0]) << 8) | static_cast<size_t>(buffer[1]);
+      payloadLength = (static_cast<uint64_t>(length[0]) << 8) | static_cast<uint64_t>(length[1]);
    }
    else if (payloadLength == 127)
    {
-      if (!RecvAll(socketHandle, buffer, 8, 1000))
+      uint64_t length;
+      if (!RecvAll(m_socket, &length, 8, 1000))
       {
          nxlog_debug_tag(DEBUG_TAG_WEBAPI, 7, L"Error reading websocket frame payload length");
          return false;
       }
-      payloadLength = ntohq(*reinterpret_cast<uint64_t*>(buffer));
+      payloadLength = ntohq(length);
    }
 
-   // Limit maximum frame size to 4MB to prevent memory exhaustion
-   if (payloadLength > 4 * 1024 * 1024)
-   {
-      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 7, L"WebSocket frame too large (%zu bytes)", payloadLength);
-      return false;
-   }
+   // Limit maximum message size to prevent memory exhaustion
+   if (payloadLength > WS_MAX_MESSAGE_SIZE - m_message.size())
+      return fail(WS_CLOSE_MESSAGE_TOO_BIG, L"message too large");
 
-   // Read the masking key if the frame is masked
    BYTE mask[4];
-   if (masked && !RecvAll(socketHandle, mask, 4, 1000))
+   if (!RecvAll(m_socket, mask, 4, 1000))
    {
       nxlog_debug_tag(DEBUG_TAG_WEBAPI, 7, L"Error reading websocket frame payload mask");
       return false;
    }
 
-   // Read the payload data
-   Buffer<BYTE, 4096> payload_data(payloadLength);
-   if (!RecvAll(socketHandle, payload_data, payloadLength, 1000))
+   Buffer<BYTE, 4096> payload(static_cast<size_t>(payloadLength));
+   if (!RecvAll(m_socket, payload, static_cast<size_t>(payloadLength), 1000))
    {
       nxlog_debug_tag(DEBUG_TAG_WEBAPI, 7, L"Error reading websocket frame payload");
       return false;
    }
+   for (size_t i = 0; i < static_cast<size_t>(payloadLength); i++)
+      payload[i] ^= mask[i % 4];
 
-   // Unmask the payload data
-   for (size_t i = 0; i < payloadLength; i++)
-      payload_data[i] ^= mask[i % 4];
+   if (controlFrame || ((frameOpcode != WS_OPCODE_CONTINUATION) && finalFrame))
+   {
+      // Control frame or unfragmented data message
+      out->write(payload, static_cast<size_t>(payloadLength));
+      *opcode = frameOpcode;
+      return true;
+   }
 
-   out->write(payload_data, payloadLength);
+   m_message.write(payload, static_cast<size_t>(payloadLength));
+   if (frameOpcode != WS_OPCODE_CONTINUATION)
+   {
+      m_messageOpcode = frameOpcode;   // First fragment
+   }
+   else if (finalFrame)
+   {
+      out->write(m_message.buffer(), m_message.size());
+      *opcode = m_messageOpcode;
+      m_messageOpcode = WS_OPCODE_CONTINUATION;
+      MemFree(m_message.takeBuffer());
+   }
    return true;
+}
+
+/**
+ * Send websocket frame with given opcode and FIN bit set. Returns false if frame was not sent completely within
+ * given timeout (in milliseconds).
+ */
+static bool SendFrame(SOCKET socketHandle, BYTE opcode, const void *data, size_t dataLen, uint32_t timeout)
+{
+   size_t headerLen;
+   BYTE header[16];
+   header[0] = 0x80 | opcode; // FIN + opcode
+   if (dataLen <= 125)
+   {
+      header[1] = static_cast<BYTE>(dataLen);
+      headerLen = 2;
+   }
+   else if (dataLen <= 65535)
+   {
+      header[1] = 126; // 2 bytes payload length
+      header[2] = (dataLen >> 8) & 0xFF;
+      header[3] = dataLen & 0xFF;
+      headerLen = 4;
+   }
+   else
+   {
+      header[1] = 127; // 8 bytes payload length
+      uint64_t v = htonq(dataLen);
+      memcpy(&header[2], &v, 8);
+      headerLen = 10;
+   }
+
+   Buffer<BYTE, 4096> frame(dataLen + headerLen);
+   memcpy(frame, header, headerLen);
+   if (dataLen > 0)
+      memcpy(frame + headerLen, data, dataLen);
+   return SendEx(socketHandle, frame, dataLen + headerLen, 0, nullptr, timeout) == static_cast<ssize_t>(dataLen + headerLen);
 }
 
 /**
@@ -193,33 +287,7 @@ bool NXCORE_EXPORTABLE ReadWebsocketFrame(SOCKET socketHandle, ByteStream *out, 
  */
 bool NXCORE_EXPORTABLE SendWebsocketFrame(SOCKET socketHandle, const void *data, size_t dataLen, uint32_t timeout)
 {
-   size_t headerLen;
-   BYTE header[16];
-   header[0] = 0x81; // FIN + text frame
-   if (dataLen <= 125)
-   {
-      header[1] = static_cast<BYTE>(dataLen);
-      headerLen = 2;
-   }
-   else if (dataLen <= 65535)
-   {
-      header[1] = 126; // 2 bytes payload length
-      header[2] = (dataLen >> 8) & 0xFF;
-      header[3] = dataLen & 0xFF;
-      headerLen = 4;
-   }
-   else
-   {
-      header[1] = 127; // 8 bytes payload length
-      uint64_t v = htonq(dataLen);
-      memcpy(&header[2], &v, 8);
-      headerLen = 10;
-   }
-
-   Buffer<BYTE, 4096> frame(dataLen + headerLen);
-   memcpy(frame, header, headerLen);
-   memcpy(frame + headerLen, data, dataLen);
-   return SendEx(socketHandle, frame, dataLen + headerLen, 0, nullptr, timeout) == static_cast<ssize_t>(dataLen + headerLen);
+   return SendFrame(socketHandle, WS_OPCODE_TEXT, data, dataLen, timeout);
 }
 
 /**
@@ -227,33 +295,17 @@ bool NXCORE_EXPORTABLE SendWebsocketFrame(SOCKET socketHandle, const void *data,
  */
 void NXCORE_EXPORTABLE SendWebsocketBinaryFrame(SOCKET socketHandle, const void *data, size_t dataLen)
 {
-   size_t headerLen;
-   BYTE header[16];
-   header[0] = 0x82; // FIN + binary frame
-   if (dataLen <= 125)
-   {
-      header[1] = static_cast<BYTE>(dataLen);
-      headerLen = 2;
-   }
-   else if (dataLen <= 65535)
-   {
-      header[1] = 126; // 2 bytes payload length
-      header[2] = (dataLen >> 8) & 0xFF;
-      header[3] = dataLen & 0xFF;
-      headerLen = 4;
-   }
-   else
-   {
-      header[1] = 127; // 8 bytes payload length
-      uint64_t v = htonq(dataLen);
-      memcpy(&header[2], &v, 8);
-      headerLen = 10;
-   }
+   SendFrame(socketHandle, WS_OPCODE_BINARY, data, dataLen, 60000);
+}
 
-   Buffer<BYTE, 4096> frame(dataLen + headerLen);
-   memcpy(frame, header, headerLen);
-   memcpy(frame + headerLen, data, dataLen);
-   SendEx(socketHandle, frame, dataLen + headerLen, 0, nullptr);
+/**
+ * Send websocket "pong" frame in response to "ping" frame. Payload must be the payload of the ping frame
+ * (RFC 6455 Section 5.5.3) and therefore cannot be longer than 125 bytes. Returns false if frame was not
+ * sent completely within given timeout (in milliseconds).
+ */
+bool NXCORE_EXPORTABLE SendWebsocketPongFrame(SOCKET socketHandle, const void *data, size_t dataLen, uint32_t timeout)
+{
+   return SendFrame(socketHandle, WS_OPCODE_PONG, data, std::min(dataLen, static_cast<size_t>(WS_MAX_CONTROL_PAYLOAD)), timeout);
 }
 
 /**
@@ -261,12 +313,10 @@ void NXCORE_EXPORTABLE SendWebsocketBinaryFrame(SOCKET socketHandle, const void 
  */
 void NXCORE_EXPORTABLE SendWebsocketCloseFrame(SOCKET socketHandle, uint16_t statusCode)
 {
-   BYTE frame[4];
-   frame[0] = 0x88; // FIN + close frame
-   frame[1] = 2;    // Payload length (2 bytes for status code)
-   frame[2] = static_cast<BYTE>((statusCode >> 8) & 0xFF);  // Status code high byte (network byte order)
-   frame[3] = static_cast<BYTE>(statusCode & 0xFF);         // Status code low byte
-   SendEx(socketHandle, frame, 4, 0, nullptr);
+   BYTE payload[2];
+   payload[0] = static_cast<BYTE>((statusCode >> 8) & 0xFF);  // Status code high byte (network byte order)
+   payload[1] = static_cast<BYTE>(statusCode & 0xFF);         // Status code low byte
+   SendFrame(socketHandle, WS_OPCODE_CLOSE, payload, 2, 60000);
 }
 
 /**

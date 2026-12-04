@@ -53,6 +53,7 @@ private:
    ByteStream m_pendingData;
    bool m_closed;
    Mutex m_closeMutex;
+   uint16_t m_closeStatus;
    time_t m_creationTime;
 
    void sendTextFrame(const char *text);
@@ -89,6 +90,7 @@ TcpProxyWebSocketSession::TcpProxyWebSocketSession(const shared_ptr<AgentConnect
    wcslcpy(m_workstation, workstation, 64);
    m_started = false;
    m_closed = false;
+   m_closeStatus = WS_CLOSE_NORMAL;
    m_allowControlMessages = allowControlMessages;
    m_creationTime = time(nullptr);
 
@@ -150,6 +152,7 @@ void TcpProxyWebSocketSession::start(MHD_UpgradeResponseHandle *responseHandle, 
  */
 void TcpProxyWebSocketSession::run()
 {
+   WebSocketReader reader(m_socket);
    int64_t nextKeepaliveTime = GetMonotonicClockTime() + AGENT_KEEPALIVE_INTERVAL;
    while (!m_closed && !IsShutdownInProgress())
    {
@@ -168,20 +171,20 @@ void TcpProxyWebSocketSession::run()
          continue;
 
       ByteStream buffer;
-      BYTE frameType;
-
-      if ((rc < 0) || !ReadWebsocketFrame(m_socket, &buffer, &frameType))
+      BYTE opcode;
+      if ((rc < 0) || !reader.read(&buffer, &opcode))
       {
          nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u: WebSocket read error"), m_agentChannelId);
+         m_closeStatus = reader.getCloseStatus();
          break;
       }
 
-      if (frameType == 0x08)  // Close frame
+      if (opcode == WS_OPCODE_CLOSE)
       {
          nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u: received close frame"), m_agentChannelId);
          break;
       }
-      else if (frameType == 0x02)  // Binary frame - forward to agent
+      else if (opcode == WS_OPCODE_BINARY)  // Forward to agent
       {
          if ((m_agentConn != nullptr) && m_agentConn->isConnected())
          {
@@ -209,12 +212,10 @@ void TcpProxyWebSocketSession::run()
             break;
          }
       }
-      else if (frameType == 0x09)  // Ping frame
+      else if (opcode == WS_OPCODE_PING)
       {
-         // Send pong frame
          m_socketMutex.lock();
-         BYTE pong[2] = { 0x8A, 0x00 };  // FIN + pong opcode, no payload
-         SendEx(m_socket, pong, 2, 0, nullptr);
+         SendWebsocketPongFrame(m_socket, buffer.buffer(), buffer.size());
          m_socketMutex.unlock();
       }
       // Ignore other frame types
@@ -246,7 +247,7 @@ void TcpProxyWebSocketSession::close()
    // Send close frame
    m_socketMutex.lock();
    if (m_socket != INVALID_SOCKET)
-      SendWebsocketCloseFrame(m_socket, WS_CLOSE_NORMAL);
+      SendWebsocketCloseFrame(m_socket, m_closeStatus);
    m_socketMutex.unlock();
 
    if (m_responseHandle != nullptr)

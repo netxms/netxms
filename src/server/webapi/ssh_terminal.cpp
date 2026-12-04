@@ -68,12 +68,16 @@ private:
    bool m_started;
    bool m_closing;               // close() in progress or completed
    bool m_channelReleased;       // agent side has already released the channel (close notification received)
-   bool m_pongPending;
+   bool m_pongPending;           // pong frame has to be sent
+   bool m_jsonPongPending;       // application level pong message has to be sent
+   BYTE m_pongPayload[WS_MAX_CONTROL_PAYLOAD];  // payload of last received ping frame
+   size_t m_pongPayloadSize;
+   uint16_t m_closeStatus;       // status code for close frame
    const char *m_closeReason;    // Set when session has to be closed because of remote close, agent disconnect or output overflow
    ByteStream m_outputQueue;     // PTY output not yet sent to client
 
    void writerThread();
-   void processControlMessage(const ByteStream& frame);
+   void processControlMessage(const ByteStream& message);
 
 public:
    SshTerminalWebSocketSession(const shared_ptr<AgentConnectionEx>& agentConn, uint32_t nodeId, uint32_t userId, const wchar_t *workstation);
@@ -111,6 +115,9 @@ SshTerminalWebSocketSession::SshTerminalWebSocketSession(const shared_ptr<AgentC
    m_closing = false;
    m_channelReleased = false;
    m_pongPending = false;
+   m_jsonPongPending = false;
+   m_pongPayloadSize = 0;
+   m_closeStatus = WS_CLOSE_NORMAL;
    m_closeReason = nullptr;
    m_agentConn->setTcpProxyCallback(this);   // for agent disconnect notifications
 }
@@ -191,7 +198,7 @@ void SshTerminalWebSocketSession::start(MHD_UpgradeResponseHandle *responseHandl
 }
 
 /**
- * Writer thread - the only place where frames are written to the WebSocket. Sends queued PTY output and pong frames;
+ * Writer thread - the only place where frames are written to the WebSocket. Sends queued PTY output and pongs;
  * when session has to be closed because of remote close, agent disconnect or output overflow, notifies the client and
  * shuts down the socket to wake up the reader thread, which then completes the close. When close() is in progress,
  * sends close frame and exits.
@@ -210,8 +217,15 @@ void SshTerminalWebSocketSession::writerThread()
       BYTE *data = (size > 0) ? m_outputQueue.takeBuffer() : nullptr;
       bool pong = m_pongPending;
       m_pongPending = false;
+      BYTE pongPayload[WS_MAX_CONTROL_PAYLOAD];
+      size_t pongPayloadSize = m_pongPayloadSize;
+      if (pong)
+         memcpy(pongPayload, m_pongPayload, pongPayloadSize);
+      bool jsonPong = m_jsonPongPending;
+      m_jsonPongPending = false;
       const char *closeReason = m_closeReason;
       bool closing = m_closing;
+      uint16_t closeStatus = m_closeStatus;
       m_mutex.unlock();
 
       if (size > 0)
@@ -220,9 +234,11 @@ void SshTerminalWebSocketSession::writerThread()
          MemFree(data);
       }
       if (pong)
+         SendWebsocketPongFrame(m_socket, pongPayload, pongPayloadSize);
+      if (jsonPong)
       {
-         BYTE frame[2] = { 0x8A, 0x00 };  // FIN + pong opcode, no payload
-         SendEx(m_socket, frame, 2, 0, nullptr);
+         static const char pongMessage[] = "{\"type\":\"pong\"}";
+         SendWebsocketFrame(m_socket, pongMessage, sizeof(pongMessage) - 1);
       }
       if (closeReason != nullptr)
       {
@@ -235,19 +251,20 @@ void SshTerminalWebSocketSession::writerThread()
       }
       if (closing)
       {
-         SendWebsocketCloseFrame(m_socket, WS_CLOSE_NORMAL);
+         SendWebsocketCloseFrame(m_socket, closeStatus);
          break;
       }
    }
 }
 
 /**
- * Process control message from client
+ * Process control message from client. Application level ping ({"type":"ping"}) is answered with {"type":"pong"},
+ * because browsers cannot send ping frames.
  */
-void SshTerminalWebSocketSession::processControlMessage(const ByteStream& frame)
+void SshTerminalWebSocketSession::processControlMessage(const ByteStream& message)
 {
    json_error_t error;
-   json_t *msg = json_loadb(reinterpret_cast<const char*>(frame.buffer()), frame.size(), 0, &error);
+   json_t *msg = json_loadb(reinterpret_cast<const char*>(message.buffer()), message.size(), 0, &error);
    if (msg == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 6, L"SSH terminal channel %u: invalid control message (%hs)", m_agentChannelId, error.text);
@@ -255,7 +272,13 @@ void SshTerminalWebSocketSession::processControlMessage(const ByteStream& frame)
    }
 
    const char *type = json_object_get_string_utf8(msg, "type", "");
-   if (!strcmp(type, "resize"))
+   if (!strcmp(type, "ping"))
+   {
+      LockGuard lockGuard(m_mutex);
+      m_jsonPongPending = true;
+      m_outputCondition.set();
+   }
+   else if (!strcmp(type, "resize"))
    {
       int columns = json_object_get_int32(msg, "columns", 0);
       int rows = json_object_get_int32(msg, "rows", 0);
@@ -281,6 +304,7 @@ void SshTerminalWebSocketSession::processControlMessage(const ByteStream& frame)
  */
 void SshTerminalWebSocketSession::run()
 {
+   WebSocketReader reader(m_socket);
    int64_t nextKeepaliveTime = GetMonotonicClockTime() + AGENT_KEEPALIVE_INTERVAL;
    while(!IsShutdownInProgress())
    {
@@ -299,20 +323,20 @@ void SshTerminalWebSocketSession::run()
          continue;
 
       ByteStream buffer;
-      BYTE frameType;
-      if ((rc < 0) || !ReadWebsocketFrame(m_socket, &buffer, &frameType))
+      BYTE opcode;
+      if ((rc < 0) || !reader.read(&buffer, &opcode))
       {
          nxlog_debug_tag(DEBUG_TAG, 5, L"SSH terminal channel %u: WebSocket read error or socket shutdown", m_agentChannelId);
          break;
       }
 
-      if (frameType == 0x08)  // Close frame
+      if (opcode == WS_OPCODE_CLOSE)
       {
          nxlog_debug_tag(DEBUG_TAG, 5, L"SSH terminal channel %u: received close frame", m_agentChannelId);
          break;
       }
 
-      if (frameType == 0x02)  // Binary frame - terminal input
+      if (opcode == WS_OPCODE_BINARY)  // Terminal input
       {
          if (!m_agentConn->isConnected())
          {
@@ -322,18 +346,24 @@ void SshTerminalWebSocketSession::run()
          if (buffer.size() > 0)
             m_agentConn->sendSSHChannelData(m_agentChannelId, buffer.buffer(), buffer.size());
       }
-      else if (frameType == 0x01)  // Text frame - control message
+      else if (opcode == WS_OPCODE_TEXT)  // Control message
       {
          processControlMessage(buffer);
       }
-      else if (frameType == 0x09)  // Ping frame
+      else if (opcode == WS_OPCODE_PING)
       {
          LockGuard lockGuard(m_mutex);
          m_pongPending = true;
+         m_pongPayloadSize = buffer.size();   // reader guarantees that it is not larger than WS_MAX_CONTROL_PAYLOAD
+         memcpy(m_pongPayload, buffer.buffer(), m_pongPayloadSize);
          m_outputCondition.set();
       }
       // Ignore other frame types
    }
+
+   m_mutex.lock();
+   m_closeStatus = reader.getCloseStatus();
+   m_mutex.unlock();
    close();
 }
 

@@ -220,41 +220,56 @@ void WebSocketOutputSession::onDisconnect()
 }
 
 /**
- * Read frames from WebSocket client until connection is closed by either side
+ * Read frames from WebSocket client until connection is closed by either side. Application level ping messages
+ * ({"type":"ping"}, browsers cannot send ping frames) are answered here; other text messages are passed to onTextFrame().
  */
 void WebSocketOutputSession::readFrames()
 {
+   WebSocketReader reader(m_socket);
    while(true)
    {
       ByteStream buffer;
-      BYTE frameType;
-      if (!ReadWebsocketFrame(m_socket, &buffer, &frameType))
+      BYTE opcode;
+      if (!reader.read(&buffer, &opcode))
       {
          nxlog_debug_tag(DEBUG_TAG, 5, L"Output session: WebSocket read error or connection closed");
          break;
       }
 
-      if (frameType == 0x08)  // Close frame
+      if (opcode == WS_OPCODE_CLOSE)
       {
          nxlog_debug_tag(DEBUG_TAG, 5, L"Output session: received close frame");
          break;
       }
-      else if (frameType == 0x09)  // Ping frame
+      else if (opcode == WS_OPCODE_PING)
       {
          m_socketLock.lock();
          if (!m_closeFrameSent && !m_disconnected)
          {
-            BYTE pong[2] = { 0x8A, 0x00 };  // FIN + pong opcode, no payload
-            if (SendEx(m_socket, pong, 2, 0, nullptr, SEND_TIMEOUT) != 2)
+            if (!SendWebsocketPongFrame(m_socket, buffer.buffer(), buffer.size(), SEND_TIMEOUT))
                disconnectOnSendFailure();
          }
          m_socketLock.unlock();
       }
-      else if (frameType == 0x01)  // Text frame
+      else if (opcode == WS_OPCODE_TEXT)
       {
          json_error_t error;
          json_t *msg = json_loadb(reinterpret_cast<const char*>(buffer.buffer()), buffer.size(), 0, &error);
-         onTextFrame(msg);
+         if (!strcmp(json_object_get_string_utf8(msg, "type", ""), "ping"))
+         {
+            static const char pong[] = "{\"type\":\"pong\"}";
+            m_socketLock.lock();
+            if (!m_closeFrameSent && !m_disconnected)
+            {
+               if (!SendWebsocketFrame(m_socket, pong, sizeof(pong) - 1, SEND_TIMEOUT))
+                  disconnectOnSendFailure();
+            }
+            m_socketLock.unlock();
+         }
+         else
+         {
+            onTextFrame(msg);
+         }
          json_decref(msg);
       }
       // Ignore other frame types
@@ -264,7 +279,7 @@ void WebSocketOutputSession::readFrames()
 
    m_socketLock.lock();
    if (!m_closeFrameSent && !m_disconnected)
-      SendWebsocketCloseFrame(m_socket, WS_CLOSE_NORMAL);
+      SendWebsocketCloseFrame(m_socket, reader.getCloseStatus());
    m_disconnected = true;
    m_socketLock.unlock();
 

@@ -97,6 +97,7 @@ private:
    Mutex m_socketMutex;
    bool m_closed;
    Mutex m_closeMutex;
+   uint16_t m_closeStatus;
    uint32_t m_userId;
    wchar_t m_loginName[MAX_USER_NAME];
    time_t m_creationTime;
@@ -127,6 +128,7 @@ ServerConsoleWebSocketSession::ServerConsoleWebSocketSession(uint32_t userId, co
    m_responseHandle = nullptr;
    m_socket = INVALID_SOCKET;
    m_closed = false;
+   m_closeStatus = WS_CLOSE_NORMAL;
    m_userId = userId;
    wcslcpy(m_loginName, loginName, MAX_USER_NAME);
    m_creationTime = time(nullptr);
@@ -222,38 +224,45 @@ bool ServerConsoleWebSocketSession::processCommand(const wchar_t *command)
 }
 
 /**
- * Main loop - read commands from WebSocket client and execute them
+ * Main loop - read commands from WebSocket client and execute them. Application level ping ({"type":"ping"})
+ * is answered with {"type":"pong"}, because browsers cannot send ping frames.
  */
 void ServerConsoleWebSocketSession::run()
 {
+   WebSocketReader reader(m_socket);
    while(!m_closed && !IsShutdownInProgress())
    {
       ByteStream buffer;
-      BYTE frameType;
-      if (!ReadWebsocketFrame(m_socket, &buffer, &frameType))
+      BYTE opcode;
+      if (!reader.read(&buffer, &opcode))
       {
          nxlog_debug_tag(DEBUG_TAG, 5, L"Server console WebSocket session for user %s [%u]: read error", m_loginName, m_userId);
+         m_closeStatus = reader.getCloseStatus();
          break;
       }
 
-      if (frameType == 0x08)  // Close frame
+      if (opcode == WS_OPCODE_CLOSE)
       {
          nxlog_debug_tag(DEBUG_TAG, 5, L"Server console WebSocket session for user %s [%u]: received close frame", m_loginName, m_userId);
          break;
       }
-      else if (frameType == 0x09)  // Ping frame
+      else if (opcode == WS_OPCODE_PING)
       {
          m_socketMutex.lock();
-         BYTE pong[2] = { 0x8A, 0x00 };  // FIN + pong opcode, no payload
-         SendEx(m_socket, pong, 2, 0, nullptr);
+         SendWebsocketPongFrame(m_socket, buffer.buffer(), buffer.size());
          m_socketMutex.unlock();
       }
-      else if (frameType == 0x01)  // Text frame
+      else if (opcode == WS_OPCODE_TEXT)
       {
          json_error_t error;
          json_t *msg = json_loadb(reinterpret_cast<const char*>(buffer.buffer()), buffer.size(), 0, &error);
          const char *type = json_object_get_string_utf8(msg, "type", "");
-         if (!strcmp(type, "command"))
+         if (!strcmp(type, "ping"))
+         {
+            json_decref(msg);
+            sendTextFrame("{\"type\":\"pong\"}");
+         }
+         else if (!strcmp(type, "command"))
          {
             String command = json_object_get_string(msg, "command", L"");
             json_decref(msg);
@@ -288,7 +297,7 @@ void ServerConsoleWebSocketSession::close()
 
    m_socketMutex.lock();
    if (m_socket != INVALID_SOCKET)
-      SendWebsocketCloseFrame(m_socket, WS_CLOSE_NORMAL);
+      SendWebsocketCloseFrame(m_socket, m_closeStatus);
    m_socketMutex.unlock();
 
    if (m_responseHandle != nullptr)

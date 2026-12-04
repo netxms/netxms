@@ -447,11 +447,57 @@ public:
 #define WS_CLOSE_INTERNAL_ERROR   1011  // Internal server error
 
 /**
+ * WebSocket frame opcodes (RFC 6455 Section 5.2)
+ */
+#define WS_OPCODE_CONTINUATION   0x00
+#define WS_OPCODE_TEXT           0x01
+#define WS_OPCODE_BINARY         0x02
+#define WS_OPCODE_CLOSE          0x08
+#define WS_OPCODE_PING           0x09
+#define WS_OPCODE_PONG           0x0A
+
+/**
+ * Maximum payload size of control frame (RFC 6455 Section 5.5)
+ */
+#define WS_MAX_CONTROL_PAYLOAD   125
+
+/**
+ * Reader for frames sent by WebSocket client. Reassembles fragmented data messages (RFC 6455 Section 5.4) and
+ * returns control frames received between fragments right away. One reader should be used for the whole
+ * lifetime of connection, because state of fragmented message is kept between calls.
+ */
+class NXCORE_EXPORTABLE WebSocketReader
+{
+private:
+   SOCKET m_socket;
+   ByteStream m_message;      // Fragments of data message received so far
+   BYTE m_messageOpcode;      // Opcode of fragmented data message in progress (WS_OPCODE_CONTINUATION if none)
+   uint16_t m_closeStatus;
+
+   bool fail(uint16_t closeStatus, const wchar_t *reason);
+
+public:
+   WebSocketReader(SOCKET s) : m_message(0)
+   {
+      m_socket = s;
+      m_messageOpcode = WS_OPCODE_CONTINUATION;
+      m_closeStatus = WS_CLOSE_NORMAL;
+   }
+
+   bool read(ByteStream *out, BYTE *opcode);
+
+   /**
+    * Status code for close frame to be sent to client after read() failure (WS_CLOSE_NORMAL unless client violated protocol)
+    */
+   uint16_t getCloseStatus() const { return m_closeStatus; }
+};
+
+/**
  * WebSocket utility functions
  */
-bool NXCORE_EXPORTABLE ReadWebsocketFrame(SOCKET socketHandle, ByteStream *out, BYTE *frameType);
 bool NXCORE_EXPORTABLE SendWebsocketFrame(SOCKET socketHandle, const void *data, size_t dataLen, uint32_t timeout = 60000);
 void NXCORE_EXPORTABLE SendWebsocketBinaryFrame(SOCKET socketHandle, const void *data, size_t dataLen);
+bool NXCORE_EXPORTABLE SendWebsocketPongFrame(SOCKET socketHandle, const void *data, size_t dataLen, uint32_t timeout = 60000);
 void NXCORE_EXPORTABLE SendWebsocketCloseFrame(SOCKET socketHandle, uint16_t statusCode = WS_CLOSE_NORMAL);
 void NXCORE_EXPORTABLE RejectWebsocketConnection(MHD_socket socketHandle, MHD_UpgradeResponseHandle *responseHandle, uint16_t statusCode = WS_CLOSE_POLICY_VIOLATION);
 
