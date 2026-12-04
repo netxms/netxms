@@ -84,7 +84,7 @@ PortechDriver::PortechDriver(Config *config)
       s_mode = OM_PDU;
    else if (!_tcsicmp(mode, _T("TEXT")))
       s_mode = OM_TEXT;
-   else
+   else if (mode[0] != 0)
       nxlog_debug_tag(DEBUG_TAG, 0, _T("Invalid sending mode \"%s\""), mode);
 }
 
