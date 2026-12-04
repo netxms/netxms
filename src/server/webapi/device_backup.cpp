@@ -157,6 +157,41 @@ int H_DeviceConfigBackupDetails(Context *context)
 }
 
 /**
+ * Handler for POST /v1/objects/:object-id/backup-device-config
+ */
+int H_DeviceConfigBackupStart(Context *context)
+{
+   int httpCode;
+   shared_ptr<Node> node = LoadNode(context, &httpCode);
+   if (node == nullptr)
+      return httpCode;
+
+   if (!node->checkAccessRights(context->getUserId(), OBJECT_ACCESS_CONTROL))
+   {
+      context->writeAuditLog(AUDIT_OBJECTS, false, node->getId(), L"Access denied on starting device configuration backup");
+      return 403;
+   }
+
+   if (!DevBackupIsDeviceRegistered(*node))
+   {
+      context->setErrorResponse("Device is not registered for configuration backup");
+      return 409;
+   }
+
+   DeviceBackupApiStatus status = DevBackupStartJob(*node);
+   if (status == DeviceBackupApiStatus::JOB_IN_PROGRESS)
+   {
+      context->setErrorResponse(GetDeviceBackupApiErrorMessage(status));
+      return 409;
+   }
+   if (status != DeviceBackupApiStatus::SUCCESS)
+      return BackupApiStatusToHttpCode(context, status);
+
+   context->writeAuditLog(AUDIT_OBJECTS, true, node->getId(), L"Device configuration backup job started for node %s", node->getName());
+   return 202;
+}
+
+/**
  * Handler for POST /v1/objects/:object-id/restore-device-config
  *
  * Request body selects configuration source: either a stored backup ("sourceObjectId" + "backupId",

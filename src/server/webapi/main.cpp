@@ -132,6 +132,7 @@ int H_DataCollectionCurrentValues(Context *context);
 int H_DataCollectionCurrentValuesBulk(Context *context);
 int H_DeviceConfigBackups(Context *context);
 int H_DeviceConfigBackupDetails(Context *context);
+int H_DeviceConfigBackupStart(Context *context);
 int H_DeviceConfigRestore(Context *context);
 int H_DataCollectionHistory(Context *context);
 int H_DataExportFile(Context *context);
@@ -1099,6 +1100,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/objects/:object-id/recommission")
       .POST(H_ObjectRecommission)
+      .build();
+   RouteBuilder("v1/objects/:object-id/backup-device-config")
+      .POST(H_DeviceConfigBackupStart)
       .build();
    RouteBuilder("v1/objects/:object-id/restore-device-config")
       .POST(H_DeviceConfigRestore)

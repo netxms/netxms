@@ -9401,6 +9401,44 @@ paths:
         - BearerAuth: []
       tags:
         - Objects
+  /v1/objects/{object-id}/backup-device-config:
+    post:
+      operationId: backupDeviceConfig
+      summary: Start device configuration backup
+      description: >-
+        Start an immediate configuration backup job for the given node through the device backup provider module.
+        The job runs asynchronously; its outcome is reported in the lastConfigBackupJobStatus, lastConfigBackupJobTime
+        and lastConfigBackupJobMessage attributes of the node and, on success, as a new entry in
+        GET /v1/objects/{object-id}/device-config-backups. Requires the control access right on the node.
+        Every successful request is recorded in the audit log.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Node object ID
+      responses:
+        '202':
+          description: Backup job started
+        '400':
+          description: Invalid object ID or object is not a node
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have control access to the node
+        '404':
+          description: Object with given ID does not exist
+        '409':
+          description: Node is not registered for configuration backup, or a backup job for it is already in progress
+        '500':
+          description: Backup provider is unavailable or failed to start the job
+        '501':
+          description: Backup provider does not implement starting backup jobs
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
   /v1/objects/{object-id}/restore-device-config:
     post:
       operationId: restoreDeviceConfig
