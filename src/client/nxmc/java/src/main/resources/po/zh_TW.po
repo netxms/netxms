@@ -11922,6 +11922,10 @@ msgid "Collected values are not stored, so anomaly detection will not be able to
 msgstr "未儲存收集的值，因此異常偵測將無法學習。"
 
 #: src/main/java/org/netxms/nxmc/modules/datacollection/propertypages/Thresholds.java
+msgid "Only changed values are stored, so anomaly detection will not be able to learn."
+msgstr "僅儲存變動的值，因此異常偵測將無法學習。"
+
+#: src/main/java/org/netxms/nxmc/modules/datacollection/propertypages/Thresholds.java
 #, java-format
 msgid "History retention period ({0} days) is shorter than {1} days used by anomaly detection for learning. Detection will be less accurate."
 msgstr "歷史保留期（{0} 天）短於異常偵測學習所用的 {1} 天。偵測準確性將降低。"
@@ -11933,6 +11937,10 @@ msgstr "並非每個收集的值都會儲存。異常偵測的準確性將降低
 #: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
 msgid "Cannot learn (collected values are not stored)"
 msgstr "無法學習（未儲存收集的值）"
+
+#: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
+msgid "Cannot learn (only changed values are stored)"
+msgstr "無法學習（僅儲存變動的值）"
 
 #: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
 msgid "Cannot learn (collected values cannot be read)"

@@ -51,6 +51,7 @@ public class DataCollectionObjectEditor
    private int retentionType;
    private String retentionTime;
    private int sampleSaveInterval;
+   private boolean storeChangesOnly;
 	private Runnable timer;
 	private Set<DataCollectionObjectListener> listeners = new HashSet<DataCollectionObjectListener>(); 
    private TableColumnEnumerator tableColumnEnumerator;
@@ -69,6 +70,7 @@ public class DataCollectionObjectEditor
       this.retentionType = object.getRetentionType();
       this.retentionTime = object.getRetentionTime();
       this.sampleSaveInterval = (object instanceof DataCollectionItem) ? ((DataCollectionItem)object).getSampleSaveInterval() : 1;
+      this.storeChangesOnly = (object instanceof DataCollectionItem) && ((DataCollectionItem)object).isStoreChangesOnly();
 		timer = new Runnable() {
 			@Override
 			public void run()
@@ -322,6 +324,26 @@ public class DataCollectionObjectEditor
    public void setSampleSaveInterval(int sampleSaveInterval)
    {
       this.sampleSaveInterval = sampleSaveInterval;
+   }
+
+   /**
+    * Check if "save only changed values" option is currently selected in editor.
+    *
+    * @return true if "save only changed values" option is currently selected in editor
+    */
+   public boolean isStoreChangesOnly()
+   {
+      return storeChangesOnly;
+   }
+
+   /**
+    * Set state of "save only changed values" option currently selected in editor.
+    *
+    * @param storeChangesOnly true if "save only changed values" option is currently selected in editor
+    */
+   public void setStoreChangesOnly(boolean storeChangesOnly)
+   {
+      this.storeChangesOnly = storeChangesOnly;
    }
 
    /**

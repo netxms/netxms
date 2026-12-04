@@ -4179,6 +4179,8 @@ uint32_t DCItem::getAnomalyTrainingIssues() const
 {
    if (!isDataStorageEnabled())
       return ANOMALY_TRAINING_NO_STORAGE;
+   if (isStoreChangesOnly())
+      return ANOMALY_TRAINING_CHANGES_ONLY;
 
    uint32_t issues = 0;
    if (m_anomalyTrainingFailed)
@@ -4198,9 +4200,9 @@ static void AddAnomalyTrainingIssuesToJson(json_t *json, uint32_t issues)
    if (issues == 0)
       return;
 
-   static const char *names[] = { "storageDisabled", "dataReadError", "sparseSamples", "shortRetention" };
+   static const char *names[] = { "storageDisabled", "dataReadError", "sparseSamples", "shortRetention", "changesOnly" };
    json_t *list = json_array();
-   for(int i = 0; i < 4; i++)
+   for(size_t i = 0; i < sizeof(names) / sizeof(const char *); i++)
       if (issues & (1 << i))
          json_array_append_new(list, json_string(names[i]));
    json_object_set_new(json, "trainingIssues", list);
@@ -4338,14 +4340,10 @@ void DCItem::reloadAnomalyProfile(json_t *profile, time_t timestamp, time_t base
  * Request model training if there is no model, model was not updated by scheduled training (detection was
  * enabled or server was down at that time), or model was trained for different detection mode. This way
  * change of configuration takes effect on next collected value, whatever way configuration was changed.
- * Training is not requested if collected values are not stored, as there is nothing to train on.
  * Should be called with DCI locked.
  */
 void DCItem::requestAnomalyModelTraining()
 {
-   if (!isDataStorageEnabled())
-      return;
-
    time_t now = time(nullptr);
    if ((m_anomalyModel != nullptr) && (now - m_anomalyProfileTimestamp < ANOMALY_MODEL_MAX_AGE) &&
        (m_anomalyModel->getRequestedMode() == GetAnomalyTrainingMode(m_anomalySettings, (m_flags & DCF_ANOMALY_LLM_TUNING) ? m_anomalyTuning : nullptr)))
@@ -4363,15 +4361,18 @@ void DCItem::requestAnomalyModelTraining()
  */
 void DCItem::checkForAnomaly(Timestamp timestamp, const ItemValue& value)
 {
-   if (!isAnomalyDetectionEnabled())
+   // Model is trained on stored values and needs every collected value, so it cannot be trained if collected
+   // values are not stored or only changed values are stored
+   bool enabled = isAnomalyDetectionEnabled();
+   bool trainable = isDataStorageEnabled() && !isStoreChangesOnly();
+   if (!enabled || !trainable)
    {
-      // Model and detector state would be outdated by the time detection is enabled again
-      if (m_anomalyModel != nullptr)
+      // Profile and detector state would be outdated by the time detection is enabled or model can be trained again
+      if ((m_anomalyModel != nullptr) || (m_anomalyTuning != nullptr))
       {
-         m_anomalyModel.reset();
-         m_anomalyProfileTimestamp = 0;
+         setAnomalyProfileInternal(shared_ptr<AnomalyModel>(), nullptr, 0);
 
-         // Owning object could be saved after detection was disabled but before model is dropped here
+         // Owning object could be saved after configuration change but before profile is dropped here
          wchar_t query[256];
          nx_swprintf(query, 256, L"UPDATE items SET anomaly_profile=NULL,anomaly_profile_timestamp=0 WHERE item_id=%u", m_id);
          QueueSQLRequest(query);
@@ -4381,12 +4382,17 @@ void DCItem::checkForAnomaly(Timestamp timestamp, const ItemValue& value)
          m_anomalyState.reset();
          saveAnomalyDetectorState();
       }
+      m_anomalyTrainingRequestTime = 0;   // new model is needed as soon as this is no longer the case
+   }
+   if (!enabled)
+   {
       m_anomalyDetected = false;
       clearAnomalyScore();
       return;
    }
 
-   requestAnomalyModelTraining();
+   if (trainable)
+      requestAnomalyModelTraining();
    if (m_anomalyModel == nullptr)
    {
       // Hard bounds do not need a model

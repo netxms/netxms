@@ -23899,14 +23899,15 @@ components:
           readOnly: true
           description: |
             Problems with training of the model (omitted if there are none). With `storageDisabled`
-            (collected values are not stored) or `dataReadError` (collected values could not be read
-            from the database at last training) the model cannot be trained and the item stays in
-            learning state. With `sparseSamples` (not every collected value is stored) or
-            `shortRetention` (retention time is shorter than the training range of 37 days) the
-            model is trained on less data than intended and detection is less accurate.
+            (collected values are not stored), `changesOnly` (only changed values are stored) or
+            `dataReadError` (collected values could not be read from the database at last training)
+            the model cannot be trained and the item stays in learning state. With `sparseSamples`
+            (not every collected value is stored) or `shortRetention` (retention time is shorter
+            than the training range of 37 days) the model is trained on less data than intended and
+            detection is less accurate.
           items:
             type: string
-            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention]
+            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention, changesOnly]
         model:
           type: object
           readOnly: true
@@ -23953,14 +23954,15 @@ components:
           type: array
           description: |
             Problems with training of the model (omitted if there are none). With `storageDisabled`
-            (collected values are not stored) or `dataReadError` (collected values could not be read
-            from the database at last training) the model cannot be trained and the item stays in
-            learning state. With `sparseSamples` (not every collected value is stored) or
-            `shortRetention` (retention time is shorter than the training range of 37 days) the
-            model is trained on less data than intended and detection is less accurate.
+            (collected values are not stored), `changesOnly` (only changed values are stored) or
+            `dataReadError` (collected values could not be read from the database at last training)
+            the model cannot be trained and the item stays in learning state. With `sparseSamples`
+            (not every collected value is stored) or `shortRetention` (retention time is shorter
+            than the training range of 37 days) the model is trained on less data than intended and
+            detection is less accurate.
           items:
             type: string
-            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention]
+            enum: [storageDisabled, dataReadError, sparseSamples, shortRetention, changesOnly]
         type:
           type: string
           enum: [none, range, step, drift]

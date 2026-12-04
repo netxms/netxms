@@ -41,6 +41,7 @@ public abstract class DciValue
    final public static int ANOMALY_TRAINING_READ_ERROR      = 0x0002;  // collected values cannot be read, model was not trained
    final public static int ANOMALY_TRAINING_SPARSE_SAMPLES  = 0x0004;  // not every collected value is stored, detection is less accurate
    final public static int ANOMALY_TRAINING_SHORT_RETENTION = 0x0008;  // retention time is shorter than training range, detection is less accurate
+   final public static int ANOMALY_TRAINING_CHANGES_ONLY    = 0x0010;  // only changed values are stored, model cannot be trained
 
 	protected long id;					// DCI id
 	protected long nodeId;				// related node object id
@@ -451,13 +452,14 @@ public abstract class DciValue
    }
 
    /**
-    * Check if anomaly detection model for this DCI cannot be trained (collected values are not stored or cannot be read).
+    * Check if anomaly detection model for this DCI cannot be trained (collected values are not stored, only changed values are
+    * stored, or stored values cannot be read).
     *
     * @return true if anomaly detection model cannot be trained
     */
    public boolean isAnomalyTrainingImpossible()
    {
-      return (anomalyTrainingIssues & (ANOMALY_TRAINING_NO_STORAGE | ANOMALY_TRAINING_READ_ERROR)) != 0;
+      return (anomalyTrainingIssues & (ANOMALY_TRAINING_NO_STORAGE | ANOMALY_TRAINING_READ_ERROR | ANOMALY_TRAINING_CHANGES_ONLY)) != 0;
    }
 
    /**

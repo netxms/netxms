@@ -18,8 +18,10 @@ Anomaly detection is enabled per DCI. It produces an event only through a thresh
 `anomaly` (`F_ANOMALY`); without such threshold the result is visible in the last values view, in
 the WebAPI and to AI tools, but nothing is raised.
 
-Only numeric DCIs are supported. Collected values must be stored (DCIs with storage disabled cannot
-be trained).
+Only numeric DCIs are supported. Every collected value must be stored: the model is trained on
+stored values, so it cannot be trained for a DCI with storage disabled or with *store only changed
+values* option (unchanged values are missing from the history, and a missing value cannot be told
+from a value that was not collected).
 
 ## Architecture
 
@@ -122,14 +124,22 @@ in the debug log:
 | Issue | Meaning |
 |---|---|
 | `storageDisabled` | Collected values are not stored; the model cannot be trained and training is not attempted |
+| `changesOnly` | Only changed values are stored; the model cannot be trained and training is not attempted |
 | `dataReadError` | Collected values could not be read from the database at last training |
 | `sparseSamples` | `sampleSaveInterval` is greater than 1, spread is trained from part of collected values |
 | `shortRetention` | Retention time is shorter than 37 days, less data than intended is available for spread |
 
-The console shows the first two in the anomaly column of last values instead of "Learning".
-The DCI properties dialog (also for template DCIs) shows a warning next to the *Detect anomalies*
-option when storage is disabled, retention time is shorter than 37 days, or not every value is
-stored, using storage settings as currently selected on the *General* page. Default retention time
+With `storageDisabled` or `changesOnly` the DCI has no model, whatever way it got into this
+configuration: existing model, LLM tuning and detector state are dropped on the next collected
+value, in memory and in the database, and values are checked only against hard bounds. Such
+configuration is not rejected when DCI is saved (it can also come from a template or from import);
+only AI tools refuse to create it (see below).
+
+The console shows `storageDisabled`, `changesOnly` and `dataReadError` in the anomaly column of
+last values instead of "Learning". The DCI properties dialog (also for template DCIs) shows a
+warning next to the *Detect anomalies* option when storage is disabled, only changed values are
+stored, retention time is shorter than 37 days, or not every value is stored, using storage
+settings as currently selected on the *General* page. Default retention time
 (`DataCollection.DefaultDCIRetentionTime`) is 40 days on new installations for this reason;
 upgrade does not change the configured value.
 
@@ -244,9 +254,10 @@ stored with the model as `tuning`.
   that did not give the DCI a usable model (no data yet, database error) is repeated at most once
   per hour; change of anomaly detection configuration lifts this limit for the next collected
   value.
-- When anomaly detection is disabled for a DCI, its model and level shift detector state are
-  dropped on the next collected value, in memory and in the database, so they are not reused if
-  detection is enabled again later.
+- When anomaly detection is disabled for a DCI, its model, LLM tuning and level shift detector
+  state are dropped on the next collected value, in memory and in the database, so they are not
+  reused if detection is enabled again later. The same happens when the model cannot be trained
+  because of storage settings (see training issues `storageDisabled` and `changesOnly`).
 
 ### Starting new baseline
 
@@ -317,6 +328,12 @@ WebAPI (`learning`, `trainingIssues`, `type`, `mode`, `score`, `expectedLow`, `e
 with `baselineStart`, `tuning` and `model` added. The operational overview tool reports type, score
 and expected range for DCIs with anomalies.
 
+`create-metric` and `edit-metric` return an error, without changing anything, for a request that
+enables detection on a DCI that would have storage disabled or would store only changed values,
+and for a request that turns on storing of changed values only on a DCI with detection enabled.
+The error is returned by tools only (an assistant would otherwise report success for a setting
+that does nothing); other changes of a DCI that is already in such configuration are accepted.
+
 ### Management console
 
 - *Thresholds* page of DCI properties: enable detection, enable LLM tuning, sensitivity, direction,
@@ -385,6 +402,8 @@ DCIs of one object.
 
 - Slots are in server local time.
 - A DCI with fewer than 7 days of history reports only values outside of hard bounds.
+- DCIs that store only changed values are not supported. Missing values are not reconstructed from
+  polling interval: history does not tell an unchanged value from a value that was not collected.
 - With `sampleSaveInterval` greater than 1 only part of collected values is stored, and spread is
   trained from that part.
 - When retention time is shorter than 37 days, less data than intended is available for spread.

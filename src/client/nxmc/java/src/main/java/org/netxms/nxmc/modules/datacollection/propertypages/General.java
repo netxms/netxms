@@ -490,6 +490,13 @@ public class General extends AbstractDCIPropertyPage
          checkSaveOnlyChangedValues = new Button(groupRetention, SWT.CHECK);
          checkSaveOnlyChangedValues.setText(i18n.tr("Save only &changed values"));
          checkSaveOnlyChangedValues.setSelection(dci.isStoreChangesOnly());
+         checkSaveOnlyChangedValues.addSelectionListener(new SelectionAdapter() {
+            @Override
+            public void widgetSelected(SelectionEvent e)
+            {
+               editor.setStoreChangesOnly(checkSaveOnlyChangedValues.getSelection());
+            }
+         });
          gd = new GridData();
          gd.horizontalSpan = 2;
          checkSaveOnlyChangedValues.setLayoutData(gd);

@@ -11912,6 +11912,10 @@ msgid "Collected values are not stored, so anomaly detection will not be able to
 msgstr "Gesammelte Werte werden nicht gespeichert, daher kann die Anomalieerkennung nicht lernen."
 
 #: src/main/java/org/netxms/nxmc/modules/datacollection/propertypages/Thresholds.java
+msgid "Only changed values are stored, so anomaly detection will not be able to learn."
+msgstr "Es werden nur geänderte Werte gespeichert, daher kann die Anomalieerkennung nicht lernen."
+
+#: src/main/java/org/netxms/nxmc/modules/datacollection/propertypages/Thresholds.java
 #, java-format
 msgid "History retention period ({0} days) is shorter than {1} days used by anomaly detection for learning. Detection will be less accurate."
 msgstr "Die Aufbewahrungsdauer des Verlaufs ({0} Tage) ist kürzer als die {1} Tage, die die Anomalieerkennung zum Lernen verwendet. Die Erkennung wird weniger genau sein."
@@ -11923,6 +11927,10 @@ msgstr "Nicht jeder gesammelte Wert wird gespeichert. Die Anomalieerkennung wird
 #: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
 msgid "Cannot learn (collected values are not stored)"
 msgstr "Lernen nicht möglich (gesammelte Werte werden nicht gespeichert)"
+
+#: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
+msgid "Cannot learn (only changed values are stored)"
+msgstr "Lernen nicht möglich (es werden nur geänderte Werte gespeichert)"
 
 #: src/main/java/org/netxms/nxmc/modules/datacollection/views/helpers/LastValuesLabelProvider.java
 msgid "Cannot learn (collected values cannot be read)"

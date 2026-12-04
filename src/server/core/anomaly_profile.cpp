@@ -544,6 +544,12 @@ static bool TrainAnomalyModel(const shared_ptr<DCItem>& dci, const shared_ptr<Da
          dci->getName().cstr(), dci->getId(), owner->getName(), owner->getId());
       return false;
    }
+   if (dci->isStoreChangesOnly())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"DCI \"%s\" [%u] on %s [%u]: only changed values are stored, anomaly detection is not possible",
+         dci->getName().cstr(), dci->getId(), owner->getName(), owner->getId());
+      return false;
+   }
    if (dci->getSampleSaveInterval() > 1)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"DCI \"%s\" [%u] on %s [%u]: only every %d-th value is stored, anomaly detection will be less accurate",

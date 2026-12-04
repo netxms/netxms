@@ -106,6 +106,21 @@ static bool ApplyAnomalySettingsFromArguments(DCItem *dci, json_t *arguments)
 }
 
 /**
+ * Helper: check that anomaly detection model can be trained with given storage settings of a metric (model is
+ * trained on stored values and needs every collected value). Returns error message or nullptr if settings are suitable.
+ */
+static const char *CheckAnomalyDetectionStorage(bool storageEnabled, bool storeChangesOnly)
+{
+   if (!storageEnabled)
+      return "Anomaly detection cannot be enabled for this metric because collected values are not stored (retention is set to \"do not store\"). "
+             "Set retentionTime in the same call to store collected values, or leave anomaly detection disabled.";
+   if (storeChangesOnly)
+      return "Anomaly detection cannot be used together with storeChangesOnly, because it is trained on stored values and needs every collected value. "
+             "Set storeChangesOnly to false in the same call, or leave anomaly detection disabled.";
+   return nullptr;
+}
+
+/**
  * Get detailed configuration of a single metric
  */
 AIToolResult F_GetMetricDetails(json_t *arguments, uint32_t userId)
@@ -576,6 +591,13 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
    ApplyFlagFromArguments(dci, arguments, "storeChangesOnly", DCF_STORE_CHANGES_ONLY);
    ApplyFlagFromArguments(dci, arguments, "hideOnLastValuesPage", DCF_HIDE_ON_LAST_VALUES_PAGE);
 
+   if (dci->isAnomalyDetectionEnabled())
+   {
+      const char *error = CheckAnomalyDetectionStorage(dci->isDataStorageEnabled(), dci->isStoreChangesOnly());
+      if (error != nullptr)
+         { delete dci; return AIToolResult::error(error); }
+   }
+
    if (!static_cast<DataCollectionOwner&>(*object).addDCObject(dci, false, true))
    {
       delete dci;
@@ -616,6 +638,22 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
       return AIToolResult::error("Object is not a data collection item");
 
    DCItem *dci = static_cast<DCItem*>(dco.get());
+
+   // Request that enables anomaly detection, or turns on storing of changed values only for metric with anomaly
+   // detection, is checked against resulting storage settings before anything is changed
+   const char *anomalyStr = json_object_get_string_utf8(arguments, "anomalyDetection", nullptr);
+   uint32_t anomalyFlags = 0;
+   if ((anomalyStr != nullptr) && !ParseAnomalyDetectionMode(anomalyStr, &anomalyFlags))
+      return AIToolResult::error(s_invalidAnomalyDetectionMode);
+   json_t *storeChangesOnly = json_object_get(arguments, "storeChangesOnly");
+   if ((anomalyFlags != 0) || ((anomalyStr == nullptr) && dci->isAnomalyDetectionEnabled() && json_is_true(storeChangesOnly)))
+   {
+      const char *error = CheckAnomalyDetectionStorage(
+         dci->isDataStorageEnabled() || (json_object_get(arguments, "retentionTime") != nullptr),
+         (storeChangesOnly != nullptr) ? json_is_true(storeChangesOnly) : dci->isStoreChangesOnly());
+      if (error != nullptr)
+         return AIToolResult::error(error);
+   }
 
    // Apply updates for provided fields
    json_t *pollingIntervalJson = json_object_get(arguments, "pollingInterval");
@@ -770,14 +808,8 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
       dci->setSnmpPort(static_cast<uint16_t>(json_integer_value(snmpPortJson)));
 
    // Anomaly detection
-   const char *anomalyStr = json_object_get_string_utf8(arguments, "anomalyDetection", nullptr);
    if (anomalyStr != nullptr)
-   {
-      uint32_t anomalyFlags;
-      if (!ParseAnomalyDetectionMode(anomalyStr, &anomalyFlags))
-         return AIToolResult::error(s_invalidAnomalyDetectionMode);
       dci->setAnomalyDetectionFlags(anomalyFlags);
-   }
    if (!ApplyAnomalySettingsFromArguments(dci, arguments))
       return AIToolResult::error(s_invalidAnomalyDetectionSettings);
 

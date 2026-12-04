@@ -1214,6 +1214,7 @@ enum HistoricalDataType
 #define ANOMALY_TRAINING_READ_ERROR       ((uint32_t)0x0002)   // collected values cannot be read from database, model was not trained
 #define ANOMALY_TRAINING_SPARSE_SAMPLES   ((uint32_t)0x0004)   // not every collected value is stored, detection is less accurate
 #define ANOMALY_TRAINING_SHORT_RETENTION  ((uint32_t)0x0008)   // retention time is shorter than training range, detection is less accurate
+#define ANOMALY_TRAINING_CHANGES_ONLY     ((uint32_t)0x0010)   // only changed values are stored, model cannot be trained
 
 /**
  * DCI state flags

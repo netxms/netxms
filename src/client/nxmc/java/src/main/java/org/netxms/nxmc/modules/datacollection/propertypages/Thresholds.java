@@ -525,6 +525,10 @@ public class Thresholds extends AbstractDCIPropertyPage
          {
             message = i18n.tr("Collected values are not stored, so anomaly detection will not be able to learn.");
          }
+         else if (editor.isStoreChangesOnly())
+         {
+            message = i18n.tr("Only changed values are stored, so anomaly detection will not be able to learn.");
+         }
          else
          {
             StringBuilder sb = new StringBuilder();
