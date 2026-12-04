@@ -50,6 +50,10 @@ private:
 	time_t m_timestamp;
 
 	void posToString(bool isLat, double pos);
+	void updateValidity() { m_isValid = isValidLatitude(m_lat) && isValidLongitude(m_lon); }
+
+	static bool isValidLatitude(double lat) { return (lat >= -90.0) && (lat <= 90.0); }
+	static bool isValidLongitude(double lon) { return (lon >= -180.0) && (lon <= 180.0); }
 
 	static int getIntegerDegree(double pos);
 	static int getIntegerMinutes(double pos);
@@ -67,8 +71,8 @@ public:
 
 	void setType(int type) { m_type = type; }
 	void setTimestamp(time_t timestamp) { m_timestamp = timestamp; }
-	void setLatitude(double lat) { m_lat = lat; posToString(true, lat); }
-   void setLongitude(double lon) { m_lon = lon; posToString(false, lon); }
+	void setLatitude(double lat) { m_lat = lat; posToString(true, lat); updateValidity(); }
+   void setLongitude(double lon) { m_lon = lon; posToString(false, lon); updateValidity(); }
 
 	int getType() const { return m_type; }
 	double getLatitude() const { return m_lat; }

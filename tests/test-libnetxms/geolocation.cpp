@@ -1,5 +1,6 @@
 #include <geolocation.h>
 #include <testtools.h>
+#include <math.h>
 
 #ifndef _WIN32
 #include <signal.h>
@@ -69,10 +70,50 @@ void TestGeoLocationPolygon()
 }
 
 /**
+ * Test coordinate range validation
+ */
+static void TestGeoLocationRange()
+{
+   StartTest(_T("Coordinate range validation"));
+
+   AssertTrue(GeoLocation(GL_MANUAL, 48.0, 22.0).isValid());
+   AssertTrue(GeoLocation(GL_MANUAL, 90.0, 180.0).isValid());
+   AssertTrue(GeoLocation(GL_MANUAL, -90.0, -180.0).isValid());
+
+   GeoLocation badLat(GL_MANUAL, 480.0, 22.0);
+   AssertFalse(badLat.isValid());
+   AssertTrue(!_tcscmp(badLat.getLatitudeAsString(), _T("<invalid>")));
+
+   GeoLocation badLat2(GL_MANUAL, 91.0, 22.0);
+   AssertFalse(badLat2.isValid());
+   AssertTrue(!_tcscmp(badLat2.getLatitudeAsString(), _T("<invalid>")));
+
+   GeoLocation badLon(GL_MANUAL, 48.0, 220.0);
+   AssertFalse(badLon.isValid());
+   AssertTrue(!_tcscmp(badLon.getLongitudeAsString(), _T("<invalid>")));
+
+   AssertFalse(GeoLocation(GL_MANUAL, sqrt(-1.0), 22.0).isValid());
+
+   AssertTrue(GeoLocation(GL_MANUAL, _T("48.5"), _T("22.1")).isValid());
+   AssertFalse(GeoLocation(GL_MANUAL, _T("95"), _T("22.1")).isValid());
+   AssertFalse(GeoLocation(GL_MANUAL, _T("48.5"), _T("-190")).isValid());
+   AssertFalse(GeoLocation(GL_MANUAL, _T("x"), _T("22.1")).isValid());
+
+   GeoLocation loc;
+   loc.setLatitude(100.0);
+   AssertFalse(loc.isValid());
+   loc.setLatitude(50.0);
+   AssertTrue(loc.isValid());
+
+   EndTest();
+}
+
+/**
  * Test for function that checks if point on map in within of 
  */
 void TestGeoLocation()
 {
    TestGeoLocationTriangle();
    TestGeoLocationPolygon();
+   TestGeoLocationRange();
 }

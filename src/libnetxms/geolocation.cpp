@@ -58,7 +58,7 @@ GeoLocation::GeoLocation(int type, double lat, double lon, int accuracy, time_t 
 	m_lon = lon;
 	posToString(true, lat);
 	posToString(false, lon);
-	m_isValid = true;
+	updateValidity();
    m_accuracy = accuracy;
 	m_timestamp = timestamp;
 }
@@ -69,9 +69,11 @@ GeoLocation::GeoLocation(int type, double lat, double lon, int accuracy, time_t 
 GeoLocation::GeoLocation(int type, const TCHAR *lat, const TCHAR *lon, int accuracy, time_t timestamp)
 {
 	m_type = type;
-	m_isValid = parseLatitude(lat) && parseLongitude(lon);
+	bool latParsed = parseLatitude(lat);
+	bool lonParsed = parseLongitude(lon);
 	posToString(true, m_lat);
 	posToString(false, m_lon);
+	m_isValid = latParsed && lonParsed && isValidLatitude(m_lat) && isValidLongitude(m_lon);
    m_accuracy = accuracy;
 	m_timestamp = timestamp;
 }
@@ -122,7 +124,7 @@ GeoLocation::GeoLocation(const NXCPMessage &msg)
 
 	posToString(true, m_lat);
 	posToString(false, m_lon);
-	m_isValid = true;
+	updateValidity();
 }
 
 /**
@@ -184,8 +186,8 @@ void GeoLocation::posToString(bool isLat, double pos)
 {
 	TCHAR *buffer = isLat ? m_latStr : m_lonStr;
 
-	// Check range
-	if ((pos < -180.0) || (pos > 180.0))
+	// Check range (comparisons are false for NaN, so NaN is reported as invalid too)
+	if (!(isLat ? isValidLatitude(pos) : isValidLongitude(pos)))
 	{
 		_tcscpy(buffer, _T("<invalid>"));
 		return;
