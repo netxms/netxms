@@ -66,22 +66,29 @@ void InitSessionList()
 }
 
 /**
- * Validates server's address
+ * Validates server's address. Access rights are combined from all matching server access records,
+ * because upgrade and control access are independent and neither implies the other.
  */
 bool IsValidServerAddress(const InetAddress &addr, bool *pbMasterServer, bool *pbControlServer, bool *pbUpgradeServer, bool forceResolve)
 {
+   bool found = false;
+   *pbMasterServer = false;
+   *pbControlServer = false;
+   *pbUpgradeServer = false;
    for(int i = 0; i < g_serverList.size(); i++)
-	{
+   {
       ServerInfo *s = g_serverList.get(i);
       if (s->match(addr, forceResolve))
       {
-         *pbMasterServer = s->isMaster();
-         *pbControlServer = s->isControl();
-         *pbUpgradeServer = s->isUpgrade();
-         return true;
+         found = true;
+         *pbMasterServer |= s->isMaster();
+         *pbControlServer |= s->isControl();
+         *pbUpgradeServer |= s->isUpgrade();
+         if (*pbMasterServer)
+            break;   // master access implies control and upgrade access
       }
-	}
-   return false;
+   }
+   return found;
 }
 
 /**
