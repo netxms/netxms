@@ -551,13 +551,13 @@ static NETXMS_SUBAGENT_PARAM s_parameters[] =
    { _T("Oracle.TableSpace.BlockSize(*)"), H_InstanceParameter, _T("TABLESPACE/BLOCKSIZE"), DCI_DT_INT, _T("Oracle/Tablespace: {instance} block size") },
    { _T("Oracle.TableSpace.DataFiles(*)"), H_InstanceParameter, _T("TABLESPACE/DATAFILES"), DCI_DT_INT, _T("Oracle/Tablespace: {instance} number of datafiles") },
 	{ _T("Oracle.TableSpace.FreeBytes(*)"), H_InstanceParameter, _T("TABLESPACE/FREESPACE"), DCI_DT_INT64, _T("Oracle/Tablespace: {instance} bytes free") },
-	{ _T("Oracle.TableSpace.FreePct(*)"), H_InstanceParameter, _T("TABLESPACE/FREESPACEPCT"), DCI_DT_INT, _T("Oracle/Tablespace: {instance} percentage free") },
+	{ _T("Oracle.TableSpace.FreePct(*)"), H_InstanceParameter, _T("TABLESPACE/FREESPACEPCT"), DCI_DT_FLOAT, _T("Oracle/Tablespace: {instance} percentage free") },
 	{ _T("Oracle.TableSpace.Logging(*)"), H_InstanceParameter, _T("TABLESPACE/LOGGING"), DCI_DT_STRING, _T("Oracle/Tablespace: {instance} logging mode") },
 	{ _T("Oracle.TableSpace.Status(*)"), H_InstanceParameter, _T("TABLESPACE/STATUS"), DCI_DT_STRING, _T("Oracle/Tablespace: {instance} status") },
 	{ _T("Oracle.TableSpace.TotalBytes(*)"), H_InstanceParameter, _T("TABLESPACE/TOTALSPACE"), DCI_DT_INT64, _T("Oracle/Tablespace: {instance} bytes total") },
 	{ _T("Oracle.TableSpace.Type(*)"), H_InstanceParameter, _T("TABLESPACE/TYPE"), DCI_DT_STRING, _T("Oracle/Tablespace: {instance} type") },
 	{ _T("Oracle.TableSpace.UsedBytes(*)"), H_InstanceParameter, _T("TABLESPACE/USEDSPACE"), DCI_DT_INT64, _T("Oracle/Tablespace: {instance} bytes used") },
-	{ _T("Oracle.TableSpace.UsedPct(*)"), H_InstanceParameter, _T("TABLESPACE/USEDSPACEPCT"), DCI_DT_INT, _T("Oracle/Tablespace: {instance} percentage used") }
+	{ _T("Oracle.TableSpace.UsedPct(*)"), H_InstanceParameter, _T("TABLESPACE/USEDSPACEPCT"), DCI_DT_FLOAT, _T("Oracle/Tablespace: {instance} percentage used") }
 };
 
 /**
