@@ -772,8 +772,8 @@ uint32_t InboundAgentTunnel::bind(uint32_t nodeId, uint32_t userId, CertificateM
          .param(_T("platformName"), m_platformName)
          .param(_T("systemInfo"), m_systemInfo)
          .param(_T("agentVersion"), m_agentVersion)
-         .param(_T("tunnelAgentId"), static_cast<Node&>(*node).getAgentId())
-         .param(_T("nodeAgentId"), m_agentId)
+         .param(_T("tunnelAgentId"), m_agentId)
+         .param(_T("nodeAgentId"), static_cast<Node&>(*node).getAgentId())
          .post();
    }
 
