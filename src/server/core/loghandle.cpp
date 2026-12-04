@@ -206,6 +206,23 @@ bool LogHandle::query(LogFilter *filter, int64_t *rowCount, uint32_t userId)
 }
 
 /**
+ * Check if access of given user should be limited to log records related to objects accessible by that user
+ */
+bool LogHandle::isObjectAccessRestricted(uint32_t userId) const
+{
+   return (userId != 0) && (m_log->relatedObjectIdColumn != nullptr) && ConfigReadBoolean(L"Server.Security.ExtendedLogQueryAccessControl", false);
+}
+
+/**
+ * Check if object referenced by log record is accessible by given user. Records referencing unknown objects are not accessible.
+ */
+static bool IsRelatedObjectAccessible(uint32_t objectId, uint32_t userId)
+{
+   shared_ptr<NetObj> object = FindObjectById(objectId);
+   return (object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ);
+}
+
+/**
  * Creates a SQL WHERE clause for restricting log to only objects accessible by given user.
  */
 StringBuffer LogHandle::buildObjectAccessConstraint(uint32_t userId)
@@ -333,7 +350,7 @@ StringBuffer LogHandle::buildQuerySql(LogFilter *filter, int64_t maxRecordId, ui
       }
    }
 
-   if ((userId != 0) && (m_log->relatedObjectIdColumn != nullptr) && ConfigReadBoolean(_T("Server.Security.ExtendedLogQueryAccessControl"), false))
+   if (isObjectAccessRestricted(userId))
    {
       String constraint = buildObjectAccessConstraint(userId);
       if (!constraint.isEmpty())
@@ -459,7 +476,7 @@ Table *LogHandle::getData(int64_t startRow, int64_t numRows, bool refresh, uint3
 /**
  * Get details for specific record
  */
-void LogHandle::getRecordDetails(int64_t recordId, NXCPMessage *msg)
+void LogHandle::getRecordDetails(int64_t recordId, uint32_t userId, NXCPMessage *msg)
 {
    StringBuffer query(_T("SELECT "));
 
@@ -486,6 +503,14 @@ void LogHandle::getRecordDetails(int64_t recordId, NXCPMessage *msg)
    }
    msg->setField(VID_NUM_COLUMNS, count);
 
+   // Related object ID is selected as last column for access check
+   bool checkAccess = isObjectAccessRestricted(userId);
+   if (checkAccess)
+   {
+      query.append(L",");
+      query.append(m_log->relatedObjectIdColumn);
+   }
+
    query.append(_T(" FROM "));
    query.append(m_log->table);
    query.append(_T(" WHERE "));
@@ -497,7 +522,15 @@ void LogHandle::getRecordDetails(int64_t recordId, NXCPMessage *msg)
    DB_RESULT hResult = DBSelect(hdb, query);
    if (hResult != nullptr)
    {
-      if (DBGetNumRows(hResult) > 0)
+      if (DBGetNumRows(hResult) == 0)
+      {
+         msg->setField(VID_RCC, RCC_NO_SUCH_RECORD);
+      }
+      else if (checkAccess && !IsRelatedObjectAccessible(DBGetFieldUInt32(hResult, 0, count), userId))
+      {
+         msg->setField(VID_RCC, RCC_ACCESS_DENIED);
+      }
+      else
       {
          fieldId = VID_TABLE_DATA_BASE;
          for(int i = 0; i < count; i++)
@@ -507,10 +540,6 @@ void LogHandle::getRecordDetails(int64_t recordId, NXCPMessage *msg)
             MemFree(v);
          }
          msg->setField(VID_RCC, RCC_SUCCESS);
-      }
-      else
-      {
-         msg->setField(VID_RCC, RCC_NO_SUCH_RECORD);
       }
       DBFreeResult(hResult);
    }
@@ -658,19 +687,26 @@ json_t *LogHandle::queryAsJson(LogFilter *filter, int64_t offset, int64_t limit,
 /**
  * Get single log record, including detail columns, as JSON document
  */
-uint32_t LogHandle::getRecordAsJson(int64_t recordId, json_t **record)
+uint32_t LogHandle::getRecordAsJson(int64_t recordId, uint32_t userId, json_t **record)
 {
    StringBuffer query(L"SELECT ");
-   bool first = true;
+   int count = 0;
    for(int i = 0; m_log->columns[i].name != nullptr; i++)
    {
       if (IsHiddenColumn(m_log->columns[i].type))
          continue;
-      if (!first)
+      if (count > 0)
          query.append(L",");
-      else
-         first = false;
       AppendQueryColumn(&query, m_log->columns[i]);
+      count++;
+   }
+
+   // Related object ID is selected as last column for access check
+   bool checkAccess = isObjectAccessRestricted(userId);
+   if (checkAccess)
+   {
+      query.append(L",");
+      query.append(m_log->relatedObjectIdColumn);
    }
    query.append(L" FROM ");
    query.append(m_log->table);
@@ -684,14 +720,18 @@ uint32_t LogHandle::getRecordAsJson(int64_t recordId, json_t **record)
    DB_RESULT hResult = DBSelect(hdb, query);
    if (hResult != nullptr)
    {
-      if (DBGetNumRows(hResult) > 0)
+      if (DBGetNumRows(hResult) == 0)
       {
-         *record = createRecordFromDBResult(hResult, 0, true);
-         rcc = RCC_SUCCESS;
+         rcc = RCC_NO_SUCH_RECORD;
+      }
+      else if (checkAccess && !IsRelatedObjectAccessible(DBGetFieldUInt32(hResult, 0, count), userId))
+      {
+         rcc = RCC_ACCESS_DENIED;
       }
       else
       {
-         rcc = RCC_NO_SUCH_RECORD;
+         *record = createRecordFromDBResult(hResult, 0, true);
+         rcc = RCC_SUCCESS;
       }
       DBFreeResult(hResult);
    }

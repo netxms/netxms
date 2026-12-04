@@ -295,11 +295,16 @@ int H_LogRecord(Context *context)
 
    LogHandle handle(log);
    json_t *record = nullptr;
-   uint32_t rcc = handle.getRecordAsJson(recordId, &record);
+   uint32_t rcc = handle.getRecordAsJson(recordId, context->getUserId(), &record);
    if (rcc == RCC_NO_SUCH_RECORD)
    {
       context->setErrorResponse("Record not found");
       return 404;
+   }
+   if (rcc == RCC_ACCESS_DENIED)
+   {
+      context->setErrorResponse("Access denied");
+      return 403;
    }
    if (rcc != RCC_SUCCESS)
    {

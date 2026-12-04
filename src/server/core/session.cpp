@@ -13620,7 +13620,7 @@ void ClientSession::getServerLogRecordDetails(const NXCPMessage& request)
    shared_ptr<LogHandle> log = AcquireLogHandleObject(this, handle);
    if (log != nullptr)
    {
-      log->getRecordDetails(request.getFieldAsInt64(VID_RECORD_ID), &response);
+      log->getRecordDetails(request.getFieldAsInt64(VID_RECORD_ID), m_userId, &response);
       log->release();
    }
    else

@@ -268,6 +268,7 @@ static NXCORE_LOG s_logs[] =
          { L"zone_uin", L"Zone", LC_ZONE_UIN, 0 },
 			{ L"trap_oid", L"Trap OID", LC_TEXT, 0 },
 			{ L"trap_varlist", L"Varbinds", LC_TEXT, 0 },
+         { L"trap_id", L"ID", LC_INTEGER, 0 },   // without LCF_RECORD_ID to keep trap time as default ordering in management client
 			{ nullptr, nullptr, 0, 0 }
 		}
 	},
@@ -287,6 +288,7 @@ static NXCORE_LOG s_logs[] =
 			{ L"msg_procid", L"Process ID", LC_TEXT, 0 },
 			{ L"msg_msgid", L"Message ID", LC_TEXT, 0 },
 			{ L"msg_sd", L"Structured Data", LC_TEXT, 0 },
+         { L"msg_id", L"ID", LC_INTEGER, 0 },   // without LCF_RECORD_ID to keep message time as default ordering in management client
          { nullptr, nullptr, 0, 0 }
 		}
 	},

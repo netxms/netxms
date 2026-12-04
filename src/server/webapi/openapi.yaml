@@ -13169,6 +13169,9 @@ paths:
         omitted from query results (such as event raw data or audit log old/new values).
         Values of columns of type `jsonDetails` are returned as parsed JSON documents when
         they contain valid JSON, and as strings otherwise.
+        When server configuration variable `Server.Security.ExtendedLogQueryAccessControl`
+        is enabled, records of logs with related object column are returned only when the
+        user has read access to the related object, same as in query results.
       responses:
         '200':
           description: Record retrieved successfully
@@ -13181,7 +13184,7 @@ paths:
         '400':
           description: Invalid record ID
         '403':
-          description: Access denied (log has an access right requirement not held by the user)
+          description: Access denied (log has an access right requirement not held by the user, or user has no read access to the object related to the record)
         '404':
           description: Unknown log name or record not found
         '500':

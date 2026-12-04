@@ -250,6 +250,7 @@ private:
    DB_RESULT m_resultSet;
 
    void buildQueryColumnList();
+   bool isObjectAccessRestricted(uint32_t userId) const;
    StringBuffer buildObjectAccessConstraint(uint32_t userId);
    void deleteQueryResults();
    bool queryInternal(int64_t *rowCount, uint32_t userId);
@@ -266,14 +267,14 @@ public:
    bool query(LogFilter *filter, int64_t *rowCount, uint32_t userId);
    StringBuffer buildQuerySql(LogFilter *filter, int64_t maxRecordId, uint32_t userId);
    Table *getData(int64_t startRow, int64_t numRows, bool refresh, uint32_t userId);
-   void getRecordDetails(int64_t recordId, NXCPMessage *msg);
+   void getRecordDetails(int64_t recordId, uint32_t userId, NXCPMessage *msg);
    void getColumnInfo(NXCPMessage *msg);
    const LOG_COLUMN *getColumnDefinition(const TCHAR *name) const;
 
    json_t *getColumnInfoAsJson() const;
    StringBuffer buildPagedQuerySql(LogFilter *filter, int64_t offset, int64_t limit, uint32_t userId);
    json_t *queryAsJson(LogFilter *filter, int64_t offset, int64_t limit, uint32_t userId);
-   uint32_t getRecordAsJson(int64_t recordId, json_t **record);
+   uint32_t getRecordAsJson(int64_t recordId, uint32_t userId, json_t **record);
 };
 
 // API functions
