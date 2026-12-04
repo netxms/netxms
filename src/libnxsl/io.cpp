@@ -186,12 +186,12 @@ NXSL_METHOD_DEFINITION(FILE, writeLine)
    if (!argv[0]->isString())
       return NXSL_ERR_NOT_STRING;
 
-   const TCHAR *s = argv[0]->getValueAsCString();
-   size_t slen = _tcslen(s);
-   if (slen > 0)
+   NXSL_FileHandle *f = static_cast<NXSL_FileHandle*>(object->getData());
+   if (!f->closed)
    {
-      NXSL_FileHandle *f = static_cast<NXSL_FileHandle*>(object->getData());
-      if (!f->closed)
+      const TCHAR *s = argv[0]->getValueAsCString();
+      size_t slen = _tcslen(s);
+      if (slen > 0)
       {
 #ifdef UNICODE
          char *data = MBStringFromWideStringSysLocale(s);
@@ -200,8 +200,8 @@ NXSL_METHOD_DEFINITION(FILE, writeLine)
 #else
          fwrite(s, 1, slen, f->handle);
 #endif
-         fputc('\n', f->handle);
       }
+      fputc('\n', f->handle);
    }
    *result = vm->createValue();
    return 0;
