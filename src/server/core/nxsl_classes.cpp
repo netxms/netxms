@@ -8261,6 +8261,9 @@ NXSL_METHOD_DEFINITION(Alarm, terminate)
  */
 NXSL_METHOD_DEFINITION(Alarm, addComment)
 {
+   if ((argc < 1) || (argc > 2))
+      return NXSL_ERR_INVALID_ARGUMENT_COUNT;
+
    if (!argv[0]->isString())
       return NXSL_ERR_NOT_STRING;
 
