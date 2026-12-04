@@ -204,7 +204,7 @@ static void PollerThread()
    nmea_zero_INFO(&s_nmeaInfo);
    nmea_parser_init(&parser);
 
-   while(!AgentSleepAndCheckForShutdown(30))
+   do
    {
       if (!s_serial.restart())
       {
@@ -234,7 +234,7 @@ static void PollerThread()
             s_nmeaInfoLock.unlock();
          }
       }
-   }
+   } while(!AgentSleepAndCheckForShutdown(30000));
 
    nmea_parser_destroy(&parser);
    nxlog_debug_tag(DEBUG_TAG, 3, _T("GPS poller thread stopped"));
