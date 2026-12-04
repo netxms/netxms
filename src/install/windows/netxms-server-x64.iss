@@ -105,7 +105,7 @@ Source: "..\..\..\out\x64\Release\bin\telegram.ncd"; DestDir: "{app}\lib\ncdrv";
 Source: "..\..\..\out\x64\Release\bin\text2reach.ncd"; DestDir: "{app}\lib\ncdrv"; Flags: ignoreversion signonce; Components: server
 Source: "..\..\..\out\x64\Release\bin\textfile.ncd"; DestDir: "{app}\lib\ncdrv"; Flags: ignoreversion signonce; Components: server
 Source: "..\..\..\out\x64\Release\bin\twilio.ncd"; DestDir: "{app}\lib\ncdrv"; Flags: ignoreversion signonce; Components: server
-Source: "..\..\..\out\x64\Release\bin\webhook.ncd"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: server
+Source: "..\..\..\out\x64\Release\bin\webhook.ncd"; DestDir: "{app}\lib\ncdrv"; Flags: ignoreversion signonce; Components: server
 Source: "..\..\..\out\x64\Release\bin\websms.ncd"; DestDir: "{app}\lib\ncdrv"; Flags: ignoreversion signonce; Components: server
 Source: "..\..\..\out\x64\Release\bin\xmpp.ncd"; DestDir: "{app}\lib\ncdrv"; Flags: ignoreversion signonce; Components: server
 ; Reporting server
@@ -336,6 +336,7 @@ Root: HKLM; Subkey: "Software\NetXMS\Server"; ValueType: string; ValueName: "Con
 [InstallDelete]
 Type: files; Name: "{app}\lib\java\*.jar"
 Type: files; Name: "{app}\bin\mysql.ddr"
+Type: files; Name: "{app}\bin\webhook.ncd"
 Type: files; Name: "{app}\share\mibs\CHECKPOINT-NG-MIB.mib"
 Type: files; Name: "{app}\share\mibs\CISCO-VLAN-BRIDGE-MIB.mib"
 
