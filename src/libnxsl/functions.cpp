@@ -1216,6 +1216,11 @@ int F_SimilarityScore(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM 
    uint32_t l1, l2;
    const TCHAR *s1 = argv[0]->getValueAsString(&l1);
    const TCHAR *s2 = argv[1]->getValueAsString(&l2);
+   if ((l1 == 0) && (l2 == 0))
+   {
+      *result = vm->createValue(1.0);
+      return NXSL_ERR_SUCCESS;
+   }
    size_t distance = CalculateLevenshteinDistance(s1, l1, s2, l2, ignoreCase);
    *result = vm->createValue(1.0 - static_cast<double>(distance) / static_cast<double>(std::max(l1, l2)));
    return NXSL_ERR_SUCCESS;
