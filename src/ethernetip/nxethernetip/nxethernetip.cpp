@@ -522,7 +522,7 @@ retry:
       else if (discoverInstance && (instanceNumber < 16))
       {
          delete response;
-         instanceNumber--;
+         instanceNumber++;
          goto retry;
       }
    }
