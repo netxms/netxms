@@ -3805,6 +3805,10 @@ paths:
                     localMacAddress:
                       type: string
                       description: Local mac address
+                    vendor:
+                      type: string
+                      nullable: true
+                      description: NIC vendor resolved from OUI database, null if unknown
                     localNodeId:
                       type: integer
                       description: Local node id

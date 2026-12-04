@@ -486,6 +486,8 @@ void MacAddressInfo::fillJson(json_t *json, uint32_t userId, bool includeObject,
 {
    // Always present
    json_object_set_new(json, "localMacAddress", json_string_t(m_macAddr.toString(MacAddressNotation::COLON_SEPARATED)));
+   const wchar_t *vendor = FindVendorByMac(m_macAddr);
+   json_object_set_new(json, "vendor", (vendor != nullptr) ? json_string_t(vendor) : json_null());
    switch(m_type)
    {
       case 0:
@@ -525,7 +527,7 @@ void MacAddressInfo::fillJson(json_t *json, uint32_t userId, bool includeObject,
       }
 
       json_object_set_new(json, "interfaceId", json_integer(cp->getId()));
-      if (includeObject && node->checkAccessRights(userId, OBJECT_ACCESS_READ))
+      if (includeObject && cp->checkAccessRights(userId, OBJECT_ACCESS_READ))
          json_object_set_new(json, "interface", createObjectSummary(*cp));
       json_object_set_new(json, "interfaceIndex", json_integer(static_cast<Interface&>(*cp).getIfIndex()));
    }
@@ -548,7 +550,7 @@ void MacAddressInfo::fillJson(json_t *json, uint32_t userId, bool includeObject,
          if (includeObject && iface->checkAccessRights(userId, OBJECT_ACCESS_READ))
             json_object_set_new(json, "localInterface", createObjectSummary(*iface));
          shared_ptr<NetObj> node = FindObjectById(iface->getParentNodeId());
-         if (includeObject && node->checkAccessRights(userId, OBJECT_ACCESS_READ))
+         if (includeObject && (node != nullptr) && node->checkAccessRights(userId, OBJECT_ACCESS_READ))
             json_object_set_new(json, "localNode", createObjectSummary(*node));
       }
       else if (m_owner->getObjectClass() == OBJECT_ACCESSPOINT)
