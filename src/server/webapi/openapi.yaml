@@ -23875,8 +23875,10 @@ components:
             configured as `auto`.
           properties:
             generatedAt:
-              type: integer
-              description: Time when settings were generated (Unix timestamp)
+              type: string
+              format: date-time
+              nullable: true
+              description: Time when settings were generated
             sensitivity:
               type: number
             direction:

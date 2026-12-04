@@ -668,6 +668,7 @@ protected:
    void setAnomalyProfileInternal(const shared_ptr<AnomalyModel>& model, json_t *tuning, time_t timestamp);
    void setAnomalyProfileFromJson(json_t *profile, time_t timestamp);
    void updateAnomalyEffectiveSettings();
+   void onAnomalyConfigurationChange();
    void clearAnomalyScore();
    void requestAnomalyModelTraining();
    void checkForAnomaly(Timestamp timestamp, const ItemValue& value);

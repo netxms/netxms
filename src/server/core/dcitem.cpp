@@ -1207,8 +1207,7 @@ bool DCItem::updateFromMessage(const NXCPMessage& msg, uint32_t *numMaps, uint32
       m_anomalySettings = AnomalySettings(anomalySettings);
       json_decref(anomalySettings);
    }
-   normalizeAnomalyDetectionFlags();
-   updateAnomalyEffectiveSettings();
+   onAnomalyConfigurationChange();
 
    // Update thresholds
    uint32_t numThresholds = msg.getFieldAsUInt32(VID_NUM_THRESHOLDS);
@@ -3174,7 +3173,7 @@ void DCItem::updateFromTemplate(DCObject *src)
 	m_unitName = item->m_unitName;
 	m_mappingTableId = item->m_mappingTableId;
    m_anomalySettings = item->m_anomalySettings;
-   updateAnomalyEffectiveSettings();
+   onAnomalyConfigurationChange();
 
    // Copy thresholds
    // ***************************
@@ -3686,8 +3685,7 @@ uint32_t DCItem::updateFromJSON(json_t *json, bool create)
       unlock();
       return RCC_INVALID_ARGUMENT;
    }
-   normalizeAnomalyDetectionFlags();
-   updateAnomalyEffectiveSettings();
+   onAnomalyConfigurationChange();
 
    // Thresholds: whole-array replace, matching existing entries by id to preserve runtime state
    json_t *thresholdsArray = json_object_get(json, "thresholds");
@@ -4059,6 +4057,18 @@ void DCItem::updateAnomalyEffectiveSettings()
 }
 
 /**
+ * Process change of anomaly detection configuration (flags or settings). Model for changed configuration
+ * is requested on next collected value, even if training was already requested recently (see
+ * requestAnomalyModelTraining). Should be called with DCI locked.
+ */
+void DCItem::onAnomalyConfigurationChange()
+{
+   normalizeAnomalyDetectionFlags();
+   updateAnomalyEffectiveSettings();
+   m_anomalyTrainingRequestTime = 0;
+}
+
+/**
  * Enable or disable anomaly detection and LLM tuning of its settings (flags DCF_DETECT_ANOMALIES and
  * DCF_ANOMALY_LLM_TUNING, other flags are not changed)
  */
@@ -4066,8 +4076,7 @@ void DCItem::setAnomalyDetectionFlags(uint32_t flags)
 {
    lock();
    m_flags = (m_flags & ~(DCF_DETECT_ANOMALIES | DCF_ANOMALY_LLM_TUNING)) | (flags & (DCF_DETECT_ANOMALIES | DCF_ANOMALY_LLM_TUNING));
-   normalizeAnomalyDetectionFlags();
-   updateAnomalyEffectiveSettings();
+   onAnomalyConfigurationChange();
    unlock();
 }
 
@@ -4094,7 +4103,7 @@ bool DCItem::updateAnomalySettings(json_t *update)
    if (valid)
    {
       m_anomalySettings = AnomalySettings(settings);
-      updateAnomalyEffectiveSettings();
+      onAnomalyConfigurationChange();
    }
    json_decref(settings);
    unlock();
@@ -4321,7 +4330,7 @@ void DCItem::reloadAnomalyProfile(json_t *profile, time_t timestamp, time_t base
 #define ANOMALY_MODEL_MAX_AGE                172800
 
 /**
- * Minimum interval between model training requests made by DCI itself, in seconds
+ * Minimum interval between model training requests made by DCI itself for same configuration, in seconds
  */
 #define ANOMALY_TRAINING_REQUEST_INTERVAL    3600
 
@@ -4361,6 +4370,11 @@ void DCItem::checkForAnomaly(Timestamp timestamp, const ItemValue& value)
       {
          m_anomalyModel.reset();
          m_anomalyProfileTimestamp = 0;
+
+         // Owning object could be saved after detection was disabled but before model is dropped here
+         wchar_t query[256];
+         nx_swprintf(query, 256, L"UPDATE items SET anomaly_profile=NULL,anomaly_profile_timestamp=0 WHERE item_id=%u", m_id);
+         QueueSQLRequest(query);
       }
       if (m_anomalyState.lastTimestamp != 0)
       {
@@ -4491,7 +4505,11 @@ void DCItem::addAnomalyModelStateToJson(json_t *json) const
    if (m_anomalyBaselineStart != 0)
       json_object_set_new(json, "baselineStart", json_time_string(m_anomalyBaselineStart));
    if (m_anomalyTuning != nullptr)
-      json_object_set_new(json, "tuning", json_deep_copy(m_anomalyTuning));
+   {
+      json_t *tuning = json_deep_copy(m_anomalyTuning);
+      json_object_set_new(tuning, "generatedAt", json_time_string(json_object_get_time(m_anomalyTuning, "generatedAt")));
+      json_object_set_new(json, "tuning", tuning);
+   }
    if (m_anomalyModel != nullptr)
    {
       json_t *model = json_object();
