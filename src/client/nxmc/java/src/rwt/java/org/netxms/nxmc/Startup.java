@@ -80,6 +80,7 @@ import org.netxms.nxmc.modules.datacollection.MappingTableCache;
 import org.netxms.nxmc.modules.datacollection.widgets.helpers.DataCollectionDisplayInfo;
 import org.netxms.nxmc.modules.logviewer.LogDescriptorRegistry;
 import org.netxms.nxmc.modules.networkmaps.views.AdHocPredefinedMapView;
+import org.netxms.nxmc.modules.objects.MaintenanceTimePeriods;
 import org.netxms.nxmc.modules.objects.ObjectIcons;
 import org.netxms.nxmc.modules.objecttools.ObjectToolsCache;
 import org.netxms.nxmc.modules.snmp.shared.MibCache;
@@ -309,6 +310,7 @@ public class Startup implements EntryPoint, StartupParameters
          MessageDialogHelper.openInformation(null, i18n.tr("Language"),
                i18n.tr("Language selected in your user preferences ({0}) differs from the current one. You have to reload the page for the change to take effect.", serverLanguage));
       }
+      MaintenanceTimePeriods.init(session);
       if (popoutId == null)
       {
          // Client session level data is shared with pop-out windows through registry and should be initialized only once.
