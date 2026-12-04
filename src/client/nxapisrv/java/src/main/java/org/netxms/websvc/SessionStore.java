@@ -117,11 +117,14 @@ public class SessionStore
     * Unregister session.
     *
     * @param guid session token UUID
+    * @return true if session was registered
     */
-   public synchronized void unregisterSession(UUID guid)
+   public synchronized boolean unregisterSession(UUID guid)
    {
-      sessions.remove(guid);
+      if (sessions.remove(guid) == null)
+         return false;
       log.info("Session " + guid + " unregistered");
+      return true;
    }
 
    /**
@@ -143,29 +146,44 @@ public class SessionStore
    }
 
    /**
-    * Check active sessions
+    * Check active sessions. Store is locked only while expired sessions are removed from it; keepalive exchange and session
+    * disconnect can take up to command timeout for each session and are done without lock, so API requests are not blocked.
     */
-   private synchronized void checkSessions()
+   private void checkSessions()
    {
-      long now = System.currentTimeMillis();
-      List<UUID> disconnectedSessions = new ArrayList<UUID>();
-      for(SessionToken s : sessions.values())
+      List<SessionToken> expiredSessions = new ArrayList<SessionToken>();
+      List<SessionToken> activeSessions = new ArrayList<SessionToken>();
+      synchronized(this)
       {
-         if (now - s.getActivityTimestamp() > properties.getSessionTimeout())
+         long now = System.currentTimeMillis();
+         for(SessionToken s : sessions.values())
+         {
+            if (now - s.getActivityTimestamp() > properties.getSessionTimeout())
+               expiredSessions.add(s);
+            else
+               activeSessions.add(s);
+         }
+
+         // Expired sessions are removed before lock is released, so request cannot attach to session that is being disconnected
+         for(SessionToken s : expiredSessions)
          {
             log.info("Session " + s.getSessionHandle() + " disconnected by inactivity timeout");
-            s.getSession().disconnect();
-            disconnectedSessions.add(s.getSessionHandle());
-         }
-         else if (!s.getSession().checkConnection())
-         {
-            log.info("Session " + s.getSessionHandle() + " removed due to communication failure");
-            s.getSession().disconnect();
-            disconnectedSessions.add(s.getSessionHandle());
+            unregisterSession(s.getSessionHandle());
          }
       }
-      
-      for(UUID u : disconnectedSessions)
-         unregisterSession(u);
+
+      for(SessionToken s : expiredSessions)
+         s.getSession().disconnect();
+
+      for(SessionToken s : activeSessions)
+      {
+         if (!s.getSession().checkConnection())
+         {
+            // Session could be already unregistered by logout request or by disconnect notification handler
+            if (unregisterSession(s.getSessionHandle()))
+               log.info("Session " + s.getSessionHandle() + " removed due to communication failure");
+            s.getSession().disconnect();
+         }
+      }
    }
 }
