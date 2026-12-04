@@ -194,8 +194,11 @@ static LONG GetDirInfo(const char *path, const char *pattern, bool isRecursive, 
    // Filters ignored in this case
    if (!S_ISDIR(fileInfo.st_mode))
    {
-      llFileSize += static_cast<uint64_t>(fileInfo.st_size);
-      uFileCount++;
+      if (countFiles)
+      {
+         llFileSize += static_cast<uint64_t>(fileInfo.st_size);
+         uFileCount++;
+      }
       return SYSINFO_RC_SUCCESS;
    }
 
