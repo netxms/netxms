@@ -5160,8 +5160,9 @@ NXSL_Value *NXSL_InterfaceClass::getAttr(NXSL_Object *object, const NXSL_Identif
 				else
 				{
 					value = vm->createValue();
-					nxlog_debug_tag(_T("nxsl.objects"), 4, _T("NXSL::Interface::peerInterface(%s [%u]): parentNode=% [%u] peerNode=%s [%u]"),
-                     iface->getName(), iface->getId(), parentNode->getName(), parentNode->getId(), peerNode->getName(), peerNode->getId());
+					nxlog_debug_tag(_T("nxsl.objects"), 4, _T("NXSL::Interface::peerInterface(%s [%u]): parentNode=%s [%u] peerNode=%s [%u]"),
+                     iface->getName(), iface->getId(), (parentNode != nullptr) ? parentNode->getName() : L"(null)", (parentNode != nullptr) ? parentNode->getId() : 0,
+                     (peerNode != nullptr) ? peerNode->getName() : L"(null)", (peerNode != nullptr) ? peerNode->getId() : 0);
 				}
 			}
 			else
@@ -5337,8 +5338,9 @@ NXSL_Value* NXSL_AccessPointClass::getAttr(NXSL_Object* object, const NXSL_Ident
             else
             {
                value = vm->createValue();
-               nxlog_debug_tag(_T("nxsl.objects"), 4, _T("NXSL::AccessPoint::peerInterface(%s [%u]): parentNode=% [%u] peerNode=%s [%u]"),
-                     ap->getName(), ap->getId(), parentNode->getName(), parentNode->getId(), peerNode->getName(), peerNode->getId());
+               nxlog_debug_tag(_T("nxsl.objects"), 4, _T("NXSL::AccessPoint::peerInterface(%s [%u]): parentNode=%s [%u] peerNode=%s [%u]"),
+                     ap->getName(), ap->getId(), (parentNode != nullptr) ? parentNode->getName() : L"(null)", (parentNode != nullptr) ? parentNode->getId() : 0,
+                     (peerNode != nullptr) ? peerNode->getName() : L"(null)", (peerNode != nullptr) ? peerNode->getId() : 0);
             }
          }
          else
