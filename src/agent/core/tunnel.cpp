@@ -30,6 +30,17 @@
 
 #define REQUEST_TIMEOUT	10000
 
+#if OPENSSL_VERSION_NUMBER < 0x10100000L
+static inline ASN1_TIME *X509_getm_notBefore(const X509 *x)
+{
+   return X509_get_notBefore(x);
+}
+
+static inline ASN1_TIME *X509_getm_notAfter(const X509 *x)
+{
+   return X509_get_notAfter(x);
+}
+#endif
 
 /**
  * Check if server address is valid
@@ -1948,8 +1959,8 @@ static bool GenerateListenerCertificate(X509 **pcert, EVP_PKEY **pkey)
       BN_to_ASN1_INTEGER(serial, X509_get_serialNumber(cert));
       BN_free(serial);
 
-      X509_gmtime_adj(X509_get_notBefore(cert), -86400);  // one day back to compensate possible clock skew
-      X509_gmtime_adj(X509_get_notAfter(cert), 3650 * 86400);
+      X509_gmtime_adj(X509_getm_notBefore(cert), -86400);  // one day back to compensate possible clock skew
+      X509_gmtime_adj(X509_getm_notAfter(cert), 3650 * 86400);
 
       char cn[64];
       g_agentId.toStringA(cn);
