@@ -780,6 +780,7 @@ __PACK_END__
 #define CMD_GET_AGENT_LOG_FILE            0x023D
 #define CMD_GET_FIRMWARE_PLATFORMS        0x023E
 #define CMD_GET_LINK_LAYER_NEIGHBORS      0x023F
+#define CMD_MOVE_OBJECT                   0x0240
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101

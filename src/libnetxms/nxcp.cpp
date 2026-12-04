@@ -618,7 +618,8 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_GET_DHCP_LEASES"),
       _T("CMD_GET_AGENT_LOG_FILE"),
       _T("CMD_GET_FIRMWARE_PLATFORMS"),
-      _T("CMD_GET_LINK_LAYER_NEIGHBORS")
+      _T("CMD_GET_LINK_LAYER_NEIGHBORS"),
+      _T("CMD_MOVE_OBJECT")
    };
    static const TCHAR *reportingMessageNames[] =
    {
@@ -634,7 +635,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_RS_DEPLOY_REPORT_PACKAGE")
    };
 
-   if ((code >= CMD_LOGIN) && (code <= CMD_GET_LINK_LAYER_NEIGHBORS))
+   if ((code >= CMD_LOGIN) && (code <= CMD_MOVE_OBJECT))
    {
       _tcscpy(buffer, messageNames[code - CMD_LOGIN]);
    }

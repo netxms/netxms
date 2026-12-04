@@ -2651,18 +2651,19 @@ bool IsValidParentClass(int childClass, int parentClass)
 /**
  * Validate binding of existing child object to parent object: class compatibility
  * (IsValidParentClass), loop check (parent must not be the child itself or one of its descendants),
- * then object-specific hierarchy rules (NetObj::validateParent).
+ * then object-specific hierarchy rules (NetObj::validateParent). If replacedParent is not null,
+ * binding is part of object move and hierarchy rules treat replacedParent as already removed.
  * Returns RCC_SUCCESS if binding is allowed, RCC_INCOMPATIBLE_OPERATION for class mismatch,
  * RCC_OBJECT_LOOP if binding would create a loop, or RCC_OBJECT_HIERARCHY_VIOLATION when
  * object-specific rules reject it.
  */
-uint32_t NXCORE_EXPORTABLE ValidateObjectBinding(const NetObj& child, const NetObj& parent)
+uint32_t NXCORE_EXPORTABLE ValidateObjectBinding(const NetObj& child, const NetObj& parent, const NetObj *replacedParent)
 {
    if (!IsValidParentClass(child.getObjectClass(), parent.getObjectClass()))
       return RCC_INCOMPATIBLE_OPERATION;
    if ((child.getId() == parent.getId()) || child.isChild(parent.getId()))
       return RCC_OBJECT_LOOP;
-   return child.validateParent(parent);
+   return child.validateParent(parent, replacedParent);
 }
 
 /**
@@ -3269,6 +3270,51 @@ uint32_t NXCORE_EXPORTABLE ChangeObjectBinding(const shared_ptr<NetObj>& parent,
       rcc = RCC_INVALID_ARGUMENT;
    }
    return rcc;
+}
+
+/**
+ * Move object from one parent to another in single operation. Shared implementation used by both
+ * the NXCP client session handler and the WebAPI. Binding to new parent is validated as if old parent
+ * was already removed, so object can be moved where hierarchy rules allow only one parent of given class
+ * (for example rack between rooms). Object always keeps the link to old parent if move fails. Template
+ * and cluster links are not part of object hierarchy and cannot be moved. Writes audit log entries on
+ * success. The caller is responsible for access control checks.
+ */
+uint32_t NXCORE_EXPORTABLE MoveObject(const shared_ptr<NetObj>& object, const shared_ptr<NetObj>& oldParent, const shared_ptr<NetObj>& newParent,
+      GenericClientSession *session)
+{
+   int oldParentClass = oldParent->getObjectClass();
+   int newParentClass = newParent->getObjectClass();
+   if ((oldParentClass == OBJECT_TEMPLATE) || (oldParentClass == OBJECT_CLUSTER) || (newParentClass == OBJECT_TEMPLATE) || (newParentClass == OBJECT_CLUSTER) ||
+       !IsValidParentClass(object->getObjectClass(), oldParentClass))
+      return RCC_INCOMPATIBLE_OPERATION;
+
+   if (!object->isDirectParent(oldParent->getId()))
+      return RCC_INVALID_ARGUMENT;
+
+   if (newParent->getId() == oldParent->getId())
+      return RCC_SUCCESS;
+
+   uint32_t rcc = ValidateObjectBinding(*object, *newParent, oldParent.get());
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   if (!NetObj::moveObject(object, oldParent, newParent))
+      return RCC_INVALID_OBJECT_ID;
+
+   oldParent->calculateCompoundStatus();
+   newParent->calculateCompoundStatus();
+
+   session->writeAuditLog(AUDIT_OBJECTS, true, object->getId(), L"%s %s [%u] moved from %s %s [%u] to %s %s [%u]",
+         object->getObjectClassName(), object->getName(), object->getId(), oldParent->getObjectClassName(), oldParent->getName(), oldParent->getId(),
+         newParent->getObjectClassName(), newParent->getName(), newParent->getId());
+   session->writeAuditLog(AUDIT_OBJECTS, true, oldParent->getId(), L"%s %s [%u] moved out of %s %s [%u] to %s %s [%u]",
+         object->getObjectClassName(), object->getName(), object->getId(), oldParent->getObjectClassName(), oldParent->getName(), oldParent->getId(),
+         newParent->getObjectClassName(), newParent->getName(), newParent->getId());
+   session->writeAuditLog(AUDIT_OBJECTS, true, newParent->getId(), L"%s %s [%u] moved into %s %s [%u] from %s %s [%u]",
+         object->getObjectClassName(), object->getName(), object->getId(), newParent->getObjectClassName(), newParent->getName(), newParent->getId(),
+         oldParent->getObjectClassName(), oldParent->getName(), oldParent->getId());
+   return RCC_SUCCESS;
 }
 
 /**

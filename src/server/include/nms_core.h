@@ -726,6 +726,7 @@ private:
    void getMIBFile(const NXCPMessage& request);
    void createObject(const NXCPMessage& request);
    void changeObjectBinding(const NXCPMessage& request, bool bind);
+   void moveObject(const NXCPMessage& request);
    void deleteObject(const NXCPMessage& request);
    void decommissionNode(const NXCPMessage& request);
    void getAlarms(const NXCPMessage& request);

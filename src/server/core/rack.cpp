@@ -246,8 +246,9 @@ void Rack::leaveMaintenanceMode(uint32_t userId)
 
 /**
  * Validate binding to given parent. Rack may have at most one cooling zone parent and at most one room parent.
+ * Replaced parent is treated as already removed, so rack can be moved from one room or cooling zone to another.
  */
-uint32_t Rack::validateParent(const NetObj& parent) const
+uint32_t Rack::validateParent(const NetObj& parent, const NetObj *replacedParent) const
 {
    int parentClass = parent.getObjectClass();
    if ((parentClass != OBJECT_COOLINGZONE) && (parentClass != OBJECT_ROOM))
@@ -258,7 +259,7 @@ uint32_t Rack::validateParent(const NetObj& parent) const
    for(int i = 0; i < getParentList().size(); i++)
    {
       NetObj *p = getParentList().get(i);
-      if ((p->getObjectClass() == parentClass) && (p->getId() != parent.getId()))
+      if ((p->getObjectClass() == parentClass) && (p->getId() != parent.getId()) && ((replacedParent == nullptr) || (p->getId() != replacedParent->getId())))
       {
          rcc = RCC_OBJECT_HIERARCHY_VIOLATION;
          break;

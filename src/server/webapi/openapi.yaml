@@ -7618,6 +7618,66 @@ paths:
         - BearerAuth: []
       tags:
         - Objects
+  /v1/objects/{object-id}/move:
+    post:
+      operationId: moveObject
+      summary: Move object to another parent
+      description: >-
+        Move the object from one parent to another in a single operation. The object is removed from the old parent
+        and then added to the new parent; clients are notified about the change only after the object is added to the
+        new parent. Binding to the new parent is validated as if the old parent was already removed, so the object can
+        be moved where hierarchy rules allow only one parent of a given class (for example a rack or cooling zone
+        member between rooms or cooling zones, or a power domain between facilities and power domains). If the move
+        fails the object stays with the old parent. Template and cluster links cannot be moved. Requires modify access
+        to the object and to both parents.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: ID of the object to move
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - oldParentId
+                - newParentId
+              properties:
+                oldParentId:
+                  type: integer
+                  description: ID of the current parent object to move the object from
+                newParentId:
+                  type: integer
+                  description: ID of the parent object to move the object to
+      responses:
+        '200':
+          description: Object moved successfully, or old and new parent are the same object. Returns full details of the object.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObjectDetails'
+        '400':
+          description: >-
+            Missing request property, old or new parent does not exist, object is not a direct child of the old parent,
+            or the object cannot be a child of the new parent (incompatible classes, template or cluster parent)
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have modify access to the object or to one of the parents
+        '404':
+          description: Object with given ID does not exist
+        '409':
+          description: >-
+            Move would create a loop or violates object hierarchy rules, or the object or the new parent is being
+            deleted
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
   /v1/objects/{object-id}/device-config-backups:
     get:
       operationId: listDeviceConfigBackups

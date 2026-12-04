@@ -591,6 +591,7 @@ public class NXCPCodes
    public static final int CMD_GET_AGENT_LOG_FILE = 0x023D;
    public static final int CMD_GET_FIRMWARE_PLATFORMS = 0x023E;
    public static final int CMD_GET_LINK_LAYER_NEIGHBORS = 0x023F;
+   public static final int CMD_MOVE_OBJECT = 0x0240;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;

@@ -8997,6 +8997,27 @@ public class NXCSession
    }
 
    /**
+    * Move object from one parent to another in single operation. Binding to new parent is validated by server as if
+    * object was already removed from old parent, so object can be moved where hierarchy rules allow only one parent of
+    * given class (for example rack between rooms). Template and cluster links cannot be moved.
+    *
+    * @param objectId ID of object to move
+    * @param oldParentId ID of current parent object
+    * @param newParentId ID of new parent object
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void moveObject(final long objectId, final long oldParentId, final long newParentId) throws IOException, NXCException
+   {
+      NXCPMessage msg = newMessage(NXCPCodes.CMD_MOVE_OBJECT);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, objectId);
+      msg.setFieldUInt32(NXCPCodes.VID_SOURCE_OBJECT_ID, oldParentId);
+      msg.setFieldUInt32(NXCPCodes.VID_DESTINATION_OBJECT_ID, newParentId);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
     * Remove data collection template from node.
     *
     * @param templateId template object identifier

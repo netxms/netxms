@@ -1268,6 +1268,9 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_UNBIND_OBJECT:
          changeObjectBinding(*request, false);
          break;
+      case CMD_MOVE_OBJECT:
+         moveObject(*request);
+         break;
       case CMD_ADD_CLUSTER_NODE:
          addClusterNode(*request);
          break;
@@ -7691,6 +7694,40 @@ void ClientSession::changeObjectBinding(const NXCPMessage& request, bool bind)
       else
       {
          response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      }
+   }
+   else
+   {
+      response.setField(VID_RCC, RCC_INVALID_OBJECT_ID);
+   }
+
+   sendMessage(response);
+}
+
+/**
+ * Move object from one parent to another
+ */
+void ClientSession::moveObject(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+
+   shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
+   shared_ptr<NetObj> oldParent = FindObjectById(request.getFieldAsUInt32(VID_SOURCE_OBJECT_ID));
+   shared_ptr<NetObj> newParent = FindObjectById(request.getFieldAsUInt32(VID_DESTINATION_OBJECT_ID));
+   if ((object != nullptr) && (oldParent != nullptr) && (newParent != nullptr))
+   {
+      // User should have modify access to object and both parents
+      if (object->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY) &&
+          oldParent->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY) &&
+          newParent->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY))
+      {
+         response.setField(VID_RCC, MoveObject(object, oldParent, newParent, this));
+      }
+      else
+      {
+         response.setField(VID_RCC, RCC_ACCESS_DENIED);
+         writeAuditLog(AUDIT_OBJECTS, false, object->getId(), L"Access denied on moving object %s [%u] from %s [%u] to %s [%u]",
+               object->getName(), object->getId(), oldParent->getName(), oldParent->getId(), newParent->getName(), newParent->getId());
       }
    }
    else

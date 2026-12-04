@@ -74,6 +74,7 @@ NetObj::NetObj() : NObject(), m_mutexProperties(MutexType::FAST), m_dashboards(0
    m_comments = nullptr;
    m_commentsSource = nullptr;
    m_modified = 0;
+   m_notificationHold = 0;
    m_isDeleted = false;
    m_isDeleteInitiated = false;
    m_isUnpublished = false;
@@ -229,6 +230,33 @@ void NetObj::unlinkObjects(NetObj *parent, NetObj *child)
    child->notifyClientsOnAccessChange();
    nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 7, _T("NetObj::unlinkObjects: parent=%s [%u]; child=%s [%u]"), parent->m_name, parent->m_id, child->m_name, child->m_id);
    CALL_ALL_MODULES(pfOnObjectRelationChange, (*parent, *child, false));
+}
+
+/**
+ * Move object from one parent to another. Object is unlinked from old parent first, so that
+ * inherited custom attributes of the old parent are removed before those of the new parent are
+ * added. Client notifications on changes of moved object (including access change notification) are
+ * held until object is linked to new parent, so clients never see it in the intermediate state without
+ * that parent. Binding validity and access rights should be checked by caller. If new parent cannot be
+ * linked (deletion of new parent or moved object has started), object is linked back to old parent and
+ * false is returned.
+ */
+bool NetObj::moveObject(const shared_ptr<NetObj>& object, const shared_ptr<NetObj>& oldParent, const shared_ptr<NetObj>& newParent)
+{
+   InterlockedIncrement(&object->m_notificationHold);
+   unlinkObjects(oldParent.get(), object.get());
+   bool success = linkObjects(newParent, object);
+   if (!success && !linkObjects(oldParent, object))
+   {
+      nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 4, L"NetObj::moveObject: cannot link %s [%u] to new parent %s [%u] or back to old parent %s [%u]",
+            object->m_name, object->m_id, newParent->m_name, newParent->m_id, oldParent->m_name, oldParent->m_id);
+   }
+   InterlockedDecrement(&object->m_notificationHold);
+
+   // Access change notification queues moved object (and its subtree) unconditionally,
+   // so it also covers any regular change notification held during the move
+   object->notifyClientsOnAccessChange();
+   return success;
 }
 
 /**
@@ -1995,8 +2023,8 @@ void NetObj::setModified(uint32_t flags, bool notify)
       m_timestamp = time(nullptr);
    }
 
-   // Send event to all connected clients
-   if (notify && !m_isUnpublished)
+   // Send event to all connected clients. Notification held during object move is sent by NetObj::moveObject() when move is complete.
+   if (notify && !m_isUnpublished && (m_notificationHold == 0))
    {
       nxlog_debug_tag(_T("obj.notify"), 7, _T("Sending object change notification for %s [%u] (flags=0x%08X)"), m_name, m_id, flags);
       shared_ptr<NetObj> object = self();
@@ -2670,7 +2698,7 @@ static std::atomic<uint64_t> s_accessChangeSequence{0};
  */
 void NetObj::notifyClientsOnAccessChange()
 {
-   if (g_modificationsLocked || m_isUnpublished)
+   if (g_modificationsLocked || m_isUnpublished || (m_notificationHold != 0))
       return;
 
    auto affected = make_shared<SharedObjectArray<NetObj>>(0, 64);
@@ -3580,9 +3608,12 @@ bool NetObj::isContainerObject() const
 /**
  * Validate binding of this object to given parent object beyond class compatibility
  * (which is checked by IsValidParentClass()). Called before this object is linked to the
- * parent, with no object locks held. Default implementation accepts any parent.
+ * parent, with no object locks held. If replacedParent is not null, binding is part of an
+ * object move and replacedParent (current parent of this object) is removed before the new
+ * parent is linked; implementation should treat it as already removed. Default implementation
+ * accepts any parent.
  */
-uint32_t NetObj::validateParent(const NetObj& parent) const
+uint32_t NetObj::validateParent(const NetObj& parent, const NetObj *replacedParent) const
 {
    return RCC_SUCCESS;
 }

@@ -304,12 +304,36 @@ uint32_t PowerDomain::modifyFromJSONInternal(json_t *json, GenericClientSession 
 /**
  * Context of a pending binding: the edge child -> parent is treated as existing
  * while the hierarchy rule is evaluated, before the objects are actually linked.
+ * When the binding replaces an existing parent of the child (object move), the edge
+ * child -> replacedParent is treated as already removed.
  */
 struct PendingBinding
 {
    const NetObj *child;
    const NetObj *parent;
+   const NetObj *replacedParent;
 };
+
+/**
+ * Get direct parents of given class of given object, without the parent replaced by pending binding.
+ * The new parent of pending binding is not included.
+ */
+static unique_ptr<SharedObjectArray<NetObj>> GetParents(const NetObj& object, int objectClass, const PendingBinding& binding)
+{
+   unique_ptr<SharedObjectArray<NetObj>> parents = object.getParents(objectClass);
+   if ((binding.replacedParent != nullptr) && (binding.child->getId() == object.getId()))
+   {
+      for(int i = 0; i < parents->size(); i++)
+      {
+         if (parents->get(i)->getId() == binding.replacedParent->getId())
+         {
+            parents->remove(i);
+            break;
+         }
+      }
+   }
+   return parents;
+}
 
 /**
  * Check if given object has facility with given ID among its direct parents,
@@ -320,7 +344,7 @@ static bool HasDirectFacilityParent(const NetObj& object, uint32_t facilityId, c
    if ((binding.child->getId() == object.getId()) && (binding.parent->getObjectClass() == OBJECT_FACILITY) && (binding.parent->getId() == facilityId))
       return true;
 
-   unique_ptr<SharedObjectArray<NetObj>> parents = object.getParents(OBJECT_FACILITY);
+   unique_ptr<SharedObjectArray<NetObj>> parents = GetParents(object, OBJECT_FACILITY, binding);
    for(int i = 0; i < parents->size(); i++)
       if (parents->get(i)->getId() == facilityId)
          return true;
@@ -346,7 +370,7 @@ static bool HasConflictingFacilityViaPowerDomains(const NetObj& domain, const Ne
           !HasDirectFacilityParent(domain, binding.parent->getId(), binding))
          return true;
 
-      unique_ptr<SharedObjectArray<NetObj>> facilities = object.getParents(OBJECT_FACILITY);
+      unique_ptr<SharedObjectArray<NetObj>> facilities = GetParents(object, OBJECT_FACILITY, binding);
       for(int i = 0; i < facilities->size(); i++)
          if (!HasDirectFacilityParent(domain, facilities->get(i)->getId(), binding))
             return true;
@@ -356,7 +380,7 @@ static bool HasConflictingFacilityViaPowerDomains(const NetObj& domain, const Ne
        HasConflictingFacilityViaPowerDomains(domain, *binding.parent, binding, visited))
       return true;
 
-   unique_ptr<SharedObjectArray<NetObj>> parents = object.getParents(OBJECT_POWERDOMAIN);
+   unique_ptr<SharedObjectArray<NetObj>> parents = GetParents(object, OBJECT_POWERDOMAIN, binding);
    for(int i = 0; i < parents->size(); i++)
       if (HasConflictingFacilityViaPowerDomains(domain, *parents->get(i), binding, visited))
          return true;
@@ -371,7 +395,7 @@ static bool HasConflictingFacilityViaPowerDomains(const NetObj& domain, const Ne
 static bool IsPowerDomainHierarchyValid(const NetObj& domain, const PendingBinding& binding)
 {
    bool hasFacilityParent = ((binding.child->getId() == domain.getId()) && (binding.parent->getObjectClass() == OBJECT_FACILITY)) ||
-         (domain.getParents(OBJECT_FACILITY)->size() > 0);
+         (GetParents(domain, OBJECT_FACILITY, binding)->size() > 0);
    if (!hasFacilityParent)
       return true;   // Facility membership is inherited through power domain parents only, no conflict possible
 
@@ -382,14 +406,16 @@ static bool IsPowerDomainHierarchyValid(const NetObj& domain, const PendingBindi
 /**
  * Validate binding to given parent. New facility or power domain parent changes facility
  * lineage of this domain and of every power domain below it, so the rule is checked for
- * this object and all its power domain descendants.
+ * this object and all its power domain descendants. Replaced parent is treated as already
+ * removed. Removal of a parent alone never creates a conflict, so only bindings to a facility
+ * or power domain are checked.
  */
-uint32_t PowerDomain::validateParent(const NetObj& parent) const
+uint32_t PowerDomain::validateParent(const NetObj& parent, const NetObj *replacedParent) const
 {
    if ((parent.getObjectClass() != OBJECT_FACILITY) && (parent.getObjectClass() != OBJECT_POWERDOMAIN))
       return RCC_SUCCESS;
 
-   PendingBinding binding = { this, &parent };
+   PendingBinding binding = { this, &parent, replacedParent };
    if (!IsPowerDomainHierarchyValid(*this, binding))
       return RCC_OBJECT_HIERARCHY_VIOLATION;
 

@@ -749,9 +749,10 @@ public class ObjectBrowser extends NavigationView
          protected void run(IProgressMonitor monitor) throws Exception
          {
             long objectId = ((AbstractObject)movableObject).getObjectId();
-            session.bindObject(destination.getObjectId(), objectId);
             if (move)
-               session.unbindObject(source.getObjectId(), objectId);
+               session.moveObject(objectId, source.getObjectId(), destination.getObjectId());
+            else
+               session.bindObject(destination.getObjectId(), objectId);
          }
 
          @Override

@@ -956,3 +956,101 @@ int H_ObjectUnbindChild(Context *context)
 
    return 204;
 }
+
+/**
+ * Load parent object referenced by given property of request document for object move and check that
+ * the caller has modify access on it. On failure returns nullptr and writes the matching HTTP status
+ * code (400 / 403) to *httpCode.
+ */
+static shared_ptr<NetObj> LoadParentForMove(Context *context, json_t *request, const char *property, int *httpCode)
+{
+   uint32_t id = json_object_get_uint32(request, property);
+   shared_ptr<NetObj> parent = (id != 0) ? FindObjectById(id) : shared_ptr<NetObj>();
+   if ((parent == nullptr) || parent->isUnpublished() || parent->isDeleted())
+   {
+      wchar_t message[256];
+      nx_swprintf(message, 256, L"Property %hs must contain ID of existing object", property);
+      context->setErrorResponse(message);
+      *httpCode = 400;
+      return shared_ptr<NetObj>();
+   }
+
+   if (!parent->checkAccessRights(context->getUserId(), OBJECT_ACCESS_MODIFY))
+   {
+      context->writeAuditLog(AUDIT_OBJECTS, false, parent->getId(),
+         L"Access denied on modification of object %s [%u]", parent->getName(), parent->getId());
+      *httpCode = 403;
+      return shared_ptr<NetObj>();
+   }
+
+   return parent;
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/move
+ * Moves the object from one parent (property "oldParentId" of request document) to another
+ * (property "newParentId") in a single operation. Binding to the new parent is validated as if the
+ * old parent was already removed, so the object can be moved where hierarchy rules allow only one
+ * parent of a given class (for example a rack between rooms). Requires modify access on the object
+ * and on both parents.
+ */
+int H_ObjectMove(Context *context)
+{
+   int httpCode = 0;
+   shared_ptr<NetObj> object = LoadObjectForModify(context, OBJECT_ACCESS_MODIFY, &httpCode);
+   if (object == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   if (!json_is_object(request))
+   {
+      context->setErrorResponse("Request body must be a JSON object with properties oldParentId and newParentId");
+      return 400;
+   }
+
+   shared_ptr<NetObj> oldParent = LoadParentForMove(context, request, "oldParentId", &httpCode);
+   if (oldParent == nullptr)
+      return httpCode;
+
+   shared_ptr<NetObj> newParent = LoadParentForMove(context, request, "newParentId", &httpCode);
+   if (newParent == nullptr)
+      return httpCode;
+
+   wchar_t message[512];
+   uint32_t rcc = MoveObject(object, oldParent, newParent, context);
+   switch(rcc)
+   {
+      case RCC_SUCCESS:
+         break;
+      case RCC_INCOMPATIBLE_OPERATION:
+         nx_swprintf(message, 512, L"Object of class %s cannot be moved from object of class %s to object of class %s",
+            object->getObjectClassName(), oldParent->getObjectClassName(), newParent->getObjectClassName());
+         context->setErrorResponse(message);
+         return 400;
+      case RCC_INVALID_ARGUMENT:
+         nx_swprintf(message, 512, L"Object %s [%u] is not a direct child of object %s [%u]",
+            object->getName(), object->getId(), oldParent->getName(), oldParent->getId());
+         context->setErrorResponse(message);
+         return 400;
+      case RCC_OBJECT_LOOP:
+         context->setErrorResponse("Move would create a loop in the object hierarchy");
+         return 409;
+      case RCC_OBJECT_HIERARCHY_VIOLATION:
+         nx_swprintf(message, 512, L"Moving object %s [%u] to %s [%u] violates object hierarchy rules",
+            object->getName(), object->getId(), newParent->getName(), newParent->getId());
+         context->setErrorResponse(message);
+         return 409;
+      case RCC_INVALID_OBJECT_ID:
+         context->setErrorResponse("Object or new parent is being deleted");
+         return 409;
+      default:
+         context->setErrorResponse("Internal error");
+         return 500;
+   }
+
+   json_t *output = object->toJson(OBJECT_JSON_SENSITIVE_DATA | OBJECT_JSON_RUNTIME_DATA);
+   AddEffectiveRights(output, *object, context->getUserId());
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}

@@ -1522,6 +1522,7 @@ protected:
    uint32_t m_maintenanceInitiator;
    bool m_maintenanceScheduled;  // Object has pending scheduled maintenance task (calculated at runtime, not persisted)
    VolatileCounter m_modified;
+   VolatileCounter m_notificationHold;  // Client notifications on changes of this object are held while non-zero (object move in progress)
    bool m_isDeleted;
    bool m_isDeleteInitiated;
    bool m_isUnpublished;
@@ -1812,7 +1813,7 @@ public:
    virtual bool isEventSource() const;
    virtual bool isDataCollectionTarget() const;
    virtual bool isContainerObject() const;
-   virtual uint32_t validateParent(const NetObj& parent) const;
+   virtual uint32_t validateParent(const NetObj& parent, const NetObj *replacedParent) const;
 
    bool isPollable() const { return m_asPollable != nullptr; }
    Pollable *getAsPollable() { return m_asPollable; }
@@ -1858,6 +1859,7 @@ public:
 
    static bool linkObjects(const shared_ptr<NetObj>& parent, const shared_ptr<NetObj>& child);
    static void unlinkObjects(NetObj *parent, NetObj *child);
+   static bool moveObject(const shared_ptr<NetObj>& object, const shared_ptr<NetObj>& oldParent, const shared_ptr<NetObj>& newParent);
 
    static const wchar_t *getObjectClassNameW(int objectClass);
    static const char *getObjectClassNameA(int objectClass);
@@ -5541,7 +5543,7 @@ public:
    shared_ptr<const Rack> self() const { return static_pointer_cast<const Rack>(NObject::self()); }
 
    virtual int getObjectClass() const override { return OBJECT_RACK; }
-   virtual uint32_t validateParent(const NetObj& parent) const override;
+   virtual uint32_t validateParent(const NetObj& parent, const NetObj *replacedParent) const override;
 
    virtual bool saveToDatabase(DB_HANDLE hdb) override;
    virtual bool deleteFromDatabase(DB_HANDLE hdb) override;
@@ -6201,7 +6203,7 @@ public:
    shared_ptr<const PowerDomain> self() const { return static_pointer_cast<const PowerDomain>(NObject::self()); }
 
    virtual int getObjectClass() const override { return OBJECT_POWERDOMAIN; }
-   virtual uint32_t validateParent(const NetObj& parent) const override;
+   virtual uint32_t validateParent(const NetObj& parent, const NetObj *replacedParent) const override;
 
    virtual bool loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedStatements) override;
    virtual bool saveToDatabase(DB_HANDLE hdb) override;
@@ -7327,11 +7329,13 @@ static inline void AtomicStoreMax(std::atomic<uint64_t>& target, uint64_t value)
 }
 
 bool IsValidParentClass(int childClass, int parentClass);
-uint32_t NXCORE_EXPORTABLE ValidateObjectBinding(const NetObj& child, const NetObj& parent);
+uint32_t NXCORE_EXPORTABLE ValidateObjectBinding(const NetObj& child, const NetObj& parent, const NetObj *replacedParent = nullptr);
 uint32_t NXCORE_EXPORTABLE ValidateObjectDeletion(const NetObj& object);
 
 uint32_t NXCORE_EXPORTABLE ChangeObjectBinding(const shared_ptr<NetObj>& parent, const shared_ptr<NetObj>& child, bool bind,
          bool forceApply, bool removeDataCollection, GenericClientSession *session, SharedString *conflictingTemplateName);
+uint32_t NXCORE_EXPORTABLE MoveObject(const shared_ptr<NetObj>& object, const shared_ptr<NetObj>& oldParent, const shared_ptr<NetObj>& newParent,
+         GenericClientSession *session);
 bool NXCORE_EXPORTABLE IsEventSource(int objectClass);
 bool NXCORE_EXPORTABLE IsValidAssetLinkTargetClass(int objectClass);
 

@@ -521,6 +521,187 @@ static void TestRoomNXSL()
 }
 
 /**
+ * Client session that counts audit records instead of writing them to audit log
+ */
+class AuditCountingSession : public GenericClientSession
+{
+public:
+   mutable int count;
+
+   AuditCountingSession() : GenericClientSession()
+   {
+      m_id = 1;
+      m_systemAccessRights = ~static_cast<uint64_t>(0);
+      count = 0;
+   }
+
+   virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const override
+   {
+      count++;
+   }
+
+   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const override
+   {
+      count++;
+   }
+
+   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, json_t *oldValue, json_t *newValue, const wchar_t *format, ...) const override
+   {
+      count++;
+   }
+};
+
+/**
+ * Move of rack between rooms and cooling zones: binding to new parent of the same class is validated
+ * with old parent treated as removed, failed move leaves object with old parent
+ */
+static void TestRackMove()
+{
+   StartTest(_T("Rack move between rooms and cooling zones"));
+
+   AuditCountingSession session;
+   shared_ptr<Room> room1 = CreateObject<Room>(_T("move-room-1"));
+   shared_ptr<Room> room2 = CreateObject<Room>(_T("move-room-2"));
+   shared_ptr<CoolingZone> zone1 = CreateObject<CoolingZone>(_T("move-cz-1"));
+   shared_ptr<CoolingZone> zone2 = CreateObject<CoolingZone>(_T("move-cz-2"));
+   shared_ptr<Rack> rack = make_shared<Rack>(_T("move-rack"), 42);
+   NetObjInsert(rack, true, false);
+   NetObj::linkObjects(room1, rack);
+   NetObj::linkObjects(zone1, rack);
+   rack->setFlag(RKF_PLACED_IN_ROOM);
+
+   AssertEquals(ValidateObjectBinding(*rack, *room2), RCC_OBJECT_HIERARCHY_VIOLATION);
+   AssertEquals(ValidateObjectBinding(*rack, *room2, room1.get()), RCC_SUCCESS);
+   AssertEquals(ValidateObjectBinding(*rack, *room2, zone1.get()), RCC_OBJECT_HIERARCHY_VIOLATION);   // Replacing other parent does not help
+
+   AssertEquals(MoveObject(rack, room1, room2, &session), RCC_SUCCESS);
+   AssertTrue(rack->isDirectParent(room2->getId()));
+   AssertFalse(rack->isDirectParent(room1->getId()));
+   AssertTrue(rack->isDirectParent(zone1->getId()));
+   AssertFalse(rack->isPlacedInRoom());   // Placement was made in old room
+   AssertEquals(session.count, 3);
+
+   // Old parent is no longer a parent
+   AssertEquals(MoveObject(rack, room1, room2, &session), RCC_INVALID_ARGUMENT);
+
+   // Cooling zone parent replaced by room while rack already has a room
+   AssertEquals(MoveObject(rack, zone1, room1, &session), RCC_OBJECT_HIERARCHY_VIOLATION);
+   AssertTrue(rack->isDirectParent(zone1->getId()));
+   AssertTrue(rack->isDirectParent(room2->getId()));
+   AssertFalse(rack->isDirectParent(room1->getId()));
+
+   AssertEquals(MoveObject(rack, zone1, zone2, &session), RCC_SUCCESS);
+   AssertTrue(rack->isDirectParent(zone2->getId()));
+   AssertFalse(rack->isDirectParent(zone1->getId()));
+
+   // Same parent is a no-op
+   AssertEquals(MoveObject(rack, zone2, zone2, &session), RCC_SUCCESS);
+   AssertTrue(rack->isDirectParent(zone2->getId()));
+   AssertEquals(session.count, 6);
+
+   room1->deleteObject();
+   room2->deleteObject();
+   zone1->deleteObject();
+   zone2->deleteObject();
+
+   EndTest();
+}
+
+/**
+ * Move of power domain from facility to power domain of another facility, loop and template checks
+ */
+static void TestPowerDomainMove()
+{
+   StartTest(_T("Power domain move between facility lineages"));
+
+   AuditCountingSession session;
+   shared_ptr<Facility> facility1 = CreateObject<Facility>(_T("move-facility-1"));
+   shared_ptr<Facility> facility2 = CreateObject<Facility>(_T("move-facility-2"));
+   shared_ptr<PowerDomain> domain = CreateObject<PowerDomain>(_T("move-pd"));
+   shared_ptr<PowerDomain> child = CreateObject<PowerDomain>(_T("move-pd-child"));
+   shared_ptr<PowerDomain> parent2 = CreateObject<PowerDomain>(_T("move-pd-parent-2"));
+   NetObj::linkObjects(facility1, domain);
+   NetObj::linkObjects(domain, child);
+   NetObj::linkObjects(facility2, parent2);
+
+   AssertEquals(ValidateObjectBinding(*domain, *parent2), RCC_OBJECT_HIERARCHY_VIOLATION);
+   AssertEquals(ValidateObjectBinding(*domain, *parent2, facility1.get()), RCC_SUCCESS);
+
+   // Descendant with its own facility-1 membership still conflicts with facility-2 lineage
+   NetObj::linkObjects(facility1, child);
+   AssertEquals(MoveObject(domain, facility1, parent2, &session), RCC_OBJECT_HIERARCHY_VIOLATION);
+   AssertTrue(domain->isDirectParent(facility1->getId()));
+   NetObj::unlinkObjects(facility1.get(), child.get());
+
+   AssertEquals(MoveObject(domain, facility1, parent2, &session), RCC_SUCCESS);
+   AssertTrue(domain->isDirectParent(parent2->getId()));
+   AssertFalse(domain->isDirectParent(facility1->getId()));
+
+   // Move under own descendant
+   AssertEquals(MoveObject(domain, parent2, child, &session), RCC_OBJECT_LOOP);
+   AssertTrue(domain->isDirectParent(parent2->getId()));
+
+   // Template links are not part of object hierarchy
+   shared_ptr<Template> tmpl = make_shared<Template>(_T("move-template"));
+   NetObjInsert(tmpl, true, false);
+   AssertEquals(MoveObject(domain, parent2, tmpl, &session), RCC_INCOMPATIBLE_OPERATION);
+   AssertTrue(domain->isDirectParent(parent2->getId()));
+
+   tmpl->deleteObject();
+   facility1->deleteObject();
+   facility2->deleteObject();
+
+   EndTest();
+}
+
+/**
+ * Get flags of custom attribute (0 if attribute does not exist)
+ */
+static uint32_t GetAttributeFlags(const NetObj& object, const wchar_t *name)
+{
+   uint32_t flags = 0;
+   object.forEachCustomAttribute(
+      [name, &flags] (const wchar_t *n, const CustomAttribute *attr) -> EnumerationCallbackResult
+      {
+         if (!wcscmp(n, name))
+         {
+            flags = attr->flags;
+            return _STOP;
+         }
+         return _CONTINUE;
+      });
+   return flags;
+}
+
+/**
+ * Inherited custom attributes of old parent are replaced by those of new parent without conflict
+ */
+static void TestMoveInheritedAttributes()
+{
+   StartTest(_T("Object move replaces inherited custom attributes"));
+
+   AuditCountingSession session;
+   shared_ptr<Container> container1 = CreateObject<Container>(_T("move-container-1"));
+   shared_ptr<Container> container2 = CreateObject<Container>(_T("move-container-2"));
+   shared_ptr<Container> child = CreateObject<Container>(_T("move-container-child"));
+   container1->setCustomAttribute(L"location", SharedString(L"A"), StateChange::SET);
+   container1->setCustomAttribute(L"only1", SharedString(L"x"), StateChange::SET);
+   container2->setCustomAttribute(L"location", SharedString(L"B"), StateChange::SET);
+   NetObj::linkObjects(container1, child);
+   AssertTrue(!wcscmp(child->getCustomAttribute(L"location").cstr(), L"A"));
+
+   AssertEquals(MoveObject(child, container1, container2, &session), RCC_SUCCESS);
+   AssertTrue(!wcscmp(child->getCustomAttribute(L"location").cstr(), L"B"));
+   AssertEquals(GetAttributeFlags(*child, L"location") & CAF_CONFLICT, 0u);
+   AssertTrue(child->getCustomAttribute(L"only1").isNull());
+
+   container1->deleteObject();
+   container2->deleteObject();
+
+   EndTest();
+}
+
+/**
  * Entry point
  */
 void TestObjectHierarchy()
@@ -536,4 +717,7 @@ void TestObjectHierarchy()
    TestRackRoomPlacement();
    TestRoomOutline();
    TestRoomNXSL();
+   TestRackMove();
+   TestPowerDomainMove();
+   TestMoveInheritedAttributes();
 }
