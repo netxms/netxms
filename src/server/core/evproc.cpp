@@ -95,6 +95,10 @@ static void EventStormDetector()
             .param(L"threshold", eventsPerSecond)
             .post();
 		}
+		else if (numEvents < eventsPerSecond)
+		{
+		   actualDuration = 0;  // Storm condition should persist for consecutive seconds
+		}
 	}
    nxlog_debug_tag(DEBUG_TAG, 1, L"Event storm detector thread stopped");
 }
