@@ -3028,7 +3028,7 @@ NXSL_METHOD_DEFINITION(Node, getStartupConfig)
 NXSL_METHOD_DEFINITION(Node, getWebService)
 {
    if (!argv[0]->isString())
-      return NXSL_ERR_NOT_INTEGER;
+      return NXSL_ERR_NOT_STRING;
 
    shared_ptr<Node> *node = static_cast<shared_ptr<Node>*>(object->getData());
 
