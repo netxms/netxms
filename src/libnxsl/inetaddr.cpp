@@ -66,14 +66,7 @@ NXSL_METHOD_DEFINITION(InetAddress, inRange)
    InetAddress end = argv[1]->isObject() ? *static_cast<InetAddress*>(argv[1]->getValueAsObject()->getData()) : InetAddress::parse(argv[1]->getValueAsCString());
 
    InetAddress *addr = static_cast<InetAddress*>(object->getData());
-   if ((addr->getFamily() == start.getFamily()) && (addr->getFamily() == end.getFamily()))
-   {
-      *result = vm->createValue((addr->compareTo(start) >= 0) && (addr->compareTo(end) <= 0));
-   }
-   else
-   {
-      *result = vm->createValue(false);
-   }
+   *result = vm->createValue(addr->inRange(start, end));
    return NXSL_ERR_SUCCESS;
 }
 
