@@ -273,7 +273,7 @@ int CheckCounter(const TCHAR *pszName, TCHAR **ppszNewName)
 /**
  * Add counter to set
  */
-WINPERF_COUNTER *AddCounter(TCHAR *pszName, int iClass, int iNumSamples, int iDataType)
+WINPERF_COUNTER *AddCounter(const TCHAR *pszName, int iClass, int iNumSamples, int iDataType)
 {
    WINPERF_COUNTER *pCnt;
 	TCHAR *pszNewName;

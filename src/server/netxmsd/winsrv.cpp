@@ -116,7 +116,8 @@ static VOID WINAPI CoreServiceMain(DWORD argc, LPTSTR *argv)
  */
 void InitService()
 {
-   static SERVICE_TABLE_ENTRY serviceTable[2] = { { CORE_SERVICE_NAME, CoreServiceMain }, { nullptr, nullptr } };
+   static wchar_t serviceName[] = CORE_SERVICE_NAME;
+   static SERVICE_TABLE_ENTRY serviceTable[2] = { { serviceName, CoreServiceMain }, { nullptr, nullptr } };
    if (!StartServiceCtrlDispatcher(serviceTable))
    {
       TCHAR errorText[1024];
@@ -173,8 +174,9 @@ void InstallService(const TCHAR *execName, const TCHAR *dllName, const TCHAR *lo
    {
       bool warnings = false;
 
+      wchar_t description[] = L"This service provides core functionality of NetXMS management server";
       SERVICE_DESCRIPTIONW sd;
-      sd.lpDescription = L"This service provides core functionality of NetXMS management server";
+      sd.lpDescription = description;
       if (!ChangeServiceConfig2(hService, SERVICE_CONFIG_DESCRIPTION, &sd))
       {
          TCHAR errorText[1024];

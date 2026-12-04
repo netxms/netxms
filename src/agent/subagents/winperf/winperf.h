@@ -105,10 +105,10 @@ void StartCollectorThreads();
 void JoinCollectorThreads();
 TCHAR *GetPdhErrorText(DWORD dwError, TCHAR *pszBuffer, int iBufferSize);
 void ReportPdhError(const TCHAR *function, const TCHAR *pdhCall, const TCHAR *pdhObject, PDH_STATUS status);
-WINPERF_COUNTER *AddCounter(TCHAR *pszName, int iClass, int iNumSamples, int iDataType);
+WINPERF_COUNTER *AddCounter(const TCHAR *pszName, int iClass, int iNumSamples, int iDataType);
 BOOL AddCounterFromConfig(TCHAR *pszStr);
-BOOL AddParameter(TCHAR *pszName, LONG (* fpHandler)(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *),
-                  TCHAR *pArg, int iDataType, TCHAR *pszDescription);
+BOOL AddParameter(const TCHAR *pszName, LONG (* fpHandler)(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *),
+                  const TCHAR *pArg, int iDataType, const TCHAR *pszDescription);
 LONG H_CollectedCounterData(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
 
 /**

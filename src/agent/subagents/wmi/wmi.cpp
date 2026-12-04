@@ -296,7 +296,7 @@ LONG VariantToInt(VARIANT *pValue)
  * Perform generic WMI query
  * Returns pointer to IEnumWbemClassObject ready for enumeration or NULL
  */
-IEnumWbemClassObject *DoWMIQuery(WCHAR *ns, WCHAR *query, WMI_QUERY_CONTEXT *ctx)
+IEnumWbemClassObject *DoWMIQuery(const WCHAR *ns, const WCHAR *query, WMI_QUERY_CONTEXT *ctx)
 {
 	IWbemLocator *pWbemLocator = NULL;
 	IWbemServices *pWbemServices = NULL;
@@ -326,11 +326,14 @@ IEnumWbemClassObject *DoWMIQuery(WCHAR *ns, WCHAR *query, WMI_QUERY_CONTEXT *ctx
 	                     IID_IUnknown, (void **)&pWbemLocator) == S_OK)
 	{
 		ctx->m_locator = pWbemLocator;
-		if (pWbemLocator->ConnectServer(ns, NULL, NULL,
+		BSTR nsBstr = SysAllocString(ns);
+		if (pWbemLocator->ConnectServer(nsBstr, NULL, NULL,
 			                             NULL, 0, NULL, NULL, &pWbemServices) == S_OK)
 		{
 			ctx->m_services = pWbemServices;
-			if (pWbemServices->ExecQuery(L"WQL", query, WBEM_FLAG_RETURN_IMMEDIATELY | WBEM_FLAG_FORWARD_ONLY,
+			BSTR languageBstr = SysAllocString(L"WQL");
+			BSTR queryBstr = SysAllocString(query);
+			if (pWbemServices->ExecQuery(languageBstr, queryBstr, WBEM_FLAG_RETURN_IMMEDIATELY | WBEM_FLAG_FORWARD_ONLY,
 					                       NULL, &pEnumObject) == S_OK)
 			{
 				//pEnumObject->Reset();
@@ -339,11 +342,14 @@ IEnumWbemClassObject *DoWMIQuery(WCHAR *ns, WCHAR *query, WMI_QUERY_CONTEXT *ctx
          {
             AgentWriteDebugLog(6, _T("WMI: call to pWbemServices->ExecQuery failed"));
          }
+			SysFreeString(queryBstr);
+			SysFreeString(languageBstr);
 		}
       else
       {
          AgentWriteDebugLog(6, _T("WMI: call to pWbemLocator->ConnectServer failed"));
       }
+		SysFreeString(nsBstr);
 	}
    else
    {

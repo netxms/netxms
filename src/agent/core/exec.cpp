@@ -346,7 +346,8 @@ bool ExecuteInSession(const UserSession& session, TCHAR *command, bool allSessio
       STARTUPINFO si;
       memset(&si, 0, sizeof(si));
       si.cb = sizeof(si);
-      si.lpDesktop = _T("winsta0\\default");
+      TCHAR desktop[] = _T("winsta0\\default");
+      si.lpDesktop = desktop;
       PROCESS_INFORMATION pi;
       if (CreateProcessAsUser(primaryToken, NULL, command, NULL, NULL, FALSE, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, environment, _T("C:\\"), &si, &pi))
       {

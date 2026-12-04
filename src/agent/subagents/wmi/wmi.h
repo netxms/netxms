@@ -54,7 +54,7 @@ typedef struct
 // Functions
 //
 
-IEnumWbemClassObject *DoWMIQuery(WCHAR *ns, WCHAR *query, WMI_QUERY_CONTEXT *ctx);
+IEnumWbemClassObject *DoWMIQuery(const WCHAR *ns, const WCHAR *query, WMI_QUERY_CONTEXT *ctx);
 void CloseWMIQuery(WMI_QUERY_CONTEXT *ctx);
 TCHAR *VariantToString(VARIANT *v, TCHAR *buffer = NULL, size_t size = 0);
 LONG VariantToInt(VARIANT *v);

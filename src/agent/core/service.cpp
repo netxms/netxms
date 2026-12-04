@@ -185,8 +185,9 @@ void InstallService(TCHAR *execName, TCHAR *confFile, int debugLevel)
    {
       bool warnings = false;
 
+      WCHAR description[] = L"This service collects system health and performance information and forwards it to remote NetXMS server";
       SERVICE_DESCRIPTIONW sd;
-      sd.lpDescription = L"This service collects system health and performance information and forwards it to remote NetXMS server";
+      sd.lpDescription = description;
       if (!ChangeServiceConfig2W(service, SERVICE_CONFIG_DESCRIPTION, &sd))
       {
          WCHAR errorText[1024];

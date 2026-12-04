@@ -45,12 +45,12 @@ static StringObjectMap<WINPERF_COUNTER> *s_autoCounters = new StringObjectMap<WI
  */
 static struct
 {
-   TCHAR *pszParamName;
-   TCHAR *pszCounterName;
+   const TCHAR *pszParamName;
+   const TCHAR *pszCounterName;
    int iClass;
    int iNumSamples;
    int iDataType;
-   TCHAR *pszDescription;
+   const TCHAR *pszDescription;
    int iDCIDataType;
 } m_counterList[] =
 {
@@ -381,7 +381,7 @@ static NETXMS_SUBAGENT_INFO s_info =
 /**
  * Add new parameter to list
  */
-BOOL AddParameter(TCHAR *pszName, LONG (* fpHandler)(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *), TCHAR *pArg, int iDataType, TCHAR *pszDescription)
+BOOL AddParameter(const TCHAR *pszName, LONG (* fpHandler)(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *), const TCHAR *pArg, int iDataType, const TCHAR *pszDescription)
 {
    DWORD i;
 
@@ -526,8 +526,8 @@ DECLARE_SUBAGENT_ENTRY_POINT(WINPERF)
    if (H_PdhCounterValue(nullptr, counter, value, nullptr) == SYSINFO_RC_SUCCESS)
    {
       nxlog_debug_tag(WINPERF_DEBUG_TAG, 4, _T("\"\\Memory\\Free & Zero Page List Bytes\" is supported"));
-      AddParameter(_T("System.Memory.Physical.Free"), H_CounterAlias, (TCHAR *)counter, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_FREE);
-      AddParameter(_T("System.Memory.Physical.FreePerc"), H_FreeMemoryPct, (TCHAR *)counter, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_FREE_PCT);
+      AddParameter(_T("System.Memory.Physical.Free"), H_CounterAlias, counter, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_FREE);
+      AddParameter(_T("System.Memory.Physical.FreePerc"), H_FreeMemoryPct, counter, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_FREE_PCT);
    }
    else
    {
