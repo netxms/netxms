@@ -48,9 +48,9 @@ LONG H_DirectQuery(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
       {
          *value = 0;
          DBGetField(hResult, 0, 0, value, MAX_RESULT_LENGTH);
-         DBFreeResult(hResult);
          rc = SYSINFO_RC_SUCCESS;
       }
+      DBFreeResult(hResult);
    }
    return rc;
 }
@@ -101,9 +101,9 @@ LONG H_DirectQueryConfigurable(const TCHAR *param, const TCHAR *arg, TCHAR *valu
       {
          *value = 0;
          DBGetField(hResult, 0, 0, value, MAX_RESULT_LENGTH);
-         DBFreeResult(hResult);
          rc = SYSINFO_RC_SUCCESS;
       }
+      DBFreeResult(hResult);
    }
    DBFreeStatement(hStmt);
    queryObj->unlock();
