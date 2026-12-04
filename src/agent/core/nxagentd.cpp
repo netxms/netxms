@@ -1070,7 +1070,7 @@ static inline uint32_t GetLogDestinationFlag()
 static void ScheduledCRLReload()
 {
    ReloadAllCRLs();
-   ThreadPoolScheduleRelative(g_commThreadPool, s_crlReloadInterval, ScheduledCRLReload);
+   ThreadPoolScheduleRelative(g_commThreadPool, s_crlReloadInterval * 1000, ScheduledCRLReload);
 }
 
 /**
@@ -1826,7 +1826,7 @@ BOOL Initialize()
 
       s_tunnelManagerThread = ThreadCreateEx(TunnelManager);
 
-      ThreadPoolScheduleRelative(g_commThreadPool, s_crlReloadInterval, ScheduledCRLReload);
+      ThreadPoolScheduleRelative(g_commThreadPool, s_crlReloadInterval * 1000, ScheduledCRLReload);
    }
 
    ThreadSleep(1);
