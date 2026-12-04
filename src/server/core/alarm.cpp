@@ -1418,11 +1418,13 @@ static void AddAIAssistantComment(uint32_t alarmId)
       nxlog_debug_tag(DEBUG_TAG, 5, _T("AddAIAssistantComment: adding AI assistant comment to alarm %u (message=\"%s\")"), alarmId, alarm->getMessage());
       nxlog_debug_tag(DEBUG_TAG, 5, _T("AddAIAssistantComment: AI assistant comment: %s"), comment.cstr());
       s_alarmList.lock();
-      Alarm *alarm = s_alarmList.find(alarmId);
-      if (alarm != nullptr)
+      Alarm *activeAlarm = s_alarmList.find(alarmId);
+      if (activeAlarm != nullptr)
       {
-         uint32_t commentId;
-         alarm->updateAlarmComment(&commentId, comment, 0, true);
+         uint32_t commentId = 0;
+         uint32_t rcc = activeAlarm->updateAlarmComment(&commentId, comment, 0, true);
+         if (rcc != RCC_SUCCESS)
+            nxlog_debug_tag(DEBUG_TAG, 4, L"AddAIAssistantComment: cannot add AI assistant comment to alarm %u (RCC=%u)", alarmId, rcc);
       }
       else
       {
