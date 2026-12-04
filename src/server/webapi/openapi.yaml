@@ -4890,7 +4890,7 @@ paths:
         '403':
           description: User does not have read access to given object
         '404':
-          description: Object with given ID does not exist
+          description: Object with given ID does not exist or is deleted
       security:
         - BearerAuth: []
       tags:
@@ -4987,12 +4987,13 @@ paths:
                     bidirectional peer link (any previous peer on either side is cleared) and
                     requires modify access on the peer interface. `null` or `0` clears the
                     current peer.
-                userFlags:
+                flags:
                   type: object
                   description: >-
-                    Interface only. User-changeable interface flags as named booleans; only
-                    flags present in the object are modified. Current values are returned in
-                    the interface's `userFlags` object.
+                    Interface only. Interface flags as named booleans; only flags present in
+                    the object are modified. The flags listed here can be changed. Other flags
+                    of the interface's `flags` object are maintained by the server: they are
+                    accepted, so the object returned by the server can be sent back, and ignored.
                   properties:
                     excludeFromTopology:
                       type: boolean
@@ -5045,7 +5046,53 @@ paths:
                 polling:
                   allOf:
                     - $ref: '#/components/schemas/PollingConfig'
-                  description: Node only. Polling settings.
+                  description: >-
+                    Polling settings. Node accepts the whole group. Other data collection targets,
+                    BusinessService and WirelessDomain accept only `flags.disableStatusPoll` and
+                    `flags.disableConfigurationPoll`, each when the object class has that poll type.
+                objectStatusThreshold:
+                  type: integer
+                  enum: [0, 1, 2, 3, 4]
+                  nullable: true
+                  description: >-
+                    BusinessService and BusinessServiceProto only. Status threshold of object checks created
+                    by auto-bind (0 or `null` = server default, 1 = warning, 2 = minor, 3 = major, 4 = critical).
+                    Existing checks created by auto-bind of the service are updated; a change on a prototype
+                    is passed on to the services created from it.
+                dciStatusThreshold:
+                  type: integer
+                  enum: [0, 1, 2, 3, 4]
+                  nullable: true
+                  description: >-
+                    BusinessService and BusinessServiceProto only. Status threshold of DCI checks created by
+                    auto-bind; same values and behavior as `objectStatusThreshold`.
+                instanceDiscoveryMethod:
+                  type: integer
+                  minimum: 0
+                  maximum: 12
+                  description: >-
+                    BusinessServiceProto only. Instance discovery method, as a data collection instance
+                    discovery method code. Instances are produced for 1 (agent list), 2 (agent table) and
+                    5 (script); with any other method the prototype creates no services.
+                instanceDiscoveryData:
+                  type: string
+                  maxLength: 1023
+                  nullable: true
+                  description: >-
+                    BusinessServiceProto only. Name of agent list or table read from the instance source
+                    node, or name of library script. `null` or empty string clears it.
+                instanceDiscoveryFilter:
+                  type: string
+                  nullable: true
+                  description: >-
+                    BusinessServiceProto only. Source of NXSL script that filters discovered instances.
+                    `null` or empty string removes the filter.
+                instanceSource:
+                  type: integer
+                  nullable: true
+                  description: >-
+                    BusinessServiceProto only. ID of the node that agent list or table is read from.
+                    `null` or `0` clears it; any other value that is not an ID of a node is rejected with 400.
                 snmp:
                   allOf:
                     - $ref: '#/components/schemas/SnmpConfig'
@@ -5099,6 +5146,16 @@ paths:
                   description: >-
                     Data collection targets only. ID of the node used as web service proxy.
                     `null` or `0` selects the default.
+                generateLocationChangeEvent:
+                  type: boolean
+                  description: >-
+                    Data collection targets only. Whether an event is generated when geolocation
+                    of the object changes.
+                includeInIcmpPoll:
+                  type: boolean
+                  description: >-
+                    AccessPoint only. Whether ICMP response statistics are collected for the access
+                    point by ICMP poll of its controller node.
                 width:
                   type: integer
                   minimum: 1
@@ -5107,6 +5164,9 @@ paths:
                   type: integer
                   minimum: 1
                   description: Rack only. External cabinet depth in millimetres.
+                frontSideOnly:
+                  type: boolean
+                  description: Rack only. Whether only the front side of the rack is used, so clients do not show the rear view.
       responses:
         '200':
           description: Object updated; full updated object returned.
@@ -6987,8 +7047,8 @@ paths:
       summary: Get dashboard content
       description: |
         Return the content of a dashboard or dashboard template object: the column count,
-        the scrollable flag, display priority, and the element (widget) layout. Requires read
-        access. Applies only to objects of class `Dashboard` or `DashboardTemplate`.
+        the scrollable flag, display priority, presentation flags, and the element (widget) layout.
+        Requires read access. Applies only to objects of class `Dashboard` or `DashboardTemplate`.
       parameters:
         - name: object-id
           in: path
@@ -7021,8 +7081,9 @@ paths:
         Replace the content of a dashboard or dashboard template object. The `elements` array,
         when present, fully replaces the element (widget) layout; an element without a `guid`
         is assigned a new one. Only dashboard content fields are applied — other object
-        properties are left untouched. `displayPriority` and `forcedContextObjectId` apply to
-        plain dashboards only and are ignored for dashboard templates. Requires modify access
+        properties are left untouched. `displayPriority`, `forcedContextObjectId`, `showAsObjectView`
+        and `showContextSelector` apply to plain dashboards only and are ignored for dashboard
+        templates. Requires modify access
         and applies only to objects of class `Dashboard` or `DashboardTemplate`.
       parameters:
         - name: object-id
@@ -9290,10 +9351,22 @@ paths:
             Bad Gateway - Cannot connect to SSH proxy agent, or agent failed to establish SSH session
             (connection or authentication failure, or interactive channel could not be opened).
             Error response contains agent error text.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SshProxyError'
         '503':
           description: Service Unavailable - SSH proxy node for the target node is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SshProxyError'
         '504':
           description: Gateway Timeout - SSH proxy agent did not respond in time
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SshProxyError'
       security:
         - BearerAuth: []
 
@@ -11138,6 +11211,9 @@ paths:
                   topBottomNumbering:
                     type: boolean
                     description: True if rack units are numbered from top to bottom
+                  frontSideOnly:
+                    type: boolean
+                    description: True if only the front side of the rack is used, so clients do not show the rear view
                   passiveElements:
                     type: array
                     description: Passive rack elements (patch panels, PDUs, organisers, fillers)
@@ -20168,7 +20244,7 @@ components:
         - type
     DashboardContent:
       type: object
-      description: Content of a dashboard or dashboard template object - column count, scrollable flag, display priority, and element layout.
+      description: Content of a dashboard or dashboard template object - column count, scrollable flag, display priority, presentation flags, and element layout.
       properties:
         numColumns:
           type: integer
@@ -20182,6 +20258,17 @@ components:
         displayPriority:
           type: integer
           description: Display ordering priority (plain dashboards only; ignored for templates).
+        showAsObjectView:
+          type: boolean
+          description: |
+            When true, clients show the dashboard automatically as a view in the context of every
+            object it is associated with (plain dashboards only; ignored for templates).
+        showContextSelector:
+          type: boolean
+          description: |
+            When true, clients show a context object selector when the dashboard is opened outside of
+            the context of an object (the dashboard perspective in the desktop client); the selected
+            object becomes the context of the dashboard (plain dashboards only; ignored for templates).
         forcedContextObjectId:
           type: integer
           description: Forced context object ID for dashboards created from a template (plain dashboards only; ignored for templates).
@@ -21728,6 +21815,9 @@ components:
         categoryId:
           type: integer
           description: Object category ID, 0 for none.
+        assetId:
+          type: integer
+          description: ID of the asset linked to the object, or 0 when no asset is linked.
         aiHint:
           type: string
           description: Free-form hint about the object for the AI assistant.
@@ -21821,6 +21911,9 @@ components:
         webServiceProxy:
           type: integer
           description: (Data collection targets) ID of the node used as web service proxy, or 0 for default.
+        generateLocationChangeEvent:
+          type: boolean
+          description: (Data collection targets) Whether an event is generated when geolocation of the object changes.
         # --- Node ---
         ipAddress:
           allOf:
@@ -21849,6 +21942,11 @@ components:
           type: integer
           format: int64
           description: (Node) Node state as raw bit mask (DCSF_* / NSF_* flags); same information as `state` except `decommissioned`.
+        decommissionTime:
+          type: string
+          format: date-time
+          nullable: true
+          description: (Node) Time after which the decommissioned node will be deleted; null when the node is not decommissioned.
         subType:
           type: string
           description: (Node) Node sub-type; reserved, normally empty.
@@ -21937,6 +22035,18 @@ components:
           format: date-time
           nullable: true
           description: (Node) Time of the last successful communication with the NetXMS agent; null when never.
+        lastConfigBackupJobStatus:
+          type: string
+          enum: [successful, failed, unknown]
+          description: (Node) Result of the last device configuration backup job; `unknown` when no job was run or the node is not registered for backup.
+        lastConfigBackupJobTime:
+          type: string
+          format: date-time
+          nullable: true
+          description: (Node) Time of the last device configuration backup job; null when no job was run.
+        lastConfigBackupJobMessage:
+          type: string
+          description: (Node) Message of the last device configuration backup job (normally error text of a failed job); empty when there is none.
         icmpStatistics:
           type: object
           nullable: true
@@ -22037,7 +22147,11 @@ components:
         polling:
           allOf:
             - $ref: '#/components/schemas/PollingConfig'
-          description: (Node) Polling settings.
+          description: >-
+            (Node) Polling settings.
+            (Other data collection targets, BusinessService, WirelessDomain) Only `flags.disableStatusPoll`
+            and `flags.disableConfigurationPoll`, each present when the object class has that poll type;
+            the group is absent for classes that have neither.
         snmp:
           allOf:
             - $ref: '#/components/schemas/SnmpConfig'
@@ -22136,22 +22250,48 @@ components:
           items:
             $ref: '#/components/schemas/InetAddress'
         flags:
-          type: integer
-          description: (Interface) Raw interface flags (IF_* bit mask), including expected state bits.
-        userFlags:
           type: object
-          description: (Interface) Interface flags that can be changed by the user (also accepted by PATCH).
+          description: |
+            (Interface) Interface flags. The first five can be changed with PATCH; the rest are
+            maintained by the server and are read-only.
+            (NetworkMap) Map behavior and appearance flags, see `NetworkMapContent`.
           properties:
             excludeFromTopology:
               type: boolean
+              description: Interface is excluded from network topology
             includeInIcmpPoll:
               type: boolean
+              description: ICMP response statistics are collected for interface addresses
             disableSnmpStatusPoll:
               type: boolean
+              description: SNMP is not used for reading interface status
             disableIcmpStatusPoll:
               type: boolean
+              description: ICMP is not used for reading interface status
             disableAgentStatusPoll:
               type: boolean
+              description: NetXMS agent is not used for reading interface status
+            syntheticMask:
+              type: boolean
+              description: Network mask of the interface address was not reported by the device and was chosen by the server
+            physicalPort:
+              type: boolean
+              description: Interface is a physical port (see `physicalLocation`)
+            loopback:
+              type: boolean
+              description: Loopback interface
+            manuallyCreated:
+              type: boolean
+              description: Interface was created manually
+            peerReflection:
+              type: boolean
+              description: Peer of the interface was not found by this node; it is taken from the peer's own topology information
+            ospf:
+              type: boolean
+              description: OSPF is enabled on the interface
+            pseudo:
+              type: boolean
+              description: Pseudo-interface created for a node without interface list; it tracks the node's primary IP address
         expectedState:
           type: integer
           enum: [0, 1, 2, 3]
@@ -22321,6 +22461,50 @@ components:
         bindUnderController:
           type: boolean
           description: (Chassis) Whether the chassis is bound under its controller node in the object tree.
+        syntheticMask:
+          type: boolean
+          description: (Subnet) Whether the network mask was not reported by any device and was chosen by the server.
+        manuallyCreated:
+          type: boolean
+          description: (Subnet) Whether the subnet was created manually.
+        includeInIcmpPoll:
+          type: boolean
+          description: (AccessPoint) Whether ICMP response statistics are collected for the access point by ICMP poll of its controller node.
+        frontSideOnly:
+          type: boolean
+          description: (Rack) Whether only the front side of the rack is used, so clients do not show the rear view.
+        showAsObjectView:
+          type: boolean
+          description: (Dashboard) Whether clients show the dashboard automatically as a view in the context of every object it is associated with.
+        showContextSelector:
+          type: boolean
+          description: (Dashboard) Whether clients show a context object selector when the dashboard is opened outside of the context of an object.
+        objectStatusThreshold:
+          type: integer
+          enum: [0, 1, 2, 3, 4]
+          description: >-
+            (BusinessService, BusinessServiceProto) Status threshold of object checks created by auto-bind
+            (0 = server default, 1 = warning, 2 = minor, 3 = major, 4 = critical).
+        dciStatusThreshold:
+          type: integer
+          enum: [0, 1, 2, 3, 4]
+          description: >-
+            (BusinessService, BusinessServiceProto) Status threshold of DCI checks created by auto-bind
+            (0 = server default, 1 = warning, 2 = minor, 3 = major, 4 = critical).
+        instanceDiscoveryMethod:
+          type: integer
+          description: >-
+            (BusinessServiceProto) Instance discovery method, as a data collection instance discovery method
+            code (0 = none, 1 = agent list, 2 = agent table, 5 = script).
+        instanceDiscoveryData:
+          type: string
+          description: (BusinessServiceProto) Name of agent list or table, or name of library script; empty when not set.
+        instanceDiscoveryFilter:
+          type: string
+          description: (BusinessServiceProto) Source of NXSL script that filters discovered instances; empty when not set.
+        instanceSource:
+          type: integer
+          description: (BusinessServiceProto) ID of the node that agent list or table is read from, or 0 when not set.
         facility:
           allOf:
             - $ref: '#/components/schemas/FacilityConfig'
@@ -23438,12 +23622,31 @@ components:
             description: Set of key-value pairs where key is object attribute name and value is actual value read from object.
         object:
           $ref: '#/components/schemas/ObjectSummary'
+    SshProxyError:
+      type: object
+      description: Error response of a request that failed at the SSH proxy of the target node.
+      properties:
+        reason:
+          type: string
+          description: Error text.
+        proxyId:
+          type: integer
+          description: >-
+            ID of the effective SSH proxy node of the target node: the proxy configured on the node
+            (`ssh.proxy`), or the zone proxy or the management server node selected by the server when
+            none is configured. 0 when no proxy could be selected.
     ObjectSummary:
       type: object
       properties:
         alias:
           type: string
           description: Object alias
+        assetId:
+          type: integer
+          description: |
+            ID of the asset linked to the object, or 0 when no asset is linked. Present in object
+            listing, sub-tree, search and query responses; absent in partial objects and where an
+            object summary is embedded into another resource (alarms, log records, topology).
         category:
           type: integer
           description: Object category ID
@@ -23466,6 +23669,9 @@ components:
           description: Object ID
         ipAddress:
           $ref: '#/components/schemas/InetAddress'
+        isDecommissioned:
+          type: boolean
+          description: true if object is a decommissioned node (unmanaged and scheduled for deletion)
         isInMaintenanceMode:
           type: boolean
           description: true if object is in maintenance mode

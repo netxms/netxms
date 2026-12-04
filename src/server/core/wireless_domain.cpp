@@ -185,6 +185,10 @@ uint32_t WirelessDomain::modifyFromJSONInternal(json_t *json, GenericClientSessi
          return RCC_INVALID_ZONE_ID;
       m_zoneUIN = zoneUIN;
    }
+
+   if (!updatePollDisableFlagsFromJson(json))
+      return RCC_INVALID_ARGUMENT;
+
    return super::modifyFromJSONInternal(json, session);
 }
 
@@ -200,6 +204,7 @@ json_t *WirelessDomain::toJson(uint32_t flags)
    unlockProperties();
 
    json_object_set_new(root, "effectiveZoneUIN", json_integer(getEffectiveZoneUIN()));
+   pollDisableFlagsToJson(root);
 
    return root;
 }

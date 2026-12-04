@@ -29,10 +29,15 @@
 
 /**
  * Content keys forwarded between the dashboard sub-resource and the object
- * modify path. displayPriority/forcedContextObjectId apply to plain dashboards
- * only; they are silently ignored for dashboard templates.
+ * modify path. displayPriority, forcedContextObjectId, showAsObjectView and
+ * showContextSelector apply to plain dashboards only; they are silently
+ * ignored for dashboard templates.
  */
-static const char *s_dashboardContentKeys[] = { "numColumns", "scrollable", "displayPriority", "forcedContextObjectId", "elements", nullptr };
+static const char *s_dashboardContentKeys[] =
+{
+   "numColumns", "scrollable", "displayPriority", "forcedContextObjectId",
+   "showAsObjectView", "showContextSelector", "elements", nullptr
+};
 
 /**
  * Load dashboard (or dashboard template) object by URL placeholder "object-id"

@@ -3981,6 +3981,7 @@ json_t *NetObj::toJson(uint32_t flags)
    json_object_set_new(root, "trustedObjects", (m_trustedObjects != nullptr) ? m_trustedObjects->toJson() : json_array());
    json_object_set_new(root, "creationTime", json_time_string(m_creationTime));
    json_object_set_new(root, "categoryId", json_integer(m_categoryId));
+   json_object_set_new(root, "assetId", json_integer(m_assetId));
    json_object_set_new(root, "aiHint", json_string_t(m_aiHint));
 
    wchar_t timeZoneName[64];

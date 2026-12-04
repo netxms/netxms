@@ -462,6 +462,7 @@ json_t *Rack::toJson(uint32_t flags)
    lockProperties();
    json_object_set_new(root, "height", json_integer(m_height));
    json_object_set_new(root, "topBottomNumbering", json_boolean(m_topBottomNumbering));
+   json_object_set_new(root, "frontSideOnly", json_boolean((m_flags & RKF_FRONT_SIDE_ONLY) != 0));
    json_object_set_new(root, "width", json_integer(m_width));
    json_object_set_new(root, "depth", json_integer(m_depth));
    json_t *passiveElements = json_array();
@@ -498,10 +499,14 @@ json_t *Rack::roomPlacementToJson()
 uint32_t Rack::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
 {
    int32_t width = m_width, depth = m_depth;
-   if (!json_object_update_integer(json, "width", &width) || !json_object_update_integer(json, "depth", &depth) || (width <= 0) || (depth <= 0))
+   uint32_t setFlags = 0, flagMask = 0;
+   if (!json_object_update_integer(json, "width", &width) || !json_object_update_integer(json, "depth", &depth) || (width <= 0) || (depth <= 0) ||
+       !json_object_update_flag(json, "frontSideOnly", RKF_FRONT_SIDE_ONLY, &setFlags, &flagMask))
       return RCC_INVALID_ARGUMENT;
    m_width = width;
    m_depth = depth;
+   if (flagMask != 0)
+      updateFlags(setFlags, flagMask);
 
    json_t *group = json_object_get(json, "roomPlacement");
    if (group != nullptr)
@@ -537,6 +542,7 @@ json_t *Rack::getRackLayout(uint32_t userId)
    json_object_set_new(root, "name", json_string_t(m_name));
    json_object_set_new(root, "height", json_integer(m_height));
    json_object_set_new(root, "topBottomNumbering", json_boolean(m_topBottomNumbering));
+   json_object_set_new(root, "frontSideOnly", json_boolean((m_flags & RKF_FRONT_SIDE_ONLY) != 0));
    json_t *passiveElements = json_array();
    for(int i = 0; i < m_passiveElements.size(); i++)
       json_array_append_new(passiveElements, m_passiveElements.get(i)->toJson());

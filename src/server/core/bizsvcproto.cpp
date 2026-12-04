@@ -193,6 +193,90 @@ uint32_t BusinessServicePrototype::modifyFromMessageInternalStage2(const NXCPMes
 }
 
 /**
+ * Modify business service prototype from JSON document. Instance discovery settings are applied
+ * only when the rest of the document is accepted.
+ */
+uint32_t BusinessServicePrototype::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
+{
+   uint32_t instanceDiscoveryMethod = m_instanceDiscoveryMethod;
+   uint32_t instanceSource = m_instanceSource;
+   if (!json_object_update_integer(json, "instanceDiscoveryMethod", &instanceDiscoveryMethod) ||
+       !json_object_update_integer(json, "instanceSource", &instanceSource) ||
+       (instanceDiscoveryMethod > IDM_OTLP))
+      return RCC_INVALID_ARGUMENT;
+
+   // Instance source (0 = none) must reference a node object
+   if ((instanceSource != 0) && (instanceSource != m_instanceSource) && (FindObjectById(instanceSource, OBJECT_NODE) == nullptr))
+      return RCC_INVALID_OBJECT_ID;
+
+   // Null and empty string both clear instance discovery data and filter script
+   json_t *data = json_object_get(json, "instanceDiscoveryData");
+   json_t *filter = json_object_get(json, "instanceDiscoveryFilter");
+   if (((data != nullptr) && !json_is_string(data) && !json_is_null(data)) ||
+       ((filter != nullptr) && !json_is_string(filter) && !json_is_null(filter)))
+      return RCC_INVALID_ARGUMENT;
+
+   wchar_t *instanceDiscoveryData = json_is_string(data) ? WideStringFromUTF8String(json_string_value(data)) : nullptr;
+   if ((instanceDiscoveryData != nullptr) && (wcslen(instanceDiscoveryData) > 1023))
+   {
+      MemFree(instanceDiscoveryData);
+      return RCC_INVALID_ARGUMENT;
+   }
+
+   uint32_t rcc = super::modifyFromJSONInternal(json, session);
+   if (rcc != RCC_SUCCESS)
+   {
+      MemFree(instanceDiscoveryData);
+      return rcc;
+   }
+
+   m_instanceDiscoveryMethod = instanceDiscoveryMethod;
+   m_instanceSource = instanceSource;
+
+   if (data != nullptr)
+   {
+      MemFree(m_instanceDiscoveryData);
+      m_instanceDiscoveryData = instanceDiscoveryData;
+   }
+
+   if (filter != nullptr)
+   {
+      MemFree(m_instanceDiscoveryFilter);
+      m_instanceDiscoveryFilter = json_is_string(filter) ? WideStringFromUTF8String(json_string_value(filter)) : nullptr;
+      compileInstanceDiscoveryFilterScript();
+   }
+
+   return RCC_SUCCESS;
+}
+
+/**
+ * Modify business service prototype from JSON document - stage 2
+ */
+uint32_t BusinessServicePrototype::modifyFromJSONInternalStage2(json_t *json, GenericClientSession *session)
+{
+   // Update all services created from this prototype
+   processRelatedServices([](BusinessServicePrototype *prototype, BusinessService *service) -> void { service->updateFromPrototype(*prototype); });
+   return super::modifyFromJSONInternalStage2(json, session);
+}
+
+/**
+ * Serialize object to JSON
+ */
+json_t *BusinessServicePrototype::toJson(uint32_t flags)
+{
+   json_t *root = super::toJson(flags);
+
+   lockProperties();
+   json_object_set_new(root, "instanceDiscoveryMethod", json_integer(m_instanceDiscoveryMethod));
+   json_object_set_new(root, "instanceDiscoveryData", json_string_t(CHECK_NULL_EX(m_instanceDiscoveryData)));
+   json_object_set_new(root, "instanceDiscoveryFilter", json_string_t(CHECK_NULL_EX(m_instanceDiscoveryFilter)));
+   json_object_set_new(root, "instanceSource", json_integer(m_instanceSource));
+   unlockProperties();
+
+   return root;
+}
+
+/**
  * Callback for check modification
  */
 void BusinessServicePrototype::onCheckModify(const shared_ptr<BusinessServiceCheck>& check)

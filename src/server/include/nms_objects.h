@@ -2063,6 +2063,8 @@ public:
    bool saveToDatabase(DB_HANDLE hdb);
    void pollStateToMessage(NXCPMessage *msg);
    void pollStateToJson(json_t *root);
+   void pollDisableFlagsToJson(json_t *root);
+   bool updatePollDisableFlagsFromJson(json_t *json);
 };
 
 /**
@@ -2272,8 +2274,6 @@ public:
    virtual void updateFromImport(json_t *data, ImportContext *context);
 
    virtual void getEventReferences(uint32_t eventCode, ObjectArray<EventReference>* eventReferences) const;
-
-   virtual json_t *toJson(uint32_t flags = 0) override;
 
    virtual uint32_t getDataCollectionSummary(NXCPMessage *msg, bool objectTooltipOnly, bool overviewOnly, bool includeNoValueObjects, uint32_t userId);
    virtual uint32_t getDataCollectionSummary(json_t *values, bool objectTooltipOnly, bool overviewOnly, bool includeNoValueObjects, uint32_t userId, std::function<bool(DCObject*)> filter = nullptr);
@@ -3312,6 +3312,7 @@ protected:
 
    virtual void fillMessageLockedEssential(NXCPMessage *msg, uint32_t userId) override;
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
+   virtual uint32_t modifyFromJSONInternal(json_t *json, GenericClientSession *session) override;
 
    virtual void configurationPoll(PollerInfo *poller, PollOutputWriter *output) override;
    virtual StringMap *getInstanceList(DCObject *dco) override;
@@ -5397,8 +5398,6 @@ public:
    virtual void postLoad() override;
 
    virtual void calculateCompoundStatus(bool forcedRecalc = false) override;
-
-   virtual json_t *toJson(uint32_t flags = 0) override;
 };
 
 /**
@@ -6882,6 +6881,7 @@ protected:
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
    virtual void fillMessageUnlocked(NXCPMessage *msg, uint32_t userId) override;
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
+   virtual uint32_t modifyFromJSONInternal(json_t *json, GenericClientSession *session) override;
 
    virtual void onCheckModify(const shared_ptr<BusinessServiceCheck>& check);
    virtual void onCheckDelete(uint32_t checkId);
@@ -6936,6 +6936,8 @@ protected:
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
    virtual uint32_t modifyFromMessageInternalStage2(const NXCPMessage& msg, ClientSession *session) override;
+   virtual uint32_t modifyFromJSONInternal(json_t *json, GenericClientSession *session) override;
+   virtual uint32_t modifyFromJSONInternalStage2(json_t *json, GenericClientSession *session) override;
 
    virtual void instanceDiscoveryPoll(PollerInfo *poller, PollOutputWriter *output) override;
 
@@ -6964,6 +6966,8 @@ public:
    virtual bool saveToDatabase(DB_HANDLE hdb) override;
    virtual bool deleteFromDatabase(DB_HANDLE hdb) override;
 
+   virtual json_t *toJson(uint32_t flags = 0) override;
+
    virtual bool lockForInstanceDiscoveryPoll() override;
 };
 
@@ -6982,6 +6986,7 @@ protected:
 
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
+   virtual uint32_t modifyFromJSONInternal(json_t *json, GenericClientSession *session) override;
 
    virtual void configurationPoll(PollerInfo *poller, PollOutputWriter *output) override;
    virtual void statusPoll(PollerInfo *poller, PollOutputWriter *output) override;
@@ -7019,6 +7024,8 @@ public:
    virtual bool loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedStatements) override;
    virtual bool saveToDatabase(DB_HANDLE hdb) override;
    virtual bool deleteFromDatabase(DB_HANDLE hdb) override;
+
+   virtual json_t *toJson(uint32_t flags = 0) override;
 
    virtual NXSL_Value *createNXSLObject(NXSL_VM *vm) override;
 

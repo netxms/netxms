@@ -1218,20 +1218,6 @@ void DataCollectionOwner::updateFromImport(json_t *data, ImportContext *context)
 }
 
 /**
- * Serialize object to JSON
- */
-json_t *DataCollectionOwner::toJson(uint32_t flags)
-{
-   json_t *root = super::toJson(flags);
-
-   lockProperties();
-   json_object_set_new(root, "flags", json_integer(m_flags));
-   unlockProperties();
-
-   return root;
-}
-
-/**
  * Check if given node is data collection source for at least one DCI
  */
 bool DataCollectionOwner::isDataCollectionSource(UINT32 nodeId) const

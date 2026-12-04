@@ -675,15 +675,23 @@ static const TCHAR *s_expectedStateText[] =
 };
 
 /**
- * Interface flags that can be changed by user, as named booleans in JSON
+ * Interface flags as named booleans in JSON. Flags from IF_USER_FLAGS_MASK can be changed by user,
+ * other flags are maintained by server.
  */
-static const FlagNameMapping s_userFlags[] =
+static const FlagNameMapping s_flags[] =
 {
    { IF_EXCLUDE_FROM_TOPOLOGY, "excludeFromTopology" },
    { IF_INCLUDE_IN_ICMP_POLL, "includeInIcmpPoll" },
    { IF_DISABLE_SNMP_STATUS_POLL, "disableSnmpStatusPoll" },
    { IF_DISABLE_ICMP_STATUS_POLL, "disableIcmpStatusPoll" },
    { IF_DISABLE_AGENT_STATUS_POLL, "disableAgentStatusPoll" },
+   { IF_SYNTHETIC_MASK, "syntheticMask" },
+   { IF_PHYSICAL_PORT, "physicalPort" },
+   { IF_LOOPBACK, "loopback" },
+   { IF_CREATED_MANUALLY, "manuallyCreated" },
+   { IF_PEER_REFLECTION, "peerReflection" },
+   { IF_OSPF_INTERFACE, "ospf" },
+   { IF_PSEUDO, "pseudo" },
    { 0, nullptr }
 };
 
@@ -1426,16 +1434,18 @@ uint32_t Interface::modifyFromJSONInternal(json_t *json, GenericClientSession *s
    if (!json_object_update_integer(json, "requiredPollCount", &m_requiredPollCount))
       return RCC_INVALID_ARGUMENT;
 
-   // User flags as named booleans; only flags present in the document are changed
-   value = json_object_get(json, "userFlags");
+   // Flags as named booleans; only flags present in the document are changed. Flags maintained
+   // by server are accepted, so that document returned by server can be sent back, and ignored
+   // by updateFlags().
+   value = json_object_get(json, "flags");
    if (value != nullptr)
    {
       if (!json_is_object(value))
          return RCC_INVALID_ARGUMENT;
       uint32_t setFlags = 0, mask = 0;
-      for(int i = 0; s_userFlags[i].name != nullptr; i++)
+      for(int i = 0; s_flags[i].name != nullptr; i++)
       {
-         if (!json_object_update_flag(value, s_userFlags[i].name, static_cast<uint32_t>(s_userFlags[i].bit), &setFlags, &mask))
+         if (!json_object_update_flag(value, s_flags[i].name, static_cast<uint32_t>(s_flags[i].bit), &setFlags, &mask))
             return RCC_INVALID_ARGUMENT;
       }
       if (mask != 0)
@@ -2300,8 +2310,7 @@ json_t *Interface::toJson(uint32_t flags)
    json_object_set_new(root, "index", json_integer(m_index));
    json_object_set_new(root, "macAddress", m_macAddress.toJson());
    json_object_set_new(root, "ipAddressList", m_ipAddressList.toJson());
-   json_object_set_new(root, "flags", json_integer(m_flags));
-   json_object_set_new(root, "userFlags", json_boolean_object(m_flags, s_userFlags));
+   json_object_set_new(root, "flags", json_boolean_object(m_flags, s_flags));
    int expectedState = (m_flags & IF_EXPECTED_STATE_MASK) >> 28;
    json_object_set_new(root, "expectedState", json_integer(expectedState));
    json_object_set_new(root, "expectedStateText", json_string_t(s_expectedStateText[expectedState]));

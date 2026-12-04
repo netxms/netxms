@@ -360,6 +360,8 @@ json_t *Subnet::toJson(uint32_t flags)
 
    json_object_set_new(root, "ipAddress", m_ipAddress.toJson());
    json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));
+   json_object_set_new(root, "syntheticMask", json_boolean((m_flags & SF_SYNTETIC_MASK) != 0));
+   json_object_set_new(root, "manuallyCreated", json_boolean((m_flags & SF_MANUALLY_CREATED) != 0));
 
    unlockProperties();
    return root;

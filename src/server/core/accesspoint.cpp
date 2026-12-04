@@ -1011,6 +1011,20 @@ bool AccessPoint::writeWsListToMessage(NXCPMessage *msg) const
 }
 
 /**
+ * Modify object from JSON document
+ */
+uint32_t AccessPoint::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
+{
+   uint32_t setFlags = 0, flagMask = 0;
+   if (!json_object_update_flag(json, "includeInIcmpPoll", APF_INCLUDE_IN_ICMP_POLL, &setFlags, &flagMask))
+      return RCC_INVALID_ARGUMENT;
+   if (flagMask != 0)
+      updateFlags(setFlags, flagMask);
+
+   return super::modifyFromJSONInternal(json, session);
+}
+
+/**
  * Serialize object to JSON
  */
 json_t *AccessPoint::toJson(uint32_t flags)
@@ -1023,6 +1037,7 @@ json_t *AccessPoint::toJson(uint32_t flags)
    json_object_set_new(root, "domainId", json_integer(m_domainId));
    json_object_set_new(root, "controllerId", json_integer(m_controllerId));
    json_object_set_new(root, "macAddress", m_macAddress.toJson());
+   json_object_set_new(root, "includeInIcmpPoll", json_boolean((m_flags & APF_INCLUDE_IN_ICMP_POLL) != 0));
    json_object_set_new(root, "vendor", json_string_t(m_vendor));
    json_object_set_new(root, "model", json_string_t(m_model));
    json_object_set_new(root, "serialNumber", json_string_t(m_serialNumber));

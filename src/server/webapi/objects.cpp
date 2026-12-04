@@ -43,6 +43,8 @@ json_t *CreateObjectSummary(const NetObj& object)
    json_object_set_new(jsonObject, "isInMaintenanceMode", json_boolean(object.isInMaintenanceMode()));
    json_object_set_new(jsonObject, "isMaintenanceApplicable", json_boolean(object.isMaintenanceApplicable()));
    json_object_set_new(jsonObject, "isMaintenanceScheduled", json_boolean(object.isMaintenanceScheduled()));
+   json_object_set_new(jsonObject, "isDecommissioned",
+      json_boolean((object.getObjectClass() == OBJECT_NODE) && static_cast<const Node&>(object).isDecommissioned()));
    return jsonObject;
 }
 
@@ -112,11 +114,14 @@ void AddEffectiveRights(json_t *json, const NetObj& object, uint32_t userId)
 }
 
 /**
- * Create object summary JSON document with effective access rights for given user
+ * Create object summary JSON document for user with read access to the object. Adds effective
+ * access rights of that user and ID of linked asset, which is not part of the summary given
+ * to users without read access (partial objects, source objects of alarms).
  */
 json_t *CreateObjectSummary(const NetObj& object, uint32_t userId)
 {
    json_t *jsonObject = CreateObjectSummary(object);
+   json_object_set_new(jsonObject, "assetId", json_integer(object.getAssetId()));
    AddEffectiveRights(jsonObject, object, userId);
    return jsonObject;
 }
@@ -422,7 +427,7 @@ int H_ObjectDetails(Context *context)
       return 400;
 
    shared_ptr<NetObj> object = FindObjectById(objectId);
-   if (object == nullptr)
+   if ((object == nullptr) || object->isUnpublished() || object->isDeleted())
       return 404;
 
    if (!object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ))

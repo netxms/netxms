@@ -268,6 +268,28 @@ uint32_t BaseBusinessService::modifyFromMessageInternal(const NXCPMessage& msg, 
 }
 
 /**
+ * Modify business service from JSON document. Status thresholds (0 = default, 1 to 4 = status)
+ * are applied only when the rest of the document is accepted.
+ */
+uint32_t BaseBusinessService::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
+{
+   uint32_t objectStatusThreshold = m_objectStatusThreshhold;
+   uint32_t dciStatusThreshold = m_dciStatusThreshhold;
+   if (!json_object_update_integer(json, "objectStatusThreshold", &objectStatusThreshold) ||
+       !json_object_update_integer(json, "dciStatusThreshold", &dciStatusThreshold) ||
+       (objectStatusThreshold > STATUS_CRITICAL) || (dciStatusThreshold > STATUS_CRITICAL))
+      return RCC_INVALID_ARGUMENT;
+
+   uint32_t rcc = super::modifyFromJSONInternal(json, session);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   m_objectStatusThreshhold = objectStatusThreshold;
+   m_dciStatusThreshhold = dciStatusThreshold;
+   return RCC_SUCCESS;
+}
+
+/**
  * Fill message with business service data
  */
 void BaseBusinessService::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
@@ -358,6 +380,12 @@ json_t *BaseBusinessService::toJson(uint32_t flags)
 {
    json_t *root = super::toJson(flags);
    AutoBindTarget::toJson(root);
+
+   lockProperties();
+   json_object_set_new(root, "objectStatusThreshold", json_integer(m_objectStatusThreshhold));
+   json_object_set_new(root, "dciStatusThreshold", json_integer(m_dciStatusThreshhold));
+   unlockProperties();
+
    return root;
 }
 

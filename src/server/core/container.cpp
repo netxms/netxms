@@ -183,18 +183,6 @@ void AbstractContainer::calculateCompoundStatus(bool forcedRecalc)
 }
 
 /**
- * Serialize object to JSON
- */
-json_t *AbstractContainer::toJson(uint32_t flags)
-{
-   json_t *root = super::toJson(flags);
-   lockProperties();
-   json_object_set_new(root, "flags", json_integer(m_flags));
-   unlockProperties();
-   return root;
-}
-
-/**
  * Create abstract container object from database data.
  *
  * @param dwId object ID

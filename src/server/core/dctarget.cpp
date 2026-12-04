@@ -240,8 +240,13 @@ uint32_t DataCollectionTarget::modifyFromMessageInternal(const NXCPMessage& msg,
  */
 uint32_t DataCollectionTarget::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
 {
-   if (!json_object_update_integer(json, "webServiceProxy", &m_webServiceProxy))
+   uint32_t setFlags = 0, flagMask = 0;
+   if (!json_object_update_integer(json, "webServiceProxy", &m_webServiceProxy) ||
+       !json_object_update_flag(json, "generateLocationChangeEvent", DCF_LOCATION_CHANGE_EVENT, &setFlags, &flagMask) ||
+       !updatePollDisableFlagsFromJson(json))
       return RCC_INVALID_ARGUMENT;
+   if (flagMask != 0)
+      updateFlags(setFlags, flagMask);
 
    return super::modifyFromJSONInternal(json, session);
 }
@@ -255,7 +260,11 @@ json_t *DataCollectionTarget::toJson(uint32_t flags)
 
    lockProperties();
    json_object_set_new(root, "webServiceProxy", json_integer(m_webServiceProxy));
+   json_object_set_new(root, "generateLocationChangeEvent", json_boolean((m_flags & DCF_LOCATION_CHANGE_EVENT) != 0));
    unlockProperties();
+
+   if (isStatusPollAvailable() || isConfigurationPollAvailable())
+      pollDisableFlagsToJson(root);
 
    return root;
 }

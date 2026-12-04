@@ -162,6 +162,37 @@ uint32_t BusinessService::modifyFromMessageInternal(const NXCPMessage& msg, Clie
    return super::modifyFromMessageInternal(msg, session);
 }
 
+/**
+ * Modify business service from JSON document
+ */
+uint32_t BusinessService::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
+{
+   if (!updatePollDisableFlagsFromJson(json))
+      return RCC_INVALID_ARGUMENT;
+
+   uint32_t objectStatusThreshold = m_objectStatusThreshhold;
+   uint32_t dciStatusThreshold = m_dciStatusThreshhold;
+   uint32_t rcc = super::modifyFromJSONInternal(json, session);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   // Checks created by auto-bind of this service follow its status thresholds
+   if (m_objectStatusThreshhold != objectStatusThreshold)
+      updateThresholds(m_objectStatusThreshhold, BusinessServiceCheckType::OBJECT);
+   if (m_dciStatusThreshhold != dciStatusThreshold)
+      updateThresholds(m_dciStatusThreshhold, BusinessServiceCheckType::DCI);
+   return RCC_SUCCESS;
+}
+
+/**
+ * Serialize object to JSON
+ */
+json_t *BusinessService::toJson(uint32_t flags)
+{
+   json_t *root = super::toJson(flags);
+   pollDisableFlagsToJson(root);
+   return root;
+}
 
 /**
  * Update checks form service on threshold change

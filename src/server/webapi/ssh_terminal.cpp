@@ -419,6 +419,19 @@ void CleanupExpiredSshTerminalSessions()
 }
 
 /**
+ * Set error response for failure of SSH proxy. Response includes ID of effective SSH proxy node
+ * (0 if there is none), which is not part of node's object document.
+ */
+static void SetProxyErrorResponse(Context *context, const wchar_t *reason, uint32_t proxyId)
+{
+   json_t *response = json_object();
+   json_object_set_new(response, "reason", json_string_w(reason));
+   json_object_set_new(response, "proxyId", json_integer(proxyId));
+   context->setResponseData(response);
+   json_decref(response);
+}
+
+/**
  * Handler for POST /v1/objects/:object-id/ssh-terminal - open SSH terminal session and return WebSocket token
  */
 int H_ObjectSshTerminalCreate(Context *context)
@@ -496,7 +509,7 @@ int H_ObjectSshTerminalCreate(Context *context)
    if (proxyNode == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"SSH terminal to node %s [%u] requested but its SSH proxy [%u] is not available", node->getName(), node->getId(), proxyId);
-      context->setErrorResponse("SSH proxy not available");
+      SetProxyErrorResponse(context, L"SSH proxy not available", proxyId);
       return 503;
    }
 
@@ -505,7 +518,7 @@ int H_ObjectSshTerminalCreate(Context *context)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"SSH terminal to node %s [%u] via %s [%u] setup failed (no connection to agent)",
             node->getName(), node->getId(), proxyNode->getName(), proxyNode->getId());
-      context->setErrorResponse("Cannot connect to SSH proxy agent");
+      SetProxyErrorResponse(context, L"Cannot connect to SSH proxy agent", proxyId);
       return 502;
    }
 
@@ -526,7 +539,7 @@ int H_ObjectSshTerminalCreate(Context *context)
       nxlog_debug_tag(DEBUG_TAG, 4, L"SSH terminal to node %s [%u] via %s [%u] setup failed (%s)",
             node->getName(), node->getId(), proxyNode->getName(), proxyNode->getId(), AgentErrorCodeToText(rcc));
       delete session;   // data handler already removed by openSSHChannel()
-      context->setErrorResponse(AgentErrorCodeToText(rcc));
+      SetProxyErrorResponse(context, AgentErrorCodeToText(rcc), proxyId);
       return (rcc == ERR_REQUEST_TIMEOUT) ? 504 : 502;
    }
    session->setAgentChannelId(agentChannelId);

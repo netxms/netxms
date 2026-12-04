@@ -17923,6 +17923,16 @@ static const char *s_networkPathFailureReasonNames[] =
 };
 
 /**
+ * Device configuration backup job status names (indexed by DeviceBackupJobStatus)
+ */
+static const char *s_deviceBackupJobStatusNames[] =
+{
+   "successful",
+   "failed",
+   "unknown"
+};
+
+/**
  * Node capability flag to JSON field name mapping
  */
 static FlagNameMapping s_capabilityMapping[] =
@@ -18126,6 +18136,7 @@ json_t *Node::toJson(uint32_t flags)
    json_t *state = json_boolean_object(m_state, s_stateMapping);
    json_object_set_new(state, "decommissioned", json_boolean(isDecommissioned()));
    json_object_set_new(root, "state", state);
+   json_object_set_new(root, "decommissionTime", json_time_string(m_decommissionTime));
 
    json_object_set_new(root, "capabilityFlags", json_integer(m_capabilities));
    json_object_set_new(root, "stateFlags", json_integer(m_state));
@@ -18245,6 +18256,9 @@ json_t *Node::toJson(uint32_t flags)
       json_object_set_new(root, "lastEvents", json_integer_array(m_lastEvents, MAX_LAST_EVENTS));
       json_object_set_new(root, "syslogMessageCount", json_integer(m_syslogMessageCount));
       json_object_set_new(root, "snmpTrapCount", json_integer(m_snmpTrapCount));
+      json_object_set_new(root, "lastConfigBackupJobStatus", json_string(s_deviceBackupJobStatusNames[static_cast<int>(m_lastConfigBackupJobStatus)]));
+      json_object_set_new(root, "lastConfigBackupJobTime", json_time_string(m_lastConfigBackupJobTime));
+      json_object_set_new(root, "lastConfigBackupJobMessage", json_string_t(m_lastConfigBackupJobMessage));
 
       // Statistics of the primary address; null until at least one ICMP poll result is recorded
       IcmpStatCollector *collector = (isIcmpStatCollectionEnabled() && (m_icmpStatCollectors != nullptr) && m_ipAddress.isValidUnicast()) ?

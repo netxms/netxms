@@ -553,6 +553,54 @@ void Pollable::pollStateToJson(json_t *root)
 }
 
 /**
+ * Add "polling" property group with flags that disable status and configuration polls, in the same
+ * form as in polling settings of node ("polling.flags"). Only flags of poll types accepted by the
+ * object are included. For objects whose scheduled polls are controlled by these flags.
+ */
+void Pollable::pollDisableFlagsToJson(json_t *root)
+{
+   json_t *flags = json_object();
+   m_this->lockProperties();
+   if (isStatusPollAvailable())
+      json_object_set_new(flags, "disableStatusPoll", json_boolean((m_this->m_flags & DCF_DISABLE_STATUS_POLL) != 0));
+   if (isConfigurationPollAvailable())
+      json_object_set_new(flags, "disableConfigurationPoll", json_boolean((m_this->m_flags & DCF_DISABLE_CONF_POLL) != 0));
+   m_this->unlockProperties();
+
+   json_t *polling = json_object();
+   json_object_set_new(polling, "flags", flags);
+   json_object_set_new(root, "polling", polling);
+}
+
+/**
+ * Update flags that disable status and configuration polls from "polling.flags" of given object
+ * modification document. Flags of poll types not accepted by the object are ignored. Should be called
+ * with object properties locked. Returns false if document is not valid.
+ */
+bool Pollable::updatePollDisableFlagsFromJson(json_t *json)
+{
+   json_t *polling = json_object_get(json, "polling");
+   if (polling == nullptr)
+      return true;
+   if (!json_is_object(polling))
+      return false;
+
+   json_t *flags = json_object_get(polling, "flags");
+   if (flags == nullptr)
+      return true;
+   if (!json_is_object(flags))
+      return false;
+
+   uint32_t setFlags = 0, mask = 0;
+   if ((isStatusPollAvailable() && !json_object_update_flag(flags, "disableStatusPoll", DCF_DISABLE_STATUS_POLL, &setFlags, &mask)) ||
+       (isConfigurationPollAvailable() && !json_object_update_flag(flags, "disableConfigurationPoll", DCF_DISABLE_CONF_POLL, &setFlags, &mask)))
+      return false;
+   if (mask != 0)
+      m_this->updateFlags(setFlags, mask);
+   return true;
+}
+
+/**
  * Auto fill properties of linked asset
  */
 void Pollable::autoFillAssetProperties()
