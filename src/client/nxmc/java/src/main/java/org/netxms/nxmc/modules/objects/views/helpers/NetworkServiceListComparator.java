@@ -61,7 +61,7 @@ public class NetworkServiceListComparator extends ViewerComparator
             result = StatusDisplayInfo.getStatusText(ns1.getStatus()).compareToIgnoreCase(StatusDisplayInfo.getStatusText(ns2.getStatus()));
             break;
          case NetworkServiceView.COLUMN_SERVICE_TYPE:
-            result = lp.types[ns1.getServiceType()].compareTo(lp.types[ns2.getServiceType()]);
+            result = lp.getServiceTypeName(ns1.getServiceType()).compareTo(lp.getServiceTypeName(ns2.getServiceType()));
             break;
          case NetworkServiceView.COLUMN_ADDRESS:
             result = ns1.getIpAddress().getHostAddress().compareTo(ns2.getIpAddress().getHostAddress());

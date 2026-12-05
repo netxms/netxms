@@ -2899,6 +2899,9 @@ protected:
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
 
 public:
+   static bool validateAttributes(const NXCPMessage& msg);
+   static bool validateAttributes(json_t *json);
+
    NetworkService();
    NetworkService(int iServiceType, WORD wProto, WORD wPort,
                   TCHAR *pszRequest, TCHAR *pszResponse,

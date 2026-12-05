@@ -26,18 +26,9 @@
 #include <nms_agent.h>
 #include <netxms-regex.h>
 #include <nxlibcurl.h>
+#include <nxcldefs.h>
 
 #define DEBUG_TAG _T("netsvc")
-
-enum
-{
-   PC_ERR_NONE,
-   PC_ERR_BAD_PARAMS,
-   PC_ERR_CONNECT,
-   PC_ERR_NOMATCH,
-   PC_ERR_INTERNAL,
-   PC_ERR_HANDSHAKE
-};
 
 #define NETSVC_AF_VERIFYPEER              0x0001
 #define NETSVC_AF_NEGATIVE_TIME_ON_ERROR  0x0002

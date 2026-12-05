@@ -37,6 +37,9 @@ public class NetworkService extends GenericObject implements NodeComponent
 	public static final int HTTP = 5;
 	public static final int HTTPS = 6;
 	public static final int TELNET = 7;
+	public static final int TLS = 8;
+	public static final int POP3S = 9;
+	public static final int SMTPS = 10;
 	
 	int serviceType;
 	InetAddressEx ipAddress;

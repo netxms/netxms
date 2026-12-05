@@ -588,6 +588,19 @@ enum
 };
 
 /**
+ * Network service check result codes (returned by agent in VID_SERVICE_STATUS)
+ */
+enum
+{
+   PC_ERR_NONE,
+   PC_ERR_BAD_PARAMS,
+   PC_ERR_CONNECT,
+   PC_ERR_NOMATCH,
+   PC_ERR_INTERNAL,
+   PC_ERR_HANDSHAKE
+};
+
+/**
  * Address list types
  */
 #define ADDR_LIST_DISCOVERY_TARGETS          1

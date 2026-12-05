@@ -2374,7 +2374,8 @@ uint32_t AgentConnection::checkNetworkService(uint32_t *status, const InetAddres
    if (!m_isConnected)
       return ERR_NOT_CONNECTED;
 
-   static uint16_t defaultPort[] = { 7, 22, 110, 25, 21, 80, 443, 23 };
+   // Indexed by service type (NETSRV_CUSTOM .. NETSRV_SMTPS)
+   static const uint16_t defaultPort[] = { 7, 22, 110, 25, 21, 80, 443, 23, 443, 995, 465 };
 
    NXCPMessage request(CMD_CHECK_NETWORK_SERVICE, generateRequestId(), m_nProtocolVersion);
    request.setField(VID_IP_ADDRESS, addr);
@@ -2382,7 +2383,7 @@ uint32_t AgentConnection::checkNetworkService(uint32_t *status, const InetAddres
    request.setField(VID_IP_PORT,
       (port != 0) ? port :
          defaultPort[((serviceType >= NETSRV_CUSTOM) &&
-                         (serviceType <= NETSRV_TELNET)) ? serviceType : 0]);
+                         (serviceType < static_cast<int>(sizeof(defaultPort) / sizeof(defaultPort[0])))) ? serviceType : 0]);
    request.setField(VID_IP_PROTO, (proto != 0) ? proto : (uint16_t)IPPROTO_TCP);
    request.setField(VID_SERVICE_REQUEST, serviceRequest);
    request.setField(VID_SERVICE_RESPONSE, serviceResponse);

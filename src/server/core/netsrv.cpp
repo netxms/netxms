@@ -216,10 +216,40 @@ void NetworkService::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
 }
 
 /**
+ * Check if given value is a known service type
+ */
+static inline bool IsValidServiceType(int serviceType)
+{
+   return (serviceType >= NETSRV_CUSTOM) && (serviceType <= NETSRV_SMTPS);
+}
+
+/**
+ * Validate network service attributes in NXCP message (object creation or modification request)
+ */
+bool NetworkService::validateAttributes(const NXCPMessage& msg)
+{
+   return !msg.isFieldExist(VID_SERVICE_TYPE) || IsValidServiceType(msg.getFieldAsInt16(VID_SERVICE_TYPE));
+}
+
+/**
+ * Validate network service attributes in JSON definition (object creation request)
+ */
+bool NetworkService::validateAttributes(json_t *json)
+{
+   return IsValidServiceType(json_object_get_int32(json, "serviceType"));
+}
+
+/**
  * Modify object from message
  */
 uint32_t NetworkService::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session)
 {
+   if (!validateAttributes(msg))
+   {
+      unlockProperties();
+      return RCC_INVALID_ARGUMENT;
+   }
+
    // Polling node
    if (msg.isFieldExist(VID_POLLER_NODE_ID))
    {
@@ -370,8 +400,20 @@ void NetworkService::statusPoll(PollOutputWriter *output, const shared_ptr<Node>
                                      m_serviceType, m_port, m_proto,
                                      m_request, m_response, &m_responseTime) == ERR_SUCCESS)
       {
-         newStatus = (dwStatus == 0) ? STATUS_NORMAL : STATUS_CRITICAL;
          sendPollerMsg(_T("      Agent reports service status [%d]"), dwStatus);
+         if (dwStatus == PC_ERR_NONE)
+         {
+            newStatus = STATUS_NORMAL;
+         }
+         else if (dwStatus == PC_ERR_BAD_PARAMS)
+         {
+            sendPollerMsg(_T("      Agent cannot check this service (unsupported service type or invalid request string)"));
+            newStatus = STATUS_UNKNOWN;
+         }
+         else
+         {
+            newStatus = STATUS_CRITICAL;
+         }
       }
       else
       {

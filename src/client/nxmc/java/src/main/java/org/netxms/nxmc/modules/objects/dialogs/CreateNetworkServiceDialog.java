@@ -123,6 +123,9 @@ public class CreateNetworkServiceDialog extends Dialog
 		serviceTypeField.add(i18n.tr("HTTP"));
 		serviceTypeField.add(i18n.tr("HTTPS"));
 		serviceTypeField.add(i18n.tr("Telnet"));
+		serviceTypeField.add(i18n.tr("TLS"));
+		serviceTypeField.add(i18n.tr("POP3S"));
+		serviceTypeField.add(i18n.tr("SMTPS"));
 		serviceTypeField.select(NetworkService.CUSTOM);
 		
 		portField = new LabeledText(dialogArea, SWT.NONE);

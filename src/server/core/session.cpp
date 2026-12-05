@@ -7197,7 +7197,8 @@ void ClientSession::createObject(const NXCPMessage& request)
          if ((rcc == RCC_SUCCESS) &&
              (((objectClass == OBJECT_FACILITY) && !Facility::validateAttributes(request)) ||
               ((objectClass == OBJECT_POWERDOMAIN) && !PowerDomain::validateAttributes(request)) ||
-              ((objectClass == OBJECT_COOLINGZONE) && !CoolingZone::validateAttributes(request))))
+              ((objectClass == OBJECT_COOLINGZONE) && !CoolingZone::validateAttributes(request)) ||
+              ((objectClass == OBJECT_NETWORKSERVICE) && !NetworkService::validateAttributes(request))))
          {
             debugPrintf(4, _T("Creation of object \"%s\" of class %d failed (invalid class-specific attributes)"), objectName, objectClass);
             rcc = RCC_INVALID_ARGUMENT;
