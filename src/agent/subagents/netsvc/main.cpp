@@ -417,6 +417,27 @@ bool CommandHandler(uint32_t dwCommand, NXCPMessage *pRequest, NXCPMessage *pRes
             status = PC_ERR_BAD_PARAMS;
          }
          break;
+      case NETSRV_FTP:
+         if (serviceRequest[0] != 0)
+         {
+            username = serviceRequest;
+            password = strchr(serviceRequest, ':');
+            if (password != nullptr)
+            {
+               *password = 0;
+               password++;
+               status = CheckFTP(addr, port, username, password, g_netsvcTimeout);
+            }
+            else
+            {
+               status = PC_ERR_BAD_PARAMS;
+            }
+         }
+         else
+         {
+            status = CheckFTP(addr, port, nullptr, nullptr, g_netsvcTimeout);
+         }
+         break;
       case NETSRV_TLS:
          status = CheckTLS(nullptr, addr, port, g_netsvcTimeout);
          break;
