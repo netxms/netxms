@@ -249,4 +249,29 @@ public class CompliancePolicy
    {
       return suppressedCount;
    }
+
+   /**
+    * Get coverage: part of objects in scope of the policy that could be assessed (are either compliant or violating the policy).
+    * Objects with suppressed finding are not counted.
+    *
+    * @return coverage (0 to 1) or -1 if there are no objects to calculate it from
+    */
+   public double getCoverage()
+   {
+      int assessed = compliantCount + violationCount;
+      int total = assessed + notAssessableCount;
+      return (total > 0) ? (double)assessed / (double)total : -1;
+   }
+
+   /**
+    * Get compliance: part of assessed objects that are compliant. Objects that cannot be assessed and objects with suppressed
+    * finding are not counted, so compliance has to be read together with coverage.
+    *
+    * @return compliance (0 to 1) or -1 if there are no assessed objects
+    */
+   public double getCompliance()
+   {
+      int assessed = compliantCount + violationCount;
+      return (assessed > 0) ? (double)compliantCount / (double)assessed : -1;
+   }
 }

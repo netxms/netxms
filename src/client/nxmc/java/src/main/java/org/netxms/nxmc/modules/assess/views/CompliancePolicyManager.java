@@ -73,7 +73,8 @@ import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
 /**
- * Compliance policy manager: list of policies with number of findings by state, and assignments of selected policy
+ * Compliance policy manager: list of policies with number of findings by state, coverage and compliance, and assignments of
+ * selected policy
  */
 public class CompliancePolicyManager extends ConfigurationView implements SessionListener
 {
@@ -90,6 +91,8 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
    public static final int COL_VIOLATIONS = 8;
    public static final int COL_NOT_ASSESSABLE = 9;
    public static final int COL_SUPPRESSED = 10;
+   public static final int COL_COVERAGE = 11;
+   public static final int COL_COMPLIANCE = 12;
 
    public static final int COL_ASSIGNMENT_ID = 0;
    public static final int COL_ASSIGNMENT_SELECTION = 1;
@@ -136,8 +139,9 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
       SashForm sashForm = new SashForm(parent, SWT.VERTICAL);
 
       final String[] policyColumns = { i18n.tr("ID"), i18n.tr("Title"), i18n.tr("Severity"), i18n.tr("Revision"), i18n.tr("Enabled"), i18n.tr("Assignments"),
-            i18n.tr("Objects"), i18n.tr("Compliant"), i18n.tr("Violations"), i18n.tr("Not assessable"), i18n.tr("Suppressed") };
-      final int[] policyColumnWidths = { 250, 400, 100, 80, 80, 100, 90, 90, 90, 110, 100 };
+            i18n.tr("Objects"), i18n.tr("Compliant"), i18n.tr("Violations"), i18n.tr("Not assessable"), i18n.tr("Suppressed"), i18n.tr("Coverage"),
+            i18n.tr("Compliance") };
+      final int[] policyColumnWidths = { 250, 400, 100, 80, 80, 100, 90, 90, 90, 110, 100, 90, 100 };
       policyViewer = new SortableTableViewer(sashForm, policyColumns, policyColumnWidths, COL_ID, SWT.UP, SWT.MULTI | SWT.FULL_SELECTION, "CompliancePolicyManager.Policies");
       policyViewer.setContentProvider(new ArrayContentProvider());
       policyViewer.setLabelProvider(new PolicyLabelProvider());
@@ -906,8 +910,24 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
                return Integer.toString(p.getNotAssessableCount());
             case COL_SUPPRESSED:
                return Integer.toString(p.getSuppressedCount());
+            case COL_COVERAGE:
+               return formatRatio(p.getCoverage());
+            case COL_COMPLIANCE:
+               return formatRatio(p.getCompliance());
          }
          return null;
+      }
+
+      /**
+       * Format ratio as percentage with one decimal place. Value is rounded down, so that 100% is shown only when there are no
+       * exceptions at all.
+       *
+       * @param ratio ratio (0 to 1) or negative value if ratio is not defined
+       * @return formatted percentage or empty string if ratio is not defined
+       */
+      private String formatRatio(double ratio)
+      {
+         return (ratio >= 0) ? String.format("%.1f%%", Math.floor(ratio * 1000) / 10) : "";
       }
    }
 
@@ -956,6 +976,12 @@ public class CompliancePolicyManager extends ConfigurationView implements Sessio
                break;
             case COL_SUPPRESSED:
                result = p1.getSuppressedCount() - p2.getSuppressedCount();
+               break;
+            case COL_COVERAGE:
+               result = Double.compare(p1.getCoverage(), p2.getCoverage());
+               break;
+            case COL_COMPLIANCE:
+               result = Double.compare(p1.getCompliance(), p2.getCompliance());
                break;
             default:
                result = p1.getId().compareToIgnoreCase(p2.getId());

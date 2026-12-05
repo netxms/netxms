@@ -24,6 +24,39 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.28 to 71.29
+ */
+static bool H_UpgradeFromV28()
+{
+   // Rule number is position within chain, so new rules are added after last rule of main chain
+   int ruleId = 0;
+   DB_RESULT hResult = SQLSelect(L"SELECT count(*),max(rule_id) FROM event_policy WHERE chain_id=0");
+   if (hResult == nullptr)
+      return false;
+   if (DBGetFieldLong(hResult, 0, 0) > 0)
+      ruleId = DBGetFieldLong(hResult, 0, 1) + 1;
+   DBFreeResult(hResult);
+
+   CHK_EXEC(SQLQueryFormatted(
+      L"INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window) "
+      L"VALUES (0,%d,'be13a6e3-b0bb-430e-89fa-bdfa09f34a82',7944,'Generate alarm when compliance policy is violated',"
+      L"'%%m',5,'POLICY_VIOLATION_%%i_%%<componentIndex>_%%<policyId>','',0,%d,0,0,0,0)",
+      ruleId, EVENT_ALARM_TIMEOUT));
+   CHK_EXEC(SQLQueryFormatted(L"INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,%d,%d)", ruleId, EVENT_POLICY_VIOLATION_OPENED));
+
+   ruleId++;
+   CHK_EXEC(SQLQueryFormatted(
+      L"INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window) "
+      L"VALUES (0,%d,'4b44357d-fa78-4b7b-8691-7acb35bda1ee',7944,'Terminate compliance policy violation alarm when violation is resolved',"
+      L"'%%m',6,'POLICY_VIOLATION_%%i_%%<componentIndex>_%%<policyId>','',0,%d,0,0,0,0)",
+      ruleId, EVENT_ALARM_TIMEOUT));
+   CHK_EXEC(SQLQueryFormatted(L"INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,%d,%d)", ruleId, EVENT_POLICY_VIOLATION_RESOLVED));
+
+   CHK_EXEC(SetMinorSchemaVersion(29));
+   return true;
+}
+
+/**
  * Upgrade from 71.27 to 71.28
  */
 static bool H_UpgradeFromV27()
@@ -779,6 +812,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 28, 71, 29, H_UpgradeFromV28 },
    { 27, 71, 28, H_UpgradeFromV27 },
    { 26, 71, 27, H_UpgradeFromV26 },
    { 25, 71, 26, H_UpgradeFromV25 },

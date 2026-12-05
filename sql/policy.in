@@ -235,6 +235,14 @@ INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_messag
     VALUES (0,54,'ed8fe63b-70d1-49ef-a622-31e567fa101b',7944,'Generate alarm when background database upgrade is pending',
         '%m',1,'PENDING_DB_UPGRADE','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
 
+INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window)
+    VALUES (0,55,'be13a6e3-b0bb-430e-89fa-bdfa09f34a82',7944,'Generate alarm when compliance policy is violated',
+        '%m',5,'POLICY_VIOLATION_%i_%<componentIndex>_%<policyId>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
+
+INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window)
+    VALUES (0,56,'4b44357d-fa78-4b7b-8691-7acb35bda1ee',7944,'Terminate compliance policy violation alarm when violation is resolved',
+        '%m',6,'POLICY_VIOLATION_%i_%<componentIndex>_%<policyId>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
+
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,0,EVENT_NODE_DOWN);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,1,EVENT_NODE_UP);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,2,EVENT_SERVICE_DOWN);
@@ -303,3 +311,5 @@ INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,51,EVENT_N
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,52,EVENT_NODE_UP);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,53,EVENT_SNMP_TRAP_AUTH_FAILURE);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,54,EVENT_PENDING_DATABASE_UPGRADE);
+INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,55,EVENT_POLICY_VIOLATION_OPENED);
+INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,56,EVENT_POLICY_VIOLATION_RESOLVED);
