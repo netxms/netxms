@@ -216,7 +216,8 @@ static void CreateAIToolList()
       "every available category is listed in the 'categories' section of the result. "
       "Each category is limited separately; when a category is truncated, the most recent records are kept and 'completeFrom' "
       "tells from which time that category is complete - narrow the window or filter categories to see older records. "
-      "Categories the user has no access to are marked with 'accessDenied'. "
+      "Categories where some or all sources were hidden because the user lacks access rights are marked with 'accessDenied'; "
+      "records returned in such a category come from the sources the user can see. "
       "Limitations: alarm history is only available until terminated alarms are removed by housekeeping, "
       "and events configured not to be written to the event log never appear.",
       {

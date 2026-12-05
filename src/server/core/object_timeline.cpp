@@ -218,7 +218,8 @@ bool ObjectTimelineBuilder::isCategoryRequested(const char *category) const
 }
 
 /**
- * Mark category as not accessible for current user
+ * Mark category as not fully accessible for current user. Category can still contain records added by other providers
+ * from sources the user has access to.
  */
 void ObjectTimelineBuilder::setAccessDenied(const char *category)
 {
@@ -318,17 +319,12 @@ json_t *ObjectTimelineBuilder::toJson()
    {
       json_t *c = json_object();
       if (s.second.accessDenied)
-      {
          json_object_set_new(c, "accessDenied", json_true());
-      }
-      else
+      json_object_set_new(c, "returned", json_integer(s.second.count));
+      if (s.second.truncated)
       {
-         json_object_set_new(c, "returned", json_integer(s.second.count));
-         if (s.second.truncated)
-         {
-            json_object_set_new(c, "truncated", json_true());
-            json_object_set_new(c, "completeFrom", json_time_string(s.second.oldestTimestamp));
-         }
+         json_object_set_new(c, "truncated", json_true());
+         json_object_set_new(c, "completeFrom", json_time_string(s.second.oldestTimestamp));
       }
       json_object_set_new(categories, s.first.c_str(), c);
    }
