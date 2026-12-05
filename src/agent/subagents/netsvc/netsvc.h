@@ -94,6 +94,7 @@ LONG H_CheckTLS(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
 LONG H_HTTPChecksum(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_TLSCertificateInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 
+int CheckFTP(const InetAddress& addr, uint16_t port, const char *username, const char *password, uint32_t timeout);
 int CheckHTTP(const char *hostname, const InetAddress& addr, uint16_t port, bool useTLS, const char *uri, const char *hostHeader, const char *match, uint32_t timeout);
 int CheckPOP3(const InetAddress& addr, uint16_t port, bool enableTLS, const char *username, const char *password, uint32_t timeout);
 int CheckSMTP(const InetAddress& addr, uint16_t port, bool enableTLS, const char *to, uint32_t timeout);
