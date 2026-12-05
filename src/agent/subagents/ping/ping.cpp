@@ -157,10 +157,6 @@ retry:
       {
          uint32_t jitter = abs(static_cast<int32_t>(target->lastRTT) - static_cast<int32_t>(target->prevRTT));
          target->jitterHistory[target->bufPos] = jitter;
-         sum = 0;
-         for(uint32_t i = 0; i < s_pollsPerMinute; i++)
-            sum += target->jitterHistory[i];
-         target->averageJitter = sum / s_pollsPerMinute;
 
          if (target->movingAverageJitter == 0xFFFFFFFF)
          {
@@ -171,13 +167,30 @@ retry:
             UpdateExpMovingAverage(target->movingAverageJitter, target->movingAverageExp, jitter);
          }
       }
+      else
+      {
+         target->jitterHistory[target->bufPos] = UNUSED_JITTER_SLOT;
+      }
       target->prevRTT = target->lastRTT;
    }
    else
    {
-      // Keep jitter value when target is unreachable
-      target->jitterHistory[target->bufPos] = target->averageJitter;
+      target->jitterHistory[target->bufPos] = UNUSED_JITTER_SLOT;
    }
+
+   // Average jitter over collected samples only; keep last value if there are none (target unreachable for the whole period)
+   uint64_t jitterSum = 0;
+   uint32_t jitterCount = 0;
+   for(uint32_t i = 0; i < s_pollsPerMinute; i++)
+   {
+      if (target->jitterHistory[i] != UNUSED_JITTER_SLOT)
+      {
+         jitterSum += target->jitterHistory[i];
+         jitterCount++;
+      }
+   }
+   if (jitterCount > 0)
+      target->averageJitter = static_cast<uint32_t>(jitterSum / jitterCount);
 
    target->bufPos++;
    if (target->bufPos == (int)s_pollsPerMinute)
@@ -311,7 +324,10 @@ static LONG H_PollResult(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abs
          t->automatic = true;
          t->lastDataRead = time(nullptr);
          for(uint32_t i = 0; i < s_pollsPerMinute; i++)
+         {
             t->rttHistory[i] = 10001;  // Indicate unused slot
+            t->jitterHistory[i] = UNUSED_JITTER_SLOT;
+         }
 
          s_targetLock.lock();
          s_targets.add(t);
@@ -577,7 +593,10 @@ static BOOL AddTargetFromConfig(TCHAR *pszCfg)
       t->movingAverageExp = EMA_EXP(60 / s_pollsPerMinute, s_movingAverageTimePeriod);
       t->movingAverageJitter = 0xFFFFFFFF;
       for(uint32_t i = 0; i < s_pollsPerMinute; i++)
+      {
          t->rttHistory[i] = 10001;  // Indicate unused slot
+         t->jitterHistory[i] = UNUSED_JITTER_SLOT;
+      }
       s_targets.add(t);
 		bResult = TRUE;
 	}

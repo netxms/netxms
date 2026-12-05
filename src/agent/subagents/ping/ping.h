@@ -39,6 +39,11 @@
 #define DEBUG_TAG _T("ping")
 
 /**
+ * Marker for jitter history slot without a sample
+ */
+#define UNUSED_JITTER_SLOT       0xFFFFFFFF
+
+/**
  * Target information structure
  */
 struct PING_TARGET
