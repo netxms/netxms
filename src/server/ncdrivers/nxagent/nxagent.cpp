@@ -1,4 +1,4 @@
-/* 
+/*
 ** SMS Driver for sending SMS via NetXMS agent
 ** Copyright (C) 2007-2026 Raden Solutions
 **

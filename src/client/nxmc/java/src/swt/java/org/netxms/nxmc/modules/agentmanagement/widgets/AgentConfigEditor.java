@@ -147,7 +147,7 @@ public class AgentConfigEditor extends Composite
       "ExternalParametersProvider",
       "ZoneId"
    };
-   
+
    private StyledText editor;
    private Set<String> keywords;
    private Set<String> deprecatedKeywords;
@@ -160,7 +160,7 @@ public class AgentConfigEditor extends Composite
    public AgentConfigEditor(Composite parent, int style, int editorStyle)
    {
       super(parent, style);
-      
+
       keywords = new HashSet<>();
       for(String s : CONFIG_KEYWORDS)
          keywords.add(s.toLowerCase());

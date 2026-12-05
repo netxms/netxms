@@ -1,4 +1,4 @@
-/* 
+/*
 ** nddload - command line tool for network device driver testing
 ** Copyright (C) 2013-2024 Raden Solutions
 **
