@@ -126,16 +126,18 @@ retry:
 
    if (count > 1)
    {
-      uint32_t stdDev = 0;
+      // Use mean of collected samples (averageRTT is set to 10000 when last ping failed)
+      double mean = static_cast<double>(sum) / count;
+      double variance = 0;
       for(uint32_t i = 0; i < s_pollsPerMinute; i++)
       {
-         if ((target->rttHistory[i] > 0) && (target->rttHistory[i] < 10000))
+         if (target->rttHistory[i] < 10000)
          {
-            uint32_t delta = target->averageRTT - target->rttHistory[i];
-            stdDev += delta * delta;
+            double delta = static_cast<double>(target->rttHistory[i]) - mean;
+            variance += delta * delta;
          }
       }
-      target->stdDevRTT = static_cast<uint32_t>(sqrt((double)stdDev / (double)count));
+      target->stdDevRTT = static_cast<uint32_t>(sqrt(variance / count) + 0.5);
    }
    else
    {
