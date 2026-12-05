@@ -1,6 +1,6 @@
 /* 
 ** SMS Driver for sending SMS via NetXMS agent
-** Copyright (C) 2007-2023 Raden Solutions
+** Copyright (C) 2007-2026 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -22,7 +22,7 @@
 #include <ncdrv.h>
 #include <nxsrvapi.h>
 
-#define DEBUG_TAG _T("ncd.nxagent")
+#define DEBUG_TAG L"ncd.nxagent"
 
 /**
  * NXAgent driver class
@@ -30,42 +30,84 @@
 class NXAgentDriver : public NCDriver
 {
 private:
-   TCHAR m_hostName[256];
+   wchar_t m_hostName[256];
    uint16_t m_port;
-   TCHAR m_secret[256];
-   uint32_t m_timeout;	// Default timeout is 30 seconds
-   TCHAR m_keyFile[MAX_PATH];
+   wchar_t m_secret[256];
+   uint32_t m_timeout;
+   RSA_KEY m_serverKey;
+
+   NXAgentDriver();
 
 public:
-   NXAgentDriver(Config *config);
+   virtual ~NXAgentDriver();
 
    virtual int send(const NotificationContext& context) override;
+
+   static NXAgentDriver *createInstance(Config *config);
 };
 
 /**
- * Initialize driver
+ * Driver constructor
  */
-NXAgentDriver::NXAgentDriver(Config *config)
+NXAgentDriver::NXAgentDriver()
 {
-   _tcscpy(m_hostName, _T("localhost"));
-   _tcscpy(m_secret, _T(""));
+   wcscpy(m_hostName, L"localhost");
+   m_secret[0] = 0;
    m_port = 4700;
-   m_timeout = 30;	
-   GetNetXMSDirectory(nxDirData, m_keyFile);
-   _tcslcat(m_keyFile, DFILE_KEYS, MAX_PATH);
+   m_timeout = 30;   // Default timeout is 30 seconds
+   m_serverKey = nullptr;
+}
 
-   NX_CFG_TEMPLATE configTemplate[] = 
-	{
-		{ _T("Hostname"), CT_STRING, 0, 0, sizeof(m_hostName) / sizeof(TCHAR), 0, m_hostName },
-		{ _T("Port"), CT_WORD, 0, 0, 0, 0, &m_port },
-		{ _T("Timeout"), CT_LONG, 0, 0, 0, 0, &m_timeout },
-		{ _T("Secret"), CT_STRING, 0, 0, sizeof(m_secret) / sizeof(TCHAR), 0, m_secret },
-		{ _T("KeyFile"), CT_STRING, 0, 0, sizeof(m_keyFile) / sizeof(TCHAR), 0, m_keyFile },
-		{ _T(""), CT_END_OF_LIST, 0, 0, 0, 0, nullptr }
-	};
+/**
+ * Driver destructor
+ */
+NXAgentDriver::~NXAgentDriver()
+{
+   if (m_serverKey != nullptr)
+      RSAFree(m_serverKey);
+}
 
-	config->parseTemplate(_T("NXAgent"), configTemplate);
-   m_timeout *= 1000; 
+/**
+ * Create driver instance. Server RSA key used for setting up encryption with the agent is loaded
+ * from key file, or generated when key file cannot be read, and is kept for the driver's lifetime.
+ */
+NXAgentDriver *NXAgentDriver::createInstance(Config *config)
+{
+   NXAgentDriver *driver = new NXAgentDriver();
+
+   wchar_t keyFile[MAX_PATH];
+   GetNetXMSDirectory(nxDirData, keyFile);
+   wcslcat(keyFile, DFILE_KEYS, MAX_PATH);
+
+   NX_CFG_TEMPLATE configTemplate[] =
+   {
+      { L"Hostname", CT_STRING, 0, 0, sizeof(driver->m_hostName) / sizeof(wchar_t), 0, driver->m_hostName },
+      { L"Port", CT_WORD, 0, 0, 0, 0, &driver->m_port },
+      { L"Timeout", CT_LONG, 0, 0, 0, 0, &driver->m_timeout },
+      { L"Secret", CT_STRING, 0, 0, sizeof(driver->m_secret) / sizeof(wchar_t), 0, driver->m_secret },
+      { L"KeyFile", CT_STRING, 0, 0, MAX_PATH, 0, keyFile },
+      { L"", CT_END_OF_LIST, 0, 0, 0, 0, nullptr }
+   };
+   config->parseTemplate(L"NXAgent", configTemplate);
+   driver->m_timeout *= 1000;
+
+   driver->m_serverKey = RSALoadKey(keyFile);
+   if (driver->m_serverKey != nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 3, L"Server RSA key loaded from \"%s\"", keyFile);
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG, 3, L"Cannot load server RSA key from \"%s\", generating new key", keyFile);
+      driver->m_serverKey = RSAGenerateKey(NETXMS_RSA_KEYLEN);
+      if (driver->m_serverKey == nullptr)
+      {
+         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, L"Cannot load server RSA key from \"%s\" or generate new key", keyFile);
+         delete driver;
+         return nullptr;
+      }
+   }
+   return driver;
 }
 
 /**
@@ -73,74 +115,52 @@ NXAgentDriver::NXAgentDriver(Config *config)
  */
 int NXAgentDriver::send(const NotificationContext& context)
 {
-   const char *recipient = context.recipient;
-   const char *body = context.body;
-   int result = -1;
-
-   WCHAR *wideRecipient = WideStringFromUTF8String(recipient);
-   WCHAR *wideBody = WideStringFromUTF8String(body);
-
    InetAddress addr = InetAddress::resolveHostName(m_hostName);
-   if (addr.isValid())
-	{
-      RSA_KEY serverKey = nullptr;
-      bool start = true;
-      // Load server key if requested
-      serverKey = RSALoadKey(m_keyFile);
-      if (serverKey == nullptr)
-      {
-         serverKey = RSAGenerateKey(2048);
-         if (serverKey == nullptr)
-         {
-            nxlog_debug_tag(DEBUG_TAG, 2, _T("Cannot load server RSA key from \"%s\" or generate new key"), m_keyFile);
-            _tprintf(_T("Cannot load server RSA key from \"%s\" or generate new key\n"), m_keyFile);
-            start = false;
-         }
-      }
+   if (!addr.isValid())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 2, L"Cannot resolve host name \"%s\"", m_hostName);
+      return -1;
+   }
 
-      if (start)
-      {
-         auto conn = make_shared<AgentConnection>(addr, m_port, m_secret);
-         conn->setCommandTimeout(m_timeout);
-         conn->setEncryptionPolicy(ENCRYPTION_REQUIRED);
-         uint32_t rcc;
-         if (conn->connect(serverKey, &rcc))
-         {
-            StringList list;
-            list.add(wideRecipient);
-            list.add(wideBody);
-            rcc = conn->executeCommand(_T("SMS.Send"), list);
-            nxlog_debug_tag(DEBUG_TAG, 4, _T("Agent action execution result: %d (%s)"), rcc, AgentErrorCodeToText(rcc));
-            switch (rcc)
-            {
-               case ERR_SUCCESS:
-                  result = 0;
-                  break;
-               case ERR_REQUEST_TIMEOUT:
-               case ERR_NOT_CONNECTED:
-               case ERR_CONNECTION_BROKEN:
-                  result = 30;
-                  break;
-            }
-         }
-         else
-         {            
-               nxlog_debug_tag(DEBUG_TAG, 2, _T("%d: %s\n"), rcc, AgentErrorCodeToText(rcc));
-         }
-      }
-	}
+   auto conn = make_shared<AgentConnection>(addr, m_port, m_secret);
+   conn->setCommandTimeout(m_timeout);
+   conn->setEncryptionPolicy(ENCRYPTION_REQUIRED);
+   uint32_t rcc;
+   if (!conn->connect(m_serverKey, &rcc))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 2, L"Cannot connect to agent at %s:%u (%u: %s)", m_hostName, m_port, rcc, AgentErrorCodeToText(rcc));
+      return -1;
+   }
 
-   MemFree(wideRecipient);
-   MemFree(wideBody);
-   return result;
+   StringList list;
+   list.add(context.recipientW);
+   list.add(context.bodyW);
+   rcc = conn->executeCommand(L"SMS.Send", list);
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Agent action execution result: %u (%s)", rcc, AgentErrorCodeToText(rcc));
+   switch (rcc)
+   {
+      case ERR_SUCCESS:
+         return 0;
+      case ERR_REQUEST_TIMEOUT:
+      case ERR_NOT_CONNECTED:
+      case ERR_CONNECTION_BROKEN:
+         return 30;
+      default:
+         return -1;
+   }
 }
+
+/**
+ * Configuration template
+ */
+static const NCConfigurationTemplate s_config(false, true);
 
 /**
  * Driver entry point
  */
-DECLARE_NCD_ENTRY_POINT(NXAgent, nullptr)
+DECLARE_NCD_ENTRY_POINT(NXAgent, &s_config)
 {
-   return new NXAgentDriver(config);
+   return NXAgentDriver::createInstance(config);
 }
 
 #ifdef _WIN32
@@ -150,9 +170,9 @@ DECLARE_NCD_ENTRY_POINT(NXAgent, nullptr)
  */
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID lpReserved)
 {
-	if (dwReason == DLL_PROCESS_ATTACH)
-		DisableThreadLibraryCalls(hInstance);
-	return TRUE;
+   if (dwReason == DLL_PROCESS_ATTACH)
+      DisableThreadLibraryCalls(hInstance);
+   return TRUE;
 }
 
 #endif
