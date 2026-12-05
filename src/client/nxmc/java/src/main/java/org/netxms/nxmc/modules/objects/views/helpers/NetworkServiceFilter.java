@@ -46,7 +46,7 @@ public class NetworkServiceFilter extends NodeSubObjectFilter
          return true;
 
       return filter.matches(Long.toString(ns.getObjectId()), ns.getObjectName(), StatusDisplayInfo.getStatusText(ns.getStatus()),
-            lp.types[ns.getServiceType()], ns.getIpAddress().getHostAddress(), Integer.toString(ns.getProtocol()),
+            lp.getServiceTypeName(ns.getServiceType()), ns.getIpAddress().getHostAddress(), Integer.toString(ns.getProtocol()),
             Integer.toString(ns.getPort()), ns.getRequest(), ns.getResponse(), lp.getPollerName(ns),
             Integer.toString(ns.getPollCount()));
    }

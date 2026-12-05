@@ -20,7 +20,6 @@
 
 #include "netsvc.h"
 #include <netxms-version.h>
-#include <nxcldefs.h>
 
 // workaround for older cURL versions
 #ifndef CURL_MAX_HTTP_HEADER

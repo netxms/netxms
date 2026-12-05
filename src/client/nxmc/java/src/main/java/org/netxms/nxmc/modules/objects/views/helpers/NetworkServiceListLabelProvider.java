@@ -35,7 +35,7 @@ import org.netxms.nxmc.resources.StatusDisplayInfo;
  */
 public class NetworkServiceListLabelProvider extends LabelProvider implements ITableLabelProvider, ITableColorProvider
 {
-   public final String[] types = {"User defined", "SSH", "POP3", "SMTP", "FTP", "HTTP", "HTTPS", "Telnet"};
+   private final String[] types = { "User defined", "SSH", "POP3", "SMTP", "FTP", "HTTP", "HTTPS", "Telnet", "TLS", "POP3S", "SMTPS" };
    public final String[] protocol = new String[256];
    private NXCSession session = Registry.getSession();
 
@@ -77,7 +77,7 @@ public class NetworkServiceListLabelProvider extends LabelProvider implements IT
          case NetworkServiceView.COLUMN_STATUS:
             return StatusDisplayInfo.getStatusText(ns.getStatus());
          case NetworkServiceView.COLUMN_SERVICE_TYPE:
-            return types[ns.getServiceType()];
+            return getServiceTypeName(ns.getServiceType());
          case NetworkServiceView.COLUMN_ADDRESS:
             return ns.getIpAddress().getHostAddress();
          case NetworkServiceView.COLUMN_PORT:
@@ -112,5 +112,16 @@ public class NetworkServiceListLabelProvider extends LabelProvider implements IT
    {
       protocol[0] = "Dummy TCP";
       
+   }
+
+   /**
+    * Get display name for given service type.
+    *
+    * @param serviceType service type
+    * @return display name for service type
+    */
+   public String getServiceTypeName(int serviceType)
+   {
+      return ((serviceType >= 0) && (serviceType < types.length)) ? types[serviceType] : Integer.toString(serviceType);
    }
 }

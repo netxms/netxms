@@ -125,6 +125,9 @@ public class NetworkServicePolling extends ObjectPropertyPage
 		serviceType.add(i18n.tr("HTTP"));
 		serviceType.add(i18n.tr("HTTPS"));
 		serviceType.add(i18n.tr("Telnet"));
+		serviceType.add(i18n.tr("TLS"));
+		serviceType.add(i18n.tr("POP3S"));
+		serviceType.add(i18n.tr("SMTPS"));
       serviceType.select(service.getServiceType());
 		
 		port = new LabeledText(dialogArea, SWT.NONE);
@@ -204,7 +207,8 @@ public class NetworkServicePolling extends ObjectPropertyPage
 		}
 
 		md.setRequiredPolls(pollCount.getSelection());
-		md.setServiceType(serviceType.getSelectionIndex());
+		if (serviceType.getSelectionIndex() != -1)
+		   md.setServiceType(serviceType.getSelectionIndex());
 		String addr = ipAddress.getText().trim();
 		if (!addr.isEmpty())
 		{
