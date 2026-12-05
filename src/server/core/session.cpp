@@ -7997,7 +7997,7 @@ void ClientSession::acknowledgeAlarm(const NXCPMessage& request)
 			response.setField(VID_RCC,
             byHelpdeskRef ?
             AckAlarmByHDRef(hdref, this, request.getFieldAsUInt16(VID_STICKY_FLAG) != 0, request.getFieldAsUInt32(VID_TIMESTAMP)) :
-            AckAlarmById(alarmId, this, request.getFieldAsUInt16(VID_STICKY_FLAG) != 0, request.getFieldAsUInt32(VID_TIMESTAMP), false));
+            AckAlarmById(alarmId, this, request.getFieldAsUInt16(VID_STICKY_FLAG) != 0, request.getFieldAsUInt32(VID_TIMESTAMP), true));
       }
       else
       {
@@ -8025,7 +8025,7 @@ void ClientSession::bulkResolveAlarms(const NXCPMessage& request, bool terminate
    IntegerArray<uint32_t> alarmIds, failIds, failCodes;
    request.getFieldAsInt32Array(VID_ALARM_ID_LIST, &alarmIds);
 
-   ResolveAlarmsById(alarmIds, &failIds, &failCodes, this, terminate, false);
+   ResolveAlarmsById(alarmIds, &failIds, &failCodes, this, terminate, true);
    response.setField(VID_RCC, RCC_SUCCESS);
    if (failIds.size() > 0)
    {
@@ -8068,7 +8068,7 @@ void ClientSession::resolveAlarm(const NXCPMessage& request, bool terminate)
          response.setField(VID_RCC,
             byHelpdeskRef ?
             ResolveAlarmByHDRef(hdref, this, terminate) :
-            ResolveAlarmById(alarmId, this, terminate, false));
+            ResolveAlarmById(alarmId, this, terminate, true));
       }
       else
       {

@@ -248,7 +248,25 @@ public:
          m_keyIndex.set(alarm->getKey(), alarm);
    }
 
+   /**
+    * Remove alarm from list (alarm is terminated or deleted). Subordinate alarms that remain are detached from it.
+    */
    void remove(Alarm *alarm)
+   {
+      const IntegerArray<uint32_t>& subordinates = alarm->getSubordinateAlarms();
+      for(int i = 0; i < subordinates.size(); i++)
+      {
+         Alarm *subordinate = find(subordinates.get(i));
+         if (subordinate != nullptr)
+            subordinate->detachFromParent();
+      }
+      removeForReload(alarm);
+   }
+
+   /**
+    * Remove alarm from list to replace it with reloaded copy. Links of subordinate alarms are kept.
+    */
+   void removeForReload(Alarm *alarm)
    {
       if (alarm->getParentAlarmId() != 0)
       {
@@ -438,58 +456,6 @@ static void NotifyClientsInBackground(Alarm *alarm)
 {
    NotifyClients(alarm->getNotificationCode(), alarm);
    delete alarm;
-}
-
-/**
- * Background processing data
- */
-struct AlarmBackgroundProcessingData
-{
-   IntegerArray<uint32_t> alarms;
-   bool terminate;
-   bool sticky;
-   bool includeSubordinates;
-   uint32_t ackTime;
-
-   AlarmBackgroundProcessingData(const IntegerArray<uint32_t>& _alarms, bool _terminate, bool _includeSubordinates) : alarms(_alarms)
-   {
-      terminate = _terminate;
-      sticky = false;
-      ackTime = 0;
-      includeSubordinates = _includeSubordinates;
-   }
-
-   AlarmBackgroundProcessingData(const IntegerArray<uint32_t>& _alarms, bool _sticky, uint32_t _ackTime, bool _includeSubordinates) : alarms(_alarms)
-   {
-      terminate = false;
-      sticky = _sticky;
-      ackTime = _ackTime;
-      includeSubordinates = _includeSubordinates;
-   }
-};
-
-/**
- * Background callback for resolving alarms
- */
-static void ResolveAlarmsInBackground(AlarmBackgroundProcessingData *data)
-{
-   nxlog_debug_tag(DEBUG_TAG, 5, _T("Processing background alarm %s"), data->terminate ? _T("termination") : _T("resolution"));
-   IntegerArray<uint32_t> failIds, failCodes;
-   ResolveAlarmsById(data->alarms, &failIds, &failCodes, nullptr, data->terminate, data->includeSubordinates);
-   delete data;
-}
-
-/**
- * Background callback for acknowledging alarms
- */
-static void AckAlarmsInBackground(AlarmBackgroundProcessingData *data)
-{
-   nxlog_debug_tag(DEBUG_TAG, 5, _T("Processing background alarm acknowledgment"));
-   for(int i = 0; i < data->alarms.size(); i++)
-   {
-      AckAlarmById(data->alarms.get(i), nullptr, data->sticky, data->ackTime, data->includeSubordinates);
-   }
-   delete data;
 }
 
 /**
@@ -761,7 +727,27 @@ void Alarm::removeSubordinateAlarm(uint32_t alarmId)
 {
    nxlog_debug_tag(DEBUG_TAG, 6, _T("Removing subordinate alarm %u from alarm %u"), alarmId, m_alarmId);
    m_subordinateAlarms.remove(m_subordinateAlarms.indexOf(alarmId));
-   ThreadPoolExecute(g_mainThreadPool, NotifyClientsInBackground, new Alarm(this, false, NX_NOTIFY_ALARM_CHANGED));
+   // Terminated alarm is about to be removed as well; change notification sent after termination notification would make clients show it again
+   if ((m_state & ALARM_STATE_MASK) != ALARM_STATE_TERMINATED)
+      ThreadPoolExecute(g_mainThreadPool, NotifyClientsInBackground, new Alarm(this, false, NX_NOTIFY_ALARM_CHANGED));
+}
+
+/**
+ * Detach alarm from parent alarm that is being terminated or deleted. Alarm becomes top level alarm
+ * and is re-evaluated by background root cause analysis.
+ */
+void Alarm::detachFromParent()
+{
+   nxlog_debug_tag(DEBUG_TAG, 6, L"Detaching alarm %u from parent alarm %u", m_alarmId, m_parentAlarmId);
+   m_parentAlarmId = 0;
+   if ((m_rcaScriptName != nullptr) && (*m_rcaScriptName != 0))
+   {
+      // Another active alarm can be the root cause now
+      s_rootCauseUpdateNeeded = true;
+      s_rootCauseUpdatePossible = true;
+   }
+   NotifyClients(NX_NOTIFY_ALARM_CHANGED, this);
+   updateInDatabase();
 }
 
 /**
@@ -1707,7 +1693,7 @@ uint32_t NXCORE_EXPORTABLE CreateNewAlarm(const uuid& ruleGuid, const TCHAR *rul
 /**
  * Do acknowledge
  */
-uint32_t Alarm::acknowledge(GenericClientSession *session, bool sticky, uint32_t acknowledgmentActionTime, bool includeSubordinates)
+uint32_t Alarm::acknowledge(GenericClientSession *session, bool sticky, uint32_t acknowledgmentActionTime)
 {
    if ((m_state & ALARM_STATE_MASK) != ALARM_STATE_OUTSTANDING)
       return RCC_ALARM_NOT_OUTSTANDING;
@@ -1729,10 +1715,6 @@ uint32_t Alarm::acknowledge(GenericClientSession *session, bool sticky, uint32_t
    updateStateChangeLog(prevState, m_ackByUser);
    updateInDatabase();
    executeHookScript();
-
-   if (includeSubordinates && !m_subordinateAlarms.isEmpty())
-      ThreadPoolExecute(g_mainThreadPool, AckAlarmsInBackground, new AlarmBackgroundProcessingData(m_subordinateAlarms, sticky, acknowledgmentActionTime, true));
-
    return RCC_SUCCESS;
 }
 
@@ -1747,7 +1729,38 @@ uint32_t NXCORE_EXPORTABLE AckAlarmById(uint32_t alarmId, GenericClientSession *
    Alarm *alarm = s_alarmList.find(alarmId);
    if (alarm != nullptr)
    {
-      rcc = alarm->acknowledge(session, sticky, acknowledgmentActionTime, includeSubordinates);
+      rcc = alarm->acknowledge(session, sticky, acknowledgmentActionTime);
+      if (includeSubordinates)
+      {
+         // Walk the whole subordinate tree. Alarms which are not outstanding are skipped, but their subordinates are processed.
+         IntegerArray<uint32_t> queue(alarm->getSubordinateAlarms());
+         IntegerArray<uint32_t> visited;
+         visited.add(alarmId);
+         for(int i = 0; i < queue.size(); i++)
+         {
+            uint32_t id = queue.get(i);
+            if (visited.contains(id))
+               continue;
+            visited.add(id);
+
+            Alarm *subordinate = s_alarmList.find(id);
+            if (subordinate == nullptr)
+               continue;
+
+            if (session != nullptr)
+            {
+               shared_ptr<NetObj> object = FindObjectById(subordinate->getSourceObject());
+               if ((object != nullptr) && !object->checkAccessRights(session->getUserId(), OBJECT_ACCESS_UPDATE_ALARMS))
+               {
+                  nxlog_debug_tag(DEBUG_TAG, 5, L"Subordinate alarm %u of alarm %u not acknowledged (access denied)", id, alarmId);
+                  continue;
+               }
+            }
+
+            subordinate->acknowledge(session, sticky, acknowledgmentActionTime);
+            queue.addAll(subordinate->getSubordinateAlarms());
+         }
+      }
    }
    s_alarmList.unlock();
 
@@ -1769,7 +1782,7 @@ uint32_t NXCORE_EXPORTABLE AckAlarmByHDRef(const TCHAR *hdref, GenericClientSess
       });
    if (alarm != nullptr)
    {
-      rcc = alarm->acknowledge(session, sticky, acknowledgmentActionTime, false);
+      rcc = alarm->acknowledge(session, sticky, acknowledgmentActionTime);
    }
    s_alarmList.unlock();
 
@@ -1779,11 +1792,8 @@ uint32_t NXCORE_EXPORTABLE AckAlarmByHDRef(const TCHAR *hdref, GenericClientSess
 /**
  * Resolve alarm
  */
-void Alarm::resolve(uint32_t userId, Event *event, bool terminate, bool notify, bool includeSubordinates)
+void Alarm::resolve(uint32_t userId, Event *event, bool terminate, bool notify)
 {
-   if (includeSubordinates && !m_subordinateAlarms.isEmpty())
-      ThreadPoolExecute(g_mainThreadPool, ResolveAlarmsInBackground, new AlarmBackgroundProcessingData(m_subordinateAlarms, terminate, true));
-
    if (event != nullptr)
       event->setLastAlarmMessage(m_message);
 
@@ -1843,7 +1853,7 @@ void Alarm::deferTermination(Event *event)
    if ((m_state & ALARM_STATE_MASK) == ALARM_STATE_RESOLVED)
       updateInDatabase();  // Already resolved, deferral window counts from resolution time
    else
-      resolve(0, event, false, true, false);
+      resolve(0, event, false, true);
    nxlog_debug_tag(DEBUG_TAG, 5, L"Termination of flapping alarm %u deferred for %u seconds", m_alarmId, m_flapDetectionWindow);
 }
 
@@ -1889,20 +1899,31 @@ uint32_t NXCORE_EXPORTABLE ResolveAlarmById(uint32_t alarmId, GenericClientSessi
 }
 
 /**
- * Resolve and possibly terminate alarms with given ID
- * Should return RCC which can be sent to client
+ * Resolve and possibly terminate alarms with given ID. If includeSubordinates is true, the whole subordinate tree of each
+ * processed alarm is processed as well, with the same access checks. Failures are reported only for alarms in the
+ * given list; failures on subordinate alarms are only logged.
  */
 void NXCORE_EXPORTABLE ResolveAlarmsById(const IntegerArray<uint32_t>& alarmIds, IntegerArray<uint32_t> *failIds,
          IntegerArray<uint32_t> *failCodes, GenericClientSession *session, bool terminate, bool includeSubordinates)
 {
    IntegerArray<uint32_t> processedAlarms, updatedObjects;
+   ObjectArray<Alarm> terminatedAlarms;
+
+   // Queue starts with requested alarms; subordinates of processed alarms are appended to it
+   IntegerArray<uint32_t> queue(alarmIds);
+   IntegerArray<uint32_t> visited;
 
    s_alarmList.lock();
    time_t changeTime = time(nullptr);
-   for(int i = 0; i < alarmIds.size(); i++)
+   for(int i = 0; i < queue.size(); i++)
    {
-      uint32_t currentId = alarmIds.get(i);
+      uint32_t currentId = queue.get(i);
+      if (visited.contains(currentId))
+         continue;
+      visited.add(currentId);
 
+      bool requested = (i < alarmIds.size());
+      uint32_t rcc = RCC_SUCCESS;
       Alarm *alarm = s_alarmList.find(currentId);
       if (alarm != nullptr)
       {
@@ -1922,7 +1943,6 @@ void NXCORE_EXPORTABLE ResolveAlarmsById(const IntegerArray<uint32_t>& alarmIds,
             {
                // Allow to resolve/terminate alarms for objects that are already deleted
                shared_ptr<NetObj> object = FindObjectById(alarm->getSourceObject());
-               bool allowResolve = true;
                if ((session != nullptr) && (object != nullptr))
                {
                   // If user does not have the required object access rights, the alarm cannot be terminated
@@ -1934,15 +1954,13 @@ void NXCORE_EXPORTABLE ResolveAlarmsById(const IntegerArray<uint32_t>& alarmIds,
                   }
                   else
                   {
-                     failIds->add(currentId);
-                     failCodes->add(RCC_ACCESS_DENIED);
-                     allowResolve = false;
+                     rcc = RCC_ACCESS_DENIED;
                   }
                }
 
-               if (allowResolve)
+               if (rcc == RCC_SUCCESS)
                {
-                  alarm->resolve((session != nullptr) ? session->getUserId() : 0, nullptr, terminate, false, includeSubordinates);
+                  alarm->resolve((session != nullptr) ? session->getUserId() : 0, nullptr, terminate, false);
                   processedAlarms.add(alarm->getAlarmId());
                   if (object != nullptr)
                   {
@@ -1953,7 +1971,7 @@ void NXCORE_EXPORTABLE ResolveAlarmsById(const IntegerArray<uint32_t>& alarmIds,
                   if (terminate)
                   {
                      s_flapHistory.remove(alarm->getKey());
-                     s_alarmList.remove(alarm);
+                     terminatedAlarms.add(alarm);
                   }
                }
             }
@@ -1965,16 +1983,35 @@ void NXCORE_EXPORTABLE ResolveAlarmsById(const IntegerArray<uint32_t>& alarmIds,
          }
          else
          {
-            failIds->add(currentId);
-            failCodes->add(RCC_ALARM_OPEN_IN_HELPDESK);
+            rcc = RCC_ALARM_OPEN_IN_HELPDESK;
          }
+
+         if ((rcc == RCC_SUCCESS) && includeSubordinates)
+            queue.addAll(alarm->getSubordinateAlarms());
       }
       else
       {
-         failIds->add(currentId);
-         failCodes->add(RCC_INVALID_ALARM_ID);
+         rcc = RCC_INVALID_ALARM_ID;
+      }
+
+      if (rcc != RCC_SUCCESS)
+      {
+         if (requested)
+         {
+            failIds->add(currentId);
+            failCodes->add(rcc);
+         }
+         else
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, L"Subordinate alarm %u not %s (RCC=%u)", currentId, terminate ? L"terminated" : L"resolved", rcc);
+         }
       }
    }
+
+   // Remove terminated alarms in reverse order, so that subordinates are removed before their parents
+   // and only subordinates that were not terminated are detached from terminated parent
+   for(int i = terminatedAlarms.size() - 1; i >= 0; i--)
+      s_alarmList.remove(terminatedAlarms.get(i));
    s_alarmList.unlock();
 
    NXCPMessage notification(CMD_BULK_ALARM_STATE_CHANGE, 0);
@@ -2011,7 +2048,7 @@ static void ResolveAlarmByPolicy(Alarm *alarm, bool terminate, Event *event)
 
    if (terminate && (alarm->getFlapDetectionCount() > 0))
       RecordAlarmTermination(alarm);
-   alarm->resolve(0, event, terminate, true, false);
+   alarm->resolve(0, event, terminate, true);
    if (terminate)
       s_alarmList.remove(alarm);
 }
@@ -2130,7 +2167,7 @@ void NXCORE_EXPORTABLE ResolveAlarmByDCObjectId(uint32_t dciId, bool terminate)
    for(int i = 0; i < matchedAlarms.size(); i++)
    {
       Alarm *alarm = matchedAlarms.get(i);
-      alarm->resolve(0, nullptr, terminate, true, false);
+      alarm->resolve(0, nullptr, terminate, true);
       UpdateObjectOnAlarmResolve(alarm->getSourceObject(), alarm->getAlarmId(), false);
       if (terminate)
       {
@@ -2173,7 +2210,7 @@ uint32_t NXCORE_EXPORTABLE ResolveAlarmByHDRef(const TCHAR *hdref, GenericClient
                   alarm->getAlarmId(), alarm->getMessage(), GetObjectName(objectId, _T("")));
          }
 
-         alarm->resolve((session != nullptr) ? session->getUserId() : 0, nullptr, terminate, true, false);
+         alarm->resolve((session != nullptr) ? session->getUserId() : 0, nullptr, terminate, true);
          if (terminate)
          {
             s_flapHistory.remove(alarm->getKey());
@@ -2776,7 +2813,7 @@ static void WatchdogThread()
 		for(int i = 0; i < terminatedAlarms.size(); i++)
 		{
 		   Alarm *alarm = terminatedAlarms.get(i);
-         alarm->resolve(0, nullptr, true, true, false);
+         alarm->resolve(0, nullptr, true, true);
          UpdateObjectOnAlarmResolve(alarm->getSourceObject(), alarm->getAlarmId(), true);
 		   s_alarmList.remove(alarm);
 		}
@@ -3335,7 +3372,7 @@ bool InitAlarmManager()
    if (cachedb != nullptr)
       DBCloseInMemoryDatabase(cachedb);
 
-   // Populate per object status mappings and update subordinate alarm lists
+   // Populate per object status mappings and update subordinate alarm lists (alarms whose parent no longer exists become top level alarms)
    s_alarmList.forEach(
       [] (Alarm *curr) -> EnumerationCallbackResult
       {
@@ -3348,6 +3385,8 @@ bool InitAlarmManager()
             Alarm *parent = s_alarmList.find(curr->getParentAlarmId());
             if (parent != nullptr)
                parent->addSubordinateAlarm(curr->getAlarmId());
+            else
+               curr->detachFromParent();
          }
          return _CONTINUE;
       });
@@ -3484,7 +3523,10 @@ void SyncAlarmFromDatabase(uint32_t alarmId)
    if (existing != nullptr)
    {
       UpdateObjectOnAlarmResolve(existing->getSourceObject(), alarmId, reloaded == nullptr);
-      s_alarmList.remove(existing);
+      if (reloaded != nullptr)
+         s_alarmList.removeForReload(existing);
+      else
+         s_alarmList.remove(existing);
    }
    if (reloaded != nullptr)
    {

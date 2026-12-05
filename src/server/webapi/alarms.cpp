@@ -44,6 +44,7 @@ int H_Alarms(Context *context)
       {
          json_t *json = json_object();
          json_object_set_new(json, "id", json_integer(alarm->getAlarmId()));
+         json_object_set_new(json, "parentId", json_integer(alarm->getParentAlarmId()));
          json_object_set_new(json, "severity", json_integer(alarm->getCurrentSeverity()));
          json_object_set_new(json, "state", json_integer(alarm->getState() & ALARM_STATE_MASK));
          json_object_set_new(json, "isFlapping", json_boolean(alarm->isFlapping()));
