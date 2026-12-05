@@ -2674,6 +2674,11 @@ paths:
                   properties:
                     id:
                       type: integer
+                    parentId:
+                      type: integer
+                      description: >-
+                        ID of parent (root cause) alarm, 0 for top level alarm. Parent alarm may be absent from the list
+                        if it is filtered out or not accessible; such alarm should be shown at top level.
                     severity:
                       type: integer
                       description: "Current severity: 0=Normal, 1=Warning, 2=Minor, 3=Major, 4=Critical"
@@ -2761,7 +2766,8 @@ paths:
     post:
       operationId: acknowledgeAlarm
       summary: Acknowledge Alarm
-      description: Acknowledge an alarm.
+      description: >-
+        Acknowledge an alarm. Subordinate alarms (alarms for which this alarm was identified as root cause) are processed as well, recursively; subordinate alarms the user has no rights to are left unchanged.
       parameters:
         - name: alarm-id
           in: path
@@ -3021,7 +3027,8 @@ paths:
     post:
       operationId: resolveAlarm
       summary: Resolve Alarm
-      description: Resolve an alarm.
+      description: >-
+        Resolve an alarm. Subordinate alarms (alarms for which this alarm was identified as root cause) are processed as well, recursively; subordinate alarms the user has no rights to are left unchanged.
       parameters:
         - name: alarm-id
           in: path
@@ -3049,7 +3056,8 @@ paths:
     post:
       operationId: terminateAlarm
       summary: Terminate Alarm
-      description: Terminate an alarm.
+      description: >-
+        Terminate an alarm. Subordinate alarms (alarms for which this alarm was identified as root cause) are processed as well, recursively; subordinate alarms the user has no rights to are left unchanged. Subordinate alarms that are not terminated become top level alarms.
       parameters:
         - name: alarm-id
           in: path

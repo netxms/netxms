@@ -8226,7 +8226,7 @@ NXSL_METHOD_DEFINITION(Alarm, acknowledge)
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
-   *result = AlarmMethodResult(vm, alarm, L"acknowledge", AckAlarmById(alarm->getAlarmId(), nullptr, false, 0, (argc == 1) ? argv[0]->getValueAsBoolean() : false));
+   *result = AlarmMethodResult(vm, alarm, L"acknowledge", AckAlarmById(alarm->getAlarmId(), nullptr, false, 0, (argc == 1) ? argv[0]->getValueAsBoolean() : true));
    return 0;
 }
 
@@ -8239,7 +8239,7 @@ NXSL_METHOD_DEFINITION(Alarm, resolve)
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
-   *result = AlarmMethodResult(vm, alarm, L"resolve", ResolveAlarmById(alarm->getAlarmId(), nullptr, false, (argc == 1) ? argv[0]->getValueAsBoolean() : false));
+   *result = AlarmMethodResult(vm, alarm, L"resolve", ResolveAlarmById(alarm->getAlarmId(), nullptr, false, (argc == 1) ? argv[0]->getValueAsBoolean() : true));
    return 0;
 }
 
@@ -8252,7 +8252,7 @@ NXSL_METHOD_DEFINITION(Alarm, terminate)
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
-   *result = AlarmMethodResult(vm, alarm, L"terminate", ResolveAlarmById(alarm->getAlarmId(), nullptr, true, (argc == 1) ? argv[0]->getValueAsBoolean() : false));
+   *result = AlarmMethodResult(vm, alarm, L"terminate", ResolveAlarmById(alarm->getAlarmId(), nullptr, true, (argc == 1) ? argv[0]->getValueAsBoolean() : true));
    return 0;
 }
 
