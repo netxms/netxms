@@ -67,7 +67,7 @@ struct ObjectTimelineCategoryState
 {
    int count;
    bool truncated;
-   bool accessDenied;
+   bool accessDenied;      // Some or all sources of this category are not accessible to the user
    time_t oldestTimestamp;
    int firstSequence;      // Sequence number of first record in this category (-1 if none), defines category order for records with same timestamp
 
