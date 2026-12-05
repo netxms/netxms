@@ -205,7 +205,7 @@ uuid g_agentId;
 #if _OPENWRT
 uint32_t g_dwFlags = AF_ENABLE_ACTIONS | AF_DISABLE_LOCAL_DATABASE;
 #else
-uint32_t g_dwFlags = AF_ENABLE_ACTIONS | AF_REQUIRE_ENCRYPTION;
+uint32_t g_dwFlags = AF_ENABLE_ACTIONS;
 #endif
 uint32_t g_failFlags = 0;
 TCHAR g_szLogFile[MAX_PATH] = AGENT_DEFAULT_LOG;
@@ -415,7 +415,6 @@ static NX_CFG_TEMPLATE m_cfgTemplate[] =
    { _T("OfflineDataExpirationTime"), CT_LONG, 0, 0, 0, 0, &g_dcOfflineExpirationTime, nullptr },
    { _T("PlatformSuffix"), CT_STRING, 0, 0, MAX_PSUFFIX_LENGTH, 0, g_szPlatformSuffix, nullptr },
    { _T("RequireAuthentication"), CT_BOOLEAN_FLAG_32, 0, 0, AF_REQUIRE_AUTH, 0, &g_dwFlags, nullptr },
-   { _T("RequireEncryption"), CT_BOOLEAN_FLAG_32, 0, 0, AF_REQUIRE_ENCRYPTION, 0, &g_dwFlags, nullptr },
    { _T("RequireTLS"), CT_BOOLEAN_FLAG_32, 0, 0, AF_REQUIRE_TLS, 0, &g_dwFlags, nullptr },
    { _T("ServerConnection"), CT_STRING_SET, 0, 0, 0, 0, &s_serverConnectionList, nullptr },
    { _T("Servers"), CT_STRING_CONCAT, ',', 0, 0, 0, &m_pszServerList, nullptr },

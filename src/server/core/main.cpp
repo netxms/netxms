@@ -813,8 +813,6 @@ static void LoadGlobalConfig()
  */
 static bool InitCryptography()
 {
-   if (!InitCryptoLib(ConfigReadULong(_T("Server.AllowedCiphers"), 0x7F)))
-      return false;
    nxlog_debug_tag(_T("crypto"), 4, _T("Supported ciphers: %s"), NXCPGetSupportedCiphersAsText().cstr());
 
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
@@ -877,11 +875,6 @@ static bool InitCryptography()
       }
    }
 
-   int iPolicy = ConfigReadInt(_T("Agent.DefaultEncryptionPolicy"), 1);
-   if ((iPolicy < 0) || (iPolicy > 3))
-      iPolicy = 1;
-   SetAgentDEP(iPolicy);
-
    return success;
 }
 
@@ -919,10 +912,13 @@ static bool IsNetxmsdProcess(uint32_t pid)
  */
 static bool PeerNodeIsRunning(const InetAddress& addr)
 {
+   // Called before InitCryptography(); server key file may not exist (server certificate key is used instead)
    wchar_t keyFile[MAX_PATH];
    wcscpy(keyFile, g_netxmsdDataDir);
    wcscat(keyFile, DFILE_KEYS);
    RSA_KEY key = RSALoadKey(keyFile);
+   if (key == nullptr)
+      key = RSAGenerateKey(NETXMS_RSA_KEYLEN);
 
    shared_ptr<AgentConnection> ac = make_shared<AgentConnection>(addr);
    if (ac->connect(key))
@@ -1420,6 +1416,13 @@ bool NXCORE_EXPORTABLE Initialize()
    // Read cluster configuration (affects database lock semantics)
    if (!HAReadConfiguration())
       return false;
+
+   // Agent connection used to check if peer node holds database lock requires cryptography
+   if (!InitCryptoLib(ConfigReadULong(_T("Server.AllowedCiphers"), 0x7F)))
+   {
+      nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG_STARTUP, _T("Failed to initialize cryptography module"));
+      return false;
+   }
 
    // Initialize locks
 retry_db_lock:

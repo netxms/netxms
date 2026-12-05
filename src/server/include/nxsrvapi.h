@@ -205,14 +205,6 @@
 #define AF_SHUTDOWN                            _LL(0x8000000000000000)
 
 /**
- * Encryption usage policies
- */
-#define ENCRYPTION_DISABLED   0
-#define ENCRYPTION_ALLOWED    1
-#define ENCRYPTION_PREFERRED  2
-#define ENCRYPTION_REQUIRED   3
-
-/**
  * Data collection errors
  */
 enum DataCollectionError
@@ -1277,7 +1269,6 @@ private:
    bool m_isConnected;
    Mutex m_mutexDataLock;
    Mutex m_mutexSocketWrite;
-   int m_encryptionPolicy;
    bool m_useProxy;
    InetAddress m_proxyAddr;
    uint16_t m_port;
@@ -1359,7 +1350,7 @@ public:
    shared_ptr<AgentConnection> self() { return shared_from_this(); }
    shared_ptr<const AgentConnection> self() const { return shared_from_this(); }
 
-   bool connect(RSA_KEY serverKey = nullptr, uint32_t *error = nullptr, uint32_t *socketError = nullptr, uint64_t serverId = 0);
+   bool connect(RSA_KEY serverKey, uint32_t *error = nullptr, uint32_t *socketError = nullptr, uint64_t serverId = 0);
    void disconnect();
 
    bool isConnected() const { return m_isConnected; }
@@ -1465,7 +1456,6 @@ public:
    void setCommandTimeout(uint32_t timeout) { m_commandTimeout = MAX(timeout, 500); }
    uint32_t getCommandTimeout() const { return m_commandTimeout; }
    void setRecvTimeout(uint32_t timeout) { m_recvTimeout = MAX(timeout, 1800000); }
-   void setEncryptionPolicy(int policy) { m_encryptionPolicy = policy; }
    void setProxy(const InetAddress& addr, uint16_t port = AGENT_LISTEN_PORT, const TCHAR *secret = nullptr);
    void setPort(uint16_t port) { m_port = port; }
    void setSharedSecret(const TCHAR *secret);
@@ -1882,7 +1872,6 @@ const TCHAR LIBNXSRV_EXPORTABLE *AgentErrorCodeToText(uint32_t err);
 uint32_t LIBNXSRV_EXPORTABLE AgentErrorToRCC(uint32_t err);
 
 void LIBNXSRV_EXPORTABLE ApplyQueryRowLimit(StringBuffer& query, int limit);
-void LIBNXSRV_EXPORTABLE SetAgentDEP(int iPolicy);
 void LIBNXSRV_EXPORTABLE DisableAgentConnections();
 
 const wchar_t LIBNXSRV_EXPORTABLE *ISCErrorCodeToText(uint32_t code);

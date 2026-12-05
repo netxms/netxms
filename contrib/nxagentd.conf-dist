@@ -73,16 +73,6 @@
 # RequireAuthentication = no
 
 #
-# RequireEncryption
-#
-# If set to "yes", host connected to agent will be forced to use encryption,
-# and if encryption is not supported by remote host, connection will be
-# dropped. Default value is "no".
-#
-# Example:
-# RequireEncryption = no
-
-#
 # RequireTLS
 #
 # If set to "yes", incoming connections using legacy NXCP protocol will be

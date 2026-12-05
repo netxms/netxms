@@ -51,19 +51,10 @@ static VolatileCounter s_connectionId = 0;
 /**
  * Static data
  */
-static int m_iDefaultEncryptionPolicy = ENCRYPTION_ALLOWED;
 static ObjectArray<BackgroundSocketPollerHandle> s_pollers(64, 64, Ownership::True);
 static Mutex s_pollerListLock(MutexType::FAST);
 static bool s_shutdownMode = false;
 static uint32_t s_maxConnectionsPerPoller = std::min(256, SOCKET_POLLER_MAX_SOCKETS - 1);
-
-/**
- * Set default encryption policy for agent communication
- */
-void LIBNXSRV_EXPORTABLE SetAgentDEP(int iPolicy)
-{
-   m_iDefaultEncryptionPolicy = iPolicy;
-}
 
 /**
  * Set shutdown mode for agent connections
@@ -527,7 +518,6 @@ AgentConnection::AgentConnection(const InetAddress& addr, uint16_t port, const T
    m_commandTimeout = 5000;   // Default timeout 5 seconds
    m_recvTimeout = 420000; // 7 minutes
    m_isConnected = false;
-   m_encryptionPolicy = m_iDefaultEncryptionPolicy;
    m_useProxy = false;
    m_proxyPort = 4700;
    m_proxySecret[0] = 0;
@@ -678,7 +668,6 @@ bool AgentConnection::connect(RSA_KEY serverKey, uint32_t *error, uint32_t *sock
 {
    TCHAR szBuffer[256];
    bool success = false;
-   bool forceEncryption = false;
    bool secondPass = false;
    bool proxyResponded = false;
    uint32_t dwError = 0;
@@ -691,6 +680,14 @@ bool AgentConnection::connect(RSA_KEY serverKey, uint32_t *error, uint32_t *sock
 
    if (s_shutdownMode)
       return false;
+
+   if (serverKey == nullptr)
+   {
+      debugPrintf(5, _T("Server key is not available, encryption cannot be set up"));
+      if (error != nullptr)
+         *error = ERR_ENCRYPTION_REQUIRED;
+      return false;
+   }
 
    lock();
 
@@ -741,36 +738,15 @@ bool AgentConnection::connect(RSA_KEY serverKey, uint32_t *error, uint32_t *sock
 
    // Setup encryption
 setup_encryption:
-   if ((m_encryptionPolicy == ENCRYPTION_PREFERRED) ||
-       (m_encryptionPolicy == ENCRYPTION_REQUIRED) ||
-       forceEncryption)    // Agent require encryption
+   if ((dwError = setupEncryption(serverKey)) != ERR_SUCCESS)
    {
-      if (serverKey != nullptr)
-      {
-         dwError = setupEncryption(serverKey);
-         if ((dwError != ERR_SUCCESS) &&
-             ((dwError == ERR_TLS_REQUIRED) || (m_encryptionPolicy == ENCRYPTION_REQUIRED) || forceEncryption))
-            goto connect_cleanup;
-      }
-      else
-      {
-         if ((m_encryptionPolicy == ENCRYPTION_REQUIRED) || forceEncryption)
-         {
-            dwError = ERR_ENCRYPTION_REQUIRED;
-            goto connect_cleanup;
-         }
-      }
+      debugPrintf(5, _T("Cannot setup encryption with agent %s (%s)"), m_addr.toString(szBuffer), AgentErrorCodeToText(dwError));
+      goto connect_cleanup;
    }
 
    // Authenticate itself to agent
    if ((dwError = authenticate(m_useProxy && !secondPass)) != ERR_SUCCESS)
    {
-      if ((dwError == ERR_ENCRYPTION_REQUIRED) &&
-          (m_encryptionPolicy != ENCRYPTION_DISABLED))
-      {
-         forceEncryption = true;
-         goto setup_encryption;
-      }
       debugPrintf(5, _T("Authentication to agent %s failed (%s)"), m_addr.toString(szBuffer),
                AgentErrorCodeToText(dwError));
       goto connect_cleanup;
@@ -779,12 +755,6 @@ setup_encryption:
    // Test connectivity and inform agent about server capabilities
    if ((dwError = setServerCapabilities()) != ERR_SUCCESS)
    {
-      if ((dwError == ERR_ENCRYPTION_REQUIRED) &&
-          (m_encryptionPolicy != ENCRYPTION_DISABLED))
-      {
-         forceEncryption = true;
-         goto setup_encryption;
-      }
       if (dwError != ERR_UNKNOWN_COMMAND) // Older agents may not support enable IPv6 command
       {
          debugPrintf(5, _T("Communication with agent %s failed (%s)"), m_addr.toString(szBuffer), AgentErrorCodeToText(dwError));
@@ -838,7 +808,6 @@ setup_encryption:
 	   }
 
       secondPass = true;
-      forceEncryption = false;
       goto setup_encryption;
    }
 
@@ -2612,7 +2581,21 @@ uint32_t AgentConnection::setupEncryption(RSA_KEY serverKey)
    uint32_t result;
    if (sendMessage(&msg))
    {
-      NXCPMessage *response = waitForMessage(CMD_SESSION_KEY, requestId, m_commandTimeout);
+      // Agent may reject session key request with error response (e.g. when TLS connection is required)
+      NXCPMessage *response = nullptr, *errorResponse = nullptr;
+      int64_t deadline = GetMonotonicClockTime() + m_commandTimeout;
+      while(true)
+      {
+         int64_t remaining = deadline - GetMonotonicClockTime();
+         if (remaining <= 0)
+            break;
+         response = waitForMessage(CMD_SESSION_KEY, requestId, static_cast<uint32_t>(std::min(remaining, static_cast<int64_t>(200))));
+         if (response != nullptr)
+            break;
+         errorResponse = waitForMessage(CMD_REQUEST_COMPLETED, requestId, 0);
+         if (errorResponse != nullptr)
+            break;
+      }
       if (response != nullptr)
       {
          NXCPEncryptionContext *encryptionContext = nullptr;
@@ -2641,8 +2624,6 @@ uint32_t AgentConnection::setupEncryption(RSA_KEY serverKey)
       }
       else
       {
-         // Agent may reject session key request with error response (e.g. when TLS connection is required)
-         NXCPMessage *errorResponse = waitForMessage(CMD_REQUEST_COMPLETED, requestId, 100);
          if (errorResponse != nullptr)
          {
             result = errorResponse->getFieldAsUInt32(VID_RCC);

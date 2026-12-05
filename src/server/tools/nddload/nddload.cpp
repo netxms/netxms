@@ -589,6 +589,11 @@ int main(int argc, char *argv[])
       agentConnection = make_shared<AgentConnection>(addr, port, agentSecret);
       agentConnection->setCommandTimeout(timeout + 1000);
 
+      if (!InitCryptoLib(0xFFFF))
+      {
+         _tprintf(_T("Cannot initialize cryptography module\n"));
+         return 1;
+      }
       RSA_KEY key = RSAGenerateKey(2048);
       uint32_t rcc;
       if (!agentConnection->connect(key, &rcc))

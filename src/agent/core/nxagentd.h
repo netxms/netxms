@@ -84,7 +84,6 @@
 #define AF_SUBAGENT_LOADER          0x00000004
 #define AF_REQUIRE_AUTH             0x00000008
 #define AF_ENABLE_ACTIONS           0x00000010
-#define AF_REQUIRE_ENCRYPTION       0x00000020
 #define AF_HIDE_WINDOW              0x00000040
 #define AF_ENABLE_PROXY             0x00000080
 #define AF_CENTRAL_CONFIG           0x00000100

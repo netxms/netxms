@@ -124,7 +124,6 @@ int NXAgentDriver::send(const NotificationContext& context)
 
    auto conn = make_shared<AgentConnection>(addr, m_port, m_secret);
    conn->setCommandTimeout(m_timeout);
-   conn->setEncryptionPolicy(ENCRYPTION_REQUIRED);
    uint32_t rcc;
    if (!conn->connect(m_serverKey, &rcc))
    {

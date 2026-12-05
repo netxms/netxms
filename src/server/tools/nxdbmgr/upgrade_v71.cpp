@@ -24,6 +24,17 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.29 to 71.30
+ */
+static bool H_UpgradeFromV29()
+{
+   CHK_EXEC(SQLQuery(L"DELETE FROM config WHERE var_name='Agent.DefaultEncryptionPolicy'"));
+   CHK_EXEC(SQLQuery(L"DELETE FROM config_values WHERE var_name='Agent.DefaultEncryptionPolicy'"));
+   CHK_EXEC(SetMinorSchemaVersion(30));
+   return true;
+}
+
+/**
  * Upgrade from 71.28 to 71.29
  */
 static bool H_UpgradeFromV28()
@@ -812,6 +823,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 29, 71, 30, H_UpgradeFromV29 },
    { 28, 71, 29, H_UpgradeFromV28 },
    { 27, 71, 28, H_UpgradeFromV27 },
    { 26, 71, 27, H_UpgradeFromV26 },

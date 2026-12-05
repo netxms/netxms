@@ -111,7 +111,6 @@ public class AgentConfigEditor extends Composite
       "OfflineDataExpirationTime",
       "PlatformSuffix",
       "RequireAuthentication",
-      "RequireEncryption",
       "Servers",
       "SessionIdleTimeout",
       "SharedSecret",

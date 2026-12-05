@@ -9,7 +9,6 @@ INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_rest
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('Agent.ConnectionRetries','0','0',1,0,'I','Number of additional attempts to establish connection with agent after initial attempt failed. Setting this to non-zero value together with reduced value of Agent.ConnectionTimeout allows faster detection of unreachable agents in networks with occasional packet loss.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('Agent.ConnectionTimeout','5000','5000',1,0,'I','Timeout in milliseconds for establishing connection with agent. If connection cannot be established within given time, agent considered as unreachable.','milliseconds');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('Agent.DefaultCacheMode','2','2',1,1,'C','Default agent cache mode','');
-INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('Agent.DefaultEncryptionPolicy','1','1',1,1,'C','Set the default encryption policy for communications with agents.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('Agent.DefaultProtocolCompressionMode','1','1',1,0,'C','Default agent protocol compression mode','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('Agent.EnableRegistration','1','1',1,0,'B','Enable/disable agent self-registration','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('Agent.RestartWaitTime','0','0',1,0,'I','Period of time after agent restart for which agent will not be considered unreachable.','seconds');
@@ -475,10 +474,6 @@ INSERT INTO config_values (var_name,var_value) VALUES ('Syslog.TLS.ListenPort','
 INSERT INTO config_values (var_name,var_value) VALUES ('Server.AllowedCiphers','63');
 INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultCacheMode','1','On');
 INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultCacheMode','2','Off');
-INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultEncryptionPolicy','0','Disabled');
-INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultEncryptionPolicy','1','Allowed');
-INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultEncryptionPolicy','2','Preferred');
-INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultEncryptionPolicy','3','Required');
 INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultProtocolCompressionMode','1','Enabled');
 INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.DefaultProtocolCompressionMode','2','Disabled');
 INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Agent.TLS.ReverseTunnels','0','Disabled');

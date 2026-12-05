@@ -74,7 +74,6 @@ int ExecuteServerCommandLineTool(ServerCommandLineTool *tool)
    wchar_t *eptr;
    bool start = true, useProxy = false, useTls = false, checkAgentCertFingerprint = false;
    int i, ch, iExitCode = 3;
-   int iEncryptionPolicy = ENCRYPTION_PREFERRED;
    uint16_t agentPort = AGENT_LISTEN_PORT, proxyPort = AGENT_LISTEN_PORT;
    wchar_t *secret = nullptr;
    uint32_t dwTimeout = 5000, dwConnTimeout = 30000, connRetries = 0, dwError;
@@ -105,12 +104,7 @@ int ExecuteServerCommandLineTool(ServerCommandLineTool *tool)
                L"Common options:\n"
                L"   -A           : Connect to agent using TLS tunnel.\n"
                L"   -D level     : Set debug level (0..9 or off, default is off).\n"
-               L"   -e policy    : Set encryption policy. Possible values are:\n"
-               L"                    0 = Encryption disabled;\n"
-               L"                    1 = Encrypt connection only if agent requires encryption;\n"
-               L"                    2 = Encrypt connection if agent supports encryption;\n"
-               L"                    3 = Force encrypted connection;\n"
-               L"                  Default value is 2.\n"
+               L"   -e policy    : Deprecated and ignored (connection to agent is always encrypted).\n"
                L"   -g fprint    : Expected SHA-256 fingerprint of agent's certificate (implies -A).\n"
                L"   -h           : Display help and exit.\n"
                L"   -K file      : Specify server's key file\n"
@@ -211,14 +205,7 @@ int ExecuteServerCommandLineTool(ServerCommandLineTool *tool)
                dwConnTimeout = (uint32_t)i * 1000;  // Convert to milliseconds
             }
             break;
-         case 'e':
-            iEncryptionPolicy = wcstol(optargW, nullptr, 0);
-            if ((iEncryptionPolicy < 0) ||
-                (iEncryptionPolicy > 3))
-            {
-               WriteToTerminalEx(L"Invalid encryption policy %d\n", iEncryptionPolicy);
-               start = false;
-            }
+         case 'e':   // Encryption policy, kept for compatibility with existing scripts
             break;
          case 'K':
             wcslcpy(keyFile, optargW, MAX_PATH);
@@ -263,8 +250,8 @@ int ExecuteServerCommandLineTool(ServerCommandLineTool *tool)
          start = false;
       }
 
-      // Load server key if requested
-      if ((iEncryptionPolicy != ENCRYPTION_DISABLED) && start)
+      // Load server key
+      if (start)
       {
          if (InitCryptoLib(0xFFFF))
          {
@@ -275,16 +262,14 @@ int ExecuteServerCommandLineTool(ServerCommandLineTool *tool)
                if (serverKey == nullptr)
                {
                   WriteToTerminalEx(L"Cannot load server RSA key from \"%s\" or generate new key\n", keyFile);
-                  if (iEncryptionPolicy == ENCRYPTION_REQUIRED)
-                     start = false;
+                  start = false;
                }
             }
          }
          else
          {
             WriteToTerminal(L"Error initializing cryptography module\n");
-            if (iEncryptionPolicy == ENCRYPTION_REQUIRED)
-               start = false;
+            start = false;
          }
       }
 
@@ -363,7 +348,6 @@ int ExecuteServerCommandLineTool(ServerCommandLineTool *tool)
                conn->setConnectionTimeout(dwConnTimeout);
                conn->setConnectionRetries(connRetries);
                conn->setCommandTimeout(dwTimeout);
-               conn->setEncryptionPolicy(iEncryptionPolicy);
                if (useProxy)
                   conn->setProxy(proxyAddr, proxyPort, proxySecret);
                if (conn->connect(serverKey, &dwError))
