@@ -1232,6 +1232,14 @@ public class AlarmList extends CompositeWithMessageArea
 		final List<Long> alarmIds = new ArrayList<Long>(selection.size());
 		for(Object o : selection.toList())
 		   alarmIds.add(((Alarm)o).getId());
+
+      // Server terminates whole subordinate tree of each alarm, so ask for confirmation if it is not empty
+      int subordinateCount = countSubordinateAlarms(alarmIds);
+      if ((subordinateCount > 0) &&
+          !MessageDialogHelper.openQuestion(getShell(), i18n.tr("Terminate Alarms"),
+               i18n.trn("{0} subordinate alarm will be terminated as well. Continue?", "{0} subordinate alarms will be terminated as well. Continue?", subordinateCount, subordinateCount)))
+         return;
+
       new Job(i18n.tr("Terminate alarms"), view) {
 			@Override
          protected void run(IProgressMonitor monitor) throws Exception
@@ -1256,6 +1264,39 @@ public class AlarmList extends CompositeWithMessageArea
             return i18n.tr("Cannot terminate alarm");
          }
       }.start();
+   }
+
+   /**
+    * Count subordinate alarms (direct and indirect) of given alarms, excluding alarms from the given list itself.
+    *
+    * @param alarmIds IDs of alarms to be processed
+    * @return number of subordinate alarms not in the given list
+    */
+   private int countSubordinateAlarms(List<Long> alarmIds)
+   {
+      Set<Long> selected = new HashSet<Long>(alarmIds);
+      Set<Long> visited = new HashSet<Long>(alarmIds);
+      List<Long> queue = new ArrayList<Long>(alarmIds);
+      int count = 0;
+      synchronized(alarmList)
+      {
+         for(int i = 0; i < queue.size(); i++)
+         {
+            Alarm alarm = alarmList.get(queue.get(i));
+            if (alarm == null)
+               continue;
+            for(long id : alarm.getSubordinateAlarms())
+            {
+               if (visited.add(id))
+               {
+                  queue.add(id);
+                  if (!selected.contains(id))
+                     count++;
+               }
+            }
+         }
+      }
+      return count;
    }
 
    /**
