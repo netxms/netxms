@@ -128,7 +128,7 @@ public class Agent extends ObjectPropertyPage
       fd.left = new FormAttachment(0, 0);
       fd.top = new FormAttachment(0, 0);
       agentPort.setLayoutData(fd);
-      
+
       agentProxy = new ObjectSelector(dialogArea, SWT.NONE, true);
       agentProxy.setLabel(i18n.tr("Proxy"));
       agentProxy.setClassFilter(ObjectSelectionFilterFactory.getInstance().createNodeSelectionFilter(false));
@@ -146,7 +146,7 @@ public class Agent extends ObjectPropertyPage
       fd.left = new FormAttachment(0, 0);
       fd.top = new FormAttachment(agentPort, 0, SWT.BOTTOM);
       agentForceEncryption.setLayoutData(fd);
-      
+
       agentTunnelOnly = new Button(dialogArea, SWT.CHECK);
       agentTunnelOnly.setText(i18n.tr("Agent connections through &tunnel only"));
       agentTunnelOnly.setSelection((node.getFlags() & AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY) != 0);
@@ -154,7 +154,7 @@ public class Agent extends ObjectPropertyPage
       fd.left = new FormAttachment(0, 0);
       fd.top = new FormAttachment(agentForceEncryption, 0, SWT.BOTTOM);
       agentTunnelOnly.setLayoutData(fd);
-      
+
       agentSharedSecret = new PasswordInputField(dialogArea, SWT.NONE);
       agentSharedSecret.setLabel(i18n.tr("Shared secret"));
       agentSharedSecret.setText(node.getAgentSharedSecret());
@@ -177,7 +177,7 @@ public class Agent extends ObjectPropertyPage
       fd.right = new FormAttachment(100, 0);
       fd.top = new FormAttachment(agentSharedSecret, 0, SWT.BOTTOM);
       agentCompressionGroup.setLayoutData(fd);
-      
+
       radioAgentCompressionDefault = new Button(agentCompressionGroup, SWT.RADIO);
       radioAgentCompressionDefault.setText("Default");
       radioAgentCompressionDefault.setSelection(node.getAgentCompressionMode() == AgentCompressionMode.DEFAULT);
@@ -249,7 +249,7 @@ public class Agent extends ObjectPropertyPage
 
    /**
     * Collect agent compression mode from radio buttons
-    * 
+    *
     * @return
     */
    private AgentCompressionMode collectAgentCompressionMode()
@@ -260,7 +260,7 @@ public class Agent extends ObjectPropertyPage
          return AgentCompressionMode.DISABLED;
       return AgentCompressionMode.DEFAULT;
    }
-   
+
    /**
     * @see org.netxms.nxmc.modules.objects.propertypages.ObjectPropertyPage#applyChanges(boolean)
     */
@@ -286,8 +286,8 @@ public class Agent extends ObjectPropertyPage
       md.setAgentProxy(agentProxy.getObjectId());
       md.setAgentSecret(agentSharedSecret.getText().trim());
       md.setAgentCompressionMode(collectAgentCompressionMode());
-      md.setObjectFlags((agentForceEncryption.getSelection() ? AbstractNode.NF_FORCE_ENCRYPTION : 0) | 
-               (agentTunnelOnly.getSelection() ? AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY : 0), 
+      md.setObjectFlags((agentForceEncryption.getSelection() ? AbstractNode.NF_FORCE_ENCRYPTION : 0) |
+               (agentTunnelOnly.getSelection() ? AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY : 0),
             AbstractNode.NF_FORCE_ENCRYPTION | AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY);
       md.setCertificateMapping(CertificateMappingMethod.getByValue(certMappingMethod.getSelectionIndex()), certMappingData.getText().trim());
       md.setAgentTlsMode(AgentTlsMode.getByValue(tlsMode.getSelectionIndex()));
@@ -334,7 +334,7 @@ public class Agent extends ObjectPropertyPage
    protected void performDefaults()
    {
       super.performDefaults();
-      
+
       agentPort.setText("4700"); //$NON-NLS-1$
       agentForceEncryption.setSelection(false);
       agentProxy.setObjectId(0);

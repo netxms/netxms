@@ -263,7 +263,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
 	 * Create new node object.
-	 * 
+	 *
 	 * @param id object ID
 	 * @param session owning client session
 	 */
@@ -542,10 +542,10 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    {
       return nodeSubType;
    }
-   
+
    /**
     * Check if this node is a virtual node (either virtual machine or container)
-    * 
+    *
     * @return true if this node is a virtual node
     */
    public boolean isVirtual()
@@ -555,8 +555,8 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get hypervisor type.
-    * 
-    * @return hypervisor type string or empty string if unknown or not applicable 
+    *
+    * @return hypervisor type string or empty string if unknown or not applicable
     */
    public String getHypervisorType()
    {
@@ -565,8 +565,8 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get additional hypervisor information (product, version, etc.).
-    * 
-    * @return hypervisor information string or empty string if unknown or not applicable 
+    *
+    * @return hypervisor information string or empty string if unknown or not applicable
     */
    public String getHypervisorInformation()
    {
@@ -703,7 +703,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
     * Get node's hardware ID.
-    * 
+    *
     * @return node's hardware ID
     */
    public byte[] getHardwareId()
@@ -713,7 +713,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get node's hardware ID in text form.
-    * 
+    *
     * @return node's hardware ID in text form
     */
    public String getHardwareIdAsText()
@@ -733,7 +733,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get SNMP authentication name - community string for version 1 and 2c, or user name for version 3.
-    * 
+    *
     * @return SNMP authentication name
     */
 	public String getSnmpAuthName()
@@ -777,7 +777,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
 	 * Get SNMP authentication password.
-	 * 
+	 *
 	 * @return SNMP authentication password
 	 */
 	public String getSnmpAuthPassword()
@@ -787,7 +787,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
 	 * Get SNMP privacy password.
-	 * 
+	 *
 	 * @return SNMP privacy password
 	 */
 	public String getSnmpPrivPassword()
@@ -797,7 +797,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
 	 * Get SNMP authentication method
-	 * 
+	 *
 	 * @return SNMP authentication method
 	 */
 	public int getSnmpAuthMethod()
@@ -807,7 +807,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
 	 * Get SNMP privacy (encryption) method
-	 * 
+	 *
 	 * @return SNMP privacy method
 	 */
 	public int getSnmpPrivMethod()
@@ -905,7 +905,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Check if node has VNC server.
-    * 
+    *
     * @return true if node has VNC server
     */
    public boolean hasVNC()
@@ -924,7 +924,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    }
 
 	/**
-	 * 
+	 *
 	 * @return true if node is a management server
 	 */
 	public boolean isManagementServer()
@@ -933,7 +933,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 	}
 
 	/**
-	 * 
+	 *
 	 * @return true if node is VRRP capable
 	 */
 	public boolean isVrrpSupported()
@@ -942,7 +942,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 	}
 
 	/**
-	 * 
+	 *
 	 * @return true if node supports 802.1x
 	 */
 	public boolean is8021xSupported()
@@ -952,7 +952,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
     * Check if node supports spanning tree MIB
-    * 
+    *
     * @return true if node supports spanning tree MIB
     */
 	public boolean isSpanningTreeSupported()
@@ -991,7 +991,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    }
 
 	/**
-	 * 
+	 *
 	 * @return true if node supports ifXTable
 	 */
 	public boolean isIfXTableSupported()
@@ -1000,7 +1000,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 	}
 
 	/**
-	 * 
+	 *
 	 * @return true if agent on node supports 64-bit interface counters
 	 */
 	public boolean isAgentIfXCountersSupported()
@@ -1010,7 +1010,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Check if node has service manager accessible via agent
-    * 
+    *
     * @return true if node has service manager accessible via agent
     */
    public boolean hasServiceManager()
@@ -1020,7 +1020,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Check for bridge capabilities flag
-    * 
+    *
     * @return true if node is has bridge capabilities
     */
    public boolean isBridge()
@@ -1030,7 +1030,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Check for OSPF capabilities flag
-    * 
+    *
     * @return true if node is has OSPF capabilities
     */
    public boolean isOSPF()
@@ -1040,7 +1040,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
     * Check if this node is a wireless network controller.
-    * 
+    *
     * @return true if node is a wireless network controller
     */
 	public boolean isWirelessController()
@@ -1060,7 +1060,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Check if this node is a wireless access point.
-    * 
+    *
     * @return true if node is a wireless access point
     */
    public boolean isWirelessAccessPoint()
@@ -1078,7 +1078,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
     * Get SNMP system name (value of sysName MIB entry)
-    * 
+    *
 	 * @return the snmpSysName
 	 */
 	public String getSnmpSysName()
@@ -1088,7 +1088,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
     * Get SNMP system contact (value of sysContact MIB entry)
-    * 
+    *
 	 * @return SNMP system contact (value of sysContact MIB entry)
 	 */
 	public String getSnmpSysContact()
@@ -1098,7 +1098,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get SNMP system location (value of sysLocation MIB entry)
-    * 
+    *
     * @return SNMP system location (value of sysLocation MIB entry)
     */
    public String getSnmpSysLocation()
@@ -1183,7 +1183,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
 	/**
 	 * Get MAC address of interface with node's primary IP
-	 * 
+	 *
 	 * @return MAC address of interface with node's primary IP
 	 */
 	public MacAddress getPrimaryMAC()
@@ -1198,10 +1198,10 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    {
       return bootTime;
    }
-   
+
    /**
     * Get primary IP address
-    * 
+    *
     * @return primary IP address
     */
    public InetAddressEx getPrimaryIP()
@@ -1226,7 +1226,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    {
       return rackImageFront;
    }
-   
+
    /**
     * @see org.netxms.client.objects.interfaces.HardwareEntity#getRearRackImage()
     */
@@ -1256,7 +1256,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get last agent communications time
-    * 
+    *
     * @return last agent communications time
     */
    public Date getLastAgentCommTime()
@@ -1380,7 +1380,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get number of rows for physical ports
-    * 
+    *
     * @return number of rows for physical ports
     */
    public int getPortRowCount()
@@ -1390,7 +1390,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get physical port numbering scheme
-    * 
+    *
     * @return physical port numbering scheme
     */
    public int getPortNumberingScheme()
@@ -1487,7 +1487,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get symbolic name for node's CIP device type.
-    * 
+    *
     * @return symbolic name for node's CIP device type or null if not available
     */
    public String getCipDeviceTypeName()
@@ -1554,7 +1554,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    /**
     * Check if ICMP statistics of primary IP address is available for this node (collection is enabled and at least one
     * ICMP poll result is recorded).
-    * 
+    *
     * @return true if ICMP statistics is available for this node
     */
    public boolean isIcmpStatisticsCollected()
@@ -1614,7 +1614,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get node's interface by interface index
-    * 
+    *
     * @param ifIndex interface index
     * @return corresponding interface object or null
     */
@@ -1649,15 +1649,15 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
       addString(strings, agentPlatformName);
       return strings;
    }
-   
+
    public RackOrientation getRackOrientation()
    {
       return rackOrientation;
    }
-   
+
    /**
     * Check node state flags for "agent unreachable" flag.
-    * 
+    *
     * @return true if agent is reachable (flag is cleared)
     */
    public boolean isAgentReachable()
@@ -1667,24 +1667,24 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Check node state flags for "SNMP unreachable" flag.
-    * 
+    *
     * @return true if SNMP is reachable (flag is cleared)
     */
    public boolean isSnmpReachable()
    {
       return (stateFlags & NSF_SNMP_UNREACHABLE) == 0;
    }
-   
+
    /**
     * Check node flags for "SNMP settings locked" flag.
-    * 
+    *
     * @return true if SNMP settings are locked (flag is set)
     */
    public boolean isSnmpSettingsLocked()
    {
-      return (flags & NF_SNMP_SETTINGS_LOCKED) != 0;      
+      return (flags & NF_SNMP_SETTINGS_LOCKED) != 0;
    }
-   
+
    /**
     * @see org.netxms.client.objects.interfaces.HardwareEntity#getChassisPlacement()
     */
@@ -1704,7 +1704,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 
    /**
     * Get mapping method for agent certificate mapping.
-    * 
+    *
     * @return mapping method for agent certificate mapping
     */
    public CertificateMappingMethod getAgentCertificateMappingMethod()
@@ -1782,20 +1782,20 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    {
       return ospfRouterId;
    }
-   
+
    /**
     * Check if node has network services
-    * 
+    *
     * @return true if node has at least one network service
     */
    public boolean hasNetworkServices()
    {
       return networkServiceCount > 0;
    }
-   
+
    /**
     * Check if node has VPN children
-    * 
+    *
     * @return true if node has at least one VPN child
     */
    public boolean hasVpnConnectors()
