@@ -6226,7 +6226,16 @@ void Node::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
          {
             hookVm->setUserData(this);
             if (hookVm->run())
+            {
                hookPass = hookVm->getResult()->getValueAsBoolean();
+            }
+            else
+            {
+               // Keep existing registration on hook runtime error
+               ReportScriptError(SCRIPT_CONTEXT_OBJECT, this, 0, hookVm->getErrorText(), L"Hook::RegisterForConfigurationBackup");
+               nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfigurationPoll(%s [%u]): hook script Hook::RegisterForConfigurationBackup execution error: %s", m_name, m_id, hookVm->getErrorText());
+               sendPollerMsg(PollOutputLevel::FAILURE, L"Runtime error in configuration backup registration hook script (%s)", hookVm->getErrorText());
+            }
             hookVm.destroy();
          }
 
