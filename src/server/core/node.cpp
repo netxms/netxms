@@ -12308,8 +12308,6 @@ uint32_t Node::modifyJsonAgentConfig(json_t *agent)
    }
 
    uint32_t setFlags = 0, mask = 0;
-   if (!json_object_update_flag(agent, "forceEncryption", NF_FORCE_ENCRYPTION, &setFlags, &mask))
-      return RCC_INVALID_ARGUMENT;
    if (!json_object_update_flag(agent, "tunnelOnly", NF_AGENT_OVER_TUNNEL_ONLY, &setFlags, &mask))
       return RCC_INVALID_ARGUMENT;
    if (mask != 0)
@@ -18108,7 +18106,6 @@ json_t *Node::agentConfigToJson(bool includeSensitiveData)
    json_object_set_new(agent, "proxy", json_integer(m_agentProxy));
    json_object_set_new(agent, "cacheMode", json_string(AgentCacheModeToName(m_agentCacheMode)));
    json_object_set_new(agent, "compressionMode", json_string(AgentCompressionModeToName(m_agentCompressionMode)));
-   json_object_set_new(agent, "forceEncryption", json_boolean((m_flags & NF_FORCE_ENCRYPTION) != 0));
    json_object_set_new(agent, "tunnelOnly", json_boolean((m_flags & NF_AGENT_OVER_TUNNEL_ONLY) != 0));
    json_object_set_new(agent, "certificateMappingMethod", json_string(CertificateMappingMethodToName(m_agentCertMappingMethod)));
    json_object_set_new(agent, "certificateMappingData", json_string_t(m_agentCertMappingData));

@@ -113,7 +113,6 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 	public static final int NF_DISABLE_SNMP              = 0x00080000;
 	public static final int NF_DISABLE_NXCP              = 0x00100000;
 	public static final int NF_DISABLE_ICMP              = 0x00200000;
-	public static final int NF_FORCE_ENCRYPTION          = 0x00400000;
    public static final int NF_DISABLE_ROUTE_POLL        = 0x00800000;
    public static final int NF_AGENT_OVER_TUNNEL_ONLY    = 0x01000000;
    public static final int NF_SNMP_SETTINGS_LOCKED      = 0x02000000;

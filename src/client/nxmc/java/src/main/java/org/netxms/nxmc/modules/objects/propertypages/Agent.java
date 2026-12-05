@@ -58,7 +58,6 @@ public class Agent extends ObjectPropertyPage
    private AbstractNode node;
    private LabeledText agentPort;
    private PasswordInputField agentSharedSecret;
-   private Button agentForceEncryption;
    private Button agentTunnelOnly;
    private ObjectSelector agentProxy;
    private Button radioAgentCompressionDefault;
@@ -139,20 +138,12 @@ public class Agent extends ObjectPropertyPage
       fd.top = new FormAttachment(0, 0);
       agentProxy.setLayoutData(fd);
 
-      agentForceEncryption = new Button(dialogArea, SWT.CHECK);
-      agentForceEncryption.setText(i18n.tr("Force encryption"));
-      agentForceEncryption.setSelection((node.getFlags() & AbstractNode.NF_FORCE_ENCRYPTION) != 0);
-      fd = new FormData();
-      fd.left = new FormAttachment(0, 0);
-      fd.top = new FormAttachment(agentPort, 0, SWT.BOTTOM);
-      agentForceEncryption.setLayoutData(fd);
-
       agentTunnelOnly = new Button(dialogArea, SWT.CHECK);
       agentTunnelOnly.setText(i18n.tr("Agent connections through &tunnel only"));
       agentTunnelOnly.setSelection((node.getFlags() & AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY) != 0);
       fd = new FormData();
       fd.left = new FormAttachment(0, 0);
-      fd.top = new FormAttachment(agentForceEncryption, 0, SWT.BOTTOM);
+      fd.top = new FormAttachment(agentPort, 0, SWT.BOTTOM);
       agentTunnelOnly.setLayoutData(fd);
 
       agentSharedSecret = new PasswordInputField(dialogArea, SWT.NONE);
@@ -286,9 +277,8 @@ public class Agent extends ObjectPropertyPage
       md.setAgentProxy(agentProxy.getObjectId());
       md.setAgentSecret(agentSharedSecret.getText().trim());
       md.setAgentCompressionMode(collectAgentCompressionMode());
-      md.setObjectFlags((agentForceEncryption.getSelection() ? AbstractNode.NF_FORCE_ENCRYPTION : 0) |
-               (agentTunnelOnly.getSelection() ? AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY : 0),
-            AbstractNode.NF_FORCE_ENCRYPTION | AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY);
+      md.setObjectFlags(agentTunnelOnly.getSelection() ? AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY : 0,
+            AbstractNode.NF_AGENT_OVER_TUNNEL_ONLY);
       md.setCertificateMapping(CertificateMappingMethod.getByValue(certMappingMethod.getSelectionIndex()), certMappingData.getText().trim());
       md.setAgentTlsMode(AgentTlsMode.getByValue(tlsMode.getSelectionIndex()));
       String fingerprint = tlsCertFingerprint.getText().trim();
@@ -336,7 +326,6 @@ public class Agent extends ObjectPropertyPage
       super.performDefaults();
 
       agentPort.setText("4700"); //$NON-NLS-1$
-      agentForceEncryption.setSelection(false);
       agentProxy.setObjectId(0);
       agentSharedSecret.setText(""); //$NON-NLS-1$
       certMappingMethod.select(CertificateMappingMethod.COMMON_NAME.getValue());

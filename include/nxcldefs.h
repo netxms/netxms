@@ -358,7 +358,7 @@ enum RoomElementType
 #define NF_DISABLE_SNMP                0x00080000
 #define NF_DISABLE_NXCP                0x00100000
 #define NF_DISABLE_ICMP                0x00200000
-#define NF_FORCE_ENCRYPTION            0x00400000
+#define NF_RESERVED_1                  0x00400000  /* was NF_FORCE_ENCRYPTION, kept to avoid reusing same bit */
 #define NF_DISABLE_ROUTE_POLL          0x00800000
 #define NF_AGENT_OVER_TUNNEL_ONLY      0x01000000
 #define NF_SNMP_SETTINGS_LOCKED        0x02000000

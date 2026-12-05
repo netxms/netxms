@@ -181,7 +181,7 @@ int H_ObjectAgentGet(Context *context)
 /**
  * Handler for PATCH /v1/objects/:object-id/agent.
  * Applies the node agent communication property group (port, proxy, shared secret,
- * encryption/tunnel flags, cache and compression modes). Class-blind URL: returns
+ * tunnel-only flag, cache and compression modes). Class-blind URL: returns
  * 400 if the target object's class is not a node.
  */
 int H_ObjectAgentUpdate(Context *context)

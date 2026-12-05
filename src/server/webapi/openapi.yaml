@@ -6423,7 +6423,7 @@ paths:
       summary: Update node agent communication configuration
       description: |
         Update the node's NetXMS agent communication settings: TCP port, proxy node, shared
-        secret, the force-encryption and agent-over-tunnel-only flags, the agent DCI cache
+        secret, the agent-over-tunnel-only flag, the agent DCI cache
         mode and the protocol compression mode. Merge-patch semantics: any subset of fields
         can be sent; omitted fields are left unchanged. `sharedSecret` is write-only and is
         never returned by GET unless sensitive data is explicitly requested.
@@ -21485,9 +21485,6 @@ components:
           type: string
           nullable: true
           description: Agent shared secret (write-only).
-        forceEncryption:
-          type: boolean
-          description: Require encryption for agent communication.
         tunnelOnly:
           type: boolean
           description: Accept agent connections only through an established agent tunnel.
