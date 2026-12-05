@@ -62,29 +62,34 @@ void IcmpStatCollector::recalculate()
    uint64_t totalTime = 0;
    uint64_t totalJitter = 0;
    uint32_t lastResponseTime = 0;
-   for(int i = 0; i < m_bufferSize; i++)
+
+   // Walk samples from oldest to newest so that jitter is calculated between consecutive responses
+   for(int i = m_writePos, j = 0; j < m_bufferSize; j++, i++)
    {
-      if (m_rawResponseTimes[i] == 0xFFFF)
+      if (i == m_bufferSize)
+         i = 0;
+      uint32_t responseTime = m_rawResponseTimes[i];
+      if (responseTime == 0xFFFF)
          continue;
       sampleCount++;
-      if (m_rawResponseTimes[i] != 0xFFF)
+      if (responseTime == 0xFFF)
+         continue;
+
+      responseCount++;
+      totalTime += responseTime;
+      if (responseCount == 1)
       {
-         responseCount++;
-         totalTime += m_rawResponseTimes[i];
-         if (responseCount == 1)
-         {
-            m_minResponseTime = m_maxResponseTime = m_rawResponseTimes[i];
-            lastResponseTime = m_rawResponseTimes[i];
-         }
-         else
-         {
-            if (m_minResponseTime > m_rawResponseTimes[i])
-               m_minResponseTime = m_rawResponseTimes[i];
-            if (m_maxResponseTime < m_rawResponseTimes[i])
-               m_maxResponseTime = m_rawResponseTimes[i];
-            totalJitter += abs(static_cast<int>(lastResponseTime) - static_cast<int>(m_rawResponseTimes[i]));
-         }
+         m_minResponseTime = m_maxResponseTime = responseTime;
       }
+      else
+      {
+         if (m_minResponseTime > responseTime)
+            m_minResponseTime = responseTime;
+         if (m_maxResponseTime < responseTime)
+            m_maxResponseTime = responseTime;
+         totalJitter += abs(static_cast<int>(lastResponseTime) - static_cast<int>(responseTime));
+      }
+      lastResponseTime = responseTime;
    }
 
    if (responseCount > 0)
