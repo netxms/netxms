@@ -256,6 +256,7 @@ public:
    virtual bool deleteFromDatabase(DB_HANDLE hdb);
 
    virtual void fillMessage(NXCPMessage *msg);
+   virtual void fillDirectoryMessage(NXCPMessage *msg);
    virtual uint32_t modifyFromMessage(const NXCPMessage& msg, bool *membershipChanged);
    virtual uint32_t modifyFromJson(const json_t *json, bool *membershipChanged);
 
@@ -390,6 +391,7 @@ public:
 	virtual bool deleteFromDatabase(DB_HANDLE hdb) override;
 
 	virtual void fillMessage(NXCPMessage *msg) override;
+	virtual void fillDirectoryMessage(NXCPMessage *msg) override;
 	virtual uint32_t modifyFromMessage(const NXCPMessage& msg, bool *membershipChanged) override;
 	virtual uint32_t modifyFromJson(const json_t *json, bool *membershipChanged) override;
 

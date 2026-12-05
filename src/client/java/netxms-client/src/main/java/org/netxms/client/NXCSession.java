@@ -115,6 +115,7 @@ import org.netxms.client.constants.ObjectPollType;
 import org.netxms.client.constants.ObjectStatus;
 import org.netxms.client.constants.RCC;
 import org.netxms.client.constants.TrafficDataQueryType;
+import org.netxms.client.constants.UserAccessRights;
 import org.netxms.client.dashboards.DashboardElement;
 import org.netxms.client.datacollection.ConditionDciInfo;
 import org.netxms.client.datacollection.DCOStatusHolder;
@@ -835,7 +836,11 @@ public class NXCSession
                            msg.getFieldAsInt64(NXCPCodes.VID_TEMPLATE_ID), msg.getFieldAsUUID(NXCPCodes.VID_GUID)));
                      break;
                   case NXCPCodes.CMD_UPDATE_SYSTEM_ACCESS_RIGHTS:
-                     userSystemRights = msg.getFieldAsInt64(NXCPCodes.VID_USER_SYS_RIGHTS);
+                     long systemRights = msg.getFieldAsInt64(NXCPCodes.VID_USER_SYS_RIGHTS);
+                     boolean userManagementAccessChanged = ((systemRights ^ userSystemRights) & UserAccessRights.SYSTEM_ACCESS_MANAGE_USERS) != 0;
+                     userSystemRights = systemRights;
+                     if (userManagementAccessChanged)
+                        resyncUserDatabase();
                      sendNotification(new SessionNotification(SessionNotification.SYSTEM_ACCESS_CHANGED, userSystemRights));
                      break;
                   case NXCPCodes.CMD_UPDATE_BIZSVC_CHECK:
@@ -10797,6 +10802,42 @@ public class NXCSession
             eventTemplates.put(t.getCode(), t);
          }
          eventTemplatesSynchronized = true;
+      }
+   }
+
+   /**
+    * Re-synchronize user database after change of user management access right. Server sends only directory
+    * fields of other users' records to sessions without that right, so cached records have to be replaced.
+    * Fully synchronized database is reloaded in background (records are replaced in place, so cache is
+    * never empty during reload); partially synchronized cache is cleared and refilled on demand.
+    */
+   private void resyncUserDatabase()
+   {
+      if (userDatabaseSynchronized)
+      {
+         Thread t = new Thread(() -> {
+            try
+            {
+               syncUserDatabase();
+               sendNotification(new SessionNotification(SessionNotification.USER_DB_CHANGED, SessionNotification.USER_DB_RELOADED, null));
+            }
+            catch(Exception e)
+            {
+               logger.error("Exception in user database re-synchronization thread", e);
+            }
+         }, "NXCSession user database resync");
+         t.setDaemon(true);
+         t.start();
+      }
+      else
+      {
+         synchronized(userDatabase)
+         {
+            userDatabase.clear();
+            userDatabaseGUID.clear();
+            missingUsers.clear();
+         }
+         sendNotification(new SessionNotification(SessionNotification.USER_DB_CHANGED, SessionNotification.USER_DB_RELOADED, null));
       }
    }
 
