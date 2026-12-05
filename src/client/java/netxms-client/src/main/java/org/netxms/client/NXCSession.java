@@ -719,7 +719,7 @@ public class NXCSession
                         {
                            userDatabase.put(group.getId(), group);
                            userDatabaseGUID.put(group.getGuid(), group);
-                           missingUsers.add(group.getId());
+                           missingUsers.remove(group.getId());
                         }
                      }
                      break;
