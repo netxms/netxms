@@ -266,6 +266,17 @@ void UserDatabaseObject::fillMessage(NXCPMessage *msg)
 }
 
 /**
+ * Fill NXCP message with directory subset of object data (for sessions without user management rights)
+ */
+void UserDatabaseObject::fillDirectoryMessage(NXCPMessage *msg)
+{
+   msg->setField(VID_USER_ID, m_id);
+   msg->setField(VID_USER_NAME, m_name);
+   msg->setField(VID_USER_FLAGS, static_cast<uint16_t>(m_flags & (UF_DISABLED | UF_DELETED)));
+   msg->setField(VID_GUID, m_guid);
+}
+
+/**
  * Modify object from NXCP message
  */
 uint32_t UserDatabaseObject::modifyFromMessage(const NXCPMessage& msg, bool *membershipChanged)
@@ -992,6 +1003,15 @@ void User::fillMessage(NXCPMessage *msg)
    FillGroupMembershipInfo(msg, m_id);
 
    fill2FAMethodBindingInfo(msg);
+}
+
+/**
+ * Fill NXCP message with directory subset of user data
+ */
+void User::fillDirectoryMessage(NXCPMessage *msg)
+{
+   UserDatabaseObject::fillDirectoryMessage(msg);
+   msg->setField(VID_USER_FULL_NAME, m_fullName);
 }
 
 /**

@@ -4477,13 +4477,17 @@ void ClientSession::sendUserDB(const NXCPMessage& request)
    sendMessage(response);
 	response.deleteAllFields();
 
-   // Send user database
+   // Send user database (sessions without user management rights get only directory fields, except for own record)
+   bool fullAccess = (m_systemAccessRights & SYSTEM_ACCESS_MANAGE_USERS) != 0;
 	Iterator<UserDatabaseObject> users = OpenUserDatabase();
 	while(users.hasNext())
    {
 	   UserDatabaseObject *object = users.next();
 	   response.setCode(object->isGroup() ? CMD_GROUP_DATA : CMD_USER_DATA);
-		object->fillMessage(&response);
+      if (fullAccess || (object->getId() == m_userId))
+         object->fillMessage(&response);
+      else
+         object->fillDirectoryMessage(&response);
       sendMessage(response);
       response.deleteAllFields();
    }
@@ -4510,13 +4514,17 @@ void ClientSession::getSelectedUsers(const NXCPMessage& request)
    // Prepare message
    response.setCode(CMD_USER_DATA);
 
-   // Send user database
+   // Send requested users (sessions without user management rights get only directory fields, except for own record)
+   bool fullAccess = (m_systemAccessRights & SYSTEM_ACCESS_MANAGE_USERS) != 0;
    unique_ptr<ObjectArray<UserDatabaseObject>> users = FindUserDBObjects(userIds);
    for (int i = 0; i < users->size(); i++)
    {
       UserDatabaseObject *object = users->get(i);
       response.setCode(object->isGroup() ? CMD_GROUP_DATA : CMD_USER_DATA);
-      object->fillMessage(&response);
+      if (fullAccess || (object->getId() == m_userId))
+         object->fillMessage(&response);
+      else
+         object->fillDirectoryMessage(&response);
       sendMessage(response);
       response.deleteAllFields();
    }

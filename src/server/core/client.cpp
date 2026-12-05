@@ -329,21 +329,27 @@ void NXCORE_EXPORTABLE EnumerateClientSessions(std::function<void(ClientSession*
  */
 void SendUserDBUpdate(uint16_t code, uint32_t id, UserDatabaseObject *object)
 {
+   // Sessions without user management rights get only directory fields, except for their own user record
    shared_ptr<NXCPMessage> msg = make_shared<NXCPMessage>(CMD_USER_DB_UPDATE, 0);
    msg->setField(VID_UPDATE_TYPE, code);
+   shared_ptr<NXCPMessage> directoryMsg;
    switch(code)
    {
       case USER_DB_CREATE:
       case USER_DB_MODIFY:
          object->fillMessage(msg.get());
+         directoryMsg = make_shared<NXCPMessage>(CMD_USER_DB_UPDATE, 0);
+         directoryMsg->setField(VID_UPDATE_TYPE, code);
+         object->fillDirectoryMessage(directoryMsg.get());
          break;
       default:
          msg->setField(VID_USER_ID, id);
+         directoryMsg = msg;
          break;
    }
 
    ThreadPoolExecuteSerialized(g_clientThreadPool, _T("USERDB-NOTIFY"),
-      [msg] () -> void
+      [msg, directoryMsg, id] () -> void
       {
          s_sessionListLock.readLock();
          auto it = s_sessions.begin();
@@ -351,7 +357,12 @@ void SendUserDBUpdate(uint16_t code, uint32_t id, UserDatabaseObject *object)
          {
             ClientSession *session = it.next();
             if (session->isAuthenticated() && !session->isTerminated() && session->isSubscribedTo(NXC_CHANNEL_USERDB))
-               session->postMessage(*msg);
+            {
+               if ((session->getSystemAccessRights() & SYSTEM_ACCESS_MANAGE_USERS) || (session->getUserId() == id))
+                  session->postMessage(*msg);
+               else
+                  session->postMessage(*directoryMsg);
+            }
          }
          s_sessionListLock.unlock();
       });

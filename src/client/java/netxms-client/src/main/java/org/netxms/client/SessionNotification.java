@@ -132,6 +132,7 @@ public class SessionNotification
 	public static final int USER_DB_OBJECT_CREATED = 0;
 	public static final int USER_DB_OBJECT_DELETED = 1;
 	public static final int USER_DB_OBJECT_MODIFIED = 2;
+   public static final int USER_DB_RELOADED = 3;
 
    // Subcodes for image library changes
    public static final int IMAGE_UPDATED = 201;
