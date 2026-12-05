@@ -173,6 +173,11 @@ static void GenerateTrapEvent(SnmpTrap *trap, const shared_ptr<Node>& node, cons
       vm = nullptr;
    }
    event.post();
+   if ((vm != nullptr) && (vm->getErrorCode() != NXSL_ERR_SUCCESS))
+   {
+      // Event is posted without transformation
+      ReportScriptError(SCRIPT_CONTEXT_SNMP_TRAP, node.get(), 0, vm->getErrorText(), L"SNMPTrap::%u", mapping.getId());
+   }
    delete vm;
 }
 

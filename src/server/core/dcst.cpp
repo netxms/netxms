@@ -607,6 +607,7 @@ bool SummaryTable::filter(const shared_ptr<DataCollectionTarget>& object)
    }
    else
    {
+      ReportScriptError(SCRIPT_CONTEXT_OBJECT, object.get(), 0, m_filter->getErrorText(), L"DCISummaryTable::%u::Filter", m_id);
       nxlog_debug_tag(DEBUG_TAG, 4, _T("Error executing filter script for DCI summary table [%u]: %s"), m_id, m_filter->getErrorText());
    }
    return result;
