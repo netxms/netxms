@@ -36,8 +36,8 @@ DeviceBackupApiStatus NxDevBackupRegisterDevice(Node *node)
 {
    if (!node->getDriver()->isConfigBackupSupported())
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, L"NxDevBackupRegisterDevice(%s [%u]): driver does not support config backup", node->getName(), node->getId());
-      return DeviceBackupApiStatus::SUCCESS;
+      nxlog_debug_tag(DEBUG_TAG, 6, L"NxDevBackupRegisterDevice(%s [%u]): driver does not support config backup", node->getName(), node->getId());
+      return DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED;
    }
 
    node->setCustomAttribute(L"$devbackup.registered", L"true", StateChange::IGNORE);
@@ -78,8 +78,9 @@ DeviceBackupApiStatus NxDevBackupValidateDeviceRegistration(Node *node)
 
    if (!node->getDriver()->isConfigBackupSupported())
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, L"NxDevBackupValidateDeviceRegistration(%s [%u]): driver no longer supports config backup", node->getName(), node->getId());
-      return DeviceBackupApiStatus::DEVICE_NOT_REGISTERED;
+      node->deleteCustomAttribute(L"$devbackup.registered");
+      nxlog_debug_tag(DEBUG_TAG, 4, L"NxDevBackupValidateDeviceRegistration(%s [%u]): driver no longer supports config backup, registration removed", node->getName(), node->getId());
+      return DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED;
    }
 
    return DeviceBackupApiStatus::SUCCESS;
