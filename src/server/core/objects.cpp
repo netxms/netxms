@@ -1792,6 +1792,7 @@ bool LoadObjects()
                DBCacheTable(cachedb, mainDB, _T("versionable_object"), _T("object_id"), _T("*"), intColumns) &&
                DBCacheTable(cachedb, mainDB, _T("pollable_objects"), _T("id"), _T("*"), intColumns) &&
                DBCacheTable(cachedb, mainDB, _T("cloud_domains"), _T("id"), _T("*"), intColumns) &&
+               DBCacheTable(cachedb, mainDB, L"wireless_domains", L"id", L"*", intColumns) &&
                DBCacheTable(cachedb, mainDB, _T("resources"), _T("id"), _T("*"), intColumns) &&
                DBCacheTable(cachedb, mainDB, _T("traffic_observers"), _T("id"), _T("*"), intColumns) &&
                DBCacheTable(cachedb, mainDB, _T("observation_points"), _T("id"), _T("*"), intColumns) &&
