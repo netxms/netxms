@@ -762,6 +762,69 @@ static void WarnOnSensitiveDebugLevel(int level, const wchar_t *tag, ServerConso
 }
 
 /**
+ * Handler for console command "at". Schedule is either +<seconds> for one time execution or five cron fields
+ * (minute, hour, day of month, month, day of week) for recurrent execution.
+ */
+static void HandleAtCommand(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   const wchar_t *curr = ExtractWord(args, buffer);
+   if (buffer[0] == 0)
+   {
+      ConsoleWrite(console, L"ERROR: Missing schedule\n\n");
+      return;
+   }
+
+   uint32_t rcc;
+   if (buffer[0] == L'+')
+   {
+      wchar_t *eptr;
+      uint32_t offset = wcstoul(&buffer[1], &eptr, 0);
+      if ((buffer[1] == 0) || (*eptr != 0))
+      {
+         ConsoleWrite(console, L"ERROR: Invalid time offset\n\n");
+         return;
+      }
+      while((*curr == L' ') || (*curr == L'\t'))
+         curr++;
+      if (*curr == 0)
+      {
+         ConsoleWrite(console, L"ERROR: Missing script name\n\n");
+         return;
+      }
+      rcc = AddOneTimeScheduledTask(L"Execute.Script", time(nullptr) + offset, curr, nullptr, 0, 0, SYSTEM_ACCESS_FULL);//TODO: change to correct user
+   }
+   else
+   {
+      StringBuffer schedule(buffer);
+      for(int i = 0; i < 4; i++)
+      {
+         curr = ExtractWord(curr, buffer);
+         if (buffer[0] == 0)
+         {
+            ConsoleWrite(console, L"ERROR: Schedule must have five fields (minute, hour, day of month, month, day of week)\n\n");
+            return;
+         }
+         schedule.append(L' ');
+         schedule.append(buffer);
+      }
+      while((*curr == L' ') || (*curr == L'\t'))
+         curr++;
+      if (*curr == 0)
+      {
+         ConsoleWrite(console, L"ERROR: Missing script name\n\n");
+         return;
+      }
+      rcc = AddRecurrentScheduledTask(L"Execute.Script", schedule, curr, nullptr, 0, 0, SYSTEM_ACCESS_FULL); //TODO: change to correct user
+   }
+
+   if (rcc == RCC_SUCCESS)
+      ConsoleWrite(console, L"Scheduled task created\n\n");
+   else
+      ConsolePrintf(console, L"ERROR: Cannot create scheduled task (error code %u)\n\n", rcc);
+}
+
+/**
  * Process command entered from command line in standalone mode
  * Return CMD_EXIT_CLOSE_SESSION if command was "exit" and CMD_EXIT_SHUTDOWN if command was "down"
  */
@@ -775,16 +838,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
 
    if (IsCommand(_T("AT"), szBuffer, 2))
    {
-      pArg = ExtractWord(pArg, szBuffer);
-      if (szBuffer[0] == _T('+'))
-      {
-         int offset = _tcstoul(&szBuffer[1], nullptr, 0);
-         AddOneTimeScheduledTask(_T("Execute.Script"), time(nullptr) + offset, pArg, nullptr, 0, 0, SYSTEM_ACCESS_FULL);//TODO: change to correct user
-      }
-      else
-      {
-         AddRecurrentScheduledTask(_T("Execute.Script"), szBuffer, pArg, nullptr, 0, 0, SYSTEM_ACCESS_FULL); //TODO: change to correct user
-      }
+      HandleAtCommand(console, pArg);
    }
    else if (IsCommand(L"BACKUP", szBuffer, 2))
    {
@@ -1431,7 +1485,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
                   }
                   else
                   {
-                     ConsoleWrite(console, _T("ERROR: Node does not have forwarding database information\n\n"));
+                     ConsoleWrite(console, _T("ERROR: Node does not have ARP cache information\n\n"));
                   }
                }
                else
@@ -2427,6 +2481,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("Valid commands are:\n")
             _T("   at +<sec> <script> [<params>]     - Schedule one time script execution task\n")
             _T("   at <schedule> <script> [<params>] - Schedule repeated script execution task\n")
+            _T("                                       (schedule is cron format: minute hour day month weekday)\n")
             _T("   backup show <node>                - Show latest device configuration backup\n")
             _T("   backup start <node>               - Start device configuration backup\n")
             _T("   backup status <node>              - Show device configuration backup status\n")
@@ -2438,6 +2493,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("                                     - Set debug level for a particular debug tag\n")
             _T("   debug sql [on|off]                - Turn SQL query trace on or off\n")
             _T("   down                              - Shutdown NetXMS server\n")
+            _T("   dump                              - Write process dump to disk (Windows only)\n")
             _T("   exec <script> [<params>]          - Executes NXSL script from script library\n")
             _T("   exit                              - Exit from remote session\n")
             _T("   ha status|switchover              - HA cluster status / graceful switchover\n")
@@ -2474,9 +2530,13 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   show heap details                 - Show detailed heap information\n")
             _T("   show heap summary                 - Show heap usage summary\n")
             _T("   show index <index>                - Show internal index\n")
+            _T("   show lldp <node>                  - Show LLDP information for node\n")
+            _T("   show memusage                     - Show memory usage of alarms and data collection caches\n")
+            _T("   show mgmtnode                     - Show management node ID and name\n")
             _T("   show modules                      - Show loaded server modules\n")
             _T("   show ndd                          - Show loaded network device drivers\n")
             _T("   show objects [<filter>]           - Dump network objects to screen\n")
+            _T("   show ospf <node>                  - Show OSPF information for node\n")
             _T("   show parents <object>             - Show parent tree for object (by ID or name)\n")
             _T("   show pollers [summary]            - Show pollers state information\n")
             _T("   show queues                       - Show internal queues statistics\n")
