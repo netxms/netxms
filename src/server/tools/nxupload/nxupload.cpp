@@ -257,7 +257,7 @@ int main(int argc, char *argv[])
                        _T("   -u           : Start agent upgrade from uploaded package.\n")
                        _T("   -z           : Compress data stream with LZ4.\n")
                        _T("   -Z           : Compress data stream with DEFLATE.\n");
-   tool.additionalOptions = "C:d:inqt:T:uzZ";
+   tool.additionalOptions = "C:d:iqt:T:uzZ";
    tool.executeCommandCb = &ExecuteCommandCb;
    tool.parseAdditionalOptionCb = &ParseAdditionalOptionCb;
    tool.isArgMissingCb = &IsArgMissingCb;

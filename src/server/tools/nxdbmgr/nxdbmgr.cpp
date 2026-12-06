@@ -806,6 +806,9 @@ stop_search:
                g_migrationTxnSize = 4096;
             }
             break;
+         case 'x':
+            ignoreDataMigrationErrors = true;
+            break;
          case 'X':
             g_ignoreErrors = true;
             break;

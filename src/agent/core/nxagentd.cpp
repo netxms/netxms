@@ -49,7 +49,6 @@ NETXMS_EXECUTABLE_HEADER(nxagentd)
 /**
  * Startup flags
  */
-#define SF_LOG_UNRESOLVED_SYMBOLS   0x00000001
 #define SF_REGISTER                 0x00000002
 #define SF_ENABLE_WATCHDOG          0x00000004
 #define SF_ENABLE_AUTOLOAD          0x00000008
@@ -162,7 +161,7 @@ uint32_t H_SystemExecute(const shared_ptr<ActionExecutionContext>& context);
 #if defined(_WIN32)
 #define VALID_OPTIONS   "B:c:CdD:e:EfFG:hHiIkKlM:n:N:o:O:P:Q:r:RsSt:TUvW:X:Z:z:"
 #else
-#define VALID_OPTIONS   "B:c:CdD:fFg:G:hkKlM:o:O:p:P:Q:r:St:Tu:vW:xX:Z:z:"
+#define VALID_OPTIONS   "B:c:CdD:fFg:G:hkKlM:o:O:p:P:Q:r:St:Tu:vW:X:Z:z:"
 #endif
 
 /**
@@ -405,7 +404,6 @@ static NX_CFG_TEMPLATE m_cfgTemplate[] =
    { _T("LogFile"), CT_STRING, 0, 0, MAX_PATH, 0, g_szLogFile, nullptr },
    { _T("LogHistorySize"), CT_LONG, 0, 0, 0, 0, &s_logHistorySize, nullptr },
    { _T("LogRotationMode"), CT_LONG, 0, 0, 0, 0, &s_logRotationMode, nullptr },
-   { _T("LogUnresolvedSymbols"), CT_BOOLEAN_FLAG_32, 0, 0, SF_LOG_UNRESOLVED_SYMBOLS, 0, &s_startupFlags, nullptr },
    { _T("LongRunningQueryThreshold"), CT_LONG, 0, 0, 0, 0, &g_longRunningQueryThreshold, nullptr },
    { _T("MasterServers"), CT_STRING_CONCAT, ',', 0, 0, 0, &m_pszMasterServerList, nullptr },
    { _T("UpgradeServers"), CT_STRING_CONCAT, ',', 0, 0, 0, &m_pszUpgradeServerList, nullptr },
@@ -2387,7 +2385,7 @@ int main(int argc, char *argv[])
             break;
          case 'D':   // Turn on debug output
 				s_debugLevelOverride = strtol(optarg, &eptr, 0);
-				if ((*eptr != 0) || (s_debugLevel > 9))
+				if ((*eptr != 0) || (s_debugLevelOverride < 0) || (s_debugLevelOverride > 9))
 				{
 					fprintf(stderr, "Invalid debug level: %s\n", optarg);
 					command = Command::NONE;

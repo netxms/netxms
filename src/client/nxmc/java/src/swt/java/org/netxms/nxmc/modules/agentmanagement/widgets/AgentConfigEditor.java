@@ -103,7 +103,6 @@ public class AgentConfigEditor extends Composite
       "LogFile",
       "LogHistorySize",
       "LogRotationMode",
-      "LogUnresolvedSymbols",
       "LongRunningQueryThreshold",
       "MasterServers",
       "MaxLogSize",
