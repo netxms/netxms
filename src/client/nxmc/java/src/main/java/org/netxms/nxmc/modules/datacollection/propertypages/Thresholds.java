@@ -55,7 +55,7 @@ import org.netxms.nxmc.modules.datacollection.widgets.helpers.ThresholdLabelProv
 import org.netxms.nxmc.modules.events.widgets.EventSelector;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.resources.ThemeEngine;
-import org.netxms.nxmc.tools.NumericTextFieldValidator;
+import org.netxms.nxmc.tools.TextFieldValidator;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
@@ -599,7 +599,28 @@ public class Thresholds extends AbstractDCIPropertyPage
 	{
       if (checkDetectAnomalies.getSelection())
       {
-         if (!WidgetHelper.validateTextInput(anomalySensitivity, new NumericTextFieldValidator(0.1, 100.0)))
+         // Server accepts any sensitivity above 0 and up to 100
+         if (!WidgetHelper.validateTextInput(anomalySensitivity, new TextFieldValidator() {
+            @Override
+            public boolean validate(String text)
+            {
+               try
+               {
+                  double value = Double.parseDouble(text);
+                  return (value > 0) && (value <= 100);
+               }
+               catch(NumberFormatException e)
+               {
+                  return false;
+               }
+            }
+
+            @Override
+            public String getErrorMessage(String text)
+            {
+               return i18n.tr("Must be number above 0 and up to 100");
+            }
+         }))
             return false;
          dci.setAnomalySensitivity(Double.parseDouble(anomalySensitivity.getText()));
          dci.setAnomalyDirection(AnomalyDirection.getByValue(anomalyDirection.getSelectionIndex()));

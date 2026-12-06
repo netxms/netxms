@@ -807,11 +807,11 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
    if (snmpPortJson != nullptr)
       dci->setSnmpPort(static_cast<uint16_t>(json_integer_value(snmpPortJson)));
 
-   // Anomaly detection
-   if (anomalyStr != nullptr)
-      dci->setAnomalyDetectionFlags(anomalyFlags);
+   // Anomaly detection (settings are validated first, so that invalid settings do not leave detection mode changed)
    if (!ApplyAnomalySettingsFromArguments(dci, arguments))
       return AIToolResult::error(s_invalidAnomalyDetectionSettings);
+   if (anomalyStr != nullptr)
+      dci->setAnomalyDetectionFlags(anomalyFlags);
 
    // Boolean flags
    ApplyFlagFromArguments(dci, arguments, "showOnObjectTooltip", DCF_SHOW_ON_OBJECT_TOOLTIP);

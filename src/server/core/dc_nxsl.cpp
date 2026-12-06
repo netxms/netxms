@@ -942,7 +942,13 @@ static int F_DetectAnomalies(int argc, NXSL_Value **argv, NXSL_Value **result, N
       return NXSL_ERR_BAD_CLASS;
 
    shared_ptr<DataCollectionTarget> node = *static_cast<shared_ptr<DataCollectionTarget>*>(object->getData());
-   return DetectAnomaliesForNXSL(vm, *node, argv[1]->getValueAsUInt32(), argc - 2, &argv[2], result);
+   uint32_t dciId = argv[1]->getValueAsUInt32();
+   if (node->getDCObjectById(dciId, vm->getUserId()) == nullptr)
+   {
+      *result = vm->createValue();   // DCI does not exist or is not accessible by user running the script
+      return NXSL_ERR_SUCCESS;
+   }
+   return DetectAnomaliesForNXSL(vm, *node, dciId, argc - 2, &argv[2], result);
 }
 
 /**
