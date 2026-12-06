@@ -1254,18 +1254,35 @@ uint32_t LDAPConnection::ldapUserLogin(const wchar_t *name, const char *password
 void LDAPSyncThread()
 {
    ThreadSetName("LDAPSync");
-   uint32_t syncInterval = ConfigReadInt(_T("LDAP.SyncInterval"), 0);
-   if (syncInterval == 0)
-   {
-      nxlog_write_tag(NXLOG_INFO, LDAP_DEBUG_TAG, _T("LDAP synchronization thread will not start because LDAP synchronization is disabled"));
-      return;
-   }
+   int32_t interval = ConfigReadInt(L"LDAP.SyncInterval", 0);
+   if (interval > 0)
+      nxlog_write_tag(NXLOG_INFO, LDAP_DEBUG_TAG, L"LDAP synchronization thread started, interval %d minutes", interval);
+   else
+      nxlog_write_tag(NXLOG_INFO, LDAP_DEBUG_TAG, L"LDAP synchronization thread started, synchronization disabled");
 
-   nxlog_write_tag(NXLOG_INFO, LDAP_DEBUG_TAG, _T("LDAP synchronization thread started, interval %d minutes"), syncInterval);
-   syncInterval *= 60;
-   while(!SleepAndCheckForShutdown(syncInterval))
+   int64_t baseline = GetMonotonicClockTime();
+   while(!SleepAndCheckForShutdown(60))
    {
+      int32_t newInterval = ConfigReadInt(L"LDAP.SyncInterval", 0);
+      if (newInterval != interval)
+      {
+         if ((interval <= 0) && (newInterval > 0))
+            baseline = GetMonotonicClockTime();
+         interval = newInterval;
+         if (interval > 0)
+            nxlog_write_tag(NXLOG_INFO, LDAP_DEBUG_TAG, L"LDAP synchronization interval changed to %d minutes", interval);
+         else
+            nxlog_write_tag(NXLOG_INFO, LDAP_DEBUG_TAG, L"LDAP synchronization disabled");
+      }
+
+      if ((interval <= 0) || (GetMonotonicClockTime() - baseline < static_cast<int64_t>(interval) * 60000))
+         continue;
+
+      if (HACheckFence())
+         break;
+
       LDAPConnection().syncUsers();
+      baseline = GetMonotonicClockTime();
    }
-   nxlog_debug_tag(LDAP_DEBUG_TAG, 1, _T("LDAP synchronization thread stopped"));
+   nxlog_debug_tag(LDAP_DEBUG_TAG, 1, L"LDAP synchronization thread stopped");
 }
