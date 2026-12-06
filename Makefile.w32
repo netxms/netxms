@@ -177,8 +177,10 @@ TESTS_DIRS = \
     tests/test-ncd-webhook \
     tests/test-nxshell \
     tests/agent/unit/entsoe \
-    tests/agent/unit/extcheck \
     tests/agent/unit/weather
+ifeq ($(BUILD_AGENT),1)
+TESTS_DIRS += tests/agent/unit/extcheck tests/agent/unit/prometheus
+endif
 ifeq ($(BUILD_SERVER),1)
 TESTS_DIRS += tests/test-libnxsrv tests/test-assess tests/test-libnxcore tests/test-server
 endif
@@ -229,7 +231,7 @@ ALL_ARCHS = x64 x86 arm64
 # In-tree DLLs sit next to the test executables in $(BIN_DIR), so only the SDK
 # directories are needed. Derived from the SDK roots in $(CONFIG) rather than
 # hardcoded, and passed to the suite runner through NETXMS_TEST_DLL_PATH.
-TEST_DLL_PATH = $(OPENSSL_ROOT)/bin/$(ARCH);$(PCRE_ROOT)/bin/$(ARCH);$(ZLIB_ROOT)/bin/$(ARCH);$(EXPAT_ROOT)/bin/$(ARCH);$(CURL_ROOT)/bin/$(ARCH);$(MODBUS_ROOT)/bin/$(ARCH);$(MICROHTTPD_ROOT)/bin/$(ARCH)
+TEST_DLL_PATH = $(OPENSSL_ROOT)/bin/$(ARCH);$(PCRE_ROOT)/bin/$(ARCH);$(ZLIB_ROOT)/bin/$(ARCH);$(EXPAT_ROOT)/bin/$(ARCH);$(CURL_ROOT)/bin/$(ARCH);$(MODBUS_ROOT)/bin/$(ARCH);$(MICROHTTPD_ROOT)/bin/$(ARCH);$(PROTOBUF_ROOT)/bin/$(ARCH);$(SNAPPY_ROOT)/bin/$(ARCH)
 
 #####################################################################
 # Targets
@@ -302,6 +304,7 @@ $(SERVER_DIRS): $(LIBS)
 
 # Tests depend on libraries they exercise
 $(TESTS_DIRS): $(LIBS)
+tests/agent/unit/extcheck tests/agent/unit/prometheus: src/agent/libnxagent
 
 # test-libnxsrv and test-assess link libnxsrv, which belongs to the server tier
 tests/test-libnxsrv tests/test-assess: src/server/libnxsrv

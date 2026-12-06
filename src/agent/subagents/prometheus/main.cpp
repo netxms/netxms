@@ -144,10 +144,24 @@ static bool SubagentInit(Config *config)
          return false;
       }
 
+      uint64_t maxRequestSize = config->getValueAsUInt64(_T("/Prometheus/MaxRequestSize"), 16 * 1024 * 1024);
+      if ((maxRequestSize == 0) || (maxRequestSize > INT_MAX))
+      {
+         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, _T("Invalid MaxRequestSize (must be between 1 and %d bytes)"), INT_MAX);
+         return false;
+      }
+
+      int32_t maxConnections = config->getValueAsInt(_T("/Prometheus/MaxConnections"), 64);
+      if (maxConnections <= 0)
+      {
+         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, _T("Invalid MaxConnections (must be greater than 0)"));
+         return false;
+      }
+
       const TCHAR *endpoint = config->getValue(_T("/Prometheus/Endpoint"), _T("/api/v1/write"));
       const TCHAR *listen = config->getValue(_T("/Prometheus/Address"), _T("127.0.0.1"));
 
-      if (!StartReceiver(listen, port, endpoint))
+      if (!StartReceiver(listen, port, endpoint, static_cast<size_t>(maxRequestSize), static_cast<unsigned int>(maxConnections)))
       {
          return false;
       }

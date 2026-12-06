@@ -92,6 +92,12 @@ if [ -x $BINDIR/test-unit-extcheck ]; then
 	$BINDIR/test-unit-extcheck || exit 1
 fi
 
+if [ -x $BINDIR/test-unit-prometheus ]; then
+	echo ""
+	echo "********** test-unit-prometheus **********"
+	$BINDIR/test-unit-prometheus || exit 1
+fi
+
 if [ -x $BINDIR/test-unit-weather ]; then
 	echo ""
 	echo "********** test-unit-weather **********"

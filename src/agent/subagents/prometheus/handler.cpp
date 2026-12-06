@@ -178,37 +178,44 @@ static void ProcessWriteRequest(const prometheus::WriteRequest& request)
 }
 
 /**
- * Handle Prometheus remote write request
+ * Handle Prometheus remote write request. Returns HTTP status code.
  */
-bool HandleWriteRequest(const char *data, size_t size)
+int HandleWriteRequest(const char *data, size_t size, size_t maxDecodedSize)
 {
    size_t uncompressedSize;
    if (!snappy::GetUncompressedLength(data, size, &uncompressedSize))
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Failed to get uncompressed length"));
-      return false;
+      return MHD_HTTP_BAD_REQUEST;
+   }
+
+   if (uncompressedSize > maxDecodedSize)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("Request rejected: uncompressed size %zu exceeds limit of %zu bytes"), uncompressedSize, maxDecodedSize);
+      return MHD_HTTP_CONTENT_TOO_LARGE;
    }
 
    char *uncompressed = static_cast<char*>(MemAlloc(uncompressedSize));
    if (uncompressed == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Memory allocation failed"));
-      return false;
+      return MHD_HTTP_INTERNAL_SERVER_ERROR;
    }
 
    if (!snappy::RawUncompress(data, size, uncompressed))
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Snappy decompression failed"));
       MemFree(uncompressed);
-      return false;
+      return MHD_HTTP_BAD_REQUEST;
    }
 
+   // Narrowing is safe because the configured limit does not exceed INT_MAX
    prometheus::WriteRequest writeRequest;
-   if (!writeRequest.ParseFromArray(uncompressed, uncompressedSize))
+   if (!writeRequest.ParseFromArray(uncompressed, static_cast<int>(uncompressedSize)))
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Protobuf parsing failed"));
       MemFree(uncompressed);
-      return false;
+      return MHD_HTTP_BAD_REQUEST;
    }
 
    MemFree(uncompressed);
@@ -217,5 +224,5 @@ bool HandleWriteRequest(const char *data, size_t size)
       PrintWriteRequest(writeRequest);
 
    ProcessWriteRequest(writeRequest);
-   return true;
+   return MHD_HTTP_OK;
 }

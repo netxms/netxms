@@ -21,12 +21,18 @@ EnableReceiver = yes
 Port = 9090
 Address = 127.0.0.1
 Endpoint = /api/v1/write
+MaxRequestSize = 16777216
+MaxConnections = 64
 ```
 
 - **EnableReceiver** (optional, default: yes) - enable or disable the remote write receiver
 - **Port** (optional, default: 9090) - TCP port to listen on for incoming Prometheus remote write requests
 - **Address** (optional, default: 127.0.0.1) - IP address to bind to
 - **Endpoint** (optional, default: /api/v1/write) - HTTP endpoint path for receiving data
+- **MaxRequestSize** (optional, default: 16777216) - maximum size of a remote write request in bytes, between 1 and 2147483647; the limit applies both to the received (compressed) body and to its uncompressed size. The value is a plain number of bytes: unit suffixes are not supported. A request above the limit is rejected with HTTP 413, which the sender does not retry: the batch is dropped
+- **MaxConnections** (optional, default: 64) - maximum number of simultaneous connections to the receiver. Each sender can use several connections in parallel (Prometheus uses up to `max_shards` per remote write queue)
+
+Idle connections are closed after 30 seconds. Memory held for request bodies being received is at most `MaxConnections` x `MaxRequestSize`; decoding and parsing of one request at a time needs memory on top of that. Data above `MaxRequestSize` is not stored: the receiver discards it until the request ends and then answers 413. For HTTP/1.1 requests with `Expect: 100-continue` and a `Content-Length` above `MaxRequestSize`, the receiver answers 413 as soon as it processes the headers. The idle timeout restarts each time data arrives, so a sender that keeps sending is not disconnected by it.
 
 ### Scrape Targets
 
