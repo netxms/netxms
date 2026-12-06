@@ -1483,59 +1483,20 @@ void CloseAgentTunnels()
 }
 
 /**
- * Find matching node for tunnel using agent ID and hardware ID
+ * Check if node matches tunnel by agent ID and hardware ID
  */
 static bool MatchTunnelToNodeStage1(NetObj *object, AgentTunnel *tunnel)
 {
    Node *node = static_cast<Node*>(object);
-
-   if (!node->getTunnelId().isNull())
-   {
-      // Already have bound tunnel
-      if (GetTunnelForNode(node->getId()) != nullptr)
-      {
-         // Node already have active tunnel, should not match
-         return false;
-      }
-   }
-
-   if (!node->getAgentId().isNull() && node->getAgentId().equals(tunnel->getAgentId()) && node->getHardwareId().equals(tunnel->getHardwareId()))
-   {
-      TCHAR ipAddrText[64];
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("Found matching node %s [%d] for unbound tunnel from %s (%s) using agent ID and hardware ID"),
-               node->getName(), node->getId(), tunnel->getDisplayName(), tunnel->getAddress().toString(ipAddrText));
-      return true;
-   }
-
-   return false;
+   return !node->getAgentId().isNull() && node->getAgentId().equals(tunnel->getAgentId()) && node->getHardwareId().equals(tunnel->getHardwareId());
 }
 
 /**
- * Find matching node for tunnel using only hardware ID
+ * Check if node matches tunnel by hardware ID only
  */
 static bool MatchTunnelToNodeStage2(NetObj *object, AgentTunnel *tunnel)
 {
-   Node *node = static_cast<Node*>(object);
-
-   if (!node->getTunnelId().isNull())
-   {
-      // Already have bound tunnel
-      if (GetTunnelForNode(node->getId()) != nullptr)
-      {
-         // Node already have active tunnel, should not match
-         return false;
-      }
-   }
-
-   if (node->getHardwareId().equals(tunnel->getHardwareId()))
-   {
-      TCHAR ipAddrText[64];
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("Found matching node %s [%d] for unbound tunnel from %s (%s) using hardware ID"),
-               node->getName(), node->getId(), tunnel->getDisplayName(), tunnel->getAddress().toString(ipAddrText));
-      return true;
-   }
-
-   return false;
+   return static_cast<Node*>(object)->getHardwareId().equals(tunnel->getHardwareId());
 }
 
 /**
@@ -1601,16 +1562,70 @@ static bool MatchTunnelToNodeStage3(NetObj *object, AgentTunnel *tunnel)
 }
 
 /**
- * Find matching node for tunnel
+ * Select single node from candidates found by agent ID and/or hardware ID. Returns nullptr and sets conflict
+ * flag if there are several candidates or the only candidate already has an agent-initiated tunnel.
+ * Server-initiated tunnel does not block matching because agent-initiated tunnel replaces it on registration.
  */
-static shared_ptr<Node> FindMatchingNode(AgentTunnel *tunnel)
+static shared_ptr<Node> SelectMatchingNode(const SharedObjectArray<NetObj>& candidates, AgentTunnel *tunnel, const wchar_t *criteria, bool *conflict)
 {
-   auto node = static_pointer_cast<Node>(g_idxNodeById.find(MatchTunnelToNodeStage1, tunnel));
-   if ((node == nullptr) && !tunnel->getHardwareId().isNull())
-      node = static_pointer_cast<Node>(g_idxNodeById.find(MatchTunnelToNodeStage2, tunnel));
-   if (node == nullptr)
-      node = static_pointer_cast<Node>(g_idxNodeById.find(MatchTunnelToNodeStage3, tunnel));
+   if (candidates.size() > 1)
+   {
+      StringBuffer nodeList;
+      for(int i = 0; i < candidates.size(); i++)
+      {
+         NetObj *node = candidates.get(i);
+         if (i > 0)
+            nodeList.append(L", ");
+         nodeList.append(node->getName());
+         nodeList.append(L" [");
+         nodeList.append(node->getId());
+         nodeList.append(L"]");
+      }
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+               L"Unbound tunnel %u from %s (%s) with agent ID %s was not bound automatically: %d nodes match by %s (%s)",
+               tunnel->getId(), tunnel->getDisplayName(), tunnel->getAddress().toString().cstr(), tunnel->getAgentId().toString().cstr(),
+               candidates.size(), criteria, nodeList.cstr());
+      *conflict = true;
+      return shared_ptr<Node>();
+   }
+
+   shared_ptr<Node> node = static_pointer_cast<Node>(candidates.getShared(0));
+   shared_ptr<AgentTunnel> activeTunnel = GetTunnelForNode(node->getId());
+   if ((activeTunnel != nullptr) && activeTunnel->isInbound())
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+               L"Unbound tunnel %u from %s (%s) with agent ID %s was not bound automatically: matching node %s [%u] (by %s) already has active tunnel %u from %s",
+               tunnel->getId(), tunnel->getDisplayName(), tunnel->getAddress().toString().cstr(), tunnel->getAgentId().toString().cstr(),
+               node->getName(), node->getId(), criteria, activeTunnel->getId(), activeTunnel->getAddress().toString().cstr());
+      *conflict = true;
+      return shared_ptr<Node>();
+   }
+
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Found matching node %s [%u] for unbound tunnel from %s (%s) using %s",
+            node->getName(), node->getId(), tunnel->getDisplayName(), tunnel->getAddress().toString().cstr(), criteria);
    return node;
+}
+
+/**
+ * Find matching node for tunnel. Returns nullptr if there is no unique match. Conflict flag is set when
+ * matching by agent ID and/or hardware ID found candidates but none of them could be selected.
+ */
+static shared_ptr<Node> FindMatchingNode(AgentTunnel *tunnel, bool *conflict)
+{
+   *conflict = false;
+
+   unique_ptr<SharedObjectArray<NetObj>> candidates = g_idxNodeById.findAll(MatchTunnelToNodeStage1, tunnel);
+   if (!candidates->isEmpty())
+      return SelectMatchingNode(*candidates, tunnel, L"agent ID and hardware ID", conflict);
+
+   if (!tunnel->getHardwareId().isNull())
+   {
+      candidates = g_idxNodeById.findAll(MatchTunnelToNodeStage2, tunnel);
+      if (!candidates->isEmpty())
+         return SelectMatchingNode(*candidates, tunnel, L"hardware ID", conflict);
+   }
+
+   return static_pointer_cast<Node>(g_idxNodeById.find(MatchTunnelToNodeStage3, tunnel));
 }
 
 /**
@@ -1706,7 +1721,13 @@ void ProcessUnboundTunnels(const shared_ptr<ScheduledTaskParameters>& parameters
                t->resetStartTime();
                break;
             }
-            shared_ptr<Node> node = FindMatchingNode(t);
+            bool conflict;
+            shared_ptr<Node> node = FindMatchingNode(t, &conflict);
+            if (conflict)
+            {
+               t->resetStartTime();
+               break;
+            }
             if (node != nullptr)
             {
                nxlog_debug_tag(DEBUG_TAG, 4, _T("Binding tunnel %u from %s (%s) to existing node %s [%d]"),
