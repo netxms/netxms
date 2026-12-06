@@ -6267,7 +6267,7 @@ void Node::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
                sendPollerMsg(PollOutputLevel::FAILURE, _T("Cannot validate registration for device configuration backup (%s)"), GetDeviceBackupApiErrorMessage(status));
                nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("ConfigurationPoll(%s [%u]): registration for device configuration backup failed (%s)"), m_name, m_id, GetDeviceBackupApiErrorMessage(status));
                lockProperties();
-               if (status == DeviceBackupApiStatus::DEVICE_NOT_REGISTERED)
+               if ((status == DeviceBackupApiStatus::DEVICE_NOT_REGISTERED) || (status == DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED))
                {
                   m_capabilities &= ~NC_REGISTERED_FOR_BACKUP;
                   modified |= MODIFY_NODE_PROPERTIES;
@@ -6326,8 +6326,15 @@ void Node::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
                   modified |= MODIFY_NODE_PROPERTIES;
                }
                unlockProperties();
-               sendPollerMsg(L"Registration for device configuration backup failed (%s)", GetDeviceBackupApiErrorMessage(status));
-               nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfigurationPoll(%s [%u]): registration for device configuration backup failed (%s)", m_name, m_id, GetDeviceBackupApiErrorMessage(status));
+               if (status == DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED)
+               {
+                  sendPollerMsg(L"Device does not support configuration backup");
+               }
+               else
+               {
+                  sendPollerMsg(L"Registration for device configuration backup failed (%s)", GetDeviceBackupApiErrorMessage(status));
+                  nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfigurationPoll(%s [%u]): registration for device configuration backup failed (%s)", m_name, m_id, GetDeviceBackupApiErrorMessage(status));
+               }
             }
          }
          else
