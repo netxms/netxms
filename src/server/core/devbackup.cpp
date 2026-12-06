@@ -42,7 +42,8 @@ const TCHAR *GetDeviceBackupApiErrorMessage(DeviceBackupApiStatus status)
       _T("Service provider unavailable"),
       _T("Function not implemented"),
       _T("External API error"),
-      _T("Device not registered for backups")
+      _T("Device not registered for backups"),
+      L"Device does not support configuration backup"
    };
    return messages[static_cast<int>(status)];
 }
