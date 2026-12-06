@@ -831,8 +831,7 @@ templates via `CreateEventTemplate` in the upgrade proc):
 `GreenDC.DefaultSettlementLag` (5 days), `GreenDC.MaxRecomputeDays` (45),
 `GreenDC.DefaultCoverageLevel` (95).
 
-**Debug tags** (added to `doc/internal/debug_tags.txt`): `gdc.engine`, `gdc.binding`,
-`gdc.snapshot`.
+**Debug tags:** `gdc.engine`, `gdc.binding`, `gdc.snapshot`.
 
 **Audit:** profile updates, forced recomputation, freeze/supersede — all through the standard
 audit log with old/new values.
