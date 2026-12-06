@@ -62,7 +62,7 @@ int H_ServerInfo(Context *context)
    json_t *options = json_object();
    json_object_set_new(options, "zoningEnabled", json_boolean((g_flags & AF_ENABLE_ZONING) != 0));
    json_object_set_new(options, "strictAlarmStatusFlow", json_boolean(ConfigReadBoolean(_T("Alarms.StrictStatusFlow"), false)));
-   json_object_set_new(options, "timedAlarmAckEnabled", json_boolean(ConfigReadBoolean(_T("Alarms.EnableTimedAck"), false)));
+   json_object_set_new(options, "timedAlarmAckEnabled", json_boolean(ConfigReadBoolean(L"Alarms.EnableTimedAck", true)));
    json_object_set_new(options, "helpdeskLinkActive", json_boolean((g_flags & AF_HELPDESK_LINK_ACTIVE) != 0));
    json_object_set_new(options, "dciAggregationEnabled", json_boolean(ConfigReadBoolean(L"DataCollection.Aggregation.Enabled", false)));
 

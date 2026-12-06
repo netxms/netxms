@@ -3081,7 +3081,7 @@ uint32_t ClientSession::finalizeLogin(const NXCPMessage& request, NXCPMessage *r
       response->setField(VID_RETENTION_TIME, (int32_t)DCObject::m_defaultRetentionTime);
       response->setField(VID_TEMPLATE_REMOVAL_GP, ConfigReadInt(L"DataCollection.TemplateRemovalGracePeriod", 0));
       response->setField(VID_ALARM_STATUS_FLOW_STATE, ConfigReadBoolean(L"Alarms.StrictStatusFlow", false));
-      response->setField(VID_TIMED_ALARM_ACK_ENABLED, ConfigReadBoolean(L"Alarms.EnableTimedAck", false));
+      response->setField(VID_TIMED_ALARM_ACK_ENABLED, ConfigReadBoolean(L"Alarms.EnableTimedAck", true));
       response->setField(VID_DCI_AGGREGATION_ENABLED, ConfigReadBoolean(L"DataCollection.Aggregation.Enabled", false));
       response->setField(VID_VIEW_REFRESH_INTERVAL, (uint16_t)ConfigReadInt(L"Client.MinViewRefreshInterval", 300));
       response->setField(VID_HELPDESK_LINK_ACTIVE, (g_flags & AF_HELPDESK_LINK_ACTIVE) != 0);

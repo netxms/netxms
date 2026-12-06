@@ -107,7 +107,7 @@ void CASReadSettings()
    // CAS protocol requires service to be URL-encoded. Value that consists only of unreserved characters
    // and percent signs is either already encoded or does not need encoding, and is used as is.
    char service[MAX_CONFIG_VALUE_LENGTH];
-   ConfigReadStrA(L"CAS.Service", service, MAX_CONFIG_VALUE_LENGTH, "http://127.0.0.1:10080/nxmc");
+   ConfigReadStrA(L"CAS.Service", service, MAX_CONFIG_VALUE_LENGTH, "https://127.0.0.1/nxmc");
    if (strspn(service, URL_SAFE_CHARS "%") == strlen(service))
       strlcpy(s_service, service, sizeof(s_service));
    else

@@ -58,7 +58,7 @@ static void EventStormDetector()
 		return;
 	}
 
-	uint64_t eventsPerSecond = ConfigReadInt(L"EventStorm.EventsPerSecond", 100);
+	uint64_t eventsPerSecond = ConfigReadInt(L"EventStorm.EventsPerSecond", 1000);
 	int duration = ConfigReadInt(L"EventStorm.Duration", 15);
 
    WaitForServerStartupCompletion();

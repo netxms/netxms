@@ -24,6 +24,19 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.30 to 71.31
+ */
+static bool H_UpgradeFromV30()
+{
+   CHK_EXEC(SQLQuery(L"UPDATE config SET need_server_restart=0 WHERE var_name IN ('AgentTunnels.Certificates.ReissueInterval','AgentTunnels.Certificates.ValidityPeriod','Alarms.EnableTimedAck')"));
+   CHK_EXEC(SQLQuery(L"UPDATE config SET description='Enable/disable processing of SNMP traps, syslog messages, Windows events and OpenTelemetry log records received from unmanaged nodes.' WHERE var_name='SNMP.Traps.ProcessUnmanagedNodes'"));
+   CHK_EXEC(CreateConfigParam(L"ThreadPool.Client.BaseSize", L"16", L"Base size for client session thread pool.", nullptr, 'I', true, true, false, false));
+   CHK_EXEC(CreateConfigParam(L"ThreadPool.Client.MaxSize", L"2048", L"Maximum size for client session thread pool.", nullptr, 'I', true, true, false, false));
+   CHK_EXEC(SetMinorSchemaVersion(31));
+   return true;
+}
+
+/**
  * Upgrade from 71.29 to 71.30
  */
 static bool H_UpgradeFromV29()
@@ -823,6 +836,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 30, 71, 31, H_UpgradeFromV30 },
    { 29, 71, 30, H_UpgradeFromV29 },
    { 28, 71, 29, H_UpgradeFromV28 },
    { 27, 71, 28, H_UpgradeFromV27 },
