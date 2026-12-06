@@ -1162,10 +1162,12 @@ bool NXCORE_EXPORTABLE ConfigReadStrEx(DB_HANDLE dbHandle, const wchar_t *variab
 
    s_configCacheLock.readLock();
    const TCHAR *value = s_configCache.get(variable);
-   s_configCacheLock.unlock();
-   if (value != nullptr)
-   {
+   bool cached = (value != nullptr);
+   if (cached)
       _tcslcpy(buffer, value, size);
+   s_configCacheLock.unlock();
+   if (cached)
+   {
 		nxlog_debug_tag(L"config", 8, L"ConfigReadStr: (cached) name=%s value=\"%s\"", variable, buffer);
       return true;
    }
@@ -1258,12 +1260,15 @@ bool NXCORE_EXPORTABLE ConfigReadStrUTF8(const wchar_t *variable, char *buffer, 
 
    s_configCacheLock.readLock();
    const TCHAR *value = s_configCache.get(variable);
-   s_configCacheLock.unlock();
-   if (value != nullptr)
+   bool cached = (value != nullptr);
+   if (cached)
    {
-      tchar_to_utf8(value, -1, buffer, size);
-      return true;
+      size_t bytes = tchar_to_utf8(value, wcslen(value), buffer, size - 1);
+      buffer[bytes] = 0;
    }
+   s_configCacheLock.unlock();
+   if (cached)
+      return true;
 
    if (s_configCacheLoaded)
       return false;
