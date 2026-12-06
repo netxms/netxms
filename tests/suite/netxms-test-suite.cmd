@@ -50,6 +50,7 @@ call :RunTest test-ncd-webhook || goto failure
 call :RunTest test-nxshell || goto failure
 call :RunTest test-unit-entsoe || goto failure
 call :RunTest test-unit-extcheck || goto failure
+call :RunTest test-unit-prometheus || goto failure
 call :RunTest test-unit-weather || goto failure
 call :RunTest test-server || goto failure
 

@@ -5,7 +5,7 @@
 #
 # A tool Makefile.w32 defines:
 #   TOOL          - base name; produces $(BIN_DIR)/<TOOL>.exe
-#   SOURCES       - list of .cpp / .c source files
+#   SOURCES       - list of .cpp / .cc / .c source files
 #   TOOL_LIBS     - libraries to link (in addition to $(WIN_LIBS)), e.g. -lnetxms
 #   TOOL_CPPFLAGS - extra compiler flags (optional)
 #   TOOL_LDFLAGS  - extra linker flags, e.g. -municode for a _tmain entry (optional)
@@ -45,6 +45,11 @@ $(TARGET): $(OBJECTS) $(RC_OBJECT)
 	@echo "  Built: $(TARGET)"
 
 $(OBJDIR)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	@echo "  CXX     $<"
+	$(Q)$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/%.o: %.cc
 	@mkdir -p $(dir $@)
 	@echo "  CXX     $<"
 	$(Q)$(CXX) $(CXXFLAGS) -c $< -o $@

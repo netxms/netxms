@@ -1,0 +1,23 @@
+#
+# Prometheus remote write receiver unit tests for Windows/MinGW
+#
+
+PROMETHEUS_DIR = $(TOPDIR)/src/agent/subagents/prometheus
+vpath %.cpp $(PROMETHEUS_DIR)
+
+TOOL = test-unit-prometheus
+SOURCES = main.cpp handler.cpp receiver.cpp printer.cpp generated/remote.pb.cc generated/types.pb.cc
+GENERATED_SOURCES = generated/remote.pb.cc generated/remote.pb.h generated/types.pb.cc generated/types.pb.h
+TOOL_CPPFLAGS = -I. -I$(PROMETHEUS_DIR) -I$(TOPDIR)/tests/include \
+	-I$(PROTOBUF_ROOT)/include -I$(MICROHTTPD_ROOT)/include -I$(SNAPPY_ROOT)/include
+TOOL_LIBS = -lnxagent -lnetxms $(PROTOBUF_LIBS) $(MICROHTTPD_LIBS) $(SNAPPY_LIBS)
+
+include $(TOPDIR)/build/tool-common.mk
+
+.SECONDARY: $(GENERATED_SOURCES)
+generated/%.pb.cc generated/%.pb.h: $(PROMETHEUS_DIR)/%.proto
+	@mkdir -p generated
+	@echo "  PROTOC  $<"
+	$(Q)$(PROTOC) --cpp_out=generated --proto_path=$(PROMETHEUS_DIR) $<
+
+$(OBJECTS): generated/remote.pb.h generated/types.pb.h

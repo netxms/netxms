@@ -1078,7 +1078,7 @@ AC_ARG_WITH(dist,
 	DB_DRIVERS="mysql mariadb pgsql odbc mssql sqlite oracle db2 informix"
 	MODULES="jansson libargon2 java-common libnetxms libnxjava install sqlite snmp ethernetip libnxsl libnxmb libnxlp libnxnetconf db client server agent nxscript nxcproxy mobile-agent"
 	TEST_MODULES="agent ha test-libethernetip test-libnxcore test-libnxsl test-libnxnetconf test-libnxsnmp test-libnxsrv test-kpidirect test-ncd-webhook test-nxshell test-server"
-	AGENT_UNIT_TESTS="entsoe extcheck weather linux-cpu-usage-collector"
+	AGENT_UNIT_TESTS="entsoe extcheck prometheus weather linux-cpu-usage-collector"
 	TOOLS="nxlptest"
 	SUBAGENT_DIRS="linux ds18x20 fbdev freebsd openbsd mqtt mysql pgsql netbsd sunos aix informix oracle prometheus lmsensors darwin rpi java jmx opcua ubntlw db2 tuxedo mongodb netconf ssh vmgr xen asterisk redis lldpd"
 	AGENT_DIRS="libnxtux nxsagent"
@@ -4355,7 +4355,30 @@ if test $? = 0; then
 	AC_DEFINE(WITH_PROMETHEUS, 1, Define to 1 if Prometheus remote write support is enabled)
 	PROMETHEUS_LIBS="$MICROHTTPD_LIBS $PROTOBUF_LIBS $SNAPPY_LIBS"
 	SUBAGENT_DIRS="$SUBAGENT_DIRS prometheus"
+	if test "x$DIST_BUILD" != "xyes"; then
+		AGENT_UNIT_TESTS="$AGENT_UNIT_TESTS prometheus"
+	fi
+
+	# Test executables also need protobuf's public link dependencies (including Abseil).
+	PROTOBUF_TEST_LIBS="$PROTOBUF_LIBS"
+	AC_PATH_PROG(PKG_CONFIG, pkg-config, no)
+	if test "x$PKG_CONFIG" != "xno"; then
+		protobuf_pc=protobuf
+		protobuf_pc_path="$PKG_CONFIG_PATH"
+		case "$with_protobuf" in
+			""|yes|no) ;;
+			*)
+				protobuf_pc="$with_protobuf/lib/pkgconfig/protobuf.pc"
+				test -f "$protobuf_pc" || protobuf_pc="$with_protobuf/lib64/pkgconfig/protobuf.pc"
+				protobuf_pc_path="$with_protobuf/lib/pkgconfig:$with_protobuf/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+				;;
+		esac
+		if protobuf_pc_libs=`PKG_CONFIG_PATH="$protobuf_pc_path" "$PKG_CONFIG" --libs "$protobuf_pc" 2>/dev/null`; then
+			PROTOBUF_TEST_LIBS="$protobuf_pc_libs"
+		fi
+	fi
 fi
+AM_CONDITIONAL([HAVE_PROTOC], [test -n "$PROTOC"])
 
 
 #--------------------------------------------------------------------
@@ -4568,6 +4591,7 @@ AC_SUBST(PROMETHEUS_LIBS)
 AC_SUBST(PROTOBUF_CPPFLAGS)
 AC_SUBST(PROTOBUF_LDFLAGS)
 AC_SUBST(PROTOBUF_LIBS)
+AC_SUBST(PROTOBUF_TEST_LIBS)
 AC_SUBST(PROTOC_FLAGS)
 AC_SUBST(PNG_LIBS)
 AC_SUBST(SNAPPY_CPPFLAGS)
@@ -4876,6 +4900,7 @@ AC_CONFIG_FILES([
 	tests/agent/unit/Makefile
 	tests/agent/unit/entsoe/Makefile
 	tests/agent/unit/extcheck/Makefile
+	tests/agent/unit/prometheus/Makefile
 	tests/agent/unit/weather/Makefile
 	tests/agent/unit/linux-cpu-usage-collector/Makefile
 	tests/config/Makefile
