@@ -32,7 +32,7 @@ static ObjectArray<OTLPMatchingRule> s_matchingRules(16, 16, Ownership::True);
 static Mutex s_matchingRulesLock;
 
 /**
- * Match cache: hash of resource attributes -> node ID
+ * Match cache: hash of resource attributes -> node ID (0 for resources not matched to any node)
  */
 struct MatchCacheEntry
 {
@@ -42,16 +42,18 @@ struct MatchCacheEntry
    time_t timestamp;
 };
 static MatchCacheEntry *s_matchCache = nullptr;
+static time_t s_lastMatchCacheSweep = 0;
 static Mutex s_matchCacheLock;
 
 /**
- * Set new entry in match cache
+ * Set entry in match cache. Returns true if new entry was created.
  */
-static void SetMatchCacheEntry(const BYTE *key, uint32_t nodeId)
+static bool SetMatchCacheEntry(const BYTE *key, uint32_t nodeId)
 {
    MatchCacheEntry *entry;
    HASH_FIND(hh, s_matchCache, key, SHA256_DIGEST_SIZE, entry);
-   if (entry == nullptr)
+   bool created = (entry == nullptr);
+   if (created)
    {
       entry = MemAllocStruct<MatchCacheEntry>();
       memcpy(entry->key, key, SHA256_DIGEST_SIZE);
@@ -59,6 +61,7 @@ static void SetMatchCacheEntry(const BYTE *key, uint32_t nodeId)
    }
    entry->nodeId = nodeId;
    entry->timestamp = time(nullptr);
+   return created;
 }
 
 /**
@@ -96,6 +99,31 @@ static void ClearMatchCache()
       HASH_DEL(s_matchCache, entry);
       MemFree(entry);
    }
+}
+
+/**
+ * Remove expired entries from match cache. Entries of resources with changing attributes (service instance ID,
+ * process ID) are never looked up again, so they are only removed here. Runs at most once per TTL period.
+ */
+static void SweepMatchCache(time_t now, uint32_t ttl)
+{
+   if (static_cast<uint32_t>(now - s_lastMatchCacheSweep) < ttl)
+      return;
+
+   int count = 0;
+   MatchCacheEntry *entry, *tmp;
+   HASH_ITER(hh, s_matchCache, entry, tmp)
+   {
+      if (static_cast<uint32_t>(now - entry->timestamp) >= ttl)
+      {
+         HASH_DEL(s_matchCache, entry);
+         MemFree(entry);
+         count++;
+      }
+   }
+   s_lastMatchCacheSweep = now;
+   if (count > 0)
+      nxlog_debug_tag(DEBUG_TAG_OTLP, 6, L"%d expired entries removed from match cache", count);
 }
 
 /**
@@ -345,16 +373,18 @@ shared_ptr<Node> MatchResourceToNode(const opentelemetry::proto::resource::v1::R
    // Check match cache first
    BYTE cacheKey[SHA256_DIGEST_SIZE];
    ComputeCacheKey(resource, cacheKey);
+   uint32_t ttl = ConfigReadULong(L"OTLP.MatchCacheTTL", 300);
+   time_t now = time(nullptr);
    s_matchCacheLock.lock();
+   SweepMatchCache(now, ttl);
    MatchCacheEntry *cached = GetMatchCacheEntry(cacheKey);
    if (cached != nullptr)
    {
-      uint32_t ttl = ConfigReadULong(L"OTLP.MatchCacheTTL", 300);
-      if (static_cast<uint32_t>(time(nullptr) - cached->timestamp) < ttl)
+      if (static_cast<uint32_t>(now - cached->timestamp) < ttl)
       {
          uint32_t nodeId = cached->nodeId;
          s_matchCacheLock.unlock();
-         return static_pointer_cast<Node>(FindObjectById(nodeId, OBJECT_NODE));
+         return (nodeId != 0) ? static_pointer_cast<Node>(FindObjectById(nodeId, OBJECT_NODE)) : shared_ptr<Node>();
       }
       // TTL expired, remove entry
       RemoveMatchCacheEntry(cacheKey);
@@ -385,24 +415,27 @@ shared_ptr<Node> MatchResourceToNode(const opentelemetry::proto::resource::v1::R
    }
    s_matchingRulesLock.unlock();
 
-   // Update cache
-   if (node != nullptr)
+   // Update cache. Failed matches are cached as well, so unmatched resource is not matched again
+   // and reported at most once within cache TTL.
+   s_matchCacheLock.lock();
+   bool created = SetMatchCacheEntry(cacheKey, (node != nullptr) ? node->getId() : 0);
+   s_matchCacheLock.unlock();
+
+   if ((node == nullptr) && created && ConfigReadBoolean(L"OTLP.LogUnmatchedResources", false))
    {
-      s_matchCacheLock.lock();
-      SetMatchCacheEntry(cacheKey,  node->getId());
-      s_matchCacheLock.unlock();
-   }
-   else if (ConfigReadBoolean(L"OTLP.LogUnmatchedResources", false) && (nxlog_get_debug_level_tag(DEBUG_TAG_OTLP) >= 3))
-   {
+      // Command line attributes (process.command, process.command_line, process.command_args) are not logged,
+      // as they may contain credentials
       std::string attrList, value;
       for (const auto& kv : resource.attributes())
       {
+         if (!strncmp(kv.key().c_str(), "process.command", 15))
+            continue;
          if (!attrList.empty())
             attrList += ", ";
          AnyValueToString(kv.value(), value);
          attrList += kv.key() + "=" + value;
       }
-      nxlog_debug_tag(DEBUG_TAG_OTLP, 3, L"No matching node found for OTel resource %hs", attrList.c_str());
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_OTLP, L"No matching node found for OpenTelemetry resource %hs", attrList.c_str());
    }
 
    return node;

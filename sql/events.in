@@ -266,7 +266,7 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'Parameters:' CONCAT CRLF CONCAT
 		'   1) interfaceIndex - Interface index' CONCAT CRLF CONCAT
 		'   2) interfaceName - Interface name' CONCAT CRLF CONCAT
-		'   3) interfaceIpAddress -Interface IP address' CONCAT CRLF CONCAT
+		'   3) interfaceIpAddress - Interface IP address' CONCAT CRLF CONCAT
 		'   4) interfaceMask - Interface netmask'
 	);
 INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES

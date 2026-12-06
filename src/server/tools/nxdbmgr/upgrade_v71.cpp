@@ -24,6 +24,28 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.31 to 71.32
+ */
+static bool H_UpgradeFromV31()
+{
+   CHK_EXEC(SQLQuery(L"UPDATE config SET description='Enable/disable the use of fully qualified domain names in node names set by configuration poll (name resolution and synchronization with DNS or SNMP system name). If disabled, domain part is removed.' WHERE var_name='NetworkDiscovery.UseFQDNForNodeNames'"));
+   CHK_EXEC(SQLQuery(L"UPDATE config SET description='Resolve node name if current node name is an IP address. Sources are tried in order: DNS (primary IP address, then interface addresses), agent host name, SNMP system name.' WHERE var_name='Objects.Nodes.ResolveNames'"));
+   CHK_EXEC(SQLQuery(L"UPDATE config SET description='Log warning when OTLP resource cannot be matched to any node. Each unmatched resource is reported at most once within match cache TTL (OTLP.MatchCacheTTL).' WHERE var_name='OTLP.LogUnmatchedResources'"));
+   CHK_EXEC(SQLQuery(L"UPDATE config SET description='TTL in seconds for OTLP resource-to-node match cache. Applies to both successful and failed matches.' WHERE var_name='OTLP.MatchCacheTTL'"));
+   CHK_EXEC(SQLQuery(L"UPDATE event_cfg SET "
+      L"description='Generated when interface object deleted from the database.\r\n"
+      L"Please note that source of event is node, not an interface itself.\r\n"
+      L"Parameters:\r\n"
+      L"   1) interfaceIndex - Interface index\r\n"
+      L"   2) interfaceName - Interface name\r\n"
+      L"   3) interfaceIpAddress - Interface IP address\r\n"
+      L"   4) interfaceMask - Interface netmask'"
+      L" WHERE event_code=16"));   // SYS_IF_DELETED
+   CHK_EXEC(SetMinorSchemaVersion(32));
+   return true;
+}
+
+/**
  * Upgrade from 71.30 to 71.31
  */
 static bool H_UpgradeFromV30()
@@ -836,6 +858,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 31, 71, 32, H_UpgradeFromV31 },
    { 30, 71, 31, H_UpgradeFromV30 },
    { 29, 71, 30, H_UpgradeFromV29 },
    { 28, 71, 29, H_UpgradeFromV28 },
