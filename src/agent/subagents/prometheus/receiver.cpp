@@ -29,6 +29,11 @@ static char s_endpoint[256];
 static size_t s_maxRequestSize;
 
 /**
+ * Idle connection timeout in seconds
+ */
+#define CONNECTION_TIMEOUT 30
+
+/**
  * Connection data structure
  */
 struct ConnectionData
@@ -36,7 +41,95 @@ struct ConnectionData
    char *buffer;
    size_t size;
    size_t allocated;
+   int pendingStatus;   // 0 while accepting data, otherwise status to send after discarding rest of request body
 };
+
+/**
+ * Send response with given status and text
+ */
+static MHD_Result SendResponse(struct MHD_Connection *connection, unsigned int status, const char *text)
+{
+   struct MHD_Response *response = MHD_create_response_from_buffer(strlen(text), const_cast<char*>(text), MHD_RESPMEM_PERSISTENT);
+   MHD_Result ret = MHD_queue_response(connection, status, response);
+   MHD_destroy_response(response);
+   return ret;
+}
+
+/**
+ * Check if request header has given value (case-insensitive)
+ */
+static bool HeaderEquals(struct MHD_Connection *connection, const char *name, const char *value)
+{
+   const char *headerValue = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, name);
+   return (headerValue != nullptr) && (stricmp(headerValue, value) == 0);
+}
+
+/**
+ * Process request headers (first call of connection handler)
+ */
+static MHD_Result StartRequest(struct MHD_Connection *connection, const char *url, const char *method, const char *version, void **conCls)
+{
+   if (strcmp(method, "POST") != 0)
+      return SendResponse(connection, MHD_HTTP_METHOD_NOT_ALLOWED, "Method not allowed");
+
+   if (strcmp(url, s_endpoint) != 0)
+      return SendResponse(connection, MHD_HTTP_NOT_FOUND, "Not found");
+
+   int pendingStatus = 0;
+   const char *contentLength = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, MHD_HTTP_HEADER_CONTENT_LENGTH);
+   if ((contentLength != nullptr) && (strtoull(contentLength, nullptr, 10) > s_maxRequestSize))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("Request rejected: content length %hs exceeds limit of %zu bytes"), contentLength, s_maxRequestSize);
+
+      // Client waiting for "100 Continue" has not sent the body yet and can be answered right away.
+      // Answering a client that is already sending the body would make the connection close with
+      // unread data, and the resulting TCP reset can destroy the response before the client reads it.
+      // HTTP/1.0 clients do not wait for "100 Continue" even when they send Expect header.
+      if ((strcmp(version, MHD_HTTP_VERSION_1_1) == 0) && HeaderEquals(connection, MHD_HTTP_HEADER_EXPECT, "100-continue"))
+         return SendResponse(connection, MHD_HTTP_CONTENT_TOO_LARGE, "Request too large");
+      pendingStatus = MHD_HTTP_CONTENT_TOO_LARGE;
+   }
+
+   ConnectionData *connData = MemAllocStruct<ConnectionData>();
+   connData->pendingStatus = pendingStatus;
+   *conCls = connData;
+   return MHD_YES;
+}
+
+/**
+ * Store received part of request body
+ */
+static void ReceiveData(ConnectionData *connData, const char *data, size_t size)
+{
+   if (connData->pendingStatus != 0)
+      return;
+
+   if (size > s_maxRequestSize - connData->size)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("Request rejected: body exceeds limit of %zu bytes"), s_maxRequestSize);
+      MemFreeAndNull(connData->buffer);
+      connData->pendingStatus = MHD_HTTP_CONTENT_TOO_LARGE;
+      return;
+   }
+
+   size_t newSize = connData->size + size;
+   if (newSize > connData->allocated)
+   {
+      size_t newAllocated = std::min(std::max(newSize, connData->allocated * 2), s_maxRequestSize);
+      char *newBuffer = MemRealloc(connData->buffer, newAllocated);
+      if (newBuffer == nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("Memory allocation failed for request body (%zu bytes)"), newAllocated);
+         connData->buffer = nullptr;   // freed by MemRealloc
+         connData->pendingStatus = MHD_HTTP_INTERNAL_SERVER_ERROR;
+         return;
+      }
+      connData->buffer = newBuffer;
+      connData->allocated = newAllocated;
+   }
+   memcpy(connData->buffer + connData->size, data, size);
+   connData->size = newSize;
+}
 
 /**
  * HTTP connection handler
@@ -47,87 +140,43 @@ static MHD_Result HandleConnection(void *cls, struct MHD_Connection *connection,
                                    size_t *uploadDataSize, void **conCls)
 {
    if (*conCls == nullptr)
-   {
-      ConnectionData *connData = MemAllocStruct<ConnectionData>();
-      connData->buffer = nullptr;
-      connData->size = 0;
-      connData->allocated = 0;
-      *conCls = connData;
-      return MHD_YES;
-   }
+      return StartRequest(connection, url, method, version, conCls);
 
    ConnectionData *connData = static_cast<ConnectionData*>(*conCls);
 
-   if (strcmp(method, "POST") != 0)
-   {
-      const char *response = "Method not allowed";
-      struct MHD_Response *mhdResponse = MHD_create_response_from_buffer(
-         strlen(response), const_cast<char*>(response), MHD_RESPMEM_PERSISTENT);
-      MHD_Result ret = MHD_queue_response(connection, MHD_HTTP_METHOD_NOT_ALLOWED, mhdResponse);
-      MHD_destroy_response(mhdResponse);
-      MemFree(connData->buffer);
-      MemFree(connData);
-      *conCls = nullptr;
-      return ret;
-   }
-
-   if (strcmp(url, s_endpoint) != 0)
-   {
-      const char *response = "Not found";
-      struct MHD_Response *mhdResponse = MHD_create_response_from_buffer(
-         strlen(response), const_cast<char*>(response), MHD_RESPMEM_PERSISTENT);
-      MHD_Result ret = MHD_queue_response(connection, MHD_HTTP_NOT_FOUND, mhdResponse);
-      MHD_destroy_response(mhdResponse);
-      MemFree(connData->buffer);
-      MemFree(connData);
-      *conCls = nullptr;
-      return ret;
-   }
-
    if (*uploadDataSize != 0)
    {
-      size_t newSize = connData->size + *uploadDataSize;
-      if (newSize > connData->allocated)
-      {
-         size_t newAllocated = std::max(newSize, connData->allocated * 2);
-         connData->buffer = static_cast<char*>(MemRealloc(connData->buffer, newAllocated));
-         connData->allocated = newAllocated;
-      }
-      memcpy(connData->buffer + connData->size, uploadData, *uploadDataSize);
-      connData->size = newSize;
+      ReceiveData(connData, uploadData, *uploadDataSize);
       *uploadDataSize = 0;
       return MHD_YES;
    }
 
-   const char *response;
-   int statusCode;
-
+   if (connData->pendingStatus == MHD_HTTP_CONTENT_TOO_LARGE)
+      return SendResponse(connection, MHD_HTTP_CONTENT_TOO_LARGE, "Request too large");
+   if (connData->pendingStatus != 0)
+      return SendResponse(connection, connData->pendingStatus, "Failed to process request");
    if (connData->size == 0)
-   {
-      response = "No data received";
-      statusCode = MHD_HTTP_BAD_REQUEST;
-   }
-   else
-   {
-      statusCode = HandleWriteRequest(connData->buffer, connData->size, s_maxRequestSize);
-      if (statusCode == MHD_HTTP_OK)
-         response = "OK";
-      else if (statusCode == MHD_HTTP_CONTENT_TOO_LARGE)
-         response = "Request too large";
-      else
-         response = "Failed to process request";
-   }
+      return SendResponse(connection, MHD_HTTP_BAD_REQUEST, "No data received");
 
-   struct MHD_Response *mhdResponse = MHD_create_response_from_buffer(
-      strlen(response), const_cast<char*>(response), MHD_RESPMEM_PERSISTENT);
-   MHD_Result ret = MHD_queue_response(connection, statusCode, mhdResponse);
-   MHD_destroy_response(mhdResponse);
+   int status = HandleWriteRequest(connData->buffer, connData->size, s_maxRequestSize);
+   if (status == MHD_HTTP_OK)
+      return SendResponse(connection, status, "OK");
+   if (status == MHD_HTTP_CONTENT_TOO_LARGE)
+      return SendResponse(connection, status, "Request too large");
+   return SendResponse(connection, status, "Failed to process request");
+}
 
+/**
+ * Request completion handler (called for every request that reached connection handler, including aborted ones)
+ */
+static void RequestCompleted(void *cls, struct MHD_Connection *connection, void **conCls, enum MHD_RequestTerminationCode toe)
+{
+   ConnectionData *connData = static_cast<ConnectionData*>(*conCls);
+   if (connData == nullptr)
+      return;   // request answered from headers
    MemFree(connData->buffer);
    MemFree(connData);
    *conCls = nullptr;
-
-   return ret;
 }
 
 /**
@@ -146,7 +195,7 @@ static void Logger(void *context, const char *format, va_list args)
 /**
  * Start HTTP receiver
  */
-bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint, size_t maxRequestSize)
+bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint, size_t maxRequestSize, unsigned int maxConnections)
 {
    tchar_to_utf8(endpoint, -1, s_endpoint, 256);
    s_maxRequestSize = maxRequestSize;
@@ -170,6 +219,9 @@ bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpo
          flags, port, nullptr, nullptr,
          &HandleConnection, nullptr,
          MHD_OPTION_EXTERNAL_LOGGER, Logger, nullptr,
+         MHD_OPTION_NOTIFY_COMPLETED, RequestCompleted, nullptr,
+         MHD_OPTION_CONNECTION_LIMIT, maxConnections,
+         MHD_OPTION_CONNECTION_TIMEOUT, static_cast<unsigned int>(CONNECTION_TIMEOUT),
 #if MHD_VERSION >= 0x00097706
          MHD_OPTION_SOCK_ADDR_LEN, SA_LEN(reinterpret_cast<struct sockaddr*>(&sa)), &sa,
 #else
@@ -182,7 +234,7 @@ bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpo
       return false;
    }
 
-   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Listening on http://%s:%u%s (maximum request size %zu bytes)"), listenAddress, port, endpoint, maxRequestSize);
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Listening on http://%s:%u%s (maximum request size %zu bytes, maximum %u connections)"), listenAddress, port, endpoint, maxRequestSize, maxConnections);
    return true;
 }
 

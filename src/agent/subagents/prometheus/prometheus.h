@@ -207,7 +207,7 @@ ObjectArray<MetricSample> *ParsePrometheusText(const char *data);
 
 void PrintWriteRequest(const prometheus::WriteRequest& request);
 
-bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint, size_t maxRequestSize);
+bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint, size_t maxRequestSize, unsigned int maxConnections);
 void StopReceiver();
 
 void LoadScrapeTargets(Config *config);
