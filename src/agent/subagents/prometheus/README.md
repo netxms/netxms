@@ -21,12 +21,14 @@ EnableReceiver = yes
 Port = 9090
 Address = 127.0.0.1
 Endpoint = /api/v1/write
+MaxRequestSize = 16777216
 ```
 
 - **EnableReceiver** (optional, default: yes) - enable or disable the remote write receiver
 - **Port** (optional, default: 9090) - TCP port to listen on for incoming Prometheus remote write requests
 - **Address** (optional, default: 127.0.0.1) - IP address to bind to
 - **Endpoint** (optional, default: /api/v1/write) - HTTP endpoint path for receiving data
+- **MaxRequestSize** (optional, default: 16777216) - maximum uncompressed size of a remote write request in bytes, between 1 and 2147483647. The value is a plain number of bytes: unit suffixes are not supported. A request above the limit is rejected with HTTP 413, which the sender does not retry: the batch is dropped
 
 ### Scrape Targets
 

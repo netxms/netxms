@@ -19,7 +19,6 @@
 **/
 
 #include "prometheus.h"
-#include <microhttpd.h>
 
 #if MHD_VERSION < 0x00097002
 #define MHD_Result int
@@ -27,6 +26,7 @@
 
 static struct MHD_Daemon *s_daemon = nullptr;
 static char s_endpoint[256];
+static size_t s_maxRequestSize;
 
 /**
  * Connection data structure
@@ -109,16 +109,13 @@ static MHD_Result HandleConnection(void *cls, struct MHD_Connection *connection,
    }
    else
    {
-      if (HandleWriteRequest(connData->buffer, connData->size))
-      {
+      statusCode = HandleWriteRequest(connData->buffer, connData->size, s_maxRequestSize);
+      if (statusCode == MHD_HTTP_OK)
          response = "OK";
-         statusCode = MHD_HTTP_OK;
-      }
+      else if (statusCode == MHD_HTTP_CONTENT_TOO_LARGE)
+         response = "Request too large";
       else
-      {
          response = "Failed to process request";
-         statusCode = MHD_HTTP_BAD_REQUEST;
-      }
    }
 
    struct MHD_Response *mhdResponse = MHD_create_response_from_buffer(
@@ -149,9 +146,10 @@ static void Logger(void *context, const char *format, va_list args)
 /**
  * Start HTTP receiver
  */
-bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint)
+bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint, size_t maxRequestSize)
 {
    tchar_to_utf8(endpoint, -1, s_endpoint, 256);
+   s_maxRequestSize = maxRequestSize;
 
    InetAddress addr = InetAddress::parse(listenAddress);
    if (!addr.isValid())
@@ -184,7 +182,7 @@ bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpo
       return false;
    }
 
-   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Listening on http://%s:%u%s"), listenAddress, port, endpoint);
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Listening on http://%s:%u%s (maximum request size %zu bytes)"), listenAddress, port, endpoint, maxRequestSize);
    return true;
 }
 

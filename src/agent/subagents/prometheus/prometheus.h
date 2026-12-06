@@ -24,7 +24,12 @@
 #include <nms_common.h>
 #include <nms_util.h>
 #include <nms_agent.h>
+#include <microhttpd.h>
 #include "generated/remote.pb.h"
+
+#ifndef MHD_HTTP_CONTENT_TOO_LARGE
+#define MHD_HTTP_CONTENT_TOO_LARGE 413
+#endif
 
 /**
  * Convert TCHAR string to UTF-8 with guaranteed null termination (conversion may
@@ -193,7 +198,7 @@ public:
    LONG fillSeriesTable(const char *metric, Table *table) const;
 };
 
-bool HandleWriteRequest(const char *data, size_t size);
+int HandleWriteRequest(const char *data, size_t size, size_t maxDecodedSize);
 const ObjectArray<MetricMapping>& GetMetricMappings();
 void ProcessSample(const char *metricName, double value, const std::function<const char* (const char*)>& getLabel);
 void AppendEscapedValue(StringBuffer& result, const TCHAR *value);
@@ -202,7 +207,7 @@ ObjectArray<MetricSample> *ParsePrometheusText(const char *data);
 
 void PrintWriteRequest(const prometheus::WriteRequest& request);
 
-bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint);
+bool StartReceiver(const TCHAR *listenAddress, uint16_t port, const TCHAR *endpoint, size_t maxRequestSize);
 void StopReceiver();
 
 void LoadScrapeTargets(Config *config);
