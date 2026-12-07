@@ -1513,6 +1513,26 @@ struct SlotDefinition
 
 const SlotDefinition NXCORE_EXPORTABLE *GetSlotCatalog(size_t *count);
 const SlotDefinition NXCORE_EXPORTABLE *FindSlotDefinition(const wchar_t *tag);
+
+/**
+ * Reason for rejecting a candidate binding
+ */
+enum class BindingReason : int16_t
+{
+   NONE = 0,
+   COMPUTED_ORIGIN = 1,             // DCI is written by the engine itself (origin DS_COMPUTED)
+   NO_UNIT = 2,
+   APPARENT_POWER = 3,              // VA is never converted to W
+   REACTIVE_POWER = 4,
+   NOT_A_FLOW_QUANTITY = 5,         // current, percentage
+   UNKNOWN_UNIT = 6,
+   UNIT_SLOT_MISMATCH = 7,          // unit is known but slot takes another quantity
+   RATE_WITH_DELTA = 8,             // power or flow with delta calculation
+   AVERAGE_DELTA_ON_QUANTITY = 9    // energy or volume with average delta calculation
+};
+
+const char NXCORE_EXPORTABLE *BindingReasonName(BindingReason reason);
+BindingReason NXCORE_EXPORTABLE ClassifySeries(const SlotDefinition& slot, const wchar_t *unit, int deltaCalculation, int origin, SeriesKind *kind, double *unitFactor);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);

@@ -37,6 +37,7 @@ void TestAnomalyDetection();
 void TestForwardingDatabaseVlans();
 void TestLinkLayerNeighborRecords();
 void TestObjectIndex();
+void TestSeriesClassification(const char *vectorsFile);
 void TestSlotCatalog();
 void TestObjectToolMasking();
 void TestPhysicalPlacement();
@@ -109,6 +110,7 @@ int main(int argc, char *argv[])
    TestObjectIndex();
    TestInheritedRightsCache();
    TestSlotCatalog();
+   TestSeriesClassification((argc > 1) ? argv[1] : nullptr);
    TestAccessChangeStamp();
    TestObjectToolMasking();
    TestPhysicalPlacement();
