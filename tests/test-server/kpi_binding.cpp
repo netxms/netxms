@@ -1,0 +1,329 @@
+/*
+** NetXMS - Network Management System
+** Copyright (C) 2026 Raden Solutions
+**
+** This program is free software; you can redistribute it and/or modify
+** it under the terms of the GNU General Public License as published by
+** the Free Software Foundation; either version 2 of the License, or
+** (at your option) any later version.
+**
+** This program is distributed in the hope that it will be useful,
+** but WITHOUT ANY WARRANTY; without even the implied warranty of
+** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+** GNU General Public License for more details.
+**
+** You should have received a copy of the GNU General Public License
+** along with this program; if not, write to the Free Software
+** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+**
+** File: kpi_binding.cpp
+**
+** Tests for KPI binding resolution against objects created through the object API.
+**
+**/
+
+#include <nms_common.h>
+#include <nms_util.h>
+#include <nxcpapi.h>
+#include <nms_core.h>
+#include <testtools.h>
+
+/**
+ * Create object of given class with given name and insert it into object indexes
+ */
+template<typename T> static shared_ptr<T> CreateObject(const wchar_t *name)
+{
+   shared_ptr<T> object = make_shared<T>();
+   object->setName(name);
+   NetObjInsert(object, true, false);
+   return object;
+}
+
+/**
+ * Create power domain with given attributes (JSON definition as accepted by object creation API) under given parent
+ */
+static shared_ptr<PowerDomain> CreateDomain(const wchar_t *name, const char *attributes, const shared_ptr<NetObj>& parent)
+{
+   json_t *json = json_loads(attributes, 0, nullptr);
+   AssertNotNull(json);
+   AssertTrue(PowerDomain::validateAttributes(json));
+   shared_ptr<PowerDomain> domain = make_shared<PowerDomain>(name, json);
+   json_decref(json);
+   NetObjInsert(domain, true, false);
+   AssertTrue(NetObj::linkObjects(parent, domain));
+   return domain;
+}
+
+/**
+ * Create tagged DCI on given object. Returns DCI ID.
+ */
+static uint32_t CreateItem(const shared_ptr<DataCollectionTarget>& owner, const wchar_t *tag, const wchar_t *unit,
+      int deltaCalculation = DCM_ORIGINAL_VALUE, uint32_t relatedObject = 0, int origin = DS_INTERNAL)
+{
+   DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), L"Dummy", origin, DCI_DT_FLOAT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
+         DC_RETENTION_DEFAULT, nullptr, owner, tag, tag);
+   dci->setUnitName(unit);
+   dci->setDeltaCalculation(static_cast<BYTE>(deltaCalculation));
+   dci->setRelatedObject(relatedObject);
+   dci->setStatus(ITEM_STATUS_DISABLED, false);
+   uint32_t id = dci->getId();
+   AssertTrue(owner->addDCObject(dci));
+   return id;
+}
+
+/**
+ * Find valid binding by DCI ID
+ */
+static const ResolvedBinding *FindBinding(const BindingSet& set, uint32_t dciId)
+{
+   for(const ResolvedBinding& b : set.bindings)
+      if (b.dciId == dciId)
+         return &b;
+   return nullptr;
+}
+
+/**
+ * Get rejection reason by DCI ID. Returns NONE if DCI is not among rejected candidates.
+ */
+static BindingReason RejectionReason(const BindingSet& set, uint32_t dciId)
+{
+   for(const RejectedBinding& r : set.rejected)
+      if (r.dciId == dciId)
+         return r.reason;
+   return BindingReason::NONE;
+}
+
+/**
+ * Find level of given slot
+ */
+static const SlotLevel *FindLevel(const BindingSet& set, const wchar_t *tag)
+{
+   for(const SlotLevel& l : set.levels)
+      if (!wcscmp(l.slot->tag, tag))
+         return &l;
+   return nullptr;
+}
+
+/**
+ * Assert that DCI is rejected with given reason
+ */
+#define AssertRejected(set, dciId, expected) AssertEquals(BindingReasonName(RejectionReason(set, dciId)), BindingReasonName(BindingReason::expected))
+
+/**
+ * Test binding resolution
+ */
+void TestKpiBindingResolution()
+{
+   StartTest(L"KPI binding resolution - object setup");
+
+   shared_ptr<Facility> facility = CreateObject<Facility>(L"kpi-facility");
+   shared_ptr<Facility> otherFacility = CreateObject<Facility>(L"kpi-other-facility");
+
+   shared_ptr<PowerDomain> grid = CreateDomain(L"kpi-grid", "{ \"domainType\": \"GRID_ENTRY\" }", facility);
+   shared_ptr<PowerDomain> generator = CreateDomain(L"kpi-generator", "{ \"domainType\": \"GENERATOR\", \"sourceKind\": \"NON_LOW_EMISSION\" }", facility);
+   shared_ptr<PowerDomain> pv = CreateDomain(L"kpi-pv", "{ \"domainType\": \"GENERATOR\", \"sourceKind\": \"RENEWABLE\" }", facility);
+   shared_ptr<PowerDomain> ups = CreateDomain(L"kpi-ups", "{ \"domainType\": \"UPS\" }", facility);
+   shared_ptr<PowerDomain> pduA = CreateDomain(L"kpi-pdu-a", "{ \"domainType\": \"PDU\", \"feedTag\": \"A\", \"ratedPower\": 5000 }", ups);
+   shared_ptr<PowerDomain> pduB = CreateDomain(L"kpi-pdu-b", "{ \"domainType\": \"PDU\", \"feedTag\": \"B\" }", ups);
+   shared_ptr<PowerDomain> shared = CreateDomain(L"kpi-shared", "{ \"domainType\": \"UPS\" }", facility);
+   AssertTrue(NetObj::linkObjects(otherFacility, shared));
+   shared_ptr<PowerDomain> otherDomain = CreateDomain(L"kpi-other-pdu", "{ \"domainType\": \"PDU\" }", otherFacility);
+
+   shared_ptr<CoolingZone> zone = CreateObject<CoolingZone>(L"kpi-zone");
+   AssertTrue(NetObj::linkObjects(facility, zone));
+
+   shared_ptr<Rack> rack = make_shared<Rack>(L"kpi-rack", 42);
+   NetObjInsert(rack, true, false);
+   AssertTrue(NetObj::linkObjects(pduA, rack));
+   AssertTrue(NetObj::linkObjects(pduB, rack));
+
+   shared_ptr<Collector> meter = CreateObject<Collector>(L"kpi-meter");
+   AssertTrue(NetObj::linkObjects(facility, meter));
+   shared_ptr<Collector> outsideMeter = CreateObject<Collector>(L"kpi-outside-meter");
+
+   // Both binding forms: DCI on the spatial object and DCI on the meter pointing at the spatial object
+   uint32_t edc = CreateItem(grid, L"eed.edc", L"MWh");
+   uint32_t edcBg = CreateItem(meter, L"eed.edc_bg", L"kWh", DCM_SIMPLE, generator->getId());
+   uint32_t resOs = CreateItem(outsideMeter, L"eed.res_os", L"kW", DCM_ORIGINAL_VALUE, pv->getId());
+   uint32_t resOsWrongKind = CreateItem(meter, L"eed.res_os", L"kWh", DCM_ORIGINAL_VALUE, generator->getId());
+   uint32_t edcWrongType = CreateItem(ups, L"eed.edc", L"kWh");
+
+   uint32_t eitA = CreateItem(rack, L"eed.eit/A", L"kWh");
+   uint32_t eitB = CreateItem(meter, L"eed.eit/B", L"Wh", DCM_ORIGINAL_VALUE, rack->getId(), DS_PUSH_AGENT);
+   uint32_t eitNoQualifier = CreateItem(rack, L"eed.eit", L"kWh");
+   uint32_t eitUnknownFeed = CreateItem(rack, L"eed.eit/C", L"kWh");
+   uint32_t eitLongQualifier = CreateItem(rack, L"eed.eit/A234567890123456", L"kWh");
+   uint32_t eitComputed = CreateItem(rack, L"eed.eit/A", L"kWh", DCM_ORIGINAL_VALUE, 0, DS_COMPUTED);
+   uint32_t eitUnbound = CreateItem(meter, L"eed.eit", L"kWh");
+   uint32_t eitUnboundOutside = CreateItem(outsideMeter, L"eed.eit", L"kWh");
+
+   uint32_t feedA = CreateItem(pduA, L"power.feed/A", L"W");
+   uint32_t feedB = CreateItem(pduB, L"power.feed", L"kW");
+   uint32_t feedWrongQualifier = CreateItem(pduA, L"power.feed/B", L"W");
+   uint32_t feedOutside = CreateItem(meter, L"power.feed", L"W", DCM_ORIGINAL_VALUE, otherDomain->getId());
+   uint32_t feedOther = CreateItem(outsideMeter, L"power.feed", L"W", DCM_ORIGINAL_VALUE, otherDomain->getId());
+   uint32_t feedShared = CreateItem(shared, L"power.feed", L"W");
+
+   uint32_t win = CreateItem(facility, L"eed.win", L"m3");
+   uint32_t winQualifier = CreateItem(facility, L"eed.win/A", L"m3");
+   uint32_t winZone = CreateItem(zone, L"eed.win", L"m3");
+   uint32_t reuseBadUnit = CreateItem(zone, L"eed.reuse", L"kwh");
+   uint32_t retired = CreateItem(facility, L"eed.ren", L"kWh");
+   uint32_t deferred = CreateItem(facility, L"env.temp.outdoor", L"kWh");
+   uint32_t foreignTag = CreateItem(facility, L"iface.speed", L"kWh");
+
+   uint32_t coolingFacility = CreateItem(facility, L"cooling.energy", L"kWh");
+   uint32_t coolingZone = CreateItem(zone, L"cooling.energy", L"kW");
+
+   EndTest();
+
+   StartTest(L"KPI binding resolution - valid bindings");
+
+   BindingSet set = ResolveFacilityBindings(*facility);
+
+   const ResolvedBinding *b = FindBinding(set, edc);
+   AssertNotNull(b);
+   AssertEquals(b->slotTag, L"eed.edc");
+   AssertEquals(b->qualifier, L"");
+   AssertTrue(b->component == EnergyComponent::EDC_GROSS);
+   AssertTrue(b->role == BindingRole::PRIMARY);
+   AssertTrue(b->kind == SeriesKind::COUNTER);
+   AssertTrue(b->unitFactor == 1000);
+   AssertTrue(b->nominalInterval > 0);
+   AssertEquals(b->ownerId, grid->getId());
+   AssertEquals(b->bindingObjectId, grid->getId());
+   AssertEquals(b->bindingObjectClass, OBJECT_POWERDOMAIN);
+   AssertEquals(static_cast<int>(b->measurementBasis), -1);
+
+   b = FindBinding(set, edcBg);
+   AssertNotNull(b);
+   AssertTrue(b->kind == SeriesKind::INTERVAL);
+   AssertEquals(b->ownerId, meter->getId());
+   AssertEquals(b->bindingObjectId, generator->getId());
+
+   // Owner outside the facility, bound to object inside
+   b = FindBinding(set, resOs);
+   AssertNotNull(b);
+   AssertTrue(b->kind == SeriesKind::RATE);
+   AssertEquals(b->ownerId, outsideMeter->getId());
+   AssertEquals(b->bindingObjectId, pv->getId());
+
+   b = FindBinding(set, eitA);
+   AssertNotNull(b);
+   AssertEquals(b->slotTag, L"eed.eit");
+   AssertEquals(b->qualifier, L"A");
+   AssertTrue(b->role == BindingRole::PRIMARY);
+   AssertEquals(b->bindingObjectClass, OBJECT_RACK);
+   AssertEquals(static_cast<int>(b->measurementBasis), 3);
+   AssertEquals(b->ratedPower, 0);
+
+   b = FindBinding(set, eitB);
+   AssertNotNull(b);
+   AssertEquals(b->qualifier, L"B");
+   AssertTrue(b->unitFactor == 0.001);
+   AssertEquals(b->nominalInterval, 0);   // push origin
+   AssertEquals(b->bindingObjectId, rack->getId());
+
+   b = FindBinding(set, feedA);
+   AssertNotNull(b);
+   AssertEquals(static_cast<int>(b->component), -1);
+   AssertTrue(b->kind == SeriesKind::RATE);
+   AssertTrue(b->unitFactor == 0.001);
+   AssertEquals(b->ratedPower, 5000);
+   AssertEquals(static_cast<int>(b->measurementBasis), -1);
+
+   b = FindBinding(set, feedB);   // qualifier is optional at power domain
+   AssertNotNull(b);
+   AssertEquals(b->qualifier, L"");
+
+   b = FindBinding(set, win);
+   AssertNotNull(b);
+   AssertEquals(b->bindingObjectClass, OBJECT_FACILITY);
+
+   AssertEquals(static_cast<int>(set.bindings.size()), 10);
+   for(size_t i = 1; i < set.bindings.size(); i++)
+   {
+      const SlotDefinition *s1 = FindSlotDefinition(set.bindings[i - 1].slotTag);
+      const SlotDefinition *s2 = FindSlotDefinition(set.bindings[i].slotTag);
+      AssertTrue((s1 < s2) || ((s1 == s2) && (set.bindings[i - 1].dciId < set.bindings[i].dciId)));
+   }
+
+   EndTest();
+
+   StartTest(L"KPI binding resolution - summing levels and roles");
+
+   const SlotLevel *level = FindLevel(set, L"eed.edc");
+   AssertNotNull(level);
+   AssertFalse(level->ambiguous);
+   AssertEquals(level->summingClass, OBJECT_POWERDOMAIN);
+   AssertEquals(level->summingDomainType, static_cast<int32_t>(POWER_DOMAIN_GRID_ENTRY));
+
+   level = FindLevel(set, L"eed.eit");
+   AssertNotNull(level);
+   AssertFalse(level->ambiguous);
+   AssertEquals(level->summingClass, OBJECT_RACK);
+   AssertEquals(level->summingDomainType, -1);
+
+   level = FindLevel(set, L"power.feed");
+   AssertNotNull(level);
+   AssertFalse(level->ambiguous);
+   AssertEquals(level->summingClass, OBJECT_POWERDOMAIN);
+   AssertEquals(level->summingDomainType, static_cast<int32_t>(POWER_DOMAIN_PDU));
+
+   level = FindLevel(set, L"cooling.energy");
+   AssertNotNull(level);
+   AssertTrue(level->ambiguous);
+   b = FindBinding(set, coolingFacility);
+   AssertNotNull(b);
+   AssertTrue(b->role == BindingRole::AUXILIARY);
+   b = FindBinding(set, coolingZone);
+   AssertNotNull(b);
+   AssertTrue(b->role == BindingRole::AUXILIARY);
+
+   AssertNull(FindLevel(set, L"eed.reuse"));
+   AssertEquals(static_cast<int>(set.levels.size()), 7);
+
+   EndTest();
+
+   StartTest(L"KPI binding resolution - rejected candidates");
+
+   AssertRejected(set, resOsWrongKind, SOURCE_KIND_MISMATCH);
+   AssertRejected(set, edcWrongType, LEVEL_NOT_ALLOWED);
+   AssertRejected(set, winZone, LEVEL_NOT_ALLOWED);
+   AssertRejected(set, eitNoQualifier, QUALIFIER_REQUIRED);
+   AssertRejected(set, eitUnknownFeed, QUALIFIER_UNKNOWN_FEED);
+   AssertRejected(set, eitLongQualifier, QUALIFIER_UNKNOWN_FEED);
+   AssertRejected(set, feedWrongQualifier, QUALIFIER_UNKNOWN_FEED);
+   AssertRejected(set, winQualifier, QUALIFIER_NOT_ALLOWED);
+   AssertRejected(set, eitComputed, COMPUTED_ORIGIN);
+   AssertRejected(set, reuseBadUnit, UNKNOWN_UNIT);
+   AssertRejected(set, eitUnbound, UNBOUND);
+   AssertRejected(set, feedOutside, OUTSIDE_FACILITY);
+   AssertRejected(set, feedShared, AMBIGUOUS_FACILITY);
+   AssertRejected(set, retired, SLOT_RETIRED);
+   AssertEquals(static_cast<int>(set.rejected.size()), 14);
+
+   // Not candidates for this facility: deferred and non-catalog tags, DCIs unrelated to the facility
+   for(uint32_t id : { deferred, foreignTag, eitUnboundOutside, feedOther })
+   {
+      AssertNull(FindBinding(set, id));
+      AssertEquals(BindingReasonName(RejectionReason(set, id)), "NONE");
+   }
+
+   EndTest();
+
+   StartTest(L"KPI binding resolution - other facility");
+
+   set = ResolveFacilityBindings(*otherFacility);
+   AssertNotNull(FindBinding(set, feedOther));
+   AssertNotNull(FindBinding(set, feedOutside));   // owner is in another facility, binding object is in this one
+   AssertEquals(static_cast<int>(set.bindings.size()), 2);
+   AssertRejected(set, feedShared, AMBIGUOUS_FACILITY);
+   AssertEquals(static_cast<int>(set.rejected.size()), 1);
+
+   shared_ptr<Facility> emptyFacility = CreateObject<Facility>(L"kpi-empty-facility");
+   set = ResolveFacilityBindings(*emptyFacility);
+   AssertTrue(set.bindings.empty() && set.rejected.empty() && set.levels.empty());
+
+   EndTest();
+}

@@ -49,6 +49,7 @@ void TestDelegateObjects();
 void TestNXSLAudit();
 void TestNXSLHttp();
 void TestNodeIPChange();
+void TestKpiBindingResolution();
 void TestObjectHierarchy();
 void TestRecommission();
 void TestSampleAttributes();
@@ -276,6 +277,7 @@ int main(int argc, char *argv[])
    TestObjectHierarchy();
    TestRecommission();
    TestSampleAttributes();
+   TestKpiBindingResolution();
    TestSshKeys();
    TestUserGroups();
 

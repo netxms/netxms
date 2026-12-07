@@ -1528,11 +1528,57 @@ enum class BindingReason : int16_t
    UNKNOWN_UNIT = 6,
    UNIT_SLOT_MISMATCH = 7,          // unit is known but slot takes another quantity
    RATE_WITH_DELTA = 8,             // power or flow with delta calculation
-   AVERAGE_DELTA_ON_QUANTITY = 9    // energy or volume with average delta calculation
+   AVERAGE_DELTA_ON_QUANTITY = 9,   // energy or volume with average delta calculation
+   UNBOUND = 10,                    // neither DCI owner nor its related object is a facility, power domain, cooling zone, or rack
+   OUTSIDE_FACILITY = 11,           // DCI owner is within the facility but the object it is bound to is not
+   AMBIGUOUS_FACILITY = 12,         // object the DCI is bound to belongs to more than one facility
+   SLOT_RETIRED = 13,
+   LEVEL_NOT_ALLOWED = 14,          // slot cannot be bound at this object class or power domain type
+   SOURCE_KIND_MISMATCH = 15,       // generator domain has source kind the slot does not take
+   QUALIFIER_REQUIRED = 16,
+   QUALIFIER_NOT_ALLOWED = 17,
+   QUALIFIER_UNKNOWN_FEED = 18      // qualifier does not match feed tag of the power domain (for rack: of any parent power domain)
 };
 
 const char NXCORE_EXPORTABLE *BindingReasonName(BindingReason reason);
 BindingReason NXCORE_EXPORTABLE ClassifySeries(const SlotDefinition& slot, const wchar_t *unit, int deltaCalculation, int origin, SeriesKind *kind, double *unitFactor);
+
+/**
+ * Candidate binding rejected by binding resolution
+ */
+struct RejectedBinding
+{
+   wchar_t systemTag[MAX_DCI_TAG_LENGTH];   // system tag as set on the DCI, qualifier included
+   uint32_t dciId;
+   uint32_t ownerId;
+   uint32_t bindingObjectId;   // 0 if DCI is not bound to facility, power domain, cooling zone, or rack
+   BindingReason reason;
+};
+
+/**
+ * Level at which valid bindings of a slot were found within facility
+ */
+struct SlotLevel
+{
+   const SlotDefinition *slot;
+   bool ambiguous;               // bindings sit at several levels: no binding is PRIMARY, summing level fields are not valid
+   int32_t summingClass;         // object class of the level
+   int32_t summingDomainType;    // PowerDomainType when summingClass is power domain; -1 otherwise
+};
+
+/**
+ * Result of binding resolution for one facility. Bindings and rejected candidates are ordered by slot (catalog order
+ * for bindings, system tag for rejected candidates) and then by DCI ID. For slots that feed no component
+ * ResolvedBinding::component is -1.
+ */
+struct BindingSet
+{
+   std::vector<ResolvedBinding> bindings;
+   std::vector<RejectedBinding> rejected;
+   std::vector<SlotLevel> levels;   // one entry per slot with valid bindings, in catalog order
+};
+
+BindingSet NXCORE_EXPORTABLE ResolveFacilityBindings(const Facility& facility);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);

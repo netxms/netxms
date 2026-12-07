@@ -44,6 +44,7 @@ extern ThreadPool *g_schedulerThreadPool;
 extern ThreadPool *g_dataCollectorThreadPool;
 
 void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args);
+void HandleKpiCommand(ServerConsole *console, const wchar_t *args);
 int64_t GetAlarmDbWriterQueueSize();
 int64_t GetEventLogWriterQueueSize();
 int64_t GetEventProcessorQueueSize();
@@ -1142,6 +1143,10 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
    else if (IsCommand(_T("HA"), szBuffer, 2))
    {
       HandleHACommand(console, pArg);
+   }
+   else if (IsCommand(_T("KPI"), szBuffer, 3))
+   {
+      HandleKpiCommand(console, pArg);
    }
    else if (IsCommand(_T("GET"), szBuffer, 3))
    {
@@ -2498,6 +2503,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   exit                              - Exit from remote session\n")
             _T("   ha status|switchover              - HA cluster status / graceful switchover\n")
             _T("   kill <session>                    - Kill client session\n")
+            _T("   kpi bindings <facility>           - Show KPI slot bindings of facility (resolved and rejected)\n")
             _T("   get <variable>                    - Get value of server configuration variable\n")
             _T("   help                              - Display this help\n")
             _T("   hkrun                             - Run housekeeper immediately\n")
