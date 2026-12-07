@@ -1,4 +1,4 @@
-/* 
+/*
 ** NetXMS - Network Management System
 ** NetXMS Scripting Language Interpreter
 ** Copyright (C) 2003-2026 Victor Kirhenshtein
@@ -1547,7 +1547,7 @@ bool NXSL_Value::equals(const NXSL_Value *v) const
       case NXSL_DT_NULL:
          return true;
       case NXSL_DT_OBJECT:
-         return (v->m_value.object->getData() == m_value.object->getData()) && 
+         return (v->m_value.object->getData() == m_value.object->getData()) &&
             !_tcscmp(v->m_value.object->getClass()->getName(), m_value.object->getClass()->getName());
          break;
       case NXSL_DT_REAL:

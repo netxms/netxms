@@ -1,4 +1,4 @@
-/* 
+/*
 ** NetXMS - Network Management System
 ** Copyright (C) 2003-2025 Victor Kirhenshtein
 **
@@ -619,23 +619,23 @@ private:
    int m_refCount;
 
 public:
-   NXSL_Handle(T *o) 
-   { 
-      m_object = o; 
-      o->incHandleCount(); 
-      m_refCount = 0; 
+   NXSL_Handle(T *o)
+   {
+      m_object = o;
+      o->incHandleCount();
+      m_refCount = 0;
    }
-   NXSL_Handle(NXSL_Handle<T> *h) 
-   { 
-      m_object = h->m_object; 
-      m_object->incHandleCount(); 
-      m_refCount = 0; 
+   NXSL_Handle(NXSL_Handle<T> *h)
+   {
+      m_object = h->m_object;
+      m_object->incHandleCount();
+      m_refCount = 0;
    }
-   ~NXSL_Handle() 
-   { 
-      m_object->decHandleCount(); 
-      if (m_object->isUnused()) 
-         delete m_object; 
+   ~NXSL_Handle()
+   {
+      m_object->decHandleCount();
+      if (m_object->isUnused())
+         delete m_object;
    }
 
 	void incRefCount() { m_refCount++; }
