@@ -509,7 +509,8 @@ public:
    void toStringList(StringList *list) const;
    StringSet *toStringSet() const;
    void toStringSet(StringSet *set) const;
-   void toString(StringBuffer *stringBuffer, const TCHAR *separator, bool withBrackets) const;
+   void toString(StringBuffer *stringBuffer) const;
+   int join(StringBuffer *stringBuffer, const TCHAR *separator) const;
 
    NXSL_Value *get(int index) const;
    NXSL_Value *getByPosition(int position) const;
@@ -573,7 +574,7 @@ public:
 
    StringMap *toStringMap() const;
    void toStringMap(StringMap *map) const;
-   void toString(StringBuffer *stringBuffer, const TCHAR *separator, bool withBrackets) const;
+   void toString(StringBuffer *stringBuffer) const;
 
 	int size() const { return m_values->size(); }
 

@@ -89,4 +89,43 @@ assert(a11.maxIndex == 1);
 assert("element@-1" in a11);
 assert(a11.indexOf("element@-1") == -1);
 
+// join() and ArrayToString() put separator between elements, including empty ones
+assert(["", "a", "b"].join(",") == ",a,b");
+assert(["", "", "b"].join(",") == ",,b");
+assert([1, null, 2].join(",") == "1,,2");
+assert([].join(",") == "");
+assert([new InetAddress("192.0.2.1"), "x"].join("|") == "192.0.2.1|x");
+assert(ArrayToString(["", "a"], ",") == ",a");
+
+// join() and ArrayToString() do not accept nested arrays and hash maps
+function joinNested(a)
+{
+   try
+   {
+      a.join(",");
+      assert(false);
+   }
+   catch
+   {
+      assert($errorcode == 13);
+   }
+   try
+   {
+      ArrayToString(a, ",");
+      assert(false);
+   }
+   catch
+   {
+      assert($errorcode == 13);
+   }
+}
+joinNested([[1, 2], [3]]);
+joinNested([1, [2]]);
+joinNested(["a", {"k": 1}]);
+joinNested([[]]);
+
+// Implicit conversion to string is not affected
+assert(("" .. [1, [2, 3], []]) == "[1, [2, 3], []]");
+assert(("" .. [{"a": 1, "b": {"c": [2, 3]}}]) == "[{a=1, b={c=[2, 3]}}]");
+
 return 0;

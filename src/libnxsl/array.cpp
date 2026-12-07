@@ -328,7 +328,9 @@ int NXSL_Array::callMethod(const NXSL_Identifier& name, int argc, NXSL_Value **a
          return NXSL_ERR_NOT_STRING;
 
       StringBuffer s;
-      toString(&s, argv[0]->getValueAsCString(), false);
+      int rc = join(&s, argv[0]->getValueAsCString());
+      if (rc != NXSL_ERR_SUCCESS)
+         return rc;
       *result = m_vm->createValue(s);
    }
    else if (!strcmp(name.value, "pop"))
@@ -396,30 +398,45 @@ NXSL_ArrayElement *NXSL_Array::find(NXSL_Value *value) const
 }
 
 /**
- * Convert array to string (recursively for array and hash map values)
+ * Convert array to string in form [e1, e2, ...] (recursively for array and hash map values)
  */
-void NXSL_Array::toString(StringBuffer *stringBuffer, const TCHAR *separator, bool withBrackets) const
+void NXSL_Array::toString(StringBuffer *stringBuffer) const
 {
-   if (withBrackets)
-      stringBuffer->append(_T("["));
+   stringBuffer->append(_T("["));
    for(int i = 0; i < m_size; i++)
    {
-      if (!stringBuffer->isEmpty() && (!withBrackets || (i > 0)))
-         stringBuffer->append(separator);
+      if (i > 0)
+         stringBuffer->append(_T(", "));
       NXSL_Value *e = m_data[i].value;
       if (e->isArray())
       {
-         e->getValueAsArray()->toString(stringBuffer, separator, withBrackets);
+         e->getValueAsArray()->toString(stringBuffer);
       }
       else if (e->isHashMap())
       {
-         e->getValueAsHashMap()->toString(stringBuffer, separator, withBrackets);
+         e->getValueAsHashMap()->toString(stringBuffer);
       }
       else
       {
          stringBuffer->append(e->getValueAsCString());
       }
    }
-   if (withBrackets)
-      stringBuffer->append(_T("]"));
+   stringBuffer->append(_T("]"));
+}
+
+/**
+ * Join array elements into string using given separator. Nested arrays and hash maps are not supported.
+ */
+int NXSL_Array::join(StringBuffer *stringBuffer, const TCHAR *separator) const
+{
+   for(int i = 0; i < m_size; i++)
+   {
+      NXSL_Value *e = m_data[i].value;
+      if (e->isArray() || e->isHashMap())
+         return NXSL_ERR_TYPE_CAST;
+      if (i > 0)
+         stringBuffer->append(separator);
+      stringBuffer->append(e->getValueAsCString());
+   }
+   return NXSL_ERR_SUCCESS;
 }

@@ -568,9 +568,9 @@ void NXSL_Value::updateString()
       if (m_dataType == NXSL_DT_OBJECT)
          m_value.object->getClass()->toString(&sb, m_value.object);
       else if (m_dataType == NXSL_DT_ARRAY)
-         m_value.arrayHandle->getObject()->toString(&sb, _T(", "), true);
+         m_value.arrayHandle->getObject()->toString(&sb);
       else
-         m_value.hashMapHandle->getObject()->toString(&sb, _T(", "), true);
+         m_value.hashMapHandle->getObject()->toString(&sb);
 
       m_length = static_cast<uint32_t>(sb.length());
       if (m_length < NXSL_SHORT_STRING_LENGTH)

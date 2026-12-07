@@ -131,29 +131,28 @@ void NXSL_HashMap::toStringMap(StringMap *map) const
 }
 
 /**
- * Convert hash map to string (recursively for array and hash map values)
+ * Convert hash map to string in form {k1=v1, k2=v2, ...} (recursively for array and hash map values)
  */
-void NXSL_HashMap::toString(StringBuffer *stringBuffer, const TCHAR *separator, bool withBrackets) const
+void NXSL_HashMap::toString(StringBuffer *stringBuffer) const
 {
-   if (withBrackets)
-      stringBuffer->append(_T("{"));
+   stringBuffer->append(_T("{"));
 
    StructArray<KeyValuePair<void>> *values = m_values->toArray();
    for(int i = 0; i < values->size(); i++)
    {
       KeyValuePair<void> *p = values->get(i);
-      if (!stringBuffer->isEmpty() && (!withBrackets || (i > 0)))
-         stringBuffer->append(separator);
+      if (i > 0)
+         stringBuffer->append(_T(", "));
       stringBuffer->append(p->key);
       stringBuffer->append(_T("="));
       NXSL_Value *e = const_cast<NXSL_Value*>(static_cast<const NXSL_Value*>(p->value));
       if (e->isArray())
       {
-         e->getValueAsArray()->toString(stringBuffer, separator, withBrackets);
+         e->getValueAsArray()->toString(stringBuffer);
       }
       else if (e->isHashMap())
       {
-         e->getValueAsHashMap()->toString(stringBuffer, separator, withBrackets);
+         e->getValueAsHashMap()->toString(stringBuffer);
       }
       else
       {
@@ -162,8 +161,7 @@ void NXSL_HashMap::toString(StringBuffer *stringBuffer, const TCHAR *separator, 
    }
    delete values;
 
-   if (withBrackets)
-      stringBuffer->append(_T("}"));
+   stringBuffer->append(_T("}"));
 }
 
 /**

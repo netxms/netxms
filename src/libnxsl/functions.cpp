@@ -948,7 +948,9 @@ int F_ArrayToString(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM *v
       return NXSL_ERR_NOT_STRING;
 
    StringBuffer s;
-   argv[0]->getValueAsArray()->toString(&s, argv[1]->getValueAsCString(), false);
+   int rc = argv[0]->getValueAsArray()->join(&s, argv[1]->getValueAsCString());
+   if (rc != NXSL_ERR_SUCCESS)
+      return rc;
    *result = vm->createValue(s);
    return NXSL_ERR_SUCCESS;
 }
