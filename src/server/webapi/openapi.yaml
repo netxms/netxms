@@ -21079,6 +21079,16 @@ components:
           type: integer
           minimum: 0
           description: Nameplate power in watts; 0 means undeclared.
+        sourceKind:
+          $ref: '#/components/schemas/PowerSourceKind'
+    PowerSourceKind:
+      type: string
+      description: Kind of energy source behind the power domain. Meaningful for GENERATOR domains only.
+      enum:
+        - UNDECLARED
+        - NON_LOW_EMISSION
+        - RENEWABLE
+        - NUCLEAR
     PowerDomainType:
       type: string
       description: Role of the power domain in the electrical distribution tree.
@@ -21928,6 +21938,10 @@ components:
           type: integer
           minimum: 0
           description: (PowerDomain) Nameplate power in watts; 0 means undeclared.
+        sourceKind:
+          allOf:
+            - $ref: '#/components/schemas/PowerSourceKind'
+          description: (PowerDomain) Kind of energy source, meaningful for GENERATOR domains (default UNDECLARED).
         zoneType:
           allOf:
             - $ref: '#/components/schemas/CoolingZoneType'

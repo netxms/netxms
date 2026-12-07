@@ -1451,6 +1451,68 @@ int64_t NXCORE_EXPORTABLE CalculateAggregationBucketSize(int64_t timeFrom, int64
 uint32_t NXCORE_EXPORTABLE RegisterComputationMethod(const MethodDescriptor& method);
 bool NXCORE_EXPORTABLE RegisterComputationProvider(const shared_ptr<ComputationProvider>& provider);
 shared_ptr<ComputationProvider> NXCORE_EXPORTABLE FindComputationProvider(const wchar_t *id, uint32_t *methodId = nullptr);
+
+/**
+ * Physical quantity measured by series bound to a slot
+ */
+enum class QuantityKind : int16_t
+{
+   ENERGY = 0,
+   POWER = 1,
+   VOLUME = 2,
+   FLOW = 3,
+   TEMPERATURE = 4,
+   HUMIDITY = 5
+};
+
+/**
+ * Slot cardinality: single binding per facility or sum of all bindings at the summing level
+ */
+enum class SlotCardinality : int16_t
+{
+   SINGLE = 0,
+   SUMMING = 1
+};
+
+/**
+ * Slot tier: FIRST_CLASS slots are resolved and computed, DEFERRED slots are recognized vocabulary that feeds nothing yet,
+ * RETIRED slots are tags no longer in use (bindings are reported and ignored)
+ */
+enum class SlotTier : int16_t
+{
+   FIRST_CLASS = 0,
+   DEFERRED = 1,
+   RETIRED = 2
+};
+
+/**
+ * Object classes a slot can be bound at (SlotDefinition::bindableClasses, SlotDefinition::qualifierRequiredAt)
+ */
+#define SLOT_BIND_FACILITY       0x01
+#define SLOT_BIND_POWERDOMAIN    0x02
+#define SLOT_BIND_COOLINGZONE    0x04
+#define SLOT_BIND_RACK           0x08
+
+/**
+ * Slot definition (entry in slot catalog)
+ */
+struct SlotDefinition
+{
+   const wchar_t *tag;            // system tag without qualifier, e.g. L"eed.eit"
+   QuantityKind kind;
+   const wchar_t *canonicalUnit;  // unit of resolved values, e.g. L"kWh"
+   uint32_t bindableClasses;      // SLOT_BIND_* bit mask; 0 = not bindable (deferred and retired slots)
+   uint32_t domainTypeMask;       // power domain bindings: allowed domain types as (1 << PowerDomainType) bits, 0 = any
+   uint32_t sourceKindMask;       // generator domain bindings: allowed source kinds as (1 << PowerSourceKind) bits, 0 = any
+   uint32_t qualifierRequiredAt;  // SLOT_BIND_* bit mask of classes at which feed qualifier is mandatory
+   SlotCardinality cardinality;
+   const wchar_t *parentTag;      // slot this one is a subset ("of which") of, nullptr = none
+   SlotTier tier;
+   int16_t component;             // EnergyComponent fed by the slot, -1 = none
+};
+
+const SlotDefinition NXCORE_EXPORTABLE *GetSlotCatalog(size_t *count);
+const SlotDefinition NXCORE_EXPORTABLE *FindSlotDefinition(const wchar_t *tag);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);

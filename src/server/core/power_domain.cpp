@@ -70,6 +70,47 @@ static bool PowerDomainTypeFromJson(json_t *value, PowerDomainType *type)
 }
 
 /**
+ * Power source kind names (index = PowerSourceKind value)
+ */
+static const char *s_sourceKindNames[] = { "UNDECLARED", "NON_LOW_EMISSION", "RENEWABLE", "NUCLEAR" };
+
+/**
+ * Get symbolic name of power source kind
+ */
+const char *PowerSourceKindName(PowerSourceKind kind)
+{
+   return s_sourceKindNames[PowerSourceKindFromInt(kind)];
+}
+
+/**
+ * Read power source kind from JSON value: either symbolic name or integer. Returns false if value is invalid.
+ */
+static bool PowerSourceKindFromJson(json_t *value, PowerSourceKind *kind)
+{
+   if (json_is_string(value))
+   {
+      for(int i = 0; i <= POWER_SOURCE_NUCLEAR; i++)
+      {
+         if (!stricmp(json_string_value(value), s_sourceKindNames[i]))
+         {
+            *kind = static_cast<PowerSourceKind>(i);
+            return true;
+         }
+      }
+      return false;
+   }
+   if (json_is_integer(value))
+   {
+      json_int_t n = json_integer_value(value);
+      if ((n < POWER_SOURCE_UNDECLARED) || (n > POWER_SOURCE_NUCLEAR))
+         return false;
+      *kind = static_cast<PowerSourceKind>(n);
+      return true;
+   }
+   return false;
+}
+
+/**
  * Default constructor
  */
 PowerDomain::PowerDomain() : super()
@@ -77,16 +118,21 @@ PowerDomain::PowerDomain() : super()
    m_domainType = POWER_DOMAIN_OTHER;
    m_feedTag[0] = 0;
    m_ratedPower = 0;
+   m_sourceKind = POWER_SOURCE_UNDECLARED;
 }
 
 /**
  * Read power domain attributes from JSON object. Attributes with absent properties are left unchanged.
  * Returns false if any property has invalid type or value.
  */
-static bool ReadAttributesFromJson(json_t *json, PowerDomainType *domainType, wchar_t *feedTag, int32_t *ratedPower)
+static bool ReadAttributesFromJson(json_t *json, PowerDomainType *domainType, wchar_t *feedTag, int32_t *ratedPower, PowerSourceKind *sourceKind)
 {
    json_t *value = json_object_get(json, "domainType");
    if ((value != nullptr) && !PowerDomainTypeFromJson(value, domainType))
+      return false;
+
+   value = json_object_get(json, "sourceKind");
+   if ((value != nullptr) && !PowerSourceKindFromJson(value, sourceKind))
       return false;
 
    value = json_object_get(json, "feedTag");
@@ -118,6 +164,12 @@ bool PowerDomain::validateAttributes(const NXCPMessage& msg)
       if ((domainType < POWER_DOMAIN_GRID_ENTRY) || (domainType > POWER_DOMAIN_OTHER))
          return false;
    }
+   if (msg.isFieldExist(VID_SOURCE_KIND))
+   {
+      int32_t sourceKind = msg.getFieldAsInt32(VID_SOURCE_KIND);
+      if ((sourceKind < POWER_SOURCE_UNDECLARED) || (sourceKind > POWER_SOURCE_NUCLEAR))
+         return false;
+   }
    return msg.getFieldAsInt32(VID_RATED_POWER) >= 0;
 }
 
@@ -129,7 +181,8 @@ bool PowerDomain::validateAttributes(json_t *json)
    PowerDomainType domainType = POWER_DOMAIN_OTHER;
    wchar_t feedTag[16] = L"";
    int32_t ratedPower = 0;
-   return ReadAttributesFromJson(json, &domainType, feedTag, &ratedPower);
+   PowerSourceKind sourceKind = POWER_SOURCE_UNDECLARED;
+   return ReadAttributesFromJson(json, &domainType, feedTag, &ratedPower, &sourceKind);
 }
 
 /**
@@ -140,6 +193,7 @@ PowerDomain::PowerDomain(const TCHAR *name, const NXCPMessage& request) : super(
    m_domainType = request.isFieldExist(VID_DOMAIN_TYPE) ? PowerDomainTypeFromInt(request.getFieldAsInt32(VID_DOMAIN_TYPE)) : POWER_DOMAIN_OTHER;
    request.getFieldAsString(VID_FEED_TAG, m_feedTag, 16);
    m_ratedPower = request.getFieldAsInt32(VID_RATED_POWER);
+   m_sourceKind = PowerSourceKindFromInt(request.getFieldAsInt32(VID_SOURCE_KIND));
 }
 
 /**
@@ -150,7 +204,8 @@ PowerDomain::PowerDomain(const TCHAR *name, json_t *json) : super(name)
    m_domainType = POWER_DOMAIN_OTHER;
    m_feedTag[0] = 0;
    m_ratedPower = 0;
-   ReadAttributesFromJson(json, &m_domainType, m_feedTag, &m_ratedPower);
+   m_sourceKind = POWER_SOURCE_UNDECLARED;
+   ReadAttributesFromJson(json, &m_domainType, m_feedTag, &m_ratedPower, &m_sourceKind);
 }
 
 /**
@@ -161,7 +216,7 @@ bool PowerDomain::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pre
    if (!super::loadFromDatabase(hdb, id, preparedStatements))
       return false;
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT domain_type,feed_tag,rated_power FROM power_domains WHERE id=?"));
+   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT domain_type,feed_tag,rated_power,source_kind FROM power_domains WHERE id=?"));
    if (hStmt == nullptr)
       return false;
 
@@ -175,6 +230,7 @@ bool PowerDomain::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pre
          m_domainType = PowerDomainTypeFromInt(DBGetFieldLong(hResult, 0, 0));
          DBGetField(hResult, 0, 1, m_feedTag, 16);
          m_ratedPower = DBGetFieldLong(hResult, 0, 2);
+         m_sourceKind = PowerSourceKindFromInt(DBGetFieldLong(hResult, 0, 3));
          success = true;
       }
       DBFreeResult(hResult);
@@ -191,7 +247,7 @@ bool PowerDomain::saveToDatabase(DB_HANDLE hdb)
    bool success = super::saveToDatabase(hdb);
    if (success && (m_modified & MODIFY_OTHER))
    {
-      static const TCHAR *columns[] = { _T("domain_type"), _T("feed_tag"), _T("rated_power"), nullptr };
+      static const TCHAR *columns[] = { _T("domain_type"), _T("feed_tag"), _T("rated_power"), _T("source_kind"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("power_domains"), _T("id"), m_id, columns);
       if (hStmt != nullptr)
       {
@@ -199,7 +255,8 @@ bool PowerDomain::saveToDatabase(DB_HANDLE hdb)
          DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, static_cast<int32_t>(m_domainType));
          DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, m_feedTag, DB_BIND_TRANSIENT);
          DBBind(hStmt, 3, DB_SQLTYPE_INTEGER, m_ratedPower);
-         DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, m_id);
+         DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, static_cast<int32_t>(m_sourceKind));
+         DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, m_id);
          unlockProperties();
          success = DBExecute(hStmt);
          DBFreeStatement(hStmt);
@@ -232,6 +289,7 @@ void PowerDomain::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
    msg->setField(VID_DOMAIN_TYPE, static_cast<int16_t>(m_domainType));
    msg->setField(VID_FEED_TAG, m_feedTag);
    msg->setField(VID_RATED_POWER, m_ratedPower);
+   msg->setField(VID_SOURCE_KIND, static_cast<int16_t>(m_sourceKind));
 }
 
 /**
@@ -248,6 +306,8 @@ uint32_t PowerDomain::modifyFromMessageInternal(const NXCPMessage& msg, ClientSe
       msg.getFieldAsString(VID_FEED_TAG, m_feedTag, 16);
    if (msg.isFieldExist(VID_RATED_POWER))
       m_ratedPower = msg.getFieldAsInt32(VID_RATED_POWER);
+   if (msg.isFieldExist(VID_SOURCE_KIND))
+      m_sourceKind = PowerSourceKindFromInt(msg.getFieldAsInt32(VID_SOURCE_KIND));
    return super::modifyFromMessageInternal(msg, session);
 }
 
@@ -261,6 +321,7 @@ json_t *PowerDomain::powerDomainConfigToJson()
    json_object_set_new(group, "domainType", json_string(PowerDomainTypeName(m_domainType)));
    json_object_set_new(group, "feedTag", json_string_t(m_feedTag));
    json_object_set_new(group, "ratedPower", json_integer(m_ratedPower));
+   json_object_set_new(group, "sourceKind", json_string(PowerSourceKindName(m_sourceKind)));
    unlockProperties();
    return group;
 }
@@ -286,9 +347,10 @@ uint32_t PowerDomain::modifyFromJSONInternal(json_t *json, GenericClientSession 
    wchar_t feedTag[16];
    wcscpy(feedTag, m_feedTag);
    int32_t ratedPower = m_ratedPower;
+   PowerSourceKind sourceKind = m_sourceKind;
 
    json_t *group = json_object_get(json, "powerDomain");
-   if ((group != nullptr) && (!json_is_object(group) || !ReadAttributesFromJson(group, &domainType, feedTag, &ratedPower)))
+   if ((group != nullptr) && (!json_is_object(group) || !ReadAttributesFromJson(group, &domainType, feedTag, &ratedPower, &sourceKind)))
       return RCC_INVALID_ARGUMENT;
 
    uint32_t rcc = super::modifyFromJSONInternal(json, session);
@@ -297,6 +359,7 @@ uint32_t PowerDomain::modifyFromJSONInternal(json_t *json, GenericClientSession 
       m_domainType = domainType;
       wcscpy(m_feedTag, feedTag);
       m_ratedPower = ratedPower;
+      m_sourceKind = sourceKind;
    }
    return rcc;
 }

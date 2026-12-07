@@ -6189,6 +6189,7 @@ protected:
    PowerDomainType m_domainType;
    TCHAR m_feedTag[16];    // Free label, conventionally "A" / "B"
    int32_t m_ratedPower;   // Nameplate power in watts; 0 = undeclared
+   PowerSourceKind m_sourceKind;   // Kind of energy source; meaningful for generator domains
 
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
@@ -6220,6 +6221,7 @@ public:
    PowerDomainType getDomainType() const { return m_domainType; }
    String getFeedTag() const { return GetStringAttributeWithLock(m_feedTag, NetObj::m_mutexProperties); }
    int32_t getRatedPower() const { return m_ratedPower; }
+   PowerSourceKind getSourceKind() const { return m_sourceKind; }
 };
 
 /**
@@ -6230,6 +6232,15 @@ bool NXCORE_EXPORTABLE PowerDomainTypeFromName(const char *name, PowerDomainType
 static inline PowerDomainType PowerDomainTypeFromInt(int n)
 {
    return ((n >= POWER_DOMAIN_GRID_ENTRY) && (n <= POWER_DOMAIN_OTHER)) ? static_cast<PowerDomainType>(n) : POWER_DOMAIN_OTHER;
+}
+
+/**
+ * Power source kind conversion helpers (symbolic names are used in JSON)
+ */
+const char NXCORE_EXPORTABLE *PowerSourceKindName(PowerSourceKind kind);
+static inline PowerSourceKind PowerSourceKindFromInt(int n)
+{
+   return ((n >= POWER_SOURCE_UNDECLARED) && (n <= POWER_SOURCE_NUCLEAR)) ? static_cast<PowerSourceKind>(n) : POWER_SOURCE_UNDECLARED;
 }
 
 /**

@@ -23,6 +23,7 @@ import org.netxms.base.NXCPCodes;
 import org.netxms.base.NXCPMessage;
 import org.netxms.client.NXCSession;
 import org.netxms.client.constants.PowerDomainType;
+import org.netxms.client.constants.PowerSourceKind;
 
 /**
  * Power domain object - electrical distribution node within a facility
@@ -32,6 +33,7 @@ public class PowerDomain extends DataCollectionContainer
    private PowerDomainType domainType;
    private String feedTag;
    private int ratedPower;
+   private PowerSourceKind sourceKind;
 
    /**
     * Create from NXCP message.
@@ -47,6 +49,7 @@ public class PowerDomain extends DataCollectionContainer
       if (feedTag == null)
          feedTag = "";
       ratedPower = msg.getFieldAsInt32(NXCPCodes.VID_RATED_POWER);
+      sourceKind = PowerSourceKind.getByValue(msg.getFieldAsInt32(NXCPCodes.VID_SOURCE_KIND));
    }
 
    /**
@@ -86,6 +89,16 @@ public class PowerDomain extends DataCollectionContainer
    public int getRatedPower()
    {
       return ratedPower;
+   }
+
+   /**
+    * Get kind of energy source (meaningful for generator domains).
+    *
+    * @return source kind
+    */
+   public PowerSourceKind getSourceKind()
+   {
+      return sourceKind;
    }
 
    /**

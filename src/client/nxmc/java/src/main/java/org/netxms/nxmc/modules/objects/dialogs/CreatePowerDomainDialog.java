@@ -20,17 +20,21 @@ package org.netxms.nxmc.modules.objects.dialogs;
 
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.SelectionAdapter;
+import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.netxms.client.constants.PowerDomainType;
+import org.netxms.client.constants.PowerSourceKind;
 import org.netxms.nxmc.base.widgets.LabeledCombo;
 import org.netxms.nxmc.base.widgets.LabeledSpinner;
 import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.objects.widgets.helpers.PowerDomainTypeLabels;
+import org.netxms.nxmc.modules.objects.widgets.helpers.PowerSourceKindLabels;
 import org.netxms.nxmc.tools.MessageDialogHelper;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
@@ -45,6 +49,7 @@ public class CreatePowerDomainDialog extends Dialog
    private LabeledText nameField;
    private LabeledText aliasField;
    private LabeledCombo domainTypeField;
+   private LabeledCombo sourceKindField;
    private LabeledText feedTagField;
    private LabeledSpinner ratedPowerField;
 
@@ -53,6 +58,7 @@ public class CreatePowerDomainDialog extends Dialog
    private PowerDomainType domainType;
    private String feedTag;
    private int ratedPower;
+   private PowerSourceKind sourceKind;
 
    /**
     * @param parentShell parent shell
@@ -112,6 +118,23 @@ public class CreatePowerDomainDialog extends Dialog
       gd.grabExcessHorizontalSpace = true;
       domainTypeField.setLayoutData(gd);
 
+      sourceKindField = new LabeledCombo(dialogArea, SWT.NONE);
+      sourceKindField.setLabel(i18n.tr("Energy source (generator domains)"));
+      sourceKindField.setContent(PowerSourceKindLabels.getAll());
+      sourceKindField.select(PowerSourceKind.UNDECLARED.getValue());
+      sourceKindField.setEnabled(false);
+      gd = new GridData();
+      gd.horizontalAlignment = SWT.FILL;
+      gd.grabExcessHorizontalSpace = true;
+      sourceKindField.setLayoutData(gd);
+      domainTypeField.addSelectionListener(new SelectionAdapter() {
+         @Override
+         public void widgetSelected(SelectionEvent e)
+         {
+            sourceKindField.setEnabled(domainTypeField.getSelectionIndex() == PowerDomainType.GENERATOR.getValue());
+         }
+      });
+
       feedTagField = new LabeledText(dialogArea, SWT.NONE);
       feedTagField.setLabel(i18n.tr("Feed tag"));
       feedTagField.getTextControl().setTextLimit(15);
@@ -142,6 +165,7 @@ public class CreatePowerDomainDialog extends Dialog
       domainType = PowerDomainType.getByValue(domainTypeField.getSelectionIndex());
       feedTag = feedTagField.getText().trim();
       ratedPower = ratedPowerField.getSelection();
+      sourceKind = PowerSourceKind.getByValue(sourceKindField.getSelectionIndex());
       if (name.isEmpty())
       {
          MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Please provide non-empty object name"));
@@ -172,6 +196,14 @@ public class CreatePowerDomainDialog extends Dialog
    public PowerDomainType getDomainType()
    {
       return domainType;
+   }
+
+   /**
+    * @return the source kind
+    */
+   public PowerSourceKind getSourceKind()
+   {
+      return sourceKind;
    }
 
    /**

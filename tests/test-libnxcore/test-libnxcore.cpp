@@ -37,6 +37,7 @@ void TestAnomalyDetection();
 void TestForwardingDatabaseVlans();
 void TestLinkLayerNeighborRecords();
 void TestObjectIndex();
+void TestSlotCatalog();
 void TestObjectToolMasking();
 void TestPhysicalPlacement();
 void TestSplitCommandLine();
@@ -107,6 +108,7 @@ int main(int argc, char *argv[])
    TestLinkLayerNeighborRecords();
    TestObjectIndex();
    TestInheritedRightsCache();
+   TestSlotCatalog();
    TestAccessChangeStamp();
    TestObjectToolMasking();
    TestPhysicalPlacement();

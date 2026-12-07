@@ -167,6 +167,17 @@ enum PowerDomainType
 };
 
 /**
+ * Kind of energy source behind a power domain (meaningful for generator domains)
+ */
+enum PowerSourceKind
+{
+   POWER_SOURCE_UNDECLARED = 0,
+   POWER_SOURCE_NON_LOW_EMISSION = 1,
+   POWER_SOURCE_RENEWABLE = 2,
+   POWER_SOURCE_NUCLEAR = 3
+};
+
+/**
  * Cooling zone types
  */
 enum CoolingZoneType

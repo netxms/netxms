@@ -45,6 +45,7 @@ import org.netxms.client.constants.RoomGridLabels;
 import org.netxms.client.constants.RoomType;
 import org.netxms.client.constants.CoolingZoneType;
 import org.netxms.client.constants.PowerDomainType;
+import org.netxms.client.constants.PowerSourceKind;
 import org.netxms.client.constants.SensorDeviceClass;
 import org.netxms.client.dashboards.DashboardElement;
 import org.netxms.client.datacollection.ConditionDciInfo;
@@ -245,6 +246,7 @@ public class NXCObjectModificationData
    private PowerDomainType domainType;
    private String feedTag;
    private Integer ratedPower;
+   private PowerSourceKind sourceKind;
    private CoolingZoneType zoneType;
    private Integer ratedCapacity;
    private Integer width;
@@ -3155,6 +3157,22 @@ public class NXCObjectModificationData
    public void setRatedPower(int ratedPower)
    {
       this.ratedPower = ratedPower;
+   }
+
+   /**
+    * @return the sourceKind
+    */
+   public PowerSourceKind getSourceKind()
+   {
+      return sourceKind;
+   }
+
+   /**
+    * @param sourceKind the sourceKind to set
+    */
+   public void setSourceKind(PowerSourceKind sourceKind)
+   {
+      this.sourceKind = sourceKind;
    }
 
    /**

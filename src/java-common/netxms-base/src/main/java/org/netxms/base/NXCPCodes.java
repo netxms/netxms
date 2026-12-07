@@ -1696,6 +1696,7 @@ public class NXCPCodes
    public static final long VID_NUM_NOT_EVALUATED = 1097;
    public static final long VID_OS_HOSTNAME = 1098;
    public static final long VID_ICMP_JITTER = 1099;
+   public static final long VID_SOURCE_KIND = 1100;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;

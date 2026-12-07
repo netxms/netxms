@@ -29,6 +29,7 @@ import org.netxms.base.MacAddress;
 import org.netxms.client.constants.CoolingZoneType;
 import org.netxms.client.constants.RoomType;
 import org.netxms.client.constants.PowerDomainType;
+import org.netxms.client.constants.PowerSourceKind;
 import org.netxms.client.constants.SensorDeviceClass;
 import org.netxms.client.maps.MapCanvasType;
 import org.netxms.client.maps.MapType;
@@ -129,6 +130,7 @@ public class NXCObjectCreationData
    private PowerDomainType domainType;
    private String feedTag;
    private int ratedPower;
+   private PowerSourceKind sourceKind;
    private CoolingZoneType zoneType;
    private int ratedCapacity;
    private int width;
@@ -216,6 +218,7 @@ public class NXCObjectCreationData
       domainType = PowerDomainType.OTHER;
       feedTag = "";
       ratedPower = 0;
+      sourceKind = PowerSourceKind.UNDECLARED;
       zoneType = CoolingZoneType.OTHER;
       ratedCapacity = 0;
       width = 0;
@@ -326,6 +329,8 @@ public class NXCObjectCreationData
          feedTag = data.getFeedTag();
       if (data.getRatedPower() != null)
          ratedPower = data.getRatedPower();
+      if (data.getSourceKind() != null)
+         sourceKind = data.getSourceKind();
       if (data.getZoneType() != null)
          zoneType = data.getZoneType();
       if (data.getRatedCapacity() != null)
@@ -1560,6 +1565,22 @@ public class NXCObjectCreationData
    }
 
    /**
+    * @return the sourceKind
+    */
+   public PowerSourceKind getSourceKind()
+   {
+      return sourceKind;
+   }
+
+   /**
+    * @param sourceKind the sourceKind to set
+    */
+   public void setSourceKind(PowerSourceKind sourceKind)
+   {
+      this.sourceKind = sourceKind;
+   }
+
+   /**
     * @return the zoneType
     */
    public CoolingZoneType getZoneType()
@@ -1657,7 +1678,7 @@ public class NXCObjectCreationData
             gatewayNodeId + ", instanceDiscoveryMethod=" + instanceDiscoveryMethod + ", assetId=" + assetId + ", assetProperties=" + assetProperties + ", linkedObjectId=" + linkedObjectId + ", componentSerial=" + componentSerial +
             ", connectorName=" + connectorName + ", credentials=" + credentials +
             ", discoveryFilter=" + discoveryFilter + ", removalPolicy=" + removalPolicy + ", gracePeriod=" + gracePeriod + ", settlementLag=" + settlementLag + ", providerId=" + providerId +
-            ", domainType=" + domainType + ", feedTag=" + feedTag + ", ratedPower=" + ratedPower + ", zoneType=" + zoneType + ", ratedCapacity=" + ratedCapacity +
+            ", domainType=" + domainType + ", feedTag=" + feedTag + ", ratedPower=" + ratedPower + ", sourceKind=" + sourceKind + ", zoneType=" + zoneType + ", ratedCapacity=" + ratedCapacity +
             ", width=" + width + ", depth=" + depth + ", roomType=" + roomType + "]";
    }
 }

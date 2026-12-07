@@ -6089,17 +6089,17 @@ static int CreateFacilityImpl(NXSL_Object *object, int argc, NXSL_Value **argv, 
 
 /**
  * Create power domain object - common method implementation
- * Arguments: name, [domainType], [feedTag], [ratedPower]
+ * Arguments: name, [domainType], [feedTag], [ratedPower], [sourceKind]
  */
 static int CreatePowerDomainImpl(NXSL_Object *object, int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM *vm)
 {
-   if ((argc < 1) || (argc > 4))
+   if ((argc < 1) || (argc > 5))
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    if (!argv[0]->isString() || ((argc > 2) && !argv[2]->isString()))
       return NXSL_ERR_NOT_STRING;
 
-   if (((argc > 1) && !argv[1]->isInteger()) || ((argc > 3) && !argv[3]->isInteger()))
+   if (((argc > 1) && !argv[1]->isInteger()) || ((argc > 3) && !argv[3]->isInteger()) || ((argc > 4) && !argv[4]->isInteger()))
       return NXSL_ERR_NOT_INTEGER;
 
    json_t *json = json_object();
@@ -6109,6 +6109,8 @@ static int CreatePowerDomainImpl(NXSL_Object *object, int argc, NXSL_Value **arg
       json_object_set_new(json, "feedTag", json_string_t(argv[2]->getValueAsCString()));
    if (argc > 3)
       json_object_set_new(json, "ratedPower", json_integer(argv[3]->getValueAsInt32()));
+   if (argc > 4)
+      json_object_set_new(json, "sourceKind", json_integer(argv[4]->getValueAsInt32()));
 
    if (!PowerDomain::validateAttributes(json))
    {
@@ -6907,6 +6909,14 @@ NXSL_Value *NXSL_PowerDomainClass::getAttr(NXSL_Object *object, const NXSL_Ident
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("ratedPower"))
    {
       value = vm->createValue(domain->getRatedPower());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("sourceKind"))
+   {
+      value = vm->createValue(static_cast<int32_t>(domain->getSourceKind()));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("sourceKindName"))
+   {
+      value = vm->createValue(PowerSourceKindName(domain->getSourceKind()));
    }
    else
    {

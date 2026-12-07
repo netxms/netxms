@@ -174,6 +174,10 @@ static void TestEnergyClassAttributeValidation()
    AssertFalse(ValidateJson<PowerDomain>("{ \"ratedPower\": 3000000000 }"));
    AssertFalse(ValidateJson<PowerDomain>("{ \"ratedPower\": \"500\" }"));
    AssertFalse(ValidateJson<PowerDomain>("{ \"feedTag\": 1 }"));
+   AssertTrue(ValidateJson<PowerDomain>("{ \"domainType\": \"GENERATOR\", \"sourceKind\": \"RENEWABLE\" }"));
+   AssertTrue(ValidateJson<PowerDomain>("{ \"sourceKind\": 3 }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"sourceKind\": \"DIESEL\" }"));
+   AssertFalse(ValidateJson<PowerDomain>("{ \"sourceKind\": 4 }"));
 
    AssertTrue(ValidateJson<CoolingZone>("{ \"zoneType\": \"PLANT\", \"ratedCapacity\": 100000 }"));
    AssertFalse(ValidateJson<CoolingZone>("{ \"zoneType\": \"ROOM\" }"));
@@ -197,6 +201,11 @@ static void TestEnergyClassAttributeValidation()
    msg.setField(VID_RATED_POWER, static_cast<int32_t>(5000));
    msg.setField(VID_DOMAIN_TYPE, static_cast<int16_t>(99));
    AssertFalse(PowerDomain::validateAttributes(msg));
+   msg.setField(VID_DOMAIN_TYPE, static_cast<int16_t>(POWER_DOMAIN_GENERATOR));
+   msg.setField(VID_SOURCE_KIND, static_cast<int16_t>(POWER_SOURCE_NUCLEAR));
+   AssertTrue(PowerDomain::validateAttributes(msg));
+   msg.setField(VID_SOURCE_KIND, static_cast<int16_t>(4));
+   AssertFalse(PowerDomain::validateAttributes(msg));
    msg.setField(VID_ZONE_TYPE, static_cast<int16_t>(7));
    AssertFalse(CoolingZone::validateAttributes(msg));
    msg.setField(VID_ZONE_TYPE, static_cast<int16_t>(COOLING_ZONE_ZONE));
@@ -219,6 +228,11 @@ static void TestEnergyClassAttributeValidation()
    AssertEquals(static_cast<int>(domain->getDomainType()), static_cast<int>(POWER_DOMAIN_UPS));
    AssertTrue(domain->getFeedTag().equals(L"A"));
    AssertEquals(domain->getRatedPower(), 5000);
+   AssertEquals(static_cast<int>(domain->getSourceKind()), static_cast<int>(POWER_SOURCE_UNDECLARED));
+   AssertEquals(ModifyFromJson(domain.get(), "{ \"powerDomain\": { \"domainType\": \"GENERATOR\", \"sourceKind\": \"NON_LOW_EMISSION\" } }"), RCC_SUCCESS);
+   AssertEquals(static_cast<int>(domain->getSourceKind()), static_cast<int>(POWER_SOURCE_NON_LOW_EMISSION));
+   AssertEquals(ModifyFromJson(domain.get(), "{ \"powerDomain\": { \"sourceKind\": \"COAL\" } }"), RCC_INVALID_ARGUMENT);
+   AssertEquals(static_cast<int>(domain->getSourceKind()), static_cast<int>(POWER_SOURCE_NON_LOW_EMISSION));
 
    shared_ptr<CoolingZone> zone = CreateObject<CoolingZone>(_T("validation-cz"));
    AssertEquals(ModifyFromJson(zone.get(), "{ \"coolingZone\": { \"zoneType\": \"PLANT\", \"ratedCapacity\": -1 } }"), RCC_INVALID_ARGUMENT);

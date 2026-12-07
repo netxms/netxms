@@ -7551,6 +7551,7 @@ public class NXCSession
             msg.setFieldInt16(NXCPCodes.VID_DOMAIN_TYPE, data.getDomainType().getValue());
             msg.setField(NXCPCodes.VID_FEED_TAG, data.getFeedTag());
             msg.setFieldInt32(NXCPCodes.VID_RATED_POWER, data.getRatedPower());
+            msg.setFieldInt16(NXCPCodes.VID_SOURCE_KIND, data.getSourceKind().getValue());
             break;
          case AbstractObject.OBJECT_COOLINGZONE:
             msg.setFieldInt16(NXCPCodes.VID_ZONE_TYPE, data.getZoneType().getValue());
@@ -8666,6 +8667,8 @@ public class NXCSession
          msg.setField(NXCPCodes.VID_FEED_TAG, data.getFeedTag());
       if (data.getRatedPower() != null)
          msg.setFieldInt32(NXCPCodes.VID_RATED_POWER, data.getRatedPower());
+      if (data.getSourceKind() != null)
+         msg.setFieldInt16(NXCPCodes.VID_SOURCE_KIND, data.getSourceKind().getValue());
       if (data.getZoneType() != null)
          msg.setFieldInt16(NXCPCodes.VID_ZONE_TYPE, data.getZoneType().getValue());
       if (data.getRatedCapacity() != null)

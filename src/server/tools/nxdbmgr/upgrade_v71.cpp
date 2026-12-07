@@ -24,6 +24,18 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.32 to 71.33
+ */
+static bool H_UpgradeFromV32()
+{
+   CHK_EXEC(SQLQuery(L"ALTER TABLE power_domains ADD source_kind integer"));
+   CHK_EXEC(SQLQuery(L"UPDATE power_domains SET source_kind=0"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"power_domains", L"source_kind"));
+   CHK_EXEC(SetMinorSchemaVersion(33));
+   return true;
+}
+
+/**
  * Upgrade from 71.31 to 71.32
  */
 static bool H_UpgradeFromV31()
@@ -858,6 +870,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 32, 71, 33, H_UpgradeFromV32 },
    { 31, 71, 32, H_UpgradeFromV31 },
    { 30, 71, 31, H_UpgradeFromV30 },
    { 29, 71, 30, H_UpgradeFromV29 },

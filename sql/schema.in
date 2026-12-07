@@ -939,6 +939,7 @@ CREATE TABLE power_domains
   domain_type integer not null,
   feed_tag varchar(15) null,
   rated_power integer not null,
+  source_kind integer not null,
   PRIMARY KEY(id)
 ) TABLE_TYPE;
 

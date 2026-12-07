@@ -20,6 +20,8 @@ package org.netxms.nxmc.modules.objects.propertypages;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.SelectionAdapter;
+import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
@@ -27,6 +29,7 @@ import org.eclipse.swt.widgets.Control;
 import org.netxms.client.NXCObjectModificationData;
 import org.netxms.client.NXCSession;
 import org.netxms.client.constants.PowerDomainType;
+import org.netxms.client.constants.PowerSourceKind;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objects.PowerDomain;
 import org.netxms.nxmc.Registry;
@@ -36,6 +39,7 @@ import org.netxms.nxmc.base.widgets.LabeledSpinner;
 import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.objects.widgets.helpers.PowerDomainTypeLabels;
+import org.netxms.nxmc.modules.objects.widgets.helpers.PowerSourceKindLabels;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
@@ -48,6 +52,7 @@ public class PowerDomainProperties extends ObjectPropertyPage
 
    private PowerDomain domain;
    private LabeledCombo domainType;
+   private LabeledCombo sourceKind;
    private LabeledText feedTag;
    private LabeledSpinner ratedPower;
 
@@ -113,6 +118,23 @@ public class PowerDomainProperties extends ObjectPropertyPage
       gd.horizontalAlignment = SWT.FILL;
       domainType.setLayoutData(gd);
 
+      sourceKind = new LabeledCombo(dialogArea, SWT.NONE);
+      sourceKind.setLabel(i18n.tr("Energy source (generator domains)"));
+      sourceKind.setContent(PowerSourceKindLabels.getAll());
+      sourceKind.select(domain.getSourceKind().getValue());
+      sourceKind.setEnabled(domain.getDomainType() == PowerDomainType.GENERATOR);
+      gd = new GridData();
+      gd.grabExcessHorizontalSpace = true;
+      gd.horizontalAlignment = SWT.FILL;
+      sourceKind.setLayoutData(gd);
+      domainType.addSelectionListener(new SelectionAdapter() {
+         @Override
+         public void widgetSelected(SelectionEvent e)
+         {
+            sourceKind.setEnabled(domainType.getSelectionIndex() == PowerDomainType.GENERATOR.getValue());
+         }
+      });
+
       feedTag = new LabeledText(dialogArea, SWT.NONE);
       feedTag.setLabel(i18n.tr("Feed tag"));
       feedTag.getTextControl().setTextLimit(15);
@@ -147,6 +169,7 @@ public class PowerDomainProperties extends ObjectPropertyPage
       md.setDomainType(PowerDomainType.getByValue(domainType.getSelectionIndex()));
       md.setFeedTag(feedTag.getText().trim());
       md.setRatedPower(ratedPower.getSelection());
+      md.setSourceKind(PowerSourceKind.getByValue(sourceKind.getSelectionIndex()));
 
       final NXCSession session = Registry.getSession();
       new Job(i18n.tr("Updating properties of power domain {0}", domain.getObjectName()), null, messageArea) {
@@ -182,5 +205,7 @@ public class PowerDomainProperties extends ObjectPropertyPage
       domainType.select(PowerDomainType.OTHER.getValue());
       feedTag.setText("");
       ratedPower.setSelection(0);
+      sourceKind.select(PowerSourceKind.UNDECLARED.getValue());
+      sourceKind.setEnabled(false);
    }
 }

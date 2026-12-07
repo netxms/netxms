@@ -411,6 +411,7 @@ public class ObjectCreateMenuManager extends MenuManager
                   cd.setDomainType(dlg.getDomainType());
                   cd.setFeedTag(dlg.getFeedTag());
                   cd.setRatedPower(dlg.getRatedPower());
+                  cd.setSourceKind(dlg.getSourceKind());
                   session.createObject(cd);
                }
 
