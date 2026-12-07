@@ -1210,7 +1210,10 @@ bool NXCORE_EXPORTABLE ConfigReadStrUTF8(const wchar_t *variable, char *buffer, 
    const TCHAR *value = s_configCache.get(variable);
    bool cached = (value != nullptr);
    if (cached)
-      tchar_to_utf8(value, -1, buffer, size);
+   {
+      size_t bytes = tchar_to_utf8(value, wcslen(value), buffer, size - 1);
+      buffer[bytes] = 0;
+   }
    s_configCacheLock.unlock();
    if (cached)
       return true;
