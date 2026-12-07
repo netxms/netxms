@@ -46,6 +46,7 @@ void TestAccessPointDuplicates();
 void TestNodeFirmware();
 void TestCustomAttributes();
 void TestDelegateObjects();
+void TestEPPFilterScriptFailure();
 void TestNXSLAudit();
 void TestNXSLHttp();
 void TestNodeIPChange();
@@ -270,6 +271,7 @@ int main(int argc, char *argv[])
    TestNetworkLossCorrelation();
    TestCustomAttributes();
    TestDelegateObjects();
+   TestEPPFilterScriptFailure();
    TestNodeFirmware();
    TestNXSLAudit();
    TestNXSLHttp();

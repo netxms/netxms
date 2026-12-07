@@ -1302,12 +1302,13 @@ bool EPRule::executeActionScript(Event *event, StringBuffer *errorText) const
 }
 
 /**
- * Check if event match to the script
+ * Check if event match to the script. Script that cannot be compiled, loaded or run does not match;
+ * runtime errors can be handled within the script with try / catch.
  */
 bool EPRule::matchScript(Event *event) const
 {
    if (m_filterScript == nullptr)
-      return true;
+      return (m_filterScriptSource == nullptr) || (*m_filterScriptSource == 0);
 
    shared_ptr<NetObj> object = FindObjectById(event->getSourceId());
    shared_ptr<DCObjectInfo> dciInfo;
@@ -1322,12 +1323,11 @@ bool EPRule::matchScript(Event *event) const
    ScriptVMHandle vm = CreateServerScriptVM(m_filterScript, FindObjectById(event->getSourceId()), dciInfo);
    if (!vm.isValid())
    {
-      if (vm.failureReason() != ScriptVMFailureReason::SCRIPT_IS_EMPTY)
-      {
-         ReportScriptError(SCRIPT_CONTEXT_EVENT_PROC, FindObjectById(event->getSourceId()).get(), 0, _T("Script load failed"), _T("EPP::%s::%u"), m_chainName.cstr(), m_id + 1);
-         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, _T("Cannot create NXSL VM for evaluation script for event processing policy rule #%u in chain \"%s\""), m_id + 1, m_chainName.cstr());
-      }
-      return true;
+      if (vm.failureReason() == ScriptVMFailureReason::SCRIPT_IS_EMPTY)
+         return true;
+      ReportScriptError(SCRIPT_CONTEXT_EVENT_PROC, FindObjectById(event->getSourceId()).get(), 0, _T("Script load failed"), _T("EPP::%s::%u"), m_chainName.cstr(), m_id + 1);
+      nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, _T("Cannot create NXSL VM for evaluation script for event processing policy rule #%u in chain \"%s\""), m_id + 1, m_chainName.cstr());
+      return false;
    }
    SetRestrictedSecurityContext(vm);
 
@@ -1346,7 +1346,7 @@ bool EPRule::matchScript(Event *event) const
       args.add(vm->createValue(event->getParameter(i)));
 
    // Run script
-   bool result = true;
+   bool result = false;
    NXSL_VariableSystem *globals = nullptr;
    if (vm->run(args, &globals))
    {
