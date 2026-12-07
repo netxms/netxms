@@ -19,7 +19,6 @@
 package org.netxms.nxmc.modules.charts.widgets;
 
 import java.text.DateFormat;
-import java.text.Format;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -514,33 +513,29 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
 		timeTo = to.getTime();
 		getAxisSet().getXAxis(0).setRange(new Range(timeFrom, timeTo));
 
+      // Tick positions are aligned to calendar boundaries by the chart; when ticks are placed on day
+      // or longer boundaries (depends on range and chart width), date only labels are used
 		int seconds = (int)((timeTo - timeFrom) / 1000);
-      Format format;
-      int angle;
+      DateFormat format;
 		if (seconds <= 600)
 		{
          format = DateFormatFactory.getTimeFormat();
-			angle = 0;
 		}
 		else if (seconds <= 86400)
 		{
          format = DateFormatFactory.getShortTimeFormat();
-			angle = 0;
 		}
-		else if (seconds <= 86400 * 7)
-		{
-         format = new SimpleDateFormat("E " + ((SimpleDateFormat)DateFormat.getTimeInstance(DateFormat.SHORT)).toPattern());
-			angle = 0;
-		}
-		else
-		{
-         format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
-			angle = 45;
-		}
+      else
+      {
+         SimpleDateFormat sdf = (SimpleDateFormat)DateFormatFactory.getShortTimeFormat();
+         String timePattern = sdf.toPattern();
+         sdf.applyPattern((seconds <= 86400 * 7) ? "E " + timePattern : ((SimpleDateFormat)DateFormatFactory.getDateFormat()).toPattern() + " " + timePattern);
+         format = sdf;
+      }
 
 		IAxisTick xTick = getAxisSet().getXAxis(0).getTick();
 		xTick.setFormat(format);
-		xTick.setTickLabelAngle(angle);
+      xTick.setDayStepFormat(DateFormatFactory.getDateFormat());
 	}
 
    /**
