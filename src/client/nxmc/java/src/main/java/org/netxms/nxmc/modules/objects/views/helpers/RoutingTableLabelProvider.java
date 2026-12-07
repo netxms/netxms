@@ -59,7 +59,7 @@ public class RoutingTableLabelProvider extends LabelProvider implements ITableLa
          case RoutingTableView.COLUMN_METRIC:
             return Integer.toString(r.getMetric());
          case RoutingTableView.COLUMN_NEXT_HOP:
-            return r.getNextHop().getHostAddress();
+            return (r.getNextHop() != null) ? r.getNextHop().getHostAddress() : "";
          case RoutingTableView.COLUMN_PROTOCOL:
             return getProtocolName(r.getProtocol());
          case RoutingTableView.COLUMN_TYPE:
