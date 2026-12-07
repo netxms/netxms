@@ -117,6 +117,6 @@ public class Route
    @Override
    public String toString()
    {
-      return "Route [" + destination.toString() + " gw=" + nextHop.getHostAddress() + " iface=" + ifIndex + " type=" + type + " metric=" + metric + " proto=" + protocol + "]";
+      return "Route [" + destination.toString() + " gw=" + ((nextHop != null) ? nextHop.getHostAddress() : "none") +" iface=" + ifIndex + " type=" + type + " metric=" + metric + " proto=" + protocol + "]";
    }
 }
