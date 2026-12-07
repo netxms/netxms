@@ -17610,7 +17610,7 @@ components:
               description: Rule refers to alarm categories that do not exist
             filterScriptCompilationError:
               type: boolean
-              description: Filtering script cannot be compiled, so the rule matches all events that pass other filter conditions
+              description: Filtering script cannot be compiled, so the rule does not match any event
             actionScriptCompilationError:
               type: boolean
               description: Action script cannot be compiled and will not be executed
