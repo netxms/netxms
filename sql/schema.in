@@ -1656,6 +1656,66 @@ CREATE TABLE kpi_methods
 ) TABLE_TYPE;
 
 /**
+ * Facility metering profiles (declared state of each slot)
+ */
+CREATE TABLE kpi_metering_profiles
+(
+   facility_id integer not null,
+   slot_tag varchar(63) not null,
+   state integer not null,  // 0 metered, 1 proxied, 2 absent, 3 not applicable
+   expected_bindings integer not null,  // primary bindings at the summing level; 0 = unspecified
+   summing_class integer not null,  // 0 = unspecified, else object class id
+   summing_domain_type integer not null,  // power domain type when summing_class is power domain, else -1
+   comments varchar(255) null,
+   PRIMARY KEY(facility_id,slot_tag)
+) TABLE_TYPE;
+
+/**
+ * Coverage edges (which objects a series covers and with what share)
+ */
+CREATE TABLE kpi_coverage_edges
+(
+   facility_id integer not null,
+   dci_id integer not null,
+   covered_object_id integer not null,
+   share SQL_DOUBLE not null,
+   PRIMARY KEY(facility_id,dci_id,covered_object_id)
+) TABLE_TYPE;
+
+/**
+ * Facility declarations (insert only; value in force on a day is the one with greatest effective_from not after that day)
+ */
+CREATE TABLE kpi_facility_declarations
+(
+   facility_id integer not null,
+   decl_key varchar(31) not null,
+   effective_from integer not null,  // YYYYMMDD, facility-local
+   decl_value varchar(255) not null,
+   created_at SQL_INT64 not null,
+   created_by integer not null,
+   PRIMARY KEY(facility_id,decl_key,effective_from)
+) TABLE_TYPE;
+
+/**
+ * Operator-declared static proxies (append only; only superseded_by is updated)
+ */
+CREATE TABLE kpi_proxy_declarations
+(
+   id integer not null,
+   facility_id integer not null,
+   slot_tag varchar(63) not null,
+   kind char(1) not null,  // 'A' add, 'D' deduct
+   daily_quantity SQL_DOUBLE not null,  // canonical unit per 24 hours
+   valid_from integer not null,  // first local day (YYYYMMDD)
+   valid_to integer not null,  // last local day inclusive; 0 = open
+   justification varchar(1023) not null,
+   created_by integer not null,
+   created_at SQL_INT64 not null,
+   superseded_by integer not null,  // 0 = current
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
  * Collected table DCI data
  */
 #ifdef DB_TSDB

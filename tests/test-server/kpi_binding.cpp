@@ -105,6 +105,34 @@ static const SlotLevel *FindLevel(const BindingSet& set, const wchar_t *tag)
 }
 
 /**
+ * Find effective profile entry of given slot
+ */
+static const MeteringProfileEntry *FindEntry(const BindingSet& set, const wchar_t *tag)
+{
+   for(const MeteringProfileEntry& e : set.profile)
+      if (!wcscmp(e.slotTag, tag))
+         return &e;
+   return nullptr;
+}
+
+/**
+ * Set metering profile record
+ */
+static uint32_t SetProfile(const Facility& facility, const wchar_t *tag, SlotState state, int32_t expectedBindings,
+      int32_t summingClass = 0, int32_t summingDomainType = -1, const wchar_t *comments = L"")
+{
+   MeteringProfileRecord record;
+   memset(&record, 0, sizeof(record));
+   wcslcpy(record.slotTag, tag, MAX_DCI_TAG_LENGTH);
+   record.state = state;
+   record.expectedBindings = expectedBindings;
+   record.summingClass = summingClass;
+   record.summingDomainType = summingDomainType;
+   wcslcpy(record.comments, comments, 256);
+   return SetMeteringProfileRecord(facility, record, nullptr);
+}
+
+/**
  * Assert that DCI is rejected with given reason
  */
 #define AssertRejected(set, dciId, expected) AssertEquals(BindingReasonName(RejectionReason(set, dciId)), BindingReasonName(BindingReason::expected))
@@ -282,6 +310,9 @@ void TestKpiBindingResolution()
 
    AssertNull(FindLevel(set, L"eed.reuse"));
    AssertEquals(static_cast<int>(set.levels.size()), 7);
+   for(const SlotLevel& l : set.levels)
+      AssertTrue(!l.declared && !l.profileContradiction && !l.basisBelowMinimum);
+   AssertTrue(set.profile.empty());
 
    EndTest();
 
@@ -323,7 +354,211 @@ void TestKpiBindingResolution()
 
    shared_ptr<Facility> emptyFacility = CreateObject<Facility>(L"kpi-empty-facility");
    set = ResolveFacilityBindings(*emptyFacility);
-   AssertTrue(set.bindings.empty() && set.rejected.empty() && set.levels.empty());
+   AssertTrue(set.bindings.empty() && set.rejected.empty() && set.levels.empty() && set.profile.empty());
+
+   EndTest();
+
+   StartTest(L"KPI metering profile - validation");
+
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 0), RCC_INVALID_ARGUMENT);   // expected count is required
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, -1), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::NOT_APPLICABLE, 0), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.edc", SlotState::NOT_APPLICABLE, 0), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::LEVEL_AMBIGUOUS, 0), RCC_INVALID_ARGUMENT);   // never stored
+   AssertEquals(SetProfile(*facility, L"eed.eit", static_cast<SlotState>(9), 1), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.unknown", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.ren", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);   // retired
+   AssertEquals(SetProfile(*facility, L"power.in", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);   // deferred
+   AssertEquals(SetProfile(*facility, L"eed.eit/A", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.win", SlotState::METERED, 1, OBJECT_RACK), RCC_INVALID_ARGUMENT);   // slot cannot be bound at rack
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_NODE), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_POWERDOMAIN), RCC_INVALID_ARGUMENT);   // domain type is required
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_POWERDOMAIN, 99), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_RACK, POWER_DOMAIN_PDU), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, 0, POWER_DOMAIN_PDU), RCC_INVALID_ARGUMENT);
+   AssertEquals(SetProfile(*facility, L"eed.edc", SlotState::METERED, 1, OBJECT_POWERDOMAIN, POWER_DOMAIN_UPS), RCC_INVALID_ARGUMENT);   // grid entry only
+   AssertEquals(DeleteMeteringProfileRecord(*facility, L"eed.eit", nullptr), RCC_INVALID_ARGUMENT);
+
+   std::vector<MeteringProfileRecord> profile;
+   AssertTrue(LoadMeteringProfile(facility->getId(), &profile));
+   AssertTrue(profile.empty());
+
+   EndTest();
+
+   StartTest(L"KPI metering profile - store");
+
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 2, 0, -1, L"two feeds"), RCC_SUCCESS);
+   AssertEquals(SetProfile(*facility, L"eed.reuse", SlotState::NOT_APPLICABLE, 0), RCC_SUCCESS);
+   AssertEquals(SetProfile(*facility, L"eed.edc", SlotState::METERED, 1, OBJECT_POWERDOMAIN, POWER_DOMAIN_GRID_ENTRY), RCC_SUCCESS);
+   AssertEquals(SetProfile(*otherFacility, L"eed.eit", SlotState::PROXIED, 0), RCC_SUCCESS);
+
+   AssertTrue(LoadMeteringProfile(facility->getId(), &profile));
+   AssertEquals(static_cast<int>(profile.size()), 3);
+   AssertEquals(profile[0].slotTag, L"eed.edc");   // ordered by slot tag
+   AssertEquals(profile[0].summingClass, OBJECT_POWERDOMAIN);
+   AssertEquals(profile[0].summingDomainType, static_cast<int32_t>(POWER_DOMAIN_GRID_ENTRY));
+   const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, L"eed.eit");
+   AssertNotNull(record);
+   AssertTrue(record->state == SlotState::METERED);
+   AssertEquals(record->expectedBindings, 2);
+   AssertEquals(record->summingClass, 0);
+   AssertEquals(record->summingDomainType, -1);
+   AssertEquals(record->comments, L"two feeds");
+   AssertNull(FindMeteringProfileRecord(profile, L"eed.win"));
+
+   // Replace existing record
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 3, OBJECT_RACK), RCC_SUCCESS);
+   AssertTrue(LoadMeteringProfile(facility->getId(), &profile));
+   AssertEquals(static_cast<int>(profile.size()), 3);
+   record = FindMeteringProfileRecord(profile, L"eed.eit");
+   AssertNotNull(record);
+   AssertEquals(record->expectedBindings, 3);
+   AssertEquals(record->summingClass, OBJECT_RACK);
+   AssertEquals(record->comments, L"");
+
+   // Rejected change leaves stored record untouched
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 0), RCC_INVALID_ARGUMENT);
+   AssertTrue(LoadMeteringProfile(facility->getId(), &profile));
+   AssertEquals(FindMeteringProfileRecord(profile, L"eed.eit")->expectedBindings, 3);
+
+   AssertEquals(DeleteMeteringProfileRecord(*facility, L"eed.edc", nullptr), RCC_SUCCESS);
+   AssertEquals(DeleteMeteringProfileRecord(*facility, L"eed.edc", nullptr), RCC_INVALID_ARGUMENT);
+   AssertTrue(LoadMeteringProfile(facility->getId(), &profile));
+   AssertEquals(static_cast<int>(profile.size()), 2);
+   AssertTrue(LoadMeteringProfile(otherFacility->getId(), &profile));
+   AssertEquals(static_cast<int>(profile.size()), 1);
+
+   EndTest();
+
+   StartTest(L"KPI metering profile - declared summing level and effective entries");
+
+   // Undeclared level with profile record: level is inferred, entry carries it
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 2), RCC_SUCCESS);
+   set = ResolveFacilityBindings(*facility);
+   level = FindLevel(set, L"eed.eit");
+   AssertNotNull(level);
+   AssertFalse(level->declared);
+   AssertFalse(level->basisBelowMinimum);
+   const MeteringProfileEntry *entry = FindEntry(set, L"eed.eit");
+   AssertNotNull(entry);
+   AssertTrue(entry->component == EnergyComponent::EIT);
+   AssertTrue(entry->state == SlotState::METERED);
+   AssertEquals(entry->expectedBindings, 2);
+   AssertEquals(entry->summingClass, OBJECT_RACK);
+   AssertEquals(entry->summingDomainType, -1);
+   AssertEquals(static_cast<int>(entry->measurementBasis), 3);
+
+   // Level declared at PDU: rack bindings become auxiliary, additional binding at PDU is primary
+   uint32_t eitPdu = CreateItem(pduA, L"eed.eit/A", L"kWh");
+   set = ResolveFacilityBindings(*facility);
+   level = FindLevel(set, L"eed.eit");
+   AssertNotNull(level);
+   AssertTrue(level->ambiguous);
+   AssertTrue(FindBinding(set, eitPdu)->role == BindingRole::AUXILIARY);
+   AssertTrue(FindBinding(set, eitA)->role == BindingRole::AUXILIARY);
+   entry = FindEntry(set, L"eed.eit");
+   AssertNotNull(entry);
+   AssertTrue(entry->state == SlotState::LEVEL_AMBIGUOUS);
+   AssertEquals(static_cast<int>(entry->measurementBasis), -1);
+
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_POWERDOMAIN, POWER_DOMAIN_PDU), RCC_SUCCESS);
+   set = ResolveFacilityBindings(*facility);
+   level = FindLevel(set, L"eed.eit");
+   AssertNotNull(level);
+   AssertTrue(level->declared);
+   AssertFalse(level->ambiguous);
+   AssertEquals(level->summingClass, OBJECT_POWERDOMAIN);
+   AssertEquals(level->summingDomainType, static_cast<int32_t>(POWER_DOMAIN_PDU));
+   AssertFalse(level->basisBelowMinimum);
+   AssertTrue(FindBinding(set, eitPdu)->role == BindingRole::PRIMARY);
+   AssertTrue(FindBinding(set, eitA)->role == BindingRole::AUXILIARY);
+   AssertTrue(FindBinding(set, eitB)->role == BindingRole::AUXILIARY);
+   entry = FindEntry(set, L"eed.eit");
+   AssertNotNull(entry);
+   AssertTrue(entry->state == SlotState::METERED);
+   AssertEquals(entry->summingClass, OBJECT_POWERDOMAIN);
+   AssertEquals(static_cast<int>(entry->measurementBasis), 2);
+
+   // Level declared where nothing is bound: no primary bindings, basis below minimum
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_POWERDOMAIN, POWER_DOMAIN_UPS), RCC_SUCCESS);
+   set = ResolveFacilityBindings(*facility);
+   level = FindLevel(set, L"eed.eit");
+   AssertNotNull(level);
+   AssertTrue(level->declared && level->basisBelowMinimum && !level->ambiguous);
+   for(const ResolvedBinding& rb : set.bindings)
+      if (!wcscmp(rb.slotTag, L"eed.eit"))
+         AssertTrue(rb.role == BindingRole::AUXILIARY);
+   AssertEquals(static_cast<int>(FindEntry(set, L"eed.eit")->measurementBasis), 1);
+
+   // Declared level resolves ambiguity of cooling energy
+   AssertEquals(SetProfile(*facility, L"cooling.energy", SlotState::METERED, 1, OBJECT_COOLINGZONE), RCC_SUCCESS);
+   set = ResolveFacilityBindings(*facility);
+   level = FindLevel(set, L"cooling.energy");
+   AssertNotNull(level);
+   AssertFalse(level->ambiguous);
+   AssertTrue(FindBinding(set, coolingZone)->role == BindingRole::PRIMARY);
+   AssertTrue(FindBinding(set, coolingFacility)->role == BindingRole::AUXILIARY);
+   entry = FindEntry(set, L"cooling.energy");
+   AssertNotNull(entry);
+   AssertEquals(static_cast<int>(entry->component), -1);
+   AssertEquals(static_cast<int>(entry->measurementBasis), -1);
+
+   // Record for slot without bindings is passed as stored
+   entry = FindEntry(set, L"eed.reuse");
+   AssertNotNull(entry);
+   AssertTrue(entry->state == SlotState::NOT_APPLICABLE);
+   AssertEquals(entry->summingClass, 0);
+   AssertNull(FindLevel(set, L"eed.reuse"));
+   AssertNull(FindEntry(set, L"eed.edc"));   // no record
+   AssertEquals(static_cast<int>(set.profile.size()), 3);
+
+   EndTest();
+
+   StartTest(L"KPI metering profile - contradiction and unclassified water");
+
+   level = FindLevel(set, L"eed.win");
+   AssertNotNull(level);
+   AssertTrue(level->waterUnclassified);
+   AssertFalse(level->profileContradiction);
+
+   // Declared zero with valid binding: binding wins
+   AssertEquals(SetProfile(*facility, L"eed.win", SlotState::NOT_APPLICABLE, 0), RCC_SUCCESS);
+   AssertEquals(SetProfile(*facility, L"eed.win_fre", SlotState::ABSENT, 0), RCC_SUCCESS);
+   set = ResolveFacilityBindings(*facility);
+   level = FindLevel(set, L"eed.win");
+   AssertNotNull(level);
+   AssertTrue(level->profileContradiction);
+   AssertFalse(level->waterUnclassified);   // freshwater part is declared
+   AssertTrue(FindBinding(set, win)->role == BindingRole::PRIMARY);
+   entry = FindEntry(set, L"eed.win");
+   AssertNotNull(entry);
+   AssertTrue(entry->state == SlotState::METERED);
+   AssertEquals(entry->summingClass, OBJECT_FACILITY);
+
+   AssertEquals(DeleteMeteringProfileRecord(*facility, L"eed.win_fre", nullptr), RCC_SUCCESS);
+   uint32_t winFre = CreateItem(facility, L"eed.win_fre", L"m3");
+   set = ResolveFacilityBindings(*facility);
+   AssertNotNull(FindBinding(set, winFre));
+   AssertFalse(FindLevel(set, L"eed.win")->waterUnclassified);   // freshwater part is bound
+   AssertFalse(FindLevel(set, L"eed.win_fre")->waterUnclassified);
+
+   EndTest();
+
+   StartTest(L"KPI metering profile - removed with facility");
+
+   AssertEquals(SetProfile(*emptyFacility, L"eed.eit", SlotState::ABSENT, 0), RCC_SUCCESS);
+   AssertTrue(LoadMeteringProfile(emptyFacility->getId(), &profile));
+   AssertEquals(static_cast<int>(profile.size()), 1);
+
+   // Database part of object deletion, which otherwise runs in the background after the object is deleted
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   AssertTrue(emptyFacility->deleteFromDatabase(hdb));
+   DBConnectionPoolReleaseConnection(hdb);
+   AssertTrue(LoadMeteringProfile(emptyFacility->getId(), &profile));
+   AssertTrue(profile.empty());
+   emptyFacility->deleteObject();
+   AssertTrue(LoadMeteringProfile(otherFacility->getId(), &profile));
+   AssertEquals(static_cast<int>(profile.size()), 1);
 
    EndTest();
 }

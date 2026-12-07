@@ -24,6 +24,59 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.33 to 71.34
+ */
+static bool H_UpgradeFromV33()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_metering_profiles ("
+      L"   facility_id integer not null,"
+      L"   slot_tag varchar(63) not null,"
+      L"   state integer not null,"
+      L"   expected_bindings integer not null,"
+      L"   summing_class integer not null,"
+      L"   summing_domain_type integer not null,"
+      L"   comments varchar(255) null,"
+      L"   PRIMARY KEY(facility_id,slot_tag))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_coverage_edges ("
+      L"   facility_id integer not null,"
+      L"   dci_id integer not null,"
+      L"   covered_object_id integer not null,"
+      L"   share $SQL:DOUBLE not null,"
+      L"   PRIMARY KEY(facility_id,dci_id,covered_object_id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_facility_declarations ("
+      L"   facility_id integer not null,"
+      L"   decl_key varchar(31) not null,"
+      L"   effective_from integer not null,"
+      L"   decl_value varchar(255) not null,"
+      L"   created_at $SQL:INT64 not null,"
+      L"   created_by integer not null,"
+      L"   PRIMARY KEY(facility_id,decl_key,effective_from))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_proxy_declarations ("
+      L"   id integer not null,"
+      L"   facility_id integer not null,"
+      L"   slot_tag varchar(63) not null,"
+      L"   kind char(1) not null,"
+      L"   daily_quantity $SQL:DOUBLE not null,"
+      L"   valid_from integer not null,"
+      L"   valid_to integer not null,"
+      L"   justification varchar(1023) not null,"
+      L"   created_by integer not null,"
+      L"   created_at $SQL:INT64 not null,"
+      L"   superseded_by integer not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(SetMinorSchemaVersion(34));
+   return true;
+}
+
+/**
  * Upgrade from 71.32 to 71.33
  */
 static bool H_UpgradeFromV32()
@@ -870,6 +923,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 33, 71, 34, H_UpgradeFromV33 },
    { 32, 71, 33, H_UpgradeFromV32 },
    { 31, 71, 32, H_UpgradeFromV31 },
    { 30, 71, 31, H_UpgradeFromV30 },

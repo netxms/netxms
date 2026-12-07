@@ -196,3 +196,8 @@ Unlinked node object "only-orphan-subnet" [999980]. Delete it?
 1 cluster memberships refer to non-existing cluster [0] (cluster_members.cluster_id). Delete them?
 # Review 4: object_containers row of an extension class without its extension row
 Missing container object 999982 properties. Create?
+# KPI engine tables
+1 metering profile entries refer to non-existing facility [999153] (kpi_metering_profiles.facility_id). Delete them?
+1 coverage edges refer to non-existing facility [999154] (kpi_coverage_edges.facility_id). Delete them?
+1 facility declarations refer to non-existing facility [999248] (kpi_facility_declarations.facility_id)
+1 proxy declarations refer to non-existing facility [999249] (kpi_proxy_declarations.facility_id)

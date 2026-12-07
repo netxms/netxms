@@ -46,3 +46,7 @@ DELETE FROM policy_source_list WHERE object_id IN (999951,999953,999959,999960);
 DELETE FROM policy_event_list WHERE event_code IN (999955,999961);
 DELETE FROM policy_event_list WHERE event_code=999963;
 DELETE FROM policy_source_list WHERE object_id=999967;
+
+/* KPI engine tables: insert-only records are report only */
+DELETE FROM kpi_facility_declarations WHERE facility_id=999248;
+DELETE FROM kpi_proxy_declarations WHERE facility_id=999249;

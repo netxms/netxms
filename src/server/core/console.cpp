@@ -2504,6 +2504,8 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   ha status|switchover              - HA cluster status / graceful switchover\n")
             _T("   kill <session>                    - Kill client session\n")
             _T("   kpi bindings <facility>           - Show KPI slot bindings of facility (resolved and rejected)\n")
+            _T("   kpi profile <facility>            - Show metering profile of facility\n")
+            _T("   kpi profile set|clear <facility> <slot> ... - Change metering profile of facility\n")
             _T("   get <variable>                    - Get value of server configuration variable\n")
             _T("   help                              - Display this help\n")
             _T("   hkrun                             - Run housekeeper immediately\n")

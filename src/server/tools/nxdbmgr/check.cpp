@@ -2862,6 +2862,8 @@ static const OrphanRelation s_orphanRelations[] =
    { OrphanStage::Object, L"object version records", L"versionable_object", L"object_id", L"object_properties", L"object_id", L"object", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"maintenance journal entries", L"maintenance_journal", L"object_id", L"object_properties", L"object_id", L"object", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"active downtime records", L"active_downtimes", L"object_id", L"object_properties", L"object_id", L"object", OrphanFix::DeleteRow, true, nullptr },
+   { OrphanStage::Object, L"metering profile entries", L"kpi_metering_profiles", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::DeleteRow, false, nullptr },
+   { OrphanStage::Object, L"coverage edges", L"kpi_coverage_edges", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::DeleteRow, false, nullptr },
    { OrphanStage::Object, L"downtime log entries", L"downtime_log", L"object_id", L"object_properties", L"object_id", L"object", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"subnet to node links", L"nsmap", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"zone proxy assignments", L"zone_proxies", L"object_id", L"object_properties", L"object_id", L"zone", OrphanFix::DeleteRow, true, nullptr },
@@ -2951,6 +2953,9 @@ static const OrphanRelation s_orphanRelations[] =
    { OrphanStage::ReportOnly, L"condition input DCI references", L"cond_dci_map", L"dci_id", L"(SELECT item_id FROM items UNION SELECT item_id FROM dc_tables)", L"item_id", L"DCI", OrphanFix::ReportOnly, true, nullptr },
    { OrphanStage::ReportOnly, L"scheduled task object references", L"scheduled_tasks", L"object_id", L"object_properties", L"object_id", L"object", OrphanFix::ReportOnly, true, nullptr },
    { OrphanStage::ReportOnly, L"dashboard template instance object references", L"dashboard_template_instances", L"instance_object_id", L"object_properties", L"object_id", L"object", OrphanFix::ReportOnly, true, nullptr },
+   // Insert-only records: kept after facility is deleted
+   { OrphanStage::ReportOnly, L"facility declarations", L"kpi_facility_declarations", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
+   { OrphanStage::ReportOnly, L"proxy declarations", L"kpi_proxy_declarations", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
 
    // Event processing policy chains: chain 0 is the main chain and has its own row, so zero is not "not set"
    { OrphanStage::EventPolicy, L"event processing rules", L"event_policy", L"chain_id", L"event_policy_chain", L"chain_id", L"chain", OrphanFix::DeleteRow, false, nullptr },

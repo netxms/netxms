@@ -125,10 +125,18 @@ static void ShowBindings(ServerConsole *console, const wchar_t *args)
       ConsoleWrite(console, L"\nSumming levels:\n");
       for(const SlotLevel& level : bindings.levels)
       {
+         StringBuffer text;
          if (level.ambiguous)
-            ConsolePrintf(console, L"   %-24s LEVEL_AMBIGUOUS (bound at several levels, no primary bindings)\n", level.slot->tag);
+            text.append(L"LEVEL_AMBIGUOUS (bound at several levels, no primary bindings)");
          else
-            ConsolePrintf(console, L"   %-24s %s\n", level.slot->tag, LevelName(level.summingClass, level.summingDomainType).cstr());
+            text.append(LevelName(level.summingClass, level.summingDomainType)).append(level.declared ? L" (declared)" : L" (inferred)");
+         if (level.profileContradiction)
+            text.append(L", PROFILE_CONTRADICTION");
+         if (level.basisBelowMinimum)
+            text.append(L", BASIS_BELOW_MINIMUM");
+         if (level.waterUnclassified)
+            text.append(L", WATER_UNCLASSIFIED");
+         ConsolePrintf(console, L"   %-24s %s\n", level.slot->tag, text.cstr());
       }
    }
 
@@ -148,6 +156,179 @@ static void ShowBindings(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Show metering profile of facility: kpi profile <facility>
+ */
+static void ShowProfile(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   std::vector<MeteringProfileRecord> profile;
+   if (!LoadMeteringProfile(facility->getId(), &profile))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read metering profile from database\n\n");
+      return;
+   }
+
+   ConsolePrintf(console, L"Metering profile of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   if (profile.empty())
+   {
+      ConsoleWrite(console, L"No profile records\n\n");
+      return;
+   }
+
+   ConsoleWrite(console,
+      L"Slot                     | State          | Expected | Summing level            | Comments\n"
+      L"-------------------------+----------------+----------+--------------------------+---------------------------\n");
+   for(const MeteringProfileRecord& r : profile)
+   {
+      ConsolePrintf(console, L"%-24s | %-14s | %-8d | %-24s | %s\n", r.slotTag, SlotStateName(r.state), r.expectedBindings,
+         (r.summingClass != 0) ? LevelName(r.summingClass, r.summingDomainType).cstr() : L"-", r.comments);
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
+ * Parse summing level given as <class>[:<domain-type>] (class is facility, powerdomain, coolingzone, or rack)
+ */
+static bool ParseLevel(const wchar_t *text, int32_t *summingClass, int32_t *summingDomainType)
+{
+   wchar_t className[64];
+   wcslcpy(className, text, 64);
+   wchar_t *separator = wcschr(className, L':');
+   if (separator != nullptr)
+      *separator = 0;
+
+   int objectClass = NetObj::getObjectClassByName(className);
+   if (SlotBindingClassBit(objectClass) == 0)
+      return false;
+   *summingClass = objectClass;
+   *summingDomainType = -1;
+   if (separator == nullptr)
+      return true;
+
+   char typeName[64];
+   wchar_to_utf8(separator + 1, -1, typeName, 63);
+   typeName[63] = 0;
+   PowerDomainType type;
+   if ((objectClass != OBJECT_POWERDOMAIN) || !PowerDomainTypeFromName(typeName, &type))
+      return false;
+   *summingDomainType = type;
+   return true;
+}
+
+/**
+ * Set metering profile record:
+ * kpi profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] ["<comment>"]
+ */
+static void SetProfileRecord(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   MeteringProfileRecord record;
+   memset(&record, 0, sizeof(record));
+   record.summingDomainType = -1;
+
+   args = ExtractWord(args, buffer);
+   wcslcpy(record.slotTag, buffer, MAX_DCI_TAG_LENGTH);
+
+   args = ExtractWord(args, buffer);
+   if (!wcsicmp(buffer, L"metered"))
+      record.state = SlotState::METERED;
+   else if (!wcsicmp(buffer, L"proxied"))
+      record.state = SlotState::PROXIED;
+   else if (!wcsicmp(buffer, L"absent"))
+      record.state = SlotState::ABSENT;
+   else if (!wcsicmp(buffer, L"not_applicable"))
+      record.state = SlotState::NOT_APPLICABLE;
+   else
+   {
+      ConsoleWrite(console, L"ERROR: Slot tag and state (metered, proxied, absent, or not_applicable) are required\n\n");
+      return;
+   }
+
+   // Options, then comment as the rest of the line
+   while(true)
+   {
+      const wchar_t *next = ExtractWord(args, buffer);
+      if (!wcsnicmp(buffer, L"expected=", 9))
+      {
+         wchar_t *eptr;
+         record.expectedBindings = wcstol(&buffer[9], &eptr, 10);
+         if ((buffer[9] == 0) || (*eptr != 0))
+         {
+            ConsoleWrite(console, L"ERROR: Invalid expected binding count\n\n");
+            return;
+         }
+      }
+      else if (!wcsnicmp(buffer, L"level=", 6))
+      {
+         if (!ParseLevel(&buffer[6], &record.summingClass, &record.summingDomainType))
+         {
+            ConsoleWrite(console, L"ERROR: Invalid summing level (expected facility, coolingzone, rack, or powerdomain:<domain type>)\n\n");
+            return;
+         }
+      }
+      else
+      {
+         break;
+      }
+      args = next;
+   }
+
+   while(*args == L' ')
+      args++;
+   size_t length = wcslen(args);
+   if ((length >= 2) && (args[0] == L'"') && (args[length - 1] == L'"'))
+   {
+      args++;
+      length -= 2;
+   }
+   if (length > 255)
+   {
+      ConsoleWrite(console, L"ERROR: Comment is too long\n\n");
+      return;
+   }
+   wcsncpy(record.comments, args, length);
+
+   uint32_t rcc = SetMeteringProfileRecord(*facility, record, nullptr);
+   if (rcc == RCC_SUCCESS)
+      ConsolePrintf(console, L"Metering profile record for slot %s set\n\n", record.slotTag);
+   else if (rcc == RCC_INVALID_ARGUMENT)
+      ConsoleWrite(console, L"ERROR: Record is not valid (unknown slot, state not allowed for the slot, missing expected binding count for metered slot, or summing level at which the slot cannot be bound)\n\n");
+   else
+      ConsolePrintf(console, L"ERROR: Cannot set metering profile record (RCC %u)\n\n", rcc);
+}
+
+/**
+ * Delete metering profile record: kpi profile clear <facility> <slot>
+ */
+static void ClearProfileRecord(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   ExtractWord(args, buffer);
+   uint32_t rcc = DeleteMeteringProfileRecord(*facility, buffer, nullptr);
+   if (rcc == RCC_SUCCESS)
+      ConsolePrintf(console, L"Metering profile record for slot %s deleted\n\n", buffer);
+   else if (rcc == RCC_INVALID_ARGUMENT)
+      ConsolePrintf(console, L"ERROR: Facility has no metering profile record for slot \"%s\"\n\n", buffer);
+   else
+      ConsolePrintf(console, L"ERROR: Cannot delete metering profile record (RCC %u)\n\n", rcc);
+}
+
+/**
  * Handler for "kpi" console command
  */
 void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
@@ -159,8 +340,25 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
    {
       ShowBindings(console, args);
    }
+   else if (IsCommand(L"PROFILE", subcommand, 1))
+   {
+      wchar_t action[256];
+      const wchar_t *next = ExtractWord(args, action);
+      if (IsCommand(L"SET", action, 3))
+         SetProfileRecord(console, next);
+      else if (IsCommand(L"CLEAR", action, 5))
+         ClearProfileRecord(console, next);
+      else
+         ShowProfile(console, args);
+   }
    else
    {
-      ConsoleWrite(console, L"ERROR: Invalid KPI subcommand\nValid subcommands are:\n   bindings <facility>\n\n");
+      ConsoleWrite(console,
+         L"ERROR: Invalid KPI subcommand\n"
+         L"Valid subcommands are:\n"
+         L"   bindings <facility>\n"
+         L"   profile <facility>\n"
+         L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"
+         L"   profile clear <facility> <slot>\n\n");
    }
 }

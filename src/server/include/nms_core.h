@@ -1494,6 +1494,26 @@ enum class SlotTier : int16_t
 #define SLOT_BIND_RACK           0x08
 
 /**
+ * Get SLOT_BIND_* bit for given object class. Returns 0 if series cannot be bound to objects of that class.
+ */
+static inline uint32_t SlotBindingClassBit(int objectClass)
+{
+   switch(objectClass)
+   {
+      case OBJECT_FACILITY:
+         return SLOT_BIND_FACILITY;
+      case OBJECT_POWERDOMAIN:
+         return SLOT_BIND_POWERDOMAIN;
+      case OBJECT_COOLINGZONE:
+         return SLOT_BIND_COOLINGZONE;
+      case OBJECT_RACK:
+         return SLOT_BIND_RACK;
+      default:
+         return 0;
+   }
+}
+
+/**
  * Slot definition (entry in slot catalog)
  */
 struct SlotDefinition
@@ -1556,14 +1576,31 @@ struct RejectedBinding
 };
 
 /**
- * Level at which valid bindings of a slot were found within facility
+ * Summing level of a slot with valid bindings within facility: declared in metering profile or inferred from bindings
  */
 struct SlotLevel
 {
    const SlotDefinition *slot;
-   bool ambiguous;               // bindings sit at several levels: no binding is PRIMARY, summing level fields are not valid
+   bool declared;                // level is declared in metering profile
+   bool ambiguous;               // LEVEL_AMBIGUOUS: level is not declared and bindings sit at several levels; no binding is PRIMARY, summing level fields are not valid
+   bool profileContradiction;    // PROFILE_CONTRADICTION: slot is declared NOT_APPLICABLE and has valid bindings
+   bool basisBelowMinimum;       // BASIS_BELOW_MINIMUM: summing level of eed.eit gives measurement basis below 2
+   bool waterUnclassified;       // WATER_UNCLASSIFIED: eed.win is bound, eed.win_fre is neither bound nor declared
    int32_t summingClass;         // object class of the level
    int32_t summingDomainType;    // PowerDomainType when summingClass is power domain; -1 otherwise
+};
+
+/**
+ * Stored metering profile record (kpi_metering_profiles)
+ */
+struct MeteringProfileRecord
+{
+   wchar_t slotTag[MAX_DCI_TAG_LENGTH];
+   SlotState state;              // METERED, PROXIED, ABSENT, or NOT_APPLICABLE
+   int32_t expectedBindings;     // PRIMARY bindings at the summing level; 0 = unspecified
+   int32_t summingClass;         // 0 = unspecified, else object class of the summing level
+   int32_t summingDomainType;    // PowerDomainType when summingClass is power domain; -1 otherwise
+   wchar_t comments[256];
 };
 
 /**
@@ -1575,10 +1612,17 @@ struct BindingSet
 {
    std::vector<ResolvedBinding> bindings;
    std::vector<RejectedBinding> rejected;
-   std::vector<SlotLevel> levels;   // one entry per slot with valid bindings, in catalog order
+   std::vector<SlotLevel> levels;               // one entry per slot with valid bindings, in catalog order
+   std::vector<MeteringProfileEntry> profile;   // effective entry for each stored profile record, in catalog order
 };
 
 BindingSet NXCORE_EXPORTABLE ResolveFacilityBindings(const Facility& facility);
+
+const wchar_t NXCORE_EXPORTABLE *SlotStateName(SlotState state);
+bool NXCORE_EXPORTABLE LoadMeteringProfile(uint32_t facilityId, std::vector<MeteringProfileRecord> *profile);
+const MeteringProfileRecord NXCORE_EXPORTABLE *FindMeteringProfileRecord(const std::vector<MeteringProfileRecord>& profile, const wchar_t *slotTag);
+uint32_t NXCORE_EXPORTABLE SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, ClientSession *session);
+uint32_t NXCORE_EXPORTABLE DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, ClientSession *session);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);

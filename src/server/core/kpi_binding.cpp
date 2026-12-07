@@ -172,26 +172,6 @@ BindingReason ClassifySeries(const SlotDefinition& slot, const wchar_t *unit, in
 }
 
 /**
- * Get SLOT_BIND_* bit for given object class. Returns 0 if series cannot be bound to objects of that class.
- */
-static inline uint32_t BindableClassBit(int objectClass)
-{
-   switch(objectClass)
-   {
-      case OBJECT_FACILITY:
-         return SLOT_BIND_FACILITY;
-      case OBJECT_POWERDOMAIN:
-         return SLOT_BIND_POWERDOMAIN;
-      case OBJECT_COOLINGZONE:
-         return SLOT_BIND_COOLINGZONE;
-      case OBJECT_RACK:
-         return SLOT_BIND_RACK;
-      default:
-         return 0;
-   }
-}
-
-/**
  * Collect IDs of given object and all objects below it. Object hierarchy is a DAG, so each object is expanded once.
  */
 static void CollectSubtree(const NetObj& root, HashSet<uint32_t> *subtree)
@@ -253,7 +233,7 @@ static BindingReason CheckQualifier(const SlotDefinition& slot, const wchar_t *q
 {
    int objectClass = bindingObject.getObjectClass();
    if (*qualifier == 0)
-      return ((slot.qualifierRequiredAt & BindableClassBit(objectClass)) != 0) ? BindingReason::QUALIFIER_REQUIRED : BindingReason::NONE;
+      return ((slot.qualifierRequiredAt & SlotBindingClassBit(objectClass)) != 0) ? BindingReason::QUALIFIER_REQUIRED : BindingReason::NONE;
 
    if (objectClass == OBJECT_POWERDOMAIN)
       return static_cast<const PowerDomain&>(bindingObject).getFeedTag().equals(qualifier) ? BindingReason::NONE : BindingReason::QUALIFIER_UNKNOWN_FEED;
@@ -268,6 +248,20 @@ static BindingReason CheckQualifier(const SlotDefinition& slot, const wchar_t *q
    }
 
    return BindingReason::QUALIFIER_NOT_ALLOWED;
+}
+
+/**
+ * Measurement basis of IT energy metered at given level: rack 3, PDU or busway 2, UPS 1, anything else 0
+ */
+static int16_t MeasurementBasis(int32_t objectClass, int32_t domainType)
+{
+   if (objectClass == OBJECT_RACK)
+      return 3;
+   if (objectClass != OBJECT_POWERDOMAIN)
+      return 0;
+   if ((domainType == POWER_DOMAIN_PDU) || (domainType == POWER_DOMAIN_BUSWAY))
+      return 2;
+   return (domainType == POWER_DOMAIN_UPS) ? 1 : 0;
 }
 
 /**
@@ -292,14 +286,14 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
 
    shared_ptr<NetObj> related;
    const NetObj *bindingObject = nullptr;
-   if (BindableClassBit(owner.getObjectClass()) != 0)
+   if (SlotBindingClassBit(owner.getObjectClass()) != 0)
    {
       bindingObject = &owner;
    }
    else if (dci.getRelatedObject() != 0)
    {
       related = FindObjectById(dci.getRelatedObject());
-      if ((related != nullptr) && (BindableClassBit(related->getObjectClass()) != 0))
+      if ((related != nullptr) && (SlotBindingClassBit(related->getObjectClass()) != 0))
          bindingObject = related.get();
    }
    if (bindingObject == nullptr)
@@ -315,7 +309,7 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
    if (slot.tier == SlotTier::RETIRED)
       return BindingReason::SLOT_RETIRED;
 
-   if ((slot.bindableClasses & BindableClassBit(b->bindingObjectClass)) == 0)
+   if ((slot.bindableClasses & SlotBindingClassBit(b->bindingObjectClass)) == 0)
       return BindingReason::LEVEL_NOT_ALLOWED;
    if (b->bindingObjectClass == OBJECT_POWERDOMAIN)
    {
@@ -341,24 +335,16 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
    b->nominalInterval = ((origin == DS_PUSH_AGENT) || (origin == DS_OTLP)) ? 0 : dci.getEffectivePollingInterval();
 
    if (slot.component == static_cast<int16_t>(EnergyComponent::EIT))
-   {
-      if (b->bindingObjectClass == OBJECT_RACK)
-         b->measurementBasis = 3;
-      else if ((candidate->domainType == POWER_DOMAIN_PDU) || (candidate->domainType == POWER_DOMAIN_BUSWAY))
-         b->measurementBasis = 2;
-      else if (candidate->domainType == POWER_DOMAIN_UPS)
-         b->measurementBasis = 1;
-      else
-         b->measurementBasis = 0;
-   }
+      b->measurementBasis = MeasurementBasis(b->bindingObjectClass, candidate->domainType);
    return BindingReason::NONE;
 }
 
 /**
  * Resolve bindings of DCIs to slots for given facility. Candidates are DCIs with a first-class or retired catalog tag
  * that are owned by an object within the facility or bound to one; DCIs with deferred tags are not candidates.
- * Roles are assigned from the level at which valid bindings of the slot were found: bindings are PRIMARY when
- * all of them sit at one level and AUXILIARY when they sit at several.
+ * Roles are assigned from the summing level of the slot: bindings at that level are PRIMARY, all others AUXILIARY.
+ * Summing level is the one declared in facility's metering profile; when it is not declared, it is the single
+ * level at which valid bindings of the slot were found, and if they sit at several levels no binding is PRIMARY.
  */
 BindingSet ResolveFacilityBindings(const Facility& facility)
 {
@@ -438,39 +424,125 @@ BindingSet ResolveFacilityBindings(const Facility& facility)
          return (rc != 0) ? (rc < 0) : (r1.dciId < r2.dciId);
       });
 
+   // Without readable profile every level is inferred and no effective entries are produced
+   std::vector<MeteringProfileRecord> profile;
+   if (!LoadMeteringProfile(facility.getId(), &profile))
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: cannot read metering profile", facility.getName(), facility.getId());
+
    // Bindings of one slot are adjacent after sorting
    size_t start = 0;
    while(start < valid.size())
    {
-      SlotLevel level;
-      level.slot = valid[start].slot;
-      level.ambiguous = false;
-      level.summingClass = valid[start].binding.bindingObjectClass;
-      level.summingDomainType = valid[start].domainType;
-
+      const SlotDefinition *slot = valid[start].slot;
       size_t end = start + 1;
-      while((end < valid.size()) && (valid[end].slot == level.slot))
-      {
-         if ((valid[end].binding.bindingObjectClass != level.summingClass) || (valid[end].domainType != level.summingDomainType))
-            level.ambiguous = true;
+      while((end < valid.size()) && (valid[end].slot == slot))
          end++;
+
+      SlotLevel level;
+      memset(&level, 0, sizeof(level));
+      level.slot = slot;
+      level.summingDomainType = -1;
+
+      const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, slot->tag);
+      if ((record != nullptr) && (record->summingClass != 0))
+      {
+         level.declared = true;
+         level.summingClass = record->summingClass;
+         level.summingDomainType = record->summingDomainType;
+      }
+      else
+      {
+         level.summingClass = valid[start].binding.bindingObjectClass;
+         level.summingDomainType = valid[start].domainType;
+         for(size_t i = start + 1; i < end; i++)
+            if ((valid[i].binding.bindingObjectClass != level.summingClass) || (valid[i].domainType != level.summingDomainType))
+               level.ambiguous = true;
+         if (level.ambiguous)
+         {
+            level.summingClass = 0;
+            level.summingDomainType = -1;
+            nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: slot %s is bound at several levels and has no primary bindings",
+               facility.getName(), facility.getId(), slot->tag);
+         }
       }
 
-      if (level.ambiguous)
-      {
-         level.summingClass = 0;
-         level.summingDomainType = -1;
-         nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: slot %s is bound at several levels and has no primary bindings",
-            facility.getName(), facility.getId(), level.slot->tag);
-      }
       for(size_t i = start; i < end; i++)
       {
-         if (level.ambiguous)
+         if (level.ambiguous || (valid[i].binding.bindingObjectClass != level.summingClass) || (valid[i].domainType != level.summingDomainType))
             valid[i].binding.role = BindingRole::AUXILIARY;
          result.bindings.push_back(valid[i].binding);
       }
+
+      level.profileContradiction = (record != nullptr) && (record->state == SlotState::NOT_APPLICABLE);
+      level.basisBelowMinimum = (slot->component == static_cast<int16_t>(EnergyComponent::EIT)) && !level.ambiguous &&
+         (MeasurementBasis(level.summingClass, level.summingDomainType) < 2);
       result.levels.push_back(level);
       start = end;
+   }
+
+   // Water input without freshwater part: neither bound nor declared in profile
+   for(SlotLevel& level : result.levels)
+   {
+      if (level.slot->component != static_cast<int16_t>(EnergyComponent::WIN))
+         continue;
+      bool classified = false;
+      for(const SlotLevel& l : result.levels)
+         if (l.slot->component == static_cast<int16_t>(EnergyComponent::WIN_FRE))
+            classified = true;
+      for(const MeteringProfileRecord& r : profile)
+      {
+         const SlotDefinition *slot = FindSlotDefinition(r.slotTag);
+         if ((slot != nullptr) && (slot->component == static_cast<int16_t>(EnergyComponent::WIN_FRE)))
+            classified = true;
+      }
+      level.waterUnclassified = !classified;
+   }
+
+   // Effective profile entries, in catalog order
+   size_t catalogSize;
+   const SlotDefinition *catalog = GetSlotCatalog(&catalogSize);
+   for(size_t i = 0; i < catalogSize; i++)
+   {
+      const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, catalog[i].tag);
+      if (record == nullptr)
+         continue;
+
+      MeteringProfileEntry e;
+      memset(&e, 0, sizeof(e));
+      wcslcpy(e.slotTag, record->slotTag, MAX_DCI_TAG_LENGTH);
+      e.component = static_cast<EnergyComponent>(catalog[i].component);
+      e.state = record->state;
+      e.expectedBindings = record->expectedBindings;
+      e.summingClass = record->summingClass;
+      e.summingDomainType = record->summingDomainType;
+      e.measurementBasis = -1;
+
+      for(const SlotLevel& level : result.levels)
+      {
+         if (level.slot != &catalog[i])
+            continue;
+         if (level.ambiguous)
+         {
+            e.state = SlotState::LEVEL_AMBIGUOUS;
+         }
+         else
+         {
+            e.summingClass = level.summingClass;
+            e.summingDomainType = level.summingDomainType;
+            if (level.profileContradiction)
+            {
+               // Binding wins over declared zero; expected binding count stays as declared, so a record
+               // without it is invalid for the provider until the profile is corrected
+               e.state = SlotState::METERED;
+               nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: slot %s is declared not applicable and has valid bindings",
+                  facility.getName(), facility.getId(), catalog[i].tag);
+            }
+         }
+         break;
+      }
+      if ((catalog[i].component == static_cast<int16_t>(EnergyComponent::EIT)) && (e.summingClass != 0))
+         e.measurementBasis = MeasurementBasis(e.summingClass, e.summingDomainType);
+      result.profile.push_back(e);
    }
    return result;
 }
