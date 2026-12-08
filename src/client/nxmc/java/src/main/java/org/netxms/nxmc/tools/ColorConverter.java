@@ -340,7 +340,7 @@ public class ColorConverter
 
 	/**
 	 * Create integer value from Red/Green/Blue
-	 * 
+	 *
 	 * @param r red
 	 * @param g green
 	 * @param b blue
@@ -350,10 +350,10 @@ public class ColorConverter
 	{
 		return rgb.red | (rgb.green << 8) | (rgb.blue << 16);
 	}
-	
+
 	/**
 	 * Create RGB object from integer value
-	 * 
+	 *
 	 * @param color color as integer value
 	 * @return RGB object
 	 */
@@ -377,7 +377,7 @@ public class ColorConverter
 
 	/**
 	 * Create color object from preference string
-	 *  
+	 *
 	 * @param store preference store
 	 * @param name preference name
 	 * @param cache color cache where new color should be placed
@@ -390,7 +390,7 @@ public class ColorConverter
 
 	/**
 	 * Get internal integer representation of color from preference string
-	 *  
+	 *
 	 * @param store preference store
 	 * @param name preference name
 	 * @return color in BGR format
@@ -399,7 +399,7 @@ public class ColorConverter
 	{
 		return rgbToInt(PreferenceConverter.getColor(store, name));
 	}
-	
+
 	/**
 	 * @param start
 	 * @param end
@@ -412,12 +412,12 @@ public class ColorConverter
 		float adjusted = difference * amount;
 		return start + adjusted;
 	}
-	
+
 	/**
 	 * Adjust given color in the direction of another color by given amount.
 	 * For example, to make color 50% lighter:
 	 * adjustColor(color, new Color(color.getDevice(), 255, 255, 255), 0.5f);
-	 * 
+	 *
 	 * @param color
 	 * @param direction
 	 * @param amount
@@ -430,10 +430,10 @@ public class ColorConverter
 		float dr = direction.red, dg = direction.green, db = direction.blue;
 		return cache.create((int)lerp(sr, dr, amount), (int)lerp(sg, dg, amount), (int)lerp(sb, db, amount));
 	}
-	
+
 	/**
 	 * Convert given RGB value into CSS format
-	 * 
+	 *
 	 * @param rgb rgb value
 	 * @return color definition in CSS format
 	 */
@@ -450,7 +450,7 @@ public class ColorConverter
 
 	/**
 	 * Parse CSS compatible color definition
-	 * 
+	 *
 	 * @param cdef color definition
 	 * @return RGB object or null if input cannot be parsed
 	 */
@@ -493,7 +493,7 @@ public class ColorConverter
          String[] parts = cdef.substring(4, i).split(",");
          if (parts.length != 3)
             return null;
-         
+
          try
          {
             int r = Integer.parseInt(parts[0]);
@@ -508,10 +508,10 @@ public class ColorConverter
             return null;
          }
       }
-      
+
 	   return colorNames.get(cdef.toLowerCase());
 	}
-	
+
    /**
     * Select text color based on background color.
     *
@@ -525,17 +525,17 @@ public class ColorConverter
 	   arr[0] = color.getRed();
       arr[1] = color.getGreen();
       arr[2] = color.getBlue();
-	   
+
       for(int i = 0; i < arr.length ; i++)
       {
          arr[i] = arr[i]/255;
-         if (arr[i] <= 0.03928) 
-            arr[i] = (float)(arr[i]/12.92); 
-         else 
+         if (arr[i] <= 0.03928)
+            arr[i] = (float)(arr[i]/12.92);
+         else
             arr[i] = (float)Math.pow(((arr[i]+0.055)/1.055), 2.4);
       }
       float l = (float)(0.2126 * arr[0] + 0.7152 * arr[1] + 0.0722 * arr[2]);
-      
+
       return l > 0.179 ? cache.create(rgbFromInt(0xFF000000)) : cache.create(rgbFromInt(0xFFFFFFFF));
 	}
 

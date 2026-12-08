@@ -406,7 +406,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
 
    /**
     * Create chat session on the server
-    * 
+    *
     * @param focusInput true to set focus to input field after creation
     */
    public void createChatSession(final boolean focusInput)
