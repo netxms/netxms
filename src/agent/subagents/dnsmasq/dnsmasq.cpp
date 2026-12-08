@@ -70,6 +70,18 @@ struct Reservation
 };
 
 /**
+ * Order addresses by family and address value (mask bits ignored, consistent with InetAddress::equals)
+ */
+static bool AddressLess(const InetAddress& a, const InetAddress& b)
+{
+   if (a.getFamily() != b.getFamily())
+      return a.getFamily() < b.getFamily();
+   if (a.getFamily() == AF_INET)
+      return a.getAddressV4() < b.getAddressV4();
+   return memcmp(a.getAddressV6(), b.getAddressV6(), 16) < 0;
+}
+
+/**
  * Scope built from one or more dhcp-range options
  */
 struct Scope
@@ -79,6 +91,8 @@ struct Scope
    std::string name;
    StringBuffer ranges;
    std::vector<std::pair<InetAddress, InetAddress>> rangeList;
+   std::vector<std::pair<InetAddress, InetAddress>> dynamicRanges;
+   std::vector<InetAddress> extraAddresses;  // Reserved addresses outside dynamic ranges (sorted, unique)
    uint64_t total;
    uint64_t used;
    bool staticOnly;
@@ -102,6 +116,19 @@ struct Scope
             return true;
       }
       return false;
+   }
+
+   /**
+    * Check if address is counted in total number of addresses (within dynamic range or reserved outside of it)
+    */
+   bool isCounted(const InetAddress& addr) const
+   {
+      for(const auto& r : dynamicRanges)
+      {
+         if (addr.inRange(r.first, r.second))
+            return true;
+      }
+      return std::binary_search(extraAddresses.begin(), extraAddresses.end(), addr, AddressLess);
    }
 };
 
@@ -449,6 +476,7 @@ static void ParseRange(ServerState *state, const std::string& value)
    {
       uint64_t size = RangeSize(start, end);
       scope->total = (scope->total > UINT64_MAX - size) ? UINT64_MAX : scope->total + size;
+      scope->dynamicRanges.emplace_back(start, end);
       scope->staticOnly = false;
    }
 }
@@ -762,11 +790,29 @@ static shared_ptr<ServerState> LoadState()
       }
    }
 
-   // Static-only scopes serve reserved addresses only
+   // Reserved addresses outside dynamic ranges are added to total (dnsmasq assigns them from anywhere within
+   // network of the range). Static-only scopes have no dynamic ranges and so serve reserved addresses only.
    for(Scope& s : state->scopes)
    {
-      if (s.staticOnly)
-         s.total = s.reservations.size();
+      for(const Reservation& r : s.reservations)
+      {
+         bool inDynamicRange = false;
+         for(const auto& range : s.dynamicRanges)
+         {
+            if (r.address.inRange(range.first, range.second))
+            {
+               inDynamicRange = true;
+               break;
+            }
+         }
+         if (!inDynamicRange)
+            s.extraAddresses.push_back(r.address);
+      }
+      std::sort(s.extraAddresses.begin(), s.extraAddresses.end(), AddressLess);
+      s.extraAddresses.erase(std::unique(s.extraAddresses.begin(), s.extraAddresses.end(),
+         [] (const InetAddress& a, const InetAddress& b) -> bool { return a.equals(b); }), s.extraAddresses.end());
+      uint64_t extra = s.extraAddresses.size();
+      s.total = (s.total > UINT64_MAX - extra) ? UINT64_MAX : s.total + extra;
    }
 
    const char *leaseFile = GetLeaseFilePath(state.get());
@@ -778,11 +824,14 @@ static shared_ptr<ServerState> LoadState()
       {
          if (!IsLeaseActive(l, now))
             continue;
+         // Leases outside of counted addresses (for example, left from previous configuration with different
+         // ranges) are not counted, so number of used addresses never exceeds total
          for(Scope& s : state->scopes)
          {
             if (s.contains(l.address))
             {
-               s.used++;
+               if (s.isCounted(l.address))
+                  s.used++;
                break;
             }
          }
