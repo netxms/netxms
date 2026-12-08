@@ -35,6 +35,7 @@ import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.browser.BrowserFunction;
@@ -46,6 +47,7 @@ import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.MouseAdapter;
 import org.eclipse.swt.events.MouseEvent;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
@@ -61,6 +63,7 @@ import org.netxms.client.ai.AiToolCall;
 import org.netxms.client.ai.AiQuestion;
 import org.netxms.client.constants.ObjectStatus;
 import org.netxms.client.objects.AbstractObject;
+import org.netxms.nxmc.PreferenceStore;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.View;
@@ -150,11 +153,24 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
       imageCache = new ImageCache();
       objectLabelProvider = new BaseObjectLabelProvider();
 
-      initializeHtmlTemplate();
       createContent();
+
+      final PreferenceStore ps = PreferenceStore.getInstance();
+      final IPropertyChangeListener themeChangeListener = (event) -> {
+         if (event.getProperty().equals("CurrentTheme"))
+         {
+            // Theme engine is reloaded after preference change, so read theme colors later
+            getDisplay().asyncExec(() -> {
+               if (!isDisposed())
+                  updateBrowserContent();
+            });
+         }
+      };
+      ps.addPropertyChangeListener(themeChangeListener);
 
       session.addListener(this);
       addDisposeListener((e) -> {
+         ps.removePropertyChangeListener(themeChangeListener);
          session.removeListener(AiAssistantChatWidget.this);
          imageUnknownContext.dispose();
          imageCache.dispose();
@@ -163,102 +179,125 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
    }
 
    /**
-    * Initialize HTML template for chat display
+    * Create chat page header (document head with styles from current theme and scripts, and opening of chat container)
+    *
+    * @return chat page header
     */
-   private void initializeHtmlTemplate()
+   private static String createPageHeader()
    {
-      chatContent.append("<!DOCTYPE html>");
-      chatContent.append("<html><head>");
-      chatContent.append("<style>");
-      chatContent.append("body { font: 14px \"Metropolis Regular\", \"Segoe UI\", \"Liberation Sans\", \".AppleSystemUIFont\", Verdana, Helvetica, sans-serif; margin: 0; padding: 10px; background-color: ");
-      chatContent.append(ColorConverter.rgbToCss(ThemeEngine.getBackgroundColor("AiAssistant.ChatView").getRGB()));
-      chatContent.append("; }");
-      chatContent.append(".message { margin-bottom: 15px; display: flex; }");
-      chatContent.append(".user-message { justify-content: flex-end; }");
-      chatContent.append(".assistant-message { justify-content: flex-start; }");
-      chatContent.append(".bubble { max-width: 90%; padding: 8px 12px; border-radius: 8px; border: 1px solid; word-wrap: break-word; color: #202020; }");
-      chatContent.append(".user-bubble { background-color: ");
-      chatContent.append(ColorConverter.rgbToCss(ThemeEngine.getBackgroundColor("AiAssistant.UserMessage").getRGB()));
-      chatContent.append("; border-color: ");
-      chatContent.append(ColorConverter.rgbToCss(ThemeEngine.getForegroundColor("AiAssistant.UserMessage").getRGB()));
-      chatContent.append("; }");
-      chatContent.append(".assistant-bubble { background-color: ");
-      chatContent.append(ColorConverter.rgbToCss(ThemeEngine.getBackgroundColor("AiAssistant.AssistantMessage").getRGB()));
-      chatContent.append("; border-color: ");
-      chatContent.append(ColorConverter.rgbToCss(ThemeEngine.getForegroundColor("AiAssistant.AssistantMessage").getRGB()));
-      chatContent.append("; }");
-      chatContent.append(".sender { font-size: 12px; margin-bottom: 5px; opacity: 0.7; }");
+      StringBuilder html = new StringBuilder();
+      html.append("<!DOCTYPE html>");
+      html.append("<html><head>");
+      RGB chatViewBackground = ThemeEngine.getBackgroundColor("AiAssistant.ChatView").getRGB();
+      RGB chatViewText = ColorConverter.selectTextColorByBackgroundColor(chatViewBackground);
+      RGB userBackground = ThemeEngine.getBackgroundColor("AiAssistant.UserMessage").getRGB();
+      RGB assistantBackground = ThemeEngine.getBackgroundColor("AiAssistant.AssistantMessage").getRGB();
+      String assistantText = ColorConverter.rgbToCss(ColorConverter.selectTextColorByBackgroundColor(assistantBackground));
+
+      html.append("<style>");
+      html.append(":root { color-scheme: ");
+      html.append((chatViewText.red == 255) ? "dark" : "light");
+      html.append("; }");
+      html.append("body { font: 14px \"Metropolis Regular\", \"Segoe UI\", \"Liberation Sans\", \".AppleSystemUIFont\", Verdana, Helvetica, sans-serif; margin: 0; padding: 10px; background-color: ");
+      html.append(ColorConverter.rgbToCss(chatViewBackground));
+      html.append("; color: ");
+      html.append(ColorConverter.rgbToCss(chatViewText));
+      html.append("; }");
+      html.append("a { color: inherit; text-decoration: underline; }");
+      html.append(".message { margin-bottom: 15px; display: flex; }");
+      html.append(".user-message { justify-content: flex-end; }");
+      html.append(".assistant-message { justify-content: flex-start; }");
+      html.append(".bubble { max-width: 90%; padding: 8px 12px; border-radius: 8px; border: 1px solid; word-wrap: break-word; }");
+      html.append(".user-bubble { background-color: ");
+      html.append(ColorConverter.rgbToCss(userBackground));
+      html.append("; color: ");
+      html.append(ColorConverter.rgbToCss(ColorConverter.selectTextColorByBackgroundColor(userBackground)));
+      html.append("; border-color: ");
+      html.append(ColorConverter.rgbToCss(ThemeEngine.getForegroundColor("AiAssistant.UserMessage").getRGB()));
+      html.append("; }");
+      html.append(".assistant-bubble { background-color: ");
+      html.append(ColorConverter.rgbToCss(assistantBackground));
+      html.append("; color: ");
+      html.append(assistantText);
+      html.append("; border-color: ");
+      html.append(ColorConverter.rgbToCss(ThemeEngine.getForegroundColor("AiAssistant.AssistantMessage").getRGB()));
+      html.append("; }");
+      html.append(".sender { font-size: 12px; margin-bottom: 5px; opacity: 0.7; }");
       // Question card styles
-      chatContent.append(".question-card { background-color: #f8f9fa; border: 2px solid #0d6efd; border-radius: 12px; padding: 16px; margin: 15px 0; max-width: 80%; }");
-      chatContent.append(".question-header { font-weight: bold; color: #0d6efd; margin-bottom: 10px; font-size: 13px; }");
-      chatContent.append(".question-text { margin-bottom: 12px; }");
-      chatContent.append(".question-context { background-color: #e9ecef; padding: 8px 12px; border-radius: 4px; font-family: monospace; margin-bottom: 12px; white-space: pre-wrap; }");
-      chatContent.append(".question-buttons { display: flex; gap: 10px; margin-bottom: 8px; }");
-      chatContent.append(".question-btn { padding: 8px 20px; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 14px; }");
-      chatContent.append(".question-btn-positive { background-color: #198754; color: white; }");
-      chatContent.append(".question-btn-positive:hover { background-color: #157347; }");
-      chatContent.append(".question-btn-negative { background-color: #dc3545; color: white; }");
-      chatContent.append(".question-btn-negative:hover { background-color: #bb2d3b; }");
-      chatContent.append(".question-btn-option { background-color: #0d6efd; color: white; display: block; width: 100%; text-align: left; margin-bottom: 5px; }");
-      chatContent.append(".question-btn-option:hover { background-color: #0b5ed7; }");
-      chatContent.append(".question-timer { font-size: 12px; color: #6c757d; }");
-      chatContent.append(".question-answered { opacity: 0.6; }");
-      chatContent.append(".question-answered .question-buttons { display: none; }");
-      chatContent.append(".question-btn:disabled { opacity: 0.5; cursor: not-allowed; }");
+      html.append(".question-card { background-color: ");
+      html.append(ColorConverter.rgbToCss(assistantBackground));
+      html.append("; color: ");
+      html.append(assistantText);
+      html.append("; border: 2px solid #0d6efd; border-radius: 12px; padding: 16px; margin: 15px 0; max-width: 80%; }");
+      html.append(".question-header { font-weight: bold; margin-bottom: 10px; font-size: 13px; }");
+      html.append(".question-text { margin-bottom: 12px; }");
+      html.append(".question-context { background-color: rgba(127, 127, 127, 0.15); padding: 8px 12px; border-radius: 4px; font-family: monospace; margin-bottom: 12px; white-space: pre-wrap; }");
+      html.append(".question-buttons { display: flex; gap: 10px; margin-bottom: 8px; }");
+      html.append(".question-btn { padding: 8px 20px; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 14px; }");
+      html.append(".question-btn-positive { background-color: #198754; color: white; }");
+      html.append(".question-btn-positive:hover { background-color: #157347; }");
+      html.append(".question-btn-negative { background-color: #dc3545; color: white; }");
+      html.append(".question-btn-negative:hover { background-color: #bb2d3b; }");
+      html.append(".question-btn-option { background-color: #0d6efd; color: white; display: block; width: 100%; text-align: left; margin-bottom: 5px; }");
+      html.append(".question-btn-option:hover { background-color: #0b5ed7; }");
+      html.append(".question-timer { font-size: 12px; opacity: 0.7; }");
+      html.append(".question-answered { opacity: 0.6; }");
+      html.append(".question-answered .question-timer { opacity: 1; }");
+      html.append(".question-answered .question-buttons { display: none; }");
+      html.append(".question-btn:disabled { opacity: 0.5; cursor: not-allowed; }");
       // Tool call status styles
-      chatContent.append(".function-status { display: flex; align-items: center; gap: 8px; color: #555; }");
-      chatContent.append(".function-spinner { width: 16px; height: 16px; animation: spin 1s linear infinite; }");
-      chatContent.append("@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }");
-      chatContent.append("</style>");
-      chatContent.append("<script>");
-      chatContent.append("var questionTimers = {};");
-      chatContent.append("var answeredQuestions = {};");
-      chatContent.append("function answerQuestion(questionId, positive, selectedOption) {");
-      chatContent.append("  if (answeredQuestions[questionId]) return;");  // Prevent double-click
-      chatContent.append("  answeredQuestions[questionId] = true;");
-      chatContent.append("  if (questionTimers[questionId]) { clearInterval(questionTimers[questionId]); delete questionTimers[questionId]; }");
-      chatContent.append("  var card = document.getElementById('question_' + questionId);");
-      chatContent.append("  if (card) {");
-      chatContent.append("    card.classList.add('question-answered');");
-      chatContent.append("    var buttons = card.querySelectorAll('button');");
-      chatContent.append("    buttons.forEach(function(btn) { btn.disabled = true; });");
-      chatContent.append("    var timer = card.querySelector('.question-timer');");
-      chatContent.append("    if (timer) { timer.textContent = 'Answered'; }");
-      chatContent.append("  }");
-      chatContent.append("  window.javaCallback(questionId, positive, selectedOption);");
-      chatContent.append("}");
+      html.append(".function-status { display: flex; align-items: center; gap: 8px; opacity: 0.7; }");
+      html.append(".function-spinner { width: 16px; height: 16px; animation: spin 1s linear infinite; }");
+      html.append("@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }");
+      html.append("</style>");
+      html.append("<script>");
+      html.append("var questionTimers = {};");
+      html.append("var answeredQuestions = {};");
+      html.append("function answerQuestion(questionId, positive, selectedOption) {");
+      html.append("  if (answeredQuestions[questionId]) return;");  // Prevent double-click
+      html.append("  answeredQuestions[questionId] = true;");
+      html.append("  if (questionTimers[questionId]) { clearInterval(questionTimers[questionId]); delete questionTimers[questionId]; }");
+      html.append("  var card = document.getElementById('question_' + questionId);");
+      html.append("  if (card) {");
+      html.append("    card.classList.add('question-answered');");
+      html.append("    var buttons = card.querySelectorAll('button');");
+      html.append("    buttons.forEach(function(btn) { btn.disabled = true; });");
+      html.append("    var timer = card.querySelector('.question-timer');");
+      html.append("    if (timer) { timer.textContent = 'Answered'; }");
+      html.append("  }");
+      html.append("  window.javaCallback(questionId, positive, selectedOption);");
+      html.append("}");
       // Countdown is derived from an absolute deadline (milliseconds since epoch) so that throttled timers
       // or page reloads do not drift it; expiry itself is enforced on the Java side, here it only disables the card
-      chatContent.append("function startQuestionTimer(questionId, deadline) {");
-      chatContent.append("  if (questionTimers[questionId] || answeredQuestions[questionId]) return;");  // Prevent duplicate timers
-      chatContent.append("  var timerEl = document.getElementById('timer_' + questionId);");
-      chatContent.append("  if (!timerEl) return;");
-      chatContent.append("  function updateTimer() {");
-      chatContent.append("    var remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));");
-      chatContent.append("    var mins = Math.floor(remaining / 60);");
-      chatContent.append("    var secs = remaining % 60;");
-      chatContent.append("    timerEl.textContent = mins + ':' + (secs < 10 ? '0' : '') + secs;");
-      chatContent.append("    if (remaining <= 0) {");
-      chatContent.append("      clearInterval(questionTimers[questionId]);");
-      chatContent.append("      delete questionTimers[questionId];");
-      chatContent.append("      answeredQuestions[questionId] = true;");
-      chatContent.append("      var card = document.getElementById('question_' + questionId);");
-      chatContent.append("      if (card) {");
-      chatContent.append("        card.classList.add('question-answered');");
-      chatContent.append("        card.querySelectorAll('button').forEach(function(btn) { btn.disabled = true; });");
-      chatContent.append("        var timer = card.querySelector('.question-timer');");
-      chatContent.append("        if (timer) { timer.textContent = 'Expired'; }");
-      chatContent.append("      }");
-      chatContent.append("    }");
-      chatContent.append("  }");
-      chatContent.append("  updateTimer();");
-      chatContent.append("  questionTimers[questionId] = setInterval(updateTimer, 1000);");
-      chatContent.append("}");
-      chatContent.append("</script>");
-      chatContent.append("</head><body>");
-      chatContent.append("<div id='chat-container'>");
-      chatContent.append("</div>");
-      chatContent.append("</body></html>");
+      html.append("function startQuestionTimer(questionId, deadline) {");
+      html.append("  if (questionTimers[questionId] || answeredQuestions[questionId]) return;");  // Prevent duplicate timers
+      html.append("  var timerEl = document.getElementById('timer_' + questionId);");
+      html.append("  if (!timerEl) return;");
+      html.append("  function updateTimer() {");
+      html.append("    var remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));");
+      html.append("    var mins = Math.floor(remaining / 60);");
+      html.append("    var secs = remaining % 60;");
+      html.append("    timerEl.textContent = mins + ':' + (secs < 10 ? '0' : '') + secs;");
+      html.append("    if (remaining <= 0) {");
+      html.append("      clearInterval(questionTimers[questionId]);");
+      html.append("      delete questionTimers[questionId];");
+      html.append("      answeredQuestions[questionId] = true;");
+      html.append("      var card = document.getElementById('question_' + questionId);");
+      html.append("      if (card) {");
+      html.append("        card.classList.add('question-answered');");
+      html.append("        card.querySelectorAll('button').forEach(function(btn) { btn.disabled = true; });");
+      html.append("        var timer = card.querySelector('.question-timer');");
+      html.append("        if (timer) { timer.textContent = 'Expired'; }");
+      html.append("      }");
+      html.append("    }");
+      html.append("  }");
+      html.append("  updateTimer();");
+      html.append("  questionTimers[questionId] = setInterval(updateTimer, 1000);");
+      html.append("}");
+      html.append("</script>");
+      html.append("</head><body>");
+      html.append("<div id='chat-container'>");
+      return html.toString();
    }
 
    /**
@@ -607,9 +646,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
                            thinkingHtml +
                            "</div></div>";
 
-      // Insert before closing </div></body></html>
-      int insertPos = chatContent.lastIndexOf("</div></body></html>");
-      chatContent.insert(insertPos, messageHtml);
+      chatContent.append(messageHtml);
 
       updateBrowserContent();
       return messageId;
@@ -650,9 +687,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
                           escapedMessage +
                           "</div></div>";
 
-      // Insert before closing </div></body></html>
-      int insertPos = chatContent.lastIndexOf("</div></body></html>");
-      chatContent.insert(insertPos, messageHtml);
+      chatContent.append(messageHtml);
 
       updateBrowserContent();
    }
@@ -743,7 +778,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
    private void updateBrowserContent()
    {
       if (chatBrowser != null)
-         chatBrowser.setText(chatContent.toString());
+         chatBrowser.setText(createPageHeader() + chatContent + "</div></body></html>");
    }
 
    /**
@@ -763,7 +798,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
       {
          logger.error("Exception in Markdown renderer", e);
          html = "<div class=\"notification notification-error\">Markdown rendering error</div><div>Original document source:</div><code>" + escapeHtml(text) +
-               "</code></div></body></html>";
+               "</code>";
       }
       return html;
    }
@@ -791,7 +826,6 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
    {
       chatContent.setLength(0);
       messages.clear();
-      initializeHtmlTemplate();
       addAssistantMessage("Hello! I can help you with setting up your monitoring environment, day-to-day operations, and analyzing problems. Feel free to ask any questions!");
       lastSentContext = null; // Force context resend on next query
       updateContextUsage(null);
@@ -934,9 +968,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
       final long deadline = System.currentTimeMillis() + timeoutMs;
       html.append("<script>startQuestionTimer(").append(questionId).append(", ").append(deadline).append(");</script>");
 
-      // Insert before closing </div></body></html>
-      int insertPos = chatContent.lastIndexOf("</div></body></html>");
-      chatContent.insert(insertPos, html.toString());
+      chatContent.append(html);
 
       updateBrowserContent();
 

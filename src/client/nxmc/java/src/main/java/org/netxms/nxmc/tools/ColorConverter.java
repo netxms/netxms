@@ -521,10 +521,21 @@ public class ColorConverter
     */
 	public static Color selectTextColorByBackgroundColor(Color color, ColorCache cache)
 	{
-	   float arr[] = new float[3];
-	   arr[0] = color.getRed();
-      arr[1] = color.getGreen();
-      arr[2] = color.getBlue();
+      return cache.create(selectTextColorByBackgroundColor(color.getRGB()));
+	}
+
+   /**
+    * Select text color (black or white) based on relative luminance of background color.
+    *
+    * @param background background color
+    * @return proposed text color
+    */
+   public static RGB selectTextColorByBackgroundColor(RGB background)
+   {
+      float arr[] = new float[3];
+      arr[0] = background.red;
+      arr[1] = background.green;
+      arr[2] = background.blue;
 
       for(int i = 0; i < arr.length ; i++)
       {
@@ -536,8 +547,8 @@ public class ColorConverter
       }
       float l = (float)(0.2126 * arr[0] + 0.7152 * arr[1] + 0.0722 * arr[2]);
 
-      return l > 0.179 ? cache.create(rgbFromInt(0xFF000000)) : cache.create(rgbFromInt(0xFFFFFFFF));
-	}
+      return l > 0.179 ? new RGB(0, 0, 0) : new RGB(255, 255, 255);
+   }
 
    /**
     * Check if given color is dark (lighting below 50 in CIELAB color space)
