@@ -88,8 +88,26 @@ static bool ParseTerseLine(const wchar_t *line, TerseRecord *record)
 }
 
 /**
+ * Check if line of command output is RouterOS error message (unknown command because of missing package,
+ * insufficient user permissions, etc.)
+ */
+static bool IsErrorMessage(const wchar_t *line)
+{
+   static const wchar_t *prefixes[] = { L"bad command name", L"syntax error", L"expected ", L"not enough permissions", L"failure:", L"no such item", L"input does not match" };
+   while (iswspace(*line))
+      line++;
+   for(size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++)
+   {
+      if (!wcsncmp(line, prefixes[i], wcslen(prefixes[i])))
+         return true;
+   }
+   return false;
+}
+
+/**
  * Execute RouterOS command and parse "print terse" output. Uses SSH command channel if available,
- * interactive channel otherwise. Returns nullptr if command cannot be executed.
+ * interactive channel otherwise. Returns nullptr if command cannot be executed or is rejected by device,
+ * so callers do not mistake error message for empty list.
  */
 ObjectArray<TerseRecord> *ExecuteTersePrint(DeviceContext *context, const char *command)
 {
@@ -119,9 +137,20 @@ ObjectArray<TerseRecord> *ExecuteTersePrint(DeviceContext *context, const char *
    {
       auto record = new TerseRecord();
       if (ParseTerseLine(lines->get(i), record))
+      {
          records->add(record);
+      }
       else
+      {
          delete record;
+         if (IsErrorMessage(lines->get(i)))
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, L"ExecuteTersePrint: command \"%hs\" rejected by device (%s)", command, lines->get(i));
+            delete records;
+            delete lines;
+            return nullptr;
+         }
+      }
    }
    delete lines;
    return records;

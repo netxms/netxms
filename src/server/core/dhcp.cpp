@@ -376,13 +376,13 @@ DataCollectionError Node::getDhcpScopeMetric(const wchar_t *name, wchar_t *buffe
 
 /**
  * Check if node is a DHCP server (configuration poll). DHCP information is checked via agent first and then
- * via network device driver. Capability is kept unchanged if neither source could be checked or
- * one of them failed with communication error.
+ * via network device driver. Capability is cleared only when every source gives definite negative answer
+ * (DCE_NOT_SUPPORTED) and all transports normally available for the node were usable in this poll. Any other
+ * error (communication error, device rejecting command, etc.) keeps capability unchanged.
  */
 bool Node::confPollDhcpServer(NodeDeviceContext *deviceContext)
 {
    const wchar_t *source = nullptr;
-   bool definitelyNot = false;
    bool unknown = false;
 
    if ((m_capabilities & NC_IS_NATIVE_AGENT) && !(m_flags & NF_DISABLE_NXCP))
@@ -391,25 +391,32 @@ bool Node::confPollDhcpServer(NodeDeviceContext *deviceContext)
       DataCollectionError rc = getTableFromAgent(L"DHCP.Scopes", &table);
       if (rc == DCE_SUCCESS)
          source = L"agent";
-      else if (rc == DCE_COMM_ERROR)
+      else if (rc != DCE_NOT_SUPPORTED)
          unknown = true;
-      else
-         definitelyNot = true;
    }
 
    if (source == nullptr)
    {
+      DataCollectionError rc = DCE_NOT_SUPPORTED;
       auto driver = getUsableDriverWithData(deviceContext);
       if (driver.first != nullptr)
       {
          ObjectArray<DhcpScopeInfo> scopes(0, 16, Ownership::True);
-         DataCollectionError rc = driver.first->getDhcpScopes(deviceContext, this, driver.second.get(), &scopes);
+         rc = driver.first->getDhcpScopes(deviceContext, this, driver.second.get(), &scopes);
          if (rc == DCE_SUCCESS)
             source = driver.first->getName();
-         else if (rc == DCE_COMM_ERROR)
+      }
+      if (rc == DCE_NOT_SUPPORTED)
+      {
+         // Transport that failed in this poll (for example SSH timeout) is not in configuration poll's
+         // device context, so driver may report "not supported" only because it cannot reach the device
+         NodeDeviceContext fullContext(self());
+         if (deviceContext->getAvailableTransports() != fullContext.getAvailableTransports())
             unknown = true;
-         else
-            definitelyNot = true;
+      }
+      else if (rc != DCE_SUCCESS)
+      {
+         unknown = true;
       }
    }
 
@@ -424,7 +431,7 @@ bool Node::confPollDhcpServer(NodeDeviceContext *deviceContext)
       sendPollerMsg(L"   DHCP server information is available from %s", source);
       nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): DHCP server information is available from %s", m_name, source);
    }
-   else if (definitelyNot && !unknown)
+   else if (!unknown)
    {
       if (m_capabilities & NC_IS_DHCP_SERVER)
          hasChanges = true;

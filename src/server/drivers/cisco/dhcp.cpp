@@ -167,6 +167,27 @@ static void ParsePools(const StringList& lines, ObjectArray<DhcpScopeInfo> *scop
 }
 
 /**
+ * Check if device rejected command. IOS reports errors in lines starting with % (like "% Invalid input detected"
+ * when command is not available in current privilege level, or "% Authorization failed"), while AAA command
+ * authorization failure is reported as "Command authorization failed."
+ */
+static bool IsCommandRejected(const StringList& lines, const char *command)
+{
+   for(int i = 0; i < lines.size(); i++)
+   {
+      const wchar_t *line = lines.get(i);
+      while (iswspace(*line))
+         line++;
+      if ((*line == L'%') || (wcsstr(line, L"authorization failed") != nullptr))
+      {
+         nxlog_debug_tag(DEBUG_TAG_CISCO, 5, L"Command \"%hs\" rejected by device (%s)", command, line);
+         return true;
+      }
+   }
+   return false;
+}
+
+/**
  * Read DHCP pools from IOS device
  */
 static DataCollectionError ReadPools(SSHInteractiveChannel *ssh, ObjectArray<DhcpScopeInfo> *scopes)
@@ -174,6 +195,8 @@ static DataCollectionError ReadPools(SSHInteractiveChannel *ssh, ObjectArray<Dhc
    unique_ptr<StringList> lines(ssh->executeCommand("show ip dhcp pool"));
    if (lines == nullptr)
       return DCE_COMM_ERROR;
+   if (IsCommandRejected(*lines, "show ip dhcp pool"))
+      return DCE_COLLECTION_ERROR;
    ParsePools(*lines, scopes);
    return DCE_SUCCESS;
 }
@@ -363,6 +386,8 @@ static DataCollectionError ReadBindings(SSHInteractiveChannel *ssh, const Object
    unique_ptr<StringList> lines(ssh->executeCommand("show ip dhcp binding"));
    if (lines == nullptr)
       return DCE_COMM_ERROR;
+   if (IsCommandRejected(*lines, "show ip dhcp binding"))
+      return DCE_COLLECTION_ERROR;
    ParseBindings(*lines, scopes, leases);
    return DCE_SUCCESS;
 }

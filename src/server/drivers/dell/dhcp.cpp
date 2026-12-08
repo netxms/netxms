@@ -110,7 +110,7 @@ static DataCollectionError ReadDhcpData(SNMP_Transport *snmp, ObjectArray<DhcpSc
    uint32_t adminMode = 0;
    uint32_t rc = SnmpGetEx(snmp, { DNOS_DHCP_MIB, 1, 1, 0 }, &adminMode, sizeof(uint32_t), 0);
    if (rc != SNMP_ERR_SUCCESS)
-      return (rc == SNMP_ERR_TIMEOUT) ? DCE_COMM_ERROR : DCE_NOT_SUPPORTED;
+      return (rc == SNMP_ERR_NO_OBJECT) ? DCE_NOT_SUPPORTED : DCE_COMM_ERROR;
 
    std::map<uint32_t, DnosPool> pools;
    rc = WalkPoolColumn(snmp, 2, 2, [&pools] (uint32_t index, SNMP_Variable *v) -> void

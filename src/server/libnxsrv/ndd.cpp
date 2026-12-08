@@ -2079,6 +2079,10 @@ shared_ptr<ArpCache> NetworkDeviceDriver::getArpCache(DeviceContext *context, Dr
  * device context (for example, SNMP for pool statistics with fallback to CLI over SSH), and must check
  * availability of transports not declared as required. Scopes should be identified by network address in
  * "address/bits" form (see DhcpScopeInfo::setNetwork), so they match scopes reported by agents.
+ * DCE_NOT_SUPPORTED is treated by configuration poll as definite answer and clears DHCP server capability
+ * of the node, so it should be returned only when the device has no DHCP server configured or no transport
+ * needed to read DHCP information is available in the context. Errors that leave the answer unknown (timeout,
+ * SNMP authentication error, command rejected by device) should be reported with another error code.
  * Default implementation returns DCE_NOT_SUPPORTED.
  *
  * @param context device context
