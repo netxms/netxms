@@ -226,10 +226,26 @@ DataCollectionError Node::getDhcpLeases(const wchar_t *scopeId, ObjectArray<Dhcp
    rc = driver.first->getDhcpLeases(&context, this, driver.second.get(), leases);
    if ((rc == DCE_SUCCESS) && (scopeId != nullptr))
    {
+      // Scope IDs are matched case insensitively, same as agents do
       for(int i = leases->size() - 1; i >= start; i--)
       {
-         if (wcscmp(leases->get(i)->scopeId, scopeId))
+         if (wcsicmp(leases->get(i)->scopeId, scopeId))
             leases->remove(i);
+      }
+
+      // Agents report unknown scope as non-existing instance, so do the same for device driver. Scope without
+      // leases is told apart from unknown scope by scope list.
+      if (leases->size() == start)
+      {
+         shared_ptr<ObjectArray<DhcpScopeInfo>> scopes;
+         if (getCachedDhcpScopes(&scopes) == DCE_SUCCESS)
+         {
+            bool found = false;
+            for(int i = 0; (i < scopes->size()) && !found; i++)
+               found = !wcsicmp(scopes->get(i)->id, scopeId);
+            if (!found)
+               rc = DCE_NO_SUCH_INSTANCE;
+         }
       }
    }
    nxlog_debug_tag(DEBUG_TAG, 5, L"Node::getDhcpLeases(%s [%u]): DHCP leases read from device driver %s (%hs, %d leases)",
