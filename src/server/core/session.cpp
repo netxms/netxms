@@ -15501,11 +15501,16 @@ void ClientSession::getDhcpLeases(const NXCPMessage& request)
    shared_ptr<Node> node = findDhcpServerNode(request, &response);
    if (node != nullptr)
    {
-      wchar_t scopeId[256] = L"";
+      // Leases from all scopes are requested by omitting scope ID; empty scope ID is passed on and rejected as non-existing scope
+      wchar_t scopeId[256];
+      const wchar_t *scopeFilter = nullptr;
       if (request.isFieldExist(VID_SCOPE_ID))
+      {
          request.getFieldAsString(VID_SCOPE_ID, scopeId, 256);
+         scopeFilter = scopeId;
+      }
       ObjectArray<DhcpLeaseInfo> leases(0, 256, Ownership::True);
-      uint32_t rcc = RCCFromDhcpReadError(node->getDhcpLeases((scopeId[0] != 0) ? scopeId : nullptr, &leases));
+      uint32_t rcc = RCCFromDhcpReadError(node->getDhcpLeases(scopeFilter, &leases));
       if (rcc == RCC_SUCCESS)
       {
          uint32_t fieldId = VID_ELEMENT_LIST_BASE;
