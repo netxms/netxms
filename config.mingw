@@ -12,7 +12,8 @@
 # Build Options
 #####################################################################
 
-# Set to 1 for debug build (includes debug symbols, no optimization)
+# Set to 1 for debug build (no optimization). Both build types write a PDB
+# next to each image, except with the Windows XP profile.
 DEBUG = 0
 
 # Unicode build (always enabled for Windows)
@@ -254,6 +255,12 @@ COMMON_CFLAGS += -O2 -DNDEBUG
 BUILD_TYPE = Release
 endif
 
+# CodeView debug info for the per-image PDBs; the XP toolchain (GCC + GNU ld)
+# cannot produce PDBs
+ifeq ($(WINXP),0)
+COMMON_CFLAGS += -g -gcodeview
+endif
+
 #####################################################################
 # Common C++ Flags
 #####################################################################
@@ -269,6 +276,15 @@ COMMON_LDFLAGS = -Wl,--enable-auto-import
 # Strip symbols in release builds
 ifeq ($(DEBUG),0)
 COMMON_LDFLAGS += -s
+endif
+
+# PDB named after the full image name (mssql.nsm.pdb and mssql.ddr.pdb must not
+# collide), with only its file name stored in the image. The doubled $ makes the
+# export to sub-makes pass a literal $@, which each leaf link expands to its own
+# target; a dispatcher that assigns COMMON_LDFLAGS or LDFLAGS before it recurses
+# would expand it to the dispatcher's target instead.
+ifeq ($(WINXP),0)
+COMMON_LDFLAGS += -Wl,--pdb=$$@.pdb -Wl,--Xlink=-pdbaltpath:$$(@F).pdb
 endif
 
 #####################################################################

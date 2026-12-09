@@ -114,9 +114,18 @@ mingw32-make -f Makefile.w32 install
 Edit `config.mingw`:
 
 ```makefile
-DEBUG = 1    # Debug build (symbols, no optimization)
-DEBUG = 0    # Release build (optimized, symbols stripped)
+DEBUG = 1    # Debug build (no optimization)
+DEBUG = 0    # Release build (optimized)
 ```
+
+Both build types compile CodeView debug information and write a PDB next to each
+image, named after the full image name: `nxcore.dll.pdb`, `netxmsd.exe.pdb`,
+`mssql.nsm.pdb`. The image stores only the PDB file name. The Windows XP profile
+(`config.mingw.xp`) writes no PDBs: its toolchain cannot produce them.
+
+Object files do not depend on compiler flags: the first build after the debug
+flags change (for example, the first build of a version that added the PDBs) must
+start from a clean output tree.
 
 ### Components
 
@@ -200,6 +209,7 @@ mingw32-make -f Makefile.w32 all-arch     # Build all architectures
 mingw32-make -f Makefile.w32 clean        # Remove build artifacts
 mingw32-make -f Makefile.w32 install      # Install to PREFIX
 mingw32-make -f Makefile.w32 test         # Build and run the unit test suite
+mingw32-make -f Makefile.w32 debug-bundle # Zip images, PDBs and SDK DLLs for dump analysis
 mingw32-make -f Makefile.w32 version      # Show version info
 mingw32-make -f Makefile.w32 help         # Show help
 ```
@@ -247,6 +257,47 @@ holding its `*.nxsl` scripts as an argument (`.\tests\test-libnxsl`).
 
 `test-libnxdb` is built but not part of the suite — it connects to live
 MySQL/Oracle instances and must be started manually.
+
+## Debug Bundle and Minidump Analysis
+
+Installers do not ship PDBs. To analyze a minidump of `netxmsd.exe` or
+`nxagentd.exe`, keep the debug bundle of the exact build that made the
+installer:
+
+```cmd
+mingw32-make -f Makefile.w32 debug-bundle
+```
+
+Run it after `all`, with the same `CONFIG`, `ARCH`, `PLATFORM` and `DEBUG`. It
+writes `out\netxms-<version>-<platform>-<type>-debug-bundle.zip`, one flat folder
+with:
+
+- every image in `out\<platform>\<type>\bin` and its PDB
+- the `*.dll` and `*.exe` files at the top of `src\install\files\windows\<arch>`
+  and in its `CRT` folder: the SDK DLLs that the installers ship
+
+The target fails when an image has no PDB, when the SDK folder is missing, when
+two files have the same name, and for the Windows XP profile. `clean` visits only
+the components that are enabled at the time, so build each component set
+(`BUILD_EE`, `BUILD_ATM`) in its own clean output tree. The bundle of a build with
+private components contains their code: keep it internal.
+
+A debugger matches an image to a dump module by the GUID and age that the linker
+writes into the image, so only the bundle of the same build works. lldb (macOS,
+or the llvm-mingw lldb on Windows) needs each PDB in the same folder as its image.
+Unpack the bundle, then in a new lldb session:
+
+```
+(lldb) settings set target.exec-search-paths "/absolute/path/to/unpacked-bundle"
+(lldb) target create --core "/absolute/path/to/netxmsd.dmp"
+(lldb) image list
+(lldb) bt all
+```
+
+`image list` shows a local path for each matched module. A module still listed
+with its `C:\` path is a placeholder: its image is not from this build. A thread
+that stops in a Windows system DLL (`ntdll.dll`, `kernel32.dll`) needs that exact
+DLL too, from the customer host or from the Microsoft symbol server.
 
 ## Troubleshooting
 
