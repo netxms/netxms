@@ -5,6 +5,6 @@
 
 DRIVER = nxagent
 SOURCES = $(wildcard *.cpp)
-DRV_LIBS = -lnxsrv
+DRV_LIBS = -lnxsrv $(SSL_LIBS)
 
 include $(TOPDIR)/src/server/ncdrivers/ncdrv-common.mk
