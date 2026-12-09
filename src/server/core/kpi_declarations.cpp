@@ -176,8 +176,12 @@ int32_t GetFacilityLocalDay(const Facility& facility, time_t t)
    }
    else
    {
+#if HAVE_LOCALTIME_R
       struct tm buffer;
       struct tm *local = localtime_r(&t, &buffer);
+#else
+      struct tm *local = localtime(&t);
+#endif
       year = local->tm_year + 1900;
       month = local->tm_mon + 1;
       day = local->tm_mday;
