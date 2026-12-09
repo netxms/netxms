@@ -187,7 +187,7 @@ Begin
   End Else Begin
     Result := TRUE;
   End;
-  
+
   // Initial values for installation data
   serverName := '';
   sbBind9 := 'FALSE';
@@ -222,7 +222,7 @@ Begin
 
   If Not ignorePrevData Then
     LoadPreviousData;
-  
+
   // Parse command line parameters
   nCount := ParamCount;
   For i := 1 To nCount Do Begin
