@@ -29,7 +29,8 @@ import org.slf4j.LoggerFactory;
 public enum DhcpLeaseType
 {
    DYNAMIC(0),
-   RESERVATION(1);
+   RESERVATION(1),
+   UNKNOWN(-1);
 
    private static Logger logger = LoggerFactory.getLogger(DhcpLeaseType.class);
    private static Map<Integer, DhcpLeaseType> lookupTable = new HashMap<Integer, DhcpLeaseType>();
@@ -75,7 +76,7 @@ public enum DhcpLeaseType
       if (element == null)
       {
          logger.warn("Unknown element " + value);
-         return DYNAMIC; // fall-back
+         return UNKNOWN; // fall-back
       }
       return element;
    }

@@ -129,7 +129,7 @@ public class DhcpLeaseLabelProvider extends LabelProvider implements ITableLabel
    public String getTypeName(DhcpLease lease)
    {
       int t = lease.getType().getValue();
-      return ((t >= 0) && (t < typeNames.length)) ? typeNames[t] : "";
+      return ((t >= 0) && (t < typeNames.length)) ? typeNames[t] : i18n.tr("Unknown");
    }
 
    /**
