@@ -82,6 +82,10 @@ public class DhcpView extends ObjectView
    private SortableTableViewer scopeViewer;
    private SortableTableViewer leaseViewer;
    private int leaseListUnavailableMessageId = 0;
+   private int leaseErrorMessageId = 0;
+   private volatile int scopeRequestId = 0; // Incremented on each scope list request, so results of superseded requests are discarded
+   private volatile int leaseRequestId = 0; // Incremented on each lease list request, so results of superseded requests are discarded
+   private Action actionShowAllLeases;
    private Action actionCopyScopes;
    private Action actionCopyLeases;
    private Action actionExportScopes;
@@ -170,6 +174,14 @@ public class DhcpView extends ObjectView
       actionExportScopes = new ExportToCsvAction(this, scopeViewer, false);
       actionExportLeases = new ExportToCsvAction(this, leaseViewer, true);
       actionExportAllLeases = new ExportToCsvAction(this, leaseViewer, false);
+
+      actionShowAllLeases = new Action(i18n.tr("Show leases from &all scopes")) {
+         @Override
+         public void run()
+         {
+            scopeViewer.setSelection(StructuredSelection.EMPTY);
+         }
+      };
    }
 
    /**
@@ -185,6 +197,8 @@ public class DhcpView extends ObjectView
       menuMgr.addMenuListener((m) -> {
          if (scopes)
          {
+            m.add(actionShowAllLeases);
+            m.add(new Separator());
             m.add(actionCopyScopes);
             m.add(actionExportScopes);
          }
@@ -205,6 +219,8 @@ public class DhcpView extends ObjectView
    @Override
    protected void fillLocalMenu(IMenuManager manager)
    {
+      manager.add(actionShowAllLeases);
+      manager.add(new Separator());
       manager.add(actionExportScopes);
       manager.add(new Separator());
       manager.add(actionExportAllLeases);
@@ -235,6 +251,9 @@ public class DhcpView extends ObjectView
    @Override
    protected void onObjectChange(AbstractObject object)
    {
+      // Discard results of requests still running for previous object
+      scopeRequestId++;
+      leaseRequestId++;
       selectedScopeId = null;
       scopeViewer.setInput(new Object[0]);
       leaseViewer.setInput(new Object[0]);
@@ -254,12 +273,26 @@ public class DhcpView extends ObjectView
 
       clearMessages();
       leaseListUnavailableMessageId = 0;
+      leaseErrorMessageId = 0;
+      final int requestId = ++scopeRequestId;
       new Job(i18n.tr("Reading DHCP scopes"), this) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
-            final List<DhcpScope> scopes = session.getDhcpScopes(objectId);
+            final List<DhcpScope> scopes;
+            try
+            {
+               scopes = session.getDhcpScopes(objectId);
+            }
+            catch(Exception e)
+            {
+               if (requestId != scopeRequestId)
+                  return; // Superseded by newer request
+               throw e;
+            }
             runInUIThread(() -> {
+               if (requestId != scopeRequestId)
+                  return;
                scopeInputUpdate = true;
                try
                {
@@ -313,6 +346,12 @@ public class DhcpView extends ObjectView
          return;
 
       final String scopeId = selectedScopeId;
+      final int requestId = ++leaseRequestId;
+      if (leaseErrorMessageId != 0)
+      {
+         deleteMessage(leaseErrorMessageId);
+         leaseErrorMessageId = 0;
+      }
       new Job(i18n.tr("Reading DHCP leases"), this) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
@@ -322,20 +361,30 @@ public class DhcpView extends ObjectView
             {
                leases = session.getDhcpLeases(objectId, scopeId);
             }
-            catch(NXCException e)
+            catch(Exception e)
             {
-               // Device provides scope information but no lease list (for example, SNMP-only network device)
-               if (e.getErrorCode() != RCC.DCI_NOT_SUPPORTED)
-                  throw e;
+               if (requestId != leaseRequestId)
+                  return; // Superseded by newer request
                runInUIThread(() -> {
+                  if (requestId != leaseRequestId)
+                     return;
                   leaseViewer.setInput(new Object[0]);
-                  if (leaseListUnavailableMessageId == 0)
-                     leaseListUnavailableMessageId = addMessage(MessageArea.INFORMATION, i18n.tr("Lease list is not available for this DHCP server"));
+                  if ((e instanceof NXCException) && (((NXCException)e).getErrorCode() == RCC.DCI_NOT_SUPPORTED))
+                  {
+                     // Device provides scope information but no lease list (for example, SNMP-only network device)
+                     if (leaseListUnavailableMessageId == 0)
+                        leaseListUnavailableMessageId = addMessage(MessageArea.INFORMATION, i18n.tr("Lease list is not available for this DHCP server"));
+                  }
+                  else
+                  {
+                     // Error is shown until next lease list request
+                     leaseErrorMessageId = addMessage(MessageArea.ERROR, getErrorMessage() + ": " + e.getLocalizedMessage());
+                  }
                });
                return;
             }
             runInUIThread(() -> {
-               if ((scopeId == null) ? (selectedScopeId == null) : scopeId.equals(selectedScopeId))
+               if (requestId == leaseRequestId)
                   leaseViewer.setInput(leases.toArray());
             });
          }
