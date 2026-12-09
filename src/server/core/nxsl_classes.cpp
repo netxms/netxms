@@ -1208,8 +1208,10 @@ NXSL_METHOD_DEFINITION(NetObj, writeMaintenanceJournal)
       return NXSL_ERR_NOT_STRING;
 
    NetObj *thisObject = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
-   *result = vm->createValue(AddMaintenanceJournalRecord(thisObject->getId(), vm->getUserId(), argv[0]->getValueAsCString()));
-   vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Maintenance journal record for object %s added by script", thisObject->getName());
+   bool success = AddMaintenanceJournalRecord(thisObject->getId(), vm->getUserId(), argv[0]->getValueAsCString());
+   if (success)
+      vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Maintenance journal record for object %s added by script", thisObject->getName());
+   *result = vm->createValue(success);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -1824,11 +1826,13 @@ NXSL_METHOD_DEFINITION(DataCollectionTarget, applyTemplate)
       return 0;
    }
 
-   templateObject->applyToTarget(thisObject);
-   vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Template %s [%u] applied to %s %s [%u] by script",
-      templateObject->getName(), templateObject->getId(), thisObject->getObjectClassName(), thisObject->getName(), thisObject->getId());
-
-   *result = vm->createValue(true);
+   bool success = templateObject->applyToTarget(thisObject);
+   if (success)
+   {
+      vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Template %s [%u] applied to %s %s [%u] by script",
+         templateObject->getName(), templateObject->getId(), thisObject->getObjectClassName(), thisObject->getName(), thisObject->getId());
+   }
+   *result = vm->createValue(success);
    return 0;
 }
 
@@ -7513,11 +7517,13 @@ NXSL_METHOD_DEFINITION(Template, applyTo)
       return 0;
    }
 
-   thisObject->applyToTarget(target);
-   vm->writeAuditLog(AUDIT_OBJECTS, true, target->getId(), L"Template %s [%u] applied to %s %s [%u] by script",
-      thisObject->getName(), thisObject->getId(), target->getObjectClassName(), target->getName(), target->getId());
-
-   *result = vm->createValue(true);
+   bool success = thisObject->applyToTarget(target);
+   if (success)
+   {
+      vm->writeAuditLog(AUDIT_OBJECTS, true, target->getId(), L"Template %s [%u] applied to %s %s [%u] by script",
+         thisObject->getName(), thisObject->getId(), target->getObjectClassName(), target->getName(), target->getId());
+   }
+   *result = vm->createValue(success);
    return 0;
 }
 
