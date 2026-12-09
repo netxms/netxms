@@ -57,6 +57,7 @@ void TestObjectHierarchy();
 void TestRecommission();
 void TestSampleAttributes();
 void TestSshKeys();
+void TestSubnetBinding();
 void TestUserGroups();
 
 /**
@@ -285,6 +286,7 @@ int main(int argc, char *argv[])
    TestKpiBindingResolution();
    TestKpiFacilityDeclarations();
    TestSshKeys();
+   TestSubnetBinding();
    TestUserGroups();
 
    SetTestFailureHook(nullptr);

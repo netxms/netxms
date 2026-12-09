@@ -89,17 +89,18 @@ Server core: `src/server/core/interface.cpp`, `node.cpp`.
 
 `Node::checkSubnetBinding`: the initial address collection iterates a `getChildren(OBJECT_INTERFACE)` copy. The final scan uses a `getParents(OBJECT_SUBNET)` copy, which also keeps the subnets alive through unlink and recalculation (today the unlink list holds raw pointers after the unlock); the child list lock in the final scan is dropped because the scan only uses the address list prepared earlier. The bad-netmask event uses the interface reference found earlier for the same address instead of a second `findInterfaceByIP()` that is dereferenced without a null check.
 
-- [ ] `setPeer` holds no parent list lock while it reads interface properties
-- [ ] `confPollEthernetIP` and the two `checkSubnetBinding` scans hold no relation lock across properties of other objects or network probes; subnets in the unlink list are owned references
-- [ ] `test-server` case: a node with an interface address in subnet A, linked to subnet A and to a disjoint subnet B; after `checkSubnetBinding()` the node is still a child of A and A a parent of the node, and B no longer has the node as child nor the node B as parent
-- [ ] gate passes, new case shown by name
-- [ ] commit ending with `(issue #4254)`
+- [x] `setPeer` holds no parent list lock while it reads interface properties
+- [x] `confPollEthernetIP` and the two `checkSubnetBinding` scans hold no relation lock across properties of other objects or network probes; subnets in the unlink list are owned references
+- [x] `test-server` case: a node with an interface address in subnet A, linked to subnet A and to a disjoint subnet B; after `checkSubnetBinding()` the node is still a child of A and A a parent of the node, and B no longer has the node as child nor the node B as parent (`tests/test-server/subnet_binding.cpp`)
+- ➕ the test creates and links both subnets itself: `InetAddress::parse()` gives an IPv4 host address a /32 mask, and `createNewInterface()` creates a subnet only when `getHostBits() > 1`; the node's primary address is outside both subnets, so only the interface address can keep the correct binding
+- [x] gate passes, new case shown by name
+- [x] commit ending with `(issue #4254)`
 
 ### Task 5: File the follow-up issues
 
 GitHub `netxms/netxms`, milestone 7.1.0, no customer names. One issue for each out-of-scope item under Decisions and scope, with the lock pair and the functions on both sides as listed there. Each draft, and the comment that adds the issue numbers to GH 4254, is reviewed with `/webrev` and posted only after the user's go-ahead.
 
-- [ ] follow-up issues filed; GH 4254 comment lists them
+- [x] follow-up issues filed; GH 4254 comment lists them: #4261, #4262, #4263, #4264, #4265, #4266, #4267
 
 ### Task 6: Manual verification
 
@@ -114,7 +115,16 @@ Test server built from the branch, debug tags `obj.relations` 7, `poll.autobind`
 - Peer change: `Interface.setPeer` from NXSL posts one `SYS_IF_PEER_CHANGED` per parent node with the local MAC and IP and the remote interface fields. The access point overload is reached only from `Node::topologyPoll` with a discovered AP (remote interface fields are the AP ID, index 1, name eth0); run it if an AP is available, otherwise note it as not exercised.
 - EtherNet/IP alternate address scan (failed primary probe, no explicit EtherNet/IP address, no proxy, a responding alternate interface address) selects the alternate address, or the result notes that the environment could not exercise it.
 
-- [ ] all cases pass or are noted as not exercised; results recorded in this plan
+- [x] all cases pass or are noted as not exercised; results recorded in this plan
+- ⚠️ tandem run results, on a disposable SQLite server from the scratch prefix (loopback, WebAPI on 18000):
+  - Publish, WebAPI subscriber: a script created a container with a child container and two nodes; the `/v1/objects/changes/stream` WebSocket received the new container, its child, the parent service root, both nodes, their fake interfaces and the new subnet. Passed.
+  - Peer change: `Interface.setPeer` between the two fake interfaces posted one `SYS_IF_PEER_CHANGED` per parent node (both directions); parameters had the local first IP (192.0.2.1) and the remote node, interface ID, index, name and IP (192.0.2.2), swapped in the reciprocal event. Passed, except that both fake interfaces have MAC 00:00:00:00:00:00, so the run shows the MAC fields are present but cannot tell local from remote MAC selection.
+  - NXSL `parents` on a node created by the script returned its subnet and container. Passed (order and access filtering are in `nxsl_parents.cpp`).
+  - NXCP login object sync: a Java client (7.1-SNAPSHOT jars from the local Maven cache) logged in on the client port and `syncObjects()` returned 149 objects, including the container, child and both nodes created by the script. Passed.
+  - Policy order: with a scratch `nxagentd` on the management node (agent port 14750), templates A and B with one agent configuration policy each, cluster C bound to B then A, the node added to C and A applied directly, a configuration poll printed "Scheduling deployment policy pol-B from template manual-tB", then pol-A from manual-tA twice. Order B, A, A. Passed.
+  - Convergence, partial (sequential, not concurrent with polls): after that poll the agent had both policies; after removing A from the node and the node from C, the agent had no policies after the next configuration poll. Concurrent bind/unbind during polls was not run.
+  - Cluster smoke, partial: configuration and status poll of a cluster with two members, enter and leave maintenance on the cluster, five status polls in a second thread while one member was deleted; all completed, no watchdog "Not responding". The order of delete and polls was not controlled.
+- Not exercised: cluster aggregation with resource-bound DCIs (item and table) and the detached-member debugger case (needs a cluster with resources and collected DCI values), concurrent bind/unbind convergence. Hardware-dependent, not exercised: AP peer overload (needs a discovered access point), EtherNet/IP alternate address scan (needs an EtherNet/IP device). Linux CI, Windows build and Maven integration tests are open before the stable-7.0 cherry-pick.
 
 ## Post-Completion
 

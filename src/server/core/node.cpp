@@ -7250,13 +7250,10 @@ bool Node::confPollEthernetIP(StructArray<FirmwareInfo> *firmware)
       if ((identity == nullptr) && !m_eipAddress.isValidUnicast())
       {
          nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("ConfPoll(%s): EtherNet/IP not responding on primary address, scanning interface addresses"), m_name);
-         readLockChildList();
-         for (int i = 0; (i < getChildList().size()) && (identity == nullptr); i++)
+         unique_ptr<SharedObjectArray<NetObj>> interfaces = getChildren(OBJECT_INTERFACE);
+         for (int i = 0; (i < interfaces->size()) && (identity == nullptr); i++)
          {
-            if (getChildList().get(i)->getObjectClass() != OBJECT_INTERFACE)
-               continue;
-            auto iface = static_cast<Interface*>(getChildList().get(i));
-            InetAddressList addrList = iface->getIpAddressList();
+            InetAddressList addrList = static_cast<Interface*>(interfaces->get(i))->getIpAddressList();
             for (int j = 0; j < addrList.size(); j++)
             {
                InetAddress addr = addrList.get(j);
@@ -7278,7 +7275,6 @@ bool Node::confPollEthernetIP(StructArray<FirmwareInfo> *firmware)
                }
             }
          }
-         unlockChildList();
       }
    }
 
@@ -15935,14 +15931,10 @@ void Node::checkSubnetBinding()
 
    // Build consolidated IP address list
    InetAddressList addrList;
-   readLockChildList();
-   for(int n = 0; n < getChildList().size(); n++)
+   unique_ptr<SharedObjectArray<NetObj>> interfaces = getChildren(OBJECT_INTERFACE);
+   for(const shared_ptr<NetObj>& curr : *interfaces)
    {
-      NetObj *curr = getChildList().get(n);
-      if (curr->getObjectClass() != OBJECT_INTERFACE)
-         continue;
-
-      Interface *iface = static_cast<Interface*>(curr);
+      Interface *iface = static_cast<Interface*>(curr.get());
       if (iface->isExcludedFromTopology())
          continue;
 
@@ -15956,7 +15948,6 @@ void Node::checkSubnetBinding()
          }
       }
    }
-   unlockChildList();
 
    // Check if we have subnet bindings for all interfaces
    nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"Checking subnet bindings for node %s [%u]", m_name, m_id);
@@ -16047,7 +16038,6 @@ void Node::checkSubnetBinding()
       // Check if subnet mask is correct on interface
       if ((pSubnet != nullptr) && (pSubnet->getIpAddress().getMaskBits() != addr.getMaskBits()) && (addr.getHostBits() > 0))
       {
-         shared_ptr<Interface> iface = findInterfaceByIP(addr);
          EventBuilder(EVENT_INCORRECT_NETMASK, m_id)
             .param(_T("interfaceObjectId"), iface->getId(), EventBuilder::OBJECT_ID_FORMAT)
             .param(_T("interfaceIndex"), iface->getIfIndex())
@@ -16082,46 +16072,39 @@ void Node::checkSubnetBinding()
    }
 
    // Check for incorrect parent subnets
-   readLockParentList();
-   readLockChildList();
-   ObjectArray<NetObj> unlinkList(getParentList().size());
-   for(int i = 0; i < getParentList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> subnets = getParents(OBJECT_SUBNET);
+   SharedObjectArray<NetObj> unlinkList(subnets->size());
+   for(const shared_ptr<NetObj>& parent : *subnets)
    {
-      if (getParentList().get(i)->getObjectClass() == OBJECT_SUBNET)
-      {
-         Subnet *subnet = static_cast<Subnet*>(getParentList().get(i));
-         if (subnet->getIpAddress().contains(m_ipAddress) && !(m_flags & NF_EXTERNAL_GATEWAY))
-            continue;   // primary IP is in given subnet
+      Subnet *subnet = static_cast<Subnet*>(parent.get());
+      if (subnet->getIpAddress().contains(m_ipAddress) && !(m_flags & NF_EXTERNAL_GATEWAY))
+         continue;   // primary IP is in given subnet
 
-         int j;
-         for(j = 0; j < addrList.size(); j++)
+      int j;
+      for(j = 0; j < addrList.size(); j++)
+      {
+         const InetAddress& addr = addrList.get(j);
+         if (subnet->getIpAddress().contains(addr))
          {
-            const InetAddress& addr = addrList.get(j);
-            if (subnet->getIpAddress().contains(addr))
+            if ((cluster != nullptr) && cluster->isSyncAddr(addr))
             {
-               if ((cluster != nullptr) && cluster->isSyncAddr(addr))
-               {
-                  j = addrList.size(); // Cause to unbind from this subnet
-               }
-               break;
+               j = addrList.size(); // Cause to unbind from this subnet
             }
-         }
-         if (j == addrList.size())
-         {
-            nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, _T("Node::CheckSubnetBinding(): Subnet %s [%u] is incorrect for node %s [%u]"),
-                  subnet->getName(), subnet->getId(), m_name, m_id);
-            unlinkList.add(subnet);
+            break;
          }
       }
+      if (j == addrList.size())
+      {
+         nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, _T("Node::CheckSubnetBinding(): Subnet %s [%u] is incorrect for node %s [%u]"),
+               subnet->getName(), subnet->getId(), m_name, m_id);
+         unlinkList.add(parent);
+      }
    }
-   unlockChildList();
-   unlockParentList();
 
    // Unlink for incorrect subnet objects
-   for(int n = 0; n < unlinkList.size(); n++)
+   for(const shared_ptr<NetObj>& o : unlinkList)
    {
-      NetObj *o = unlinkList.get(n);
-      unlinkObjects(o, this);
+      unlinkObjects(o.get(), this);
       o->calculateCompoundStatus();
    }
 }

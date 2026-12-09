@@ -4,7 +4,7 @@
 #
 
 TOOL = test-server
-SOURCES = ap_duplicates.cpp authtokens.cpp correlation.cpp custom_attributes.cpp delegate.cpp epp_filter.cpp firmware.cpp kpi_binding.cpp kpi_declarations.cpp nxsl_audit.cpp nxsl_http.cpp nxsl_parents.cpp node_ip_change.cpp object_hierarchy.cpp recommission.cpp sample_attributes.cpp sshkeys.cpp test-server.cpp user_groups.cpp
+SOURCES = ap_duplicates.cpp authtokens.cpp correlation.cpp custom_attributes.cpp delegate.cpp epp_filter.cpp firmware.cpp kpi_binding.cpp kpi_declarations.cpp nxsl_audit.cpp nxsl_http.cpp nxsl_parents.cpp node_ip_change.cpp object_hierarchy.cpp recommission.cpp sample_attributes.cpp sshkeys.cpp subnet_binding.cpp test-server.cpp user_groups.cpp
 # nms_core.h pulls in netxms-webapi.h, which includes <microhttpd.h>
 TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include -I$(MICROHTTPD_ROOT)/include
 TOOL_LIBS = -lnxcore -lnxsrv -lnxsnmp -lnxsl -lnxdb -lnxagent -lnetxms -lnxjansson $(MICROHTTPD_LIBS)
