@@ -2998,6 +2998,9 @@ bool Node::lockForStatusPoll()
 {
    bool success = false;
 
+   // Parent list is read before locking properties: the opposite order can deadlock with relation changes
+   bool inCluster = (getCluster() != nullptr);
+
    lockProperties();
    if (!m_isDeleted && !m_isDeleteInitiated)
    {
@@ -3009,7 +3012,7 @@ bool Node::lockForStatusPoll()
       }
       else if ((m_status != STATUS_UNMANAGED) &&
                !(m_flags & DCF_DISABLE_STATUS_POLL) &&
-               (getCluster() == nullptr) &&
+               !inCluster &&
                !(m_runtimeFlags & ODF_CONFIGURATION_POLL_PENDING) &&
                (static_cast<uint32_t>(time(nullptr) - m_statusPollState.getLastCompleted()) > getCustomAttributeAsUInt32(_T("SysConfig:Objects.StatusPollingInterval"), g_statusPollingInterval)) &&
                !isAgentRestarting() && !isProxyAgentRestarting())
@@ -4917,35 +4920,34 @@ void Node::checkAgentPolicyBinding(const shared_ptr<AgentConnectionEx>& conn)
    uint32_t rcc = conn->getPolicyInventory(&ap);
    if (rcc == ERR_SUCCESS)
    {
+      // Templates are called without relation locks held: they may take this node's locks (agent connection, properties)
+      SharedObjectArray<Template> templates;
+      unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+      for(const shared_ptr<NetObj>& parent : *parents)
+      {
+         if (parent->getObjectClass() == OBJECT_TEMPLATE)
+         {
+            templates.add(static_pointer_cast<Template>(parent));
+         }
+         else if (parent->getObjectClass() == OBJECT_CLUSTER)
+         {
+            unique_ptr<SharedObjectArray<NetObj>> clusterTemplates = parent->getParents(OBJECT_TEMPLATE);
+            for(const shared_ptr<NetObj>& t : *clusterTemplates)
+               templates.add(static_pointer_cast<Template>(t));
+         }
+      }
+
       // Check for unbound but installed policies
       for(int i = 0; i < ap->size(); i++)
       {
          uuid guid = ap->getGuid(i);
          bool found = false;
-         readLockParentList();
-         for(int i = 0; i < getParentList().size(); i++)
+         for(const shared_ptr<Template>& t : templates)
          {
-            if (getParentList().get(i)->getObjectClass() == OBJECT_TEMPLATE)
+            if (t->hasPolicy(guid))
             {
-                if (static_cast<Template*>(getParentList().get(i))->hasPolicy(guid))
-                {
-                   found = true;
-                   break;
-                }
-            }
-            else if (getParentList().get(i)->getObjectClass() == OBJECT_CLUSTER)
-            {
-               unique_ptr<SharedObjectArray<NetObj>> clusterTemplates = getParentList().get(i)->getParents(OBJECT_TEMPLATE);
-               for (int j = 0; j < clusterTemplates->size(); j++)
-               {
-                  if (static_cast<Template*>(clusterTemplates->get(j))->hasPolicy(guid))
-                  {
-                     found = true;
-                     break;
-                  }
-               }
-               if (found)
-                  break;
+               found = true;
+               break;
             }
          }
 
@@ -4959,28 +4961,12 @@ void Node::checkAgentPolicyBinding(const shared_ptr<AgentConnectionEx>& conn)
             nx_swprintf(key, 64, L"AgentPolicyDeployment_%u", m_id);
             ThreadPoolExecuteSerialized(g_mainThreadPool, key, RemoveAgentPolicy, data);
          }
-
-         unlockParentList();
       }
 
       // Check for bound but not installed policies and schedule it's installation again
-      readLockParentList();
-      for(int i = 0; i < getParentList().size(); i++)
-      {
-         if (getParentList().get(i)->getObjectClass() == OBJECT_TEMPLATE)
-         {
-            static_cast<Template*>(getParentList().get(i))->checkPolicyDeployment(self(), ap);
-         }
-         else if (getParentList().get(i)->getObjectClass() == OBJECT_CLUSTER)
-         {
-            unique_ptr<SharedObjectArray<NetObj>> clusterTemplates = getParentList().get(i)->getParents(OBJECT_TEMPLATE);
-            for (int j = 0; j < clusterTemplates->size(); j++)
-            {
-               static_cast<Template*>(clusterTemplates->get(j))->checkPolicyDeployment(self(), ap);
-            }
-         }
-      }
-      unlockParentList();
+      shared_ptr<Node> node = self();
+      for(const shared_ptr<Template>& t : templates)
+         t->checkPolicyDeployment(node, ap);
 
       m_capabilities |= ap->isNewTypeFormat() ? NC_IS_NEW_POLICY_TYPES : 0;
       delete ap;

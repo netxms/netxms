@@ -60,10 +60,10 @@ Server core: `src/server/core/node.cpp`.
 
 `Node::lockForStatusPoll`: `getCluster()` is evaluated before `lockProperties()`; the condition uses the saved result. The forced-poll branch keeps its behaviour.
 
-- [ ] `checkAgentPolicyBinding` uses one flattened template list for both loops; no relation lock held during `hasPolicy`, `checkPolicyDeployment` or `getAgentConnection`
-- [ ] `lockForStatusPoll` takes no relation lock while it holds properties
-- [ ] gate passes (order and convergence: task 6 cases)
-- [ ] commit ending with `(issue #4254)`
+- [x] `checkAgentPolicyBinding` uses one flattened template list for both loops; no relation lock held during `hasPolicy`, `checkPolicyDeployment` or `getAgentConnection`
+- [x] `lockForStatusPoll` takes no relation lock while it holds properties
+- [x] gate passes (order and convergence: task 6 cases)
+- [x] commit ending with `(issue #4254)`
 
 ### Task 3: Publish and NXSL parent getters
 
