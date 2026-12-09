@@ -904,6 +904,11 @@ public:
       m_routes.add(r);
    }
 
+   void shrinkTo(int size)
+   {
+      m_routes.shrinkTo(size);
+   }
+
    void sort()
    {
       m_routes.sort(
