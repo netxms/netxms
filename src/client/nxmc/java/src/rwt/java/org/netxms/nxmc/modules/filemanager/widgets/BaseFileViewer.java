@@ -81,6 +81,8 @@ public class BaseFileViewer extends Composite
    private int lineCountLimit = 0;
    protected Pattern appendFilter = null;
    protected String lineRemainder = null;
+   private final EscapeSequenceFilter escapeFilter = new EscapeSequenceFilter();
+   private final LineEndNormalizer lineEndNormalizer = new LineEndNormalizer();
 
    /**
     * Create file viewer
@@ -313,6 +315,8 @@ public class BaseFileViewer extends Composite
     */
    public void clear()
    {
+      // A held back CR is a line end of text being removed; the escape filter must still see it
+      filterText(escapeFilter.filter(lineEndNormalizer.flush()));
       text.setText(""); //$NON-NLS-1$
    }
 
@@ -479,8 +483,8 @@ public class BaseFileViewer extends Composite
     */
    public void setContent(String s)
    {
-      lineRemainder = null;
-      String ps = filterText(removeEscapeSequences(s));
+      resetStreamState();
+      String ps = filterText(escapeFilter.filter(s.replaceAll("\r(?!\n)", "\n")));
       text.setText(ps);
       if (lineCountLimit > 0)
       {
@@ -495,13 +499,25 @@ public class BaseFileViewer extends Composite
    }
 
    /**
+    * Forget partial line, unfinished escape sequence and held back CR left from previous updates.
+    */
+   void resetStreamState()
+   {
+      lineRemainder = null;
+      escapeFilter.reset();
+      lineEndNormalizer.reset();
+   }
+
+   /**
     * Append to existing content.
     *
     * @param s addition for viewer content as a string
     */
    protected void append(String s)
    {
-      String ps = filterText(removeEscapeSequences(s));
+      String ps = filterText(escapeFilter.filter(lineEndNormalizer.normalize(s)));
+      if (ps.isEmpty())
+         return; // StyledText.append() adds a line offset even for empty text (issue #4271)
       text.append(ps);
 
       if (lineCountLimit > 0)
@@ -602,47 +618,6 @@ public class BaseFileViewer extends Composite
    {
       if (!searchBarText.isDisposed())
          searchBarText.setBackground(found ? null : ThemeEngine.getBackgroundColor("TextInput.Error"));
-   }
-
-   /**
-    * Remove escape sequences from input string
-    *
-    * @param s
-    * @return
-    */
-   protected static String removeEscapeSequences(String s)
-   {
-      // Convert to correct new line symbol
-      s = s.replaceAll("\r(?!\n)", "\n");
-
-      StringBuilder sb = new StringBuilder();
-      for(int i = 0; i < s.length(); i++)
-      {
-         char ch = s.charAt(i);
-         if (ch == 27)
-         {
-            i++;
-            ch = s.charAt(i);
-            if (ch == '[')
-            {
-               for(; i < s.length(); i++)
-               {
-                  ch = s.charAt(i);
-                  if (((ch >= 'A') && (ch <= 'Z')) || ((ch >= 'a') && (ch <= 'z')))
-                     break;
-               }
-            }
-            else if ((ch == '(') || (ch == ')'))
-            {
-               i++;
-            }
-         }
-         else if ((ch >= 32) || (ch == '\r') || (ch == '\n') || (ch == '\t'))
-         {
-            sb.append(ch);
-         }
-      }
-      return sb.toString();
    }
 
    /**

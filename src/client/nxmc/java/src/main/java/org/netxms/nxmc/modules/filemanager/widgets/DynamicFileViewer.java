@@ -208,6 +208,7 @@ public class DynamicFileViewer extends BaseFileViewer
                         text.append("-------------------------------------------------------------------------------\n" + //$NON-NLS-1$
                                     i18n.tr("Connection with the agent restored.") +
                                     "\n-------------------------------------------------------------------------------\n\n"); //$NON-NLS-1$
+                        resetStreamState();
                         append(loadFile(file.getFile()));
                         startTracking(file.getMonitorId(), nodeId, remoteFileName);
                      }
