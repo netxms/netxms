@@ -329,6 +329,125 @@ static void ClearProfileRecord(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Declare facility attribute: kpi declare <facility> <key> <value> [<from-day>]
+ * Value can be quoted; unquoted value extends to the end of line, with trailing 8 digit word taken as day.
+ * Without day declaration is effective from the current facility-local day.
+ */
+static void DeclareFacilityAttribute(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256], key[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   args = ExtractWord(args, key);
+   while(*args == L' ')
+      args++;
+
+   StringBuffer value;
+   wchar_t lastWordBuffer[16];
+   const wchar_t *dayText = nullptr;
+   const wchar_t *closingQuote = (*args == L'"') ? wcsrchr(args + 1, L'"') : nullptr;
+   if (closingQuote != nullptr)
+   {
+      value.append(args + 1, static_cast<size_t>(closingQuote - args - 1));
+      dayText = closingQuote + 1;
+      while(*dayText == L' ')
+         dayText++;
+   }
+   else
+   {
+      value.append(args);
+      value.trim();
+      const wchar_t *lastWord = wcsrchr(value.cstr(), L' ');
+      if ((lastWord != nullptr) && (wcslen(lastWord + 1) == 8) && (wcsspn(lastWord + 1, L"0123456789") == 8))
+      {
+         wcslcpy(lastWordBuffer, lastWord + 1, 16);
+         dayText = lastWordBuffer;
+         value.shrink(9);
+         value.trim();
+      }
+   }
+
+   int32_t day;
+   if ((dayText != nullptr) && (*dayText != 0))
+   {
+      wchar_t *eptr;
+      day = wcstol(dayText, &eptr, 10);
+      while(*eptr == L' ')
+         eptr++;
+      if (*eptr != 0)
+      {
+         ConsoleWrite(console, L"ERROR: Invalid day (expected YYYYMMDD)\n\n");
+         return;
+      }
+   }
+   else
+   {
+      day = GetFacilityLocalDay(*facility, time(nullptr));
+   }
+
+   uint32_t rcc = SetFacilityDeclaration(*facility, key, day, value, nullptr);
+   if (rcc == RCC_SUCCESS)
+      ConsolePrintf(console, L"Declaration %s set to \"%s\", effective from %d\n\n", key, value.cstr(), day);
+   else if (rcc == RCC_INVALID_ARGUMENT)
+      ConsoleWrite(console, L"ERROR: Declaration is not valid (unknown key, value not accepted for the key, or invalid day)\n\n");
+   else
+      ConsolePrintf(console, L"ERROR: Cannot set declaration (RCC %u)\n\n", rcc);
+}
+
+/**
+ * Show facility declarations: kpi declarations <facility>
+ */
+static void ShowDeclarations(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   std::vector<FacilityDeclaration> declarations;
+   if (!LoadFacilityDeclarations(facility->getId(), &declarations))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read facility declarations from database\n\n");
+      return;
+   }
+
+   int32_t today = GetFacilityLocalDay(*facility, time(nullptr));
+   ConsolePrintf(console, L"Declarations of facility %s [%u] (facility-local day %d)\n\n", facility->getName(), facility->getId(), today);
+   ConsoleWrite(console,
+      L"Key                  | From     | Value                                    | Declared             | By\n"
+      L"---------------------+----------+------------------------------------------+----------------------+-----------\n");
+
+   size_t keyCount;
+   const wchar_t * const *keys = GetFacilityDeclarationKeys(&keyCount);
+   for(size_t i = 0; i < keyCount; i++)
+   {
+      // Record in force today is the last one not after today
+      const FacilityDeclaration *inForce = nullptr;
+      for(const FacilityDeclaration& d : declarations)
+         if (!wcscmp(d.key, keys[i]) && (d.effectiveFrom <= today))
+            inForce = &d;
+
+      bool found = false;
+      for(const FacilityDeclaration& d : declarations)
+      {
+         if (wcscmp(d.key, keys[i]) != 0)
+            continue;
+         found = true;
+         wchar_t timeText[32];
+         ConsolePrintf(console, L"%-20s | %-8d | %-40s | %s | %u%s\n", d.key, d.effectiveFrom, d.value,
+            FormatTimestamp(d.createdAt, timeText), d.createdBy, (&d == inForce) ? L"  (in force)" : L"");
+      }
+      if (!found)
+         ConsolePrintf(console, L"%-20s | -        | <not declared>\n", keys[i]);
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
  * Handler for "kpi" console command
  */
 void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
@@ -339,6 +458,14 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
    if (IsCommand(L"BINDINGS", subcommand, 1))
    {
       ShowBindings(console, args);
+   }
+   else if (IsCommand(L"DECLARATIONS", subcommand, 8))
+   {
+      ShowDeclarations(console, args);
+   }
+   else if (IsCommand(L"DECLARE", subcommand, 7))
+   {
+      DeclareFacilityAttribute(console, args);
    }
    else if (IsCommand(L"PROFILE", subcommand, 1))
    {
@@ -357,6 +484,8 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"ERROR: Invalid KPI subcommand\n"
          L"Valid subcommands are:\n"
          L"   bindings <facility>\n"
+         L"   declarations <facility>\n"
+         L"   declare <facility> <key> <value> [<from-day>]\n"
          L"   profile <facility>\n"
          L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"
          L"   profile clear <facility> <slot>\n\n");

@@ -1623,6 +1623,24 @@ bool NXCORE_EXPORTABLE LoadMeteringProfile(uint32_t facilityId, std::vector<Mete
 const MeteringProfileRecord NXCORE_EXPORTABLE *FindMeteringProfileRecord(const std::vector<MeteringProfileRecord>& profile, const wchar_t *slotTag);
 uint32_t NXCORE_EXPORTABLE SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, ClientSession *session);
 uint32_t NXCORE_EXPORTABLE DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, ClientSession *session);
+
+/**
+ * Facility declaration record (kpi_facility_declarations)
+ */
+struct FacilityDeclaration
+{
+   wchar_t key[32];
+   int32_t effectiveFrom;     // YYYYMMDD, facility-local
+   wchar_t value[256];
+   time_t createdAt;
+   uint32_t createdBy;
+};
+
+int32_t NXCORE_EXPORTABLE GetFacilityLocalDay(const Facility& facility, time_t t);
+const wchar_t NXCORE_EXPORTABLE * const *GetFacilityDeclarationKeys(size_t *count);
+uint32_t NXCORE_EXPORTABLE SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, ClientSession *session);
+String NXCORE_EXPORTABLE GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day);
+bool NXCORE_EXPORTABLE LoadFacilityDeclarations(uint32_t facilityId, std::vector<FacilityDeclaration> *declarations);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);

@@ -51,6 +51,7 @@ void TestNXSLAudit();
 void TestNXSLHttp();
 void TestNodeIPChange();
 void TestKpiBindingResolution();
+void TestKpiFacilityDeclarations();
 void TestObjectHierarchy();
 void TestRecommission();
 void TestSampleAttributes();
@@ -280,6 +281,7 @@ int main(int argc, char *argv[])
    TestRecommission();
    TestSampleAttributes();
    TestKpiBindingResolution();
+   TestKpiFacilityDeclarations();
    TestSshKeys();
    TestUserGroups();
 
