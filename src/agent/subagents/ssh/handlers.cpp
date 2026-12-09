@@ -350,9 +350,9 @@ static int RemoveControlCharacters(char *buffer)
       {
          src++;
       }
-      else if (c >= 32 || c == '\n' || c == '\r' || c == '\t')
+      else if (c >= 32 || c == '\n' || c == '\t')
       {
-         // Printable characters and common whitespace
+         // Printable characters, LF and TAB (CR is dropped so that the last line starts at the prompt)
          *dst++ = *src++;
          outLen++;
       }
