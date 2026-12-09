@@ -21,6 +21,8 @@
 **/
 
 #include "mikrotik.h"
+#include <algorithm>
+#include <vector>
 
 /**
  * Parse single line of RouterOS "print terse" output. Line format is
@@ -230,7 +232,6 @@ struct PoolRange
    InetAddress start;
    InetAddress end;
 
-   uint64_t size() const { return static_cast<uint64_t>(end.getAddressV4()) - static_cast<uint64_t>(start.getAddressV4()) + 1; }
    bool contains(const InetAddress& a) const { return a.inRange(start, end); }
 };
 
@@ -326,6 +327,45 @@ struct ScopeBuilder
             return true;
       return false;
    }
+
+   /**
+    * Add pool range unless it is covered by range added before (same pool can be used by several DHCP servers)
+    */
+   void addRange(const PoolRange *r)
+   {
+      for(int i = 0; i < ranges.size(); i++)
+      {
+         const PoolRange *e = ranges.get(i);
+         if ((e->start.getAddressV4() <= r->start.getAddressV4()) && (e->end.getAddressV4() >= r->end.getAddressV4()))
+            return;
+      }
+      ranges.add(r);
+   }
+
+   /**
+    * Get number of addresses in pool ranges (addresses in overlapping ranges are counted once)
+    */
+   uint64_t rangeSize() const
+   {
+      std::vector<std::pair<uint32_t, uint32_t>> sorted;
+      for(int i = 0; i < ranges.size(); i++)
+         sorted.emplace_back(ranges.get(i)->start.getAddressV4(), ranges.get(i)->end.getAddressV4());
+      std::sort(sorted.begin(), sorted.end());
+
+      uint64_t size = 0;
+      uint64_t next = 0;   // First address not yet counted
+      for(const auto& r : sorted)
+      {
+         uint64_t start = std::max(static_cast<uint64_t>(r.first), next);
+         uint64_t end = static_cast<uint64_t>(r.second) + 1;
+         if (end > start)
+         {
+            size += end - start;
+            next = end;
+         }
+      }
+      return size;
+   }
 };
 
 /**
@@ -405,7 +445,7 @@ static DataCollectionError ReadDhcpData(DeviceContext *context, DriverData *driv
             PoolRange *r = serverRanges.get(k);
             if (b->scope->network.contains(r->start))
             {
-               b->ranges.add(r);
+               b->addRange(r);
                match = true;
             }
          }
@@ -439,7 +479,6 @@ static DataCollectionError ReadDhcpData(DeviceContext *context, DriverData *driv
       for(int j = 0; j < b->ranges.size(); j++)
       {
          PoolRange *r = b->ranges.get(j);
-         b->scope->totalAddresses += r->size();
          if (!rangeText.isEmpty())
             rangeText.append(L", ");
          wchar_t buffer[64];
@@ -448,6 +487,7 @@ static DataCollectionError ReadDhcpData(DeviceContext *context, DriverData *driv
          rangeText.append(r->end.toString(buffer));
       }
       b->scope->ranges = rangeText;
+      b->scope->totalAddresses += b->rangeSize();
       b->scope->enabled = !b->hasServer || b->hasEnabledServer;
       b->scope->declinedAddressesKnown = true;
    }
