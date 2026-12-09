@@ -205,10 +205,10 @@ DCItem::DCItem(const DCItem *src, bool shadowCopy, bool copyThresholds) : DCObje
    m_anomalyTuningPending = false;
    m_anomalyStateModified = false;
    m_anomalySettings = src->m_anomalySettings;
+   m_anomalyTuning = nullptr;  // Not used by shadow copies (value recalculation); json_t must not be shared between threads
    if (shadowCopy)
    {
       m_anomalyModel = src->m_anomalyModel;
-      m_anomalyTuning = json_incref(src->m_anomalyTuning);
       m_anomalyProfileTimestamp = src->m_anomalyProfileTimestamp;
       m_anomalyBaselineStart = src->m_anomalyBaselineStart;
       m_anomalyState = src->m_anomalyState;
@@ -217,7 +217,6 @@ DCItem::DCItem(const DCItem *src, bool shadowCopy, bool copyThresholds) : DCObje
    }
    else
    {
-      m_anomalyTuning = nullptr;
       m_anomalyProfileTimestamp = 0;
       m_anomalyBaselineStart = 0;
       clearAnomalyScore();

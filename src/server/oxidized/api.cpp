@@ -164,7 +164,8 @@ char *OxidizedApiRequestText(const char *endpoint, size_t *responseSize)
 }
 
 /**
- * Get cached node list from Oxidized
+ * Get cached node list from Oxidized. Returns independent copy owned by the caller (json_t reference
+ * counts are not thread-safe, so the cached document itself is never handed out).
  */
 json_t *GetCachedNodeList()
 {
@@ -173,7 +174,7 @@ json_t *GetCachedNodeList()
    time_t now = time(nullptr);
    if ((s_cachedNodeList != nullptr) && (now - s_cacheTimestamp < 60))
    {
-      json_t *nodeList = json_incref(s_cachedNodeList);
+      json_t *nodeList = json_deep_copy(s_cachedNodeList);
       s_cacheMutex.unlock();
       return nodeList;
    }
@@ -183,28 +184,16 @@ json_t *GetCachedNodeList()
    // Fetch fresh data outside of lock
    json_t *response = OxidizedApiRequest("nodes.json");
 
-   s_cacheMutex.lock();
+   LockGuard lockGuard(s_cacheMutex);
    if (response != nullptr)
    {
-      if (s_cachedNodeList != nullptr)
-         json_decref(s_cachedNodeList);
+      json_decref(s_cachedNodeList);
       s_cachedNodeList = response;
-      json_incref(s_cachedNodeList);  // Keep reference for cache
       s_cacheTimestamp = now;
-      s_cacheMutex.unlock();
-      return response;  // Caller owns this reference
    }
 
-   // Return stale cache if available
-   if (s_cachedNodeList != nullptr)
-   {
-      json_t *nodeList = json_incref(s_cachedNodeList);
-      s_cacheMutex.unlock();
-      return nodeList;
-   }
-
-   s_cacheMutex.unlock();
-   return nullptr;
+   // Return stale cache if fetch failed
+   return (s_cachedNodeList != nullptr) ? json_deep_copy(s_cachedNodeList) : nullptr;
 }
 
 /**

@@ -144,6 +144,7 @@ Prefer NetXMS containers for object collections and ownership management. For ma
 
 - Never `#include <jansson.h>` directly — include `nms_util.h`, which selects the system or bundled copy.
 - Prefer the typed helpers over manual `json_object_get` + `json_is_*` + `json_*_value` chains: `json_object_get_string_t` (allocated `TCHAR*`) / `json_object_get_string_utf8` (no-alloc view) / `json_object_get_string` (`String`), `json_object_get_int32` / `int64` / `uint32` / `uint64` / `boolean` / `time` / `uuid`, and the lenient `json_object_get_array_ex` / `json_object_get_object_ex` for LLM tool arguments that may arrive stringified. Full list near `json_object_get` in `include/nms_util.h`.
+- `json_t` reference counts are not thread-safe: the system jansson package may be built without atomic refcounts, and the bundled copy has none on Windows. Never let two threads hold references to the same `json_t` unless every incref, decref and access happens under one lock; a cache hands out `json_deep_copy` results, not extra references.
 - Emit a `uuid` with `guid.toJson()` (`include/uuid.h`).
 - New shared helper placement: trivial single-expression helpers go `static inline` in `include/nms_util.h`; anything with a non-trivial body or extra dependencies gets a `LIBNETXMS_EXPORTABLE` declaration there and its body in `src/libnetxms/tools.cpp`.
 
