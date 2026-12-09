@@ -49,9 +49,11 @@ import org.eclipse.swt.widgets.ToolItem;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.View;
 import org.netxms.nxmc.base.widgets.StyledText;
+import org.netxms.nxmc.base.widgets.StyledText.FindMode;
 import org.netxms.nxmc.base.widgets.helpers.LineStyler;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.resources.SharedIcons;
+import org.netxms.nxmc.resources.ThemeEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xnap.commons.i18n.I18n;
@@ -77,7 +79,6 @@ public class BaseFileViewer extends Composite
    protected Label searchCloseButton;
    protected boolean scrollLock = false;
    private int lineCountLimit = 0;
-   protected StringBuilder content = new StringBuilder();
    protected Pattern appendFilter = null;
    protected String lineRemainder = null;
 
@@ -304,6 +305,7 @@ public class BaseFileViewer extends Composite
       searchBar.setVisible(false);
       ((FormData)text.getLayoutData()).bottom = new FormAttachment(100, 0);
       layout(true, true);
+      text.find("", FindMode.INCREMENTAL, null);
    }
 
    /**
@@ -311,7 +313,6 @@ public class BaseFileViewer extends Composite
     */
    public void clear()
    {
-      content = new StringBuilder();
       text.setText(""); //$NON-NLS-1$
    }
 
@@ -468,6 +469,7 @@ public class BaseFileViewer extends Composite
       text.replaceContent(source.text);
       if (scrollToEnd)
          setTextTopIndex();
+      repeatSearch();
    }
 
    /**
@@ -480,8 +482,6 @@ public class BaseFileViewer extends Composite
       lineRemainder = null;
       String ps = filterText(removeEscapeSequences(s));
       text.setText(ps);
-      content = new StringBuilder();
-      content.append(ps.toLowerCase());
       if (lineCountLimit > 0)
       {
          int lineCount = text.getLineCount();
@@ -489,9 +489,9 @@ public class BaseFileViewer extends Composite
          {
             int length = text.getOffsetAtLine(lineCount - lineCountLimit);
             text.replaceTextRange(0, length, "");
-            content.replace(0, length, "");
          }
       }
+      repeatSearch();
    }
 
    /**
@@ -502,7 +502,6 @@ public class BaseFileViewer extends Composite
    protected void append(String s)
    {
       String ps = filterText(removeEscapeSequences(s));
-      content.append(ps.toLowerCase());
       text.append(ps);
 
       if (lineCountLimit > 0)
@@ -512,7 +511,6 @@ public class BaseFileViewer extends Composite
          {
             int length = text.getOffsetAtLine(lineCount - lineCountLimit);
             text.replaceTextRange(0, length, "");
-            content.replace(0, length, "");
          }
       }
    }
@@ -575,6 +573,7 @@ public class BaseFileViewer extends Composite
     */
    private void doSearch(boolean typing)
    {
+      text.find(searchBarText.getText(), typing ? FindMode.INCREMENTAL : FindMode.NEXT, this::showSearchResult);
    }
 
    /**
@@ -582,6 +581,27 @@ public class BaseFileViewer extends Composite
     */
    private void doReverseSearch()
    {
+      text.find(searchBarText.getText(), FindMode.PREVIOUS, this::showSearchResult);
+   }
+
+   /**
+    * Run current search again after content was replaced
+    */
+   private void repeatSearch()
+   {
+      if (searchBar.getVisible() && !searchBarText.getText().isEmpty())
+         doSearch(true);
+   }
+
+   /**
+    * Show search result in search bar
+    *
+    * @param found true if search text was found
+    */
+   private void showSearchResult(boolean found)
+   {
+      if (!searchBarText.isDisposed())
+         searchBarText.setBackground(found ? null : ThemeEngine.getBackgroundColor("TextInput.Error"));
    }
 
    /**
