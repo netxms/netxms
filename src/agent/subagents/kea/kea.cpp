@@ -191,8 +191,9 @@ static bool IsCompleteDocument(const char *data, size_t size, size_t *offset, in
 
 /**
  * Execute command on Kea server. Returns command response object (caller must decref) or nullptr on communication failure.
+ * Decode flags are passed to JSON parser.
  */
-static json_t *ExecuteKeaCommand(const char *socketPath, const char *command, json_t *arguments)
+static json_t *ExecuteKeaCommand(const char *socketPath, const char *command, json_t *arguments, size_t decodeFlags = 0)
 {
    json_t *request = json_object();
    json_object_set_new(request, "command", json_string(command));
@@ -258,7 +259,7 @@ static json_t *ExecuteKeaCommand(const char *socketPath, const char *command, js
    }
 
    json_error_t error;
-   json_t *response = json_loadb(reinterpret_cast<const char*>(responseData.buffer()), offset, 0, &error);
+   json_t *response = json_loadb(reinterpret_cast<const char*>(responseData.buffer()), offset, decodeFlags, &error);
    if (response == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 5, _T("ExecuteKeaCommand(%hs): cannot parse response from %hs (%hs)"), command, socketPath, error.text);
@@ -282,11 +283,12 @@ static json_t *ExecuteKeaCommand(const char *socketPath, const char *command, js
 }
 
 /**
- * Get result code from Kea response
+ * Get result code from Kea response (response may be parsed with integers decoded as reals)
  */
 static inline int GetResultCode(json_t *response)
 {
-   return json_object_get_int32(response, "result", KEA_RESULT_ERROR);
+   json_t *result = json_object_get(response, "result");
+   return json_is_number(result) ? static_cast<int>(json_number_value(result)) : KEA_RESULT_ERROR;
 }
 
 /**
@@ -296,11 +298,12 @@ static uint64_t GetStatisticValue(json_t *stats, const char *name)
 {
    json_t *samples = json_object_get(stats, name);
    json_t *value = json_array_get(json_array_get(samples, 0), 0);
-   if (json_is_integer(value))
-      return static_cast<uint64_t>(json_integer_value(value));
-   if (json_is_real(value))
-      return static_cast<uint64_t>(json_real_value(value));
-   return 0;
+   if (!json_is_number(value))
+      return 0;
+   double d = json_number_value(value);
+   if (d <= 0)
+      return 0;
+   return (d >= 18446744073709551615.0) ? UINT64_MAX : static_cast<uint64_t>(d);
 }
 
 /**
@@ -441,7 +444,9 @@ static bool ReadScopes(int ipVersion, ObjectArray<KeaScope> *scopes)
    if (scopes->size() == firstScope)
       return true;
 
-   response = ExecuteKeaCommand(socketPath, "statistic-get-all", nullptr);
+   // Kea reports address counters of large IPv6 pools (like total-nas of /64 pool) as integers that do not fit into
+   // 64 bit integer, and JSON parser rejects whole document with such values unless integers are decoded as reals
+   response = ExecuteKeaCommand(socketPath, "statistic-get-all", nullptr, JSON_DECODE_INT_AS_REAL);
    if (response == nullptr)
       return true;
    if (GetResultCode(response) == KEA_RESULT_SUCCESS)
