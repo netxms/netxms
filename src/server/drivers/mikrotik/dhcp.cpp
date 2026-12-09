@@ -456,8 +456,11 @@ static DataCollectionError ReadDhcpData(DeviceContext *context, DriverData *driv
    for(int i = 0; i < leaseRecords->size(); i++)
    {
       TerseRecord *record = leaseRecords->get(i);
+      // Static lease with address 0.0.0.0 binds client to MAC address only and assigns address from pool,
+      // so actual address is available only in active-address while client is bound
       InetAddress address = InetAddress::parse(record->get(L"address"));
-      if (!address.isValid())
+      bool fixedAddress = address.isValid() && !address.isAnyLocal();
+      if (!fixedAddress)
          address = InetAddress::parse(record->get(L"active-address"));
       if (address.getFamily() != AF_INET)
          continue;
@@ -481,7 +484,7 @@ static DataCollectionError ReadDhcpData(DeviceContext *context, DriverData *driv
       if (scope != nullptr)
       {
          ScopeBuilder *b = builders.get(scopeList.indexOf(scope));
-         if (!dynamic && !disabled)
+         if (!dynamic && !disabled && fixedAddress)
             b->staticLeases++;
          if (state == DHCP_LEASE_STATE_ACTIVE)
             b->boundLeases++;
@@ -514,7 +517,7 @@ static DataCollectionError ReadDhcpData(DeviceContext *context, DriverData *driv
       const wchar_t *hostname = record->get(L"host-name");
       if (hostname != nullptr)
          lease->hostname = hostname;
-      lease->type = dynamic ? DHCP_LEASE_TYPE_DYNAMIC : DHCP_LEASE_TYPE_RESERVATION;
+      lease->type = (dynamic || !fixedAddress) ? DHCP_LEASE_TYPE_DYNAMIC : DHCP_LEASE_TYPE_RESERVATION;
       lease->state = state;
       int64_t lastSeen = ParseInterval(record->get(L"last-seen"));
       if (lastSeen >= 0)
