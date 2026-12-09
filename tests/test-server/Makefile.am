@@ -9,7 +9,7 @@
 # implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 bin_PROGRAMS = test-server
-test_server_SOURCES = ap_duplicates.cpp authtokens.cpp correlation.cpp custom_attributes.cpp delegate.cpp epp_filter.cpp firmware.cpp kpi_binding.cpp kpi_declarations.cpp nxsl_audit.cpp nxsl_http.cpp nxsl_parents.cpp node_ip_change.cpp object_hierarchy.cpp recommission.cpp sample_attributes.cpp sshkeys.cpp subnet_binding.cpp test-server.cpp user_groups.cpp
+test_server_SOURCES = ap_duplicates.cpp authtokens.cpp correlation.cpp custom_attributes.cpp delegate.cpp epp_filter.cpp firmware.cpp kpi_binding.cpp kpi_declarations.cpp kpi_gapmap.cpp nxsl_audit.cpp nxsl_http.cpp nxsl_parents.cpp node_ip_change.cpp object_hierarchy.cpp recommission.cpp sample_attributes.cpp sshkeys.cpp subnet_binding.cpp test-server.cpp user_groups.cpp
 test_server_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I../include -I@top_srcdir@/build @MICROHTTPD_CPPFLAGS@
 test_server_LDFLAGS = @EXEC_LDFLAGS@ @MICROHTTPD_LDFLAGS@
 test_server_LDADD = \

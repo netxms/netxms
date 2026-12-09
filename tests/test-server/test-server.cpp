@@ -54,6 +54,7 @@ void TestNodeIPChange();
 void TestKpiBindingResolution();
 void TestKpiFacilityDeclarations();
 void TestKpiProxyDeclarations();
+void TestKpiGapMap();
 void TestObjectHierarchy();
 void TestRecommission();
 void TestSampleAttributes();
@@ -287,6 +288,7 @@ int main(int argc, char *argv[])
    TestKpiBindingResolution();
    TestKpiFacilityDeclarations();
    TestKpiProxyDeclarations();
+   TestKpiGapMap();
    TestSshKeys();
    TestSubnetBinding();
    TestUserGroups();

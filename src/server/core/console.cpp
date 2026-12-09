@@ -2506,6 +2506,7 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   kpi bindings <facility>           - Show KPI slot bindings of facility (resolved and rejected)\n")
             _T("   kpi declarations <facility>       - Show declarations of facility\n")
             _T("   kpi declare <facility> <key> <value> [<from-day>] - Declare facility attribute\n")
+            _T("   kpi gapmap <facility> [<from-day> [<to-day>]] - Show gap map of facility for given days (default is previous day)\n")
             _T("   kpi profile <facility>            - Show metering profile of facility\n")
             _T("   kpi profile set|clear <facility> <slot> ... - Change metering profile of facility\n")
             _T("   kpi proxy list <facility>         - Show proxy declarations of facility\n")

@@ -156,6 +156,88 @@ static void ShowBindings(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Parse facility-local day given as YYYYMMDD and get its start time. Returns false if text is not a valid day.
+ */
+static bool ParseDay(const Facility& facility, const wchar_t *text, int32_t *day, time_t *start)
+{
+   wchar_t *eptr;
+   *day = wcstol(text, &eptr, 10);
+   if (*eptr != 0)
+      return false;
+   *start = GetFacilityLocalDayStart(facility, *day);
+   return *start != static_cast<time_t>(-1);
+}
+
+/**
+ * Show gap map of facility as JSON document: kpi gapmap <facility> [<from-day> [<to-day>]]
+ * Default window is the previous facility-local day; with only the first day given the window is that day.
+ */
+static void ShowGapMap(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   int32_t firstDay, lastDay;
+   time_t from, lastDayStart;
+   args = ExtractWord(args, buffer);
+   if (buffer[0] != 0)
+   {
+      if (!ParseDay(*facility, buffer, &firstDay, &from))
+      {
+         ConsoleWrite(console, L"ERROR: Invalid first day (expected YYYYMMDD)\n\n");
+         return;
+      }
+      ExtractWord(args, buffer);
+      if (buffer[0] != 0)
+      {
+         if (!ParseDay(*facility, buffer, &lastDay, &lastDayStart) || (lastDay < firstDay))
+         {
+            ConsoleWrite(console, L"ERROR: Invalid last day (expected YYYYMMDD, not before the first day)\n\n");
+            return;
+         }
+      }
+      else
+      {
+         lastDay = firstDay;
+         lastDayStart = from;
+      }
+   }
+   else
+   {
+      // Local day is 23 to 25 hours long, so 12 hours before start of current day is always within the previous one
+      time_t today = GetFacilityLocalDayStart(*facility, GetFacilityLocalDay(*facility, time(nullptr)));
+      firstDay = lastDay = GetFacilityLocalDay(*facility, today - 12 * 3600);
+      from = lastDayStart = GetFacilityLocalDayStart(*facility, firstDay);
+   }
+
+   // Window ends at the start of the day following the last one
+   time_t to = GetFacilityLocalDayStart(*facility, GetFacilityLocalDay(*facility, lastDayStart + 36 * 3600));
+   if (from >= time(nullptr))
+   {
+      ConsoleWrite(console, L"ERROR: First day is in the future\n\n");
+      return;
+   }
+
+   json_t *map = BuildGapMap(*facility, from, to);
+   if (map == nullptr)
+   {
+      ConsoleWrite(console, L"ERROR: Cannot build gap map (database failure)\n\n");
+      return;
+   }
+
+   char *text = json_dumps(map, JSON_INDENT(3) | JSON_PRESERVE_ORDER);
+   json_decref(map);
+   wchar_t *wtext = WideStringFromUTF8String(text);
+   MemFree(text);
+   ConsoleWrite(console, wtext);
+   ConsoleWrite(console, L"\n\n");
+   MemFree(wtext);
+}
+
+/**
  * Show metering profile of facility: kpi profile <facility>
  */
 static void ShowProfile(ServerConsole *console, const wchar_t *args)
@@ -652,6 +734,10 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
    {
       DeclareFacilityAttribute(console, args);
    }
+   else if (IsCommand(L"GAPMAP", subcommand, 1))
+   {
+      ShowGapMap(console, args);
+   }
    else if (IsCommand(L"PROXY", subcommand, 3))
    {
       wchar_t action[256];
@@ -686,6 +772,7 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   bindings <facility>\n"
          L"   declarations <facility>\n"
          L"   declare <facility> <key> <value> [<from-day>]\n"
+         L"   gapmap <facility> [<from-day> [<to-day>]]\n"
          L"   profile <facility>\n"
          L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"
          L"   profile clear <facility> <slot>\n"

@@ -191,6 +191,29 @@ int32_t GetFacilityLocalDay(const Facility& facility, time_t t)
 }
 
 /**
+ * Get start of facility-local calendar day (YYYYMMDD) as UNIX time. Server time zone is used if facility has no time zone.
+ * Returns -1 if day is not a valid calendar date.
+ */
+time_t GetFacilityLocalDayStart(const Facility& facility, int32_t day)
+{
+   int year = day / 10000, month = (day / 100) % 100, dayOfMonth = day % 100;
+   if (!IsValidDate(year, month, dayOfMonth))
+      return static_cast<time_t>(-1);
+
+   TimeZoneRule rule;
+   if (facility.getTimeZoneRule(&rule))
+      return rule.localDayStart(year, month, dayOfMonth);
+
+   struct tm local;
+   memset(&local, 0, sizeof(local));
+   local.tm_year = year - 1900;
+   local.tm_mon = month - 1;
+   local.tm_mday = dayOfMonth;
+   local.tm_isdst = -1;
+   return mktime(&local);
+}
+
+/**
  * Read declaration value in force on given day (record with greatest effective_from not after that day).
  * Returns false on database failure; value is empty if key is not declared on that day.
  */
