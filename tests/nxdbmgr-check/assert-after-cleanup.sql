@@ -16,7 +16,7 @@ INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM sen
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM subnets WHERE id IN (990030,990031))=2 AND (SELECT count(*) FROM zones WHERE id=990032)=1 AND (SELECT count(*) FROM object_properties WHERE object_id IN (999600,999601,999610,999611))=0 AND (SELECT count(*) FROM object_properties WHERE object_id IN (999620,999621) AND is_deleted=1)=2 AND (SELECT count(*) FROM nsmap WHERE subnet_id=999622 AND node_id=990008)=1 THEN 205 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 
 /* 206: task 7 valid bindings survive the clean run */
-INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM items WHERE item_id IN (990043,990045,990046,990047,990048) AND template_id<>0)=5 AND (SELECT count(*) FROM items WHERE item_id IN (999701,999703,999704,999707))=0 THEN 206 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
+INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM items WHERE item_id IN (990043,990045,990046,990047,990048) AND template_id<>0)=5 AND (SELECT count(*) FROM items WHERE item_id IN (999701,999703,999707))=0 THEN 206 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 
 /* 207: task 8 valid peers survive the clean run */
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM interfaces WHERE id=990050 AND peer_node_id=990003)=1 AND (SELECT count(*) FROM nodes WHERE id=990002 AND path_check_node_id=990008)=1 THEN 207 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;

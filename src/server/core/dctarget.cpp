@@ -1082,15 +1082,24 @@ void DataCollectionTarget::onTemplateRemove(const shared_ptr<DataCollectionOwner
    }
    else
    {
-      readLockDciAccess();
+      writeLockDciAccess();
 
+      bool detached = false;
       for(int i = 0; i < m_dcObjects.size(); i++)
-         if (m_dcObjects.get(i)->getTemplateId() == templateId)
+      {
+         DCObject *dco = m_dcObjects.get(i);
+         if (dco->getTemplateId() == templateId)
          {
-            m_dcObjects.get(i)->setTemplateId(0, 0);
+            dco->setTemplateId(0, 0);
+            NotifyClientsOnDCIUpdate(*this, dco);
+            detached = true;
          }
+      }
 
       unlockDciAccess();
+
+      if (detached)
+         setModified(MODIFY_DATA_COLLECTION, false);
    }
 }
 

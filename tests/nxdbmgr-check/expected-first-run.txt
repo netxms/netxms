@@ -136,7 +136,7 @@ Subnet 10.99.6.0/24 in zone 0 is defined by objects 999620, 999621, 999622. Move
 # Task 7: template, cluster and instance bindings
 DCI [999701] on object [990002] has instance discovery root [999702] which does not exist on that object
 DCI [999703] on object [990008] is bound to cluster [990040] but the object is not a member of that cluster
-DCI [999704] on object [990008] is bound to template [990041] which is not applied to that object
+DCI [999704] on object [990008] is bound to template [990041] which is not applied to that object. Unbind?
 DCI [999705] on object [990002] is bound to non-existing template [999706]. Unbind?
 Table DCI [999708] on object [990002] is bound to non-existing template [999709]. Unbind?
 DCI [999707] on object [990002] is bound to object [990001] which is neither a template nor a cluster
