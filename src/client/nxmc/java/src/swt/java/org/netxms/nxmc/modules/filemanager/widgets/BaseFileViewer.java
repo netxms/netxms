@@ -83,6 +83,7 @@ public class BaseFileViewer extends Composite
    protected StringBuilder content = new StringBuilder();
    protected Pattern appendFilter = null;
    protected String lineRemainder = null;
+   private final EscapeSequenceFilter escapeFilter = new EscapeSequenceFilter();
 
    /**
     * Create file viewer
@@ -478,8 +479,8 @@ public class BaseFileViewer extends Composite
     */
    public void setContent(String s)
    {
-      lineRemainder = null;
-      String ps = filterText(removeEscapeSequences(s));
+      resetStreamState();
+      String ps = filterText(escapeFilter.filter(s));
       text.setText(ps);
       content = new StringBuilder();
       content.append(ps.toLowerCase());
@@ -496,13 +497,22 @@ public class BaseFileViewer extends Composite
    }
 
    /**
+    * Forget partial line and unfinished escape sequence left from previous updates.
+    */
+   void resetStreamState()
+   {
+      lineRemainder = null;
+      escapeFilter.reset();
+   }
+
+   /**
     * Append to existing content.
     *
     * @param s addition for viewer content as a string
     */
    protected void append(String s)
    {
-      String ps = filterText(removeEscapeSequences(s));
+      String ps = filterText(escapeFilter.filter(s));
       content.append(ps.toLowerCase());
       text.append(ps);
 
@@ -636,44 +646,6 @@ public class BaseFileViewer extends Composite
       {
          searchBarText.setBackground(ThemeEngine.getBackgroundColor("TextInput.Error"));
       }
-   }
-
-   /**
-    * Remove escape sequences from input string
-    *
-    * @param s
-    * @return
-    */
-   protected static String removeEscapeSequences(String s)
-   {
-      StringBuilder sb = new StringBuilder();
-      for(int i = 0; i < s.length(); i++)
-      {
-         char ch = s.charAt(i);
-         if (ch == 27)
-         {
-            i++;
-            ch = s.charAt(i);
-            if (ch == '[')
-            {
-               for(; i < s.length(); i++)
-               {
-                  ch = s.charAt(i);
-                  if (((ch >= 'A') && (ch <= 'Z')) || ((ch >= 'a') && (ch <= 'z')))
-                     break;
-               }
-            }
-            else if ((ch == '(') || (ch == ')'))
-            {
-               i++;
-            }
-         }
-         else if ((ch >= 32) || (ch == '\r') || (ch == '\n') || (ch == '\t'))
-         {
-            sb.append(ch);
-         }
-      }
-      return sb.toString();
    }
 
    /**
