@@ -90,7 +90,7 @@ public class DynamicFileViewer extends BaseFileViewer
 
    /**
     * Start file change tracking
-    * 
+    *
     * @param nodeId
     * @param fileId
     */
@@ -204,7 +204,7 @@ public class DynamicFileViewer extends BaseFileViewer
                            running = false;
                            return;
                         }
-                        
+
                         text.append("-------------------------------------------------------------------------------\n" + //$NON-NLS-1$
                                     i18n.tr("Connection with the agent restored.") +
                                     "\n-------------------------------------------------------------------------------\n\n"); //$NON-NLS-1$
