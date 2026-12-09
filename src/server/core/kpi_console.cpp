@@ -448,6 +448,191 @@ static void ShowDeclarations(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Show proxy declarations of facility: kpi proxy list <facility>
+ */
+static void ShowProxyDeclarations(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   std::vector<ProxyDeclarationRecord> declarations;
+   if (!LoadProxyDeclarations(facility->getId(), &declarations))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read proxy declarations from database\n\n");
+      return;
+   }
+
+   int32_t today = GetFacilityLocalDay(*facility, time(nullptr));
+   ConsolePrintf(console, L"Proxy declarations of facility %s [%u] (facility-local day %d)\n\n", facility->getName(), facility->getId(), today);
+   if (declarations.empty())
+   {
+      ConsoleWrite(console, L"No proxy declarations\n\n");
+      return;
+   }
+
+   ConsoleWrite(console,
+      L"ID       | Slot                 | Kind   | Quantity/day | From     | To       | State             | Justification\n"
+      L"---------+----------------------+--------+--------------+----------+----------+-------------------+---------------------------\n");
+   for(const ProxyDeclarationRecord& r : declarations)
+   {
+      wchar_t state[32], validTo[16];
+      if (r.supersededBy != 0)
+         nx_swprintf(state, 32, L"superseded by %u", r.supersededBy);
+      else
+         wcscpy(state, r.isInForce(today) ? L"in force" : ((r.validFrom > today) ? L"not yet in force" : L"ended"));
+      if (r.validTo != 0)
+         nx_swprintf(validTo, 16, L"%d", r.validTo);
+      else
+         wcscpy(validTo, L"open");
+      const SlotDefinition *slot = FindSlotDefinition(r.slotTag);
+      ConsolePrintf(console, L"%-8u | %-20s | %-6s | %-8g %-3s | %-8d | %-8s | %-17s | %s\n", r.id, r.slotTag,
+         (r.kind == ProxyKind::DEDUCT) ? L"deduct" : L"add", r.dailyQuantity, (slot != nullptr) ? slot->canonicalUnit : L"", r.validFrom, validTo, state, r.justification);
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
+ * Parse common tail of proxy declaration commands: <quantity> <from-day> [<to-day>] "<justification>"
+ * Reports error to console and returns false if arguments are not valid.
+ */
+static bool ParseProxyArguments(ServerConsole *console, const wchar_t *args, double *quantity, int32_t *validFrom, int32_t *validTo, StringBuffer *justification)
+{
+   wchar_t buffer[256];
+   wchar_t *eptr;
+
+   args = ExtractWord(args, buffer);
+   *quantity = wcstod(buffer, &eptr);
+   if ((buffer[0] == 0) || (*eptr != 0))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing quantity\n\n");
+      return false;
+   }
+
+   args = ExtractWord(args, buffer);
+   *validFrom = wcstol(buffer, &eptr, 10);
+   if ((buffer[0] == 0) || (*eptr != 0))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing first day (expected YYYYMMDD)\n\n");
+      return false;
+   }
+
+   // Optional last day: a word of 8 digits before the justification
+   *validTo = 0;
+   const wchar_t *next = ExtractWord(args, buffer);
+   if ((wcslen(buffer) == 8) && (wcsspn(buffer, L"0123456789") == 8))
+   {
+      *validTo = wcstol(buffer, nullptr, 10);
+      args = next;
+   }
+
+   justification->append(args);
+   justification->trim();
+   if ((justification->length() >= 2) && (justification->charAt(0) == L'"') && (justification->charAt(justification->length() - 1) == L'"'))
+   {
+      justification->shrink(1);
+      justification->removeRange(0, 1);
+   }
+   return true;
+}
+
+/**
+ * Report result of proxy declaration command
+ */
+static void ReportProxyResult(ServerConsole *console, uint32_t rcc, uint32_t id, const wchar_t *invalidArgumentText)
+{
+   if (rcc == RCC_SUCCESS)
+      ConsolePrintf(console, L"Proxy declaration [%u] created\n\n", id);
+   else if (rcc == RCC_INVALID_ARGUMENT)
+      ConsolePrintf(console, L"ERROR: %s\n\n", invalidArgumentText);
+   else if (rcc == RCC_INVALID_OBJECT_ID)
+      ConsoleWrite(console, L"ERROR: Facility of this declaration does not exist\n\n");
+   else
+      ConsolePrintf(console, L"ERROR: Cannot store proxy declaration (RCC %u)\n\n", rcc);
+}
+
+/**
+ * Add proxy declaration: kpi proxy add <facility> <slot> add|deduct <quantity> <from-day> [<to-day>] "<justification>"
+ */
+static void AddProxy(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256], slotTag[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   args = ExtractWord(args, slotTag);
+   args = ExtractWord(args, buffer);
+   ProxyKind kind;
+   if (!wcsicmp(buffer, L"add"))
+      kind = ProxyKind::ADD;
+   else if (!wcsicmp(buffer, L"deduct"))
+      kind = ProxyKind::DEDUCT;
+   else
+   {
+      ConsoleWrite(console, L"ERROR: Slot tag and kind (add or deduct) are required\n\n");
+      return;
+   }
+
+   double quantity;
+   int32_t validFrom, validTo;
+   StringBuffer justification;
+   if (!ParseProxyArguments(console, args, &quantity, &validFrom, &validTo, &justification))
+      return;
+
+   uint32_t id = 0;
+   uint32_t rcc = AddProxyDeclaration(*facility, slotTag, kind, quantity, validFrom, validTo, justification, nullptr, &id);
+   ReportProxyResult(console, rcc, id,
+      L"Declaration is not valid (slot that feeds no component, negative quantity, invalid days, missing justification, or deduction on slot that is not metered in facility profile)");
+}
+
+/**
+ * Supersede proxy declaration: kpi proxy supersede <id> <quantity> <from-day> [<to-day>] "<justification>"
+ */
+static void SupersedeProxy(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   uint32_t id = wcstoul(buffer, nullptr, 0);
+
+   double quantity;
+   int32_t validFrom, validTo;
+   StringBuffer justification;
+   if (!ParseProxyArguments(console, args, &quantity, &validFrom, &validTo, &justification))
+      return;
+
+   uint32_t newId = 0;
+   uint32_t rcc = SupersedeProxyDeclaration(id, quantity, validFrom, validTo, justification, nullptr, &newId);
+   ReportProxyResult(console, rcc, newId, L"Declaration does not exist, is already superseded, or new content is not valid");
+}
+
+/**
+ * End proxy declaration: kpi proxy end <id> <last-day>
+ */
+static void EndProxy(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   uint32_t id = wcstoul(buffer, nullptr, 0);
+
+   wchar_t *eptr;
+   ExtractWord(args, buffer);
+   int32_t lastDay = wcstol(buffer, &eptr, 10);
+   if ((buffer[0] == 0) || (*eptr != 0))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing last day (expected YYYYMMDD)\n\n");
+      return;
+   }
+
+   uint32_t newId = 0;
+   uint32_t rcc = EndProxyDeclaration(id, lastDay, nullptr, &newId);
+   ReportProxyResult(console, rcc, newId, L"Declaration does not exist, is already superseded, or last day is not valid (it cannot precede the first day)");
+}
+
+/**
  * Handler for "kpi" console command
  */
 void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
@@ -467,7 +652,22 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
    {
       DeclareFacilityAttribute(console, args);
    }
-   else if (IsCommand(L"PROFILE", subcommand, 1))
+   else if (IsCommand(L"PROXY", subcommand, 3))
+   {
+      wchar_t action[256];
+      const wchar_t *next = ExtractWord(args, action);
+      if (IsCommand(L"LIST", action, 1))
+         ShowProxyDeclarations(console, next);
+      else if (IsCommand(L"ADD", action, 1))
+         AddProxy(console, next);
+      else if (IsCommand(L"SUPERSEDE", action, 1))
+         SupersedeProxy(console, next);
+      else if (IsCommand(L"END", action, 1))
+         EndProxy(console, next);
+      else
+         ConsoleWrite(console, L"ERROR: Invalid proxy subcommand (expected list, add, supersede, or end)\n\n");
+   }
+   else if (IsCommand(L"PROFILE", subcommand, 3))
    {
       wchar_t action[256];
       const wchar_t *next = ExtractWord(args, action);
@@ -488,6 +688,10 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   declare <facility> <key> <value> [<from-day>]\n"
          L"   profile <facility>\n"
          L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"
-         L"   profile clear <facility> <slot>\n\n");
+         L"   profile clear <facility> <slot>\n"
+         L"   proxy list <facility>\n"
+         L"   proxy add <facility> <slot> add|deduct <quantity> <from-day> [<to-day>] \"<justification>\"\n"
+         L"   proxy supersede <id> <quantity> <from-day> [<to-day>] \"<justification>\"\n"
+         L"   proxy end <id> <last-day>\n\n");
    }
 }

@@ -2508,6 +2508,8 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   kpi declare <facility> <key> <value> [<from-day>] - Declare facility attribute\n")
             _T("   kpi profile <facility>            - Show metering profile of facility\n")
             _T("   kpi profile set|clear <facility> <slot> ... - Change metering profile of facility\n")
+            _T("   kpi proxy list <facility>         - Show proxy declarations of facility\n")
+            _T("   kpi proxy add|supersede|end ...   - Add, supersede, or end proxy declaration\n")
             _T("   get <variable>                    - Get value of server configuration variable\n")
             _T("   help                              - Display this help\n")
             _T("   hkrun                             - Run housekeeper immediately\n")

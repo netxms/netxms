@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <cmath>
 
 #define DEBUG_TAG L"kpi.profile"
 
@@ -336,4 +337,354 @@ bool LoadFacilityDeclarations(uint32_t facilityId, std::vector<FacilityDeclarati
    }
    DBConnectionPoolReleaseConnection(hdb);
    return success;
+}
+
+/**
+ * Lock for allocation of proxy declaration IDs
+ */
+static Mutex s_proxyDeclarationLock(MutexType::FAST);
+
+#define PROXY_DECLARATION_COLUMNS L"id,facility_id,slot_tag,kind,daily_quantity,valid_from,valid_to,justification,created_by,created_at,superseded_by"
+
+/**
+ * Read proxy declaration record from query result
+ */
+static void ReadProxyDeclaration(DB_RESULT hResult, int row, ProxyDeclarationRecord *r)
+{
+   r->id = DBGetFieldULong(hResult, row, 0);
+   r->facilityId = DBGetFieldULong(hResult, row, 1);
+   DBGetField(hResult, row, 2, r->slotTag, MAX_DCI_TAG_LENGTH);
+   r->kind = (DBGetFieldLong(hResult, row, 3) == 1) ? ProxyKind::DEDUCT : ProxyKind::ADD;
+   r->dailyQuantity = DBGetFieldDouble(hResult, row, 4);
+   r->validFrom = DBGetFieldLong(hResult, row, 5);
+   r->validTo = DBGetFieldLong(hResult, row, 6);
+   DBGetField(hResult, row, 7, r->justification, 1024);
+   r->createdBy = DBGetFieldULong(hResult, row, 8);
+   r->createdAt = static_cast<time_t>(DBGetFieldInt64(hResult, row, 9));
+   r->supersededBy = DBGetFieldULong(hResult, row, 10);
+}
+
+/**
+ * Load all proxy declarations of given facility (superseded ones included), ordered by ID. Returns false on database failure.
+ */
+bool LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations)
+{
+   declarations->clear();
+
+   bool success = false;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " PROXY_DECLARATION_COLUMNS L" FROM kpi_proxy_declarations WHERE facility_id=? ORDER BY id");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, facilityId);
+      DB_RESULT hResult = DBSelectPrepared(hStmt);
+      if (hResult != nullptr)
+      {
+         int count = DBGetNumRows(hResult);
+         for(int i = 0; i < count; i++)
+         {
+            ProxyDeclarationRecord r;
+            ReadProxyDeclaration(hResult, i, &r);
+            declarations->push_back(r);
+         }
+         DBFreeResult(hResult);
+         success = true;
+      }
+      DBFreeStatement(hStmt);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
+ * Get proxy declarations of given facility in force on given facility-local day (YYYYMMDD), ordered by ID,
+ * in the form handed to computation providers. Returns false on database failure.
+ */
+bool GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations)
+{
+   declarations->clear();
+
+   std::vector<ProxyDeclarationRecord> records;
+   if (!LoadProxyDeclarations(facilityId, &records))
+      return false;
+
+   for(const ProxyDeclarationRecord& r : records)
+   {
+      if (!r.isInForce(day))
+         continue;
+      const SlotDefinition *slot = FindSlotDefinition(r.slotTag);
+      if (slot == nullptr)
+         continue;
+      ProxyDeclaration d;
+      memset(&d, 0, sizeof(d));
+      d.id = r.id;
+      wcslcpy(d.slotTag, r.slotTag, MAX_DCI_TAG_LENGTH);
+      d.component = static_cast<EnergyComponent>(slot->component);
+      d.kind = r.kind;
+      d.dailyQuantity = r.dailyQuantity;
+      declarations->push_back(d);
+   }
+   return true;
+}
+
+/**
+ * Find proxy declaration by ID. Returns false on database failure.
+ */
+static bool FindProxyDeclaration(uint32_t id, ProxyDeclarationRecord *record, bool *found)
+{
+   *found = false;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   wchar_t query[256];
+   nx_swprintf(query, 256, L"SELECT " PROXY_DECLARATION_COLUMNS L" FROM kpi_proxy_declarations WHERE id=%u", id);
+   DB_RESULT hResult = DBSelect(hdb, query);
+   bool success = (hResult != nullptr);
+   if (success)
+   {
+      *found = (DBGetNumRows(hResult) > 0);
+      if (*found)
+         ReadProxyDeclaration(hResult, 0, record);
+      DBFreeResult(hResult);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
+ * Validate content of new proxy declaration record and trim justification. Deduction needs a metered flow to deduct from,
+ * so it is accepted only for slot that is METERED in facility's metering profile.
+ */
+static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r)
+{
+   const SlotDefinition *slot = FindSlotDefinition(r->slotTag);
+   if ((slot == nullptr) || (slot->tier != SlotTier::FIRST_CLASS) || (slot->component == -1))
+      return RCC_INVALID_ARGUMENT;
+
+   if (((r->kind != ProxyKind::ADD) && (r->kind != ProxyKind::DEDUCT)) || !std::isfinite(r->dailyQuantity) || (r->dailyQuantity < 0))
+      return RCC_INVALID_ARGUMENT;
+
+   if (!IsValidDate(r->validFrom / 10000, (r->validFrom / 100) % 100, r->validFrom % 100))
+      return RCC_INVALID_ARGUMENT;
+   if ((r->validTo != 0) && (!IsValidDate(r->validTo / 10000, (r->validTo / 100) % 100, r->validTo % 100) || (r->validTo < r->validFrom)))
+      return RCC_INVALID_ARGUMENT;
+
+   TrimW(r->justification);
+   if (r->justification[0] == 0)
+      return RCC_INVALID_ARGUMENT;
+
+   if (r->kind == ProxyKind::DEDUCT)
+   {
+      std::vector<MeteringProfileRecord> profile;
+      if (!LoadMeteringProfile(r->facilityId, &profile))
+         return RCC_DB_FAILURE;
+      const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, r->slotTag);
+      if ((record == nullptr) || (record->state != SlotState::METERED))
+         return RCC_INVALID_ARGUMENT;
+   }
+   return RCC_SUCCESS;
+}
+
+/**
+ * Create JSON document from proxy declaration record (for audit log)
+ */
+static json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "id", json_integer(r.id));
+   json_object_set_new(json, "slot", json_string_t(r.slotTag));
+   json_object_set_new(json, "kind", json_string((r.kind == ProxyKind::DEDUCT) ? "DEDUCT" : "ADD"));
+   json_object_set_new(json, "dailyQuantity", json_real(r.dailyQuantity));
+   json_object_set_new(json, "validFrom", json_integer(r.validFrom));
+   json_object_set_new(json, "validTo", json_integer(r.validTo));
+   json_object_set_new(json, "justification", json_string_t(r.justification));
+   return json;
+}
+
+/**
+ * Store new proxy declaration record with newly allocated ID. If ID of superseded record is given, that record is
+ * marked as superseded by the new one in the same transaction; it must still be current at that moment.
+ * Returns RCC; RCC_INVALID_ARGUMENT if record to supersede is not current.
+ */
+static uint32_t StoreProxyDeclaration(ProxyDeclarationRecord *r, uint32_t supersededId)
+{
+   LockGuard lockGuard(s_proxyDeclarationLock);
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   uint32_t rcc = RCC_DB_FAILURE;
+   DB_RESULT hResult = DBSelect(hdb, L"SELECT max(id) FROM kpi_proxy_declarations");
+   if (hResult != nullptr)
+   {
+      r->id = DBGetFieldULong(hResult, 0, 0) + 1;
+      DBFreeResult(hResult);
+
+      if (DBBegin(hdb))
+      {
+         bool success = false;
+         DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO kpi_proxy_declarations (" PROXY_DECLARATION_COLUMNS L") VALUES (?,?,?,?,?,?,?,?,?,?,0)");
+         if (hStmt != nullptr)
+         {
+            wchar_t kind[2] = { (r->kind == ProxyKind::DEDUCT) ? L'1' : L'0', 0 };
+            DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, r->id);
+            DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, r->facilityId);
+            DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, r->slotTag, DB_BIND_STATIC);
+            DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, kind, DB_BIND_STATIC);
+            DBBind(hStmt, 5, DB_SQLTYPE_DOUBLE, r->dailyQuantity);
+            DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, r->validFrom);
+            DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, r->validTo);
+            DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, r->justification, DB_BIND_STATIC);
+            DBBind(hStmt, 9, DB_SQLTYPE_INTEGER, r->createdBy);
+            DBBind(hStmt, 10, DB_SQLTYPE_BIGINT, static_cast<int64_t>(r->createdAt));
+            success = DBExecute(hStmt);
+            DBFreeStatement(hStmt);
+         }
+
+         bool stale = false;
+         if (success && (supersededId != 0))
+         {
+            // Guarded by current state, so that a record is never superseded twice
+            success = false;
+            hStmt = DBPrepare(hdb, L"UPDATE kpi_proxy_declarations SET superseded_by=? WHERE id=? AND superseded_by=0");
+            if (hStmt != nullptr)
+            {
+               DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, r->id);
+               DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, supersededId);
+               success = DBExecute(hStmt);
+               DBFreeStatement(hStmt);
+            }
+            if (success)
+            {
+               wchar_t query[128];
+               nx_swprintf(query, 128, L"SELECT superseded_by FROM kpi_proxy_declarations WHERE id=%u", supersededId);
+               success = false;
+               hResult = DBSelect(hdb, query);
+               if (hResult != nullptr)
+               {
+                  success = true;
+                  stale = (DBGetNumRows(hResult) == 0) || (DBGetFieldULong(hResult, 0, 0) != r->id);
+                  DBFreeResult(hResult);
+               }
+            }
+         }
+
+         if (success && !stale)
+         {
+            if (DBCommit(hdb))
+               rcc = RCC_SUCCESS;
+         }
+         else
+         {
+            DBRollback(hdb);
+            if (success)
+               rcc = RCC_INVALID_ARGUMENT;
+         }
+      }
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return rcc;
+}
+
+/**
+ * Write audit record for new proxy declaration. Takes ownership of JSON documents.
+ */
+static void AuditProxyDeclaration(const Facility& facility, ClientSession *session, json_t *oldValue, json_t *newValue, const wchar_t *action, uint32_t id, const wchar_t *slotTag)
+{
+   WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, (session != nullptr) ? session->getUserId() : 0, (session != nullptr) ? session->getWorkstation() : nullptr,
+      (session != nullptr) ? session->getId() : 0, facility.getId(), oldValue, newValue, L"Proxy declaration [%u] for slot %s of facility %s %s", id, slotTag, facility.getName(), action);
+   json_decref(oldValue);
+   json_decref(newValue);
+}
+
+/**
+ * Add operator-declared static proxy for a slot of given facility: flow of given quantity (in canonical unit of
+ * the slot per 24 hours) that the slot should contain but no meter sees (ADD) or that a meter sees but the slot
+ * must exclude (DEDUCT), valid from first to last facility-local day inclusive (last day 0 = open).
+ * Declarations are append only; overlapping declarations on one slot are allowed. Session can be null for
+ * changes made by the system or from server console. Returns RCC and ID of the new declaration.
+ */
+uint32_t AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, ProxyKind kind, double dailyQuantity,
+      int32_t validFrom, int32_t validTo, const wchar_t *justification, ClientSession *session, uint32_t *id)
+{
+   if (wcslen(justification) > 1023)
+      return RCC_INVALID_ARGUMENT;
+
+   ProxyDeclarationRecord r;
+   memset(&r, 0, sizeof(r));
+   r.facilityId = facility.getId();
+   wcslcpy(r.slotTag, slotTag, MAX_DCI_TAG_LENGTH);
+   r.kind = kind;
+   r.dailyQuantity = dailyQuantity;
+   r.validFrom = validFrom;
+   r.validTo = validTo;
+   wcslcpy(r.justification, justification, 1024);
+   r.createdBy = (session != nullptr) ? session->getUserId() : 0;
+   r.createdAt = time(nullptr);
+
+   uint32_t rcc = ValidateProxyDeclaration(&r);
+   if (rcc == RCC_SUCCESS)
+      rcc = StoreProxyDeclaration(&r, 0);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: proxy declaration [%u] added for slot %s", facility.getName(), facility.getId(), r.id, r.slotTag);
+   AuditProxyDeclaration(facility, session, nullptr, ProxyDeclarationToJson(r), L"added", r.id, r.slotTag);
+   *id = r.id;
+   return RCC_SUCCESS;
+}
+
+/**
+ * Supersede current proxy declaration with a new one for the same facility, slot and kind. Returns RCC and ID of
+ * the new declaration; RCC_INVALID_ARGUMENT if declaration does not exist, is already superseded, or new content is not valid.
+ */
+uint32_t SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t validFrom, int32_t validTo,
+      const wchar_t *justification, ClientSession *session, uint32_t *newId)
+{
+   if (wcslen(justification) > 1023)
+      return RCC_INVALID_ARGUMENT;
+
+   ProxyDeclarationRecord current;
+   bool found;
+   if (!FindProxyDeclaration(id, &current, &found))
+      return RCC_DB_FAILURE;
+   if (!found || (current.supersededBy != 0))
+      return RCC_INVALID_ARGUMENT;
+
+   shared_ptr<NetObj> facility = FindObjectById(current.facilityId, OBJECT_FACILITY);
+   if (facility == nullptr)
+      return RCC_INVALID_OBJECT_ID;
+
+   ProxyDeclarationRecord r = current;
+   r.dailyQuantity = dailyQuantity;
+   r.validFrom = validFrom;
+   r.validTo = validTo;
+   wcslcpy(r.justification, justification, 1024);
+   r.createdBy = (session != nullptr) ? session->getUserId() : 0;
+   r.createdAt = time(nullptr);
+
+   uint32_t rcc = ValidateProxyDeclaration(&r);
+   if (rcc == RCC_SUCCESS)
+      rcc = StoreProxyDeclaration(&r, id);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: proxy declaration [%u] superseded by [%u]", facility->getName(), facility->getId(), id, r.id);
+   AuditProxyDeclaration(static_cast<Facility&>(*facility), session, ProxyDeclarationToJson(current), ProxyDeclarationToJson(r), L"superseded", id, r.slotTag);
+   *newId = r.id;
+   return RCC_SUCCESS;
+}
+
+/**
+ * End current proxy declaration on given facility-local day (last day it is in force). Stored records are never
+ * changed, so declaration is superseded by a copy with given last day. Returns RCC and ID of the new declaration.
+ */
+uint32_t EndProxyDeclaration(uint32_t id, int32_t lastDay, ClientSession *session, uint32_t *newId)
+{
+   if (lastDay == 0)
+      return RCC_INVALID_ARGUMENT;
+
+   ProxyDeclarationRecord current;
+   bool found;
+   if (!FindProxyDeclaration(id, &current, &found))
+      return RCC_DB_FAILURE;
+   if (!found)
+      return RCC_INVALID_ARGUMENT;
+   return SupersedeProxyDeclaration(id, current.dailyQuantity, current.validFrom, lastDay, current.justification, session, newId);
 }

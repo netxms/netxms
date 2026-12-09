@@ -319,4 +319,4 @@ INSERT INTO object_containers (id,object_class) VALUES (999982,32);
 INSERT INTO kpi_metering_profiles (facility_id,slot_tag,state,expected_bindings,summing_class,summing_domain_type,comments) VALUES (999153,'eed.eit',0,1,0,-1,NULL);
 INSERT INTO kpi_coverage_edges (facility_id,dci_id,covered_object_id,share) VALUES (999154,990005,990002,1);
 INSERT INTO kpi_facility_declarations (facility_id,decl_key,effective_from,decl_value,created_at,created_by) VALUES (999248,'dcType',20260101,'x',1700000000,1);
-INSERT INTO kpi_proxy_declarations (id,facility_id,slot_tag,kind,daily_quantity,valid_from,valid_to,justification,created_by,created_at,superseded_by) VALUES (999249,999249,'eed.eit','A',1,20260101,0,'x',1,1700000000,0);
+INSERT INTO kpi_proxy_declarations (id,facility_id,slot_tag,kind,daily_quantity,valid_from,valid_to,justification,created_by,created_at,superseded_by) VALUES (999249,999249,'eed.eit','0',1,20260101,0,'x',1,1700000000,0);

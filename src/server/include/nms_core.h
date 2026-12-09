@@ -1641,6 +1641,34 @@ const wchar_t NXCORE_EXPORTABLE * const *GetFacilityDeclarationKeys(size_t *coun
 uint32_t NXCORE_EXPORTABLE SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, ClientSession *session);
 String NXCORE_EXPORTABLE GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day);
 bool NXCORE_EXPORTABLE LoadFacilityDeclarations(uint32_t facilityId, std::vector<FacilityDeclaration> *declarations);
+
+/**
+ * Stored operator-declared static proxy (kpi_proxy_declarations)
+ */
+struct ProxyDeclarationRecord
+{
+   uint32_t id;
+   uint32_t facilityId;
+   wchar_t slotTag[MAX_DCI_TAG_LENGTH];
+   ProxyKind kind;
+   double dailyQuantity;      // canonical unit of the slot per 24 hours
+   int32_t validFrom;         // first facility-local day (YYYYMMDD)
+   int32_t validTo;           // last facility-local day inclusive; 0 = open
+   wchar_t justification[1024];
+   uint32_t createdBy;
+   time_t createdAt;
+   uint32_t supersededBy;     // 0 = current
+
+   bool isInForce(int32_t day) const { return (supersededBy == 0) && (validFrom <= day) && ((validTo == 0) || (day <= validTo)); }
+};
+
+uint32_t NXCORE_EXPORTABLE AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, ProxyKind kind, double dailyQuantity,
+      int32_t validFrom, int32_t validTo, const wchar_t *justification, ClientSession *session, uint32_t *id);
+uint32_t NXCORE_EXPORTABLE SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t validFrom, int32_t validTo,
+      const wchar_t *justification, ClientSession *session, uint32_t *newId);
+uint32_t NXCORE_EXPORTABLE EndProxyDeclaration(uint32_t id, int32_t lastDay, ClientSession *session, uint32_t *newId);
+bool NXCORE_EXPORTABLE LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations);
+bool NXCORE_EXPORTABLE GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);

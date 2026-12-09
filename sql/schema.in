@@ -1704,7 +1704,7 @@ CREATE TABLE kpi_proxy_declarations
    id integer not null,
    facility_id integer not null,
    slot_tag varchar(63) not null,
-   kind char(1) not null,  // 'A' add, 'D' deduct
+   kind char(1) not null,  // '0' add, '1' deduct
    daily_quantity SQL_DOUBLE not null,  // canonical unit per 24 hours
    valid_from integer not null,  // first local day (YYYYMMDD)
    valid_to integer not null,  // last local day inclusive; 0 = open
