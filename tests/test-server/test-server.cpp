@@ -49,6 +49,7 @@ void TestDelegateObjects();
 void TestEPPFilterScriptFailure();
 void TestNXSLAudit();
 void TestNXSLHttp();
+void TestNXSLParents();
 void TestNodeIPChange();
 void TestKpiBindingResolution();
 void TestKpiFacilityDeclarations();
@@ -276,6 +277,7 @@ int main(int argc, char *argv[])
    TestNodeFirmware();
    TestNXSLAudit();
    TestNXSLHttp();
+   TestNXSLParents();
    TestNodeIPChange();
    TestObjectHierarchy();
    TestRecommission();

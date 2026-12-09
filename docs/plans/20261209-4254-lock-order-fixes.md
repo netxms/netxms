@@ -73,11 +73,11 @@ Server core: `src/server/core/netobj.cpp`, `node.cpp`, `dctarget.cpp`. Scripting
 
 `Node::getParentsForNXSL`, `DataCollectionTarget::getTemplatesForNXSL`, `NetObj::getParentsForNXSL`: filter a `getParents()` (or `getParents(OBJECT_TEMPLATE)`) copy with the existing checks in the existing order: class filter, `isTrustedObject(m_id)` (Node and DataCollectionTarget versions only), `vm->validateAccess`, `createNXSLObject`. Result order stays the parent list order.
 
-- [ ] `publish` holds no properties lock during notifications and no relation lock during the child/parent loops
-- [ ] the three NXSL getters hold no relation lock during trust, access checks and object creation
-- [ ] `test-server` case: a node linked to two containers and two templates, and a container linked to two containers; `parents` / `templates` return the expected objects in parent list order for the node (`Node::getParentsForNXSL`, `getTemplatesForNXSL`) and the container (`NetObj::getParentsForNXSL`); a parent denied by `validateAccess` for a restricted test user (`NXSL_UserSecurityContext`, as in `nxsl_audit.cpp`) is left out
-- [ ] gate passes, new case shown by name
-- [ ] commit ending with `(issue #4254)`
+- [x] `publish` holds no properties lock during notifications and no relation lock during the child/parent loops
+- [x] the three NXSL getters hold no relation lock during trust, access checks and object creation
+- [x] `test-server` case: a node linked to two containers and two templates, and a container linked to two containers; `parents` / `templates` return the expected objects in parent list order for the node (`Node::getParentsForNXSL`, `getTemplatesForNXSL`) and the container (`NetObj::getParentsForNXSL`); a parent denied by `validateAccess` for a restricted test user (`NXSL_UserSecurityContext`, as in `nxsl_audit.cpp`) is left out (`tests/test-server/nxsl_parents.cpp`)
+- [x] gate passes, new case shown by name
+- [x] commit ending with `(issue #4254)`
 
 ### Task 4: Interface peer events, EtherNet/IP scan, subnet binding
 
