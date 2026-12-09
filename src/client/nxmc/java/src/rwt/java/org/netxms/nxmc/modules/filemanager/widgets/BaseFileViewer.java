@@ -83,7 +83,7 @@ public class BaseFileViewer extends Composite
 
    /**
     * Create file viewer
-    * 
+    *
     * @param parent
     * @param style
     */
@@ -164,7 +164,7 @@ public class BaseFileViewer extends Composite
          public void widgetSelected(SelectionEvent e)
          {
          }
-         
+
          @Override
          public void widgetDefaultSelected(SelectionEvent e)
          {
@@ -309,7 +309,7 @@ public class BaseFileViewer extends Composite
       content = new StringBuilder();
       text.setText(""); //$NON-NLS-1$
    }
-   
+
    /**
     * Select all
     */
@@ -326,7 +326,7 @@ public class BaseFileViewer extends Composite
 
    /**
     * Check if copy can be performed
-    * 
+    *
     * @return
     */
    public boolean canCopy()
@@ -406,7 +406,7 @@ public class BaseFileViewer extends Composite
 
    /**
     * Add text selection listener
-    * 
+    *
     * @param listener
     */
    public void addSelectionListener(SelectionListener listener)
@@ -415,7 +415,7 @@ public class BaseFileViewer extends Composite
 
    /**
     * Remove selection listener
-    * 
+    *
     * @param listener
     */
    public void removeSelectionListener(SelectionListener listener)
@@ -514,7 +514,7 @@ public class BaseFileViewer extends Composite
 
    /**
     * Filter text using append filter
-    * 
+    *
     * @param text text to filter
     * @return filtered text
     */
@@ -571,17 +571,17 @@ public class BaseFileViewer extends Composite
    private void doSearch(boolean typing)
    {
    }
-   
+
    /**
     * Do search backwards
     */
    private void doReverseSearch()
    {
    }
-   
+
    /**
     * Remove escape sequences from input string
-    * 
+    *
     * @param s
     * @return
     */
@@ -622,7 +622,7 @@ public class BaseFileViewer extends Composite
 
    /**
     * Load file content into string
-    * 
+    *
     * @param file
     * @return
     */
@@ -675,8 +675,8 @@ public class BaseFileViewer extends Composite
     * Set text top index (compatibility layer for RAP)
     */
    protected void setTextTopIndex()
-   {      
-   }   
+   {
+   }
 
    /**
     * Set scroll behavior on append (compatibility layer for RAP)
