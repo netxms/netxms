@@ -345,8 +345,15 @@
 # Action = <action_name>:<command_line>
 # ExternalCommandTimeout = <milliseconds>
 #
+# Command line can be given in exec form - array of quoted elements, each
+# element passed to the started process as exactly one argument without shell
+# interpretation. Value substituted for $1 .. $9 inside quoted element always
+# stays within that element (enclosing quote character in the value is doubled).
+# Placeholder outside of quotes inserts the value as is.
+#
 # Examples:
 # Action = Ping:ping -c 3 $1
+# Action = Restart:['/usr/bin/systemctl', 'restart', '$1']
 # ExternalCommandTimeout = 30000
 #
 # Action can also be defined as configuration section, which allows setting
@@ -370,12 +377,14 @@
 # Syntax:
 # ExternalParameter = <parameter_name>:<command_line>
 # If you specify parameter name as "name(*)", then you can use $1 .. $9 in
-# command line to substitute actual arguments passed from server.
+# command line to substitute actual arguments passed from server. Use $$ for
+# literal $ character. Command line can be given in exec form (see Action).
 #
 # Examples:
 # ExternalParameter = Test:echo test
 # ExternalParameter = LineCount(*):cat $1 | wc -l
 # ExternalParameter = Test2(*):myprog $1 $2
+# ExternalParameter = FileSize(*):['/usr/bin/stat', '-c', '%s', '$1']
 
 #
 # ExternalParameterShellExec

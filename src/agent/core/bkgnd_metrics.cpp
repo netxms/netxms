@@ -110,38 +110,8 @@ void BackgroundExternalMetric::getValue(const TCHAR *metric, TCHAR *value)
    CachedExecutor *executor = m_executors.get(metric);
    if (executor == nullptr)
    {
-      // Substitute $1 .. $9 with actual arguments
-      StringBuffer cmdLine;
-      cmdLine.setAllocationStep(1024);
-
-      for (const TCHAR *sptr = m_cmdTemplate; *sptr != 0; sptr++)
-      {
-         if (*sptr == _T('$'))
-         {
-            sptr++;
-            if (*sptr == 0)
-               break;   // Single $ character at the end of line
-            if ((*sptr >= _T('1')) && (*sptr <= _T('9')))
-            {
-               TCHAR buffer[1024];
-               if (AgentGetParameterArg(metric, *sptr - '0', buffer, 1024))
-               {
-                  cmdLine.append(buffer);
-               }
-            }
-            else
-            {
-               cmdLine.append(*sptr);
-            }
-         }
-         else
-         {
-            cmdLine.append(*sptr);
-         }
-      }
-
-      // Create a new executor for the cmdline on the heap and store it in the map
-      executor = new CachedExecutor(cmdLine);
+      // Create a new executor for the command line with substituted arguments and store it in the map
+      executor = new CachedExecutor(SubstituteCommandArguments(m_cmdTemplate, metric));
       m_executors.set(metric, executor);
    }
    m_mutex.unlock();

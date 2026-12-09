@@ -510,8 +510,8 @@ LONG StructuredMetricProvider::getValue(const TCHAR *name, TCHAR *buffer)
    {
       if (bracketPos != nullptr && definition->isParametrized)
       {
-         StringBuffer cmdLine = SubstituteCommandArguments(definition->query, name);
-         rc = m_dataExtractor.getMetric(cmdLine, buffer, MAX_RESULT_LENGTH);
+         String query = SubstituteQueryArguments(definition->query, name);
+         rc = m_dataExtractor.getMetric(query, buffer, MAX_RESULT_LENGTH);
       }
       else
       {

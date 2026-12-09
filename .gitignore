@@ -303,6 +303,7 @@ compile_commands.json
 /tests/test-libnxdb/test-libnxdb
 /tests/test-libnxsl/test-libnxsl
 /tests/test-libnxnetconf/test-libnxnetconf
+/tests/test-libnxagent/test-libnxagent
 /tests/test-libnxsnmp/test-libnxsnmp
 /tests/test-libnxsrv/test-libnxsrv
 /tests/test-kpidirect/test-kpidirect

@@ -1579,6 +1579,8 @@ void LIBNXAGENT_EXPORTABLE TCPScanAddressRange(const InetAddress& from, const In
 int LIBNXAGENT_EXPORTABLE TextToDataType(const TCHAR *name);
 
 String LIBNXAGENT_EXPORTABLE SubstituteCommandArguments(const TCHAR *cmdTemplate, const TCHAR *metric);
+String LIBNXAGENT_EXPORTABLE SubstituteQueryArguments(const TCHAR *queryTemplate, const TCHAR *metric);
+String LIBNXAGENT_EXPORTABLE SubstituteActionArguments(const TCHAR *cmdTemplate, const StringList& args);
 bool LIBNXAGENT_EXPORTABLE IsParametrizedCommand(const TCHAR *command);
 
 #if WITH_MODBUS

@@ -38,6 +38,12 @@ if [ -x $BINDIR/test-libnxsnmp ]; then
 	$BINDIR/test-libnxsnmp || exit 1
 fi
 
+if [ -x $BINDIR/test-libnxagent ]; then
+	echo ""
+	echo "********** test-libnxagent **********"
+	$BINDIR/test-libnxagent || exit 1
+fi
+
 if [ -x $BINDIR/test-libnxsl ]; then
 	echo ""
 	echo "********** test-libnxsl **********"

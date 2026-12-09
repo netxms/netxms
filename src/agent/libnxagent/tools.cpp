@@ -333,14 +333,100 @@ int LIBNXAGENT_EXPORTABLE TextToDataType(const TCHAR *name)
 }
 
 /**
- * Substitute $1 .. $9 placeholders in command template with arguments of given metric
+ * Check if command template is in exec form ("[ 'app', 'arg1', ... ]"). Process executor trims command before
+ * checking for opening bracket, so leading whitespace is skipped here as well.
  */
-String LIBNXAGENT_EXPORTABLE SubstituteCommandArguments(const TCHAR *cmdTemplate, const TCHAR *metric)
+static inline bool IsExecFormCommand(const TCHAR *cmdTemplate)
 {
-   StringBuffer cmdLine;
-   cmdLine.setAllocationStep(1024);
+   const TCHAR *p = cmdTemplate;
+   while (_istspace(*p))
+      p++;
+   return *p == _T('[');
+}
 
-   for (const TCHAR *sptr = cmdTemplate; *sptr != 0; sptr++)
+/**
+ * Builder for command line with substituted arguments. For exec form command it tracks quoting state of
+ * array elements, and a value substituted inside quoted element gets enclosing quote character doubled, so it
+ * always stays within that element as exactly one literal argument. A value substituted outside of quotes is
+ * inserted as is (raw splice), and its content is taken into account for quoting state of the rest of template.
+ */
+class CommandLineBuilder
+{
+private:
+   StringBuffer& m_cmdLine;
+   bool m_execForm;
+   TCHAR m_quote;   // Quote character of currently open exec form element, 0 if outside of quotes
+
+   /**
+    * Update quoting state. Doubled quote inside quoted element (literal quote character) is handled as closing
+    * and immediately re-opening the element, which leaves the same state after both characters.
+    */
+   void updateQuotingState(TCHAR ch)
+   {
+      if (m_quote == 0)
+      {
+         if ((ch == _T('\'')) || (ch == _T('"')))
+            m_quote = ch;
+      }
+      else if (ch == m_quote)
+      {
+         m_quote = 0;
+      }
+   }
+
+public:
+   CommandLineBuilder(StringBuffer& cmdLine, bool execForm) : m_cmdLine(cmdLine)
+   {
+      m_cmdLine.setAllocationStep(1024);
+      m_execForm = execForm;
+      m_quote = 0;
+   }
+
+   /**
+    * Append character from template (or produced from template escape sequence)
+    */
+   void appendTemplateChar(TCHAR ch)
+   {
+      m_cmdLine.append(ch);
+      if (m_execForm)
+         updateQuotingState(ch);
+   }
+
+   /**
+    * Append argument value
+    */
+   void appendArgument(const TCHAR *value)
+   {
+      if (m_quote != 0)
+      {
+         for(const TCHAR *p = value; *p != 0; p++)
+         {
+            if (*p == m_quote)
+               m_cmdLine.append(m_quote);
+            m_cmdLine.append(*p);
+         }
+      }
+      else
+      {
+         m_cmdLine.append(value);
+         if (m_execForm)
+         {
+            for(const TCHAR *p = value; *p != 0; p++)
+               updateQuotingState(*p);
+         }
+      }
+   }
+};
+
+/**
+ * Substitute $1 .. $9 placeholders in template with arguments of given metric. $$ produces single $ character,
+ * $ followed by any other character produces that character.
+ */
+static String SubstituteMetricArguments(const TCHAR *textTemplate, const TCHAR *metric, bool execForm)
+{
+   StringBuffer text;
+   CommandLineBuilder builder(text, execForm);
+   for (const TCHAR *sptr = textTemplate; *sptr != 0; sptr++)
    {
       if (*sptr == _T('$'))
       {
@@ -352,17 +438,61 @@ String LIBNXAGENT_EXPORTABLE SubstituteCommandArguments(const TCHAR *cmdTemplate
             TCHAR buffer[1024];
             if (AgentGetParameterArg(metric, *sptr - '0', buffer, 1024))
             {
-               cmdLine.append(buffer);
+               builder.appendArgument(buffer);
             }
          }
          else
          {
-            cmdLine.append(*sptr);
+            builder.appendTemplateChar(*sptr);
          }
       }
       else
       {
-         cmdLine.append(*sptr);
+         builder.appendTemplateChar(*sptr);
+      }
+   }
+   return text;
+}
+
+/**
+ * Substitute $1 .. $9 placeholders in command template with arguments of given metric. In exec form command
+ * value substituted inside quoted element always becomes part of that element (enclosing quote character in
+ * value is doubled).
+ */
+String LIBNXAGENT_EXPORTABLE SubstituteCommandArguments(const TCHAR *cmdTemplate, const TCHAR *metric)
+{
+   return SubstituteMetricArguments(cmdTemplate, metric, IsExecFormCommand(cmdTemplate));
+}
+
+/**
+ * Substitute $1 .. $9 placeholders in query template (for example, jq or XPath query) with arguments of given
+ * metric. Values are inserted as is.
+ */
+String LIBNXAGENT_EXPORTABLE SubstituteQueryArguments(const TCHAR *queryTemplate, const TCHAR *metric)
+{
+   return SubstituteMetricArguments(queryTemplate, metric, false);
+}
+
+/**
+ * Substitute $1 .. $9 placeholders in action command template with action arguments. Placeholders without
+ * corresponding argument and $ followed by any other character are kept as is (so shell form command can use
+ * shell variables). In exec form command value substituted inside quoted element always becomes part of that
+ * element (enclosing quote character in value is doubled).
+ */
+String LIBNXAGENT_EXPORTABLE SubstituteActionArguments(const TCHAR *cmdTemplate, const StringList& args)
+{
+   StringBuffer cmdLine;
+   CommandLineBuilder builder(cmdLine, IsExecFormCommand(cmdTemplate));
+   for (const TCHAR *sptr = cmdTemplate; *sptr != 0; sptr++)
+   {
+      if ((*sptr == _T('$')) && (sptr[1] >= _T('1')) && (sptr[1] <= _T('9')) && (sptr[1] - _T('1') < args.size()))
+      {
+         sptr++;
+         builder.appendArgument(args.get(*sptr - _T('1')));
+      }
+      else
+      {
+         builder.appendTemplateChar(*sptr);
       }
    }
    return cmdLine;

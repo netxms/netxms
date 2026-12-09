@@ -179,7 +179,7 @@ TESTS_DIRS = \
     tests/agent/unit/entsoe \
     tests/agent/unit/weather
 ifeq ($(BUILD_AGENT),1)
-TESTS_DIRS += tests/agent/unit/extcheck tests/agent/unit/prometheus
+TESTS_DIRS += tests/test-libnxagent tests/agent/unit/extcheck tests/agent/unit/prometheus
 endif
 ifeq ($(BUILD_SERVER),1)
 TESTS_DIRS += tests/test-libnxsrv tests/test-assess tests/test-libnxcore tests/test-server
@@ -304,7 +304,7 @@ $(SERVER_DIRS): $(LIBS)
 
 # Tests depend on libraries they exercise
 $(TESTS_DIRS): $(LIBS)
-tests/agent/unit/extcheck tests/agent/unit/prometheus: src/agent/libnxagent
+tests/test-libnxagent tests/agent/unit/extcheck tests/agent/unit/prometheus: src/agent/libnxagent
 
 # test-libnxsrv and test-assess link libnxsrv, which belongs to the server tier
 tests/test-libnxsrv tests/test-assess: src/server/libnxsrv

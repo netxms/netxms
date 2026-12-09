@@ -398,7 +398,7 @@ LONG Topic::retrieveData(const TCHAR *metricName, TCHAR *buffer, size_t bufferLe
    {
       if ((bracket != nullptr) && IsParametrizedCommand(query))
       {
-         String expandedQuery = SubstituteCommandArguments(query, metricName);
+         String expandedQuery = SubstituteQueryArguments(query, metricName);
          rc = dataExtractor->getMetric(expandedQuery, buffer, bufferLen);
       }
       else
@@ -444,7 +444,7 @@ LONG Topic::retrieveListData(const TCHAR *metricName, StringList *buffer)
    {
       if ((bracket != nullptr) && IsParametrizedCommand(query))
       {
-         String expandedQuery = SubstituteCommandArguments(query, metricName);
+         String expandedQuery = SubstituteQueryArguments(query, metricName);
          rc = dataExtractor->getList(expandedQuery, buffer);
       }
       else
