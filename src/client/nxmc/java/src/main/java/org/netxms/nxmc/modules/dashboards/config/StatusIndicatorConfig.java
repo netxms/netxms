@@ -31,16 +31,8 @@ import org.simpleframework.xml.Root;
  * Configuration for status indicator widget
  */
 @Root(name = "element", strict = false)
-public class StatusIndicatorConfig extends DashboardElementConfig
+public class StatusIndicatorConfig extends AbstractStatusIndicatorConfig
 {
-   public static final int SHAPE_CIRCLE = 0;
-   public static final int SHAPE_RECTANGLE = 1;
-   public static final int SHAPE_ROUNDED_RECTANGLE = 2;
-
-   public static final int LABEL_NONE = 0;
-   public static final int LABEL_INSIDE = 1;
-   public static final int LABEL_OUTSIDE = 2;
-
    public static final int ELEMENT_TYPE_OBJECT = 0;
    public static final int ELEMENT_TYPE_DCI = 1;
    public static final int ELEMENT_TYPE_DCI_TEMPLATE = 2;
@@ -57,18 +49,6 @@ public class StatusIndicatorConfig extends DashboardElementConfig
 
    @Element(required = false)
    private long scriptContextObjectId = 0;
-
-   @Element(required = false)
-   private int numColumns = 1;
-
-	@Element(required = false)
-	private boolean fullColorRange = false;
-
-   @Element(required = false)
-   private int shape = SHAPE_CIRCLE;
-
-   @Element(required = false)
-   private int labelType = LABEL_NONE;
 
    /**
     * @see org.netxms.ui.eclipse.dashboard.widgets.internal.DashboardElementConfig#getObjects()
@@ -94,22 +74,6 @@ public class StatusIndicatorConfig extends DashboardElementConfig
 	}
 
    /**
-    * @return the fullColorRange
-    */
-   public boolean isFullColorRange()
-   {
-      return fullColorRange;
-   }
-
-   /**
-    * @param fullColorRange the fullColorRange to set
-    */
-   public void setFullColorRange(boolean fullColorRange)
-   {
-      this.fullColorRange = fullColorRange;
-   }
-
-   /**
     * @return the elements
     */
    public StatusIndicatorElementConfig[] getElements()
@@ -130,54 +94,6 @@ public class StatusIndicatorConfig extends DashboardElementConfig
    public void setElements(StatusIndicatorElementConfig[] elements)
    {
       this.elements = elements;
-   }
-
-   /**
-    * @return the numColumns
-    */
-   public int getNumColumns()
-   {
-      return numColumns;
-   }
-
-   /**
-    * @param numColumns the numColumns to set
-    */
-   public void setNumColumns(int numColumns)
-   {
-      this.numColumns = numColumns;
-   }
-
-   /**
-    * @return the shape
-    */
-   public int getShape()
-   {
-      return shape;
-   }
-
-   /**
-    * @param shape the shape to set
-    */
-   public void setShape(int shape)
-   {
-      this.shape = shape;
-   }
-
-   /**
-    * @return the labelType
-    */
-   public int getLabelType()
-   {
-      return labelType;
-   }
-
-   /**
-    * @param labelType the labelType to set
-    */
-   public void setLabelType(int labelType)
-   {
-      this.labelType = labelType;
    }
 
    /**

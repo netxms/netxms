@@ -99,6 +99,7 @@ public class ElementCreationMenuManager extends MenuManager
       /* others */
       MenuManager othersMenu = new MenuManager(i18n.tr("&Others"));
       addTypeToSelectionMenu(othersMenu, i18n.tr("Status indicator"), DashboardElement.STATUS_INDICATOR);
+      addTypeToSelectionMenu(othersMenu, i18n.tr("Scripted status indicator"), DashboardElement.SCRIPTED_STATUS_INDICATOR);
       addTypeToSelectionMenu(othersMenu, i18n.tr("Port view"), DashboardElement.PORT_VIEW);
       addTypeToSelectionMenu(othersMenu, i18n.tr("Rack diagram"), DashboardElement.RACK_DIAGRAM);
       addTypeToSelectionMenu(othersMenu, i18n.tr("Object tools"), DashboardElement.OBJECT_TOOLS);

@@ -252,6 +252,9 @@ public class DashboardControl extends Composite
             case DashboardElement.SCRIPTED_GAUGE:
                w = new ScriptedGaugeElement(this, e, view);
                break;
+            case DashboardElement.SCRIPTED_STATUS_INDICATOR:
+               w = new ScriptedStatusIndicatorElement(this, e, view);
+               break;
             case DashboardElement.SEPARATOR:
                w = new SeparatorElement(this, e, view);
                break;

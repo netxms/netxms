@@ -17734,6 +17734,9 @@ public class NXCSession
       NXCPMessage response = waitForRCC(msg.getMessageId());
 
       response = waitForMessage(NXCPCodes.CMD_SCRIPT_EXECUTION_RESULT, msg.getMessageId());
+      int rcc = response.getFieldAsInt32(NXCPCodes.VID_RCC);
+      if (rcc != RCC.SUCCESS)
+         throw new NXCException(rcc, response.getFieldAsString(NXCPCodes.VID_ERROR_TEXT));
       return response.getStringMapFromFields(NXCPCodes.VID_ELEMENT_LIST_BASE, NXCPCodes.VID_NUM_ELEMENTS);
    }
 

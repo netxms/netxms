@@ -1,6 +1,6 @@
 /**
  * NetXMS - open source network management system
- * Copyright (C) 2003-2024 Victor Kirhenshtein
+ * Copyright (C) 2003-2026 Victor Kirhenshtein
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,17 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.jface.resource.JFaceResources;
-import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.MouseEvent;
-import org.eclipse.swt.events.MouseListener;
-import org.eclipse.swt.graphics.GC;
-import org.eclipse.swt.graphics.Point;
-import org.eclipse.swt.graphics.Rectangle;
-import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.layout.GridLayout;
-import org.eclipse.swt.widgets.Canvas;
-import org.eclipse.swt.widgets.Composite;
 import org.netxms.client.NXCSession;
 import org.netxms.client.constants.ObjectStatus;
 import org.netxms.client.dashboards.DashboardElement;
@@ -42,19 +31,11 @@ import org.netxms.client.datacollection.DciValue;
 import org.netxms.client.datacollection.Threshold;
 import org.netxms.client.maps.configs.MapDataSource;
 import org.netxms.client.objects.AbstractObject;
-import org.netxms.client.objects.Dashboard;
-import org.netxms.client.objects.NetworkMap;
-import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.dashboards.config.StatusIndicatorConfig;
 import org.netxms.nxmc.modules.dashboards.config.StatusIndicatorConfig.StatusIndicatorElementConfig;
 import org.netxms.nxmc.modules.dashboards.views.AbstractDashboardView;
-import org.netxms.nxmc.modules.dashboards.views.DrilldownDashboardView;
-import org.netxms.nxmc.modules.networkmaps.views.AdHocPredefinedMapView;
-import org.netxms.nxmc.modules.objects.views.ObjectView;
-import org.netxms.nxmc.resources.StatusDisplayInfo;
-import org.netxms.nxmc.tools.ViewRefreshController;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xnap.commons.i18n.I18n;
@@ -63,54 +44,25 @@ import com.google.gson.Gson;
 /**
  * Status indicator
  */
-public class StatusIndicatorElement extends ElementWidget
+public class StatusIndicatorElement extends AbstractStatusIndicatorElement<StatusIndicatorConfig>
 {
    private static final Logger logger = LoggerFactory.getLogger(StatusIndicatorElement.class);
 
    private final I18n i18n = LocalizationHelper.getI18n(StatusIndicatorElement.class);
 
-   private NXCSession session = Registry.getSession();
-	private StatusIndicatorConfig config;
-	private ViewRefreshController refreshController;
    private boolean requireScriptRun = false;
    private boolean requireDataCollection = false;
    private boolean requireObjectSync = false;
-   private List<StatusIndicatorElementWidget> elementWidgets = new ArrayList<>();
+   private List<StatusItem> items = new ArrayList<>();
    private List<StatusIndicatorElementConfig> resolvedElements = new ArrayList<>();
 
-	private static final int ELEMENT_HEIGHT = 36;
-
-	/**
-	 * @param parent
-	 * @param element
-	 */
+   /**
+    * @param parent
+    * @param element
+    */
    protected StatusIndicatorElement(final DashboardControl parent, DashboardElement element, AbstractDashboardView view)
-	{
-      super(parent, element, view);
-
-		try
-		{
-         config = new Gson().fromJson(element.getData(), StatusIndicatorConfig.class);
-         if (config == null)
-            config = new StatusIndicatorConfig();
-		}
-		catch(final Exception e)
-		{
-         logger.error("Cannot parse dashboard element configuration", e);
-         logger.debug("Original JSON:\n" + element.getData());
-			config = new StatusIndicatorConfig();
-		}
-
-      processCommonSettings(config);
-
-      GridLayout layout = new GridLayout();
-      layout.marginHeight = 16;
-      layout.marginWidth = 16;
-      layout.verticalSpacing = 16;
-      layout.horizontalSpacing = 16;
-      layout.numColumns = config.getNumColumns();
-      layout.makeColumnsEqualWidth = true;
-      getContentArea().setLayout(layout);
+   {
+      super(parent, element, view, parseConfig(element));
 
       // Check what types of data sources we have
       for(StatusIndicatorElementConfig e : config.getElements())
@@ -205,7 +157,7 @@ public class StatusIndicatorElement extends ElementWidget
             runInUIThread(() -> {
                if (!isDisposed())
                {
-                  createWidgets(resolved);
+                  createItems(resolved);
                   refreshData();
                }
             });
@@ -220,45 +172,62 @@ public class StatusIndicatorElement extends ElementWidget
       job.setUser(false);
       job.start();
 
-		startRefreshTimer();
-
-      addDisposeListener((e) -> refreshController.dispose());
-	}
+      startRefreshTimer(15);
+   }
 
    /**
-    * Create widgets for resolved elements.
+    * Parse element configuration.
+    *
+    * @param element dashboard element
+    * @return parsed configuration (default configuration on error)
+    */
+   private static StatusIndicatorConfig parseConfig(DashboardElement element)
+   {
+      try
+      {
+         StatusIndicatorConfig config = new Gson().fromJson(element.getData(), StatusIndicatorConfig.class);
+         return (config != null) ? config : new StatusIndicatorConfig();
+      }
+      catch(final Exception e)
+      {
+         logger.error("Cannot parse dashboard element configuration", e);
+         logger.debug("Original JSON:\n" + element.getData());
+         return new StatusIndicatorConfig();
+      }
+   }
+
+   /**
+    * Create items for resolved elements.
     *
     * @param resolved list of resolved element configurations
     */
-   private void createWidgets(List<StatusIndicatorElementConfig> resolved)
+   private void createItems(List<StatusIndicatorElementConfig> resolved)
    {
-      // Dispose existing widgets
-      for(StatusIndicatorElementWidget w : elementWidgets)
-      {
-         w.dispose();
-      }
-      elementWidgets.clear();
+      for(StatusItem item : items)
+         item.dispose();
+      items.clear();
       resolvedElements.clear();
       resolvedElements.addAll(resolved);
 
-      // Create new widgets
       for(StatusIndicatorElementConfig e : resolvedElements)
       {
-         StatusIndicatorElementWidget widget = new StatusIndicatorElementWidget(getContentArea(), e);
-         widget.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
-         elementWidgets.add(widget);
+         String label = e.getLabel();
+         if (label.isEmpty() && (e.getType() == StatusIndicatorConfig.ELEMENT_TYPE_OBJECT))
+            label = session.getObjectName(getEffectiveObjectId(e.getObjectId()));
+         items.add(createItem(label, e.getDrillDownObjectId()));
       }
 
       getContentArea().layout(true, true);
    }
 
-	/**
-	 * Refresh element content
-	 */
-   private void refreshData()
-	{
-      if (elementWidgets.isEmpty())
-         return; // Widgets not yet created
+   /**
+    * @see org.netxms.nxmc.modules.dashboards.widgets.AbstractStatusIndicatorElement#refreshData()
+    */
+   @Override
+   protected void refreshData()
+   {
+      if (items.isEmpty())
+         return; // Items not yet created
 
       if (requireDataCollection || requireScriptRun || requireObjectSync)
       {
@@ -282,14 +251,14 @@ public class StatusIndicatorElement extends ElementWidget
                }
 
                final Map<String, String> scriptData;
-               if (requireScriptRun)
+               if (requireScriptRun && (config.getScript() != null) && !config.getScript().isBlank())
                {
                   long contextObjectId = config.getScriptContextObjectId();
                   if (contextObjectId == 0)
                      contextObjectId = getDashboardObjectId();
                   else if (contextObjectId == AbstractObject.CONTEXT)
                      contextObjectId = getContextObjectId();
-                  scriptData = session.queryScript(contextObjectId, config.getScript(), null, null);
+                  scriptData = session.executeDashboardScript(getDashboardObjectId(), element.getIndex(), contextObjectId);
                }
                else
                {
@@ -316,14 +285,14 @@ public class StatusIndicatorElement extends ElementWidget
 
                runInUIThread(() -> {
                   if (!isDisposed())
-                     updateElements(scriptData, dciValues);
+                     updateItems(scriptData, dciValues);
                });
             }
 
             @Override
             protected String getErrorMessage()
             {
-               return "Error updating status indicator";
+               return i18n.tr("Cannot update status indicator");
             }
          };
          job.setUser(false);
@@ -331,46 +300,45 @@ public class StatusIndicatorElement extends ElementWidget
       }
       else
       {
-         updateElements(null, null);
+         updateItems(null, null);
       }
    }
 
    /**
-    * Update elements
+    * Update items
     *
     * @param scriptData data from script
     * @param dciValues collected DCI values
     */
-   private void updateElements(Map<String, String> scriptData, DciValue[] dciValues)
+   private void updateItems(Map<String, String> scriptData, DciValue[] dciValues)
    {
-      for(StatusIndicatorElementWidget w : elementWidgets)
+      for(int i = 0; i < items.size(); i++)
       {
-         StatusIndicatorElementConfig e = w.getElementConfig();
+         StatusItem item = items.get(i);
+         StatusIndicatorElementConfig e = resolvedElements.get(i);
          switch(e.getType())
          {
             case StatusIndicatorConfig.ELEMENT_TYPE_OBJECT:
                final AbstractObject object = session.findObjectById(getEffectiveObjectId(e.getObjectId()), true);
-               w.setStatus((object != null) ? object.getStatus() : ObjectStatus.UNKNOWN);
+               item.setStatus((object != null) ? object.getStatus() : ObjectStatus.UNKNOWN);
                break;
             case StatusIndicatorConfig.ELEMENT_TYPE_SCRIPT:
-               String value = scriptData.get(e.getTag());
+               String value = (scriptData != null) ? scriptData.get(e.getTag()) : null;
                if (value != null)
                {
                   try
                   {
-                     w.setStatus(ObjectStatus.getByValue(Integer.parseInt(value)));
+                     item.setStatus(ObjectStatus.getByValue(Integer.parseInt(value.trim())));
                   }
                   catch(NumberFormatException ex)
                   {
-                     w.setStatus(ObjectStatus.UNKNOWN);
+                     item.setStatus(ObjectStatus.UNKNOWN);
                   }
-                  w.setVisible(true);
-                  ((GridData)w.getLayoutData()).exclude = false;
+                  item.setItemVisible(true);
                }
                else
                {
-                  w.setVisible(false);
-                  ((GridData)w.getLayoutData()).exclude = true;
+                  item.setItemVisible(false);
                }
                break;
             case StatusIndicatorConfig.ELEMENT_TYPE_DCI:
@@ -382,13 +350,10 @@ public class StatusIndicatorElement extends ElementWidget
                   {
                      if (v.getId() == e.getDciId())
                      {
-                        if (e.getLabel().isEmpty())
-                        {
-                           e.setLabel(v.getDescription().isEmpty() ? v.getName() : v.getDescription());
-                           w.redraw();
-                        }
+                        if (item.getLabel().isEmpty())
+                           item.setLabel(v.getDescription().isEmpty() ? v.getName() : v.getDescription());
                         Threshold t = v.getActiveThreshold();
-                        w.setStatus((t != null) ? ObjectStatus.getByValue(t.getCurrentSeverity().getValue()) : ObjectStatus.NORMAL);
+                        item.setStatus((t != null) ? ObjectStatus.getByValue(t.getCurrentSeverity().getValue()) : ObjectStatus.NORMAL);
                         found = true;
                         break;
                      }
@@ -396,31 +361,13 @@ public class StatusIndicatorElement extends ElementWidget
                }
                if (!found)
                {
-                  w.setStatus(ObjectStatus.UNKNOWN);
+                  item.setStatus(ObjectStatus.UNKNOWN);
                }
                break;
          }
       }
       getContentArea().layout(true, true);
    }
-
-	/**
-	 * Start element refresh timer
-	 */
-	protected void startRefreshTimer()
-	{
-      refreshController = new ViewRefreshController(view, 15, new Runnable() {
-			@Override
-			public void run()
-			{
-				if (StatusIndicatorElement.this.isDisposed())
-					return;
-
-				refreshData();
-			}
-		});
-		refreshData();
-	}
 
    /**
     * Compile pattern for DCI matching.
@@ -446,182 +393,5 @@ public class StatusIndicatorElement extends ElementWidget
    private static boolean matchesPattern(Pattern pattern, String value)
    {
       return (pattern != null) && (value != null) && pattern.matcher(value).find();
-   }
-
-   /**
-    * Open drill-down object
-    */
-   private void openDrillDownObject(long drillDownObjectId)
-   {
-      if ((view == null) || (drillDownObjectId == 0))
-         return;
-
-      AbstractObject object = Registry.getSession().findObjectById(drillDownObjectId);
-      if (object == null)
-         return;
-
-      if (object instanceof Dashboard)
-      {
-         Dashboard dashboard = (Dashboard)object;
-         AbstractObject dashboardContext = (view instanceof AbstractDashboardView) ? ((AbstractDashboardView)view).getDashboardContext() : null;
-         long dashboardContextId = (dashboardContext != null) ? dashboardContext.getObjectId() : 0;
-         long contextObjectId = (view instanceof ObjectView) ? ((ObjectView)view).getObjectId() : 0;
-         view.openView(new DrilldownDashboardView(dashboard, dashboardContextId, contextObjectId));
-      }
-      else if (object instanceof NetworkMap)
-      {
-         NetworkMap map = (NetworkMap)object;
-         long contextObjectId = (view instanceof ObjectView) ? ((ObjectView)view).getObjectId() : 0;
-         view.openView(new AdHocPredefinedMapView(contextObjectId, map));
-      }
-   }
-
-   /**
-    * Widget that draws single status indicator element
-    */
-   private class StatusIndicatorElementWidget extends Canvas
-   {
-      private StatusIndicatorElementConfig elementConfig;
-      private ObjectStatus status;
-      private boolean mouseDown = false;
-
-      /**
-       * Create new status indicator element wiodget
-       *
-       * @param parent parent composite
-       * @param elementConfig element to draw
-       */
-      StatusIndicatorElementWidget(Composite parent, StatusIndicatorElementConfig elementConfig)
-      {
-         super(parent, SWT.NONE);
-
-         this.elementConfig = elementConfig;
-         status = ObjectStatus.UNKNOWN;
-
-         setBackground(parent.getBackground());
-         addPaintListener((e) -> drawContent(e.gc));
-
-         addMouseListener(new MouseListener() {
-            @Override
-            public void mouseDown(MouseEvent e)
-            {
-               if (e.button == 1)
-                  mouseDown = true;
-            }
-
-            @Override
-            public void mouseUp(MouseEvent e)
-            {
-               if ((e.button == 1) && mouseDown)
-               {
-                  mouseDown = false;
-                  openDrillDownObject(StatusIndicatorElementWidget.this.elementConfig.getDrillDownObjectId());
-               }
-            }
-
-            @Override
-            public void mouseDoubleClick(MouseEvent e)
-            {
-               mouseDown = false;
-            }
-         });
-         setCursor(getDisplay().getSystemCursor((elementConfig.getDrillDownObjectId() != 0) ? SWT.CURSOR_HAND : SWT.CURSOR_ARROW));
-      }
-
-      /**
-       * Draw element content
-       *
-       * @param gc
-       */
-      private void drawContent(GC gc)
-      {
-         gc.setAntialias(SWT.ON);
-         ObjectStatus displayedStatus = config.isFullColorRange() ? status : ((status == ObjectStatus.NORMAL) ? ObjectStatus.NORMAL : ObjectStatus.CRITICAL);
-         gc.setBackground(StatusDisplayInfo.getStatusColor(displayedStatus));
-
-         Rectangle clientArea = getClientArea();
-         Rectangle indicatorRect;
-         switch(config.getLabelType())
-         {
-            case StatusIndicatorConfig.LABEL_INSIDE:
-               indicatorRect = new Rectangle(0, (clientArea.height - ELEMENT_HEIGHT) / 2, clientArea.width, ELEMENT_HEIGHT);
-               break;
-            case StatusIndicatorConfig.LABEL_OUTSIDE:
-               indicatorRect = new Rectangle(0, (clientArea.height - ELEMENT_HEIGHT) / 2, ELEMENT_HEIGHT, ELEMENT_HEIGHT);
-               break;
-            case StatusIndicatorConfig.LABEL_NONE:
-               indicatorRect = new Rectangle((clientArea.width - ELEMENT_HEIGHT) / 2, (clientArea.height - ELEMENT_HEIGHT) / 2, ELEMENT_HEIGHT, ELEMENT_HEIGHT);
-               break;
-            default:
-               return; // invalid configuration
-         }
-
-         switch(config.getShape())
-         {
-            case StatusIndicatorConfig.SHAPE_CIRCLE:
-               gc.fillOval(indicatorRect.x, indicatorRect.y, indicatorRect.width, indicatorRect.height);
-               break;
-            case StatusIndicatorConfig.SHAPE_RECTANGLE:
-               gc.fillRectangle(indicatorRect);
-               break;
-            case StatusIndicatorConfig.SHAPE_ROUNDED_RECTANGLE:
-               gc.fillRoundRectangle(indicatorRect.x, indicatorRect.y, indicatorRect.width, indicatorRect.height, 8, 8);
-               break;
-         }
-
-         if (config.getLabelType() != StatusIndicatorConfig.LABEL_NONE)
-         {
-            gc.setFont(JFaceResources.getBannerFont());
-
-            String label = elementConfig.getLabel();
-            if (((label == null) || label.isEmpty()) && (elementConfig.getType() == StatusIndicatorConfig.ELEMENT_TYPE_OBJECT))
-            {
-               label = session.getObjectName(getEffectiveObjectId(elementConfig.getObjectId()));
-               elementConfig.setLabel(label);
-            }
-            Point textExtent = gc.textExtent(label);
-            if (config.getLabelType() == StatusIndicatorConfig.LABEL_INSIDE)
-            {
-               gc.setForeground(StatusDisplayInfo.getStatusFillTextColor(displayedStatus));
-               gc.drawText(elementConfig.getLabel(), (clientArea.width - textExtent.x) / 2, (clientArea.height - textExtent.y) / 2);
-            }
-            else
-            {
-               gc.setBackground(getBackground());
-               gc.drawText(elementConfig.getLabel(), ELEMENT_HEIGHT + 4, (clientArea.height - textExtent.y) / 2);
-            }
-         }
-      }
-
-      /**
-       * @see org.eclipse.swt.widgets.Control#computeSize(int, int, boolean)
-       */
-      @Override
-      public Point computeSize(int wHint, int hHint, boolean changed)
-      {
-         return new Point((wHint == SWT.DEFAULT) ? ELEMENT_HEIGHT : wHint, ELEMENT_HEIGHT);
-      }
-
-      /**
-       * @return the elementConfig
-       */
-      public StatusIndicatorElementConfig getElementConfig()
-      {
-         return elementConfig;
-      }
-
-      /**
-       * Set new status and redraw.
-       *
-       * @param status new status
-       */
-      public void setStatus(ObjectStatus status)
-      {
-         if (this.status != status)
-         {
-            this.status = status;
-            redraw();
-         }
-      }
    }
 }

@@ -28,7 +28,7 @@ import org.eclipse.swt.widgets.Control;
 import org.netxms.nxmc.base.widgets.LabeledSpinner;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.dashboards.config.DashboardElementConfig;
-import org.netxms.nxmc.modules.dashboards.config.StatusIndicatorConfig;
+import org.netxms.nxmc.modules.dashboards.config.AbstractStatusIndicatorConfig;
 import org.netxms.nxmc.modules.dashboards.widgets.TitleConfigurator;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
@@ -40,7 +40,7 @@ public class StatusIndicator extends DashboardElementPropertyPage
 {
    private final I18n i18n = LocalizationHelper.getI18n(StatusIndicator.class);
 
-	private StatusIndicatorConfig config;
+   private AbstractStatusIndicatorConfig config;
    private TitleConfigurator title;
    private LabeledSpinner numColumns;
    private Combo shape;
@@ -72,7 +72,7 @@ public class StatusIndicator extends DashboardElementPropertyPage
    @Override
    public boolean isVisible()
    {
-      return elementConfig instanceof StatusIndicatorConfig;
+      return elementConfig instanceof AbstractStatusIndicatorConfig;
    }
 
    /**
@@ -90,7 +90,7 @@ public class StatusIndicator extends DashboardElementPropertyPage
 	@Override
 	protected Control createContents(Composite parent)
 	{
-      config = (StatusIndicatorConfig)elementConfig;
+      config = (AbstractStatusIndicatorConfig)elementConfig;
 
 		Composite dialogArea = new Composite(parent, SWT.NONE);
 

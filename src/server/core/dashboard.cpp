@@ -318,7 +318,7 @@ void DashboardBase::updateObjectAndDciList(DashboardElement *e)
             if (json_is_integer(value))
             {
                if (!strcmp(key, "nodeId") || !strcmp(key, "objectId") || !strcmp(key, "baseObjectId") ||
-                   !strcmp(key, "rootObjectId") || !strcmp(key, "contextObjectId"))
+                   !strcmp(key, "rootObjectId") || !strcmp(key, "contextObjectId") || !strcmp(key, "scriptContextObjectId"))
                {
                   m_objectSet.put(static_cast<uint32_t>(json_integer_value(value)));
                }
@@ -376,11 +376,12 @@ json_t *DashboardBase::toJson(uint32_t flags)
 }
 
 /**
- * Check if given dashboard element type is script driven (status indicator, scripted bar chart, scripted pie chart, scripted gauge)
+ * Check if given dashboard element type is script driven (status indicator, scripted bar chart, scripted pie chart, scripted gauge,
+ * scripted status indicator)
  */
 static inline bool IsScriptedElementType(int type)
 {
-   return (type == 6) || (type == 30) || (type == 31) || (type == 33);
+   return (type == 6) || (type == 30) || (type == 31) || (type == 33) || (type == 35);
 }
 
 /**
@@ -412,7 +413,7 @@ String DashboardBase::getElementScript(int index) const
 }
 
 /**
- * Get element script
+ * Check if given object is configured as script context object for given element
  */
 bool DashboardBase::isElementContextObject(int index, uint32_t contextObject) const
 {
@@ -423,7 +424,8 @@ bool DashboardBase::isElementContextObject(int index, uint32_t contextObject) co
       DashboardElement *e = m_elements.get(index);
       if (IsScriptedElementType(e->m_type) && json_is_object(e->m_data))
       {
-         uint32_t objectId = json_object_get_uint32(e->m_data, "objectId", 0);
+         // Status indicator keeps script context object in separate field ("objectId" is legacy single object reference)
+         uint32_t objectId = json_object_get_uint32(e->m_data, (e->m_type == 6) ? "scriptContextObjectId" : "objectId", 0);
          isContextObject = (objectId == contextObject);
       }
       else

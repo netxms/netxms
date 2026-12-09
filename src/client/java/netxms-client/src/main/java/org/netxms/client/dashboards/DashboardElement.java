@@ -61,6 +61,7 @@ public class DashboardElement
    public static final int FILE_MONITOR = 32;
    public static final int SCRIPTED_GAUGE = 33;
    public static final int AI_OBSERVATION_MONITOR = 34;
+   public static final int SCRIPTED_STATUS_INDICATOR = 35;
 
 	public static final int FILL = 0;
 	public static final int CENTER = 1;

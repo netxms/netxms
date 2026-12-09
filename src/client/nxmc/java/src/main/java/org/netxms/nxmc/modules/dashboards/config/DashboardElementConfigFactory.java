@@ -104,6 +104,8 @@ public class DashboardElementConfigFactory
                return XMLTools.createFromXml(ScriptedGaugeConfig.class, element.getData());
             case DashboardElement.SCRIPTED_PIE_CHART:
                return XMLTools.createFromXml(ScriptedPieChartConfig.class, element.getData());
+            case DashboardElement.SCRIPTED_STATUS_INDICATOR:
+               return XMLTools.createFromXml(ScriptedStatusIndicatorConfig.class, element.getData());
             case DashboardElement.SEPARATOR:
                return XMLTools.createFromXml(SeparatorConfig.class, element.getData());
             case DashboardElement.SERVICE_COMPONENTS:
@@ -193,6 +195,8 @@ public class DashboardElementConfigFactory
                return new Gson().fromJson(element.getData(), ScriptedGaugeConfig.class);
             case DashboardElement.SCRIPTED_PIE_CHART:
                return new Gson().fromJson(element.getData(), ScriptedPieChartConfig.class);
+            case DashboardElement.SCRIPTED_STATUS_INDICATOR:
+               return new Gson().fromJson(element.getData(), ScriptedStatusIndicatorConfig.class);
             case DashboardElement.SEPARATOR:
                return new Gson().fromJson(element.getData(), SeparatorConfig.class);
             case DashboardElement.SERVICE_COMPONENTS:

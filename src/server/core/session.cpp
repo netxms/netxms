@@ -13487,8 +13487,6 @@ void ClientSession::executeDashboardScript(const NXCPMessage& request)
       {
          response.setField(VID_ERROR_TEXT, vm->getErrorText());
          response.setField(VID_RCC, RCC_NXSL_EXECUTION_ERROR);
-         response.setEndOfSequence();
-         sendMessage(response);
       }
       sendMessage(response);
 
