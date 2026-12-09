@@ -613,12 +613,18 @@ static std::vector<std::string> ListDirectory(const std::string& dir, const std:
       nxlog_debug_tag(DEBUG_TAG, 5, _T("Cannot open directory %hs (%s)"), dir.c_str(), _tcserror(errno));
       return files;
    }
+   std::string prefix = dir;
+   while((prefix.size() > 1) && (prefix.back() == '/'))
+      prefix.pop_back();
+   if (prefix.back() != '/')
+      prefix.push_back('/');
+
    struct dirent *e;
    while((e = readdir(d)) != nullptr)
    {
       if (SkipDirectoryFile(e->d_name, filters))
          continue;
-      std::string path = dir + "/" + e->d_name;
+      std::string path = prefix + e->d_name;
       struct stat st;
       if ((stat(path.c_str(), &st) == 0) && S_ISREG(st.st_mode))
          files.push_back(path);
@@ -663,7 +669,17 @@ static void ReadConfigFile(ServerState *state, std::vector<Reservation> *reserva
       }
       else if (name == "dhcp-hostsfile")
       {
-         ReadHostsFile(reservations, value.c_str());
+         // Directory can be given instead of file, then all files in it are read
+         struct stat st;
+         if ((stat(value.c_str(), &st) == 0) && S_ISDIR(st.st_mode))
+         {
+            for(const std::string& file : ListDirectory(value, std::vector<std::string>()))
+               ReadHostsFile(reservations, file.c_str());
+         }
+         else
+         {
+            ReadHostsFile(reservations, value.c_str());
+         }
       }
       else if (name == "dhcp-hostsdir")
       {
@@ -682,8 +698,6 @@ static void ReadConfigFile(ServerState *state, std::vector<Reservation> *reserva
       {
          std::vector<std::string> tokens = SplitValue(value);
          std::string dir = tokens[0];
-         while((dir.size() > 1) && (dir.back() == '/'))
-            dir.pop_back();
          tokens.erase(tokens.begin());
          for(const std::string& file : ListDirectory(dir, tokens))
             ReadConfigFile(state, reservations, file.c_str(), depth + 1);
