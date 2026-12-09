@@ -46,7 +46,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Read-only implementation of SWT StyledText control with compatible interface 
+ * Read-only implementation of SWT StyledText control with compatible interface
  */
 public class StyledText extends Composite
 {
@@ -56,7 +56,7 @@ public class StyledText extends Composite
    private final RefreshTimer refreshTimer;
    private StringBuilder content = new StringBuilder();
    private List<Integer> lineOffsets = new ArrayList<>();
-   private Map<Integer, StyleRange> styleRanges = new TreeMap<Integer, StyleRange>(); 
+   private Map<Integer, StyleRange> styleRanges = new TreeMap<Integer, StyleRange>();
    private int writePosition = 0;
    private boolean refreshContent = false;
    private boolean refreshInProgress = false;
@@ -98,7 +98,7 @@ public class StyledText extends Composite
 
    /**
     * Add modify listener
-    * 
+    *
     * @param modifyListener
     */
    public void addModifyListener(ModifyListener modifyListener)
@@ -111,7 +111,7 @@ public class StyledText extends Composite
 
    /**
     * Remove modify listener
-    * 
+    *
     * @param modifyListener remove modify listener
     */
    public void removeModifyListener(ModifyListener modifyListener)
@@ -123,8 +123,8 @@ public class StyledText extends Composite
    }
 
    /**
-    * Create modification event and notify listeners 
-    * 
+    * Create modification event and notify listeners
+    *
     * @param text updated text
     */
    private void notifyModification(String text)
@@ -171,7 +171,7 @@ public class StyledText extends Composite
 
    /**
     * Replace given text range with new content.
-    * 
+    *
     * @param start start offset
     * @param length length of text to be replaced
     * @param text new content
@@ -242,7 +242,7 @@ public class StyledText extends Composite
    {
       return textArea.setFocus();
    }
-   
+
    /**
     * @return
     */
@@ -259,9 +259,9 @@ public class StyledText extends Composite
       this.scrollOnAppend = scrollOnAppend;
    }
 
-   /** 
+   /**
     * Apply style range
-    * 
+    *
     * @param range
     * @param text
     */
@@ -312,7 +312,7 @@ public class StyledText extends Composite
 
    /**
     * Apply style ranges starting at given position
-    * 
+    *
     * @param startPos
     * @return
     */
@@ -388,7 +388,7 @@ public class StyledText extends Composite
 
    /**
     * Replace content (including all styling) with one from given source styled text control
-    * 
+    *
     * @param src source styled text control
     */
    public void replaceContent(StyledText src)
