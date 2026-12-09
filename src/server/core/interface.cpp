@@ -1788,19 +1788,21 @@ void Interface::setPeer(Node *node, Interface *iface, LinkLayerProtocol protocol
    if (!peerChanged)
       setModified(MODIFY_RUNTIME);
 
+   InetAddress localIP = m_ipAddressList.getFirstUnicastAddress();
+   MacAddress localMAC = m_macAddress;
    unlockProperties();
 
    if (peerChanged)
    {
-      readLockParentList();
-      for(const std::shared_ptr<NetObj>& parent : getParentList())
+      unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+      for(const shared_ptr<NetObj>& parent : *parents)
       {
          EventBuilder(EVENT_IF_PEER_CHANGED, parent->getId())
             .param(_T("localIfId"), m_id)
             .param(_T("localIfIndex"), m_index)
             .param(_T("localIfName"), getName())
-            .param(_T("localIfIP"), m_ipAddressList.getFirstUnicastAddress())
-            .param(_T("localIfMAC"), getMacAddress())
+            .param(_T("localIfIP"), localIP)
+            .param(_T("localIfMAC"), localMAC)
             .param(_T("remoteNodeId"), node->getId())
             .param(_T("remoteNodeName"), node->getName())
             .param(_T("remoteIfId"), iface->getId())
@@ -1811,7 +1813,6 @@ void Interface::setPeer(Node *node, Interface *iface, LinkLayerProtocol protocol
             .param(_T("protocol"), protocol)
             .post();
       }
-      unlockParentList();
    }
 }
 
@@ -1847,19 +1848,21 @@ void Interface::setPeer(AccessPoint *ap, LinkLayerProtocol protocol)
    if (!peerChanged)
       setModified(MODIFY_RUNTIME);
 
+   InetAddress localIP = m_ipAddressList.getFirstUnicastAddress();
+   MacAddress localMAC = m_macAddress;
    unlockProperties();
 
    if (peerChanged)
    {
-      readLockParentList();
-      for(const std::shared_ptr<NetObj>& parent : getParentList())
+      unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+      for(const shared_ptr<NetObj>& parent : *parents)
       {
          EventBuilder(EVENT_IF_PEER_CHANGED, parent->getId())
             .param(_T("localIfId"), m_id)
             .param(_T("localIfIndex"), m_index)
             .param(_T("localIfName"), getName())
-            .param(_T("localIfIP"), m_ipAddressList.getFirstUnicastAddress())
-            .param(_T("localIfMAC"), getMacAddress())
+            .param(_T("localIfIP"), localIP)
+            .param(_T("localIfMAC"), localMAC)
             .param(_T("remoteNodeId"), ap->getId())
             .param(_T("remoteNodeName"), ap->getName())
             .param(_T("remoteIfId"), ap->getId())
@@ -1870,7 +1873,6 @@ void Interface::setPeer(AccessPoint *ap, LinkLayerProtocol protocol)
             .param(_T("protocol"), protocol)
             .post();
       }
-      unlockParentList();
    }
 }
 

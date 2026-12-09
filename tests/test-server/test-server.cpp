@@ -52,6 +52,7 @@ void TestObjectHierarchy();
 void TestRecommission();
 void TestSampleAttributes();
 void TestSshKeys();
+void TestSubnetBinding();
 void TestUserGroups();
 
 /**
@@ -275,6 +276,7 @@ int main(int argc, char *argv[])
    TestRecommission();
    TestSampleAttributes();
    TestSshKeys();
+   TestSubnetBinding();
    TestUserGroups();
 
    SetTestFailureHook(nullptr);
