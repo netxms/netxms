@@ -210,6 +210,15 @@ static EnumerationCallbackResult HandlerInetCidrRouteTable(const SNMP_Variable *
 }
 
 /**
+ * Check result of walk over ipForwardTable or ipRouteTable. Walk aborted by handler because route limit was reached
+ * is successful (routing table is truncated to the limit).
+ */
+static inline bool IsRoutingTableWalkSuccessful(uint32_t rc, const RoutingTable& routingTable, size_t limit)
+{
+   return (rc == SNMP_ERR_SUCCESS) || ((rc == SNMP_ERR_ABORTED) && (limit != 0) && (static_cast<size_t>(routingTable.size()) >= limit));
+}
+
+/**
  * Get routing table via SNMP
  */
 shared_ptr<RoutingTable> SnmpGetRoutingTable(SNMP_Transport *snmp, const Node& node)
@@ -227,48 +236,87 @@ shared_ptr<RoutingTable> SnmpGetRoutingTable(SNMP_Transport *snmp, const Node& n
       success = (snapshot->walk({ 1, 3, 6, 1, 2, 1, 4, 24, 7, 1, 9 }, HandlerInetCidrRouteTable, routingTable.get()) == _CONTINUE);
       delete snapshot;
       if (success)
-         nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, _T("SnmpGetRoutingTable(%s [%u]): %d routes retrieved from inetCidrRouteTable"), node.getName(), node.getId(), routingTable->size());
+         nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, L"SnmpGetRoutingTable(%s [%u]): %d routes retrieved from inetCidrRouteTable", node.getName(), node.getId(), routingTable->size());
+      else
+         routingTable->shrinkTo(0);
    }
 
-   // If not successful, try ipCidrRouteTable
-   if (!success || routingTable->isEmpty())
+   // Some devices (for example, Cisco ASR) list only IPv6 routes in inetCidrRouteTable and IPv4 routes only in older tables.
+   // If inetCidrRouteTable has no IPv4 routes, read them from first of ipCidrRouteTable, ipForwardTable, or ipRouteTable that
+   // can be read and is not empty, keeping routes already read from inetCidrRouteTable.
+   bool hasIPv4Routes = false;
+   for(int i = 0; i < routingTable->size(); i++)
    {
-      snapshot = SNMP_Snapshot::create(snmp, { 1, 3, 6, 1, 2, 1, 4, 24, 4, 1 }, limit * 20, true); // Each table entry is about 20 OIDs
-      if (snapshot != nullptr)
+      if (routingTable->get(i)->destination.getFamily() == AF_INET)
       {
-         success = (snapshot->walk({ 1, 3, 6, 1, 2, 1, 4, 24, 4, 1, 7 }, HandlerIPCidrRouteTable, routingTable.get()) == _CONTINUE);
-         delete snapshot;
-         if (success)
-            nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, _T("SnmpGetRoutingTable(%s [%u]): %d routes retrieved from ipCidrRouteTable"), node.getName(), node.getId(), routingTable->size());
+         hasIPv4Routes = true;
+         break;
       }
    }
 
-   // If not successful, try ipForwardTable
-   if (!success || routingTable->isEmpty())
+   int baseCount = routingTable->size();
+   if (!hasIPv4Routes && ((limit == 0) || (static_cast<size_t>(baseCount) < limit)))
    {
-      std::pair<RoutingTable*, size_t> context(routingTable.get(), limit);
-      success = (SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 4, 24, 2, 1, 2 }, HandlerIPForwardTable, &context, false, true) == SNMP_ERR_SUCCESS);
-      if (success)
-         nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, _T("SnmpGetRoutingTable(%s [%u]): %d routes retrieved from ipForwardTable"), node.getName(), node.getId(), routingTable->size());
-   }
+      bool ipv4Success = false;
 
-   // If not successful, try ipRouteTable
-   if (!success || routingTable->isEmpty())
-   {
-      std::pair<RoutingTable*, size_t> context(routingTable.get(), limit);
-      success = (SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 4, 21, 1, 11 }, HandlerIPRouteTable, &context, false, true) == SNMP_ERR_SUCCESS);
-      if (success)
-         nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, _T("SnmpGetRoutingTable(%s [%u]): %d routes retrieved from ipRouteTable"), node.getName(), node.getId(), routingTable->size());
+      snapshot = SNMP_Snapshot::create(snmp, { 1, 3, 6, 1, 2, 1, 4, 24, 4, 1 }, limit * 20, true); // Each table entry is about 20 OIDs
+      if (snapshot != nullptr)
+      {
+         if (snapshot->walk({ 1, 3, 6, 1, 2, 1, 4, 24, 4, 1, 7 }, HandlerIPCidrRouteTable, routingTable.get()) == _CONTINUE)
+         {
+            ipv4Success = true;
+            nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, L"SnmpGetRoutingTable(%s [%u]): %d routes retrieved from ipCidrRouteTable", node.getName(), node.getId(), routingTable->size() - baseCount);
+         }
+         else
+         {
+            routingTable->shrinkTo(baseCount);
+         }
+         delete snapshot;
+      }
+
+      if (routingTable->size() == baseCount)
+      {
+         std::pair<RoutingTable*, size_t> context(routingTable.get(), limit);
+         uint32_t rc = SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 4, 24, 2, 1, 2 }, HandlerIPForwardTable, &context, false, true);
+         if (IsRoutingTableWalkSuccessful(rc, *routingTable, limit))
+         {
+            ipv4Success = true;
+            nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, L"SnmpGetRoutingTable(%s [%u]): %d routes retrieved from ipForwardTable", node.getName(), node.getId(), routingTable->size() - baseCount);
+         }
+         else
+         {
+            routingTable->shrinkTo(baseCount);
+         }
+      }
+
+      if (routingTable->size() == baseCount)
+      {
+         std::pair<RoutingTable*, size_t> context(routingTable.get(), limit);
+         uint32_t rc = SnmpWalk(snmp, { 1, 3, 6, 1, 2, 1, 4, 21, 1, 11 }, HandlerIPRouteTable, &context, false, true);
+         if (IsRoutingTableWalkSuccessful(rc, *routingTable, limit))
+         {
+            ipv4Success = true;
+            nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, L"SnmpGetRoutingTable(%s [%u]): %d routes retrieved from ipRouteTable", node.getName(), node.getId(), routingTable->size() - baseCount);
+         }
+         else
+         {
+            routingTable->shrinkTo(baseCount);
+         }
+      }
+
+      success = success || ipv4Success;
    }
 
    if (success)
    {
-      nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, _T("SnmpGetRoutingTable(%s [%u]): %d routes retrieved"), node.getName(), node.getId(), routingTable->size());
+      if ((limit != 0) && (static_cast<size_t>(routingTable->size()) >= limit))
+         nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, L"SnmpGetRoutingTable(%s [%u]): routing table size limit reached, some routes may be missing", node.getName(), node.getId());
+      nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, L"SnmpGetRoutingTable(%s [%u]): %d routes retrieved", node.getName(), node.getId(), routingTable->size());
    }
    else
    {
       routingTable.reset();
-      nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, _T("SnmpGetRoutingTable(%s [%u]): failed to get routing table via SNMP"), node.getName(), node.getId());
+      nxlog_debug_tag(DEBUG_TAG_SNMP_ROUTES, 5, L"SnmpGetRoutingTable(%s [%u]): failed to get routing table via SNMP", node.getName(), node.getId());
    }
    return routingTable;
 }
