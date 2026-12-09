@@ -19,14 +19,19 @@
 package org.netxms.nxmc.base.widgets;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
+import org.eclipse.rap.json.JsonValue;
+import org.eclipse.rap.rwt.widgets.BrowserCallback;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.browser.Browser;
+import org.eclipse.swt.browser.ProgressAdapter;
+import org.eclipse.swt.browser.ProgressEvent;
 import org.eclipse.swt.events.DisposeEvent;
 import org.eclipse.swt.events.DisposeListener;
 import org.eclipse.swt.events.ModifyListener;
@@ -34,12 +39,14 @@ import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.TypedListener;
 import org.netxms.nxmc.base.widgets.helpers.LineStyleEvent;
 import org.netxms.nxmc.base.widgets.helpers.LineStyleListener;
 import org.netxms.nxmc.base.widgets.helpers.LineStyler;
 import org.netxms.nxmc.base.widgets.helpers.StyleRange;
+import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.tools.RefreshTimer;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.slf4j.Logger;
@@ -52,14 +59,63 @@ public class StyledText extends Composite
 {
    private static final Logger logger = LoggerFactory.getLogger(StyledText.class);
 
+   private static final String PAGE = "<html><head><style>::highlight(nxmc-find) { background-color: Highlight; color: HighlightText; }</style><script>" +
+         ResourceManager.getResourceAsString("js/styledtext-find.js") + "</script></head><body><pre id=\"textArea\"></pre></body></html>";
+
+   /**
+    * Search mode for find()
+    */
+   public enum FindMode
+   {
+      INCREMENTAL, NEXT, PREVIOUS
+   }
+
+   /**
+    * Find request waiting for the page to show the content it was made for
+    */
+   private static class FindRequest
+   {
+      final String text;
+      final FindMode mode;
+      final Consumer<Boolean> resultHandler;
+      final int generation;
+      final int length;
+      boolean retried = false;
+      boolean resetFirst = false;
+
+      /**
+       * Check if running this request clears the mark and the search position
+       */
+      boolean resets()
+      {
+         return resetFirst || text.isEmpty();
+      }
+
+      FindRequest(String text, FindMode mode, Consumer<Boolean> resultHandler, int generation, int length)
+      {
+         this.text = text;
+         this.mode = mode;
+         this.resultHandler = resultHandler;
+         this.generation = generation;
+         this.length = length;
+      }
+   }
+
    private final Browser textArea;
    private final RefreshTimer refreshTimer;
    private StringBuilder content = new StringBuilder();
    private List<Integer> lineOffsets = new ArrayList<>();
    private Map<Integer, StyleRange> styleRanges = new TreeMap<Integer, StyleRange>();
    private int writePosition = 0;
+   private int contentGeneration = 0;
+   private int sendingLength = 0;
+   private int renderedGeneration = 0;
+   private int renderedLength = 0;
    private boolean refreshContent = false;
    private boolean refreshInProgress = false;
+   private boolean pageReady = false;
+   private boolean findInProgress = false;
+   private FindRequest pendingFind = null;
    private Set<LineStyleListener> lineStyleListeners = new HashSet<LineStyleListener>(0);
    private boolean scrollOnAppend = false;
    private boolean forceScroll = false;
@@ -76,7 +132,15 @@ public class StyledText extends Composite
       setLayout(new FillLayout());
 
       textArea = new Browser(this, SWT.NONE);
-      textArea.setText("<pre id=\"textArea\"></pre>");
+      textArea.setText(PAGE);
+      textArea.addProgressListener(new ProgressAdapter() {
+         @Override
+         public void completed(ProgressEvent event)
+         {
+            pageReady = true;
+            drainFind();
+         }
+      });
 
       refreshTimer = new RefreshTimer(200, this, new Runnable() {
          @Override
@@ -150,6 +214,7 @@ public class StyledText extends Composite
       content = new StringBuilder(text);
       writePosition = 0;
       refreshContent = true;
+      contentGeneration++;
       fireLineStyleListeners(0);
       refreshTimer.execute();
       notifyModification(text);
@@ -191,6 +256,7 @@ public class StyledText extends Composite
       lineOffsets.clear();
       writePosition = 0;
       refreshContent = true;
+      contentGeneration++;
       fireLineStyleListeners(0);
       refreshTimer.execute();
       notifyModification(text);
@@ -205,8 +271,11 @@ public class StyledText extends Composite
       if ((range.start < 0) || (range.start >= content.length()) || (range.length == 0))
          return;
       styleRanges.put(range.start, range);
-      if (range.start <= writePosition)
+      if (range.start < (refreshInProgress ? sendingLength : writePosition))
+      {
          refreshContent = true;
+         contentGeneration++;
+      }
       refreshTimer.execute();
    }
 
@@ -342,7 +411,7 @@ public class StyledText extends Composite
       // Call to textArea.execute may call readAndDispatch() on Display
       // potentially causing recursive call of this method. In this case reschedule
       // refresh and return immediately.
-      if (refreshInProgress)
+      if (refreshInProgress || findInProgress)
       {
          refreshTimer.execute();
          return;
@@ -352,27 +421,39 @@ public class StyledText extends Composite
       boolean success;
       try
       {
-         StringBuilder js = new StringBuilder("document.getElementById(\"textArea\").innerHTML");
+         StringBuilder js = new StringBuilder();
          if (refreshContent)
          {
-            js.append("='");
+            js.append("nxFind.reset();document.getElementById(\"textArea\").innerHTML='");
             js.append(applyStyleRanges(0));
+            js.append("';");
          }
          else
          {
-            js.append("+='");
+            js.append("nxFind.invalidate();document.getElementById(\"textArea\").insertAdjacentHTML('beforeend','");
             js.append(applyStyleRanges(writePosition));
+            js.append("');");
          }
-         js.append("';");
          if (scrollOnAppend || forceScroll)
             js.append("window.scrollTo(0, document.body.scrollHeight);");
-         int contentLength = content.length();  // content can be updated by calls to append() while script is executing
+         // Content can be updated while script is executing
+         int generation = contentGeneration;
+         sendingLength = content.length();
          success = textArea.execute(js.toString());
          if (success)
          {
-            writePosition = contentLength;
-            refreshContent = false;
-            forceScroll = false;
+            renderedGeneration = generation;
+            renderedLength = sendingLength;
+            if (generation == contentGeneration)
+            {
+               writePosition = sendingLength;
+               refreshContent = false;
+               forceScroll = false;
+            }
+            else
+            {
+               refreshTimer.execute();
+            }
          }
       }
       catch (Exception e)
@@ -384,6 +465,102 @@ public class StyledText extends Composite
 
       if (!success)
          refreshTimer.execute();
+
+      drainFind();
+   }
+
+   /**
+    * Find given text, mark it and scroll to it. Only the latest request is kept while the widget is busy or the page does not
+    * show the current content yet. Result handler is called with true if text was found (or text is empty, which clears the
+    * mark). It is not called if the request was replaced by a newer one, if the find script failed twice, or if the widget
+    * was disposed before the result arrived.
+    *
+    * @param text text to find (case-insensitive)
+    * @param mode search mode
+    * @param resultHandler result handler (can be null)
+    */
+   public void find(String text, FindMode mode, Consumer<Boolean> resultHandler)
+   {
+      checkWidget();
+      FindRequest request = new FindRequest(text, mode, resultHandler, contentGeneration, content.length());
+      request.resetFirst = (pendingFind != null) && pendingFind.resets();
+      pendingFind = request;
+      drainFind();
+   }
+
+   /**
+    * Run pending find request if the page is ready and shows the content the request was made for.
+    */
+   private void drainFind()
+   {
+      if ((pendingFind == null) || isDisposed() || !pageReady || findInProgress || refreshInProgress)
+         return;
+      if ((renderedGeneration < pendingFind.generation) || ((renderedGeneration == pendingFind.generation) && (renderedLength < pendingFind.length)))
+         return;
+
+      final FindRequest request = pendingFind;
+      pendingFind = null;
+      findInProgress = true;
+
+      // Browser accepts a new script only after the callback returns
+      final Display display = getDisplay();
+      String script = (request.resetFirst ? "nxFind.reset();" : "") + "return nxFind.find(" + JsonValue.valueOf(request.text).toString() + ",'" + request.mode.name().toLowerCase(Locale.ROOT) + "');";
+      try
+      {
+         textArea.evaluate(script, new BrowserCallback() {
+            @Override
+            public void evaluationSucceeded(Object result)
+            {
+               display.asyncExec(() -> onFindCompleted(request, Boolean.TRUE.equals(result)));
+            }
+
+            @Override
+            public void evaluationFailed(Exception exception)
+            {
+               display.asyncExec(() -> onFindFailed(request));
+            }
+         });
+      }
+      catch(Exception e)
+      {
+         logger.debug("Cannot start find script", e);
+         onFindFailed(request);
+      }
+   }
+
+   /**
+    * Handle completed find request.
+    */
+   private void onFindCompleted(FindRequest request, boolean found)
+   {
+      if (isDisposed())
+         return;
+      findInProgress = false;
+      if ((pendingFind == null) && (request.resultHandler != null))
+         request.resultHandler.accept(found);
+      drainFind();
+   }
+
+   /**
+    * Handle failed find request. Unless replaced by a newer one, it is retried once, on next refresh or page load.
+    */
+   private void onFindFailed(FindRequest request)
+   {
+      if (isDisposed())
+         return;
+      findInProgress = false;
+      if ((pendingFind == null) && !request.retried)
+      {
+         request.retried = true;
+         pendingFind = request;
+         refreshTimer.execute();
+      }
+      else
+      {
+         if ((pendingFind != null) && request.resets())
+            pendingFind.resetFirst = true;
+         drainFind();
+      }
    }
 
    /**
@@ -393,11 +570,12 @@ public class StyledText extends Composite
     */
    public void replaceContent(StyledText src)
    {
-      styleRanges = new HashMap<>(src.styleRanges);
+      styleRanges = new TreeMap<>(src.styleRanges);
       lineOffsets = new ArrayList<>(src.lineOffsets);
       content = new StringBuilder(src.content);
       writePosition = src.writePosition;
       refreshContent = true;
+      contentGeneration++;
       refreshTimer.execute();
    }
 
@@ -406,36 +584,8 @@ public class StyledText extends Composite
     */
    public void scrollToBottom()
    {
-      // Call to textArea.execute may call readAndDispatch() on Display
-      // potentially causing recursive call of this method. In this case reschedule
-      // refresh and return immediately.
-      if (refreshInProgress)
-      {
-         forceScroll = true;
-         refreshTimer.execute();
-         return;
-      }
-
-      refreshInProgress = true;
-      boolean success;
-      try
-      {
-         textArea.execute("window.scrollTo(0, document.body.scrollHeight);");
-         success = true;
-         forceScroll = false;
-      }
-      catch(Exception e)
-      {
-         logger.error("Exception during StyledText forced scroll", e);
-         success = false;
-      }
-      refreshInProgress = false;
-
-      if (!success)
-      {
-         forceScroll = true;
-         refreshTimer.execute();
-      }
+      forceScroll = true;
+      refreshTimer.execute();
    }
 
    /**
