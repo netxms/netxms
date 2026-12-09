@@ -19,7 +19,6 @@
 package org.netxms.nxmc.modules.objects;
 
 import java.util.Map;
-import org.eclipse.swt.widgets.Display;
 import org.netxms.client.events.Alarm;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objecttools.ObjectContextBase;
@@ -31,8 +30,6 @@ import org.xnap.commons.i18n.I18n;
  */
 public class ObjectContext extends ObjectContextBase
 {
-   private final I18n i18n = LocalizationHelper.getI18n(ObjectContext.class);
-
    public long contextId;
 
    /**
@@ -46,13 +43,16 @@ public class ObjectContext extends ObjectContextBase
    }
 
    /**
+    * Substitute macros for execution on multiple nodes. Must be called on UI thread.
+    *
     * @param source source string
     * @param inputValues input values provided by user
-    * @param display current display
     * @return result after macro substitution in source string
     */
-   public String substituteMacrosForMultipleNodes(String source, Map<String, String> inputValues, Display display)
+   public String substituteMacrosForMultipleNodes(String source, Map<String, String> inputValues)
    {
+      I18n i18n = LocalizationHelper.getI18n(ObjectContext.class);
+      String multipleNodes = i18n.tr("<multiple nodes>");
       StringBuilder sb = new StringBuilder();
 
       char[] src = source.toCharArray();
@@ -67,19 +67,11 @@ public class ObjectContext extends ObjectContextBase
             switch(src[i])
             {
                case 'a':
-                  sb.append(i18n.tr("<multiple nodes>"));
-                  break;
                case 'g':
-                  sb.append(i18n.tr("<multiple nodes>"));
-                  break;
                case 'i':
-                  sb.append(i18n.tr("<multiple nodes>"));
-                  break;
                case 'I':
-                  sb.append(i18n.tr("<multiple nodes>"));
-                  break;
                case 'n':
-                  sb.append(i18n.tr("<multiple nodes>"));
+                  sb.append(multipleNodes);
                   break;
                case '%':
                   sb.append('%');

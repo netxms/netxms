@@ -107,6 +107,8 @@ public final class ObjectToolExecutor
       for(ObjectContext n : nodes)
          if (tool.isApplicableForObject(n.object))
             objects.add(n);
+      if (objects.isEmpty())
+         return;
 
       final List<String> maskedFields = new ArrayList<String>();
       final InputField[] fields = tool.getInputFields();
@@ -141,7 +143,7 @@ public final class ObjectToolExecutor
             if (f.getDisplayName().contains("%"))
                hasMacros = true;
          }
-         if (hasMacros && !objects.isEmpty())
+         if (hasMacros)
          {
             try
             {
@@ -209,6 +211,8 @@ public final class ObjectToolExecutor
       {
          inputValues = new HashMap<String, String>(0);
       }
+      final String multiNodeConfirmation = ((objects.size() > 1) && ((tool.getFlags() & ObjectTool.ASK_CONFIRMATION) != 0)) ?
+            objects.iterator().next().substituteMacrosForMultipleNodes(tool.getConfirmationText(), inputValues) : null;
       final NXCSession session = Registry.getSession();
       new Job(i18n.tr("Execute object tool"), null) {
          @Override
@@ -236,8 +240,7 @@ public final class ObjectToolExecutor
                {
                   if ((tool.getFlags() & ObjectTool.ASK_CONFIRMATION) != 0)
                   {
-                     ObjectContext node = objects.iterator().next();
-                     message = node.substituteMacrosForMultipleNodes(message, inputValues, getDisplay());
+                     message = multiNodeConfirmation;
                   }
                   else
                   {
