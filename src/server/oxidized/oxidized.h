@@ -61,6 +61,11 @@ void InvalidateNodeCache();
  */
 json_t *FindOxidizedNodeByName(json_t *nodeList, const char *nodeName);
 
+/**
+ * Request Oxidized to reload its node list from the HTTP source. Does not wait for the reload.
+ */
+void RequestOxidizedNodeListReload();
+
 class Node;
 
 /**

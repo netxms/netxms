@@ -173,9 +173,9 @@ json_t *GetCachedNodeList()
    time_t now = time(nullptr);
    if ((s_cachedNodeList != nullptr) && (now - s_cacheTimestamp < 60))
    {
-      json_incref(s_cachedNodeList);
+      json_t *nodeList = json_incref(s_cachedNodeList);
       s_cacheMutex.unlock();
-      return s_cachedNodeList;
+      return nodeList;
    }
 
    s_cacheMutex.unlock();
@@ -198,9 +198,9 @@ json_t *GetCachedNodeList()
    // Return stale cache if available
    if (s_cachedNodeList != nullptr)
    {
-      json_incref(s_cachedNodeList);
+      json_t *nodeList = json_incref(s_cachedNodeList);
       s_cacheMutex.unlock();
-      return s_cachedNodeList;
+      return nodeList;
    }
 
    s_cacheMutex.unlock();

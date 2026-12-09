@@ -341,10 +341,28 @@ static bool OxidizedInitializeModule(Config *config)
 }
 
 /**
- * Interface initialization - validate connectivity to Oxidized
+ * Set when this module is selected as device backup provider
+ */
+static bool s_selectedProvider = false;
+
+/**
+ * Interface initialization. Runs during passive startup (also on HA standby), so it must not contact Oxidized.
  */
 static DeviceBackupApiStatus OxidizedInitializeInterface()
 {
+   s_selectedProvider = true;
+   return DeviceBackupApiStatus::SUCCESS;
+}
+
+/**
+ * Validate connectivity to Oxidized and make it reload node list once server startup is complete
+ */
+static void StartupTask()
+{
+   WaitForServerStartupCompletion();
+   if (IsShutdownInProgress())
+      return;
+
    json_t *response = OxidizedApiRequest("nodes.json");
    if (response != nullptr)
    {
@@ -357,7 +375,16 @@ static DeviceBackupApiStatus OxidizedInitializeInterface()
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Oxidized server is not reachable, will retry on demand");
    }
 
-   return DeviceBackupApiStatus::SUCCESS;
+   RequestOxidizedNodeListReload();
+}
+
+/**
+ * Handler for server startup (called on active server only)
+ */
+static void OxidizedServerStarted()
+{
+   if (s_selectedProvider)
+      ThreadPoolExecute(g_mainThreadPool, StartupTask);
 }
 
 /**
@@ -385,6 +412,7 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module)
    module->dwSize = sizeof(NXMODULE);
    wcscpy(module->name, L"OXIDIZED");
    module->pfInitialize = OxidizedInitializeModule;
+   module->pfServerStarted = OxidizedServerStarted;
    module->deviceBackupInterface = &s_interface;
    return true;
 }

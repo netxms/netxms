@@ -23,21 +23,59 @@
 #include <nms_objects.h>
 
 /**
- * Tell Oxidized to reload its node list from the HTTP source
+ * Reload worker state
  */
-static void ReloadOxidizedNodeList()
+static Mutex s_reloadMutex;
+static bool s_reloadNeeded = false;
+static bool s_reloadWorkerActive = false;
+
+/**
+ * Reload worker. Only one instance is running or scheduled at a time.
+ */
+static void ReloadWorker()
 {
-   json_t *response = OxidizedApiRequest("reload.json");
-   if (response != nullptr)
+   s_reloadMutex.lock();
+   while(s_reloadNeeded && !IsShutdownInProgress())
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, L"Oxidized node list reload triggered");
-      json_decref(response);
+      s_reloadNeeded = false;
+      s_reloadMutex.unlock();
+
+      json_t *response = OxidizedApiRequest("reload.json");
+      if (response != nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, L"Oxidized node list reload triggered");
+         json_decref(response);
+         InvalidateNodeCache();
+         s_reloadMutex.lock();
+         continue;
+      }
+
+      s_reloadMutex.lock();
+      s_reloadNeeded = true;
+      if (IsShutdownInProgress())
+         break;
+
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Failed to trigger Oxidized node list reload, will retry in 60 seconds");
+      ThreadPoolScheduleRelative(g_mainThreadPool, 60000, ReloadWorker);
+      s_reloadMutex.unlock();
+      return;
    }
-   else
+   s_reloadWorkerActive = false;
+   s_reloadMutex.unlock();
+}
+
+/**
+ * Request Oxidized to reload its node list from the HTTP source. Does not wait for the reload.
+ */
+void RequestOxidizedNodeListReload()
+{
+   LockGuard lockGuard(s_reloadMutex);
+   s_reloadNeeded = true;
+   if (!s_reloadWorkerActive)
    {
-      nxlog_debug_tag(DEBUG_TAG, 4, L"Failed to trigger Oxidized node list reload");
+      s_reloadWorkerActive = true;
+      ThreadPoolExecute(g_mainThreadPool, ReloadWorker);
    }
-   InvalidateNodeCache();
 }
 
 /**
@@ -46,6 +84,68 @@ static void ReloadOxidizedNodeList()
 bool OxidizedIsDeviceRegistered(const Node& node)
 {
    return !node.getCustomAttribute(L"$oxidized.model").isEmpty();
+}
+
+/**
+ * Read Oxidized group from custom attribute oxidized.group (empty means no group). Returns false and reports
+ * the problem in node's poller output if the value is not a valid group name.
+ */
+static bool GetConfiguredGroup(Node *node, SharedString *group)
+{
+   SharedString value = node->getCustomAttribute(L"oxidized.group");
+   const wchar_t *s = value.cstr();
+   bool valid = (wcslen(s) <= 127) && wcscmp(s, L".") && wcscmp(s, L"..");
+   for(const wchar_t *p = s; valid && (*p != 0); p++)
+   {
+      wchar_t ch = *p;
+      valid = ((ch >= L'a') && (ch <= L'z')) || ((ch >= L'A') && (ch <= L'Z')) || ((ch >= L'0') && (ch <= L'9')) ||
+         (ch == L'.') || (ch == L'_') || (ch == L'-');
+   }
+   if (valid)
+   {
+      // Git refuses ".git" as a path component in any case, also with trailing dots (single_repo stores group/name)
+      size_t len = wcslen(s);
+      while ((len > 0) && (s[len - 1] == L'.'))
+         len--;
+      valid = (len != 4) || wcsnicmp(s, L".git", 4);
+   }
+   if (!valid)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"GetConfiguredGroup(%s [%u]): invalid Oxidized group \"%s\"", node->getName(), node->getId(), s);
+      node->sendPollerMsg(PollOutputLevel::WARNING,
+         L"Invalid Oxidized group in custom attribute oxidized.group (expected 1 to 127 characters A-Z, a-z, 0-9, \".\", \"_\", \"-\", but not \".\", \"..\" or \".git\")");
+      return false;
+   }
+   *group = value;
+   return true;
+}
+
+/**
+ * Update $oxidized.group and $oxidized.model where they differ from given values and request Oxidized reload
+ * if anything changed. Group is written first because non-empty $oxidized.model makes the node visible to Oxidized.
+ */
+static void PublishRegistration(Node *node, const wchar_t *model, const wchar_t *group)
+{
+   bool changed = false;
+
+   if (wcscmp(node->getCustomAttribute(L"$oxidized.group").cstr(), group))
+   {
+      if (group[0] != 0)
+         node->setCustomAttribute(L"$oxidized.group", group, StateChange::IGNORE);
+      else
+         node->deleteCustomAttribute(L"$oxidized.group");
+      nxlog_debug_tag(DEBUG_TAG, 4, L"PublishRegistration(%s [%u]): group set to \"%s\"", node->getName(), node->getId(), group);
+      changed = true;
+   }
+
+   if (wcscmp(node->getCustomAttribute(L"$oxidized.model").cstr(), model))
+   {
+      node->setCustomAttribute(L"$oxidized.model", model, StateChange::IGNORE);
+      changed = true;
+   }
+
+   if (changed)
+      RequestOxidizedNodeListReload();
 }
 
 /**
@@ -75,20 +175,26 @@ DeviceBackupApiStatus OxidizedValidateDeviceRegistration(Node *node)
       return DeviceBackupApiStatus::DEVICE_NOT_REGISTERED;
    }
 
-   // Update model from driver/vendor mapping if it changed
+   // Keep current model if it cannot be resolved anymore
+   WCHAR wmodel[64];
+   const wchar_t *publishedModel = model.cstr();
    std::string resolvedModel = ResolveOxidizedModel(node);
    if (!resolvedModel.empty())
    {
-      WCHAR wmodel[64];
       utf8_to_wchar(resolvedModel.c_str(), -1, wmodel, 64);
       if (wcscmp(model.cstr(), wmodel))
       {
-         node->setCustomAttribute(L"$oxidized.model", wmodel, StateChange::IGNORE);
          nxlog_debug_tag(DEBUG_TAG, 4, L"OxidizedValidateDeviceRegistration(%s [%u]): updated model to %hs (driver: %s, vendor: %s)",
             node->getName(), node->getId(), resolvedModel.c_str(), node->getDriverName(), node->getVendor().cstr());
-         ReloadOxidizedNodeList();
       }
+      publishedModel = wmodel;
    }
+
+   SharedString group;
+   if (!GetConfiguredGroup(node, &group))
+      group = node->getCustomAttribute(L"$oxidized.group");
+
+   PublishRegistration(node, publishedModel, group);
 
    json_decref(nodeList);
    nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedValidateDeviceRegistration(%s [%u]): device found in Oxidized", node->getName(), node->getId());
@@ -108,28 +214,16 @@ DeviceBackupApiStatus OxidizedRegisterDevice(Node *node)
       return DeviceBackupApiStatus::EXTERNAL_API_ERROR;
    }
 
+   SharedString group;
+   if (!GetConfiguredGroup(node, &group))
+      return DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED;
+
    WCHAR wmodel[64];
    utf8_to_wchar(model.c_str(), -1, wmodel, 64);
+   PublishRegistration(node, wmodel, group);
 
-   SharedString currentModel = node->getCustomAttribute(L"$oxidized.model");
-   if (!wcscmp(currentModel.cstr(), wmodel))
-      return DeviceBackupApiStatus::SUCCESS;
-
-   bool isNew = currentModel.isEmpty();
-   node->setCustomAttribute(L"$oxidized.model", wmodel, StateChange::IGNORE);
-
-   if (isNew)
-   {
-      nxlog_debug_tag(DEBUG_TAG, 4, L"OxidizedRegisterDevice(%s [%u]): registered with model %hs (driver: %s, vendor: %s)",
-         node->getName(), node->getId(), model.c_str(), node->getDriverName(), node->getVendor().cstr());
-   }
-   else
-   {
-      nxlog_debug_tag(DEBUG_TAG, 4, L"OxidizedRegisterDevice(%s [%u]): updated model to %hs (driver: %s, vendor: %s)",
-         node->getName(), node->getId(), model.c_str(), node->getDriverName(), node->getVendor().cstr());
-   }
-
-   ReloadOxidizedNodeList();
+   nxlog_debug_tag(DEBUG_TAG, 4, L"OxidizedRegisterDevice(%s [%u]): registered with model %hs, group \"%s\" (driver: %s, vendor: %s)",
+      node->getName(), node->getId(), model.c_str(), group.cstr(), node->getDriverName(), node->getVendor().cstr());
    return DeviceBackupApiStatus::SUCCESS;
 }
 
@@ -146,7 +240,7 @@ DeviceBackupApiStatus OxidizedDeleteDevice(Node *node)
 
    nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedDeleteDevice(%s [%u]): device unregistered", node->getName(), node->getId());
 
-   ReloadOxidizedNodeList();
+   RequestOxidizedNodeListReload();
    return DeviceBackupApiStatus::SUCCESS;
 }
 

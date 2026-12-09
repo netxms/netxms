@@ -36,10 +36,15 @@ struct VersionInfo
 };
 
 /**
- * Per-node version cache: maps node ID to ordered list of version metadata.
- * Backup ID is the index into this vector.
+ * Versions fetched from one group, ordered by backup ID (the index into the vector).
  */
-static std::unordered_map<uint32_t, std::vector<VersionInfo>> s_versionCache;
+struct VersionList
+{
+   std::string group;
+   std::vector<VersionInfo> versions;
+};
+
+static std::unordered_map<uint32_t, shared_ptr<const VersionList>> s_versionCache;
 static Mutex s_versionCacheMutex;
 
 /**
@@ -68,7 +73,7 @@ static bool GetOxidizedNodeInfo(const Node& node, char *name, size_t nameSize, c
  */
 static void BuildNodeFull(const char *name, const char *group, char *nodeFullOut, size_t size)
 {
-   if ((group[0] != 0) && strcmp(group, "default"))
+   if (group[0] != 0)
       snprintf(nodeFullOut, size, "%s/%s", group, name);
    else
       strlcpy(nodeFullOut, name, size);
@@ -79,7 +84,7 @@ static void BuildNodeFull(const char *name, const char *group, char *nodeFullOut
  */
 static void BuildNodePath(const char *prefix, const char *name, const char *group, const char *suffix, char *pathOut, size_t size)
 {
-   if ((group[0] != 0) && strcmp(group, "default"))
+   if (group[0] != 0)
       snprintf(pathOut, size, "%s/%s/%s%s", prefix, group, name, suffix);
    else
       snprintf(pathOut, size, "%s/%s%s", prefix, name, suffix);
@@ -113,9 +118,9 @@ static time_t ParseOxidizedTimestamp(const char *ts)
 
 /**
  * Fetch version list from Oxidized and update OID cache for given node.
- * Returns the parsed JSON array (caller must json_decref), or nullptr on failure.
+ * Returns the same list that was cached, or nullptr on failure.
  */
-static json_t *FetchAndCacheVersionList(uint32_t nodeId, const char *name, const char *group)
+static shared_ptr<const VersionList> FetchAndCacheVersionList(uint32_t nodeId, const char *name, const char *group)
 {
    char nodeFull[512], encodedNodeFull[512], endpoint[512];
    BuildNodeFull(name, group, nodeFull, sizeof(nodeFull));
@@ -130,38 +135,41 @@ static json_t *FetchAndCacheVersionList(uint32_t nodeId, const char *name, const
       return nullptr;
    }
 
-   // Build version info list and update cache
-   std::vector<VersionInfo> versionInfos;
+   auto list = make_shared<VersionList>();
+   list->group = group;
    size_t index;
    json_t *entry;
    json_array_foreach(versions, index, entry)
    {
       const char *oid = json_object_get_string_utf8(entry, "oid", nullptr);
+      if ((oid == nullptr) || (*oid == 0))
+         continue;
       time_t timestamp = ParseOxidizedTimestamp(json_object_get_string_utf8(entry, "time", nullptr));
-      versionInfos.push_back(VersionInfo(oid, timestamp));
+      list->versions.emplace_back(oid, timestamp);
    }
+   json_decref(versions);
 
    {
       LockGuard lg(s_versionCacheMutex);
-      s_versionCache[nodeId] = std::move(versionInfos);
+      s_versionCache[nodeId] = list;
    }
 
-   return versions;
+   return list;
 }
 
 /**
  * Look up cached version info by node ID and backup index.
  * Returns entry with empty OID if not found.
  */
-static VersionInfo GetCachedVersion(uint32_t nodeId, int64_t backupId)
+static VersionInfo GetCachedVersion(uint32_t nodeId, const char *group, int64_t backupId)
 {
    LockGuard lg(s_versionCacheMutex);
    auto it = s_versionCache.find(nodeId);
-   if (it == s_versionCache.end())
+   if ((it == s_versionCache.end()) || (it->second->group != group))
       return VersionInfo(nullptr, 0);
-   if (backupId < 0 || static_cast<size_t>(backupId) >= it->second.size())
+   if (backupId < 0 || static_cast<uint64_t>(backupId) >= it->second->versions.size())
       return VersionInfo(nullptr, 0);
-   return it->second[static_cast<size_t>(backupId)];
+   return it->second->versions[static_cast<size_t>(backupId)];
 }
 
 /**
@@ -259,6 +267,14 @@ DeviceBackupApiStatus OxidizedStartJob(const Node& node)
 }
 
 /**
+ * Compare the complete response, which may contain embedded NULs, to an Oxidized error message.
+ */
+static bool MatchesErrorResponse(const char *data, size_t size, const char *message, size_t messageSize)
+{
+   return (size == messageSize) && !memcmp(data, message, size);
+}
+
+/**
  * Get latest backup for given device
  */
 std::pair<DeviceBackupApiStatus, BackupData> OxidizedGetLatestBackup(const Node& node)
@@ -276,20 +292,28 @@ std::pair<DeviceBackupApiStatus, BackupData> OxidizedGetLatestBackup(const Node&
    if (configText == nullptr)
       return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, BackupData());
 
+   static const char nodeNotFound[] = "node not found";
+   char missingNode[48];  // oxidized-web 0.18.x includes the node name in this error
+   int missingNodeLength = snprintf(missingNode, sizeof(missingNode), "unable to find '%u'", node.getId());
+   if (MatchesErrorResponse(configText, configSize, nodeNotFound, sizeof(nodeNotFound) - 1) ||
+       MatchesErrorResponse(configText, configSize, missingNode, static_cast<size_t>(missingNodeLength)))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedGetLatestBackup(%s [%u]): configuration not found", node.getName(), node.getId());
+      MemFree(configText);
+      return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, BackupData());
+   }
+
    BackupData backup;
    backup.id = 0;  // Latest is always index 0
    backup.isBinary = false;
 
    // Fetch version metadata and update cache
-   json_t *versions = FetchAndCacheVersionList(node.getId(), name, group);
-   if ((versions != nullptr) && (json_array_size(versions) > 0))
+   auto list = FetchAndCacheVersionList(node.getId(), name, group);
+   if ((list != nullptr) && !list->versions.empty())
    {
-      json_t *latest = json_array_get(versions, 0);
-      backup.timestamp = ParseOxidizedTimestamp(json_object_get_string_utf8(latest, "time", nullptr));
+      backup.timestamp = list->versions.front().timestamp;
       backup.lastCheckTime = backup.timestamp;
    }
-   if (versions != nullptr)
-      json_decref(versions);
 
    // Set running config
    backup.runningConfig = reinterpret_cast<BYTE*>(configText);
@@ -312,24 +336,21 @@ std::pair<DeviceBackupApiStatus, std::vector<BackupData>> OxidizedGetBackupList(
    if (!GetOxidizedNodeInfo(node, name, sizeof(name), group, sizeof(group)))
       return std::pair<DeviceBackupApiStatus, std::vector<BackupData>>(DeviceBackupApiStatus::DEVICE_NOT_REGISTERED, std::vector<BackupData>());
 
-   json_t *versions = FetchAndCacheVersionList(node.getId(), name, group);
-   if (versions == nullptr)
+   auto list = FetchAndCacheVersionList(node.getId(), name, group);
+   if (list == nullptr)
       return std::pair<DeviceBackupApiStatus, std::vector<BackupData>>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, std::vector<BackupData>());
 
    std::vector<BackupData> backups;
-   size_t index;
-   json_t *entry;
-   json_array_foreach(versions, index, entry)
+   backups.reserve(list->versions.size());
+   for(const VersionInfo& version : list->versions)
    {
       BackupData backup;
-      backup.id = static_cast<int64_t>(index);
-      backup.timestamp = ParseOxidizedTimestamp(json_object_get_string_utf8(entry, "time", nullptr));
+      backup.id = static_cast<int64_t>(backups.size());
+      backup.timestamp = version.timestamp;
       backup.lastCheckTime = backup.timestamp;
       backup.isBinary = false;
       backups.push_back(std::move(backup));
    }
-
-   json_decref(versions);
 
    nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedGetBackupList(%s [%u]): returned %zu versions",
       node.getName(), node.getId(), backups.size());
@@ -347,7 +368,7 @@ std::pair<DeviceBackupApiStatus, BackupData> OxidizedGetBackupById(const Node& n
       return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::DEVICE_NOT_REGISTERED, BackupData());
 
    // Look up version info from cache
-   VersionInfo vi = GetCachedVersion(node.getId(), id);
+   VersionInfo vi = GetCachedVersion(node.getId(), group, id);
    if (vi.oid.empty())
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"OxidizedGetBackupById(%s [%u], %lld): OID not found in cache",
@@ -360,18 +381,22 @@ std::pair<DeviceBackupApiStatus, BackupData> OxidizedGetBackupById(const Node& n
    // version/view.json breaks on binary content - .text returns the exact version as raw text.
    char encodedName[512], encodedGroup[256], fetchEndpoint[1024];
    URLEncode(name, encodedName, sizeof(encodedName));
-   int endpointLen = snprintf(fetchEndpoint, sizeof(fetchEndpoint), "node/version/view.text?node=%s&oid=%s",
-      encodedName, vi.oid.c_str());
-   if ((group[0] != 0) && strcmp(group, "default"))
-   {
-      URLEncode(group, encodedGroup, sizeof(encodedGroup));
-      snprintf(fetchEndpoint + endpointLen, sizeof(fetchEndpoint) - endpointLen, "&group=%s", encodedGroup);
-   }
+   URLEncode(group, encodedGroup, sizeof(encodedGroup));
+   snprintf(fetchEndpoint, sizeof(fetchEndpoint), "node/version/view.text?node=%s&oid=%s%s%s",
+      encodedName, vi.oid.c_str(), (group[0] != 0) ? "&group=" : "", encodedGroup);
 
    size_t configSize = 0;
    char *configText = OxidizedApiRequestText(fetchEndpoint, &configSize);
    if (configText == nullptr || configSize == 0)
    {
+      MemFree(configText);
+      return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, BackupData());
+   }
+   static const char versionNotFound[] = "version not found";
+   if (MatchesErrorResponse(configText, configSize, versionNotFound, sizeof(versionNotFound) - 1))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedGetBackupById(%s [%u], %lld): version not found",
+         node.getName(), node.getId(), static_cast<long long>(id));
       MemFree(configText);
       return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, BackupData());
    }
