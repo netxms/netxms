@@ -15337,16 +15337,14 @@ NXSL_Value *Node::getParentsForNXSL(NXSL_VM *vm)
    NXSL_Array *parents = new NXSL_Array(vm);
    int index = 0;
 
-   readLockParentList();
-   for(int i = 0; i < getParentList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> parentList = getParents();
+   for(const shared_ptr<NetObj>& object : *parentList)
    {
-      NetObj *object = getParentList().get(i);
-      if ((object->getObjectClass() != OBJECT_TEMPLATE) && object->isTrustedObject(m_id) && vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, object))
+      if ((object->getObjectClass() != OBJECT_TEMPLATE) && object->isTrustedObject(m_id) && vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, object.get()))
       {
          parents->set(index++, object->createNXSLObject(vm));
       }
    }
-   unlockParentList();
 
    return vm->createValue(parents);
 }

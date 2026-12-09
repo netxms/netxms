@@ -2823,24 +2823,24 @@ void NetObj::publish()
 {
    lockProperties();
    m_isUnpublished = false;
+   unlockProperties();
+
+   // Notification handlers check access rights, which can read the parent list
    shared_ptr<NetObj> object = self();
    EnumerateClientSessions(
       [object] (ClientSession *session) -> void
       {
          session->onObjectChange(object);
       });
-   unlockProperties();
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
-      getChildList().get(i)->publish();
-   unlockChildList();
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
+      child->publish();
 
    // Trigger notifications for parent objects
-   readLockParentList();
-   for(int i = 0; i < getParentList().size(); i++)
-      getParentList().get(i)->markAsModified(0);
-   unlockParentList();
+   unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+   for(const shared_ptr<NetObj>& parent : *parents)
+      parent->markAsModified(0);
 }
 
 /**
@@ -3230,16 +3230,14 @@ NXSL_Value *NetObj::getParentsForNXSL(NXSL_VM *vm)
 	NXSL_Array *parents = new NXSL_Array(vm);
 	int index = 0;
 
-	readLockParentList();
-	for(int i = 0; i < getParentList().size(); i++)
+	unique_ptr<SharedObjectArray<NetObj>> parentList = getParents();
+	for(const shared_ptr<NetObj>& obj : *parentList)
 	{
-	   NetObj *obj = getParentList().get(i);
-		if ((obj->getObjectClass() != OBJECT_TEMPLATE) && vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, obj))
+		if ((obj->getObjectClass() != OBJECT_TEMPLATE) && vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, obj.get()))
 		{
 			parents->set(index++, obj->createNXSLObject(vm));
 		}
 	}
-	unlockParentList();
 
 	return vm->createValue(parents);
 }

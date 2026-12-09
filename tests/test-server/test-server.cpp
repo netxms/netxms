@@ -46,6 +46,7 @@ void TestDelegateObjects();
 void TestEPPFilterScriptFailure();
 void TestNXSLAudit();
 void TestNXSLHttp();
+void TestNXSLParents();
 void TestNodeIPChange();
 void TestObjectHierarchy();
 void TestRecommission();
@@ -268,6 +269,7 @@ int main(int argc, char *argv[])
    TestEPPFilterScriptFailure();
    TestNXSLAudit();
    TestNXSLHttp();
+   TestNXSLParents();
    TestNodeIPChange();
    TestObjectHierarchy();
    TestRecommission();
