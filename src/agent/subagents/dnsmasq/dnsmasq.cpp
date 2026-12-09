@@ -96,9 +96,10 @@ struct Scope
    uint64_t total;
    uint64_t used;
    bool staticOnly;
+   bool constructed;       // IPv6 scope built from range with constructor:<interface>
    std::vector<Reservation> reservations;
 
-   Scope() : total(0), used(0), staticOnly(true) { }
+   Scope() : total(0), used(0), staticOnly(true), constructed(false) { }
 
    int ipVersion() const
    {
@@ -347,7 +348,27 @@ static Scope *GetScope(ServerState *state, const InetAddress& network, const Ine
 }
 
 /**
- * Parse dhcp-range option
+ * Parse constructor:<interface> or constructor-noauth:<interface> element of dhcp-range option.
+ * Returns true and interface name if given element is constructor.
+ */
+static bool ParseConstructor(const std::string& element, std::string *ifName)
+{
+   if (StartsWith(element, "constructor:"))
+   {
+      *ifName = element.substr(12);
+      return true;
+   }
+   if (StartsWith(element, "constructor-noauth:"))
+   {
+      *ifName = element.substr(19);
+      return true;
+   }
+   return false;
+}
+
+/**
+ * Parse dhcp-range option. Constructor for IPv6 ranges is normally given after addresses
+ * (dhcp-range=::100,::1ff,constructor:eth0,64,12h), but is accepted before them as well.
  */
 static void ParseRange(ServerState *state, const std::string& value)
 {
@@ -366,9 +387,9 @@ static void ParseRange(ServerState *state, const std::string& value)
       {
          continue;
       }
-      else if (StartsWith(t, "constructor:"))
+      else if (ParseConstructor(t, &constructorIf))
       {
-         constructorIf = t.substr(12);
+         continue;
       }
       else if (ParseAddress(t).isValid())
       {
@@ -405,6 +426,10 @@ static void ParseRange(ServerState *state, const std::string& value)
       if (t == "static")
       {
          staticMode = true;
+      }
+      else if (ParseConstructor(t, &constructorIf))
+      {
+         continue;
       }
       else if (start.getFamily() == AF_INET)
       {
@@ -459,6 +484,8 @@ static void ParseRange(ServerState *state, const std::string& value)
    Scope *scope = GetScope(state, network, start, end);
    if (scope->name.empty())
       scope->name = tag;
+   if (!constructorIf.empty())
+      scope->constructed = true;
    scope->rangeList.emplace_back(start, end);
    if (!scope->ranges.isEmpty())
       scope->ranges.append(_T(", "));
@@ -778,15 +805,35 @@ static shared_ptr<ServerState> LoadState()
       return shared_ptr<ServerState>();
    }
 
+   static const BYTE zeroAddress[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
    for(const Reservation& r : reservations)
    {
+      bool assigned = false;
       for(Scope& s : state->scopes)
       {
          if (s.contains(r.address))
          {
             s.reservations.push_back(r);
+            assigned = true;
             break;
          }
+      }
+      if (assigned || (r.address.getFamily() != AF_INET6))
+         continue;
+
+      // IPv6 address given as host part only (like [::56]) is a wildcard for all constructed ranges,
+      // with network part taken from the interface
+      for(Scope& s : state->scopes)
+      {
+         if (!s.constructed)
+            continue;
+         InetAddress networkPart = r.address;
+         networkPart.setMaskBits(s.network.getMaskBits());
+         if (memcmp(networkPart.getSubnetAddress().getAddressV6(), zeroAddress, 16) != 0)
+            continue;
+         Reservation c = r;
+         c.address = ApplyPrefix(s.network, r.address);
+         s.reservations.push_back(c);
       }
    }
 
