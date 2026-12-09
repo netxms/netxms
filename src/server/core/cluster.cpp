@@ -548,12 +548,11 @@ void Cluster::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
 
    sendPollerMsg(_T("Bind cluster to subnets"));
    nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, _T("ClusterConfPoll(%s): Bind cluster to subnets"), m_name);
-   readLockChildList();
    HashSet<uint32_t> parentIds;
    SharedObjectArray<NetObj> addList;
-   for(int i = 0; i < getChildList().size(); i++)
+   auto children = getChildren();
+   for(const auto& child : *children)
    {
-      shared_ptr<NetObj> child = getChildList().getShared(i);
       unique_ptr<SharedObjectArray<NetObj>> parents = child->getParents(OBJECT_SUBNET);
       for (shared_ptr<NetObj> parent : *parents)
       {
@@ -564,7 +563,6 @@ void Cluster::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
          }
       }
    }
-   unlockChildList();
    for (auto parent : addList)
    {
       linkObjects(parent, self());
@@ -625,26 +623,23 @@ void Cluster::statusPoll(PollerInfo *poller, PollOutputWriter *output)
    uint32_t modified = 0;
 
    // Create polling list
-	SharedObjectArray<NetObj> pollList(getChildList().size(), 16);
-   readLockChildList();
-   int i;
-   for(i = 0; i < getChildList().size(); i++)
+   auto children = getChildren();
+   SharedObjectArray<NetObj> pollList(children->size(), 16);
+   for(const auto& object : *children)
    {
-      shared_ptr<NetObj> object = getChildList().getShared(i);
       if ((object->getStatus() != STATUS_UNMANAGED) && object->isPollable() && object->getAsPollable()->isStatusPollAvailable())
       {
          object->getAsPollable()->lockForStatusPoll();
          pollList.add(object);
       }
    }
-   unlockChildList();
 
 	// Perform status poll on all member nodes
 
    sendPollerMsg(_T("Polling member nodes"));
    nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): Polling member nodes"), m_name);
 	bool allDown = true;
-	for(i = 0; i < pollList.size(); i++)
+	for(int i = 0; i < pollList.size(); i++)
 	{
 		NetObj *object = pollList.get(i);
 		poller->setStatus(_T("child poll"));
@@ -685,7 +680,7 @@ void Cluster::statusPoll(PollerInfo *poller, PollOutputWriter *output)
       poller->setStatus(_T("resource poll"));
       sendPollerMsg(_T("Polling resources"));
       nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): polling resources"), m_name);
-      for(i = 0; i < pollList.size(); i++)
+      for(int i = 0; i < pollList.size(); i++)
       {
          if (pollList.get(i)->getObjectClass() != OBJECT_NODE)
             continue;
@@ -885,24 +880,30 @@ uint32_t Cluster::getResourceOwnerInternal(uint32_t id, const TCHAR *name)
 }
 
 /**
+ * A member can leave after the collecting cluster takes its child list snapshot, and a node
+ * can belong to more than one cluster. Resource IDs are local to the cluster.
+ */
+static bool MatchAggregationResource(Cluster& cluster, const Node& node, uint32_t resourceId)
+{
+   return (resourceId == 0) || (node.isDirectParent(cluster.getId()) && cluster.isResourceOnNode(resourceId, node.getId()));
+}
+
+/**
  * Collect aggregated data for cluster nodes - single value
  */
 uint32_t Cluster::collectAggregatedData(const DCItem& dci, TCHAR *buffer)
 {
-   readLockChildList();
-   ObjectArray<ItemValue> values(getChildList().size(), 32, Ownership::True);
-   for(int i = 0; i < getChildList().size(); i++)
+   auto members = getChildren(OBJECT_NODE);
+   ObjectArray<ItemValue> values(members->size(), 32, Ownership::True);
+   for(const auto& member : *members)
    {
-      if (getChildList().get(i)->getObjectClass() != OBJECT_NODE)
-         continue;
-
-      Node *node = static_cast<Node*>(getChildList().get(i));
+      Node *node = static_cast<Node*>(member.get());
       shared_ptr<DCObject> dco = node->getDCObjectByTemplateId(dci.getId(), 0);
       if ((dco != nullptr) &&
           (dco->getType() == DCO_TYPE_ITEM) &&
           (dco->getStatus() == ITEM_STATUS_ACTIVE) &&
           ((dco->getErrorCount() == 0) || dco->isAggregateWithErrors()) &&
-          dco->matchClusterResource())
+          MatchAggregationResource(*this, *node, dco->getResourceId()))
       {
          ItemValue *v = static_cast<DCItem*>(dco.get())->getInternalLastValue();
          if (v != nullptr)
@@ -916,7 +917,6 @@ uint32_t Cluster::collectAggregatedData(const DCItem& dci, TCHAR *buffer)
          }
       }
    }
-   unlockChildList();
 
    uint32_t rcc = DCE_SUCCESS;
    if (!values.isEmpty())
@@ -955,27 +955,23 @@ uint32_t Cluster::collectAggregatedData(const DCItem& dci, TCHAR *buffer)
  */
 uint32_t Cluster::collectAggregatedData(const DCTable& dci, shared_ptr<Table> *result)
 {
-   readLockChildList();
-   SharedObjectArray<Table> values(getChildList().size());
-   for(int i = 0; i < getChildList().size(); i++)
+   auto members = getChildren(OBJECT_NODE);
+   SharedObjectArray<Table> values(members->size());
+   for(const auto& member : *members)
    {
-      if (getChildList().get(i)->getObjectClass() != OBJECT_NODE)
-         continue;
-
-      Node *node = static_cast<Node*>(getChildList().get(i));
+      Node *node = static_cast<Node*>(member.get());
       shared_ptr<DCObject> dco = node->getDCObjectByTemplateId(dci.getId(), 0);
-      if ((dco != NULL) &&
+      if ((dco != nullptr) &&
           (dco->getType() == DCO_TYPE_TABLE) &&
           (dco->getStatus() == ITEM_STATUS_ACTIVE) &&
           ((dco->getErrorCount() == 0) || dco->isAggregateWithErrors()) &&
-          dco->matchClusterResource())
+          MatchAggregationResource(*this, *node, dco->getResourceId()))
       {
          shared_ptr<Table> v = static_cast<DCTable*>(dco.get())->getLastValue();
          if (v != nullptr)
             values.add(v);
       }
    }
-   unlockChildList();
 
    uint32_t rcc = DCE_SUCCESS;
    if (!values.isEmpty())
@@ -1179,14 +1175,12 @@ void Cluster::enterMaintenanceMode(uint32_t userId, const TCHAR *comments)
 {
    super::enterMaintenanceMode(userId, comments);
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   auto members = getChildren(OBJECT_NODE);
+   for(const auto& member : *members)
    {
-      NetObj *object = getChildList().get(i);
-      if ((object->getObjectClass() == OBJECT_NODE) && (object->getStatus() != STATUS_UNMANAGED))
-         object->enterMaintenanceMode(userId, comments);
+      if (member->getStatus() != STATUS_UNMANAGED)
+         member->enterMaintenanceMode(userId, comments);
    }
-   unlockChildList();
 }
 
 /**
@@ -1196,12 +1190,10 @@ void Cluster::leaveMaintenanceMode(uint32_t userId)
 {
    super::leaveMaintenanceMode(userId);
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   auto members = getChildren(OBJECT_NODE);
+   for(const auto& member : *members)
    {
-      NetObj *object = getChildList().get(i);
-      if ((object->getObjectClass() == OBJECT_NODE) && (object->getStatus() != STATUS_UNMANAGED))
-         object->leaveMaintenanceMode(userId);
+      if (member->getStatus() != STATUS_UNMANAGED)
+         member->leaveMaintenanceMode(userId);
    }
-   unlockChildList();
 }
