@@ -427,13 +427,28 @@ static DataCollectionError ReadDhcpData(DeviceContext *context, DriverData *driv
       const wchar_t *serverName = server->get(L"name");
       bool enabled = !server->hasFlag(L'X') && !server->hasFlag(L'I');
 
+      // Server takes addresses from pools in next-pool chain when previous pool is exhausted, so ranges of all
+      // pools in chain belong to server (chain ends with pool without next-pool, next-pool=none, or loop)
       StructArray<PoolRange> serverRanges;
+      StringList chain;
       const wchar_t *poolName = server->get(L"address-pool");
-      for(int j = 0; (poolName != nullptr) && (j < pools->size()); j++)
+      while ((poolName != nullptr) && !chain.contains(poolName))
       {
-         const wchar_t *name = pools->get(j)->get(L"name");
-         if ((name != nullptr) && !wcscmp(name, poolName))
-            ParsePoolRanges(pools->get(j)->get(L"ranges"), &serverRanges);
+         chain.add(poolName);
+         TerseRecord *pool = nullptr;
+         for(int j = 0; j < pools->size(); j++)
+         {
+            const wchar_t *name = pools->get(j)->get(L"name");
+            if ((name != nullptr) && !wcscmp(name, poolName))
+            {
+               pool = pools->get(j);
+               break;
+            }
+         }
+         if (pool == nullptr)
+            break;   // static-only, none, or unknown pool
+         ParsePoolRanges(pool->get(L"ranges"), &serverRanges);
+         poolName = pool->get(L"next-pool");
       }
 
       for(int j = 0; j < builders.size(); j++)
