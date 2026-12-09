@@ -2519,12 +2519,26 @@ static void RemoveDatabaseLock()
 }
 
 /**
+ * Unbind DCI or table DCI from template
+ */
+static void UnbindDCIFromTemplate(const wchar_t *table, uint32_t dciId)
+{
+   StringBuffer query(L"UPDATE ");
+   query.append(table).append(L" SET template_id=0,template_item_id=0 WHERE item_id=").append(dciId);
+   if (CheckQuery(query))
+      g_dbCheckFixes++;
+}
+
+/**
  * Template bindings of one DCI table. template_id is polymorphic: the owner itself for instance
- * discovered DCIs, a cluster for cluster-applied DCIs, or a template. Only a binding to an object
- * that no longer exists is repaired; the other findings need the operator.
+ * discovered DCIs, a cluster for cluster-applied DCIs, or a template. A binding to an object that
+ * no longer exists or to a template not applied to the owner is repaired by unbinding the DCI
+ * (the latter is what the server does when a template is removed with "keep DCIs"); the other
+ * findings need the operator.
  */
 static void CheckTemplateBindingsOfTable(const wchar_t *table, const wchar_t *kind)
 {
+   BulkAnswer notAppliedAnswer, missingTemplateAnswer;
    StringBuffer query(L"SELECT d.item_id,d.node_id,d.template_id,d.template_item_id,r.item_id,c.id,t.id,p.object_id,cm.node_id,nm.node_id FROM ");
    query.append(table).append(L" d LEFT OUTER JOIN ").append(table).append(L" r ON r.item_id=d.template_item_id AND r.node_id=d.node_id")
         .append(L" LEFT OUTER JOIN clusters c ON c.id=d.template_id")
@@ -2573,19 +2587,15 @@ static void CheckTemplateBindingsOfTable(const wchar_t *table, const wchar_t *ki
          if (!isApplied)
          {
             g_dbCheckErrors++;
-            WriteToTerminalEx(L"\n%s [%u] on object [%u] is bound to template [%u] which is not applied to that object\n", kind, dciId, ownerId, templateId);
+            if (GetYesNoEx(notAppliedAnswer, L"%s [%u] on object [%u] is bound to template [%u] which is not applied to that object. Unbind?", kind, dciId, ownerId, templateId))
+               UnbindDCIFromTemplate(table, dciId);
          }
       }
       else if (!ownerExists)
       {
          g_dbCheckErrors++;
-         if (GetYesNoEx(L"%s [%u] on object [%u] is bound to non-existing template [%u]. Unbind?", kind, dciId, ownerId, templateId))
-         {
-            StringBuffer fix(L"UPDATE ");
-            fix.append(table).append(L" SET template_id=0,template_item_id=0 WHERE item_id=").append(dciId);
-            if (CheckQuery(fix))
-               g_dbCheckFixes++;
-         }
+         if (GetYesNoEx(missingTemplateAnswer, L"%s [%u] on object [%u] is bound to non-existing template [%u]. Unbind?", kind, dciId, ownerId, templateId))
+            UnbindDCIFromTemplate(table, dciId);
       }
       else
       {
