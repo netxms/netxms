@@ -28,6 +28,8 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.ScrollBar;
@@ -546,12 +548,41 @@ public class SortableTableViewer extends TableViewer implements SortableViewer
          Point pt = table.getDisplay().map(null, table, new Point(event.x, event.y));
          if (table.getItem(pt) == null && pt.y < table.getHeaderHeight())
          {
+            event.doit = false;
+            // In web client control's context menu is opened by the browser and replaced with header menu by Show event filter
+            Menu contextMenu = table.getMenu();
+            if (Registry.IS_WEB_CLIENT && (contextMenu != null) && contextMenu.isListening(SWT.Show))
+               return;
             clickedColumnId = getColumnIdAtHeaderPoint(pt);
             headerMenu.setLocation(event.x, event.y);
             headerMenu.setVisible(true);
-            event.doit = false;
          }
       });
+
+      // RAP client opens control's context menu by itself on right click, before server receives MenuDetect event,
+      // so setting doit to false cannot suppress it. Instead, Show event for that menu is intercepted when cursor is
+      // over the header: menu is left without items, which makes RAP client close it, and header menu is shown.
+      if (Registry.IS_WEB_CLIENT)
+      {
+         final Display display = table.getDisplay();
+         final Listener contextMenuFilter = event -> {
+            Menu contextMenu = table.getMenu();
+            if ((contextMenu == null) || (event.widget != contextMenu))
+               return;
+            Point cursor = display.getCursorLocation();
+            Point pt = display.map(null, table, cursor);
+            if ((pt.x < 0) || (pt.x >= table.getSize().x) || (pt.y < 0) || (pt.y >= table.getHeaderHeight()) || (table.getItem(pt) != null))
+               return;
+            event.type = SWT.None; // Stop delivery to menu's own listeners so it is not filled
+            for(MenuItem item : contextMenu.getItems())
+               item.dispose();
+            clickedColumnId = getColumnIdAtHeaderPoint(pt);
+            headerMenu.setLocation(cursor);
+            headerMenu.setVisible(true);
+         };
+         display.addFilter(SWT.Show, contextMenuFilter);
+         table.addDisposeListener(e -> display.removeFilter(SWT.Show, contextMenuFilter));
+      }
    }
 
    /**
