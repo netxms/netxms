@@ -138,9 +138,14 @@ Layer: web UI, release branches.
 - Cherry-pick the finalized commit(s) to stable-7.0, stable-6.2 and stable-6.1 in that order. Conflicts are expected only in `BaseFileViewer` (whitespace, `showContent()` exists only on master; on the stable branches the re-run goes into `setContent()`, which the `showFile()` runnable calls). `ResourceManager.getResourceAsString()`, `org.eclipse.rap.json.JsonValue` and the async `Browser.evaluate()` exist on all three; both 6.x POMs add `src/rwt/resources` and target Java 17.
 - Set milestone 7.1.0 on issue #4252 when the fix is on stable-7.0.
 
-- [ ] stable-7.0: cherry-picks applied, web build passes, `AgentFileViewer` Find smoke test (type, next, previous, tail)
-- [ ] stable-6.2: same
-- [ ] stable-6.1: same (RAP 4.3.0)
+- [x] stable-7.0: cherry-picks applied (85e0a0fefc whitespace, ae56b550ae feature), web build passes
+- [x] stable-6.2: same (b539eedb73, 62f97bc25b)
+- [x] stable-6.1: same (0758f4fa9b, 8a65a42a31; RAP 4.3.0)
+- ⚠️ the whitespace commits also clean `BaseFileViewer.java`, which has trailing whitespace only on the stable branches; the `AgentFileViewer` Find smoke test on the stable branches was not run
 
-- Pushing the four branches is done by the user.
-- Close issue #4252 with milestone 7.1.0 after the push.
+- Pushing the four branches is done by the user (done 2026-12-09).
+- Close issue #4252 with milestone 7.1.0 after the push (done 2026-12-09).
+
+### Verification
+
+⚠️ The user tested master live in the web client on 2026-12-09: Find (type, next, previous, not found, long lines), Find during a file tail (mark, split word, clear output), colors in the object poller, diff view and clones, and the server console. The remaining by-hand boxes above stay open because they were not run: File Monitor dashboard trims, typing during a download, the console devtools span check, and a browser without the Highlight API.
