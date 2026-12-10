@@ -112,6 +112,7 @@ void LoadTrapMappings();
 void StartSnmpTrapReceiver();
 void StopSnmpTrapReceiver();
 void InitializeDeviceBackupInterface();
+void UpdateDeviceBackupStatus();
 void InitializeCloudConnectors();
 void InitializeTrafficConnectors();
 bool InitAIAssistant();
@@ -1844,6 +1845,9 @@ bool ActivateServer()
 
    // Call startup functions for the modules
    CALL_ALL_MODULES(pfServerStarted, ());
+
+   // Update device configuration backup status in background
+   ThreadPoolExecute(g_mainThreadPool, UpdateDeviceBackupStatus);
 
    ExecuteStartupScripts();
    CheckNodeCountRestrictions();

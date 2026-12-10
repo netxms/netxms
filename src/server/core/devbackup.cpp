@@ -157,6 +157,25 @@ void InitializeDeviceBackupInterface()
 }
 
 /**
+ * Update cached configuration backup status of all nodes registered for backup. Provider can be an external
+ * service, so this runs as background task on active server and never as part of server startup.
+ */
+void UpdateDeviceBackupStatus()
+{
+   if (s_provider == nullptr)
+      return;
+
+   unique_ptr<SharedObjectArray<NetObj>> nodes = g_idxNodeById.getObjects(
+      [] (NetObj *object) -> bool
+      {
+         return static_cast<Node*>(object)->isRegisteredForBackup();
+      });
+   for(int i = 0; (i < nodes->size()) && !IsShutdownInProgress(); i++)
+      static_cast<Node*>(nodes->get(i))->updateConfigBackupStatus();
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Configuration backup status update completed (%d nodes registered for backup)", nodes->size());
+}
+
+/**
  * Restore device configuration by feeding it to device via driver's restore hook.
  * Intended to be executed as background task body.
  */

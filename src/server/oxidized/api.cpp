@@ -24,10 +24,20 @@
 #include <netxms-version.h>
 
 /**
+ * Lifetime of cached node list and interval between fetch attempts after a failed one (seconds)
+ */
+#define NODE_LIST_CACHE_TTL         60
+#define NODE_LIST_RETRY_INTERVAL    60
+
+/**
  * Node list cache
  */
 static Mutex s_cacheMutex;
+static Condition s_fetchCompleted(true);
+static bool s_fetchInProgress = false;
 static time_t s_cacheTimestamp = 0;
+static time_t s_lastFetchFailure = 0;
+static uint32_t s_cacheGeneration = 0;
 static json_t *s_cachedNodeList = nullptr;
 
 /**
@@ -166,34 +176,57 @@ char *OxidizedApiRequestText(const char *endpoint, size_t *responseSize)
 /**
  * Get cached node list from Oxidized. Returns independent copy owned by the caller (json_t reference
  * counts are not thread-safe, so the cached document itself is never handed out).
+ *
+ * Only one thread at a time requests the list from Oxidized, others wait for its result. After a failed
+ * request no new one is made for NODE_LIST_RETRY_INTERVAL seconds: callers get the last known list, or
+ * nullptr if there is none.
  */
 json_t *GetCachedNodeList()
 {
    s_cacheMutex.lock();
-
-   time_t now = time(nullptr);
-   if ((s_cachedNodeList != nullptr) && (now - s_cacheTimestamp < 60))
+   while(true)
    {
-      json_t *nodeList = json_deep_copy(s_cachedNodeList);
+      time_t now = time(nullptr);
+      if ((s_cachedNodeList != nullptr) && (now - s_cacheTimestamp < NODE_LIST_CACHE_TTL))
+         break;
+      if (now - s_lastFetchFailure < NODE_LIST_RETRY_INTERVAL)
+         break;
+
+      if (s_fetchInProgress)
+      {
+         s_cacheMutex.unlock();
+         s_fetchCompleted.wait();
+         s_cacheMutex.lock();
+         continue;
+      }
+
+      s_fetchInProgress = true;
+      s_fetchCompleted.reset();
+      uint32_t generation = s_cacheGeneration;
       s_cacheMutex.unlock();
-      return nodeList;
+
+      json_t *response = OxidizedApiRequest("nodes.json");
+
+      s_cacheMutex.lock();
+      if (response != nullptr)
+      {
+         json_decref(s_cachedNodeList);
+         s_cachedNodeList = response;
+         // List requested before cache invalidation can miss the change that caused it, so it is kept only as last known list
+         s_cacheTimestamp = (generation == s_cacheGeneration) ? time(nullptr) : 0;
+         s_lastFetchFailure = 0;
+      }
+      else
+      {
+         s_lastFetchFailure = time(nullptr);
+      }
+      s_fetchInProgress = false;
+      s_fetchCompleted.set();
    }
 
+   json_t *nodeList = (s_cachedNodeList != nullptr) ? json_deep_copy(s_cachedNodeList) : nullptr;
    s_cacheMutex.unlock();
-
-   // Fetch fresh data outside of lock
-   json_t *response = OxidizedApiRequest("nodes.json");
-
-   LockGuard lockGuard(s_cacheMutex);
-   if (response != nullptr)
-   {
-      json_decref(s_cachedNodeList);
-      s_cachedNodeList = response;
-      s_cacheTimestamp = now;
-   }
-
-   // Return stale cache if fetch failed
-   return (s_cachedNodeList != nullptr) ? json_deep_copy(s_cachedNodeList) : nullptr;
+   return nodeList;
 }
 
 /**
@@ -203,6 +236,8 @@ void InvalidateNodeCache()
 {
    LockGuard lg(s_cacheMutex);
    s_cacheTimestamp = 0;
+   s_lastFetchFailure = 0;
+   s_cacheGeneration++;
 }
 
 /**
