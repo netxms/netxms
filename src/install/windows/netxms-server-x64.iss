@@ -332,6 +332,9 @@ Root: HKLM; Subkey: "Software\NetXMS\Server"; ValueType: string; ValueName: "Ins
 Root: HKLM; Subkey: "Software\NetXMS\Server"; ValueType: string; ValueName: "ConfigFile"; ValueData: "{app}\etc\netxmsd.conf"; Components: server
 
 [InstallDelete]
+Type: files; Name: "{app}\bin\*.pdb"
+Type: files; Name: "{app}\lib\ncdrv\*.pdb"
+Type: files; Name: "{app}\lib\ndd\*.pdb"
 Type: files; Name: "{app}\lib\java\*.jar"
 Type: files; Name: "{app}\bin\mysql.ddr"
 Type: files; Name: "{app}\bin\webhook.ncd"

@@ -21,6 +21,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NetXMSUserAgent"; ValueData: """{app}\bin\nxuseragent.exe"""; Flags: uninsdeletevalue; Tasks: useragent
 
 [InstallDelete]
+Type: files; Name: "{app}\bin\*.pdb"
 Type: files; Name: "{app}\lib\java\*.jar"
 Type: files; Name: "{app}\bin\mysql.ddr"
 

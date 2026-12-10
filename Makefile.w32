@@ -236,7 +236,7 @@ TEST_DLL_PATH = $(OPENSSL_ROOT)/bin/$(ARCH);$(PCRE_ROOT)/bin/$(ARCH);$(ZLIB_ROOT
 # Targets
 #####################################################################
 
-.PHONY: all all-arch clean install test help version check-config build-tag $(ALL_DIRS)
+.PHONY: all all-arch clean install test debug-bundle help version check-config build-tag $(ALL_DIRS)
 
 all: check-config build-tag $(ALL_DIRS)
 	@echo ""
@@ -359,6 +359,16 @@ else
 	$(Q)NETXMS_TEST_DLL_PATH="$(TEST_DLL_PATH)" cmd //c "$(TOPDIR)/tests/suite/netxms-test-suite.cmd" $(BUILD_TYPE) $(PLATFORM)
 endif
 
+# Zip the images, their PDBs and the SDK DLLs the installers ship, for
+# minidump analysis. Run after "all" with the same CONFIG/ARCH/PLATFORM/DEBUG.
+debug-bundle:
+ifeq ($(WINXP),1)
+	@echo "ERROR: the Windows XP profile writes no PDBs, so it has no debug bundle."
+	@exit 1
+else
+	$(Q)perl "$(TOPDIR)/build/debugbundle.pl" "$(BIN_DIR)" "$(TOPDIR)/src/install/files/windows/$(ARCH)" "$(TOPDIR)/build/netxms-build-tag.properties" $(PLATFORM) $(BUILD_TYPE) "$(TOPDIR)/out"
+endif
+
 version:
 	@echo "NetXMS Windows Build System"
 	@echo "Architecture: $(ARCH)"
@@ -376,6 +386,7 @@ help:
 	@echo "  make -f Makefile.w32 clean     Clean build artifacts"
 	@echo "  make -f Makefile.w32 install   Install to PREFIX"
 	@echo "  make -f Makefile.w32 test      Build and run unit tests (needs BUILD_TESTS=1)"
+	@echo "  make -f Makefile.w32 debug-bundle  Zip images, PDBs and SDK DLLs for dump analysis"
 	@echo "  make -f Makefile.w32 version   Show version info"
 	@echo "  make -f Makefile.w32 help      Show this help"
 	@echo ""
