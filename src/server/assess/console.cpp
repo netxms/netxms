@@ -304,6 +304,11 @@ static void HandleSuppressCommand(ServerConsole *console, const wchar_t *arg, bo
    shared_ptr<NetObj> object = FindObjectArgument(console, buffer);
    if (object == nullptr)
       return;
+   if (object->getObjectClass() != OBJECT_NODE)
+   {
+      console->print(L"Object is not a node\n");
+      return;
+   }
 
    bool success = suppress ?
       SuppressFinding(object->getId(), -1, FindingSourceType::POLICY, policyId, L"", 0, StringBuffer(arg).trim()) :

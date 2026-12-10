@@ -332,6 +332,13 @@ static void SetSuppression(const NXCPMessage& request, NXCPMessage *response, Cl
       return;
    }
 
+   // Only nodes are evaluated, and only node deletion removes stored suppressions
+   if (object->getObjectClass() != OBJECT_NODE)
+   {
+      response->setField(VID_RCC, RCC_INCOMPATIBLE_OPERATION);
+      return;
+   }
+
    wchar_t sourceId[MAX_FINDING_SOURCE_ID_LENGTH], sourceSubId[MAX_FINDING_SOURCE_ID_LENGTH];
    request.getFieldAsString(VID_SOURCE_ID, sourceId, MAX_FINDING_SOURCE_ID_LENGTH);
    request.getFieldAsString(VID_SOURCE_SUB_ID, sourceSubId, MAX_FINDING_SOURCE_ID_LENGTH);
