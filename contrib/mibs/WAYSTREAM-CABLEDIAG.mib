@@ -1,0 +1,272 @@
+WAYSTREAM-CABLEDIAG DEFINITIONS ::= BEGIN
+--
+-- This is the Waystream Management Information Base definition for iBOS, to be
+-- to be used with Waystream products which use the operating system.
+--
+-- Copyright (c) 2021 Waystream AB, All rights reserved
+--
+
+IMPORTS
+		MODULE-IDENTITY,
+		OBJECT-TYPE,
+		OBJECT-IDENTITY,
+		Gauge32,
+		Integer32,
+		Unsigned32
+		FROM SNMPv2-SMI
+
+		MODULE-COMPLIANCE,
+		OBJECT-GROUP
+		FROM SNMPv2-CONF
+
+		TruthValue,
+		DisplayString
+		FROM SNMPv2-TC
+
+		InterfaceIndex
+		FROM IF-MIB
+
+		wsMgmt
+		FROM WAYSTREAM-SMI;
+
+
+wsCableDiagMIB 	MODULE-IDENTITY
+		LAST-UPDATED    "202210211606Z"  --October 21, 2022
+		ORGANIZATION    "Waystream AB"
+	    	CONTACT-INFO
+			"Waystream AB
+			 Customer Service
+
+			 Mail : Farogatan 33
+			 SE-164 51 Kista
+			 Sweden
+
+			 Tel  : +46 8 5626 9450
+
+			 E-mail: info@waystream.com
+			 Web   : http://www.waystream.com"
+		DESCRIPTION
+		    "This MIB module defines objects for managing cable
+		    diagnostic test capabilites supported by the Waystream devices.
+
+		    Cable diagnostic tests are tests intended to exercise
+		    the functional integrity of the cable attached to a
+		    physical interface based on TDR (Time Doamin Reflectometry). "
+		REVISION    "202210211606Z"
+	    	DESCRIPTION
+		    "Fixing some SMI errors"
+		REVISION    "202110061100Z"
+	    	DESCRIPTION
+		    "Initial version of this MIB module."
+		::= { wsMgmt 16 }
+
+
+--
+-- TDR data
+wsTdrObjects    OBJECT-IDENTITY
+		STATUS      current
+		DESCRIPTION
+		    "PFDP data"
+		::= { wsCableDiagMIB 1}
+--
+-- TDR Objects
+--
+wsTdrIfTable 	OBJECT-TYPE
+    		SYNTAX SEQUENCE OF WsTdrIfEntry
+		MAX-ACCESS not-accessible
+		STATUS     current
+		DESCRIPTION
+		    "A table containing information about TDR
+		    (Time Domain Reflectometery) test on the device's
+		    interfaces. An entry appears in this table for each
+		    interface which is capable to run TDR test."
+		::= { wsTdrObjects 1 }
+
+wsTdrIfEntry 	OBJECT-TYPE
+    		SYNTAX     WsTdrIfEntry
+		MAX-ACCESS not-accessible
+		STATUS     current
+		DESCRIPTION
+		    "An entry in the wsTdrIfTable, containing the information
+		    about TDR test on an interface."
+		INDEX      { wsTdrIfIndex }
+		::= { wsTdrIfTable 1 }
+
+WsTdrIfEntry ::=
+	    SEQUENCE {
+	    	wsTdrIfIndex		InterfaceIndex,
+		wsTdrIfAction		INTEGER,
+		wsTdrIfActionStatus 	DisplayString,
+		wsTdrIfLastTestTime 	DisplayString,
+		wsTdrIfResultValid 	TruthValue
+	    }
+
+wsTdrIfIndex 	OBJECT-TYPE
+    		SYNTAX InterfaceIndex
+		MAX-ACCESS read-only
+		STATUS current
+		DESCRIPTION
+		    "Interface index of TDR."
+		::= { wsTdrIfEntry 1 }
+
+wsTdrIfAction 	OBJECT-TYPE
+    		SYNTAX     INTEGER {
+                   start(1),
+                   running(2),
+                   notRunning(3)
+		}
+		MAX-ACCESS read-write
+		STATUS     current
+		DESCRIPTION
+		    "Indicates the TDR test action to be executed on the interface
+		    and whether the test is currently running or not.
+
+		    'start' -- start the TDR test on the interface.
+
+		    'running' -- the TDR test is currently running on the
+		    	interface. This value is a read-only value
+			and can not be set on the interface.
+
+		    'notRunning' -- the TDR test is currently not running
+		    	on the interface. This value is a read-only
+			value and can not be set on the interface."
+		    ::= { wsTdrIfEntry 2 }
+
+wsTdrIfActionStatus 	OBJECT-TYPE
+    			SYNTAX     DisplayString
+			MAX-ACCESS read-only
+			STATUS     current
+			DESCRIPTION
+			    "Indicates the status of the last TDR test action set on the
+			    interface."
+			::= { wsTdrIfEntry 3 }
+
+wsTdrIfLastTestTime 	OBJECT-TYPE
+    			SYNTAX     DisplayString
+			MAX-ACCESS read-only
+			STATUS     current
+			DESCRIPTION
+			    "Indicates the timestamp when TDR test is last run
+			    on the interface. If TDR test is never run on an
+			    interface, then this object value will be zero."
+			::= { wsTdrIfEntry 4 }
+
+wsTdrIfResultValid 	OBJECT-TYPE
+    			SYNTAX     TruthValue
+			MAX-ACCESS read-only
+			STATUS     current
+			DESCRIPTION
+			    "Indicates whether the TDR test result on the interface
+			    is valid for the user to retrieve or not."
+			::= { wsTdrIfEntry 5 }
+
+wsTdrIfResultTable 	OBJECT-TYPE
+    			SYNTAX     SEQUENCE OF WsTdrIfResultEntry
+			MAX-ACCESS not-accessible
+			STATUS     current
+			DESCRIPTION
+			    "A table containing information about TDR
+			    test result on the device's interfaces. An entry
+			    appears in this table for each cable pair on an interface
+			    which has valid TDR test result, i.e., the value of
+			    wsTdrIfResultValid for the interface is true(1)."
+			::= { wsTdrObjects 2 }
+
+wsTdrIfResultEntry 	OBJECT-TYPE
+    			SYNTAX     WsTdrIfResultEntry
+			MAX-ACCESS not-accessible
+			STATUS     current
+			DESCRIPTION
+			    "An entry in the wsTdrIfResultTable, containing
+			    the information about TDR test on an interface."
+			INDEX      { wsTdrResultIfIndex, wsTdrIfResultPairIndex }
+			::= { wsTdrIfResultTable 1 }
+
+WsTdrIfResultEntry ::=
+		    SEQUENCE {
+		    wsTdrResultIfIndex		    InterfaceIndex,
+		    wsTdrIfResultPairIndex	    INTEGER,
+		    wsTdrIfResultPairLength	    Integer32,
+		    wsTdrIfResultPairDistToFault    Integer32,
+		    wsTdrIfResultPairStatus	    INTEGER
+		    }
+
+wsTdrResultIfIndex 	OBJECT-TYPE
+    			SYNTAX InterfaceIndex
+			MAX-ACCESS read-only
+			STATUS current
+			DESCRIPTION
+			    "Interface index of TDR."
+			::= { wsTdrIfResultEntry 1 }
+
+wsTdrIfResultPairIndex 	OBJECT-TYPE
+    			SYNTAX     INTEGER {
+                         pair1to2(0),
+                         pair3to6(1),
+                         pair4to5(2),
+                         pair7to8(3)
+			 }
+			 MAX-ACCESS not-accessible
+			 STATUS     current
+			 DESCRIPTION
+			     "The local cable pair index.
+
+			     'pair1to2' -- the pair with cable connectors 1 and 2.
+
+			     'pair3to6' -- the pair with cable connectors 3 and 6.
+
+			     'pair4to5' -- the pair with cable connectors 4 and 5.
+
+			     'pair7to8' -- the pair with cable connectors 7 and 8."
+			 REFERENCE
+			 	"IEEE 802.3-2002: Sections 40.8.1"
+			 ::= { wsTdrIfResultEntry 2 }
+
+wsTdrIfResultPairLength OBJECT-TYPE
+    			SYNTAX     Integer32 (-1..2147483647)
+			MAX-ACCESS read-only
+			STATUS     current
+			DESCRIPTION
+			    "The length of the cable pair. A value of -1 indicates
+			    the length value is invalid."
+			::= { wsTdrIfResultEntry 3 }
+
+wsTdrIfResultPairDistToFault 	OBJECT-TYPE
+    				SYNTAX     Integer32 (-1..2147483647)
+				MAX-ACCESS read-only
+				STATUS     current
+				DESCRIPTION
+				    "The distance to the fault point of the cable pair.
+				    A value of -1 indicates this value is invalid.
+				    The unit of this value is indicated by
+				    wsTdrIfResultPairLengthUnit of the same cable pair."
+				::= { wsTdrIfResultEntry 4 }
+
+wsTdrIfResultPairStatus OBJECT-TYPE
+    			SYNTAX     INTEGER {
+			invalid(0),
+			ok(1),
+			open(2),
+			samePairshort(3),
+			crossPairshort(4),
+			pairbusy(5),
+			unknown(9)
+			}
+			MAX-ACCESS read-only
+			STATUS     current
+			DESCRIPTION
+			    "The status of the cable pair.
+
+			    'unknown'      --  none of the  following.
+
+			    'open'         --  the pair is open.
+
+			    'shorted'      --  the pair is shorted.
+
+			    'OK'           --  the pair is Ok.
+
+			    'broken'       -- the pair is broken."
+			::= { wsTdrIfResultEntry 5 }
+
+END
+

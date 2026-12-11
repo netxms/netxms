@@ -1,0 +1,172 @@
+WAYSTREAM-VLAN-TABLE-MIB DEFINITIONS ::= BEGIN
+--
+-- This is the Waystream Management Information Base definition for VLAN
+-- and interfaces with vlans list viewing on Waystream iBOS based products.
+--
+-- Copyright (c) 2017 Waystream AB, All rights reserved
+--
+
+IMPORTS
+    MODULE-IDENTITY,
+    OBJECT-TYPE,
+    Unsigned32
+    FROM SNMPv2-SMI
+
+	DisplayString
+	FROM SNMPv2-TC
+
+    wsMgmt
+    FROM WAYSTREAM-SMI;
+
+--
+-- Waystream Vlan Table
+--
+wsVlan MODULE-IDENTITY
+    LAST-UPDATED "202609141757Z"	-- September 14, 2026
+    ORGANIZATION "Waystream AB"
+    CONTACT-INFO
+        "Waystream AB
+         Customer Service
+
+         Mail : Farogatan 33
+                SE-164 51 Kista
+                Sweden
+
+         Tel  : +46 8 5626 9450
+
+         E-mail: info@waystream.com
+         Web   : http://www.waystream.com"
+
+    DESCRIPTION
+        "Waystream MIB describing Vlan Table and Interfaces with vlan list."
+
+    REVISION "202609141757Z"	-- September 14, 2026
+    DESCRIPTION
+        "Fixed some mistakes in wsVlanTable and wsIfaceVlanTable."
+    REVISION "202110060630Z"	-- February 10, 2017
+    DESCRIPTION
+        "Company name change:
+	 In October 2015 PacketFront Network Products was renamed Waystream.
+	 In this update all PacketFront were changed to Waystream and all
+	 pf* to ws*."
+
+    ::= { wsMgmt 15 }
+
+
+wsVlanTable OBJECT-TYPE
+    SYNTAX	SEQUENCE OF WsVlanEntry
+    MAX-ACCESS	not-accessible
+    STATUS	current
+    DESCRIPTION
+	"The table listing all VLAN Table list as number of interfaces and
+     port types like nni and uni."
+    ::= { wsVlan 1 }
+
+wsVlanEntry OBJECT-TYPE
+    SYNTAX	WsVlanEntry
+    MAX-ACCESS	not-accessible
+    STATUS	current
+    DESCRIPTION
+	"An entry in the wsVlanTable."
+    INDEX	{ wsVid }
+    ::= { wsVlanTable 1 }
+
+WsVlanEntry ::= SEQUENCE {
+    wsVid		Unsigned32,
+    wsVlanIfaceDesc DisplayString,
+    wsIfaceandType DisplayString
+}
+
+
+wsVid OBJECT-TYPE
+    SYNTAX	Unsigned32
+    MAX-ACCESS	not-accessible
+    STATUS	current
+    DESCRIPTION
+	"This gives vlan Id information configured on interfaces as index."
+    ::= { wsVlanEntry 1 }
+
+wsVlanIfaceDesc OBJECT-TYPE
+    SYNTAX	DisplayString
+    MAX-ACCESS	read-only
+    STATUS	current
+    DESCRIPTION
+	"Vlan interface discription."
+    ::= { wsVlanEntry 2 }
+
+wsIfaceandType OBJECT-TYPE
+    SYNTAX	DisplayString
+    MAX-ACCESS	read-only
+    STATUS	current
+    DESCRIPTION
+	"Interface list of this vlan as member and type of port."
+    ::= { wsVlanEntry 3 }
+
+wsIfaceVlanTable OBJECT-TYPE
+    SYNTAX	SEQUENCE OF WsIfaceVlanEntry
+    MAX-ACCESS	not-accessible
+    STATUS	current
+    DESCRIPTION
+	"The table will list vlans that members of the interface and type."
+    ::= { wsVlan 2 }
+
+wsIfaceVlanEntry OBJECT-TYPE
+    SYNTAX	WsIfaceVlanEntry
+    MAX-ACCESS	not-accessible
+    STATUS	current
+    DESCRIPTION
+	"An entry in the wsIfaceVlanTable."
+    INDEX	{ wsIfaceIndex }
+    ::= { wsIfaceVlanTable 1 }
+
+WsIfaceVlanEntry ::= SEQUENCE {
+    wsIfaceIndex        Unsigned32,
+    wsIfaceVlans		DisplayString,
+    wsIfaceUNIVlans		DisplayString,
+    wsIfaceNNIVlans		DisplayString,
+    wsIfaceUntaggedVlan Unsigned32
+}
+
+wsIfaceIndex OBJECT-TYPE
+    SYNTAX	Unsigned32
+    MAX-ACCESS	not-accessible
+    STATUS	current
+    DESCRIPTION
+	"This gives interface informaton as index."
+    ::= { wsIfaceVlanEntry 1 }
+
+wsIfaceVlans OBJECT-TYPE
+    SYNTAX	DisplayString
+    MAX-ACCESS	read-only
+    STATUS	current
+    DESCRIPTION
+	"This gives list of vlans configured on this interface."
+    ::= { wsIfaceVlanEntry 2 }
+
+wsIfaceUNIVlans OBJECT-TYPE
+    SYNTAX	DisplayString
+    MAX-ACCESS	read-only
+    STATUS	current
+    DESCRIPTION
+	"UNI Vlans list configured on this interface."
+    ::= { wsIfaceVlanEntry 3 }
+
+wsIfaceNNIVlans OBJECT-TYPE
+    SYNTAX	DisplayString
+    MAX-ACCESS	read-only
+    STATUS	current
+    DESCRIPTION
+	"NNI Vlans list configured on this interface."
+    ::= { wsIfaceVlanEntry 4 }
+
+wsIfaceUntaggedVlan OBJECT-TYPE
+    SYNTAX	Unsigned32
+    MAX-ACCESS	read-only
+    STATUS	current
+    DESCRIPTION
+	"Untagged Vlan configured on this interface."
+    ::= { wsIfaceVlanEntry 5 }
+
+
+END
+
