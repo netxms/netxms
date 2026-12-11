@@ -15599,12 +15599,22 @@ NXSL_Value *Node::getOSPFNeighborsForNXSL(NXSL_VM *vm)
 }
 
 /**
+ * Check if message ID received from agent is not a duplicate of already received one. Upper 32 bits of
+ * agent event and syslog message IDs identify agent process run and are compared only for equality;
+ * lower 32 bits are message counter within that run. Zero ID is never valid.
+ */
+static inline bool IsNewAgentMessageId(uint64_t id, uint64_t lastId)
+{
+   return (id > lastId) || ((id != 0) && ((id >> 32) != (lastId >> 32)));
+}
+
+/**
  * Check and update last agent trap ID
  */
 bool Node::checkAgentTrapId(uint64_t trapId)
 {
    lockProperties();
-   bool valid = (trapId > m_lastAgentTrapId);
+   bool valid = IsNewAgentMessageId(trapId, m_lastAgentTrapId);
    if (valid)
       m_lastAgentTrapId = trapId;
    unlockProperties();
@@ -15630,7 +15640,7 @@ bool Node::checkSNMPTrapId(uint32_t id)
 bool Node::checkSyslogMessageId(uint64_t id)
 {
    lockProperties();
-   bool valid = (id > m_lastSyslogMessageId);
+   bool valid = IsNewAgentMessageId(id, m_lastSyslogMessageId);
    if (valid)
       m_lastSyslogMessageId = id;
    unlockProperties();
