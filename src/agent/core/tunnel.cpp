@@ -838,6 +838,12 @@ static bool VerifyServerCertificate(X509 *cert)
                nxlog_debug_tag(DEBUG_TAG, 4, _T("VerifyServerCertificate: certificate is revoked"));
             }
          }
+         else
+         {
+            // Certificate itself is a trusted root (self-signed certificate in trusted store), no issuer to check revocation against
+            nxlog_debug_tag(DEBUG_TAG, 4, _T("VerifyServerCertificate: certificate is trusted directly, CRL check skipped"));
+            valid = true;
+         }
 #else
          nxlog_debug_tag(DEBUG_TAG, 4, _T("VerifyServerCertificate: CRL check is not implemented for this OpenSSL version"));
          valid = true;
