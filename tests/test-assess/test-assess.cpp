@@ -18,9 +18,9 @@
 **
 ** File: test-assess.cpp
 **
-** Runs condition evaluator, configuration dialect parsers and advisory record validation of the assessment
-** module against assess-conditions.json, assess-config-dialects.json and assess-advisories.json, and tests
-** building of advisory dataset. Directory with vector files is taken from
+** Runs condition evaluator, configuration dialect parsers, advisory record validation and advisory matching
+** of the assessment module against assess-conditions.json, assess-config-dialects.json, assess-advisories.json
+** and assess-matching.json, and tests building of advisory dataset. Directory with vector files is taken from
 ** the first argument, or is test-data under the NetXMS share directory where the build installs them.
 **
 **/
@@ -623,6 +623,93 @@ static void TestAdvisoryDataset()
 }
 
 /**
+ * Test matching of firmware against affects entries of vulnerability records
+ */
+static void TestAdvisoryMatching(json_t *root)
+{
+   StartTest(L"Advisory matching");
+
+   AdvisoryDataset dataset;
+   size_t i, j;
+   json_t *vector, *element;
+
+   json_array_foreach(json_object_get(root, "vendors"), i, vector)
+   {
+      StringBuffer error;
+      if (!dataset.addVendor(vector, &error))
+         FailVector(L"Matching dataset vendor", i, vector, error);
+   }
+   json_array_foreach(json_object_get(root, "platforms"), i, vector)
+   {
+      StringBuffer error;
+      if (!dataset.addPlatform(vector, &error))
+         FailVector(L"Matching dataset platform", i, vector, error);
+   }
+   json_array_foreach(json_object_get(root, "records"), i, vector)
+   {
+      StringBuffer error;
+      if (!dataset.addRecord(vector, &error))
+         FailVector(L"Matching dataset record", i, vector, error);
+   }
+   AssertTrue(dataset.getRecords().size() > 0);
+
+   static const char *strengthNames[] = { "none", "strong", "weak" };
+   json_t *vectors = json_object_get(root, "vectors");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      TestSubject subject(json_object_get(vector, "subject"));
+      StructArray<AdvisoryMatch> matches(0, 16);
+      MatchAdvisories(dataset, subject, &matches);
+
+      // Actual matches as sorted list of "record/aid/model" strings, restricted to records the vector is about
+      json_t *records = json_object_get(vector, "records");
+      StringList actual;
+      for(int k = 0; k < matches.size(); k++)
+      {
+         const AdvisoryMatch *m = matches.get(k);
+         bool relevant = (json_array_size(records) == 0);
+         json_array_foreach(records, j, element)
+         {
+            if (!wcscmp(String(json_string_value(element), "utf8"), m->record->getId()))
+               relevant = true;
+         }
+         if (!relevant)
+            continue;
+         StringBuffer text;
+         text.appendFormattedString(L"%s/%s/%hs", m->record->getId(), m->entry->aid.cstr(), strengthNames[static_cast<int>(m->modelMatch)]);
+         actual.add(text);
+      }
+      actual.sort(true, true);
+
+      StringList expected;
+      json_array_foreach(json_object_get(vector, "matches"), j, element)
+      {
+         StringBuffer text;
+         text.appendFormattedString(L"%hs/%hs/%hs", json_object_get_string_utf8(element, "record", ""), json_object_get_string_utf8(element, "aid", ""),
+            json_object_get_string_utf8(element, "model", ""));
+         expected.add(text);
+      }
+      expected.sort(true, true);
+
+      bool same = (actual.size() == expected.size());
+      for(int k = 0; same && (k < actual.size()); k++)
+         same = !wcscmp(actual.get(k), expected.get(k));
+      if (!same)
+      {
+         StringBuffer message(L"wrong matches:");
+         for(int k = 0; k < actual.size(); k++)
+            message.append(L" ").append(actual.get(k));
+         if (actual.isEmpty())
+            message.append(L" none");
+         FailVector(L"Matching", i, vector, message);
+      }
+   }
+
+   EndTest();
+}
+
+/**
  * Load vector file from given directory
  */
 static json_t *LoadVectors(const char *directory, const char *name)
@@ -673,5 +760,9 @@ int main(int argc, char *argv[])
    TestAdvisoryVectors(root);
    json_decref(root);
    TestAdvisoryDataset();
+
+   root = LoadVectors(directory, "assess-matching.json");
+   TestAdvisoryMatching(root);
+   json_decref(root);
    return 0;
 }

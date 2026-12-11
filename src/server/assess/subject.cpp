@@ -81,6 +81,32 @@ AttributeState ObjectSubject::getAttribute(const wchar_t *name, StringBuffer *va
    if (!wcscmp(name, L"productName"))
       return StringAttribute(node.getProductName(), value);
 
+   // EtherNet/IP identity. Product code of the identity is what node's product code is set from,
+   // as four hexadecimal digits.
+   if (!wcscmp(name, L"cipVendor") || !wcscmp(name, L"cipDeviceType") || !wcscmp(name, L"cipProductCode"))
+   {
+      if (!node.isEthernetIPSupported())
+         return AttributeState::ABSENT;
+      if (name[3] == L'V')
+      {
+         value->append(static_cast<uint32_t>(node.getCipVendorCode()));
+      }
+      else if (name[3] == L'D')
+      {
+         value->append(static_cast<uint32_t>(node.getCipDeviceType()));
+      }
+      else
+      {
+         SharedString productCode = node.getProductCode();
+         wchar_t *eptr;
+         unsigned long code = wcstoul(productCode.cstr(), &eptr, 16);
+         if ((productCode.length() != 4) || (*eptr != 0))
+            return AttributeState::UNKNOWN;
+         value->append(static_cast<uint32_t>(code));
+      }
+      return AttributeState::PRESENT;
+   }
+
    if (!wcscmp(name, L"snmpOID"))
    {
       if (!node.isSNMPSupported())

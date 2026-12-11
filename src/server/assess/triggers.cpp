@@ -81,8 +81,8 @@ static void GetCurrentState(const Node& node, ObjectState *state)
       const FirmwareInfo *fw = firmware.get(i);
       identity.appendFormattedString(L"%d/%d/%s/%s/%s\n", static_cast<int>(fw->role), fw->componentIndex, fw->platform, fw->version, fw->raw);
    }
-   identity.appendFormattedString(L"%s\n%s\n%s\n" UINT64X_FMT(L"016"), node.getProductCode().cstr(), node.getProductName().cstr(),
-      node.getSNMPObjectId().toString().cstr(), node.getCapabilities());
+   identity.appendFormattedString(L"%s\n%s\n%s\n" UINT64X_FMT(L"016") L"\n%u/%u", node.getProductCode().cstr(), node.getProductName().cstr(),
+      node.getSNMPObjectId().toString().cstr(), node.getCapabilities(), node.getCipVendorCode(), node.getCipDeviceType());
    char *text = identity.getUTF8String();
    BYTE hash[SHA256_DIGEST_SIZE];
    CalculateSHA256Hash(text, strlen(text), hash);

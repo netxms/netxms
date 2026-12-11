@@ -27,10 +27,11 @@
 #include <nms_util.h>
 #include <nxsrvapi.h>
 #include <nxsnmp.h>
+#include "evaluator.h"
 
 /**
- * This header and advisory.cpp are shared by the module and by the unit test that does not link server core,
- * so they depend on libnetxms, libnxsnmp and libnxsrv only.
+ * This header, advisory.cpp and matching.cpp are shared by the module and by the unit test that does not link
+ * server core, so they depend on libnetxms, libnxsnmp and libnxsrv only.
  */
 
 /**
@@ -276,7 +277,29 @@ struct AdvisoryImportReport
    json_t *toJson() const;
 };
 
+/**
+ * How well model matchers of an affects entry matched the object
+ */
+enum class ModelMatchStrength
+{
+   UNCONSTRAINED = 0,   // Entry has no model matchers: it applies to every model on the platform
+   STRONG = 1,          // Matched by SNMP object ID, product code or EtherNet/IP identity
+   WEAK = 2             // Matched by product name only
+};
+
+/**
+ * Affects entry that applies to an object
+ */
+struct AdvisoryMatch
+{
+   const VulnRecord *record;
+   const AffectsEntry *entry;
+   ModelMatchStrength modelMatch;
+   wchar_t version[64];   // Version of the firmware that matched
+};
+
 const wchar_t *AdvisoryQualityName(AdvisoryQuality quality);
+void MatchAdvisories(const AdvisoryDataset& dataset, const AssessmentSubject& subject, StructArray<AdvisoryMatch> *matches);
 AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStream& platforms, const ByteStream& records, AdvisoryImportReport *report);
 
 #endif

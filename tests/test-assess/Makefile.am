@@ -13,6 +13,7 @@ test_assess_SOURCES = test-assess.cpp \
 	../../src/server/assess/advisory.cpp \
 	../../src/server/assess/config_dialects.cpp \
 	../../src/server/assess/evaluator.cpp \
+	../../src/server/assess/matching.cpp \
 	../../src/server/assess/policy.cpp
 test_assess_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I../include -I@top_srcdir@/build \
 	-I@top_srcdir@/src/server/assess

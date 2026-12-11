@@ -578,6 +578,33 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
 }
 
 /**
+ * Console command "assess match <object>": show affects entries of vulnerability records that apply to an object
+ */
+static void HandleMatchCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t buffer[256];
+   ExtractWord(arg, buffer);
+   shared_ptr<NetObj> object = FindObjectById(wcstoul(buffer, nullptr, 0));
+   if (object == nullptr)
+   {
+      console->print(L"Invalid object ID\n");
+      return;
+   }
+
+   static const wchar_t *strengthNames[] = { L"any model", L"model matched", L"model matched by name" };
+   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   StructArray<AdvisoryMatch> matches(0, 64);
+   MatchAdvisories(*dataset, ObjectSubject(object), &matches);
+   for(int i = 0; i < matches.size(); i++)
+   {
+      const AdvisoryMatch *m = matches.get(i);
+      console->printf(L"%s %s: %s %s, %s, quality %s%s: %s\n", m->record->getId(), m->entry->aid.cstr(), m->entry->platform.cstr(), m->version,
+         strengthNames[static_cast<int>(m->modelMatch)], AdvisoryQualityName(m->entry->quality), m->entry->conditional ? L", conditional" : L"", m->record->getTitle());
+   }
+   console->printf(L"%d affects entries apply to %s [%u]\n", matches.size(), object->getName(), object->getId());
+}
+
+/**
  * Process server console command
  */
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
@@ -661,6 +688,10 @@ bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
    else if (IsCommand(L"ADVISORY", buffer, 2))
    {
       HandleAdvisoryCommand(console, arg);
+   }
+   else if (IsCommand(L"MATCH", buffer, 1))
+   {
+      HandleMatchCommand(console, arg);
    }
    else
    {
