@@ -1943,6 +1943,20 @@ bool LIBNXSRV_EXPORTABLE NormalizeJunosFirmwareVersion(const wchar_t *raw, wchar
 bool LIBNXSRV_EXPORTABLE NormalizeRouterOSFirmwareVersion(const wchar_t *raw, wchar_t *version, size_t size);
 
 /**
+ * Size of Ed25519 key in raw form (private and public keys have the same size)
+ */
+#define ED25519_KEY_SIZE         32
+
+/**
+ * Size of Ed25519 signature
+ */
+#define ED25519_SIGNATURE_SIZE   64
+
+bool LIBNXSRV_EXPORTABLE Ed25519GenerateKey(BYTE *privateKey, BYTE *publicKey);
+bool LIBNXSRV_EXPORTABLE Ed25519Sign(const BYTE *privateKey, const void *data, size_t size, BYTE *signature);
+bool LIBNXSRV_EXPORTABLE Ed25519Verify(const BYTE *publicKey, const void *data, size_t size, const BYTE *signature);
+
+/**
  * Variables
  */
 extern LIBNXSRV_EXPORTABLE VolatileCounter64 g_flags;

@@ -11,6 +11,7 @@ SOURCES = \
 	apinfo.cpp \
 	arp.cpp \
 	console.cpp \
+	ed25519.cpp \
 	entity_mib.cpp \
 	firmware.cpp \
 	forecast.cpp \
