@@ -241,6 +241,7 @@ public final class RCC
    public static final int INVALID_POLICY_DEFINITION = 206;
    public static final int INVALID_ADVISORY_RULE = 207;
    public static final int KEY_ALREADY_EXISTS = 208;
+   public static final int TUNNEL_ADDRESS_MISMATCH = 209;
 
    // Client-specific, has no corresponding RCC_xxx constants in C library
 	public static final int BAD_MIB_FILE_HEADER = 1001;

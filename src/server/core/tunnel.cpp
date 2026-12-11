@@ -512,15 +512,15 @@ void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args)
    {
       output.add(
                L"\n\x1b[1mUNBOUND TUNNELS\x1b[0m\n"
-               L" ID  | EP  | IDM | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
-               L"-----+-----+-----+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n");
+               L" ID  | EP  | Mismatch | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
+               L"-----+-----+----------+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n");
       for(const shared_ptr<InboundAgentTunnel>& t : s_unboundTunnels)
       {
          if (!MatchTunnel(*t, tokens))
             continue;
          wchar_t ipAddrBuffer[64];
-         nx_swprintf(row, 16384, L"%4d | %-3s | %-3s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
-                  t->isIdentityMismatch() ? L"YES" : L"NO",
+         nx_swprintf(row, 16384, L"%4d | %-3s | %-8s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
+                  t->isIdentityMismatch() ? L"IDENTITY" : (t->isAddressMismatch() ? L"ADDRESS" : L""),
                   t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
          row[16383] = 0;
          output.add(row);
@@ -533,12 +533,45 @@ void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args)
 }
 
 /**
+ * Check if tunnel source address conflicts with primary IP address of the node. Always false when server configuration
+ * variable AgentTunnels.CheckSourceAddress is off. Connections from loopback address (agent on server host) and nodes
+ * without valid unicast primary IP address are not checked.
+ */
+static bool IsTunnelAddressMismatch(const Node& node, const InetAddress& tunnelAddress)
+{
+   if (!ConfigReadBoolean(L"AgentTunnels.CheckSourceAddress", false))
+      return false;
+
+   InetAddress nodeAddress = node.getIpAddress();
+   if (tunnelAddress.isLoopback())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 6, L"Tunnel source address check skipped for node %s [%u] (tunnel address %s is loopback)",
+               node.getName(), node.getId(), tunnelAddress.toString().cstr());
+      return false;
+   }
+
+   if (!nodeAddress.isValidUnicast())
+   {
+      // Host name that does not resolve leaves node without address (Objects.Nodes.ClearIPAddressOnDNSFailure)
+      SharedString hostName = node.getPrimaryHostName();
+      if (!hostName.isEmpty() && !InetAddress::parse(hostName).isValid())
+         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Tunnel source address check skipped for node %s [%u]: primary host name %s has no valid IP address",
+                  node.getName(), node.getId(), hostName.cstr());
+      else
+         nxlog_debug_tag(DEBUG_TAG, 6, L"Tunnel source address check skipped for node %s [%u] (no valid primary IP address)", node.getName(), node.getId());
+      return false;
+   }
+
+   return !nodeAddress.equals(tunnelAddress);
+}
+
+/**
  * Create shared tunnel object
  */
 shared_ptr<InboundAgentTunnel> InboundAgentTunnel::create(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddress& addr, uint32_t nodeId,
-         int32_t zoneUIN, const AgentCertificateInfo& certificate, BackgroundSocketPollerHandle *socketPoller)
+         int32_t zoneUIN, const AgentCertificateInfo& certificate, TunnelAttachMethod attachMethod, BackgroundSocketPollerHandle *socketPoller)
 {
-   shared_ptr<InboundAgentTunnel> tunnel = make_shared<InboundAgentTunnel>(context, ssl, sock, addr, nodeId, zoneUIN, certificate, socketPoller);
+   shared_ptr<InboundAgentTunnel> tunnel = make_shared<InboundAgentTunnel>(context, ssl, sock, addr, nodeId, zoneUIN, certificate, attachMethod, socketPoller);
    tunnel->m_self = tunnel;
    return tunnel;
 }
@@ -547,7 +580,7 @@ shared_ptr<InboundAgentTunnel> InboundAgentTunnel::create(SSL_CTX *context, SSL 
  * Inbound agent tunnel constructor
  */
 InboundAgentTunnel::InboundAgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddress& addr,
-         uint32_t nodeId, int32_t zoneUIN, const AgentCertificateInfo& certificate, BackgroundSocketPollerHandle *socketPoller)
+         uint32_t nodeId, int32_t zoneUIN, const AgentCertificateInfo& certificate, TunnelAttachMethod attachMethod, BackgroundSocketPollerHandle *socketPoller)
          : AgentTunnel(context, ssl, sock, addr, nodeId, zoneUIN, socketPoller)
 {
    m_certificateSubject = certificate.subject.isEmpty() ? nullptr : MemCopyString(certificate.subject.cstr());
@@ -563,6 +596,8 @@ InboundAgentTunnel::InboundAgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, 
    m_bindUserId = 0;
    m_resetPending = false;
    m_identityMismatch = false;
+   m_attachMethod = attachMethod;
+   m_addressMismatch = false;
    setCommandTimeout(g_agentCommandTimeout);
 }
 
@@ -620,12 +655,23 @@ static void BackgroundRenewCertificate(const shared_ptr<InboundAgentTunnel>& tun
 }
 
 /**
- * Validate agent identity attributes embedded into certificate against data provided by agent. On mismatch tunnel
- * is not attached to the node and stays unbound.
+ * Validate tunnel attached to node before it is registered. On failed validation tunnel is not attached
+ * to the node and stays unbound.
  */
 void InboundAgentTunnel::onSetupDataReceived()
 {
-   if ((m_nodeId == 0) || ((m_certificateHostname == nullptr) && m_certificateHardwareId.isNull()))
+   if (m_nodeId != 0)
+      checkCertificateIdentity();
+   if (m_nodeId != 0)
+      checkSourceAddress();
+}
+
+/**
+ * Validate agent identity attributes embedded into certificate against data provided by agent
+ */
+void InboundAgentTunnel::checkCertificateIdentity()
+{
+   if ((m_certificateHostname == nullptr) && m_certificateHardwareId.isNull())
       return;
 
    bool hardwareIdMismatch = !m_certificateHardwareId.isNull() && !m_certificateHardwareId.equals(m_hardwareId);
@@ -670,10 +716,69 @@ void InboundAgentTunnel::onSetupDataReceived()
 }
 
 /**
+ * Validate source address of tunnel attached to node by certificate against primary IP address of the node
+ */
+void InboundAgentTunnel::checkSourceAddress()
+{
+   if ((m_attachMethod != TunnelAttachMethod::ISSUED_CERTIFICATE) && (m_attachMethod != TunnelAttachMethod::CERTIFICATE_MAPPING))
+      return;
+
+   shared_ptr<NetObj> node = FindObjectById(m_nodeId, OBJECT_NODE);
+   if (node == nullptr)
+      return;
+
+   if (!IsTunnelAddressMismatch(static_cast<Node&>(*node), m_address))
+      return;
+
+   InetAddress nodeAddress = static_cast<Node&>(*node).getIpAddress();
+
+   nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+            L"Source address %s of tunnel from %s does not match primary IP address %s of node %s [%u], tunnel will not be bound to node",
+            m_address.toString().cstr(), getDisplayName(), nodeAddress.toString().cstr(), node->getName(), m_nodeId);
+
+   EventBuilder(EVENT_TUNNEL_ADDRESS_MISMATCH, m_nodeId)
+      .param(L"tunnelId", m_id)
+      .param(L"ipAddress", m_address)
+      .param(L"systemName", m_systemName)
+      .param(L"hostName", m_hostname)
+      .param(L"nodeIPAddress", nodeAddress)
+      .param(L"agentId", m_agentId)
+      .post();
+
+   m_addressMismatch = true;
+   m_nodeId = 0;
+}
+
+/**
+ * Update node that passed validation and is bound to this tunnel
+ */
+void InboundAgentTunnel::updateAttachedNode()
+{
+   shared_ptr<NetObj> node = FindObjectById(m_nodeId, OBJECT_NODE);
+   if (node == nullptr)
+      return;
+
+   if ((m_attachMethod != TunnelAttachMethod::IP_ADDRESS) && (node->getRuntimeFlags() & NDF_NEW_TUNNEL_BIND))
+   {
+      static_cast<Node&>(*node).clearNewTunnelBindFlag();
+      static_cast<Node&>(*node).setRecheckCapsFlag();
+      static_cast<Node&>(*node).forceConfigurationPoll();
+   }
+
+   if (m_attachMethod == TunnelAttachMethod::CERTIFICATE_MAPPING)
+      static_cast<Node&>(*node).setTunnelId(uuid::NULL_UUID, m_certificateSubject);
+   else if (m_attachMethod == TunnelAttachMethod::IP_ADDRESS)
+      static_cast<Node&>(*node).setTunnelId(uuid::NULL_UUID, nullptr);
+}
+
+/**
  * Setup completion handler for inbound tunnels
  */
 void InboundAgentTunnel::onSetupComplete()
 {
+   if (m_nodeId != 0)
+      updateAttachedNode();
+
    RegisterTunnel(self());
    ExecuteTunnelHookScript(self());
 
@@ -758,6 +863,14 @@ uint32_t InboundAgentTunnel::bind(uint32_t nodeId, uint32_t userId, CertificateM
    {
       debugPrintf(4, _T("Bind request rejected: node [%u] not found"), nodeId);
       return RCC_INVALID_OBJECT_ID;
+   }
+
+   // Tunnel bound to such node would be rejected on reconnect
+   if (IsTunnelAddressMismatch(static_cast<Node&>(*node), m_address))
+   {
+      debugPrintf(4, L"Bind request rejected: tunnel source address %s does not match primary IP address %s of node %s [%u]",
+               m_address.toString().cstr(), static_cast<Node&>(*node).getIpAddress().toString().cstr(), node->getName(), nodeId);
+      return RCC_TUNNEL_ADDRESS_MISMATCH;
    }
 
    if (!static_cast<Node&>(*node).getAgentId().isNull() && !static_cast<Node&>(*node).getAgentId().equals(m_agentId))
@@ -1069,6 +1182,7 @@ static void SetupTunnel(ConnectionRequest *request)
    shared_ptr<InboundAgentTunnel> tunnel;
    uint32_t nodeId = 0;
    int32_t zoneUIN = 0;
+   TunnelAttachMethod attachMethod = TunnelAttachMethod::NONE;
    X509 *cert = nullptr;
    AgentCertificateInfo certInfo;
    int version;
@@ -1134,8 +1248,6 @@ static void SetupTunnel(ConnectionRequest *request)
    cert = SSL_get_peer_certificate(ssl);
    if (cert != nullptr)
    {
-      bool nodeFound = false;
-
       String dp = GetCertificateCRLDistributionPoint(cert);
       if (!dp.isEmpty())
       {
@@ -1192,15 +1304,9 @@ static void SetupTunnel(ConnectionRequest *request)
                {
                   nxlog_debug_tag(DEBUG_TAG, 4, _T("SetupTunnel(%s): Tunnel attached to node %s [%u]"),
                         debugPrefix, node->getName(), node->getId());
-                  if (node->getRuntimeFlags() & NDF_NEW_TUNNEL_BIND)
-                  {
-                     static_cast<Node&>(*node).clearNewTunnelBindFlag();
-                     static_cast<Node&>(*node).setRecheckCapsFlag();
-                     static_cast<Node&>(*node).forceConfigurationPoll();
-                  }
                   nodeId = node->getId();
                   zoneUIN = node->getZoneUIN();
-                  nodeFound = true;
+                  attachMethod = TunnelAttachMethod::ISSUED_CERTIFICATE;
                }
                else
                {
@@ -1225,7 +1331,7 @@ static void SetupTunnel(ConnectionRequest *request)
       }
 
       // Attempt to lookup externally provisioned certificates
-      if (!nodeFound)
+      if (attachMethod == TunnelAttachMethod::NONE)
       {
          s_certificateMappingsLock.lock();
 
@@ -1243,15 +1349,9 @@ static void SetupTunnel(ConnectionRequest *request)
          {
             nxlog_debug_tag(DEBUG_TAG, 4, _T("SetupTunnel(%s): Tunnel attached to node %s [%u] using externally provisioned certificate"),
                   debugPrefix, node->getName(), node->getId());
-            if (node->getRuntimeFlags() & NDF_NEW_TUNNEL_BIND)
-            {
-               static_cast<Node&>(*node).clearNewTunnelBindFlag();
-               static_cast<Node&>(*node).setRecheckCapsFlag();
-               static_cast<Node&>(*node).forceConfigurationPoll();
-            }
             nodeId = node->getId();
             zoneUIN = node->getZoneUIN();
-            static_cast<Node&>(*node).setTunnelId(uuid::NULL_UUID, certInfo.subject);
+            attachMethod = TunnelAttachMethod::CERTIFICATE_MAPPING;
          }
       }
 
@@ -1268,7 +1368,7 @@ static void SetupTunnel(ConnectionRequest *request)
                debugPrefix, node->getName(), node->getId());
          nodeId = node->getId();
          zoneUIN = node->getZoneUIN();
-         static_cast<Node&>(*node).setTunnelId(uuid::NULL_UUID, nullptr);
+         attachMethod = TunnelAttachMethod::IP_ADDRESS;
       }
    }
 
@@ -1299,7 +1399,7 @@ static void SetupTunnel(ConnectionRequest *request)
    }
    s_pollerListLock.unlock();
 
-   tunnel = InboundAgentTunnel::create(context, ssl, request->sock, request->addr, nodeId, zoneUIN, certInfo, sp);
+   tunnel = InboundAgentTunnel::create(context, ssl, request->sock, request->addr, nodeId, zoneUIN, certInfo, attachMethod, sp);
    AddPendingTunnel(tunnel);
    tunnel->start();
 
@@ -1678,10 +1778,26 @@ void ProcessUnboundTunnels(const shared_ptr<ScheduledTaskParameters>& parameters
                t->resetStartTime();
                break;
             }
+            if (t->isAddressMismatch())
+            {
+               // Agent reconnects and new connection is checked against current primary IP address of the node
+               nxlog_debug_tag(DEBUG_TAG, 4, L"Tunnel %u from %s (%s) failed source address validation, resetting tunnel",
+                        t->getId(), t->getDisplayName(), t->getAddress().toString().cstr());
+               t->shutdown();
+               break;
+            }
             bool conflict;
             shared_ptr<Node> node = FindMatchingNode(t, &conflict);
             if (conflict)
             {
+               t->resetStartTime();
+               break;
+            }
+            if ((node != nullptr) && IsTunnelAddressMismatch(*node, t->getAddress()))
+            {
+               nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+                        L"Unbound tunnel %u from %s (%s) was not bound automatically: source address does not match primary IP address %s of matching node %s [%u]",
+                        t->getId(), t->getDisplayName(), t->getAddress().toString().cstr(), node->getIpAddress().toString().cstr(), node->getName(), node->getId());
                t->resetStartTime();
                break;
             }

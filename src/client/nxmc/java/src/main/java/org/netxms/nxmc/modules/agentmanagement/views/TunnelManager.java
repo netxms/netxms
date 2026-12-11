@@ -33,11 +33,13 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Menu;
 import org.netxms.client.AgentTunnel;
+import org.netxms.client.NXCException;
 import org.netxms.client.NXCObjectCreationData;
 import org.netxms.client.NXCSession;
 import org.netxms.client.SessionListener;
 import org.netxms.client.SessionNotification;
 import org.netxms.client.constants.CertificateMappingMethod;
+import org.netxms.client.constants.RCC;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.actions.ExportToCsvAction;
@@ -414,7 +416,26 @@ public class TunnelManager extends ConfigurationView implements SessionListener
             cd.setCreationFlags(cd.getCreationFlags() | NXCObjectCreationData.CF_CREATE_UNMANAGED);
 
             long nodeId = session.createObject(cd);
-            session.bindAgentTunnel(tunnel.getId(), nodeId, mappingMethod);
+            try
+            {
+               session.bindAgentTunnel(tunnel.getId(), nodeId, mappingMethod);
+            }
+            catch(NXCException e)
+            {
+               // On timeout server may still complete bind, so node is kept
+               if (e.getErrorCode() != RCC.TIMEOUT)
+               {
+                  try
+                  {
+                     session.deleteObject(nodeId);
+                  }
+                  catch(Exception deleteError)
+                  {
+                     e.addSuppressed(deleteError);
+                  }
+               }
+               throw e;
+            }
 
             if (!stayUnmanaged)
             {
