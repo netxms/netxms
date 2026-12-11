@@ -18,8 +18,9 @@
 **
 ** File: test-assess.cpp
 **
-** Runs condition evaluator and configuration dialect parsers of the assessment module against
-** assess-conditions.json and assess-config-dialects.json. Directory with vector files is taken from
+** Runs condition evaluator, configuration dialect parsers and advisory record validation of the assessment
+** module against assess-conditions.json, assess-config-dialects.json and assess-advisories.json, and tests
+** building of advisory dataset. Directory with vector files is taken from
 ** the first argument, or is test-data under the NetXMS share directory where the build installs them.
 **
 **/
@@ -29,6 +30,7 @@
 #include <testtools.h>
 #include <netxms-version.h>
 #include <evaluator.h>
+#include <advisory.h>
 
 NETXMS_EXECUTABLE_HEADER(test-assess)
 
@@ -372,6 +374,255 @@ static void TestConfigDialects(json_t *root)
 }
 
 /**
+ * Test validation of vendors, firmware platforms and vulnerability records
+ */
+static void TestAdvisoryVectors(json_t *root)
+{
+   StartTest(L"Advisory vendors, platforms and records");
+
+   AdvisoryDataset dataset;
+   size_t i;
+   json_t *vector;
+
+   json_t *vectors = json_object_get(root, "vendors");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      StringBuffer error;
+      bool accepted = dataset.addVendor(json_object_get(vector, "vendor"), &error);
+      if (accepted != json_is_true(json_object_get(vector, "valid")))
+         FailVector(L"Vendor", i, vector, accepted ? L"vendor accepted" : StringBuffer(L"vendor rejected: ").append(error).cstr());
+      if (!accepted && error.isEmpty())
+         FailVector(L"Vendor", i, vector, L"no error message");
+   }
+
+   vectors = json_object_get(root, "platforms");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      StringBuffer error;
+      json_t *definition = json_object_get(vector, "platform");
+      bool accepted = dataset.addPlatform(definition, &error);
+      if (accepted != json_is_true(json_object_get(vector, "valid")))
+         FailVector(L"Platform", i, vector, accepted ? L"platform accepted" : StringBuffer(L"platform rejected: ").append(error).cstr());
+      if (!accepted && error.isEmpty())
+         FailVector(L"Platform", i, vector, L"no error message");
+      if (accepted)
+      {
+         const AdvisoryPlatform *platform = dataset.getPlatforms().get(String(json_object_get_string_utf8(definition, "id", ""), "utf8"));
+         if ((platform == nullptr) || (platform->enabled != json_is_true(json_object_get(vector, "enabled"))))
+            FailVector(L"Platform", i, vector, L"wrong state of platform");
+      }
+   }
+
+   vectors = json_object_get(root, "records");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      StringBuffer error;
+      json_t *definition = json_object_get(vector, "record");
+      int recordCount = dataset.getRecords().size();
+      bool accepted = dataset.addRecord(definition, &error);
+      if (accepted != json_is_true(json_object_get(vector, "valid")))
+         FailVector(L"Record", i, vector, accepted ? L"record accepted" : StringBuffer(L"record rejected: ").append(error).cstr());
+      if (!accepted)
+      {
+         if (error.isEmpty())
+            FailVector(L"Record", i, vector, L"no error message");
+         if (dataset.getRecords().size() != recordCount)
+            FailVector(L"Record", i, vector, L"rejected record is in the dataset");
+         continue;
+      }
+
+      const VulnRecord *record = dataset.findRecord(String(json_object_get_string_utf8(definition, "id", ""), "utf8"));
+      if (record == nullptr)
+         FailVector(L"Record", i, vector, L"accepted record is not in the dataset");
+      if (record->getAffects().size() != json_object_get_int32(vector, "entries", -1))
+         FailVector(L"Record", i, vector, L"wrong number of affects entries");
+      if (record->getSkippedEntryCount() != json_object_get_int32(vector, "skippedEntries", 0))
+         FailVector(L"Record", i, vector, L"wrong number of affects entries left out");
+      if (record->getCvssScore() != json_object_get_int32(vector, "cvssScore", -1))
+         FailVector(L"Record", i, vector, L"wrong CVSS score");
+   }
+
+   EndTest();
+}
+
+/**
+ * Wrap text of bundle member into byte stream
+ */
+static void SetContent(ByteStream *stream, const char *text)
+{
+   stream->clear();
+   stream->write(text, strlen(text));
+}
+
+/**
+ * Test building of advisory dataset from content of bundle members
+ */
+static void TestAdvisoryDataset()
+{
+   StartTest(L"Advisory dataset");
+
+   ByteStream vendors(0), platforms(0), records(0);
+   SetContent(&vendors,
+      "{\"id\":\"juniper\",\"name\":\"Juniper Networks\"}\n"
+      "{\"id\":\"acme\",\"name\":\"Acme\"}\n"
+      "\n"
+      "{\"id\":\"acme\",\"name\":\"Acme again\"}\r\n"
+      "{\"id\":\"broken\",\"name\":\n");
+   SetContent(&platforms,
+      "{\"id\":\"acme-os\",\"vendor\":\"acme\",\"name\":\"Acme OS\",\"scheme\":\"intdot\"}\n"
+      "{\"id\":\"acme-future\",\"vendor\":\"acme\",\"name\":\"Acme Future\",\"scheme\":\"calver\"}\n"
+      "{\"id\":\"ios\",\"vendor\":\"acme\",\"name\":\"Not that IOS\",\"scheme\":\"intdot\"}\n"
+      "{\"id\":\"other-os\",\"vendor\":\"other\",\"name\":\"Other OS\",\"scheme\":\"intdot\"}\n");
+   SetContent(&records,
+      "{\"id\":\"CVE-2026-0001\",\"rev\":1,\"title\":\"First\",\"sources\":[{\"id\":\"s1\"}],\"cvss\":[{\"vector\":\"CVSS:3.1/AV:N\",\"score\":7.5}],\"affects\":["
+         "{\"aid\":\"a1\",\"platform\":\"junos\",\"quality\":\"vendor-cna\",\"source\":\"s1\",\"ranges\":[{\"fixed\":\"21.4R3-S6\"}]},"
+         "{\"aid\":\"a2\",\"platform\":\"acme-os\",\"quality\":\"nvd\",\"source\":\"s1\",\"versions\":[\"1.0\",\"1.1\"],\"conditional\":true},"
+         "{\"aid\":\"a3\",\"platform\":\"acme-future\",\"quality\":\"nvd\",\"source\":\"s1\",\"versions\":[\"2026.10\"]},"
+         "{\"aid\":\"a4\",\"platform\":\"junos\",\"quality\":\"nvd\",\"source\":\"s1\",\"versions\":[\"21.4R1\"],\"target\":\"module\"}]}\n"
+      "{\"id\":\"CVE-2026-0002\",\"rev\":2,\"sources\":[{\"id\":\"s1\"}],\"affects\":["
+         "{\"aid\":\"a1\",\"platform\":\"junos\",\"status\":\"not_affected\",\"quality\":\"curated\",\"source\":\"s1\",\"ranges\":[{\"introduced\":\"23.2R1\"}],"
+            "\"models\":[{\"type\":\"snmp_oid\",\"prefix\":\".1.3.6.1.4.1.2636.1.1.1.2.25\"},{\"type\":\"cip\",\"vendor\":1,\"product_code\":165}]}]}\n"
+      "{\"id\":\"CVE-2026-0003\",\"rev\":1,\"sources\":[{\"id\":\"s1\"}],\"withdrawn\":true,\"affects\":["
+         "{\"aid\":\"a1\",\"platform\":\"junos\",\"quality\":\"vendor-cna\",\"source\":\"s1\",\"ranges\":[{}]}]}\n"
+      "{\"id\":\"CVE-2026-0004\",\"rev\":1,\"sources\":[{\"id\":\"s1\"}],\"affects\":["
+         "{\"aid\":\"a1\",\"platform\":\"ios\",\"quality\":\"vendor-csaf\",\"source\":\"s1\",\"ranges\":[{\"fixed\":\"17.9\"}]}]}\n"
+      "{\"id\":\"CVE-2026-0005\",\"rev\":1,\"sources\":[{\"id\":\"s1\"}],\"affects\":["
+         "{\"aid\":\"a1\",\"platform\":\"other-os\",\"quality\":\"vendor-csaf\",\"source\":\"s1\",\"versions\":[\"1.0\"]}]}\n"
+      "this is not JSON\n"
+      "{\"id\":\"CVE-2026-0001\",\"rev\":5,\"sources\":[{\"id\":\"s1\"}],\"withdrawn\":true}\n"
+      "{\"rev\":1}");
+
+   AdvisoryImportReport report;
+   AdvisoryDataset *dataset = BuildAdvisoryDataset(vendors, platforms, records, &report);
+   AssertNotNull(dataset);
+
+   AssertEquals(report.vendors.total, 4);
+   AssertEquals(report.vendors.skipped, 2);
+   AssertEquals(report.platforms.total, 4);
+   AssertEquals(report.platforms.skipped, 1);
+   AssertEquals(report.disabledPlatforms, 1);
+   AssertEquals(report.records.total, 8);
+   AssertEquals(report.records.skipped, 4);
+   AssertEquals(report.unsupportedEntries, 1);
+   AssertEquals(report.droppedMessages, 0);
+   AssertEquals(report.messages.size(), 7);
+   AssertEquals(report.messages.get(0), L"vendors.jsonl, line 4: duplicate vendor ID");
+   AssertEquals(report.messages.get(1), L"vendors.jsonl, line 5: not a valid JSON document");
+   AssertEquals(report.messages.get(2), L"platforms.jsonl, line 4: missing or unknown vendor");
+   AssertEquals(report.messages.get(3), L"vulns.jsonl, line 5: record CVE-2026-0005: affects entry a1: missing or unknown platform");
+   AssertEquals(report.messages.get(4), L"vulns.jsonl, line 6: not a valid JSON document");
+   AssertEquals(report.messages.get(5), L"vulns.jsonl, line 7: record CVE-2026-0001: duplicate record ID");
+   AssertEquals(report.messages.get(6), L"vulns.jsonl, line 8: missing or invalid record ID");
+
+   AssertEquals(dataset->getVendors().size(), 2);
+   AssertEquals(dataset->getPlatforms().size(), 3);
+   AssertEquals(dataset->getRecords().size(), 4);
+   AssertEquals(dataset->getEntryCount(), 6);
+
+   // Platform defined by the bundle replaces built-in platform with the same ID, so range on "ios" is accepted
+   FirmwareVersionScheme scheme;
+   bool enabled;
+   AssertTrue(dataset->resolvePlatform(L"ios", &scheme, &enabled));
+   AssertTrue(scheme == FirmwareVersionScheme::INTDOT);
+   AssertTrue(enabled);
+   AssertTrue(dataset->resolvePlatform(L"junos", &scheme, &enabled));
+   AssertTrue(scheme == FirmwareVersionScheme::JUNOS);
+   AssertTrue(dataset->resolvePlatform(L"acme-future", &scheme, &enabled));
+   AssertFalse(enabled);
+   AssertFalse(dataset->resolvePlatform(L"other-os", &scheme, &enabled));
+   AssertNotNull(dataset->findRecord(L"CVE-2026-0004"));
+
+   // First record with a given ID is kept
+   const VulnRecord *record = dataset->findRecord(L"CVE-2026-0001");
+   AssertNotNull(record);
+   AssertEquals(record->getRevision(), 1);
+   AssertEquals(record->getTitle(), L"First");
+   AssertEquals(record->getCvssScore(), 75);
+   AssertEquals(record->getCvssVector(), L"CVSS:3.1/AV:N");
+   AssertFalse(record->isWithdrawn());
+   AssertEquals(record->getAffects().size(), 3);
+   AssertEquals(record->getSkippedEntryCount(), 1);
+   const AffectsEntry *entry = record->getAffects().get(1);
+   AssertEquals(entry->aid.cstr(), L"a2");
+   AssertEquals(entry->platform.cstr(), L"acme-os");
+   AssertTrue(entry->quality == AdvisoryQuality::NVD);
+   AssertTrue(entry->conditional);
+   AssertFalse(entry->notAffected);
+   AssertEquals(entry->versions.size(), 2);
+   AssertEquals(entry->versions.get(1), L"1.1");
+   AssertEquals(record->getAffects().get(0)->ranges.size(), 1);
+   AssertEquals(record->getAffects().get(0)->ranges.get(0)->fixed.cstr(), L"21.4R3-S6");
+   AssertTrue(record->getAffects().get(0)->ranges.get(0)->introduced.isEmpty());
+
+   record = dataset->findRecord(L"CVE-2026-0002");
+   AssertNotNull(record);
+   AssertEquals(record->getCvssScore(), -1);
+   entry = record->getAffects().get(0);
+   AssertTrue(entry->notAffected);
+   AssertTrue(entry->quality == AdvisoryQuality::CURATED);
+   AssertEquals(entry->models.size(), 2);
+   AssertTrue(entry->models.get(0)->type == ModelMatcherType::SNMP_OID);
+   AssertEquals(static_cast<uint32_t>(entry->models.get(0)->oidPrefix.length()), 12u);
+   AssertTrue(entry->models.get(1)->type == ModelMatcherType::CIP);
+   AssertEquals(entry->models.get(1)->cipVendor, 1);
+   AssertEquals(entry->models.get(1)->cipDeviceType, -1);
+   AssertEquals(entry->models.get(1)->cipProductCode, 165);
+
+   // Index has entries on enabled platforms of records that are not withdrawn
+   const StructArray<AffectsReference> *entries = dataset->getEntriesForPlatform(L"junos");
+   AssertNotNull(entries);
+   AssertEquals(entries->size(), 2);
+   AssertEquals(entries->get(0)->record->getId(), L"CVE-2026-0001");
+   AssertEquals(entries->get(0)->entry->aid.cstr(), L"a1");
+   AssertEquals(entries->get(1)->record->getId(), L"CVE-2026-0002");
+   AssertNotNull(dataset->getEntriesForPlatform(L"acme-os"));
+   AssertEquals(dataset->getEntriesForPlatform(L"acme-os")->size(), 1);
+   AssertEquals(dataset->getEntriesForPlatform(L"ios")->size(), 1);
+   AssertNull(dataset->getEntriesForPlatform(L"acme-future"));
+   AssertNull(dataset->getEntriesForPlatform(L"routeros"));
+   AssertEquals(dataset->getIndexedPlatforms().size(), 3);
+
+   json_t *json = report.toJson();
+   AssertEquals(json_object_get_int32(json, "records", 0), 8);
+   AssertEquals(json_object_get_int32(json, "recordsSkipped", 0), 4);
+   AssertEquals(static_cast<int32_t>(json_array_size(json_object_get(json, "messages"))), 7);
+   json_decref(json);
+   delete dataset;
+
+   // Only first messages are kept in the report
+   StringBuffer manyRecords;
+   for(int i = 0; i < 250; i++)
+      manyRecords.append(L"{\"id\":\"CVE-2026-9999\"}\n");
+   char *text = manyRecords.getUTF8String();
+   SetContent(&records, text);
+   MemFree(text);
+   AdvisoryImportReport longReport;
+   dataset = BuildAdvisoryDataset(vendors, platforms, records, &longReport);
+   AssertEquals(longReport.records.total, 250);
+   AssertEquals(longReport.records.skipped, 250);
+   AssertEquals(longReport.messages.size(), 200);
+   AssertEquals(longReport.droppedMessages, 53);
+   AssertEquals(dataset->getRecords().size(), 0);
+   delete dataset;
+
+   // Empty members give empty dataset
+   vendors.clear();
+   platforms.clear();
+   records.clear();
+   AdvisoryImportReport emptyReport;
+   dataset = BuildAdvisoryDataset(vendors, platforms, records, &emptyReport);
+   AssertEquals(emptyReport.records.total, 0);
+   AssertEquals(emptyReport.messages.size(), 0);
+   AssertEquals(dataset->getRecords().size(), 0);
+   delete dataset;
+
+   EndTest();
+}
+
+/**
  * Load vector file from given directory
  */
 static json_t *LoadVectors(const char *directory, const char *name)
@@ -417,5 +668,10 @@ int main(int argc, char *argv[])
    TestInvalidConditions(root);
    TestPolicies(root);
    json_decref(root);
+
+   root = LoadVectors(directory, "assess-advisories.json");
+   TestAdvisoryVectors(root);
+   json_decref(root);
+   TestAdvisoryDataset();
    return 0;
 }

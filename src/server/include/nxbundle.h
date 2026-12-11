@@ -131,6 +131,7 @@ const wchar_t LIBNXSRV_EXPORTABLE *BundleTypeName(BundleType type);
 bool LIBNXSRV_EXPORTABLE IsValidBundlePublisher(const wchar_t *publisher);
 void LIBNXSRV_EXPORTABLE GetBundleKeyId(const BYTE *publicKey, wchar_t *keyId);
 int64_t LIBNXSRV_EXPORTABLE CountBundleRecords(const void *data, size_t size);
+bool LIBNXSRV_EXPORTABLE ParseBundleTimestamp(const char *text, time_t *timestamp);
 bool LIBNXSRV_EXPORTABLE CreateSignedBundle(const wchar_t *fileName, json_t *manifest, const BundleMemberContent *members, size_t memberCount,
       const BYTE *privateKey, const BYTE *publicKey, StringBuffer *errorText);
 

@@ -101,9 +101,9 @@ static bool ParseBundleType(const char *name, BundleType *type)
 }
 
 /**
- * Parse timestamp from manifest: RFC 3339 in UTC with seconds precision (2026-10-18T03:00:00Z)
+ * Parse timestamp as it is written in bundles: RFC 3339 in UTC with seconds precision (2026-10-18T03:00:00Z)
  */
-static bool ParseBundleTimestamp(const char *text, time_t *timestamp)
+bool LIBNXSRV_EXPORTABLE ParseBundleTimestamp(const char *text, time_t *timestamp)
 {
    static const char *format = "dddd-dd-ddTdd:dd:ddZ";
    if (strlen(text) != strlen(format))

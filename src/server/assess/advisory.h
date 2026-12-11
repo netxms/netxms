@@ -1,0 +1,282 @@
+/*
+** NetXMS - Network Management System
+** Copyright (C) 2003-2026 Raden Solutions
+**
+** This program is free software; you can redistribute it and/or modify
+** it under the terms of the GNU General Public License as published by
+** the Free Software Foundation; either version 2 of the License, or
+** (at your option) any later version.
+**
+** This program is distributed in the hope that it will be useful,
+** but WITHOUT ANY WARRANTY; without even the implied warranty of
+** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+** GNU General Public License for more details.
+**
+** You should have received a copy of the GNU General Public License
+** along with this program; if not, write to the Free Software
+** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+**
+** File: advisory.h
+**
+**/
+
+#ifndef _advisory_h_
+#define _advisory_h_
+
+#include <nms_common.h>
+#include <nms_util.h>
+#include <nxsrvapi.h>
+#include <nxsnmp.h>
+
+/**
+ * This header and advisory.cpp are shared by the module and by the unit test that does not link server core,
+ * so they depend on libnetxms, libnxsnmp and libnxsrv only.
+ */
+
+/**
+ * Maximum length of IDs of vendors and platforms, and of IDs of vulnerability records and their affects entries
+ */
+#define MAX_ADVISORY_ENTITY_ID_LENGTH  64
+#define MAX_VULN_RECORD_ID_LENGTH      128
+
+/**
+ * Vendor of firmware platforms (used for display and reporting only)
+ */
+struct AdvisoryVendor
+{
+   MutableString id;
+   MutableString name;
+   json_t *json;
+
+   AdvisoryVendor()
+   {
+      json = nullptr;
+   }
+
+   ~AdvisoryVendor()
+   {
+      json_decref(json);
+   }
+};
+
+/**
+ * Firmware platform as defined by advisory bundle. Platform with version scheme this server does not implement
+ * is disabled: it is kept, but nothing is matched against it.
+ */
+struct AdvisoryPlatform
+{
+   MutableString id;
+   MutableString vendor;
+   MutableString name;
+   MutableString schemeName;
+   MutableString configDialectName;
+   FirmwareVersionScheme scheme;
+   bool enabled;
+   json_t *json;
+
+   AdvisoryPlatform()
+   {
+      scheme = FirmwareVersionScheme::EXACT;
+      enabled = false;
+      json = nullptr;
+   }
+
+   ~AdvisoryPlatform()
+   {
+      json_decref(json);
+   }
+};
+
+/**
+ * Data quality grade of affects entry. Values are stored in database (vuln_affects.quality),
+ * so existing codes cannot be changed.
+ */
+enum class AdvisoryQuality
+{
+   CURATED = 0,
+   VENDOR_CSAF = 1,
+   VENDOR_CNA = 2,
+   THIRD_PARTY_CNA = 3,
+   NVD = 4
+};
+
+/**
+ * Type of model matcher
+ */
+enum class ModelMatcherType
+{
+   SNMP_OID,
+   PRODUCT_CODE,
+   PRODUCT_NAME,
+   CIP
+};
+
+/**
+ * Model matcher: restricts affects entry to particular models of devices on the platform
+ */
+struct ModelMatcher
+{
+   ModelMatcherType type;
+   SNMP_ObjectId oidPrefix;      // SNMP_OID
+   MutableString pattern;        // PRODUCT_CODE and PRODUCT_NAME
+   int32_t cipVendor;            // CIP
+   int32_t cipDeviceType;        // CIP, -1 = any
+   int32_t cipProductCode;       // CIP, -1 = any
+};
+
+/**
+ * Version range of affects entry (empty string for bound that is not set)
+ */
+struct VersionRange
+{
+   MutableString introduced;
+   MutableString fixed;
+   MutableString lastAffected;
+};
+
+/**
+ * Affects entry of vulnerability record: versions of one firmware platform the vulnerability does or does not apply to
+ */
+struct AffectsEntry
+{
+   MutableString aid;
+   MutableString platform;
+   bool notAffected;          // Explicit statement that listed versions are not affected
+   AdvisoryQuality quality;
+   bool conditional;          // Vulnerability applies only with particular feature or configuration
+   StringList versions;
+   ObjectArray<VersionRange> ranges;
+   ObjectArray<ModelMatcher> models;
+
+   AffectsEntry() : ranges(0, 4, Ownership::True), models(0, 4, Ownership::True)
+   {
+      notAffected = false;
+      quality = AdvisoryQuality::NVD;
+      conditional = false;
+   }
+};
+
+/**
+ * Vulnerability record
+ */
+class VulnRecord
+{
+private:
+   MutableString m_id;
+   int32_t m_revision;
+   MutableString m_title;
+   time_t m_published;
+   time_t m_modified;
+   int32_t m_cvssScore;         // Highest CVSS score multiplied by 10, -1 if record has no score
+   MutableString m_cvssVector;
+   bool m_withdrawn;
+   ObjectArray<AffectsEntry> m_affects;
+   int m_skippedEntries;        // Affects entries with target this server does not support
+   json_t *m_json;
+
+   VulnRecord();
+
+   friend class AdvisoryDataset;
+
+public:
+   ~VulnRecord();
+
+   const wchar_t *getId() const { return m_id; }
+   int32_t getRevision() const { return m_revision; }
+   const wchar_t *getTitle() const { return m_title; }
+   time_t getPublicationTime() const { return m_published; }
+   time_t getModificationTime() const { return m_modified; }
+   int32_t getCvssScore() const { return m_cvssScore; }
+   const wchar_t *getCvssVector() const { return m_cvssVector; }
+   bool isWithdrawn() const { return m_withdrawn; }
+   const ObjectArray<AffectsEntry>& getAffects() const { return m_affects; }
+   int getSkippedEntryCount() const { return m_skippedEntries; }
+   json_t *getJson() const { return m_json; }
+};
+
+/**
+ * Affects entry together with the record it belongs to
+ */
+struct AffectsReference
+{
+   const VulnRecord *record;
+   const AffectsEntry *entry;
+};
+
+/**
+ * Advisory dataset: vendors, firmware platforms and vulnerability records, with index of affects entries by
+ * platform. Dataset is filled with addVendor(), addPlatform() and addRecord() in this order (platform refers to
+ * vendor, record refers to platforms), and is not changed after it is put to use.
+ */
+class AdvisoryDataset
+{
+private:
+   StringObjectMap<AdvisoryVendor> m_vendors;
+   StringObjectMap<AdvisoryPlatform> m_platforms;
+   StringObjectMap<VulnRecord> m_records;
+   StringObjectMap<StructArray<AffectsReference>> m_index;   // Entries on enabled platforms of records that are not withdrawn
+   int m_entryCount;
+
+   bool parseAffectsEntry(json_t *json, json_t *sources, AffectsEntry *entry, bool *unsupportedTarget, StringBuffer *error) const;
+
+public:
+   AdvisoryDataset();
+
+   bool addVendor(json_t *json, StringBuffer *error);
+   bool addPlatform(json_t *json, StringBuffer *error);
+   bool addRecord(json_t *json, StringBuffer *error);
+
+   bool resolvePlatform(const wchar_t *id, FirmwareVersionScheme *scheme, bool *enabled) const;
+
+   const StringObjectMap<AdvisoryVendor>& getVendors() const { return m_vendors; }
+   const StringObjectMap<AdvisoryPlatform>& getPlatforms() const { return m_platforms; }
+   const StringObjectMap<VulnRecord>& getRecords() const { return m_records; }
+   const VulnRecord *findRecord(const wchar_t *id) const { return m_records.get(id); }
+   const StructArray<AffectsReference> *getEntriesForPlatform(const wchar_t *platform) const { return m_index.get(platform); }
+   StringList getIndexedPlatforms() const { return m_index.keys(); }
+   int getEntryCount() const { return m_entryCount; }   // Affects entries in all records
+};
+
+/**
+ * Number of records of one kind processed by import
+ */
+struct ImportCounter
+{
+   int32_t total;
+   int32_t skipped;
+
+   ImportCounter()
+   {
+      total = 0;
+      skipped = 0;
+   }
+};
+
+/**
+ * Report on building of advisory dataset from content of bundle members
+ */
+struct AdvisoryImportReport
+{
+   ImportCounter vendors;
+   ImportCounter platforms;
+   ImportCounter records;
+   int32_t disabledPlatforms;    // Platforms with version scheme not known to this server
+   int32_t unsupportedEntries;   // Affects entries with target this server does not support
+   StringList messages;          // Why records were skipped; only first messages are kept
+   int32_t droppedMessages;
+
+   AdvisoryImportReport()
+   {
+      disabledPlatforms = 0;
+      unsupportedEntries = 0;
+      droppedMessages = 0;
+   }
+
+   void addMessage(const char *member, int line, const wchar_t *text);
+   json_t *toJson() const;
+};
+
+const wchar_t *AdvisoryQualityName(AdvisoryQuality quality);
+AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStream& platforms, const ByteStream& records, AdvisoryImportReport *report);
+
+#endif
