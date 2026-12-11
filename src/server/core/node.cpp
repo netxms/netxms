@@ -6192,19 +6192,15 @@ bool Node::isDuplicateOf(Node *node, TCHAR *reason, size_t size)
                // Read bridge base MAC live from candidate and compare
                if (!rejected)
                {
-                  BYTE candidateBridgeAddr[64];
-                  memset(candidateBridgeAddr, 0, sizeof(candidateBridgeAddr));
-                  if (SnmpGet(node->getSNMPVersion(), snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 1, 0 },
-                              candidateBridgeAddr, sizeof(candidateBridgeAddr), SG_RAW_RESULT) == SNMP_ERR_SUCCESS)
+                  MacAddress candidateBridgeAddr;
+                  if (IsBridgeMibSupported(snmp, &candidateBridgeAddr))
                   {
-                     static const BYTE zeroMac[MAC_ADDR_LENGTH] = { 0 };
                      lockProperties();
                      bool thisHasBridge = m_baseBridgeAddress.isValid();
                      MacAddress thisBridge = m_baseBridgeAddress;
                      unlockProperties();
 
-                     bool candidateHasBridge = (memcmp(candidateBridgeAddr, zeroMac, MAC_ADDR_LENGTH) != 0);
-                     if (thisHasBridge && candidateHasBridge && !thisBridge.equals(candidateBridgeAddr))
+                     if (thisHasBridge && candidateBridgeAddr.isValid() && !thisBridge.equals(candidateBridgeAddr))
                      {
                         nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4,
                            _T("DuplicateCheck(%s [%u] vs %s [%u]): bridge base MAC mismatch, not a duplicate"),
