@@ -456,7 +456,9 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session)
 
 /**
  * Process cumulative trap acknowledgement from server. Releases all pending traps with
- * ID lower than or equal to the high water mark reported by the server.
+ * ID lower than or equal to the high water mark reported by the server. Upper 32 bits of
+ * trap ID identify agent process run, so acknowledgement only covers traps from the same run.
+ * Pending messages without trap ID (syslog records, SNMP traps) are released by any acknowledgement.
  */
 void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId)
 {
@@ -471,8 +473,11 @@ void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId)
          continue;
 
       int removed = 0;
-      while(!server->pendingTraps.isEmpty() && (server->pendingTraps.get(0)->trapId <= highWaterMarkId))
+      while(!server->pendingTraps.isEmpty())
       {
+         uint64_t trapId = server->pendingTraps.get(0)->trapId;
+         if ((trapId != 0) && (((trapId >> 32) != (highWaterMarkId >> 32)) || (trapId > highWaterMarkId)))
+            break;
          server->pendingTraps.remove(0);   // owned entry is destroyed, releasing serialized message
          removed++;
       }

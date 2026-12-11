@@ -152,8 +152,8 @@ void AgentConnectionEx::onTrap(NXCPMessage *pMsg)
    {
       if (node->getStatus() != STATUS_UNMANAGED)
       {
-		   // Check for duplicate traps - only accept traps with ID
-		   // higher than last received
+		   // Check for duplicate traps - only accept traps with ID higher than
+		   // last received or from different agent process run
 		   // agents prior to 1.1.6 will not send trap id
 		   // we should accept trap in that case to maintain compatibility
 		   bool acceptTrap;
@@ -161,7 +161,10 @@ void AgentConnectionEx::onTrap(NXCPMessage *pMsg)
 		   if (trapId != 0)
 		   {
 			   acceptTrap = node->checkAgentTrapId(trapId);
-			   debugPrintf(5, _T("AgentConnectionEx::onTrap(): trapID is%s valid"), acceptTrap ? _T("") : _T(" not"));
+			   if (acceptTrap)
+			      debugPrintf(5, L"AgentConnectionEx::onTrap(): trap ID " UINT64X_FMT(L"016") L" is valid", trapId);
+			   else
+			      debugPrintf(5, L"AgentConnectionEx::onTrap(): trap ID " UINT64X_FMT(L"016") L" is not valid (last accepted ID " UINT64X_FMT(L"016") L")", trapId, node->getLastAgentTrapId());
 		   }
 		   else
 		   {
@@ -271,9 +274,10 @@ void AgentConnectionEx::onSyslogMessage(const NXCPMessage& msg)
       node = FindNodeByIP(zoneUIN, getIpAddr());
    if (node != nullptr)
    {
-      // Check for duplicate messages - only accept messages with ID
-      // higher than last received
-      if (node->checkSyslogMessageId(msg.getFieldAsUInt64(VID_REQUEST_ID)))
+      // Check for duplicate messages - only accept messages with ID higher than last received
+      // or from different agent process run
+      uint64_t messageId = msg.getFieldAsUInt64(VID_REQUEST_ID);
+      if (node->checkSyslogMessageId(messageId))
       {
          int msgLen = msg.getFieldAsInt32(VID_MESSAGE_LENGTH);
          if (msgLen < 2048)
@@ -292,7 +296,7 @@ void AgentConnectionEx::onSyslogMessage(const NXCPMessage& msg)
       }
       else
       {
-         debugPrintf(5, _T("AgentConnectionEx::onSyslogMessage(): message ID is invalid (node %s [%d])"), node->getName(), node->getId());
+         debugPrintf(5, L"AgentConnectionEx::onSyslogMessage(): message ID " UINT64X_FMT(L"016") L" is invalid (node %s [%u])", messageId, node->getName(), node->getId());
       }
    }
    else
