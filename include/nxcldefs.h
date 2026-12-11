@@ -961,6 +961,7 @@ enum SessionState
 #define RCC_INVALID_ADVISORY_RULE         ((uint32_t)207)
 #define RCC_KEY_ALREADY_EXISTS            ((uint32_t)208)
 #define RCC_INVALID_RETENTION_POLICY_ID   ((uint32_t)209)
+#define RCC_TUNNEL_ADDRESS_MISMATCH       ((uint32_t)210)
 
 /**
  * Mask bits for NXCModifyEventTemplate()
