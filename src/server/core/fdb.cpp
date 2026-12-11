@@ -79,8 +79,11 @@ static uint32_t IfIndexFromPort(uint32_t port, const StructArray<BridgePort> *br
 /**
  * Check if device supports BRIDGE-MIB. Device is considered a bridge if it reports base bridge address,
  * number of bridge ports, or has at least one entry in dot1dBasePortTable. Older Cisco Nexus software
- * (7.x probably) does not return base bridge address, and some devices (Waystream iBOS) do not return
- * any of the dot1dBase scalars, but still support the rest of bridge MIB.
+ * (7.x probably) does not return base bridge address, and some devices may not return any of the dot1dBase
+ * scalars, but still support the rest of bridge MIB.
+ *
+ * Base bridge address is read with GET NEXT request because some devices (Waystream iBOS) return
+ * dot1dBase scalars with bridge MAC address as instance suffix instead of .0.
  *
  * @param snmp SNMP transport
  * @param baseBridgeAddress if not NULL, receives base bridge address (all zeros if device does not report it)
@@ -90,7 +93,7 @@ bool IsBridgeMibSupported(SNMP_Transport *snmp, MacAddress *baseBridgeAddress)
 {
    BYTE address[64];
    memset(address, 0, sizeof(address));
-   bool supported = (SnmpGet(snmp->getSnmpVersion(), snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 1, 0 }, address, sizeof(address), SG_RAW_RESULT) == SNMP_ERR_SUCCESS);
+   bool supported = (SnmpGet(snmp->getSnmpVersion(), snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 1 }, address, sizeof(address), SG_GET_NEXT_REQUEST | SG_RAW_RESULT) == SNMP_ERR_SUCCESS);
    if (baseBridgeAddress != nullptr)
       *baseBridgeAddress = MacAddress(address, MAC_ADDR_LENGTH);
    if (supported)
