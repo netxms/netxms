@@ -96,6 +96,7 @@ SOURCES = \
 	wcslcpy.cpp \
 	windll.cpp \
 	xml.cpp \
+	zipreader.cpp \
 	zipwriter.cpp \
 	ztools.cpp
 

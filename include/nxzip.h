@@ -85,4 +85,58 @@ public:
    bool getEntryDigest(const char *name, BYTE *digest) const;
 };
 
+/**
+ * ZIP archive reader for archives received from outside. It accepts a restricted subset of the format and fails
+ * on anything else, so that an archive cannot be read in two different ways:
+ *  - entries are located through the central directory only, which has to end exactly where the end of central
+ *    directory record starts (no data appended or prepended to the archive);
+ *  - local header of an entry has to agree with its central directory record (name, flags, method, and also CRC
+ *    and sizes unless the entry was written with data descriptor);
+ *  - compression method is "stored" or "deflate"; no encryption, no multi-part archives;
+ *  - entry names are unique.
+ * ZIP64 is supported. Content of an entry is checked against CRC and size from central directory when it is read.
+ * Entry names are returned as stored in the archive (UTF-8 for archives created by ZipArchiveWriter).
+ */
+class LIBNETXMS_EXPORTABLE ZipArchiveReader
+{
+private:
+   struct Entry
+   {
+      std::string name;
+      uint16_t flags;
+      uint16_t method;
+      uint32_t crc;
+      uint64_t compressedSize;
+      uint64_t uncompressedSize;
+      uint64_t localHeaderOffset;
+   };
+
+   int m_fd;
+   uint64_t m_directoryOffset;
+   std::vector<Entry> m_entries;
+   const TCHAR *m_errorText;
+
+   bool readAt(uint64_t offset, void *buffer, size_t size);
+   bool readDirectory();
+   bool parseDirectory(const BYTE *directory, size_t size, uint64_t entryCount);
+   bool locateEntryData(const Entry& entry, uint64_t *dataOffset);
+
+public:
+   ZipArchiveReader();
+   ~ZipArchiveReader();
+
+   bool open(const TCHAR *fileName);
+   void close();
+
+   bool isOpen() const { return m_fd != -1; }
+   const TCHAR *getErrorText() const { return m_errorText; }   // Reason of last failure, empty string if there was none
+
+   int getEntryCount() const { return static_cast<int>(m_entries.size()); }
+   int findEntry(const char *name) const;
+   const char *getEntryName(int index) const;
+   uint64_t getEntrySize(int index) const;   // Uncompressed size as declared in central directory
+
+   bool readEntry(int index, uint64_t maxSize, ByteStream *output, BYTE *digest = nullptr);
+};
+
 #endif   /* _nxzip_h_ */

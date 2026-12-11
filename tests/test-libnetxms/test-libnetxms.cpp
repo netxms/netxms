@@ -57,6 +57,7 @@ void TestScheduleDayOfWeek();
 void TestScheduleSeconds();
 void TestTimeZoneRule();
 void TestRegexCaptureGroups();
+void TestZipArchiveReader();
 void TestZipArchiveWriter();
 void TestWebSocketURLParsing();
 void TestWebSocketClient();
@@ -4148,6 +4149,7 @@ int main(int argc, char *argv[])
    TestTimeZoneRule();
    TestRegexCaptureGroups();
    TestZipArchiveWriter();
+   TestZipArchiveReader();
 
    if (debug)
       nxlog_set_debug_level(9);
