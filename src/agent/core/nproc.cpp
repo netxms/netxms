@@ -145,6 +145,8 @@ static void ExtSubagentLoaderNotificationProcessor()
    nxlog_debug_tag(DEBUG_TAG, 1, _T("Notification processor stopped"));
 }
 
+static void StartNotificationSync(uint64_t serverId);
+
 /**
  * Process notifications - master agent
  */
@@ -210,6 +212,8 @@ static void MasterNotificationProcessor()
                NXCP_MESSAGE *rawMessage = msg->serialize(true);
                if (SaveNotificationToDatabase(hdb, server->serverId, server->recordId++, rawMessage))
                {
+                  if (server->status == SyncStatus::ONLINE)
+                     StartNotificationSync(server->serverId);
                   server->status = SyncStatus::SYNCHRONIZING;
                   nxlog_debug_tag(DEBUG_TAG, 6, _T("NotificationSender: Notification message saved to database"));
                }
@@ -320,6 +324,33 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
    }
 
    nxlog_debug_tag(DEBUG_TAG, 1, _T("Notification synchronization finished"));
+}
+
+/**
+ * Start synchronization of stored notifications if server has connected session accepting traps
+ */
+static void StartNotificationSync(uint64_t serverId)
+{
+   shared_ptr<CommSession> session;
+   g_sessionLock.lock();
+   for(int i = 0; i < g_sessions.size(); i++)
+   {
+      CommSession *s = g_sessions.get(i);
+      if ((s->getServerId() == serverId) && s->canAcceptTraps())
+      {
+         session = g_sessions.getShared(i);
+         break;
+      }
+   }
+   g_sessionLock.unlock();
+
+   if (session == nullptr)
+      return;
+
+   nxlog_debug_tag(DEBUG_TAG, 4, _T("StartNotificationSync: starting background sync for server ") UINT64X_FMT(_T("016")), serverId);
+   TCHAR key[64];
+   _sntprintf(key, 64, _T("NSync-") UINT64X_FMT(_T("016")), serverId);
+   ThreadPoolExecuteSerialized(g_commThreadPool, key, NotificationSync, session);
 }
 
 /**
@@ -501,6 +532,8 @@ void FlushPendingNotifications(uint64_t serverId)
          {
             for(int j = 0; j < count; j++)
                SaveNotificationToDatabase(hdb, serverId, server->recordId++, server->pendingTraps.get(j)->data);
+            if (server->status == SyncStatus::ONLINE)
+               StartNotificationSync(serverId);
             server->status = SyncStatus::SYNCHRONIZING;
          }
          server->pendingTraps.clear();
