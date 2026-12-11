@@ -10,6 +10,7 @@ SOURCES = \
 	agent.cpp \
 	apinfo.cpp \
 	arp.cpp \
+	bundle.cpp \
 	console.cpp \
 	ed25519.cpp \
 	entity_mib.cpp \

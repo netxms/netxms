@@ -1,5 +1,5 @@
 lib_LTLIBRARIES = libnxsrv.la
-libnxsrv_la_SOURCES = agent.cpp apinfo.cpp arp.cpp console.cpp \
+libnxsrv_la_SOURCES = agent.cpp apinfo.cpp arp.cpp bundle.cpp console.cpp \
                       ed25519.cpp entity_mib.cpp firmware.cpp forecast.cpp hostmib.cpp iflist.cpp isc.cpp \
 		      modbus.cpp ndd.cpp nobject.cpp \
 		      nxtool.cpp snmpproxy.cpp ssh_channel.cpp tools.cpp \

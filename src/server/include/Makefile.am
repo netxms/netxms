@@ -44,6 +44,7 @@ serverinclude_HEADERS = \
 	nms_users.h \
 	nxai.h \
 	nxassess.h \
+	nxbundle.h \
 	nxcore_2fa.h \
 	nxcore_agent_tunnel.h \
 	nxcore_anomaly.h \
