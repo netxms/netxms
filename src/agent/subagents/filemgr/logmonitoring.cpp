@@ -138,6 +138,40 @@ static EnumerationCallbackResult SendFileUpdateCallback(AbstractCommSession *ses
 }
 
 /**
+ * Maximum size of file data sent in one file update message
+ */
+#define MAX_FILE_UPDATE_CHUNK 65535
+
+/**
+ * Find end of the chunk of file data that is followed by more data: position after last new line character,
+ * or, if chunk has no new line, position before incomplete UTF-8 sequence at the end of the chunk.
+ */
+static size_t FindChunkBoundary(const char *content, size_t size)
+{
+   for(size_t i = size; i > 0; i--)
+   {
+      if (content[i - 1] == '\n')
+         return i;
+   }
+
+   // Check for incomplete UTF-8 sequence (at most 3 bytes of 4 byte sequence can be at the end)
+   for(size_t i = 1; (i <= 3) && (i <= size); i++)
+   {
+      BYTE b = static_cast<BYTE>(content[size - i]);
+      if ((b & 0xC0) == 0x80)
+         continue;   // continuation byte
+      if (b >= 0xC0)
+      {
+         size_t len = (b >= 0xF0) ? 4 : ((b >= 0xE0) ? 3 : 2);
+         if (len > i)
+            return size - i;
+      }
+      break;
+   }
+   return size;
+}
+
+/**
  * Thread sending file updates over NXCP
  */
 THREAD_RESULT THREAD_CALL SendFileUpdatesOverNXCP(void *args)
@@ -157,52 +191,54 @@ THREAD_RESULT THREAD_CALL SendFileUpdatesOverNXCP(void *args)
    NX_FSTAT(hFile, &st);
    flData->setOffset((long)st.st_size);
    ThreadSleep(threadSleepTime);
-   char *content = static_cast<char*>(MemAlloc(65536));
+   char *content = static_cast<char*>(MemAlloc(MAX_FILE_UPDATE_CHUNK + 1));
 
    while (true)
    {
       NX_FSTAT(hFile, &st);
-      ssize_t newOffset = static_cast<ssize_t>(st.st_size);
-      if (flData->getOffset() < newOffset)
+      ssize_t fileSize = static_cast<ssize_t>(st.st_size);
+      while (flData->getOffset() < fileSize)
       {
-         size_t readSize = newOffset - flData->getOffset();
-         for(size_t i = readSize; i > 0; i -= readSize)
-         {
-            if (readSize > 65535)
-            {
-               readSize = 65535;
-               newOffset = flData->getOffset() + readSize;
-            }
-            NXCPMessage msg;
-            msg.setCode(CMD_FILE_MONITORING);
-            msg.setId(0);
-            msg.setField(VID_FILE_NAME, flData->getFileId());
-
+         size_t readSize = MIN(static_cast<size_t>(fileSize - flData->getOffset()), static_cast<size_t>(MAX_FILE_UPDATE_CHUNK));
 #ifdef _WIN32
-            _lseeki64(hFile, flData->getOffset(), SEEK_SET);
+         _lseeki64(hFile, flData->getOffset(), SEEK_SET);
 #else
-            _lseek(hFile, flData->getOffset(), SEEK_SET);
+         _lseek(hFile, flData->getOffset(), SEEK_SET);
 #endif
-            readSize = _read(hFile, content, static_cast<int>(readSize));
-            for(size_t j = 0; j < readSize; j++)
-               if (content[j] == 0)
-                  content[j] = ' ';
-            content[readSize] = 0;
-            nxlog_debug_tag(DEBUG_TAG, 6, _T("SendFileUpdatesOverNXCP: %u bytes will be sent"), static_cast<unsigned int>(readSize));
-            msg.setFieldFromMBString(VID_FILE_DATA, content);
-            flData->setOffset(newOffset);
+         ssize_t bytesRead = _read(hFile, content, static_cast<int>(readSize));
+         if (bytesRead <= 0)
+            break;
+         readSize = static_cast<size_t>(bytesRead);
 
-            SendFileUpdateCallbackData data;
-            data.ip = flData->getServerAddress();
-            data.pMsg = &msg;
+         // When more data follows, do not split line or multibyte character between chunks
+         if (flData->getOffset() + bytesRead < fileSize)
+         {
+            size_t boundary = FindChunkBoundary(content, readSize);
+            if (boundary > 0)
+               readSize = boundary;
+         }
 
-            bool sent = AgentEnumerateSessions(SendFileUpdateCallback, &data);
-            if (!sent)
-            {
-               nxlog_debug_tag(DEBUG_TAG, 4, _T("SendFileUpdatesOverNXCP: Removing file monitor %s for file \"%s\" because of update sending failure"), flData->getFileId(), flData->getFile());
-               g_monitorFileList.remove(flData->getFileId());
-               break;
-            }
+         for(size_t j = 0; j < readSize; j++)
+            if (content[j] == 0)
+               content[j] = ' ';
+         content[readSize] = 0;
+
+         NXCPMessage msg(CMD_FILE_MONITORING, 0);
+         msg.setField(VID_FILE_NAME, flData->getFileId());
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("SendFileUpdatesOverNXCP: %u bytes will be sent"), static_cast<unsigned int>(readSize));
+         msg.setFieldFromMBString(VID_FILE_DATA, content);
+         flData->setOffset(flData->getOffset() + static_cast<ssize_t>(readSize));
+
+         SendFileUpdateCallbackData data;
+         data.ip = flData->getServerAddress();
+         data.pMsg = &msg;
+
+         bool sent = AgentEnumerateSessions(SendFileUpdateCallback, &data);
+         if (!sent)
+         {
+            nxlog_debug_tag(DEBUG_TAG, 4, _T("SendFileUpdatesOverNXCP: Removing file monitor %s for file \"%s\" because of update sending failure"), flData->getFileId(), flData->getFile());
+            g_monitorFileList.remove(flData->getFileId());
+            break;
          }
       }
 
