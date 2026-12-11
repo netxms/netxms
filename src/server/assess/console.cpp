@@ -317,6 +317,138 @@ static void HandleSuppressCommand(ServerConsole *console, const wchar_t *arg, bo
 }
 
 /**
+ * Console command "assess keys": list keys in trust store of assessment bundles
+ */
+static void HandleKeysCommand(ServerConsole *console)
+{
+   StructArray<TrustedKey> keys(0, 16);
+   if (!GetTrustedKeys(&keys))
+   {
+      console->print(L"Database failure\n");
+      return;
+   }
+
+   for(int i = 0; i < keys.size(); i++)
+   {
+      const TrustedKey *key = keys.get(i);
+      char publicKey[64];
+      base64_encode(reinterpret_cast<const char*>(key->publicKey), ED25519_KEY_SIZE, publicKey, sizeof(publicKey));
+      console->printf(L"%s  %-8s  %s\n   public key %hs, added %s by user [%u]\n", key->keyId, key->enabled ? L"enabled" : L"disabled", key->publisher,
+         publicKey, FormatTimestamp(key->creationTime).cstr(), key->createdBy);
+   }
+   console->printf(L"%d keys\n", keys.size());
+}
+
+/**
+ * Console command "assess key add <publisher> <public key> | enable <key ID> | disable <key ID> | delete <key ID>"
+ */
+static void HandleKeyCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t buffer[256], keyId[256];
+   arg = ExtractWord(arg, buffer);
+
+   TrustStoreResult result;
+   if (IsCommand(L"ADD", buffer, 1))
+   {
+      wchar_t publisher[256], publicKey[256];
+      arg = ExtractWord(arg, publisher);
+      ExtractWord(arg, publicKey);
+      result = AddTrustedKey(publisher, publicKey, 0, keyId);
+      if (result == TrustStoreResult::SUCCESS)
+         console->printf(L"Key %s added\n", keyId);
+   }
+   else if (IsCommand(L"ENABLE", buffer, 1) || IsCommand(L"DISABLE", buffer, 2))
+   {
+      ExtractWord(arg, keyId);
+      wcslwr(keyId);
+      result = SetTrustedKeyState(keyId, IsCommand(L"ENABLE", buffer, 1), 0);
+      if (result == TrustStoreResult::SUCCESS)
+         console->print(L"Done\n");
+   }
+   else if (IsCommand(L"DELETE", buffer, 3))
+   {
+      ExtractWord(arg, keyId);
+      wcslwr(keyId);
+      result = DeleteTrustedKey(keyId, 0);
+      if (result == TrustStoreResult::SUCCESS)
+         console->print(L"Done\n");
+   }
+   else
+   {
+      console->print(L"Usage: assess key add <publisher> <public key> | enable <key ID> | disable <key ID> | delete <key ID>\n");
+      return;
+   }
+
+   switch(result)
+   {
+      case TrustStoreResult::SUCCESS:
+         break;
+      case TrustStoreResult::INVALID_PUBLISHER:
+         console->print(L"Invalid publisher name (lowercase letters, digits and hyphens are allowed; \"local\" is reserved)\n");
+         break;
+      case TrustStoreResult::INVALID_KEY:
+         console->print(L"Invalid public key (base64 encoded Ed25519 public key is expected)\n");
+         break;
+      case TrustStoreResult::ALREADY_EXISTS:
+         console->printf(L"Key %s is already in trust store\n", keyId);
+         break;
+      case TrustStoreResult::NOT_FOUND:
+         console->print(L"Key not found\n");
+         break;
+      default:
+         console->print(L"Database failure\n");
+         break;
+   }
+}
+
+/**
+ * Console command "assess verify <file>": check that bundle file would be accepted by this server, without
+ * importing anything from it
+ */
+static void HandleVerifyCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t fileName[MAX_PATH];
+   wcslcpy(fileName, arg, MAX_PATH);
+   TrimW(fileName);
+   if (fileName[0] == 0)
+   {
+      console->print(L"Usage: assess verify <file>\n");
+      return;
+   }
+
+   SignedBundle bundle;
+   StringBuffer errorText;
+   bool valid = OpenTrustedBundle(fileName, &bundle, &errorText);
+   ByteStream content(0);
+   for(int i = 0; valid && (i < bundle.getMembers().size()); i++)
+   {
+      valid = bundle.readMember(bundle.getMembers().get(i)->name, &content);
+      if (!valid)
+         errorText.append(bundle.getErrorText());
+   }
+   if (!valid)
+   {
+      console->printf(L"Bundle is not accepted (%s)\n", errorText.cstr());
+      return;
+   }
+
+   console->print(L"Bundle is valid\n");
+   console->printf(L"   Publisher: %s\n", bundle.getPublisher());
+   console->printf(L"   Key ID:    %s\n", bundle.getKeyId());
+   console->printf(L"   Type:      %s\n", BundleTypeName(bundle.getType()));
+   if (bundle.getType() == BundleType::POLICY_PACK)
+      console->printf(L"   Pack:      %s\n", bundle.getPackId());
+   console->printf(L"   Sequence:  " INT64_FMT L"\n", bundle.getSequence());
+   console->printf(L"   Created:   %s\n", FormatTimestamp(bundle.getCreationTime()).cstr());
+   console->print(L"   Members:\n");
+   for(int i = 0; i < bundle.getMembers().size(); i++)
+   {
+      const BundleMember *m = bundle.getMembers().get(i);
+      console->printf(L"      %-18hs " INT64_FMT L" records, " UINT64_FMT L" bytes\n", m->name, m->records, m->size);
+   }
+}
+
+/**
  * Process server console command
  */
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
@@ -372,6 +504,18 @@ bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
    else if (IsCommand(L"UNSUPPRESS", buffer, 3))
    {
       HandleSuppressCommand(console, arg, false);
+   }
+   else if (IsCommand(L"KEYS", buffer, 4))
+   {
+      HandleKeysCommand(console);
+   }
+   else if (IsCommand(L"KEY", buffer, 3))
+   {
+      HandleKeyCommand(console, arg);
+   }
+   else if (IsCommand(L"VERIFY", buffer, 1))
+   {
+      HandleVerifyCommand(console, arg);
    }
    else
    {

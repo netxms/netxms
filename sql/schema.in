@@ -4292,3 +4292,17 @@ CREATE TABLE assess_object_state
    last_evaluated integer not null,
    PRIMARY KEY(object_id)
 ) TABLE_TYPE;
+
+/**
+ * Keys trusted for signatures of assessment bundles
+ */
+CREATE TABLE assess_trusted_keys
+(
+   key_id varchar(32) not null,
+   public_key varchar(44) not null,
+   publisher varchar(63) not null,
+   enabled char(1) not null,
+   created_by integer not null,
+   creation_time integer not null,
+   PRIMARY KEY(key_id)
+) TABLE_TYPE;

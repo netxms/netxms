@@ -24,6 +24,25 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.34 to 71.35
+ */
+static bool H_UpgradeFromV34()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE assess_trusted_keys ("
+      L"   key_id varchar(32) not null,"
+      L"   public_key varchar(44) not null,"
+      L"   publisher varchar(63) not null,"
+      L"   enabled char(1) not null,"
+      L"   created_by integer not null,"
+      L"   creation_time integer not null,"
+      L"   PRIMARY KEY(key_id))"));
+
+   CHK_EXEC(SetMinorSchemaVersion(35));
+   return true;
+}
+
+/**
  * Upgrade from 71.33 to 71.34
  */
 static bool H_UpgradeFromV33()
@@ -923,6 +942,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 34, 71, 35, H_UpgradeFromV34 },
    { 33, 71, 34, H_UpgradeFromV33 },
    { 32, 71, 33, H_UpgradeFromV32 },
    { 31, 71, 32, H_UpgradeFromV31 },

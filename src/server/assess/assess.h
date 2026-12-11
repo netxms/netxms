@@ -26,6 +26,7 @@
 #include <nms_core.h>
 #include <nxmodule.h>
 #include <nxassess.h>
+#include <nxbundle.h>
 #include <netxms-webapi.h>
 #include "evaluator.h"
 
@@ -279,6 +280,39 @@ struct DryRunResult
 
 FindingResult ToFindingResult(ConditionResult result);
 void RunPolicyDryRun(const PolicyDefinition& definition, const AssessmentSelection *selection, uint32_t userId, DryRunResult *result);
+
+/**
+ * Key trusted for signatures of assessment bundles
+ */
+struct TrustedKey
+{
+   wchar_t keyId[BUNDLE_KEY_ID_LENGTH + 1];
+   BYTE publicKey[ED25519_KEY_SIZE];
+   wchar_t publisher[MAX_BUNDLE_PUBLISHER_LENGTH];
+   bool enabled;
+   uint32_t createdBy;
+   time_t creationTime;
+};
+
+/**
+ * Result of operation on trust store
+ */
+enum class TrustStoreResult
+{
+   SUCCESS,
+   INVALID_PUBLISHER,
+   INVALID_KEY,
+   ALREADY_EXISTS,
+   NOT_FOUND,
+   DB_FAILURE
+};
+
+bool GetTrustedKeys(StructArray<TrustedKey> *keys);
+TrustStoreResult FindTrustedKey(const wchar_t *keyId, TrustedKey *key);
+TrustStoreResult AddTrustedKey(const wchar_t *publisher, const wchar_t *publicKeyText, uint32_t userId, wchar_t *keyId);
+TrustStoreResult SetTrustedKeyState(const wchar_t *keyId, bool enabled, uint32_t userId);
+TrustStoreResult DeleteTrustedKey(const wchar_t *keyId, uint32_t userId);
+bool OpenTrustedBundle(const wchar_t *fileName, SignedBundle *bundle, StringBuffer *errorText);
 
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);
 int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *session);
