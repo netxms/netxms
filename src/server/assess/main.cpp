@@ -42,6 +42,16 @@ static bool InitModule(Config *config)
 }
 
 /**
+ * Server start hook. Advisory dataset is loaded here and not on module initialization: on a standby server of
+ * a cluster it would only take memory and be out of date by the time the server becomes active.
+ */
+static void OnServerStart()
+{
+   LoadAdvisoryDataset();
+   StartEvaluation();
+}
+
+/**
  * Configuration poll hook: evaluate node if its firmware, device properties or stored configuration were changed
  */
 static bool ConfigurationPollHook(Node *node, PollerInfo *poller)
@@ -111,7 +121,7 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module, Config *config)
    module->dwSize = sizeof(NXMODULE);
    wcscpy(module->name, L"ASSESS");
    module->pfInitialize = InitModule;
-   module->pfServerStarted = StartEvaluation;
+   module->pfServerStarted = OnServerStart;
    module->pfShutdown = StopEvaluation;
    module->pfConfPollHook = ConfigurationPollHook;
    module->pfEventHandler = EventHandler;

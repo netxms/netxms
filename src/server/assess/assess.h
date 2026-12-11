@@ -29,6 +29,7 @@
 #include <nxbundle.h>
 #include <netxms-webapi.h>
 #include "evaluator.h"
+#include "advisory.h"
 
 #define DEBUG_TAG_ASSESS   L"assess"
 
@@ -313,6 +314,57 @@ TrustStoreResult AddTrustedKey(const wchar_t *publisher, const wchar_t *publicKe
 TrustStoreResult SetTrustedKeyState(const wchar_t *keyId, bool enabled, uint32_t userId);
 TrustStoreResult DeleteTrustedKey(const wchar_t *keyId, uint32_t userId);
 bool OpenTrustedBundle(const wchar_t *fileName, SignedBundle *bundle, StringBuffer *errorText);
+
+/**
+ * Record of bundle import history
+ */
+struct BundleImportRecord
+{
+   uint32_t id;
+   BundleType type;
+   wchar_t publisher[MAX_BUNDLE_PUBLISHER_LENGTH];
+   wchar_t packId[MAX_BUNDLE_PACK_ID_LENGTH];
+   int64_t sequence;
+   wchar_t keyId[BUNDLE_KEY_ID_LENGTH + 1];
+   time_t creationTime;
+   time_t importTime;
+   uint32_t userId;
+   bool forced;       // Imported with rollback protection turned off
+   bool imported;     // false if bundle was rejected
+   int32_t recordCount;
+   int32_t skippedCount;
+};
+
+/**
+ * Outcome of bundle import
+ */
+struct BundleImportOutcome
+{
+   bool verified;             // Bundle is authentic; the fields below are set only for such bundle
+   bool imported;
+   bool publisherChanged;     // Imported bundle is from another publisher than the one imported before
+   BundleType type;
+   wchar_t publisher[MAX_BUNDLE_PUBLISHER_LENGTH];
+   int64_t sequence;
+   StringBuffer message;      // Why bundle was not imported
+   AdvisoryImportReport report;
+
+   BundleImportOutcome()
+   {
+      verified = false;
+      imported = false;
+      publisherChanged = false;
+      type = BundleType::FULL;
+      publisher[0] = 0;
+      sequence = 0;
+   }
+};
+
+shared_ptr<AdvisoryDataset> GetAdvisoryDataset();
+void LoadAdvisoryDataset();
+bool GetBundleImportHistory(StructArray<BundleImportRecord> *history);
+bool GetLastImportedBundle(BundleType type, const wchar_t *packId, BundleImportRecord *record);
+bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleImportOutcome *outcome);
 
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);
 int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *session);

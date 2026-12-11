@@ -24,6 +24,78 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.35 to 71.36
+ */
+static bool H_UpgradeFromV35()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE assess_bundles ("
+      L"   id integer not null,"
+      L"   bundle_type char(1) not null,"
+      L"   publisher varchar(63) not null,"
+      L"   pack_id varchar(127) null,"
+      L"   bundle_sequence $SQL:INT64 not null,"
+      L"   key_id varchar(32) not null,"
+      L"   creation_time integer not null,"
+      L"   import_time integer not null,"
+      L"   user_id integer not null,"
+      L"   forced char(1) not null,"
+      L"   result char(1) not null,"
+      L"   record_count integer not null,"
+      L"   skipped_count integer not null,"
+      L"   report $SQL:TEXT null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE vuln_vendors ("
+      L"   id varchar(63) not null,"
+      L"   name varchar(255) not null,"
+      L"   definition $SQL:TEXT not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE vuln_platforms ("
+      L"   id varchar(63) not null,"
+      L"   vendor varchar(63) null,"
+      L"   name varchar(127) null,"
+      L"   version_scheme varchar(31) not null,"
+      L"   config_dialect varchar(31) null,"
+      L"   definition $SQL:TEXT not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE vuln_records ("
+      L"   id varchar(127) not null,"
+      L"   rev integer not null,"
+      L"   title varchar(255) null,"
+      L"   published integer not null,"
+      L"   modified integer not null,"
+      L"   cvss_score integer not null,"
+      L"   cvss_vector varchar(127) null,"
+      L"   withdrawn char(1) not null,"
+      L"   definition $SQL:TEXT not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE vuln_affects ("
+      L"   record_id varchar(127) not null,"
+      L"   aid varchar(127) not null,"
+      L"   platform varchar(63) not null,"
+      L"   status char(1) not null,"
+      L"   quality char(1) not null,"
+      L"   conditional char(1) not null,"
+      L"   PRIMARY KEY(record_id,aid))"));
+   CHK_EXEC(SQLQuery(L"CREATE INDEX idx_vuln_affects_platform ON vuln_affects(platform)"));
+
+   CHK_EXEC(CreateConfigParam(L"Assessment.Import.MaxSkippedRecords", L"1",
+         L"Maximum share of vulnerability records that can be left out as invalid when advisory bundle is imported. Bundle with larger share of invalid records is rejected.",
+         L"%", 'I', true, false, false, false));
+
+   CHK_EXEC(SetMinorSchemaVersion(36));
+   return true;
+}
+
+/**
  * Upgrade from 71.34 to 71.35
  */
 static bool H_UpgradeFromV34()
@@ -942,6 +1014,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 35, 71, 36, H_UpgradeFromV35 },
    { 34, 71, 35, H_UpgradeFromV34 },
    { 33, 71, 34, H_UpgradeFromV33 },
    { 32, 71, 33, H_UpgradeFromV32 },

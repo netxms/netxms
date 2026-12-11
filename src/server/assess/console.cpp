@@ -449,6 +449,135 @@ static void HandleVerifyCommand(ServerConsole *console, const wchar_t *arg)
 }
 
 /**
+ * Console command "assess import [force] <file>": import assessment bundle. With "force" bundle is imported even
+ * if its sequence number is not greater than that of the bundle imported last.
+ */
+static void HandleImportCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t buffer[256];
+   const wchar_t *next = ExtractWord(arg, buffer);
+   bool force = IsCommand(L"FORCE", buffer, 5);
+
+   wchar_t fileName[MAX_PATH];
+   wcslcpy(fileName, force ? next : arg, MAX_PATH);
+   TrimW(fileName);
+   if (fileName[0] == 0)
+   {
+      console->print(L"Usage: assess import [force] <file>\n");
+      return;
+   }
+
+   BundleImportOutcome outcome;
+   if (ImportBundle(fileName, force, 0, &outcome))
+      console->printf(L"Bundle of publisher \"%s\" with sequence number " INT64_FMT L" imported\n", outcome.publisher, outcome.sequence);
+   else
+      console->printf(L"Bundle is not imported (%s)\n", outcome.message.cstr());
+   if (!outcome.verified)
+      return;
+
+   const AdvisoryImportReport& report = outcome.report;
+   if (report.records.total + report.platforms.total + report.vendors.total > 0)
+   {
+      console->printf(L"   Vendors:               %d (%d left out as invalid)\n", report.vendors.total, report.vendors.skipped);
+      console->printf(L"   Firmware platforms:    %d (%d left out as invalid, %d with unknown version scheme)\n", report.platforms.total, report.platforms.skipped, report.disabledPlatforms);
+      console->printf(L"   Vulnerability records: %d (%d left out as invalid)\n", report.records.total, report.records.skipped);
+      if (report.unsupportedEntries > 0)
+         console->printf(L"   %d affects entries have target that is not supported and are left out\n", report.unsupportedEntries);
+   }
+   for(int i = 0; i < report.messages.size(); i++)
+      console->printf(L"   %s\n", report.messages.get(i));
+   if (report.droppedMessages > 0)
+      console->printf(L"   ... and %d more messages\n", report.droppedMessages);
+}
+
+/**
+ * Console command "assess bundles": show history of bundle import, latest first
+ */
+static void HandleBundlesCommand(ServerConsole *console)
+{
+   StructArray<BundleImportRecord> history(0, 64);
+   if (!GetBundleImportHistory(&history))
+   {
+      console->print(L"Database failure\n");
+      return;
+   }
+
+   for(int i = 0; i < history.size(); i++)
+   {
+      const BundleImportRecord *r = history.get(i);
+      console->printf(L"[%u] %s  %-8s  %s%s%s, sequence " INT64_FMT L", created %s, key %s, user [%u], %d records (%d left out)%s\n", r->id,
+         FormatTimestamp(r->importTime).cstr(), r->imported ? L"imported" : L"rejected", BundleTypeName(r->type),
+         (r->type == BundleType::POLICY_PACK) ? L" " : L" from ", (r->type == BundleType::POLICY_PACK) ? r->packId : r->publisher,
+         r->sequence, FormatTimestamp(r->creationTime).cstr(), r->keyId, r->userId, r->recordCount, r->skippedCount,
+         r->forced ? L", rollback protection turned off" : L"");
+   }
+   console->printf(L"%d records\n", history.size());
+}
+
+/**
+ * Console command "assess advisories": show summary of advisory dataset in use
+ */
+static void HandleAdvisoriesCommand(ServerConsole *console)
+{
+   BundleImportRecord last;
+   if (GetLastImportedBundle(BundleType::FULL, L"", &last) && (last.id != 0))
+      console->printf(L"Advisory data from publisher \"%s\", sequence number " INT64_FMT L", created %s, imported %s\n",
+         last.publisher, last.sequence, FormatTimestamp(last.creationTime).cstr(), FormatTimestamp(last.importTime).cstr());
+   else
+      console->print(L"No advisory bundle was imported\n");
+
+   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   console->printf(L"%d vulnerability records with %d affects entries, %d firmware platforms and %d vendors defined by the bundle\n",
+      dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size(), dataset->getVendors().size());
+
+   StringList platforms = dataset->getIndexedPlatforms();
+   platforms.sort();
+   for(int i = 0; i < platforms.size(); i++)
+      console->printf(L"   %-24s %d entries\n", platforms.get(i), dataset->getEntriesForPlatform(platforms.get(i))->size());
+
+   dataset->getPlatforms().forEach(
+      [console] (const wchar_t *id, const AdvisoryPlatform *platform)
+      {
+         if (!platform->enabled)
+            console->printf(L"   %-24s disabled (version scheme \"%s\" is not known)\n", id, platform->schemeName.cstr());
+         return _CONTINUE;
+      });
+}
+
+/**
+ * Console command "assess advisory <record ID>": show vulnerability record
+ */
+static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t id[256];
+   ExtractWord(arg, id);
+   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   const VulnRecord *record = dataset->findRecord(id);
+   if (record == nullptr)
+   {
+      console->print(L"Vulnerability record not found\n");
+      return;
+   }
+
+   console->printf(L"%s (revision %d%s): %s\n", record->getId(), record->getRevision(), record->isWithdrawn() ? L", withdrawn" : L"", record->getTitle());
+   if (record->getCvssScore() >= 0)
+      console->printf(L"   CVSS score %d.%d (%s)\n", record->getCvssScore() / 10, record->getCvssScore() % 10, record->getCvssVector());
+   for(int i = 0; i < record->getAffects().size(); i++)
+   {
+      const AffectsEntry *entry = record->getAffects().get(i);
+      console->printf(L"   %s: %s on platform %s, quality %s%s, %d versions, %d version ranges, %d model matchers\n", entry->aid.cstr(),
+         entry->notAffected ? L"not affected" : L"affected", entry->platform.cstr(), AdvisoryQualityName(entry->quality),
+         entry->conditional ? L", conditional" : L"", entry->versions.size(), entry->ranges.size(), entry->models.size());
+   }
+   if (record->getSkippedEntryCount() > 0)
+      console->printf(L"   %d affects entries with target that is not supported\n", record->getSkippedEntryCount());
+
+   char *text = json_dumps(record->getJson(), JSON_INDENT(3));
+   console->printf(L"%hs\n", text);
+   MemFree(text);
+}
+
+/**
  * Process server console command
  */
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
@@ -516,6 +645,22 @@ bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
    else if (IsCommand(L"VERIFY", buffer, 1))
    {
       HandleVerifyCommand(console, arg);
+   }
+   else if (IsCommand(L"IMPORT", buffer, 1))
+   {
+      HandleImportCommand(console, arg);
+   }
+   else if (IsCommand(L"BUNDLES", buffer, 1))
+   {
+      HandleBundlesCommand(console);
+   }
+   else if (IsCommand(L"ADVISORIES", buffer, 10))
+   {
+      HandleAdvisoriesCommand(console);
+   }
+   else if (IsCommand(L"ADVISORY", buffer, 2))
+   {
+      HandleAdvisoryCommand(console, arg);
    }
    else
    {

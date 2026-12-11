@@ -1,0 +1,464 @@
+/*
+** NetXMS - Network Management System
+** Copyright (C) 2003-2026 Raden Solutions
+**
+** This program is free software; you can redistribute it and/or modify
+** it under the terms of the GNU General Public License as published by
+** the Free Software Foundation; either version 2 of the License, or
+** (at your option) any later version.
+**
+** This program is distributed in the hope that it will be useful,
+** but WITHOUT ANY WARRANTY; without even the implied warranty of
+** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+** GNU General Public License for more details.
+**
+** You should have received a copy of the GNU General Public License
+** along with this program; if not, write to the Free Software
+** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+**
+** File: advstore.cpp
+**
+**/
+
+#include "assess.h"
+
+/**
+ * Advisory dataset in use. Dataset is never changed: import builds a new one and replaces the pointer,
+ * so a dataset obtained from here can be used without locking for as long as the pointer is held.
+ */
+static shared_ptr<AdvisoryDataset> s_dataset = make_shared<AdvisoryDataset>();
+static Mutex s_datasetLock(MutexType::FAST);
+
+/**
+ * Lock that makes imports run one at a time
+ */
+static Mutex s_importLock;
+
+/**
+ * Get advisory dataset in use
+ */
+shared_ptr<AdvisoryDataset> GetAdvisoryDataset()
+{
+   LockGuard lockGuard(s_datasetLock);
+   return s_dataset;
+}
+
+/**
+ * Load definitions selected by given query (single column with JSON document) into dataset. Returns
+ * number of definitions that were not accepted.
+ */
+static int LoadDefinitions(DB_HANDLE hdb, const wchar_t *query, const wchar_t *description, const std::function<bool (json_t*, StringBuffer*)>& handler)
+{
+   int rejected = 0;
+   DB_UNBUFFERED_RESULT hResult = DBSelectUnbuffered(hdb, query);
+   if (hResult == nullptr)
+      return 0;
+
+   while(DBFetch(hResult))
+   {
+      char *text = DBGetFieldUTF8(hResult, 0, nullptr, 0);
+      json_error_t jsonError;
+      json_t *json = (text != nullptr) ? json_loads(text, 0, &jsonError) : nullptr;
+      MemFree(text);
+
+      StringBuffer error;
+      if ((json == nullptr) || !handler(json, &error))
+      {
+         // Stored data was valid when it was imported; this can happen only after change of server version
+         if (rejected++ < 10)
+            nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"Stored %s cannot be loaded (%s)", description, (json != nullptr) ? error.cstr() : L"not a valid JSON document");
+      }
+      json_decref(json);
+   }
+   DBFreeResult(hResult);
+   return rejected;
+}
+
+/**
+ * Load advisory dataset from database
+ */
+void LoadAdvisoryDataset()
+{
+   auto dataset = make_shared<AdvisoryDataset>();
+   AdvisoryDataset *d = dataset.get();
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   int rejected = LoadDefinitions(hdb, L"SELECT definition FROM vuln_vendors", L"vendor", [d] (json_t *json, StringBuffer *error) { return d->addVendor(json, error); });
+   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_platforms", L"firmware platform", [d] (json_t *json, StringBuffer *error) { return d->addPlatform(json, error); });
+   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_records", L"vulnerability record", [d] (json_t *json, StringBuffer *error) { return d->addRecord(json, error); });
+   DBConnectionPoolReleaseConnection(hdb);
+
+   if (rejected > 0)
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"%d stored vendors, firmware platforms and vulnerability records were not loaded", rejected);
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Advisory dataset loaded (%d vulnerability records with %d affects entries, %d firmware platforms)",
+      dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size());
+
+   LockGuard lockGuard(s_datasetLock);
+   s_dataset = dataset;
+}
+
+/**
+ * Bind JSON document as text; statement owns the text
+ */
+static inline void BindDefinition(DB_STATEMENT hStmt, int pos, json_t *json)
+{
+   DBBind(hStmt, pos, DB_SQLTYPE_TEXT, DB_CTYPE_UTF8_STRING, json_dumps(json, JSON_COMPACT), DB_BIND_DYNAMIC);
+}
+
+/**
+ * Replace stored advisory dataset with given one (within transaction started by caller)
+ */
+static bool SaveAdvisoryDataset(DB_HANDLE hdb, const AdvisoryDataset& dataset)
+{
+   if (!DBQuery(hdb, L"DELETE FROM vuln_affects") || !DBQuery(hdb, L"DELETE FROM vuln_records") ||
+       !DBQuery(hdb, L"DELETE FROM vuln_platforms") || !DBQuery(hdb, L"DELETE FROM vuln_vendors"))
+      return false;
+
+   bool success = true;
+
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO vuln_vendors (id,name,definition) VALUES (?,?,?)", true);
+   if (hStmt == nullptr)
+      return false;
+   dataset.getVendors().forEach(
+      [hStmt, &success] (const wchar_t *id, const AdvisoryVendor *vendor)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, vendor->id, DB_BIND_STATIC);
+         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, vendor->name, DB_BIND_STATIC, 255);
+         BindDefinition(hStmt, 3, vendor->json);
+         success = DBExecute(hStmt);
+         return success ? _CONTINUE : _STOP;
+      });
+   DBFreeStatement(hStmt);
+   if (!success)
+      return false;
+
+   hStmt = DBPrepare(hdb, L"INSERT INTO vuln_platforms (id,vendor,name,version_scheme,config_dialect,definition) VALUES (?,?,?,?,?,?)", true);
+   if (hStmt == nullptr)
+      return false;
+   dataset.getPlatforms().forEach(
+      [hStmt, &success] (const wchar_t *id, const AdvisoryPlatform *platform)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, platform->id, DB_BIND_STATIC);
+         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, platform->vendor, DB_BIND_STATIC);
+         DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, platform->name, DB_BIND_STATIC, 127);
+         DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, platform->schemeName, DB_BIND_STATIC, 31);
+         DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, platform->configDialectName, DB_BIND_STATIC, 31);
+         BindDefinition(hStmt, 6, platform->json);
+         success = DBExecute(hStmt);
+         return success ? _CONTINUE : _STOP;
+      });
+   DBFreeStatement(hStmt);
+   if (!success)
+      return false;
+
+   hStmt = DBPrepare(hdb, L"INSERT INTO vuln_records (id,rev,title,published,modified,cvss_score,cvss_vector,withdrawn,definition) VALUES (?,?,?,?,?,?,?,?,?)", true);
+   if (hStmt == nullptr)
+      return false;
+   DB_STATEMENT hStmtAffects = DBPrepare(hdb, L"INSERT INTO vuln_affects (record_id,aid,platform,status,quality,conditional) VALUES (?,?,?,?,?,?)", true);
+   if (hStmtAffects == nullptr)
+   {
+      DBFreeStatement(hStmt);
+      return false;
+   }
+   dataset.getRecords().forEach(
+      [hStmt, hStmtAffects, &success] (const wchar_t *id, const VulnRecord *record)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, record->getId(), DB_BIND_STATIC);
+         DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, record->getRevision());
+         DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, record->getTitle(), DB_BIND_STATIC, 255);
+         DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(record->getPublicationTime()));
+         DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(record->getModificationTime()));
+         DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, record->getCvssScore());
+         DBBind(hStmt, 7, DB_SQLTYPE_VARCHAR, record->getCvssVector(), DB_BIND_STATIC, 127);
+         DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, record->isWithdrawn() ? L"1" : L"0", DB_BIND_STATIC);
+         BindDefinition(hStmt, 9, record->getJson());
+         success = DBExecute(hStmt);
+         for(int i = 0; success && (i < record->getAffects().size()); i++)
+         {
+            const AffectsEntry *entry = record->getAffects().get(i);
+            wchar_t quality[2] = { static_cast<wchar_t>(L'0' + static_cast<int>(entry->quality)), 0 };
+            DBBind(hStmtAffects, 1, DB_SQLTYPE_VARCHAR, record->getId(), DB_BIND_STATIC);
+            DBBind(hStmtAffects, 2, DB_SQLTYPE_VARCHAR, entry->aid, DB_BIND_STATIC);
+            DBBind(hStmtAffects, 3, DB_SQLTYPE_VARCHAR, entry->platform, DB_BIND_STATIC);
+            DBBind(hStmtAffects, 4, DB_SQLTYPE_VARCHAR, entry->notAffected ? L"1" : L"0", DB_BIND_STATIC);
+            DBBind(hStmtAffects, 5, DB_SQLTYPE_VARCHAR, quality, DB_BIND_TRANSIENT);
+            DBBind(hStmtAffects, 6, DB_SQLTYPE_VARCHAR, entry->conditional ? L"1" : L"0", DB_BIND_STATIC);
+            success = DBExecute(hStmtAffects);
+         }
+         return success ? _CONTINUE : _STOP;
+      });
+   DBFreeStatement(hStmt);
+   DBFreeStatement(hStmtAffects);
+   return success;
+}
+
+#define HISTORY_COLUMNS L"id,bundle_type,publisher,pack_id,bundle_sequence,key_id,creation_time,import_time,user_id,forced,result,record_count,skipped_count"
+
+/**
+ * Read record of import history from query result
+ */
+static void ReadHistoryRecord(DB_RESULT hResult, int row, BundleImportRecord *record)
+{
+   record->id = DBGetFieldUInt32(hResult, row, 0);
+   record->type = static_cast<BundleType>(DBGetFieldInt32(hResult, row, 1));
+   DBGetField(hResult, row, 2, record->publisher, MAX_BUNDLE_PUBLISHER_LENGTH);
+   DBGetField(hResult, row, 3, record->packId, MAX_BUNDLE_PACK_ID_LENGTH);
+   record->sequence = DBGetFieldInt64(hResult, row, 4);
+   DBGetField(hResult, row, 5, record->keyId, BUNDLE_KEY_ID_LENGTH + 1);
+   record->creationTime = static_cast<time_t>(DBGetFieldUInt32(hResult, row, 6));
+   record->importTime = static_cast<time_t>(DBGetFieldUInt32(hResult, row, 7));
+   record->userId = DBGetFieldUInt32(hResult, row, 8);
+   record->forced = (DBGetFieldInt32(hResult, row, 9) != 0);
+   record->imported = (DBGetFieldInt32(hResult, row, 10) == 0);
+   record->recordCount = DBGetFieldInt32(hResult, row, 11);
+   record->skippedCount = DBGetFieldInt32(hResult, row, 12);
+}
+
+/**
+ * Get history of bundle import, latest first
+ */
+bool GetBundleImportHistory(StructArray<BundleImportRecord> *history)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, L"SELECT " HISTORY_COLUMNS L" FROM assess_bundles ORDER BY id DESC");
+   if (hResult != nullptr)
+   {
+      int count = DBGetNumRows(hResult);
+      for(int i = 0; i < count; i++)
+      {
+         BundleImportRecord record;
+         ReadHistoryRecord(hResult, i, &record);
+         history->add(record);
+      }
+      DBFreeResult(hResult);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return hResult != nullptr;
+}
+
+/**
+ * Get the bundle of given type (and given pack for policy packs) that was imported last, among bundles of
+ * given publisher or among bundles of all publishers if publisher is not given. Returns false on database
+ * failure; ID in the record is 0 if there is no such bundle.
+ */
+static bool FindLastImportedBundle(BundleType type, const wchar_t *packId, const wchar_t *publisher, BundleImportRecord *record)
+{
+   memset(record, 0, sizeof(BundleImportRecord));
+
+   StringBuffer query(L"SELECT " HISTORY_COLUMNS L" FROM assess_bundles WHERE bundle_type=? AND result='0'");
+   if (type == BundleType::POLICY_PACK)
+      query.append(L" AND pack_id=?");
+   if (publisher != nullptr)
+      query.append(L" AND publisher=?");
+   query.append(L" ORDER BY id DESC");
+
+   bool success = false;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, query);
+   if (hStmt != nullptr)
+   {
+      wchar_t typeText[2] = { static_cast<wchar_t>(L'0' + static_cast<int>(type)), 0 };
+      int pos = 1;
+      DBBind(hStmt, pos++, DB_SQLTYPE_VARCHAR, typeText, DB_BIND_STATIC);
+      if (type == BundleType::POLICY_PACK)
+         DBBind(hStmt, pos++, DB_SQLTYPE_VARCHAR, packId, DB_BIND_STATIC);
+      if (publisher != nullptr)
+         DBBind(hStmt, pos++, DB_SQLTYPE_VARCHAR, publisher, DB_BIND_STATIC);
+      DB_RESULT hResult = DBSelectPrepared(hStmt);
+      if (hResult != nullptr)
+      {
+         if (DBGetNumRows(hResult) > 0)
+            ReadHistoryRecord(hResult, 0, record);
+         DBFreeResult(hResult);
+         success = true;
+      }
+      DBFreeStatement(hStmt);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
+ * Get the bundle of given type (and given pack for policy packs) that was imported last: the one data
+ * in use came from. Returns false on database failure; ID in the record is 0 if nothing was imported.
+ */
+bool GetLastImportedBundle(BundleType type, const wchar_t *packId, BundleImportRecord *record)
+{
+   return FindLastImportedBundle(type, packId, nullptr, record);
+}
+
+/**
+ * Add record to import history (within transaction started by caller, or as single statement)
+ */
+static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_t userId, bool forced, const BundleImportOutcome& outcome)
+{
+   uint32_t id = 1;
+   DB_RESULT hResult = DBSelect(hdb, L"SELECT max(id) FROM assess_bundles");
+   if (hResult == nullptr)
+      return false;
+   if (DBGetNumRows(hResult) > 0)
+      id = DBGetFieldUInt32(hResult, 0, 0) + 1;
+   DBFreeResult(hResult);
+
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO assess_bundles (" HISTORY_COLUMNS L",report) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+   if (hStmt == nullptr)
+      return false;
+
+   wchar_t typeText[2] = { static_cast<wchar_t>(L'0' + static_cast<int>(bundle.getType())), 0 };
+   json_t *report = outcome.report.toJson();
+   if (!outcome.imported)
+      json_object_set_new(report, "error", json_string_w(outcome.message));
+
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, id);
+   DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, typeText, DB_BIND_STATIC);
+   DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, bundle.getPublisher(), DB_BIND_STATIC);
+   DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, bundle.getPackId(), DB_BIND_STATIC);
+   DBBind(hStmt, 5, DB_SQLTYPE_BIGINT, bundle.getSequence());
+   DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, bundle.getKeyId(), DB_BIND_STATIC);
+   DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(bundle.getCreationTime()));
+   DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(time(nullptr)));
+   DBBind(hStmt, 9, DB_SQLTYPE_INTEGER, userId);
+   DBBind(hStmt, 10, DB_SQLTYPE_VARCHAR, forced ? L"1" : L"0", DB_BIND_STATIC);
+   DBBind(hStmt, 11, DB_SQLTYPE_VARCHAR, outcome.imported ? L"0" : L"1", DB_BIND_STATIC);
+   DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, outcome.report.records.total);
+   DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, outcome.report.records.skipped);
+   BindDefinition(hStmt, 14, report);
+   bool success = DBExecute(hStmt);
+   DBFreeStatement(hStmt);
+   json_decref(report);
+   return success;
+}
+
+/**
+ * Check bundle and build advisory dataset from it. Returns nullptr and sets message if bundle cannot be imported.
+ */
+static AdvisoryDataset *PrepareDataset(SignedBundle *bundle, bool force, BundleImportOutcome *outcome)
+{
+   if (bundle->getType() != BundleType::FULL)
+   {
+      outcome->message.appendFormattedString(L"import of bundles of type \"%s\" is not supported", BundleTypeName(bundle->getType()));
+      return nullptr;
+   }
+
+   // Rollback protection: bundle should be newer than the bundle of the same publisher that was imported last,
+   // also when bundles of other publishers were imported since then
+   BundleImportRecord last, lastOfPublisher;
+   if (!GetLastImportedBundle(bundle->getType(), bundle->getPackId(), &last) ||
+       !FindLastImportedBundle(bundle->getType(), bundle->getPackId(), bundle->getPublisher(), &lastOfPublisher))
+   {
+      outcome->message.append(L"database failure");
+      return nullptr;
+   }
+   if ((lastOfPublisher.id != 0) && (bundle->getSequence() <= lastOfPublisher.sequence) && !force)
+   {
+      outcome->message.appendFormattedString(L"sequence number " INT64_FMT L" is not greater than sequence number " INT64_FMT L" of the bundle of this publisher imported last",
+         bundle->getSequence(), lastOfPublisher.sequence);
+      return nullptr;
+   }
+   outcome->publisherChanged = (last.id != 0) && (wcscmp(last.publisher, bundle->getPublisher()) != 0);
+
+   ByteStream vendors(0), platforms(0), records(0);
+   if (!bundle->readMember("vendors.jsonl", &vendors) || !bundle->readMember("platforms.jsonl", &platforms) || !bundle->readMember("vulns.jsonl", &records))
+   {
+      outcome->message.append(bundle->getErrorText());
+      return nullptr;
+   }
+
+   AdvisoryDataset *dataset = BuildAdvisoryDataset(vendors, platforms, records, &outcome->report);
+
+   // Check content of the remaining members as well, so that a bundle with damaged member is not accepted
+   for(int i = 0; i < bundle->getMembers().size(); i++)
+   {
+      const char *name = bundle->getMembers().get(i)->name;
+      if (!strcmp(name, "vendors.jsonl") || !strcmp(name, "platforms.jsonl") || !strcmp(name, "vulns.jsonl"))
+         continue;
+
+      ByteStream content(0);
+      if (!bundle->readMember(name, &content))
+      {
+         outcome->message.append(bundle->getErrorText());
+         delete dataset;
+         return nullptr;
+      }
+      if (bundle->getMembers().get(i)->records > 0)
+      {
+         StringBuffer note;
+         note.appendFormattedString(L"%hs: " INT64_FMT L" records are not imported (not supported by this version of the server)", name, bundle->getMembers().get(i)->records);
+         outcome->report.messages.add(note);
+      }
+   }
+
+   int32_t maxSkipped = ConfigReadInt(L"Assessment.Import.MaxSkippedRecords", 1);
+   if (static_cast<int64_t>(outcome->report.records.skipped) * 100 > static_cast<int64_t>(outcome->report.records.total) * maxSkipped)
+   {
+      outcome->message.appendFormattedString(L"%d of %d vulnerability records are not valid, which is more than %d%% allowed",
+         outcome->report.records.skipped, outcome->report.records.total, maxSkipped);
+      delete dataset;
+      return nullptr;
+   }
+   return dataset;
+}
+
+/**
+ * Import bundle from file. Bundle that is not authentic (not an archive in accepted form, not signed with
+ * enabled key from trust store, manifest that does not match the key) leaves no trace except log record.
+ * Authentic bundle is recorded in import history whether it was imported or rejected.
+ */
+bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleImportOutcome *outcome)
+{
+   LockGuard lockGuard(s_importLock);
+
+   SignedBundle bundle;
+   if (!OpenTrustedBundle(fileName, &bundle, &outcome->message))
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"Assessment bundle offered for import by user [%u] is not accepted (%s)", userId, outcome->message.cstr());
+      return false;
+   }
+   outcome->verified = true;
+   outcome->type = bundle.getType();
+   wcslcpy(outcome->publisher, bundle.getPublisher(), MAX_BUNDLE_PUBLISHER_LENGTH);
+   outcome->sequence = bundle.getSequence();
+
+   shared_ptr<AdvisoryDataset> dataset(PrepareDataset(&bundle, force, outcome));
+   outcome->imported = (dataset != nullptr);
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = DBBegin(hdb);
+   if (success)
+   {
+      success = ((dataset == nullptr) || SaveAdvisoryDataset(hdb, *dataset)) && SaveHistoryRecord(hdb, bundle, userId, force, *outcome);
+      if (success)
+         success = DBCommit(hdb);
+      else
+         DBRollback(hdb);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+
+   if (!success)
+   {
+      if (outcome->imported)
+      {
+         outcome->imported = false;
+         outcome->message.append(L"database failure");
+      }
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"Import of %s bundle of publisher \"%s\" with sequence number " INT64_FMT L" failed (database failure)",
+         BundleTypeName(bundle.getType()), bundle.getPublisher(), bundle.getSequence());
+      return false;
+   }
+
+   if (!outcome->imported)
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"Import of %s bundle of publisher \"%s\" with sequence number " INT64_FMT L" by user [%u] rejected (%s)",
+         BundleTypeName(bundle.getType()), bundle.getPublisher(), bundle.getSequence(), userId, outcome->message.cstr());
+      return false;
+   }
+
+   s_datasetLock.lock();
+   s_dataset = dataset;
+   s_datasetLock.unlock();
+
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Full advisory bundle of publisher \"%s\" with sequence number " INT64_FMT L" imported by user [%u]%s%s (%d vulnerability records, %d left out as invalid)",
+      bundle.getPublisher(), bundle.getSequence(), userId, force ? L" with rollback protection turned off" : L"",
+      outcome->publisherChanged ? L", publisher of advisory data changed" : L"", outcome->report.records.total - outcome->report.records.skipped, outcome->report.records.skipped);
+   return true;
+}

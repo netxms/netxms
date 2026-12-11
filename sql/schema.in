@@ -4306,3 +4306,83 @@ CREATE TABLE assess_trusted_keys
    creation_time integer not null,
    PRIMARY KEY(key_id)
 ) TABLE_TYPE;
+
+/**
+ * History of import of assessment bundles
+ */
+CREATE TABLE assess_bundles
+(
+   id integer not null,
+   bundle_type char(1) not null,  // 0 = full, 1 = enrichment, 2 = policy pack
+   publisher varchar(63) not null,
+   pack_id varchar(127) null,
+   bundle_sequence SQL_INT64 not null,
+   key_id varchar(32) not null,
+   creation_time integer not null,
+   import_time integer not null,
+   user_id integer not null,
+   forced char(1) not null,
+   result char(1) not null,  // 0 = imported, 1 = rejected
+   record_count integer not null,
+   skipped_count integer not null,
+   report SQL_TEXT null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
+ * Vendors of firmware platforms (from imported advisory bundle)
+ */
+CREATE TABLE vuln_vendors
+(
+   id varchar(63) not null,
+   name varchar(255) not null,
+   definition SQL_TEXT not null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
+ * Firmware platforms (from imported advisory bundle)
+ */
+CREATE TABLE vuln_platforms
+(
+   id varchar(63) not null,
+   vendor varchar(63) null,
+   name varchar(127) null,
+   version_scheme varchar(31) not null,
+   config_dialect varchar(31) null,
+   definition SQL_TEXT not null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
+ * Vulnerability records (from imported advisory bundle)
+ */
+CREATE TABLE vuln_records
+(
+   id varchar(127) not null,
+   rev integer not null,
+   title varchar(255) null,
+   published integer not null,
+   modified integer not null,
+   cvss_score integer not null,  // highest CVSS score multiplied by 10, -1 = no score
+   cvss_vector varchar(127) null,
+   withdrawn char(1) not null,
+   definition SQL_TEXT not null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
+ * Affects entries of vulnerability records
+ */
+CREATE TABLE vuln_affects
+(
+   record_id varchar(127) not null,
+   aid varchar(127) not null,
+   platform varchar(63) not null,
+   status char(1) not null,  // 0 = affected, 1 = not affected
+   quality char(1) not null,  // 0 = curated, 1 = vendor CSAF, 2 = vendor CNA, 3 = third party CNA, 4 = NVD
+   conditional char(1) not null,
+   PRIMARY KEY(record_id,aid)
+) TABLE_TYPE;
+
+CREATE INDEX idx_vuln_affects_platform ON vuln_affects(platform);
