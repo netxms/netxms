@@ -58,12 +58,16 @@ protected:
    uint32_t m_bindUserId;
    bool m_resetPending;
    bool m_identityMismatch;   // Identity attributes in certificate do not match agent data
+   bool m_certificateMapped;  // Node was found by agent certificate
+   bool m_addressMismatch;    // Source address does not match primary IP address of node found by certificate
    shared_ptr<AgentTunnel> m_replacedTunnel; // Tunnel that was replaced by this tunnel
 
    void processCertificateRequest(NXCPMessage *request);
 
    uint32_t initiateCertificateRequest(const uuid& nodeGuid, uint32_t userId);
    uint32_t bindWithCertificateMapping(Node& node, uint32_t userId, CertificateMappingMethod mappingMethod);
+   void checkCertificateIdentity();
+   void checkSourceAddress();
 
    virtual bool processCustomMessage(NXCPMessage *msg) override;
    virtual void onSetupDataReceived() override;
@@ -72,10 +76,10 @@ protected:
 
 public:
    static shared_ptr<InboundAgentTunnel> create(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddress& addr, uint32_t nodeId,
-            int32_t zoneUIN, const AgentCertificateInfo& certificate, BackgroundSocketPollerHandle *socketPoller);
+            int32_t zoneUIN, const AgentCertificateInfo& certificate, bool certificateMapped, BackgroundSocketPollerHandle *socketPoller);
 
    InboundAgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddress& addr, uint32_t nodeId, int32_t zoneUIN,
-            const AgentCertificateInfo& certificate, BackgroundSocketPollerHandle *socketPoller);
+            const AgentCertificateInfo& certificate, bool certificateMapped, BackgroundSocketPollerHandle *socketPoller);
 
    shared_ptr<InboundAgentTunnel> self() { return static_pointer_cast<InboundAgentTunnel>(m_self.lock()); }
 
@@ -87,6 +91,7 @@ public:
 
    bool isResetPending() const { return m_resetPending; }
    bool isIdentityMismatch() const { return m_identityMismatch; }
+   bool isAddressMismatch() const { return m_addressMismatch; }
 };
 
 /**

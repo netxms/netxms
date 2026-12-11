@@ -94,6 +94,9 @@ int H_AgentTunnelBind(Context *context)
       case RCC_CERT_MAPPING_CONFLICT:
          context->setErrorResponse("Certificate mapping data is already used by another node");
          return 409;
+      case RCC_TUNNEL_ADDRESS_MISMATCH:
+         context->setErrorResponse("Tunnel source address does not match primary IP address of the node");
+         return 409;
       case RCC_INVALID_ARGUMENT:
          context->setErrorResponse("Agent certificate does not provide data for selected mapping method");
          return 400;

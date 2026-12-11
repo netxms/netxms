@@ -512,15 +512,15 @@ void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args)
    {
       output.add(
                L"\n\x1b[1mUNBOUND TUNNELS\x1b[0m\n"
-               L" ID  | EP  | IDM | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
-               L"-----+-----+-----+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n");
+               L" ID  | EP  | IDM | ADM | Peer IP Address          | System Name              | Hostname                 | Platform Name    | Agent Version | Agent Build Tag\n"
+               L"-----+-----+-----+-----+--------------------------+--------------------------+--------------------------+------------------+---------------+------------------------------------\n");
       for(const shared_ptr<InboundAgentTunnel>& t : s_unboundTunnels)
       {
          if (!MatchTunnel(*t, tokens))
             continue;
          wchar_t ipAddrBuffer[64];
-         nx_swprintf(row, 16384, L"%4d | %-3s | %-3s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
-                  t->isIdentityMismatch() ? L"YES" : L"NO",
+         nx_swprintf(row, 16384, L"%4d | %-3s | %-3s | %-3s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
+                  t->isIdentityMismatch() ? L"YES" : L"NO", t->isAddressMismatch() ? L"YES" : L"NO",
                   t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
          row[16383] = 0;
          output.add(row);
@@ -533,12 +533,32 @@ void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args)
 }
 
 /**
+ * Check if tunnel source address conflicts with primary IP address of the node. Always false when server configuration
+ * variable AgentTunnels.CheckSourceAddress is off. Connections from loopback address (agent on server host) and nodes
+ * without valid unicast primary IP address are not checked.
+ */
+static bool IsTunnelAddressMismatch(const InetAddress& nodeAddress, const InetAddress& tunnelAddress)
+{
+   if (!ConfigReadBoolean(L"AgentTunnels.CheckSourceAddress", false))
+      return false;
+
+   if (tunnelAddress.isLoopback() || !nodeAddress.isValidUnicast())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 6, L"Tunnel source address check skipped (tunnel address %s, node address %s)",
+               tunnelAddress.toString().cstr(), nodeAddress.toString().cstr());
+      return false;
+   }
+
+   return !nodeAddress.equals(tunnelAddress);
+}
+
+/**
  * Create shared tunnel object
  */
 shared_ptr<InboundAgentTunnel> InboundAgentTunnel::create(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddress& addr, uint32_t nodeId,
-         int32_t zoneUIN, const AgentCertificateInfo& certificate, BackgroundSocketPollerHandle *socketPoller)
+         int32_t zoneUIN, const AgentCertificateInfo& certificate, bool certificateMapped, BackgroundSocketPollerHandle *socketPoller)
 {
-   shared_ptr<InboundAgentTunnel> tunnel = make_shared<InboundAgentTunnel>(context, ssl, sock, addr, nodeId, zoneUIN, certificate, socketPoller);
+   shared_ptr<InboundAgentTunnel> tunnel = make_shared<InboundAgentTunnel>(context, ssl, sock, addr, nodeId, zoneUIN, certificate, certificateMapped, socketPoller);
    tunnel->m_self = tunnel;
    return tunnel;
 }
@@ -547,7 +567,7 @@ shared_ptr<InboundAgentTunnel> InboundAgentTunnel::create(SSL_CTX *context, SSL 
  * Inbound agent tunnel constructor
  */
 InboundAgentTunnel::InboundAgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddress& addr,
-         uint32_t nodeId, int32_t zoneUIN, const AgentCertificateInfo& certificate, BackgroundSocketPollerHandle *socketPoller)
+         uint32_t nodeId, int32_t zoneUIN, const AgentCertificateInfo& certificate, bool certificateMapped, BackgroundSocketPollerHandle *socketPoller)
          : AgentTunnel(context, ssl, sock, addr, nodeId, zoneUIN, socketPoller)
 {
    m_certificateSubject = certificate.subject.isEmpty() ? nullptr : MemCopyString(certificate.subject.cstr());
@@ -563,6 +583,8 @@ InboundAgentTunnel::InboundAgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, 
    m_bindUserId = 0;
    m_resetPending = false;
    m_identityMismatch = false;
+   m_certificateMapped = certificateMapped;
+   m_addressMismatch = false;
    setCommandTimeout(g_agentCommandTimeout);
 }
 
@@ -620,12 +642,23 @@ static void BackgroundRenewCertificate(const shared_ptr<InboundAgentTunnel>& tun
 }
 
 /**
- * Validate agent identity attributes embedded into certificate against data provided by agent. On mismatch tunnel
- * is not attached to the node and stays unbound.
+ * Validate tunnel attached to node before it is registered. On failed validation tunnel is not attached
+ * to the node and stays unbound.
  */
 void InboundAgentTunnel::onSetupDataReceived()
 {
-   if ((m_nodeId == 0) || ((m_certificateHostname == nullptr) && m_certificateHardwareId.isNull()))
+   if (m_nodeId != 0)
+      checkCertificateIdentity();
+   if (m_nodeId != 0)
+      checkSourceAddress();
+}
+
+/**
+ * Validate agent identity attributes embedded into certificate against data provided by agent
+ */
+void InboundAgentTunnel::checkCertificateIdentity()
+{
+   if ((m_certificateHostname == nullptr) && m_certificateHardwareId.isNull())
       return;
 
    bool hardwareIdMismatch = !m_certificateHardwareId.isNull() && !m_certificateHardwareId.equals(m_hardwareId);
@@ -666,6 +699,39 @@ void InboundAgentTunnel::onSetupDataReceived()
       .post();
 
    m_identityMismatch = true;
+   m_nodeId = 0;
+}
+
+/**
+ * Validate source address of tunnel attached to node by certificate against primary IP address of the node
+ */
+void InboundAgentTunnel::checkSourceAddress()
+{
+   if (!m_certificateMapped)
+      return;
+
+   shared_ptr<NetObj> node = FindObjectById(m_nodeId, OBJECT_NODE);
+   if (node == nullptr)
+      return;
+
+   InetAddress nodeAddress = static_cast<Node&>(*node).getIpAddress();
+   if (!IsTunnelAddressMismatch(nodeAddress, m_address))
+      return;
+
+   nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+            L"Source address %s of tunnel from %s does not match primary IP address %s of node %s [%u], tunnel will not be bound to node",
+            m_address.toString().cstr(), getDisplayName(), nodeAddress.toString().cstr(), node->getName(), m_nodeId);
+
+   EventBuilder(EVENT_TUNNEL_ADDRESS_MISMATCH, m_nodeId)
+      .param(L"tunnelId", m_id)
+      .param(L"ipAddress", m_address)
+      .param(L"systemName", m_systemName)
+      .param(L"hostName", m_hostname)
+      .param(L"nodeIPAddress", nodeAddress)
+      .param(L"agentId", m_agentId)
+      .post();
+
+   m_addressMismatch = true;
    m_nodeId = 0;
 }
 
@@ -758,6 +824,15 @@ uint32_t InboundAgentTunnel::bind(uint32_t nodeId, uint32_t userId, CertificateM
    {
       debugPrintf(4, _T("Bind request rejected: node [%u] not found"), nodeId);
       return RCC_INVALID_OBJECT_ID;
+   }
+
+   // Tunnel bound to such node would be rejected on reconnect
+   InetAddress nodeAddress = static_cast<Node&>(*node).getIpAddress();
+   if (IsTunnelAddressMismatch(nodeAddress, m_address))
+   {
+      debugPrintf(4, L"Bind request rejected: tunnel source address %s does not match primary IP address %s of node %s [%u]",
+               m_address.toString().cstr(), nodeAddress.toString().cstr(), node->getName(), nodeId);
+      return RCC_TUNNEL_ADDRESS_MISMATCH;
    }
 
    if (!static_cast<Node&>(*node).getAgentId().isNull() && !static_cast<Node&>(*node).getAgentId().equals(m_agentId))
@@ -1090,6 +1165,7 @@ static void SetupTunnel(ConnectionRequest *request)
    shared_ptr<InboundAgentTunnel> tunnel;
    uint32_t nodeId = 0;
    int32_t zoneUIN = 0;
+   bool certificateMapped = false;
    X509 *cert = nullptr;
    AgentCertificateInfo certInfo;
    int version;
@@ -1298,6 +1374,7 @@ static void SetupTunnel(ConnectionRequest *request)
          }
       }
 
+      certificateMapped = (nodeId != 0);
       X509_free(cert);
    }
 
@@ -1342,7 +1419,7 @@ static void SetupTunnel(ConnectionRequest *request)
    }
    s_pollerListLock.unlock();
 
-   tunnel = InboundAgentTunnel::create(context, ssl, request->sock, request->addr, nodeId, zoneUIN, certInfo, sp);
+   tunnel = InboundAgentTunnel::create(context, ssl, request->sock, request->addr, nodeId, zoneUIN, certInfo, certificateMapped, sp);
    AddPendingTunnel(tunnel);
    tunnel->start();
 
@@ -1714,9 +1791,9 @@ void ProcessUnboundTunnels(const shared_ptr<ScheduledTaskParameters>& parameters
             break;
          case BIND_NODE:
          case BIND_OR_CREATE_NODE:
-            if (t->isIdentityMismatch())
+            if (t->isIdentityMismatch() || t->isAddressMismatch())
             {
-               nxlog_debug_tag(DEBUG_TAG, 4, L"Tunnel %u from %s (%s) failed agent identity validation and can only be bound manually",
+               nxlog_debug_tag(DEBUG_TAG, 4, L"Tunnel %u from %s (%s) failed agent identity or source address validation and can only be bound manually",
                         t->getId(), t->getDisplayName(), t->getAddress().toString().cstr());
                t->resetStartTime();
                break;
@@ -1725,6 +1802,14 @@ void ProcessUnboundTunnels(const shared_ptr<ScheduledTaskParameters>& parameters
             shared_ptr<Node> node = FindMatchingNode(t, &conflict);
             if (conflict)
             {
+               t->resetStartTime();
+               break;
+            }
+            if ((node != nullptr) && IsTunnelAddressMismatch(node->getIpAddress(), t->getAddress()))
+            {
+               nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+                        L"Unbound tunnel %u from %s (%s) was not bound automatically: source address does not match primary IP address %s of matching node %s [%u]",
+                        t->getId(), t->getDisplayName(), t->getAddress().toString().cstr(), node->getIpAddress().toString().cstr(), node->getName(), node->getId());
                t->resetStartTime();
                break;
             }

@@ -843,7 +843,9 @@ paths:
         on reconnect the tunnel attaches to the node through the mapping. If the node already has a
         bound tunnel, that binding is released first. The request is rejected with 409 if the same
         mapping data is already assigned to another node, and with 400 if the certificate does not
-        provide data for the selected method (for example, no template ID extension).
+        provide data for the selected method (for example, no template ID extension). When server
+        configuration variable `AgentTunnels.CheckSourceAddress` is on, the request is rejected with
+        409 if the tunnel source address differs from the primary IP address of the node.
         Requires MANAGE_AGENT_TUNNELS system access right.
       parameters:
         - name: tunnel-id
@@ -887,7 +889,7 @@ paths:
         '404':
           description: Unbound tunnel with given ID not found.
         '409':
-          description: Tunnel cannot be bound in its current state (bind already in progress), or certificate mapping data is already used by another node.
+          description: Tunnel cannot be bound in its current state (bind already in progress), certificate mapping data is already used by another node, or tunnel source address does not match primary IP address of the node.
         '500':
           description: Agent failed to complete certificate request.
         '504':
