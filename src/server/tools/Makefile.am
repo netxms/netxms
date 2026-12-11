@@ -8,9 +8,9 @@
 # WITHOUT ANY WARRANTY, to the extent permitted by law; without even the
 # implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
-SUBDIRS = libnxdbmgr nddload nxget nxadm nxaction nxap nxdbmgr nxdownload nxminfo nxwsget nxupload scripts @SERVER_TOOLS@
+SUBDIRS = libnxdbmgr nddload nxget nxadm nxaction nxap nxbundle nxdbmgr nxdownload nxminfo nxwsget nxupload scripts @SERVER_TOOLS@
 
-bin_PROGRAMS = nddload/nddload nxaction/nxaction nxadm/nxadm nxap/nxap nxdownload/nxdownload nxget/nxget \
+bin_PROGRAMS = nddload/nddload nxaction/nxaction nxadm/nxadm nxap/nxap nxbundle/nxbundle nxdownload/nxdownload nxget/nxget \
 	       nxminfo/nxminfo nxupload/nxupload nxwsget/nxwsget
 
 COMMON_LDADD = ../libnxsrv/libnxsrv.la ../../libnxsl/libnxsl.la ../../snmp/libnxsnmp/libnxsnmp.la ../../libnetxms/libnetxms.la @EXEC_LIBS@
@@ -34,6 +34,16 @@ nxap_nxap_SOURCES = nxap/nxap.cpp
 nxap_nxap_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
 nxap_nxap_LDFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include @EXEC_LDFLAGS@
 nxap_nxap_LDADD = $(COMMON_LDADD)
+
+nxbundle_nxbundle_SOURCES = nxbundle/nxbundle.cpp
+nxbundle_nxbundle_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
+nxbundle_nxbundle_LDFLAGS = @EXEC_LDFLAGS@
+nxbundle_nxbundle_LDADD = $(COMMON_LDADD)
+if USE_INTERNAL_JANSSON
+nxbundle_nxbundle_LDADD += @top_srcdir@/src/jansson/libnxjansson.la
+else
+nxbundle_nxbundle_LDADD += -ljansson
+endif
 
 nxdownload_nxdownload_SOURCES = nxdownload/nxdownload.cpp
 nxdownload_nxdownload_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build

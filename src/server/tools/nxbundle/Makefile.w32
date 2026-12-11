@@ -1,0 +1,11 @@
+#
+# Makefile.w32 - nxbundle (tool for creation of signed assessment bundles) for Windows/MinGW
+# Part of NetXMS project
+#
+
+TOOL = nxbundle
+SOURCES = nxbundle.cpp
+TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include
+TOOL_LIBS = -lnxsrv -lnetxms -lnxjansson $(SSL_LIBS)
+
+include $(TOPDIR)/build/tool-common.mk

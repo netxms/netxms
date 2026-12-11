@@ -12,6 +12,7 @@ TOOLS = \
 	nxaction \
 	nxadm \
 	nxap \
+	nxbundle \
 	nxdbmgr \
 	nxdownload \
 	nxget \

@@ -4921,6 +4921,7 @@ AC_CONFIG_FILES([
 	src/server/tools/nxaction/Makefile
 	src/server/tools/nxadm/Makefile
 	src/server/tools/nxap/Makefile
+	src/server/tools/nxbundle/Makefile
 	src/server/tools/nxdbmgr/Makefile
 	src/server/tools/nxdownload/Makefile
 	src/server/tools/nxget/Makefile

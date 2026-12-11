@@ -253,6 +253,7 @@ compile_commands.json
 /src/server/tools/nxaction/nxaction
 /src/server/tools/nxadm/nxadm
 /src/server/tools/nxap/nxap
+/src/server/tools/nxbundle/nxbundle
 /src/server/tools/nxdbmgr/nxdbmgr
 /src/server/tools/nxdbmgr/tables.cpp
 /src/server/tools/nxdownload/nxdownload
