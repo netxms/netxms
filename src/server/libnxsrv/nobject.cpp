@@ -910,8 +910,9 @@ SharedString NObject::getCustomAttribute(const TCHAR *name) const
    const CustomAttribute *attr = m_customAttributes.get(name);
    if (attr != nullptr)
    {
+      SharedString result(attr->value);
       unlockCustomAttributes();
-      return SharedString(attr->value);
+      return result;
    }
    unlockCustomAttributes();
 
