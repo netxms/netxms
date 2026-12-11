@@ -79,7 +79,7 @@ struct ServerRegistration
    ServerRegistration() : pendingTraps(64, 64, Ownership::True)
    {
       serverId = 0;
-      recordId = 0;
+      recordId = 1;
       status = SyncStatus::ONLINE;
    }
 };
@@ -245,6 +245,7 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
    while (!IsShutdownInProgress())
    {
       uint32_t lastId = 0;
+      bool processed = false; // true if at least one record was sent or dropped as invalid
       _sntprintf(query, 256, _T("SELECT serialized_data,id FROM notification_data WHERE server_id=") UINT64_FMT _T(" ORDER BY id LIMIT ") SYNC_DATA_SIZE_TEXT, session->getServerId());
       DB_RESULT result = DBSelect(hdb, query);
       if (result == nullptr)
@@ -263,7 +264,10 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
          MemFree(rawMsg);
          if (msg == nullptr)
          {
+            // Record cannot be sent, delete it together with sent ones
             nxlog_debug_tag(DEBUG_TAG, 1, _T("NotificationSync: failed to deserialize message"));
+            lastId = DBGetFieldULong(result, i, 1);
+            processed = true;
             continue;
          }
 
@@ -274,10 +278,11 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
             break;
 
          lastId = DBGetFieldULong(result, i, 1);
+         processed = true;
       }
       DBFreeResult(result);
 
-      if (lastId > 0)
+      if (processed)
       {
          nxlog_debug_tag(DEBUG_TAG, 7, _T("NotificationSync: Delete records with ID below %u for server ") UINT64X_FMT(_T("016")), lastId, session->getServerId());
          _sntprintf(query, 256, _T("DELETE FROM notification_data WHERE server_id=") UINT64_FMT _T(" AND id <=%d"), session->getServerId(), lastId);
@@ -435,7 +440,7 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session)
       nxlog_debug_tag(DEBUG_TAG, 4, _T("RegisterSessionForNotifications: registering new server ") UINT64X_FMT(_T("016")), session->getServerId());
       auto s = new ServerRegistration();
       s->serverId = session->getServerId();
-      s->recordId = 0;
+      s->recordId = 1;
       s->status = SyncStatus::ONLINE;
       s_serverSyncStatus.add(s);
    }
