@@ -984,8 +984,10 @@ void Interface::statusPoll(PollOutputWriter *output, ObjectQueue<Event> *eventQu
 			break;
 	}
 
-	// Check STP state
-	if (node->isBridge() && isPhysicalPort() && (snmpTransport != nullptr))
+	// Check STP state. Port state known from previous polls is checked once more if node no longer
+	// supports STP, so it gets reset to unknown.
+	if ((is_bit_set(node->getCapabilities(), NC_IS_STP) || (m_stpPortState != SpanningTreePortState::UNKNOWN)) &&
+	    isPhysicalPort() && (snmpTransport != nullptr))
 	{
 		nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("StatusPoll(%s [%u]): Checking Spanning Tree state for interface %s"), node->getName(), node->getId(), m_name);
 		stpStatusPoll(snmpTransport, *node);

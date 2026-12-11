@@ -625,7 +625,7 @@ static bool AcceptNewNodeStage1(DiscoveredAddress *address)
       TCHAR buffer[256];
 
       // Check if node is a bridge
-      if (SnmpGet(data->snmpVersion, address->snmpTransport, { 1, 3, 6, 1, 2, 1, 17, 1, 1, 0 }, buffer, sizeof(buffer), 0) == SNMP_ERR_SUCCESS)
+      if (IsBridgeMibSupported(address->snmpTransport, nullptr))
       {
          data->flags |= NNF_IS_BRIDGE;
       }

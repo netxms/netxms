@@ -77,6 +77,34 @@ static uint32_t IfIndexFromPort(uint32_t port, const StructArray<BridgePort> *br
 }
 
 /**
+ * Check if device supports BRIDGE-MIB. Device is considered a bridge if it reports base bridge address,
+ * number of bridge ports, or has at least one entry in dot1dBasePortTable. Older Cisco Nexus software
+ * (7.x probably) does not return base bridge address, and some devices (Waystream iBOS) do not return
+ * any of the dot1dBase scalars, but still support the rest of bridge MIB.
+ *
+ * @param snmp SNMP transport
+ * @param baseBridgeAddress if not NULL, receives base bridge address (all zeros if device does not report it)
+ * @return true if device supports BRIDGE-MIB
+ */
+bool IsBridgeMibSupported(SNMP_Transport *snmp, MacAddress *baseBridgeAddress)
+{
+   BYTE address[64];
+   memset(address, 0, sizeof(address));
+   bool supported = (SnmpGet(snmp->getSnmpVersion(), snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 1, 0 }, address, sizeof(address), SG_RAW_RESULT) == SNMP_ERR_SUCCESS);
+   if (baseBridgeAddress != nullptr)
+      *baseBridgeAddress = MacAddress(address, MAC_ADDR_LENGTH);
+   if (supported)
+      return true;
+
+   uint32_t value;
+   if (SnmpGet(snmp->getSnmpVersion(), snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 2, 0 }, &value, sizeof(uint32_t), 0) == SNMP_ERR_SUCCESS)
+      return true;
+
+   // dot1dBasePortIfIndex
+   return SnmpGet(snmp->getSnmpVersion(), snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 4, 1, 2 }, &value, sizeof(uint32_t), SG_GET_NEXT_REQUEST) == SNMP_ERR_SUCCESS;
+}
+
+/**
  * Set VLAN ID of forwarding database entries for which driver provided only filtering database ID.
  * VLAN ID set by driver is kept. When device provides mapping between VLANs and filtering databases,
  * VLAN ID is taken from it, and stays unknown (0) for filtering database that is not in the mapping or

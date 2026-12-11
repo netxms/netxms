@@ -8413,14 +8413,8 @@ bool Node::querySnmpSysProperty(SNMP_Transport *snmp, const TCHAR *oid, const TC
  */
 void Node::checkBridgeMib(SNMP_Transport *snmp, NodeDeviceContext *deviceContext)
 {
-   // Older Cisco Nexus software (7.x probably) does not return base bridge address but still
-   // support some parts of bridge MIB. We do mark such devices as isBridge to allow more correct
-   // L2 topology maps and device visualization.
-   BYTE baseBridgeAddress[64];
-   memset(baseBridgeAddress, 0, sizeof(baseBridgeAddress));
-   uint32_t portCount = 0;
-   if ((SnmpGet(m_snmpVersion, snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 1, 0 }, baseBridgeAddress, sizeof(baseBridgeAddress), SG_RAW_RESULT) == SNMP_ERR_SUCCESS) ||
-       (SnmpGet(m_snmpVersion, snmp, { 1, 3, 6, 1, 2, 1, 17, 1, 2, 0 }, &portCount, sizeof(uint32_t), 0) == SNMP_ERR_SUCCESS))
+   MacAddress baseBridgeAddress;
+   if (IsBridgeMibSupported(snmp, &baseBridgeAddress))
    {
       // Devices running MC-LAG / V-STP use an additional bridge ID in STP that is shared by both members
       // of the pair (normally the bridge MAC of one of them). Read it via driver so STP topology can
@@ -8431,7 +8425,7 @@ void Node::checkBridgeMib(SNMP_Transport *snmp, NodeDeviceContext *deviceContext
 
       lockProperties();
       m_capabilities |= NC_IS_BRIDGE;
-      m_baseBridgeAddress = MacAddress(baseBridgeAddress, 6);
+      m_baseBridgeAddress = baseBridgeAddress;
       if (driverUsable)
          m_stpBridgeId = stpBridgeId;
       unlockProperties();
