@@ -1334,6 +1334,7 @@ struct NXSL_CatchPoint
    uint32_t addr;
    uint32_t subLevel;
    int dataStackSize;
+   int argvIndex;
 };
 
 /**

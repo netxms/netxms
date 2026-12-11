@@ -416,6 +416,7 @@ bool NXSL_VM::run(const ObjectRefArray<NXSL_Value>& args, NXSL_VariableSystem **
    m_dataStack.reset();
    m_codeStack.reset();
    m_catchStack.reset();
+   m_argvIndex = -1;
 
    // Preserve original global variables and constants
    NXSL_VariableSystem *savedGlobals = new NXSL_VariableSystem(this, m_globalVariables);
@@ -597,6 +598,9 @@ bool NXSL_VM::unwind()
 
    while(m_dataStack.getPosition() > p->dataStackSize)
       destroyValue(m_dataStack.pop());
+
+   // Close argument frames opened after catch point (error while evaluating function call arguments)
+   m_argvIndex = p->argvIndex;
 
    m_cp = p->addr;
    delete p;
@@ -2086,6 +2090,7 @@ void NXSL_VM::execute()
             p->addr = cp->m_operand.m_addr;
             p->dataStackSize = m_dataStack.getPosition();
             p->subLevel = m_subLevel;
+            p->argvIndex = m_argvIndex;
             m_catchStack.push(p);
          }
          break;

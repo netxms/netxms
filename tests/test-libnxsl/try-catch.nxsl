@@ -71,5 +71,50 @@ function level2()
 	assert(false);
 }
 
+// Runtime errors caught while function call arguments are evaluated
+// must not leave argument frames open (limit is 1024 nested calls)
+for(i = 0; i < 2000; i++)
+{
+	try
+	{
+		println(x * y);
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 5);
+	}
+
+	try
+	{
+		argError(1, x * y);
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 5);
+	}
+
+	try
+	{
+		max(1, argErrorInBody());
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 5);
+	}
+}
+assert(max(1, 2) == 2);
+
+function argError(a, b)
+{
+	assert(false);
+}
+
+function argErrorInBody()
+{
+	return min(1, x * y);
+}
 
 return 0;
