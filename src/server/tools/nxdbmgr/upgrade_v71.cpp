@@ -24,6 +24,31 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.36 to 71.37
+ */
+static bool H_UpgradeFromV36()
+{
+   CHK_EXEC(CreateConfigParam(L"AgentTunnels.CheckSourceAddress", L"0",
+         L"Enable/disable check of agent tunnel source address against primary IP address of the node. If enabled and addresses differ, tunnel attached to node by agent certificate is left unbound, and tunnel cannot be bound to that node. Enable only if all agents connect from fixed addresses that are not translated on the way to the server.",
+         nullptr, 'B', true, false, false, false));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_TUNNEL_ADDRESS_MISMATCH, L"SYS_TUNNEL_ADDRESS_MISMATCH",
+            EVENT_SEVERITY_WARNING, EF_LOG, L"d83f0a66-ac33-401e-89b8-3a89516ebb55",
+            L"Agent tunnel source address %<ipAddress> does not match node primary IP address %<nodeIPAddress>",
+            L"Generated when agent connects with certificate of the node from address that differs from primary IP address of the node and server configuration variable AgentTunnels.CheckSourceAddress is on. Tunnel is not bound to the node and can only be bound manually. Usually indicates cloned system with copy of agent certificate, but can also be caused by legitimate change of IP address; in that case primary IP address of the node should be corrected.\r\n"
+            L"Parameters:\r\n"
+            L"   1) tunnelId - Tunnel ID\r\n"
+            L"   2) ipAddress - Remote system IP address\r\n"
+            L"   3) systemName - Remote system name\r\n"
+            L"   4) hostName - Remote system FQDN\r\n"
+            L"   5) nodeIPAddress - Primary IP address of the node\r\n"
+            L"   6) agentId - Agent ID"));
+
+   CHK_EXEC(SetMinorSchemaVersion(37));
+   return true;
+}
+
+/**
  * Upgrade from 71.35 to 71.36
  */
 static bool H_UpgradeFromV35()
@@ -1014,6 +1039,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 36, 71, 37, H_UpgradeFromV36 },
    { 35, 71, 36, H_UpgradeFromV35 },
    { 34, 71, 35, H_UpgradeFromV34 },
    { 33, 71, 34, H_UpgradeFromV33 },

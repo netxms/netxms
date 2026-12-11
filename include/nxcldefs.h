@@ -948,6 +948,7 @@ enum SessionState
 #define RCC_OBJECT_TOOL_DISABLED          ((uint32_t)204)
 #define RCC_ZONE_IN_USE                   ((uint32_t)205)
 #define RCC_INVALID_POLICY_DEFINITION     ((uint32_t)206)
+#define RCC_TUNNEL_ADDRESS_MISMATCH       ((uint32_t)207)
 
 /**
  * Mask bits for NXCModifyEventTemplate()
