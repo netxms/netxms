@@ -56,6 +56,7 @@ private:
    std::vector<Entry> m_entries;
    bool m_entryOpen;
    bool m_error;
+   time_t m_entryTimestamp;   // 0 = current time
    void *m_zstream;        // z_stream*, kept opaque to avoid zlib.h in the header
    BYTE *m_outputBuffer;
    void *m_digestState;    // SHA256_STATE*, kept opaque to avoid nxcrypto.h in the header
@@ -71,6 +72,7 @@ public:
    ~ZipArchiveWriter();
 
    bool open(const TCHAR *fileName);
+   void setEntryTimestamp(time_t t) { m_entryTimestamp = t; }   // Modification time for entries started after this call (recorded as UTC), 0 = current local time
    bool beginEntry(const char *name);
    bool write(const void *data, size_t size);
    bool write(const char *text) { return write(text, strlen(text)); }

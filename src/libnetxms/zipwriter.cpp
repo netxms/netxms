@@ -88,6 +88,7 @@ ZipArchiveWriter::ZipArchiveWriter()
    m_position = 0;
    m_entryOpen = false;
    m_error = false;
+   m_entryTimestamp = 0;
    m_zstream = nullptr;
    m_outputBuffer = nullptr;
    m_digestState = MemAllocStruct<SHA256_STATE>();
@@ -235,13 +236,25 @@ bool ZipArchiveWriter::beginEntry(const char *name)
    entry.uncompressedSize = 0;
    entry.localHeaderOffset = m_position;
 
-   time_t now = time(nullptr);
+   // Timestamp set by the caller is recorded as UTC, so that archive content does not depend on time zone of the system
    struct tm ltm;
-#if HAVE_LOCALTIME_R
-   localtime_r(&now, &ltm);
+   if (m_entryTimestamp != 0)
+   {
+#if HAVE_GMTIME_R
+      gmtime_r(&m_entryTimestamp, &ltm);
 #else
-   memcpy(&ltm, localtime(&now), sizeof(struct tm));
+      memcpy(&ltm, gmtime(&m_entryTimestamp), sizeof(struct tm));
 #endif
+   }
+   else
+   {
+      time_t now = time(nullptr);
+#if HAVE_LOCALTIME_R
+      localtime_r(&now, &ltm);
+#else
+      memcpy(&ltm, localtime(&now), sizeof(struct tm));
+#endif
+   }
    entry.dosTime = static_cast<uint16_t>((ltm.tm_hour << 11) | (ltm.tm_min << 5) | (ltm.tm_sec / 2));
    entry.dosDate = static_cast<uint16_t>(((std::max(ltm.tm_year - 80, 0)) << 9) | ((ltm.tm_mon + 1) << 5) | ltm.tm_mday);
 

@@ -204,6 +204,19 @@ void TestZipArchiveWriter()
    MemFree(archive);
    _tremove(fileName);
 
+   // Entry timestamp set by the caller is recorded as UTC: 2026-10-18 03:00:58
+   AssertTrue(writer.open(fileName));
+   writer.setEntryTimestamp(1792292458);
+   AssertTrue(writer.beginEntry("a.txt"));
+   AssertTrue(writer.endEntry());
+   AssertTrue(writer.close());
+   archive = LoadFile(fileName, &archiveSize);
+   AssertNotNull(archive);
+   AssertEquals(static_cast<uint32_t>(ReadLE(archive + 10, 2)), static_cast<uint32_t>((3 << 11) | (0 << 5) | 29));
+   AssertEquals(static_cast<uint32_t>(ReadLE(archive + 12, 2)), static_cast<uint32_t>(((2026 - 1980) << 9) | (10 << 5) | 18));
+   MemFree(archive);
+   _tremove(fileName);
+
    EndTest();
 }
 
