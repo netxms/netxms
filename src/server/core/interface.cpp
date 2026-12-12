@@ -778,14 +778,14 @@ void Interface::generateEventsAfterMaintenace(uint32_t parentId)
          .param(_T("newPaeStateText"), PAE_STATE_TEXT(m_dot1xPaeAuthState))
          .param(_T("oldPaeStateCode"), static_cast<uint32_t>(state->dot1xPaeAuthState))
          .param(_T("oldPaeStateText"), PAE_STATE_TEXT(state->dot1xPaeAuthState))
-         .param(_T("interfaceIndex"), m_id)
+         .param(_T("interfaceIndex"), m_index)
          .param(_T("interfaceName"), m_name)
          .post();
 
       if (m_dot1xPaeAuthState == PAE_STATE_FORCE_UNAUTH)
       {
          EventBuilder(EVENT_8021X_PAE_FORCE_UNAUTH, parentId)
-            .param(L"interfaceIndex", m_id)
+            .param(L"interfaceIndex", m_index)
             .param(L"interfaceName", m_name)
             .post();
       }
@@ -798,20 +798,20 @@ void Interface::generateEventsAfterMaintenace(uint32_t parentId)
          .param(_T("newBackendStateText"), BACKEND_STATE_TEXT(m_dot1xBackendAuthState))
          .param(_T("oldBackendStateCode"), (UINT32)state->dot1xBackendAuthState)
          .param(_T("oldBackendStateText"), BACKEND_STATE_TEXT(state->dot1xBackendAuthState))
-         .param(_T("interfaceIndex"), m_id)
+         .param(_T("interfaceIndex"), m_index)
          .param(_T("interfaceName"), m_name)
          .post();
       if (m_dot1xBackendAuthState == BACKEND_STATE_FAIL)
       {
          EventBuilder(EVENT_8021X_AUTH_FAILED, parentId)
-            .param(_T("interfaceIndex"), m_id)
+            .param(_T("interfaceIndex"), m_index)
             .param(_T("interfaceName"), m_name)
             .post();
       }
       else if (m_dot1xBackendAuthState == BACKEND_STATE_TIMEOUT)
       {
          EventBuilder(EVENT_8021X_AUTH_TIMEOUT, parentId)
-            .param(_T("interfaceIndex"), m_id)
+            .param(_T("interfaceIndex"), m_index)
             .param(_T("interfaceName"), m_name)
             .post();
       }
@@ -1281,14 +1281,14 @@ void Interface::paeStatusPoll(SNMP_Transport *transport, Node *node)
             .param(_T("newPaeStateText"), PAE_STATE_TEXT(paeState))
             .param(_T("oldPaeStateCode"), static_cast<uint32_t>(m_dot1xPaeAuthState))
             .param(_T("oldPaeStateText"), PAE_STATE_TEXT(m_dot1xPaeAuthState))
-            .param(_T("interfaceIndex"), m_id)
+            .param(_T("interfaceIndex"), m_index)
             .param(_T("interfaceName"), m_name)
             .post();
 
          if (paeState == PAE_STATE_FORCE_UNAUTH)
          {
             EventBuilder(EVENT_8021X_PAE_FORCE_UNAUTH, parent->getId())
-               .param(_T("interfaceIndex"), m_id)
+               .param(_T("interfaceIndex"), m_index)
                .param(_T("interfaceName"), m_name)
                .post();
          }
@@ -1311,20 +1311,20 @@ void Interface::paeStatusPoll(SNMP_Transport *transport, Node *node)
             .param(_T("newBackendStateText"), BACKEND_STATE_TEXT(backendState))
             .param(_T("oldBackendStateCode"), (UINT32)m_dot1xBackendAuthState)
             .param(_T("oldBackendStateText"), BACKEND_STATE_TEXT(m_dot1xBackendAuthState))
-            .param(_T("interfaceIndex"), m_id)
+            .param(_T("interfaceIndex"), m_index)
             .param(_T("interfaceName"), m_name)
             .post();
          if (backendState == BACKEND_STATE_FAIL)
          {
             EventBuilder(EVENT_8021X_AUTH_FAILED, parent->getId())
-               .param(_T("interfaceIndex"), m_id)
+               .param(_T("interfaceIndex"), m_index)
                .param(_T("interfaceName"), m_name)
                .post();
          }
          else if (backendState == BACKEND_STATE_TIMEOUT)
          {
             EventBuilder(EVENT_8021X_AUTH_TIMEOUT, parent->getId())
-               .param(_T("interfaceIndex"), m_id)
+               .param(_T("interfaceIndex"), m_index)
                .param(_T("interfaceName"), m_name)
                .post();
          }
