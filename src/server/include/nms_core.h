@@ -1670,6 +1670,289 @@ uint32_t NXCORE_EXPORTABLE SupersedeProxyDeclaration(uint32_t id, double dailyQu
 uint32_t NXCORE_EXPORTABLE EndProxyDeclaration(uint32_t id, int32_t lastDay, ClientSession *session, uint32_t *newId);
 bool NXCORE_EXPORTABLE LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations);
 bool NXCORE_EXPORTABLE GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations);
+int32_t NXCORE_EXPORTABLE ParseEntryIntoOperation(const wchar_t *value);
+int32_t NXCORE_EXPORTABLE GetFacilityClipDay(const Facility& facility, int32_t day);
+
+/**
+ * State of daily record
+ */
+enum class KpiDayState : char
+{
+   PROVISIONAL = '0',
+   SETTLED = '1'
+};
+
+/**
+ * Daily component record (kpi_daily_records)
+ */
+struct KpiDailyRecord
+{
+   uint32_t facilityId;
+   int32_t day;                   // YYYYMMDD, facility-local
+   EnergyComponent component;
+   double value;                  // canonical unit; NaN if quality is MISSING
+   SampleAttributes attributes;   // quality, bounds, completeness, method registry ID
+   KpiDayState state;
+   EitBasis basis;                // EIT records only; lowest is -1 and shares are zero otherwise
+   char inputDigest[65];          // SHA-256 of computation input as hexadecimal string
+   time_t computedAt;
+};
+
+bool NXCORE_EXPORTABLE ReadKpiDailyRecords(uint32_t facilityId, int dayFrom, int dayTo, std::vector<KpiDailyRecord> *records);
+bool NXCORE_EXPORTABLE ReadKpiDailyDiagnostics(uint32_t facilityId, int day, std::vector<ComputationDiagnostic> *diagnostics);
+bool NXCORE_EXPORTABLE WriteKpiDailyRecords(const KpiDailyRecord *records, const std::vector<ComputationDiagnostic>& diagnostics);
+bool NXCORE_EXPORTABLE SettleKpiDay(uint32_t facilityId, int32_t day);
+void NXCORE_EXPORTABLE CalculateKpiInputDigest(const ComputationInput& input, const char *timeZoneRule, char *digest);
+
+/**
+ * Regulatory quantities composed from component totals and ledger totals by a definition set
+ */
+enum class RegQuantity : int16_t
+{
+   EDC = 0,          // Total energy consumption of the data centre
+   EIT = 1,          // Energy consumption of IT equipment
+   WIN = 2,          // Water input
+   WIN_FRE = 3,      // Freshwater input
+   REUSE = 4,        // Reused energy
+   ERES_OS = 5,      // Renewable energy generated on site
+   ERES_PPA = 6,     // Renewable energy from power purchase agreements
+   ERES_GOO = 7,     // Renewable energy from guarantees of origin
+   ERES_TOT = 8,     // Total renewable energy
+   ENUC_OS = 9,      // Nuclear energy generated on site
+   ENUC_PPA = 10,    // Nuclear energy from power purchase agreements
+   ENUC_GOO = 11,    // Nuclear energy from guarantees of origin
+   ELE_TOT = 12,     // Total low emission energy
+   ERES_PPA_NC = 13, // Of ERES_PPA: from new capacity
+   ERES_GOO_NC = 14, // Of ERES_GOO: from new capacity
+   ENUC_PPA_NC = 15, // Of ENUC_PPA: from new capacity
+   ENUC_GOO_NC = 16  // Of ENUC_GOO: from new capacity
+};
+
+constexpr int REG_QUANTITY_COUNT = 17;
+
+/**
+ * Key performance indicators
+ */
+enum class KpiId : int16_t
+{
+   PUE = 0,          // Power usage effectiveness
+   WUE = 1,          // Water usage effectiveness
+   ERF = 2,          // Energy reuse factor
+   REF = 3,          // Renewable energy factor
+   LEEF = 4          // Low emission energy factor
+};
+
+constexpr int KPI_COUNT = 5;
+
+/**
+ * Reason for a regulatory quantity or KPI being undefined
+ */
+enum class Undefined : int16_t
+{
+   NONE = 0,              // value is defined
+   MISSING_INPUT = 1,     // required component has no value on at least one day of the window
+   ZERO_DENOMINATOR = 2,  // denominator is zero or its interval contains zero
+   NOT_IN_SET = 3         // definition set does not define the quantity
+};
+
+/**
+ * Total of one component over a window
+ */
+struct ComponentTotal
+{
+   double value;          // sum over days with a value; NaN if no day has a value
+   SampleQuality quality; // worst quality among days with a value; MISSING if no day has a value
+   bool bounded;          // false if any day with a value has no bounds
+   double lower;
+   double upper;
+   double completeness;   // mean over all days of the window, days without a value counted as 0
+   int32_t daysTotal;
+   int32_t daysMissing;   // days without a record or with quality MISSING
+};
+
+/**
+ * Regulatory quantity or KPI derived for a window
+ */
+struct KpiValue
+{
+   Undefined undefined;
+   double value;
+   bool bounded;
+   double lower;
+   double upper;
+};
+
+/**
+ * Indicative rating class of a KPI ('A'..'G'). Classes of bounds equal class of the value for KPI without bounds.
+ */
+struct RatingClass
+{
+   bool defined;
+   char value;
+   char low;         // class of the lower bound (the better one)
+   char high;        // class of the upper bound
+   double margin;    // distance from the value to the nearest class threshold
+};
+
+/**
+ * Totals of energy attribute ledger over a window (qualifying volumes in kWh)
+ */
+struct LedgerTotals
+{
+   double eresPpa;
+   double eresGoo;
+   double enucPpa;
+   double enucGoo;
+   double eresPpaNc;
+   double eresGooNc;
+   double enucPpaNc;
+   double enucGooNc;
+   double osAdjRes;  // adjustment of renewable energy generated on site
+   double osAdjNuc;  // adjustment of nuclear energy generated on site
+
+   LedgerTotals()
+   {
+      memset(this, 0, sizeof(LedgerTotals));
+   }
+};
+
+/**
+ * KPI derived for one facility over a window of facility-local days
+ */
+struct KpiWindow
+{
+   uint32_t facilityId;
+   int32_t dayFrom;               // first day of the window after clipping (YYYYMMDD)
+   int32_t dayTo;
+   wchar_t setId[32];
+   wchar_t setVersion[32];
+   ComponentTotal components[ENERGY_COMPONENT_COUNT];
+   KpiValue quantities[REG_QUANTITY_COUNT];
+   KpiValue kpis[KPI_COUNT];
+   EitBasis eitBasis;             // lowest daily basis and shares weighted by daily EIT
+   bool nonConformantBasis;       // lowest EIT basis is below minimum of the definition set
+   bool classApplicable;          // window is a calendar year or 12 months ending on last day
+   RatingClass pueClass;
+   RatingClass wueClass;
+   std::vector<uint32_t> ledgerEntryIds;
+};
+
+/**
+ * Parameters of regulatory definition set
+ */
+struct DefinitionSetParameters
+{
+   int minimumEitBasis;
+   double wueUnitScale;           // m3/kWh to unit of WUE
+   int classRoundingDecimals;     // -1 = compare unrounded
+   bool capLeef;
+   int ncMaxAssetAgeYears;
+};
+
+/**
+ * Reportable data point of regulatory definition set with the source that satisfies it
+ */
+struct DataPoint
+{
+   const wchar_t *id;         // e.g. L"E_DC"
+   const wchar_t *slotTag;    // slot that provides the data point; nullptr if it comes from energy attribute ledger
+   const wchar_t *ledgerKind; // kind of ledger entries that provide the data point; nullptr if it comes from a slot
+};
+
+/**
+ * Regulatory definition set: formulas, parameters and rating classes in force for a reporting period.
+ * Change to any formula or parameter is a new version of the set.
+ */
+class NXCORE_EXPORTABLE RegulatoryDefinitionSet
+{
+public:
+   virtual ~RegulatoryDefinitionSet() = default;
+
+   virtual const wchar_t *id() const = 0;
+   virtual const wchar_t *version() const = 0;
+   virtual const wchar_t *displayName() const = 0;
+   virtual const DefinitionSetParameters& parameters() const = 0;
+   virtual void compose(const ComponentTotal *raw, const LedgerTotals& ledger, KpiWindow *out) const = 0;
+   virtual char classify(KpiId kpi, double value, double *margin) const = 0;   // returns 0 if set has no rating scale for the KPI
+   virtual const DataPoint *dataPoints(int *count) const = 0;                  // reportable data points
+};
+
+const RegulatoryDefinitionSet NXCORE_EXPORTABLE *FindDefinitionSet(const wchar_t *id);
+const RegulatoryDefinitionSet NXCORE_EXPORTABLE *DefaultDefinitionSet(int reportYear);
+void RegisterDefinitionSets();
+void ComposeEed2026(const DefinitionSetParameters& parameters, const ComponentTotal *raw, const LedgerTotals& ledger, KpiWindow *out);
+const wchar_t NXCORE_EXPORTABLE *EnergyComponentName(EnergyComponent component);
+const wchar_t NXCORE_EXPORTABLE *RegQuantityName(RegQuantity quantity);
+const wchar_t NXCORE_EXPORTABLE *KpiName(KpiId kpi);
+void NXCORE_EXPORTABLE DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int32_t dayFrom, int32_t dayTo,
+      const RegulatoryDefinitionSet& set, const LedgerTotals& ledger, KpiWindow *out);
+bool NXCORE_EXPORTABLE DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, const RegulatoryDefinitionSet *set, KpiWindow *out);
+
+/**
+ * Reason for facility not being processed by KPI engine
+ */
+enum class KpiSkipReason : int16_t
+{
+   NONE = 0,
+   ENGINE_DISABLED = 1,            // no computation provider is selected
+   PROVIDER_NOT_REGISTERED = 2,
+   TIME_ZONE_UNAVAILABLE = 3,
+   FACILITY_IN_DESIGN = 4
+};
+
+/**
+ * Facility-local day to be processed by KPI engine
+ */
+struct KpiDayPlan
+{
+   int32_t day;      // YYYYMMDD
+   time_t start;     // UTC bound of the day (inclusive)
+   time_t end;       // UTC bound of the day (exclusive)
+   bool settle;      // settlement point of the day is reached
+};
+
+/**
+ * State of KPI engine for one facility
+ */
+struct KpiEngineStatus
+{
+   bool enabled;
+   wchar_t providerId[64];
+   wchar_t methodVersion[32];     // empty if provider is not registered
+   uint32_t methodId;             // method registry ID; 0 if provider is not registered
+   KpiSkipReason skipReason;
+   int32_t clipDay;               // 0 = no clipping, -1 = facility is in design
+   int32_t lastComputedDay;       // 0 = none
+   int32_t lastSettledDay;        // 0 = none
+   int32_t provisionalDays;
+};
+
+/**
+ * Maximum number of days computed for one facility in one engine cycle
+ */
+#define KPI_MAX_DAYS_PER_CYCLE   31
+
+/**
+ * Maximum number of days in one compute or recompute request
+ */
+#define KPI_MAX_DAYS_PER_REQUEST 3660
+
+const wchar_t NXCORE_EXPORTABLE *KpiSkipReasonName(KpiSkipReason reason);
+const wchar_t NXCORE_EXPORTABLE *SampleQualityName(SampleQuality quality);
+const wchar_t NXCORE_EXPORTABLE *ComputationDiagnosticCodeName(ComputationDiagnosticCode code);
+int32_t NXCORE_EXPORTABLE AddDaysToKpiDay(int32_t day, int32_t count);
+void NXCORE_EXPORTABLE GetKpiDayPlan(const TimeZoneRule& rule, int32_t day, time_t now, int32_t settlementLag, KpiDayPlan *plan);
+int32_t NXCORE_EXPORTABLE GetLastComputableKpiDay(const TimeZoneRule& rule, time_t now, int32_t marginSeconds);
+void NXCORE_EXPORTABLE PlanKpiEngineDays(const TimeZoneRule& rule, time_t now, int32_t marginSeconds, int32_t settlementLag, int32_t clipDay,
+      const std::vector<std::pair<int32_t, KpiDayState>>& existingDays, std::vector<KpiDayPlan> *plan);
+bool NXCORE_EXPORTABLE IsKpiDayUpToDate(const std::vector<KpiDailyRecord>& stored, const char *digest, uint32_t methodId);
+bool NXCORE_EXPORTABLE ReadKpiDayStates(uint32_t facilityId, std::vector<std::pair<int32_t, KpiDayState>> *days);
+void NXCORE_EXPORTABLE RunKpiEngineCycle(time_t now);
+uint32_t NXCORE_EXPORTABLE ComputeKpiDays(const Facility& facility, int32_t dayFrom, int32_t dayTo, int32_t *computedDays);
+uint32_t NXCORE_EXPORTABLE RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, const wchar_t *reason, ClientSession *session);
+uint32_t NXCORE_EXPORTABLE ResyncKpiDcis(const Facility& facility);
+bool NXCORE_EXPORTABLE GetKpiEngineStatus(const Facility& facility, KpiEngineStatus *status);
+shared_ptr<DCItem> NXCORE_EXPORTABLE FindKpiBoundItem(uint32_t ownerId, uint32_t dciId);
 json_t NXCORE_EXPORTABLE *BuildGapMap(const Facility& facility, time_t from, time_t to);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,

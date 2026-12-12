@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <cmath>
 
 /**
  * Find facility by ID or name given as console command argument. Reports error to console if facility cannot be found.
@@ -715,6 +716,402 @@ static void EndProxy(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Read facility and range of days from command arguments: <facility> <from-day> <to-day>. Reports errors to console.
+ * Returns rest of arguments or nullptr on error.
+ */
+static const wchar_t *ParseFacilityAndDays(ServerConsole *console, const wchar_t *args, shared_ptr<Facility> *facility, int32_t *dayFrom, int32_t *dayTo)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   *facility = FindFacility(console, buffer);
+   if (*facility == nullptr)
+      return nullptr;
+
+   time_t start;
+   args = ExtractWord(args, buffer);
+   if (!ParseDay(**facility, buffer, dayFrom, &start))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing first day (expected YYYYMMDD)\n\n");
+      return nullptr;
+   }
+   args = ExtractWord(args, buffer);
+   if (!ParseDay(**facility, buffer, dayTo, &start) || (*dayTo < *dayFrom))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing last day (expected YYYYMMDD, not before the first day)\n\n");
+      return nullptr;
+   }
+   return args;
+}
+
+/**
+ * Report failure of computation request
+ */
+static void ReportComputationError(ServerConsole *console, const Facility& facility, uint32_t rcc)
+{
+   if (rcc == RCC_INCOMPATIBLE_OPERATION)
+   {
+      KpiEngineStatus status;
+      GetKpiEngineStatus(facility, &status);
+      ConsolePrintf(console, L"ERROR: Days of this facility cannot be computed (%s)\n\n", KpiSkipReasonName(status.skipReason));
+   }
+   else if (rcc == RCC_INVALID_ARGUMENT)
+   {
+      ConsolePrintf(console, L"ERROR: Invalid range of days (at most %d days in one request)\n\n", KPI_MAX_DAYS_PER_REQUEST);
+   }
+   else
+   {
+      ConsolePrintf(console, L"ERROR: Request failed (RCC %u)\n\n", rcc);
+   }
+}
+
+/**
+ * Show state of the engine for one facility
+ */
+static void ShowFacilityEngineStatus(ServerConsole *console, const Facility& facility)
+{
+   KpiEngineStatus status;
+   if (!GetKpiEngineStatus(facility, &status))
+   {
+      ConsolePrintf(console, L"%-6u %-24s cannot read daily records (database failure)\n", facility.getId(), facility.getName());
+      return;
+   }
+
+   wchar_t provider[128] = L"-", clipDay[16] = L"-", lastComputed[16] = L"-", lastSettled[16] = L"-";
+   if (status.enabled)
+      nx_swprintf(provider, 128, (status.methodId != 0) ? L"%s %s" : L"%s", status.providerId, status.methodVersion);
+   if (status.clipDay > 0)
+      nx_swprintf(clipDay, 16, L"%d", status.clipDay);
+   if (status.lastComputedDay != 0)
+      nx_swprintf(lastComputed, 16, L"%d", status.lastComputedDay);
+   if (status.lastSettledDay != 0)
+      nx_swprintf(lastSettled, 16, L"%d", status.lastSettledDay);
+   ConsolePrintf(console, L"%-6u %-24s %-8s %-24s %-24s %-8s %-9s %-9s %d\n", facility.getId(), facility.getName(), status.enabled ? L"yes" : L"no", provider,
+      (status.enabled && (status.skipReason != KpiSkipReason::NONE)) ? KpiSkipReasonName(status.skipReason) : L"-", clipDay, lastComputed, lastSettled, status.provisionalDays);
+}
+
+/**
+ * Show state of the engine: kpi status [<facility>]
+ */
+static void ShowEngineStatus(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+
+   shared_ptr<Facility> facility;
+   if (buffer[0] != 0)
+   {
+      facility = FindFacility(console, buffer);
+      if (facility == nullptr)
+         return;
+   }
+
+   ConsoleWrite(console, L"ID     Facility                 Enabled  Provider                 Skip reason              Clip day Computed  Settled   Provisional days\n");
+   if (facility != nullptr)
+   {
+      ShowFacilityEngineStatus(console, *facility);
+   }
+   else
+   {
+      unique_ptr<SharedObjectArray<NetObj>> facilities = g_idxObjectById.getObjects(OBJECT_FACILITY);
+      for(int i = 0; i < facilities->size(); i++)
+         ShowFacilityEngineStatus(console, static_cast<const Facility&>(*facilities->get(i)));
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
+ * Format number for console output
+ */
+static const wchar_t *FormatNumber(double value, wchar_t *buffer)
+{
+   nx_swprintf(buffer, 32, L"%.6g", value);
+   return buffer;
+}
+
+/**
+ * Show daily records of facility: kpi records <facility> [<from-day> [<to-day>]]
+ * All records are shown without days; with only the first day given, records from that day on.
+ */
+static void ShowRecords(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   int32_t dayFrom = 0, dayTo = 99991231;
+   time_t start;
+   args = ExtractWord(args, buffer);
+   if (buffer[0] != 0)
+   {
+      if (!ParseDay(*facility, buffer, &dayFrom, &start))
+      {
+         ConsoleWrite(console, L"ERROR: Invalid first day (expected YYYYMMDD)\n\n");
+         return;
+      }
+      ExtractWord(args, buffer);
+      if ((buffer[0] != 0) && (!ParseDay(*facility, buffer, &dayTo, &start) || (dayTo < dayFrom)))
+      {
+         ConsoleWrite(console, L"ERROR: Invalid last day (expected YYYYMMDD, not before the first day)\n\n");
+         return;
+      }
+   }
+
+   std::vector<KpiDailyRecord> records;
+   if (!ReadKpiDailyRecords(facility->getId(), dayFrom, dayTo, &records))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read daily records (database failure)\n\n");
+      return;
+   }
+
+   ConsolePrintf(console, L"Daily records of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   ConsoleWrite(console, L"Day      State       Component  Value        Quality      Lower        Upper        Compl. Method Basis Digest\n");
+   for(const KpiDailyRecord& r : records)
+   {
+      wchar_t value[32] = L"-", lower[32] = L"-", upper[32] = L"-", basis[64] = L"-";
+      if (r.attributes.quality != SampleQuality::MISSING)
+         FormatNumber(r.value, value);
+      if (r.attributes.bounded)
+      {
+         FormatNumber(r.attributes.lower, lower);
+         FormatNumber(r.attributes.upper, upper);
+      }
+      if (r.component == EnergyComponent::EIT)
+         nx_swprintf(basis, 64, L"%d (%.3f/%.3f/%.3f/%.3f)", r.basis.lowest, r.basis.share[0], r.basis.share[1], r.basis.share[2], r.basis.share[3]);
+      ConsolePrintf(console, L"%d %-11s %-10s %-12s %-12s %-12s %-12s %-6.3f %-6u %-5s %.12hs\n", r.day,
+         (r.state == KpiDayState::SETTLED) ? L"SETTLED" : L"PROVISIONAL", EnergyComponentName(r.component), value, SampleQualityName(r.attributes.quality),
+         lower, upper, r.attributes.completeness, r.attributes.methodId, basis, r.inputDigest);
+   }
+   ConsolePrintf(console, L"\n%d records\n\n", static_cast<int>(records.size()));
+}
+
+/**
+ * Show stored diagnostics of one day: kpi diagnostics <facility> <day>
+ */
+static void ShowDiagnostics(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   int32_t day;
+   time_t start;
+   ExtractWord(args, buffer);
+   if (!ParseDay(*facility, buffer, &day, &start))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing day (expected YYYYMMDD)\n\n");
+      return;
+   }
+
+   std::vector<ComputationDiagnostic> diagnostics;
+   if (!ReadKpiDailyDiagnostics(facility->getId(), day, &diagnostics))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read diagnostics (database failure)\n\n");
+      return;
+   }
+
+   ConsolePrintf(console, L"Diagnostics of facility %s [%u] for day %d\n\n", facility->getName(), facility->getId(), day);
+   ConsoleWrite(console, L"Code                           Component  DCI        From                 To                   Detail\n");
+   for(const ComputationDiagnostic& d : diagnostics)
+   {
+      wchar_t dci[16] = L"-", detail[32] = L"-";
+      if (d.dciId != 0)
+         nx_swprintf(dci, 16, L"%u", d.dciId);
+      if (!std::isnan(d.detail))
+         FormatNumber(d.detail, detail);
+      ConsolePrintf(console, L"%-30s %-10s %-10s %-20s %-20s %s\n", ComputationDiagnosticCodeName(d.code),
+         (d.component >= 0) ? EnergyComponentName(static_cast<EnergyComponent>(d.component)) : L"-", dci,
+         (d.from != 0) ? FormatTimestamp(d.from).cstr() : L"-", (d.to != 0) ? FormatTimestamp(d.to).cstr() : L"-", detail);
+   }
+   ConsolePrintf(console, L"\n%d entries\n\n", static_cast<int>(diagnostics.size()));
+}
+
+/**
+ * Compute days without records: kpi compute <facility> <from-day> <to-day>
+ */
+static void ComputeDays(ServerConsole *console, const wchar_t *args)
+{
+   shared_ptr<Facility> facility;
+   int32_t dayFrom, dayTo;
+   if (ParseFacilityAndDays(console, args, &facility, &dayFrom, &dayTo) == nullptr)
+      return;
+
+   int32_t computedDays;
+   uint32_t rcc = ComputeKpiDays(*facility, dayFrom, dayTo, &computedDays);
+   if (rcc == RCC_SUCCESS)
+      ConsolePrintf(console, L"%d days computed\n\n", computedDays);
+   else
+      ReportComputationError(console, *facility, rcc);
+}
+
+/**
+ * Recompute days: kpi recompute <facility> <from-day> <to-day> "<reason>"
+ */
+static void RecomputeDays(ServerConsole *console, const wchar_t *args)
+{
+   shared_ptr<Facility> facility;
+   int32_t dayFrom, dayTo;
+   args = ParseFacilityAndDays(console, args, &facility, &dayFrom, &dayTo);
+   if (args == nullptr)
+      return;
+
+   StringBuffer reason(args);
+   reason.trim();
+   if ((reason.length() >= 2) && (reason.charAt(0) == L'"') && (reason.charAt(reason.length() - 1) == L'"'))
+   {
+      reason.shrink(1);
+      reason.removeRange(0, 1);
+      reason.trim();
+   }
+   if (reason.isEmpty())
+   {
+      ConsoleWrite(console, L"ERROR: Missing reason\n\n");
+      return;
+   }
+
+   uint32_t rcc = RecomputeKpiDays(*facility, dayFrom, dayTo, reason, nullptr);
+   if (rcc == RCC_SUCCESS)
+      ConsoleWrite(console, L"Days recomputed\n\n");
+   else
+      ReportComputationError(console, *facility, rcc);
+}
+
+/**
+ * Show derived value with bounds
+ */
+static void ShowDerivedValue(ServerConsole *console, const wchar_t *name, const KpiValue& value)
+{
+   static const wchar_t *reasons[] = { L"", L"undefined: missing input", L"undefined: zero denominator", L"not defined by the set" };
+   wchar_t buffer[32], lower[32], upper[32];
+   if (value.undefined != Undefined::NONE)
+      ConsolePrintf(console, L"   %-12s %s\n", name, reasons[static_cast<int>(value.undefined)]);
+   else if (value.bounded)
+      ConsolePrintf(console, L"   %-12s %-12s [%s .. %s]\n", name, FormatNumber(value.value, buffer), FormatNumber(value.lower, lower), FormatNumber(value.upper, upper));
+   else
+      ConsolePrintf(console, L"   %-12s %s\n", name, FormatNumber(value.value, buffer));
+}
+
+/**
+ * Show rating class
+ */
+static void ShowRatingClass(ServerConsole *console, const wchar_t *name, const RatingClass& ratingClass)
+{
+   wchar_t buffer[32];
+   if (ratingClass.defined)
+      ConsolePrintf(console, L"   %-12s %c (%c .. %c), margin to nearest threshold %s\n", name, ratingClass.value, ratingClass.low, ratingClass.high, FormatNumber(ratingClass.margin, buffer));
+   else
+      ConsolePrintf(console, L"   %-12s undefined\n", name);
+}
+
+/**
+ * Derive KPIs for a window: kpi derive <facility> <from-day> <to-day> [<set-id>]
+ */
+static void DeriveWindow(ServerConsole *console, const wchar_t *args)
+{
+   shared_ptr<Facility> facility;
+   int32_t dayFrom, dayTo;
+   args = ParseFacilityAndDays(console, args, &facility, &dayFrom, &dayTo);
+   if (args == nullptr)
+      return;
+
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   const RegulatoryDefinitionSet *set = nullptr;
+   if (buffer[0] != 0)
+   {
+      set = FindDefinitionSet(buffer);
+      if (set == nullptr)
+      {
+         ConsolePrintf(console, L"ERROR: Definition set \"%s\" does not exist\n\n", buffer);
+         return;
+      }
+   }
+
+   KpiWindow window;
+   if (!DeriveKpiWindow(*facility, dayFrom, dayTo, set, &window))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot derive KPIs (facility is in design or not in operation within the window, or database failure)\n\n");
+      return;
+   }
+
+   wchar_t value[32], lower[32], upper[32];
+   ConsolePrintf(console, L"KPIs of facility %s [%u] for days %d..%d by definition set %s version %s\n\n", facility->getName(), facility->getId(),
+      window.dayFrom, window.dayTo, window.setId, window.setVersion);
+
+   ConsoleWrite(console, L"Components:\n");
+   for(int i = 0; i < ENERGY_COMPONENT_COUNT; i++)
+   {
+      const ComponentTotal& c = window.components[i];
+      StringBuffer text;
+      if (c.quality != SampleQuality::MISSING)
+      {
+         text.append(FormatNumber(c.value, value));
+         if (c.bounded)
+            text.append(L" [").append(FormatNumber(c.lower, lower)).append(L" .. ").append(FormatNumber(c.upper, upper)).append(L"]");
+      }
+      else
+      {
+         text.append(L"-");
+      }
+      ConsolePrintf(console, L"   %-12s %-40s %-12s completeness %.3f, %d of %d days missing\n", EnergyComponentName(static_cast<EnergyComponent>(i)), text.cstr(),
+         SampleQualityName(c.quality), c.completeness, c.daysMissing, c.daysTotal);
+   }
+
+   ConsoleWrite(console, L"\nQuantities:\n");
+   for(int i = 0; i < REG_QUANTITY_COUNT; i++)
+      ShowDerivedValue(console, RegQuantityName(static_cast<RegQuantity>(i)), window.quantities[i]);
+
+   ConsoleWrite(console, L"\nKPIs:\n");
+   for(int i = 0; i < KPI_COUNT; i++)
+      ShowDerivedValue(console, KpiName(static_cast<KpiId>(i)), window.kpis[i]);
+
+   ConsolePrintf(console, L"\nIT energy measurement basis: %d (shares %.3f/%.3f/%.3f/%.3f)%s\n", window.eitBasis.lowest, window.eitBasis.share[0], window.eitBasis.share[1],
+      window.eitBasis.share[2], window.eitBasis.share[3], window.nonConformantBasis ? L" - below minimum of the definition set" : L"");
+
+   if (window.classApplicable)
+   {
+      ConsoleWrite(console, L"\nIndicative rating classes:\n");
+      ShowRatingClass(console, L"PUE", window.pueClass);
+      ShowRatingClass(console, L"WUE", window.wueClass);
+   }
+   else
+   {
+      ConsoleWrite(console, L"\nRating classes are given only for a calendar year or 12 months ending on the last day\n");
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
+ * Rebuild mirrored DCIs from daily records: kpi resync-dci <facility>
+ */
+static void ResyncDcis(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   uint32_t rcc = ResyncKpiDcis(*facility);
+   if (rcc == RCC_SUCCESS)
+      ConsoleWrite(console, L"DCIs rebuilt from daily records\n\n");
+   else
+      ReportComputationError(console, *facility, rcc);
+}
+
+/**
+ * Run one engine cycle: kpi cycle
+ */
+static void RunEngineCycle(ServerConsole *console)
+{
+   RunKpiEngineCycle(time(nullptr));
+   ConsoleWrite(console, L"Engine cycle completed\n\n");
+}
+
+/**
  * Handler for "kpi" console command
  */
 void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
@@ -725,6 +1122,38 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
    if (IsCommand(L"BINDINGS", subcommand, 1))
    {
       ShowBindings(console, args);
+   }
+   else if (IsCommand(L"COMPUTE", subcommand, 2))
+   {
+      ComputeDays(console, args);
+   }
+   else if (IsCommand(L"CYCLE", subcommand, 2))
+   {
+      RunEngineCycle(console);
+   }
+   else if (IsCommand(L"DERIVE", subcommand, 2))
+   {
+      DeriveWindow(console, args);
+   }
+   else if (IsCommand(L"DIAGNOSTICS", subcommand, 2))
+   {
+      ShowDiagnostics(console, args);
+   }
+   else if (IsCommand(L"RECOMPUTE", subcommand, 3))
+   {
+      RecomputeDays(console, args);
+   }
+   else if (IsCommand(L"RECORDS", subcommand, 3))
+   {
+      ShowRecords(console, args);
+   }
+   else if (IsCommand(L"RESYNC-DCI", subcommand, 3))
+   {
+      ResyncDcis(console, args);
+   }
+   else if (IsCommand(L"STATUS", subcommand, 1))
+   {
+      ShowEngineStatus(console, args);
    }
    else if (IsCommand(L"DECLARATIONS", subcommand, 8))
    {
@@ -770,8 +1199,12 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"ERROR: Invalid KPI subcommand\n"
          L"Valid subcommands are:\n"
          L"   bindings <facility>\n"
+         L"   compute <facility> <from-day> <to-day>\n"
+         L"   cycle\n"
          L"   declarations <facility>\n"
          L"   declare <facility> <key> <value> [<from-day>]\n"
+         L"   derive <facility> <from-day> <to-day> [<set-id>]\n"
+         L"   diagnostics <facility> <day>\n"
          L"   gapmap <facility> [<from-day> [<to-day>]]\n"
          L"   profile <facility>\n"
          L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"
@@ -779,6 +1212,10 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   proxy list <facility>\n"
          L"   proxy add <facility> <slot> add|deduct <quantity> <from-day> [<to-day>] \"<justification>\"\n"
          L"   proxy supersede <id> <quantity> <from-day> [<to-day>] \"<justification>\"\n"
-         L"   proxy end <id> <last-day>\n\n");
+         L"   proxy end <id> <last-day>\n"
+         L"   recompute <facility> <from-day> <to-day> \"<reason>\"\n"
+         L"   records <facility> [<from-day> [<to-day>]]\n"
+         L"   resync-dci <facility>\n"
+         L"   status [<facility>]\n\n");
    }
 }

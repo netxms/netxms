@@ -55,6 +55,8 @@ void TestKpiBindingResolution();
 void TestKpiFacilityDeclarations();
 void TestKpiProxyDeclarations();
 void TestKpiGapMap();
+void TestKpiDailyRecords();
+void TestKpiEngine();
 void TestObjectHierarchy();
 void TestRecommission();
 void TestSampleAttributes();
@@ -125,6 +127,7 @@ static bool WriteConfigFile(const TCHAR *configFile)
    content.append(_T("ListenAddress = 127.0.0.1\n"));
    content.append(_T("LocalAdminInterface = no\n"));
    content.append(_T("DBCacheConfigurationTables = no\n"));
+   content.append(_T("Module = kpidirect.nxm\n"));
    content.append(_T("\n[WEBAPI]\n"));
    content.append(_T("Enable = no\n"));
 
@@ -289,6 +292,8 @@ int main(int argc, char *argv[])
    TestKpiFacilityDeclarations();
    TestKpiProxyDeclarations();
    TestKpiGapMap();
+   TestKpiDailyRecords();
+   TestKpiEngine();
    TestSshKeys();
    TestSubnetBinding();
    TestUserGroups();

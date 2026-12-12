@@ -2439,6 +2439,32 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'   8) agentHardwareId - Hardware ID provided by agent' CONCAT CRLF CONCAT
 		'   9) agentId - Agent ID'
 	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_KPI_NONDETERMINISTIC_METHOD, 'SYS_KPI_NONDETERMINISTIC_METHOD', 'a0bc3667-de7c-4cf6-b487-91b96e4cc6a4',
+		EVENT_SEVERITY_MAJOR, 1,
+		'Computation method %<method> gave different result for component %<component> on day %<day> from the same input',
+		'Generated when recomputation of a daily record from the same input by the same version of computation method gives different result. Stored record is kept.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) facility - Facility name' CONCAT CRLF CONCAT
+		'   2) day - Facility-local day (YYYYMMDD)' CONCAT CRLF CONCAT
+		'   3) method - Computation method ID and version' CONCAT CRLF CONCAT
+		'   4) component - First component that differs'
+	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_KPI_SUBSET_VIOLATION, 'SYS_KPI_SUBSET_VIOLATION', '7e56c48c-9e35-4b52-bbd8-7a25741a8c6d',
+		EVENT_SEVERITY_WARNING, 1,
+		'Component %<subsetComponent> (%<subsetValue>) exceeds %<parentComponent> (%<parentValue>) on day %<day>',
+		'Generated when computed daily value of a component that is a subset of another component exceeds value of that component. Values are stored as computed.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) facility - Facility name' CONCAT CRLF CONCAT
+		'   2) day - Facility-local day (YYYYMMDD)' CONCAT CRLF CONCAT
+		'   3) subsetComponent - Subset component' CONCAT CRLF CONCAT
+		'   4) parentComponent - Component the subset belongs to' CONCAT CRLF CONCAT
+		'   5) subsetValue - Value of subset component' CONCAT CRLF CONCAT
+		'   6) parentValue - Value of parent component'
+	);
 
 /*
 ** SNMP traps

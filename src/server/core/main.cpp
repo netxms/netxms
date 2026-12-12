@@ -134,6 +134,7 @@ void ExpandCommentMacrosTask(const shared_ptr<ScheduledTaskParameters> &paramete
 void ScheduledFileUpload(const shared_ptr<ScheduledTaskParameters>& parameters);
 void RegenerateAnomalyProfiles(const shared_ptr<ScheduledTaskParameters>& parameters);
 void HourlyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
+void KpiEngineCycleTask(const shared_ptr<ScheduledTaskParameters>& parameters);
 void DailyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
 void SyncTrafficObserverConfig(const shared_ptr<ScheduledTaskParameters>& parameters);
 
@@ -1791,11 +1792,18 @@ bool ActivateServer()
    RegisterSchedulerTaskHandler(UNBOUND_TUNNEL_PROCESSOR_TASK_ID, ProcessUnboundTunnels, 0); //No access right because it will be used only by server
    RegisterSchedulerTaskHandler(INCIDENT_CREATE_TASK_ID, CreateIncidentFromAlarmTask, 0); //No access right because it will be used only by server
    RegisterSchedulerTaskHandler(L"Traffic.ConfigSync", SyncTrafficObserverConfig, SYSTEM_ACCESS_USER_SCHEDULED_TASKS);
+   RegisterSchedulerTaskHandler(L"System.KPIEngineCycle", KpiEngineCycleTask, 0);   // No access right because it will be used only by server
    InitializeTaskScheduler();
 
    // Schedule unbound agent tunnel processing and automatic agent certificate renewal
    AddUniqueRecurrentScheduledTask(UNBOUND_TUNNEL_PROCESSOR_TASK_ID, _T("*/5 * * * *"), _T(""), nullptr, 0, 0, SYSTEM_ACCESS_FULL, _T("Process unbound agent tunnels"), nullptr, true);
    AddUniqueRecurrentScheduledTask(RENEW_AGENT_CERTIFICATES_TASK_ID, _T("0 12 * * *"), _T(""), nullptr, 0, 0, SYSTEM_ACCESS_FULL, _T("Renew agent certificates"), nullptr, true);
+
+   // Record KPI definition sets known to this server version
+   RegisterDefinitionSets();
+
+   // KPI engine cycle (facilities without selected computation provider are skipped)
+   AddUniqueRecurrentScheduledTask(L"System.KPIEngineCycle", L"15 * * * *", L"", nullptr, 0, 0, SYSTEM_ACCESS_FULL, L"KPI engine cycle", nullptr, true);
 
    // Initialize anomaly detection subsystem
    RegisterSchedulerTaskHandler(L"System.RegenerateAnomalyProfiles", RegenerateAnomalyProfiles, 0);

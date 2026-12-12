@@ -1,0 +1,240 @@
+/*
+** NetXMS - Network Management System
+** Copyright (C) 2003-2026 Victor Kirhenshtein
+**
+** This program is free software; you can redistribute it and/or modify
+** it under the terms of the GNU General Public License as published by
+** the Free Software Foundation; either version 2 of the License, or
+** (at your option) any later version.
+**
+** This program is distributed in the hope that it will be useful,
+** but WITHOUT ANY WARRANTY; without even the implied warranty of
+** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+** GNU General Public License for more details.
+**
+** You should have received a copy of the GNU General Public License
+** along with this program; if not, write to the Free Software
+** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+**
+** File: kpi_defsets.cpp
+**
+**/
+
+#include "nxcore.h"
+#include <cmath>
+
+#define DEBUG_TAG L"kpi.derive"
+
+/**
+ * Names of regulatory quantities (index = RegQuantity)
+ */
+static const wchar_t *s_quantityNames[REG_QUANTITY_COUNT] =
+{
+   L"EDC", L"EIT", L"WIN", L"WIN_FRE", L"REUSE", L"ERES_OS", L"ERES_PPA", L"ERES_GOO", L"ERES_TOT",
+   L"ENUC_OS", L"ENUC_PPA", L"ENUC_GOO", L"ELE_TOT", L"ERES_PPA_NC", L"ERES_GOO_NC", L"ENUC_PPA_NC", L"ENUC_GOO_NC"
+};
+
+/**
+ * Names of KPI (index = KpiId)
+ */
+static const wchar_t *s_kpiNames[KPI_COUNT] = { L"PUE", L"WUE", L"ERF", L"REF", L"LEEF" };
+
+/**
+ * Get name of regulatory quantity
+ */
+const wchar_t *RegQuantityName(RegQuantity quantity)
+{
+   int index = static_cast<int>(quantity);
+   return ((index >= 0) && (index < REG_QUANTITY_COUNT)) ? s_quantityNames[index] : L"UNKNOWN";
+}
+
+/**
+ * Get name of KPI
+ */
+const wchar_t *KpiName(KpiId kpi)
+{
+   int index = static_cast<int>(kpi);
+   return ((index >= 0) && (index < KPI_COUNT)) ? s_kpiNames[index] : L"UNKNOWN";
+}
+
+/**
+ * Number of thresholds in rating scale (classes A to F have an upper threshold, class G is everything above)
+ */
+#define RATING_THRESHOLD_COUNT 6
+
+/**
+ * Definition set EED-2026: Delegated Regulation (EU) 2024/1364 with data centre rating scheme
+ */
+class Eed2026DefinitionSet : public RegulatoryDefinitionSet
+{
+private:
+   DefinitionSetParameters m_parameters;
+
+public:
+   Eed2026DefinitionSet()
+   {
+      m_parameters.minimumEitBasis = 2;
+      m_parameters.wueUnitScale = 1000;   // m3/kWh to L/kWh
+      m_parameters.classRoundingDecimals = -1;
+      m_parameters.capLeef = false;
+      m_parameters.ncMaxAssetAgeYears = 10;
+   }
+
+   virtual const wchar_t *id() const override { return L"EED-2026"; }
+   virtual const wchar_t *version() const override { return L"1"; }
+   virtual const wchar_t *displayName() const override { return L"Delegated Regulation (EU) 2024/1364 with data centre rating scheme"; }
+   virtual const DefinitionSetParameters& parameters() const override { return m_parameters; }
+
+   virtual void compose(const ComponentTotal *raw, const LedgerTotals& ledger, KpiWindow *out) const override
+   {
+      ComposeEed2026(m_parameters, raw, ledger, out);
+   }
+
+   virtual char classify(KpiId kpi, double value, double *margin) const override;
+   virtual const DataPoint *dataPoints(int *count) const override;
+};
+
+/**
+ * Get reportable data points
+ */
+const DataPoint *Eed2026DefinitionSet::dataPoints(int *count) const
+{
+   static const DataPoint dataPoints[] =
+   {
+      { L"E_DC", L"eed.edc", nullptr },
+      { L"E_IT", L"eed.eit", nullptr },
+      { L"E_DC_BG", L"eed.edc_bg", nullptr },
+      { L"W_IN", L"eed.win", nullptr },
+      { L"W_IN_FRE", L"eed.win_fre", nullptr },
+      { L"E_REUSE", L"eed.reuse", nullptr },
+      { L"E_RES_OS", L"eed.res_os", nullptr },
+      { L"E_RES_PPA", nullptr, L"PPA" },
+      { L"E_RES_GOO", nullptr, L"GOO" },
+      { L"E_NUC_PPA", nullptr, L"PPA" },
+      { L"E_NUC_GOO", nullptr, L"GOO" }
+   };
+   *count = static_cast<int>(sizeof(dataPoints) / sizeof(dataPoints[0]));
+   return dataPoints;
+}
+
+/**
+ * Get rating class for given value of PUE or WUE. Thresholds are inclusive upper bounds of classes A to F.
+ */
+char Eed2026DefinitionSet::classify(KpiId kpi, double value, double *margin) const
+{
+   static const double pueThresholds[RATING_THRESHOLD_COUNT] = { 1.15, 1.25, 1.35, 1.5, 1.7, 1.9 };
+   static const double wueThresholds[RATING_THRESHOLD_COUNT] = { 0.1, 0.2, 0.4, 0.6, 0.8, 1.0 };
+
+   const double *thresholds;
+   switch(kpi)
+   {
+      case KpiId::PUE:
+         thresholds = pueThresholds;
+         break;
+      case KpiId::WUE:
+         thresholds = wueThresholds;
+         break;
+      default:
+         return 0;
+   }
+
+   if (m_parameters.classRoundingDecimals >= 0)
+   {
+      double scale = pow(10.0, m_parameters.classRoundingDecimals);
+      value = round(value * scale) / scale;
+   }
+
+   char ratingClass = 'A' + RATING_THRESHOLD_COUNT;
+   double distance = fabs(value - thresholds[0]);
+   for(int i = RATING_THRESHOLD_COUNT - 1; i >= 0; i--)
+   {
+      if (value <= thresholds[i])
+         ratingClass = 'A' + i;
+      if (fabs(value - thresholds[i]) < distance)
+         distance = fabs(value - thresholds[i]);
+   }
+   if (margin != nullptr)
+      *margin = distance;
+   return ratingClass;
+}
+
+/**
+ * Definition sets compiled into the server
+ */
+static Eed2026DefinitionSet s_eed2026;
+static const RegulatoryDefinitionSet *s_definitionSets[] = { &s_eed2026 };
+
+/**
+ * Find definition set by ID. Returns nullptr if there is no such set.
+ */
+const RegulatoryDefinitionSet *FindDefinitionSet(const wchar_t *id)
+{
+   for(const RegulatoryDefinitionSet *set : s_definitionSets)
+      if (!wcsicmp(set->id(), id))
+         return set;
+   return nullptr;
+}
+
+/**
+ * Get definition set in force for given reporting year
+ */
+const RegulatoryDefinitionSet *DefaultDefinitionSet(int reportYear)
+{
+   return &s_eed2026;
+}
+
+/**
+ * Record definition sets compiled into the server in the registry (kpi_definition_sets), so that results stay
+ * attributable to the set and version they were derived with. Registry rows are never updated or deleted.
+ */
+void RegisterDefinitionSets()
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   for(const RegulatoryDefinitionSet *set : s_definitionSets)
+   {
+      bool registered = true;   // nothing is written if registry cannot be read
+      DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT set_id FROM kpi_definition_sets WHERE set_id=? AND version=?");
+      if (hStmt != nullptr)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, set->id(), DB_BIND_STATIC);
+         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, set->version(), DB_BIND_STATIC);
+         DB_RESULT hResult = DBSelectPrepared(hStmt);
+         if (hResult != nullptr)
+         {
+            registered = (DBGetNumRows(hResult) > 0);
+            DBFreeResult(hResult);
+         }
+         DBFreeStatement(hStmt);
+      }
+      if (registered)
+         continue;
+
+      const DefinitionSetParameters& p = set->parameters();
+      json_t *parameters = json_object();
+      json_object_set_new(parameters, "minimumEitBasis", json_integer(p.minimumEitBasis));
+      json_object_set_new(parameters, "wueUnitScale", json_real(p.wueUnitScale));
+      json_object_set_new(parameters, "classRoundingDecimals", json_integer(p.classRoundingDecimals));
+      json_object_set_new(parameters, "capLeef", json_boolean(p.capLeef));
+      json_object_set_new(parameters, "ncMaxAssetAgeYears", json_integer(p.ncMaxAssetAgeYears));
+
+      bool success = false;
+      hStmt = DBPrepare(hdb, L"INSERT INTO kpi_definition_sets (set_id,version,display_name,parameters,registered_at) VALUES (?,?,?,?,?)");
+      if (hStmt != nullptr)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, set->id(), DB_BIND_STATIC);
+         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, set->version(), DB_BIND_STATIC);
+         DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, set->displayName(), DB_BIND_STATIC);
+         DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, parameters, DB_BIND_TRANSIENT);
+         DBBind(hStmt, 5, DB_SQLTYPE_BIGINT, static_cast<int64_t>(time(nullptr)));
+         success = DBExecute(hStmt);
+         DBFreeStatement(hStmt);
+      }
+      json_decref(parameters);
+
+      if (success)
+         nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"Definition set %s version %s registered", set->id(), set->version());
+      else
+         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, L"Cannot register definition set %s version %s", set->id(), set->version());
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+}

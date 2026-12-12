@@ -24,6 +24,77 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.39 to 71.40
+ */
+static bool H_UpgradeFromV39()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_daily_records ("
+      L"   facility_id integer not null,"
+      L"   record_day integer not null,"
+      L"   component integer not null,"
+      L"   value $SQL:DOUBLE null,"
+      L"   quality integer not null,"
+      L"   lower_bound $SQL:DOUBLE null,"
+      L"   upper_bound $SQL:DOUBLE null,"
+      L"   completeness $SQL:DOUBLE not null,"
+      L"   method_id integer not null,"
+      L"   state char(1) not null,"
+      L"   basis integer null,"
+      L"   basis_shares varchar(63) null,"
+      L"   input_digest varchar(64) not null,"
+      L"   computed_at $SQL:INT64 not null,"
+      L"   PRIMARY KEY(facility_id,record_day,component))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_daily_diagnostics ("
+      L"   facility_id integer not null,"
+      L"   record_day integer not null,"
+      L"   seq integer not null,"
+      L"   component integer not null,"
+      L"   dci_id integer not null,"
+      L"   code integer not null,"
+      L"   time_from $SQL:INT64 not null,"
+      L"   time_to $SQL:INT64 not null,"
+      L"   detail $SQL:DOUBLE null,"
+      L"   PRIMARY KEY(facility_id,record_day,seq))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_definition_sets ("
+      L"   set_id varchar(31) not null,"
+      L"   version varchar(31) not null,"
+      L"   display_name varchar(255) not null,"
+      L"   parameters varchar(1000) not null,"
+      L"   registered_at $SQL:INT64 not null,"
+      L"   PRIMARY KEY(set_id,version))"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_KPI_NONDETERMINISTIC_METHOD, L"SYS_KPI_NONDETERMINISTIC_METHOD",
+            EVENT_SEVERITY_MAJOR, EF_LOG, L"a0bc3667-de7c-4cf6-b487-91b96e4cc6a4",
+            L"Computation method %<method> gave different result for component %<component> on day %<day> from the same input",
+            L"Generated when recomputation of a daily record from the same input by the same version of computation method gives different result. Stored record is kept.\r\n"
+            L"Parameters:\r\n"
+            L"   1) facility - Facility name\r\n"
+            L"   2) day - Facility-local day (YYYYMMDD)\r\n"
+            L"   3) method - Computation method ID and version\r\n"
+            L"   4) component - First component that differs"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_KPI_SUBSET_VIOLATION, L"SYS_KPI_SUBSET_VIOLATION",
+            EVENT_SEVERITY_WARNING, EF_LOG, L"7e56c48c-9e35-4b52-bbd8-7a25741a8c6d",
+            L"Component %<subsetComponent> (%<subsetValue>) exceeds %<parentComponent> (%<parentValue>) on day %<day>",
+            L"Generated when computed daily value of a component that is a subset of another component exceeds value of that component. Values are stored as computed.\r\n"
+            L"Parameters:\r\n"
+            L"   1) facility - Facility name\r\n"
+            L"   2) day - Facility-local day (YYYYMMDD)\r\n"
+            L"   3) subsetComponent - Subset component\r\n"
+            L"   4) parentComponent - Component the subset belongs to\r\n"
+            L"   5) subsetValue - Value of subset component\r\n"
+            L"   6) parentValue - Value of parent component"));
+
+   CHK_EXEC(SetMinorSchemaVersion(40));
+   return true;
+}
+
+/**
  * Upgrade from 71.38 to 71.39
  */
 static bool H_UpgradeFromV38()
@@ -1078,6 +1149,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 39, 71, 40, H_UpgradeFromV39 },
    { 38, 71, 39, H_UpgradeFromV38 },
    { 37, 71, 38, H_UpgradeFromV37 },
    { 36, 71, 37, H_UpgradeFromV36 },

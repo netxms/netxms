@@ -2874,6 +2874,8 @@ static const OrphanRelation s_orphanRelations[] =
    { OrphanStage::Object, L"active downtime records", L"active_downtimes", L"object_id", L"object_properties", L"object_id", L"object", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"metering profile entries", L"kpi_metering_profiles", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::DeleteRow, false, nullptr },
    { OrphanStage::Object, L"coverage edges", L"kpi_coverage_edges", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::DeleteRow, false, nullptr },
+   { OrphanStage::Object, L"daily component records", L"kpi_daily_records", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::DeleteRow, false, nullptr },
+   { OrphanStage::Object, L"daily computation diagnostics", L"kpi_daily_diagnostics", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::DeleteRow, false, nullptr },
    { OrphanStage::Object, L"downtime log entries", L"downtime_log", L"object_id", L"object_properties", L"object_id", L"object", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"subnet to node links", L"nsmap", L"node_id", L"object_properties", L"object_id", L"node", OrphanFix::DeleteRow, true, nullptr },
    { OrphanStage::Object, L"zone proxy assignments", L"zone_proxies", L"object_id", L"object_properties", L"object_id", L"zone", OrphanFix::DeleteRow, true, nullptr },

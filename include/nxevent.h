@@ -247,6 +247,8 @@
 #define EVENT_POLICY_VIOLATION_RESOLVED             193
 #define EVENT_ASSESSMENT_SUMMARY                    194
 #define EVENT_TUNNEL_IDENTITY_MISMATCH              195
+#define EVENT_KPI_NONDETERMINISTIC_METHOD           196
+#define EVENT_KPI_SUBSET_VIOLATION                  197
 
 #define EVENT_SNMP_UNMATCHED_TRAP                   500
 #define EVENT_SNMP_COLD_START                       501

@@ -199,5 +199,7 @@ Missing container object 999982 properties. Create?
 # KPI engine tables
 1 metering profile entries refer to non-existing facility [999153] (kpi_metering_profiles.facility_id). Delete them?
 1 coverage edges refer to non-existing facility [999154] (kpi_coverage_edges.facility_id). Delete them?
+1 daily component records refer to non-existing facility [999155] (kpi_daily_records.facility_id). Delete them?
+1 daily computation diagnostics refer to non-existing facility [999156] (kpi_daily_diagnostics.facility_id). Delete them?
 1 facility declarations refer to non-existing facility [999248] (kpi_facility_declarations.facility_id)
 1 proxy declarations refer to non-existing facility [999249] (kpi_proxy_declarations.facility_id)

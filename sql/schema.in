@@ -1716,6 +1716,58 @@ CREATE TABLE kpi_proxy_declarations
 ) TABLE_TYPE;
 
 /**
+ * Daily component records (eight rows per facility and facility-local day; raw components only)
+ */
+CREATE TABLE kpi_daily_records
+(
+   facility_id integer not null,
+   record_day integer not null,  // YYYYMMDD, facility-local
+   component integer not null,
+   value SQL_DOUBLE null,  // null if and only if quality is "missing"
+   quality integer not null,
+   lower_bound SQL_DOUBLE null,  // null if value has no bounds
+   upper_bound SQL_DOUBLE null,
+   completeness SQL_DOUBLE not null,
+   method_id integer not null,
+   state char(1) not null,  // '0' provisional, '1' settled
+   basis integer null,  // EIT rows only: lowest measurement basis, -1 if unknown or missing
+   basis_shares varchar(63) null,  // EIT rows only: energy share at basis 0..3 as "s0;s1;s2;s3"
+   input_digest varchar(64) not null,
+   computed_at SQL_INT64 not null,
+   PRIMARY KEY(facility_id,record_day,component)
+) TABLE_TYPE;
+
+/**
+ * Diagnostics of daily computation (replaced together with records of the day)
+ */
+CREATE TABLE kpi_daily_diagnostics
+(
+   facility_id integer not null,
+   record_day integer not null,
+   seq integer not null,  // order as returned by the provider
+   component integer not null,  // -1 for series-level entries
+   dci_id integer not null,  // 0 for component-level entries
+   code integer not null,
+   time_from SQL_INT64 not null,  // 0 if not applicable
+   time_to SQL_INT64 not null,
+   detail SQL_DOUBLE null,
+   PRIMARY KEY(facility_id,record_day,seq)
+) TABLE_TYPE;
+
+/**
+ * Regulatory definition sets known to the server (rows are never updated or deleted)
+ */
+CREATE TABLE kpi_definition_sets
+(
+   set_id varchar(31) not null,
+   version varchar(31) not null,
+   display_name varchar(255) not null,
+   parameters varchar(1000) not null,
+   registered_at SQL_INT64 not null,
+   PRIMARY KEY(set_id,version)
+) TABLE_TYPE;
+
+/**
  * Collected table DCI data
  */
 #ifdef DB_TSDB

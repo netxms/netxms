@@ -155,7 +155,8 @@ INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM obj
 /* 185: duplicate subnets merged into manually created 999622: node 990008 linked to it once, 999620 and 999621 without links and marked as deleted, same address in another zone or with another mask untouched */
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM nsmap WHERE subnet_id=999622 AND node_id=990008)=1 AND (SELECT count(*) FROM nsmap WHERE subnet_id IN (999620,999621))=0 AND (SELECT count(*) FROM object_properties WHERE object_id IN (999620,999621) AND is_deleted=1)=2 AND (SELECT count(*) FROM object_properties WHERE object_id=999622 AND is_deleted=0)=1 AND (SELECT count(*) FROM object_properties WHERE object_id IN (990030,990031) AND is_deleted=0)=2 THEN 185 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 
-/* KPI engine tables (192-194): mutable rows deleted, insert-only rows retained */
+/* KPI engine tables (192-195): mutable rows deleted, insert-only rows retained */
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_metering_profiles WHERE facility_id=999153)=0 THEN 192 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_coverage_edges WHERE facility_id=999154)=0 THEN 193 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_facility_declarations WHERE facility_id=999248)=1 AND (SELECT count(*) FROM kpi_proxy_declarations WHERE facility_id=999249)=1 THEN 194 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
+INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_daily_records WHERE facility_id=999155)=0 AND (SELECT count(*) FROM kpi_daily_diagnostics WHERE facility_id=999156)=0 THEN 195 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;

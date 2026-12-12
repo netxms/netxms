@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <cmath>
 
 #define DEBUG_TAG L"kpi.gapmap"
 
@@ -59,7 +60,7 @@ static void SetObjectReference(json_t *json, const char *idKey, const char *name
 /**
  * Find DCI of given binding
  */
-static shared_ptr<DCItem> FindBoundItem(uint32_t ownerId, uint32_t dciId)
+shared_ptr<DCItem> FindKpiBoundItem(uint32_t ownerId, uint32_t dciId)
 {
    shared_ptr<NetObj> owner = FindObjectById(ownerId);
    if ((owner == nullptr) || !owner->isDataCollectionTarget())
@@ -272,7 +273,7 @@ static json_t *EitBasisToJson(const BindingSet& bindings, const std::vector<Wind
       {
          if ((b.component != EnergyComponent::EIT) || (b.role != BindingRole::PRIMARY))
             continue;
-         shared_ptr<DCItem> dci = FindBoundItem(b.ownerId, b.dciId);
+         shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
          double quantity;
          if ((dci == nullptr) || !EstimateQuantity(b, *dci, from, to, &quantity))
          {
@@ -307,8 +308,142 @@ static json_t *EitBasisToJson(const BindingSet& bindings, const std::vector<Wind
 }
 
 /**
+ * Describe state of the engine for facility
+ */
+static json_t *EngineStatusToJson(const KpiEngineStatus& status)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "enabled", json_boolean(status.enabled));
+   json_object_set_new(json, "providerId", status.enabled ? json_string_w(status.providerId) : json_null());
+   json_object_set_new(json, "methodVersion", (status.methodId != 0) ? json_string_w(status.methodVersion) : json_null());
+   json_object_set_new(json, "skipReason", (status.enabled && (status.skipReason != KpiSkipReason::NONE)) ? json_string_w(KpiSkipReasonName(status.skipReason)) : json_null());
+   json_object_set_new(json, "clipDay", (status.clipDay > 0) ? json_integer(status.clipDay) : json_null());
+   json_object_set_new(json, "lastComputedDay", (status.lastComputedDay != 0) ? json_integer(status.lastComputedDay) : json_null());
+   json_object_set_new(json, "lastSettledDay", (status.lastSettledDay != 0) ? json_integer(status.lastSettledDay) : json_null());
+   return json;
+}
+
+/**
+ * Describe daily records of the window: state, quality of each component and stored diagnostics for each day.
+ * Returns nullptr on database failure.
+ */
+static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
+{
+   std::vector<KpiDailyRecord> records;
+   if (days.empty() || !ReadKpiDailyRecords(facilityId, days.front(), days.back(), &records))
+      return nullptr;
+
+   json_t *array = json_array();
+   size_t index = 0;
+   for(int32_t day : days)
+   {
+      json_t *json = json_object();
+      json_object_set_new(json, "day", json_integer(day));
+
+      while((index < records.size()) && (records[index].day < day))
+         index++;
+      if ((index < records.size()) && (records[index].day == day))
+      {
+         json_object_set_new(json, "state", json_string((records[index].state == KpiDayState::SETTLED) ? "SETTLED" : "PROVISIONAL"));
+         json_t *components = json_object();
+         for(; (index < records.size()) && (records[index].day == day); index++)
+         {
+            char name[32];
+            wchar_to_utf8(EnergyComponentName(records[index].component), -1, name, sizeof(name));
+            json_object_set_new(components, name, json_string_w(SampleQualityName(records[index].attributes.quality)));
+         }
+         json_object_set_new(json, "components", components);
+
+         std::vector<ComputationDiagnostic> diagnostics;
+         if (!ReadKpiDailyDiagnostics(facilityId, day, &diagnostics))
+         {
+            json_decref(json);
+            json_decref(array);
+            return nullptr;
+         }
+         json_t *list = json_array();
+         for(const ComputationDiagnostic& d : diagnostics)
+         {
+            json_t *entry = json_object();
+            json_object_set_new(entry, "code", json_string_w(ComputationDiagnosticCodeName(d.code)));
+            json_object_set_new(entry, "component", (d.component >= 0) ? json_string_w(EnergyComponentName(static_cast<EnergyComponent>(d.component))) : json_null());
+            json_object_set_new(entry, "dciId", (d.dciId != 0) ? json_integer(d.dciId) : json_null());
+            json_object_set_new(entry, "from", (d.from != 0) ? json_integer(d.from) : json_null());
+            json_object_set_new(entry, "to", (d.to != 0) ? json_integer(d.to) : json_null());
+            json_object_set_new(entry, "detail", std::isnan(d.detail) ? json_null() : json_real(d.detail));
+            json_array_append_new(list, entry);
+         }
+         json_object_set_new(json, "diagnostics", list);
+      }
+      else
+      {
+         json_object_set_new(json, "state", json_null());
+      }
+      json_array_append_new(array, json);
+   }
+   return array;
+}
+
+/**
+ * Describe reportable data points of default definition set for the last day of the window: source that would
+ * satisfy each of them and whether it does. Data point provided by a slot is satisfied when the slot is metered
+ * and has primary bindings, is proxied and has a proxy declaration in force within the window, or is declared
+ * not applicable. Data points provided by energy attribute ledger are not satisfied.
+ */
+static json_t *DataPointsToJson(const BindingSet& bindings, const std::vector<WindowProxy>& proxies, int32_t lastDay)
+{
+   const RegulatoryDefinitionSet *set = DefaultDefinitionSet(lastDay / 10000);
+
+   json_t *json = json_object();
+   json_object_set_new(json, "setId", json_string_w(set->id()));
+   json_object_set_new(json, "setVersion", json_string_w(set->version()));
+
+   json_t *array = json_array();
+   int count;
+   const DataPoint *dataPoints = set->dataPoints(&count);
+   for(int i = 0; i < count; i++)
+   {
+      const DataPoint& p = dataPoints[i];
+      bool satisfied = false;
+      if (p.slotTag != nullptr)
+      {
+         SlotState state = SlotState::ABSENT;
+         for(const MeteringProfileEntry& e : bindings.profile)
+            if (!wcscmp(e.slotTag, p.slotTag))
+               state = e.state;
+         if (state == SlotState::METERED)
+         {
+            for(const ResolvedBinding& b : bindings.bindings)
+               if (!wcscmp(b.slotTag, p.slotTag) && (b.role == BindingRole::PRIMARY))
+                  satisfied = true;
+         }
+         else if (state == SlotState::PROXIED)
+         {
+            for(const WindowProxy& proxy : proxies)
+               if (!wcscmp(proxy.record->slotTag, p.slotTag))
+                  satisfied = true;
+         }
+         else
+         {
+            satisfied = (state == SlotState::NOT_APPLICABLE);
+         }
+      }
+
+      json_t *entry = json_object();
+      json_object_set_new(entry, "id", json_string_w(p.id));
+      json_object_set_new(entry, "slot", (p.slotTag != nullptr) ? json_string_w(p.slotTag) : json_null());
+      json_object_set_new(entry, "ledger", (p.ledgerKind != nullptr) ? json_string_w(p.ledgerKind) : json_null());
+      json_object_set_new(entry, "satisfied", json_boolean(satisfied));
+      json_array_append_new(array, entry);
+   }
+   json_object_set_new(json, "dataPoints", array);
+   return json;
+}
+
+/**
  * Build gap map of facility for the window [from, to) (UNIX time; end of window in the future is cut at current time):
- * for each first-class slot the stored profile record, the effective profile entry, summing level, valid bindings
+ * state of the engine and daily records of each day with their diagnostics; reportable data points of the
+ * definition set; for each first-class slot the stored profile record, the effective profile entry, summing level, valid bindings
  * with sample presence, rejected bindings with reasons, and proxy declarations in force; achieved IT energy
  * measurement basis; facility declarations missing on the last day of the window. Returns nullptr if window is empty
  * or data cannot be read from database.
@@ -361,6 +496,16 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
    json_object_set_new(root, "to", json_integer(to));
    json_object_set_new(root, "firstDay", json_integer(firstDay));
    json_object_set_new(root, "lastDay", json_integer(lastDay));
+
+   KpiEngineStatus engineStatus;
+   json_t *dayRecords = GetKpiEngineStatus(facility, &engineStatus) ? DaysToJson(facility.getId(), days) : nullptr;
+   if (dayRecords == nullptr)
+   {
+      json_decref(root);
+      return nullptr;
+   }
+   json_object_set_new(root, "engine", EngineStatusToJson(engineStatus));
+   json_object_set_new(root, "days", dayRecords);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
@@ -471,7 +616,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
          if (b.role == BindingRole::PRIMARY)
             primaryCount++;
 
-         shared_ptr<DCItem> dci = FindBoundItem(b.ownerId, b.dciId);
+         shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
 
          json_t *json = json_object();
          json_object_set_new(json, "dciId", json_integer(b.dciId));
@@ -522,6 +667,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
    DBConnectionPoolReleaseConnection(hdb);
 
    json_object_set_new(root, "eitBasis", EitBasisToJson(bindings, proxies, from, to));
+   json_object_set_new(root, "definitionSet", DataPointsToJson(bindings, proxies, lastDay));
 
    // Declarations with no value in force on the last day of the window (DECLARATION_MISSING)
    json_t *missing = json_array();

@@ -169,6 +169,10 @@ bool Facility::deleteFromDatabase(DB_HANDLE hdb)
       success = executeQueryOnObject(hdb, _T("DELETE FROM kpi_metering_profiles WHERE facility_id=?"));
    if (success)
       success = executeQueryOnObject(hdb, _T("DELETE FROM kpi_coverage_edges WHERE facility_id=?"));
+   if (success)
+      success = executeQueryOnObject(hdb, L"DELETE FROM kpi_daily_records WHERE facility_id=?");
+   if (success)
+      success = executeQueryOnObject(hdb, L"DELETE FROM kpi_daily_diagnostics WHERE facility_id=?");
    return success;
 }
 

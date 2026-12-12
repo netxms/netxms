@@ -214,6 +214,21 @@ time_t GetFacilityLocalDayStart(const Facility& facility, int32_t day)
 }
 
 /**
+ * Get first day of operation (YYYYMMDD) from value of entryIntoOperation declaration: first day of the month for
+ * YYYY-MM, the day itself for YYYY-MM-DD. Returns 0 if value is empty and -1 for facility in design (DESIGN:YYYY).
+ */
+int32_t ParseEntryIntoOperation(const wchar_t *value)
+{
+   if (*value == 0)
+      return 0;
+   if (!wcsncmp(value, L"DESIGN", 6))
+      return -1;
+   if (!ValidateEntryIntoOperation(value))
+      return 0;
+   return ParseNumber(value, 4) * 10000 + ParseNumber(&value[5], 2) * 100 + ((value[7] == L'-') ? ParseNumber(&value[8], 2) : 1);
+}
+
+/**
  * Read declaration value in force on given day (record with greatest effective_from not after that day).
  * Returns false on database failure; value is empty if key is not declared on that day.
  */
@@ -257,6 +272,16 @@ String GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int3
    ReadDeclaration(hdb, facility.getId(), key, day, value, &effectiveFrom);
    DBConnectionPoolReleaseConnection(hdb);
    return String(value);
+}
+
+/**
+ * Get clip day of facility: first facility-local day (YYYYMMDD) that belongs to KPI computation and derivation,
+ * according to entryIntoOperation declaration in force on given day. Returns 0 if there is no clipping
+ * and -1 if facility is in design on that day.
+ */
+int32_t GetFacilityClipDay(const Facility& facility, int32_t day)
+{
+   return ParseEntryIntoOperation(GetFacilityDeclaration(facility, L"entryIntoOperation", day));
 }
 
 /**
