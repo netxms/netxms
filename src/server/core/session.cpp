@@ -10228,7 +10228,7 @@ void ClientSession::execTableTool(const NXCPMessage& request)
    uint32_t toolId = request.getFieldAsUInt32(VID_TOOL_ID);
    if (IsTableTool(toolId))
    {
-      if (CheckObjectToolAccess(toolId, m_userId))
+      if (checkSystemAccessRights(SYSTEM_ACCESS_MANAGE_TOOLS) || CheckObjectToolAccess(toolId, m_userId))
       {
          shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID), OBJECT_NODE);
          if (object != nullptr)
