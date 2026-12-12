@@ -364,7 +364,7 @@ int main(int argc, char *argv[])
             }
             else
             {
-               s_timeout = value;
+               s_timeout = value * 1000;
             }
             break;
          case 'B':

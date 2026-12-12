@@ -220,6 +220,7 @@ static int DoWalk(TCHAR *pszHost, TCHAR *pszRootOid)
 
    transport.setBulkRequestsEnabled(s_useBulk);
    transport.setBulkRepetitions(s_bulkRepetitions);
+   SnmpSetDefaultTimeout(m_timeout);
    result = SnmpWalk(&transport, pszRootOid, WalkCallback);
    if (result != SNMP_ERR_SUCCESS)
    {
@@ -438,7 +439,7 @@ int main(int argc, char *argv[])
             }
             else
             {
-               m_timeout = value;
+               m_timeout = value * 1000;
             }
             break;
          case '?':

@@ -461,7 +461,7 @@ int main(int argc, char *argv[])
             }
             else
             {
-               m_timeout = value;
+               m_timeout = value * 1000;
             }
             break;
          case 'x':   // Raw value in hex
