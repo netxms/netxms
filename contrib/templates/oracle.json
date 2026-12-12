@@ -6,7 +6,7 @@
     "buildTag": "6.1-452-gc20a8a4247",
     "operatingSystem": "Linux"
   },
-  "description": "Oracle Database monitoring template via the ORACLE subagent. Monitors every Oracle database connection configured in the agent: global metrics use instance discovery against the Oracle.Connections list, so one set of DCIs is created automatically per configured database Id (no hard-coded Id). Collects instance health (reachability, status, archiver, log mode), critical stats (offline objects, failed jobs, deadlocks, invalid objects, datafiles needing recovery), performance counters (sessions, cache hit ratio, locks, logical/physical I/O), and per-tablespace usage. Per-tablespace DCIs use a script-based instance discovery (Oracle::TablespaceInstances) that enumerates every tablespace of every configured database, so tablespaces are covered for all connections, not just the first. Alarm lifecycle is self-contained: every threshold raises a template-owned ORA_* event and clears via ORA_THRESHOLD_CLEARED through dedicated create and terminate EPP rules keyed on ORA_THRESHOLD_*, so alarms close correctly on fresh and upgraded servers without relying on the built-in threshold rules. The archiver check fires only for ARCHIVELOG databases. Two companion templates add OS-level process monitoring that auto-binds by platform: Oracle Process Monitoring (Linux) tracks the ora_* background processes with a PMON-based service-down check (no memory-percentage threshold, since the shared SGA makes per-process RSS sums misleading), and Oracle Process Monitoring (Windows) tracks the single oracle.exe process with an accurate memory-usage threshold. Includes 14 Oracle-specific events plus a shared clear event, create/terminate EPP rules, and three object tools (Sessions, Tablespaces, Data Files) that prompt for the database Id. Auto-binds to nodes whose agent has the ORACLE subagent loaded.",
+  "description": "Oracle Database monitoring template via the ORACLE subagent. Monitors every Oracle database connection configured in the agent: global metrics use instance discovery against the Oracle.Connections list, so one set of DCIs is created automatically per configured database Id (no hard-coded Id). Collects instance health (reachability, status, archiver, log mode), critical stats (offline objects, failed jobs, deadlocks, invalid objects, datafiles needing recovery), performance counters (sessions, cache hit ratio, locks, logical/physical I/O), and per-tablespace usage. Per-tablespace DCIs use a script-based instance discovery (Oracle::TablespaceInstances) that enumerates every tablespace of every configured database, so tablespaces are covered for all connections, not just the first. Alarm lifecycle is self-contained: every threshold raises a template-owned ORA_* event and clears via ORA_THRESHOLD_CLEARED through dedicated create and terminate EPP rules keyed on ORA_THRESHOLD_*, so alarms close correctly on fresh and upgraded servers without relying on the built-in threshold rules. The archiver check fires only for ARCHIVELOG databases. Two companion templates add OS-level process monitoring that auto-binds by platform: Oracle Process Monitoring (Linux) tracks the ora_* background processes with a PMON-based service-down check and a memory-usage threshold on private memory (the shared SGA makes per-process RSS sums misleading), and Oracle Process Monitoring (Windows) tracks the single oracle.exe process with an accurate memory-usage threshold. Includes 14 Oracle-specific events plus a shared clear event, create/terminate EPP rules, and three object tools (Sessions, Tablespaces, Data Files) that prompt for the database Id. Auto-binds to nodes whose agent has the ORACLE subagent loaded.",
   "events": [
     {
       "guid": "b7e9c5a4-1f10-4d52-9c2e-3a07b8d4f210",
@@ -1307,7 +1307,7 @@
               {
                 "id": 1,
                 "function": 0,
-                "condition": 0,
+                "condition": 2,
                 "value": "0",
                 "activationEvent": "ORA_SERVICE_DOWN",
                 "deactivationEvent": "ORA_THRESHOLD_CLEARED",
@@ -1665,7 +1665,7 @@
               {
                 "id": 1,
                 "function": 0,
-                "condition": 0,
+                "condition": 2,
                 "value": "0",
                 "activationEvent": "ORA_SERVICE_DOWN",
                 "deactivationEvent": "ORA_THRESHOLD_CLEARED",
