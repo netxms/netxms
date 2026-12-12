@@ -408,6 +408,10 @@ void TestStringConversion()
    AssertNotNull(wcTextTest);
    AssertTrue(!wcscmp(wcText, wcTextTest));
    MemFree(wcTextTest);
+   wcTextTest = WideStringFromMBStringSysLocale(utf8InvalidSequence);
+   AssertNotNull(wcTextTest);
+   AssertTrue(wcslen(wcTextTest) <= 1);
+   MemFree(wcTextTest);
    EndTest();
 
    StartTest(_T("WideStringFromUTF8String"));

@@ -364,7 +364,7 @@ size_t LIBNETXMS_EXPORTABLE mb_to_wchar(const char *src, ssize_t srcLen, wchar_t
  * Convert multibyte string to wide string using current LC_CTYPE setting and
  * allocating wide string dynamically
  */
-WCHAR LIBNETXMS_EXPORTABLE *WideStringFromMBStringSysLocale(const char *src)
+wchar_t LIBNETXMS_EXPORTABLE *WideStringFromMBStringSysLocale(const char *src)
 {
 #ifdef _WIN32
    return WideStringFromMBString(src);
@@ -372,8 +372,9 @@ WCHAR LIBNETXMS_EXPORTABLE *WideStringFromMBStringSysLocale(const char *src)
    if (src == nullptr)
       return nullptr;
    size_t len = strlen(src) + 1;
-   WCHAR *out = MemAllocStringW(len);
-   mbstowcs(out, src, len);
+   wchar_t *out = MemAllocStringW(len);
+   if (mbstowcs(out, src, len) == (size_t)-1)
+      *out = 0;
    return out;
 #endif
 }
@@ -382,12 +383,12 @@ WCHAR LIBNETXMS_EXPORTABLE *WideStringFromMBStringSysLocale(const char *src)
  * Convert multibyte string to wide string using current codepage and
  * allocating wide string dynamically
  */
-WCHAR LIBNETXMS_EXPORTABLE *WideStringFromMBString(const char *src)
+wchar_t LIBNETXMS_EXPORTABLE *WideStringFromMBString(const char *src)
 {
    if (src == nullptr)
       return nullptr;
    size_t len = strlen(src) + 1;
-   WCHAR *out = MemAllocStringW(len);
+   wchar_t *out = MemAllocStringW(len);
    mb_to_wchar(src, -1, out, len);
    return out;
 }
@@ -395,12 +396,12 @@ WCHAR LIBNETXMS_EXPORTABLE *WideStringFromMBString(const char *src)
 /**
  * Convert wide string to UTF8 string allocating wide string dynamically
  */
-WCHAR LIBNETXMS_EXPORTABLE *WideStringFromUTF8String(const char *src)
+wchar_t LIBNETXMS_EXPORTABLE *WideStringFromUTF8String(const char *src)
 {
    if (src == nullptr)
       return nullptr;
    size_t len = strlen(src) + 1;
-   WCHAR *out = MemAllocStringW(len);
+   wchar_t *out = MemAllocStringW(len);
    utf8_to_wchar(src, -1, out, len);
    return out;
 }

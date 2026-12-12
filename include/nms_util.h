@@ -328,9 +328,9 @@ size_t LIBNETXMS_EXPORTABLE ISO8859_1_to_ucs4(const char *src, ssize_t srcLen, U
 #endif
 
 // Conversion helpers
-WCHAR LIBNETXMS_EXPORTABLE *WideStringFromMBString(const char *src);
-WCHAR LIBNETXMS_EXPORTABLE *WideStringFromMBStringSysLocale(const char *src);
-WCHAR LIBNETXMS_EXPORTABLE *WideStringFromUTF8String(const char *src);
+wchar_t LIBNETXMS_EXPORTABLE *WideStringFromMBString(const char *src);
+wchar_t LIBNETXMS_EXPORTABLE *WideStringFromMBStringSysLocale(const char *src);
+wchar_t LIBNETXMS_EXPORTABLE *WideStringFromUTF8String(const char *src);
 char LIBNETXMS_EXPORTABLE *MBStringFromWideString(const WCHAR *src);
 char LIBNETXMS_EXPORTABLE *MBStringFromWideStringSysLocale(const WCHAR *src);
 char LIBNETXMS_EXPORTABLE *MBStringFromUTF8String(const char *src);
