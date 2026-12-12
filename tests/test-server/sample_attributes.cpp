@@ -189,6 +189,32 @@ void TestSampleAttributes()
    AssertEquals(GetAttributeRecordCount(dci->getId()), 0);
    EndTest();
 
+   StartTest(L"Sample attributes - replacement of sample");
+   // Sample is in the database when it is accepted, so repeated writes for same timestamp are checked without waiting
+   for(int i = 0; i < 20; i++)
+      AssertTrue(dci->processNewValue(t1, 20.0 + i, ((i % 2) != 0) ? estimated : SampleAttributes()));
+   AssertTrue(ReadAttributedSamples(*dci, t1, t4, samples));
+   AssertEquals(static_cast<int>(samples.size()), 1);
+   AssertTrue(samples[0].timestamp == t1);
+   AssertTrue(samples[0].value == 39.0);
+   AssertTrue(samples[0].attributes.quality == SampleQuality::ESTIMATED);
+   AssertEquals(GetAttributeRecordCount(dci->getId()), 1);
+
+   AssertTrue(dci->processNewValue(t1, 0, missing));
+   AssertTrue(ReadAttributedSamples(*dci, t1, t4, samples));
+   AssertEquals(static_cast<int>(samples.size()), 1);
+   AssertTrue(std::isnan(samples[0].value));
+   AssertTrue(samples[0].attributes.quality == SampleQuality::MISSING);
+   AssertEquals(GetAttributeRecordCount(dci->getId()), 1);
+
+   AssertTrue(dci->processNewValue(t1, 5.0, SampleAttributes()));
+   AssertTrue(ReadAttributedSamples(*dci, t1, t4, samples));
+   AssertEquals(static_cast<int>(samples.size()), 1);
+   AssertTrue(samples[0].value == 5.0);
+   AssertTrue(samples[0].attributes.isDefault());
+   AssertEquals(GetAttributeRecordCount(dci->getId()), 0);
+   EndTest();
+
    StartTest(L"Sample attributes - delta calculation is not applied to computed DCI");
    shared_ptr<DCItem> deltaItem = CreateItem(owner, L"Test.ComputedDelta", DS_COMPUTED);
    deltaItem->setDeltaCalculation(DCM_SIMPLE);

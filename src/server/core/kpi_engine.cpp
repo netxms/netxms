@@ -484,7 +484,9 @@ static const KpiDailyRecord *FindRecord(const std::vector<KpiDailyRecord>& recor
 
 /**
  * Write samples of mirrored DCIs for one day: one sample per component at the start of the day, no sample
- * for missing component. Existing samples of the day are removed first if records of the day are replaced.
+ * for missing component. New sample replaces stored sample of that day and is in the database when DCI accepts it,
+ * so repeated writes of same day cannot be reordered; sample of component that became missing is removed if records
+ * of the day are replaced.
  */
 static void WriteMirrorSamples(const shared_ptr<DCItem> *mirrors, const KpiDailyRecord *records, time_t dayStart, bool replace)
 {
@@ -494,10 +496,15 @@ static void WriteMirrorSamples(const shared_ptr<DCItem> *mirrors, const KpiDaily
       DCItem *dci = mirrors[i].get();
       if (dci == nullptr)
          continue;
-      if (replace)
-         dci->deleteEntry(timestamp);
-      if ((records[i].attributes.quality != SampleQuality::MISSING) && !dci->processNewValue(timestamp, records[i].value, records[i].attributes))
+      if (records[i].attributes.quality == SampleQuality::MISSING)
+      {
+         if (replace)
+            dci->deleteEntry(timestamp);
+      }
+      else if (!dci->processNewValue(timestamp, records[i].value, records[i].attributes))
+      {
          nxlog_debug_tag(DEBUG_TAG, 4, L"Sample of DCI [%u] for day %d was not accepted", dci->getId(), records[i].day);
+      }
    }
 }
 

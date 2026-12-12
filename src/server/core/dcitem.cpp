@@ -1300,7 +1300,8 @@ bool DCItem::updateFromMessage(const NXCPMessage& msg, uint32_t *numMaps, uint32
  * Process new value with sample attributes. This is the only way to write sample attributes, and it is
  * accepted only for DCIs with origin "computed". Past data points are always allowed. Sample with
  * quality MISSING has no value: only attributes are written, so it is a gap for consumers
- * that are not aware of sample attributes.
+ * that are not aware of sample attributes. Sample replaces stored sample with same timestamp, and it is
+ * already in the database when this method returns (it is not passed through writer queue).
  *
  * @return true if sample was accepted
  */
@@ -1320,8 +1321,13 @@ bool DCItem::processNewValue(Timestamp timestamp, double value, const SampleAttr
       lock();
       bool store = (m_retentionType != DC_RETENTION_NONE);
       unlock();
-      if (store)
-         QueueSampleAttributesInsert(timestamp, m_ownerId, m_id, getStorageClass(), attributes);
+      if (!store)
+         return true;
+      if (!ReplaceSampleAttributes(timestamp, m_ownerId, m_id, getStorageClass(), attributes))
+         return false;
+      lock();
+      removeCachedValue(timestamp);
+      unlock();
       return true;
    }
 
@@ -1353,7 +1359,8 @@ bool DCItem::processNewValue(Timestamp timestamp, double value, const SampleAttr
  * into data collection error with that error as a reason code.
  * If allowPastDataPoints is false, data points with timestamp older than last stored one
  * will be rejected. Sample attributes (can be nullptr) are written only if value itself
- * is written into database.
+ * is written into database; sample with attributes replaces stored sample with same timestamp
+ * and is written on calling thread.
  *
  * @return DCE_SUCCESS on success or reason code on failure
  */
@@ -1439,8 +1446,20 @@ DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *
       // Save transformed value to database
       if (m_retentionType != DC_RETENTION_NONE)
       {
-         QueueIDataInsert(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), getStorageClass(), attributes);
-         storedInDb = true;
+         if (attributes != nullptr)
+         {
+            // Sample with attributes replaces stored sample with same timestamp. It is written with this DCI
+            // unlocked and without writer queue, so that repeated writes for same timestamp cannot be reordered.
+            DCObjectStorageClass storageClass = getStorageClass();
+            unlock();
+            storedInDb = ReplaceIDataRecord(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), storageClass, attributes);
+            lock();
+         }
+         else
+         {
+            QueueIDataInsert(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), getStorageClass(), nullptr);
+            storedInDb = true;
+         }
 
          // If aggregation is active and this sample pre-dates our rollup watermark,
          // push the watermark back so the next rollup pass re-aggregates the affected bucket.
@@ -1547,7 +1566,25 @@ DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *
    }
 
    // Update cache
-   if ((m_cacheSize > 0) && (timestamp >= m_prevValueTimeStamp))
+   uint32_t replacedIndex = m_cacheSize;
+   if (attributes != nullptr)
+   {
+      // Sample with attributes replaces sample with same timestamp
+      for(uint32_t i = 0; i < m_cacheSize; i++)
+      {
+         if (m_ppValueCache[i]->getTimeStamp() == timestamp)
+         {
+            replacedIndex = i;
+            break;
+         }
+      }
+   }
+   if (replacedIndex < m_cacheSize)
+   {
+      delete m_ppValueCache[replacedIndex];
+      m_ppValueCache[replacedIndex] = pValue;
+   }
+   else if ((m_cacheSize > 0) && (timestamp >= m_prevValueTimeStamp))
    {
       delete m_ppValueCache[m_cacheSize - 1];
       memmove(&m_ppValueCache[1], m_ppValueCache, sizeof(ItemValue *) * (m_cacheSize - 1));
@@ -3132,6 +3169,17 @@ bool DCItem::deleteEntry(Timestamp timestamp)
       return false;
 
    lock();
+   removeCachedValue(timestamp);
+   unlock();
+
+   return success;
+}
+
+/**
+ * Remove value with given timestamp from cache (DCI should be locked)
+ */
+void DCItem::removeCachedValue(Timestamp timestamp)
+{
    for(uint32_t i = 0; i < m_cacheSize; i++)
    {
       if (m_ppValueCache[i]->getTimeStamp() == timestamp)
@@ -3143,9 +3191,6 @@ bool DCItem::deleteEntry(Timestamp timestamp)
          break;
       }
    }
-   unlock();
-
-   return success;
 }
 
 /**

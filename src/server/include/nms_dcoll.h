@@ -650,6 +650,7 @@ protected:
    void checkThresholds(ItemValue &value, const shared_ptr<DCObject>& originalDci);
    uint32_t calculateRequiredCacheSize(const NetObj& owner) const;
    void updateCacheSizeInternal(bool allowLoad);
+   void removeCachedValue(Timestamp timestamp);
    void clearCache();
    void clearInterfaceUtilization();
 

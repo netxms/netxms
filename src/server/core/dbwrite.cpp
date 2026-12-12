@@ -355,6 +355,110 @@ static bool WriteSampleAttributes(DB_HANDLE hdb, StringBuffer& query, const DELA
 }
 
 /**
+ * Replace stored sample described by given request: sample of that DCI with same timestamp and its attributes are
+ * deleted, then new ones are written, all in one transaction on calling thread. Request is destroyed by this function.
+ */
+static bool ReplaceStoredSample(DELAYED_IDATA_INSERT *rq, DCObjectStorageClass storageClass)
+{
+   if (HAIsFenced())
+   {
+      MemFree(rq);
+      return false;   // node fenced - no further role-sensitive work
+   }
+
+   StringBuffer table(L"idata");
+   StringBuffer timestamp;
+   if (!(g_flags & AF_SINGLE_TABLE_PERF_DATA))
+   {
+      table.append(L'_');
+      table.append(rq->nodeId);
+      timestamp.append(rq->timestamp);
+   }
+   else if (g_dbSyntax == DB_SYNTAX_TSDB)
+   {
+      table.append(L"_sc_");
+      table.append(DCObject::getStorageClassName(storageClass));
+      timestamp.append(L"ms_to_timestamptz(");
+      timestamp.append(rq->timestamp);
+      timestamp.append(L')');
+   }
+   else
+   {
+      timestamp.append(rq->timestamp);
+   }
+
+   bool idataLock = ((g_flags & AF_DBWRITER_HK_INTERLOCK) != 0);
+   if (idataLock)
+      s_idataWriteLock.readLock();
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = DBBegin(hdb);
+   if (success)
+   {
+      StringBuffer query(L"DELETE FROM ");
+      query.append(table).append(L" WHERE item_id=").append(rq->dciId).append(L" AND idata_timestamp=").append(timestamp);
+      success = DBQuery(hdb, query);
+
+      if (success)
+      {
+         query.clear(false);
+         query.append(L"DELETE FROM dci_sample_attributes WHERE item_id=").append(rq->dciId).append(L" AND sample_timestamp=").append(rq->timestamp);
+         success = DBQuery(hdb, query);
+      }
+
+      if (success && !rq->attributesOnly)
+      {
+         query.clear(false);
+         query.append(L"INSERT INTO ").append(table).append(L" (item_id,idata_timestamp,idata_value,raw_value) VALUES (")
+            .append(rq->dciId).append(L',').append(timestamp).append(L',')
+            .append(DBPrepareString(hdb, rq->transformedValue)).append(L',')
+            .append(DBPrepareString(hdb, rq->rawValue)).append(L')');
+         success = DBQuery(hdb, query);
+      }
+
+      if (success && (rq->attributes != nullptr))
+         success = WriteSampleAttributes(hdb, query, rq);
+
+      if (success)
+         success = DBCommit(hdb);
+      else
+         DBRollback(hdb);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+
+   if (idataLock)
+      s_idataWriteLock.unlock();
+
+   MemFree(rq);
+   return success;
+}
+
+/**
+ * Write sample with given timestamp into idata_xxx table in place of stored one, without use of writer queue: when
+ * this function returns, stored sample and its attributes are already replaced (or left as they were on failure).
+ * Record in dci_sample_attributes is written only if attributes are provided and are not default ones. Samples of
+ * given DCI should not be written through writer queue as well, because order of queued and direct writes is not defined.
+ */
+bool ReplaceIDataRecord(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const wchar_t *rawValue, const wchar_t *transformedValue,
+      DCObjectStorageClass storageClass, const SampleAttributes *attributes)
+{
+   if ((attributes != nullptr) && attributes->isDefault())
+      attributes = nullptr;
+   return ReplaceStoredSample(CreateIDataInsertRequest(timestamp, nodeId, dciId, rawValue, transformedValue, attributes), storageClass);
+}
+
+/**
+ * Write sample without value (sample attributes only) in place of stored sample with given timestamp, without use of
+ * writer queue. Stored value of that sample is deleted.
+ */
+bool ReplaceSampleAttributes(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, DCObjectStorageClass storageClass, const SampleAttributes& attributes)
+{
+   DELAYED_IDATA_INSERT *rq = CreateIDataInsertRequest(timestamp, nodeId, dciId, L"", L"", &attributes);
+   rq->attributesOnly = true;
+   return ReplaceStoredSample(rq, storageClass);
+}
+
+/**
  * Queue UPDATE request for raw_dci_values table
  */
 void QueueRawDciDataUpdate(Timestamp timestamp, uint32_t dciId, const TCHAR *rawValue, const TCHAR *transformedValue, Timestamp cacheTimestamp, bool anomalyDetected)

@@ -413,6 +413,13 @@ void TestKpiEngine()
    }
    AssertEquals(auditRecordCount, 1);
    WaitForMirrorValue(*eitMirror, START_20260327, 192, &sample);
+
+   // Sample of mirrored DCI is replaced when day is written, also when the day is written again at once
+   AssertEquals(RecomputeKpiDays(*facility, 20260327, 20260327, L"Repeated", nullptr), RCC_SUCCESS);
+   AssertEquals(RecomputeKpiDays(*facility, 20260327, 20260327, L"Repeated", nullptr), RCC_SUCCESS);
+   AssertTrue(ReadAttributedSamples(*eitMirror, Timestamp::fromTime(START_20260327), Timestamp::fromTime(START_20260327), samples));
+   AssertEquals(static_cast<int>(samples.size()), 1);
+   AssertTrue(fabs(samples[0].value - 192) < 1e-6);
    EndTest();
 
    StartTest(L"KPI engine - computation of history on request");
