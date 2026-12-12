@@ -253,6 +253,7 @@ static THREAD s_mobileDeviceListenerThread = INVALID_THREAD_HANDLE;
 static THREAD s_tunnelListenerThread = INVALID_THREAD_HANDLE;
 static THREAD s_eventProcessorThread = INVALID_THREAD_HANDLE;
 static THREAD s_statCollectorThread = INVALID_THREAD_HANDLE;
+static THREAD s_ldapSyncThread = INVALID_THREAD_HANDLE;
 static ShutdownReason s_shutdownReason = ShutdownReason::OTHER;
 static StringSet s_components;
 static ObjectArray<LicenseProblem> s_licenseProblems(0, 16, Ownership::True);
@@ -1763,7 +1764,7 @@ bool ActivateServer()
       ThreadCreate(ReportingServerConnector);
 
    // Start LDAP synchronization
-   ThreadCreate(LDAPSyncThread);
+   s_ldapSyncThread = ThreadCreateEx(LDAPSyncThread);
 
    // Wait for initialization of critical threads
    pollManagerInitialized.wait(INFINITE);
@@ -1964,6 +1965,7 @@ void NXCORE_EXPORTABLE Shutdown()
    // Wait for critical threads
    ThreadJoin(s_pollManagerThread);
    ThreadJoin(s_syncerThread);
+   ThreadJoin(s_ldapSyncThread);   // Synchronization in progress must complete before user database is saved
 
    nxlog_debug_tag(DEBUG_TAG_SHUTDOWN, 2, _T("Waiting for listener threads to stop"));
    ThreadJoin(s_tunnelListenerThread);

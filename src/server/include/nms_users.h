@@ -175,7 +175,7 @@ public:
    ~LDAPConnection();
 #endif // WITH_LDAP
 
-   void syncUsers();
+   bool syncUsers();
    uint32_t ldapUserLogin(const wchar_t *name, const char *password);
 };
 

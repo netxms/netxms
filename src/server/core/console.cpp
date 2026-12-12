@@ -1170,8 +1170,8 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
    }
    else if (IsCommand(_T("LDAPSYNC"), szBuffer, 4))
    {
-      LDAPConnection conn;
-      conn.syncUsers();
+      if (!LDAPConnection().syncUsers())
+         ConsoleWrite(console, _T("ERROR: LDAP synchronization is already in progress\n"));
    }
    else if (IsCommand(_T("LOG"), szBuffer, 3))
    {

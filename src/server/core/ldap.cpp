@@ -207,6 +207,11 @@ LDAP_Object::~LDAP_Object()
 
 #if WITH_LDAP
 
+/**
+ * Lock for serializing user synchronization
+ */
+static Mutex s_syncLock;
+
 #if !defined(_WIN32) && !HAVE_LDAP_CONTROL_CREATE && !HAVE_LDAP_CREATE_CONTROL && HAVE_NSLDAPI_BUILD_CONTROL
 
 #if !HAVE_DECL_NSLDAPI_BUILD_CONTROL
@@ -382,16 +387,25 @@ void LDAPConnection::open()
 }
 
 /**
- * Read users according to search filter and add missing ones to internal database
+ * Read users according to search filter and add missing ones to internal database.
+ * Only one synchronization can run at a time, because each one applies its own snapshot of the directory
+ * to the user database. Returns false if synchronization was not started because another one is in progress.
  */
-void LDAPConnection::syncUsers()
+bool LDAPConnection::syncUsers()
 {
+   if (!s_syncLock.tryLock())
+   {
+      nxlog_debug_tag(LDAP_DEBUG_TAG, 4, _T("LDAPConnection::syncUsers(): another synchronization is in progress"));
+      return false;
+   }
+
    open();
    uint32_t rcc = login(true);
    if (rcc != RCC_SUCCESS)
    {
       nxlog_write_tag(NXLOG_ERROR, LDAP_DEBUG_TAG, _T("LDAP user synchronization: login failed (error %u)"), rcc);
-      return;
+      s_syncLock.unlock();
+      return true;
    }
 
    struct ldap_timeval timeOut = { 10, 0 }; // 10 second connection/search timeout
@@ -504,6 +518,9 @@ void LDAPConnection::syncUsers()
    delete_and_null(m_userIdEntryList);
    delete_and_null(m_groupDnEntryList);
    delete_and_null(m_groupIdEntryList);
+
+   s_syncLock.unlock();
+   return true;
 }
 
 /**
@@ -1232,9 +1249,10 @@ String LDAPConnection::getErrorString(int ldap_error)
 /**
  * Synchronize users - stub for server without LDAP support
  */
-void LDAPConnection::syncUsers()
+bool LDAPConnection::syncUsers()
 {
     nxlog_debug_tag(LDAP_DEBUG_TAG, 4, _T("LDAPConnection::syncUsers(): FAILED - server was compiled without LDAP support"));
+    return true;
 }
 
 /**
