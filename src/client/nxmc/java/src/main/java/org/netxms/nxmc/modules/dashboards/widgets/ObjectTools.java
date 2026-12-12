@@ -141,12 +141,12 @@ public class ObjectTools extends ElementWidget
       }
       else if ((object instanceof DataCollectionContainer) || (object instanceof Container) || (object instanceof ServiceRoot) || (object instanceof Subnet) || (object instanceof Cluster))
       {
+         allObjects.add(new ObjectContext(object, null, getDashboardObjectId()));
          for(AbstractObject n : object.getAllChildren(AbstractObject.OBJECT_NODE))
          {
             ObjectContext oc = new ObjectContext((AbstractNode)n, null, getDashboardObjectId());
             nodes.add(oc);
             allObjects.add(oc);
-            allObjects.add(new ObjectContext((AbstractNode)object, null, getDashboardObjectId()));
          }
       }
       ObjectToolExecutor.execute(allObjects, nodes, tool, new ViewPlacement(view));
