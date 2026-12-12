@@ -73,6 +73,7 @@ public class TableBarChartElement extends TableComparisonChartElement
       chartConfig.setYAxisLabel(config.getYAxisLabel());
 
       chart = new Chart(getContentArea(), SWT.NONE, ChartType.BAR, chartConfig, view);
+      chart.setDrillDownObjectId(config.getDrillDownObjectId());
 		
 		startRefreshTimer();
 	}

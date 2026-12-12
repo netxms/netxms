@@ -66,6 +66,7 @@ public class TablePieChartElement extends TableComparisonChartElement
       chartConfig.setTranslucent(config.isTranslucent());
 
       chart = new Chart(getContentArea(), SWT.NONE, ChartType.PIE, chartConfig, view);
+      chart.setDrillDownObjectId(config.getDrillDownObjectId());
 		startRefreshTimer();
 	}
 }
