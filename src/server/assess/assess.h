@@ -151,11 +151,13 @@ void StartEvaluation();
 void StopEvaluation();
 void RequestEvaluation(uint32_t objectId, bool force);
 void RequestEvaluationOfAllNodes();
+void RequestEvaluationForPlatforms(const StringSet& platforms);
 void RequestPolicyEvaluation(const wchar_t *policyId, const char *oldPolicySetHash, const char *newPolicySetHash);
 void RequestObjectCleanup(uint32_t objectId);
 
 /**
- * Suppression of finding: finding source marked as false positive for an object
+ * Suppression of finding: finding source marked as false positive for an object. Suppression without sub-ID
+ * covers all findings of the source for the object (all affects entries of a vulnerability record).
  */
 struct FindingSuppression
 {
@@ -171,7 +173,8 @@ struct FindingSuppression
 
    bool matches(const AssessmentFinding& f) const
    {
-      return (objectId == f.objectId) && (componentIndex == f.componentIndex) && (sourceType == f.sourceType) && !wcscmp(sourceId, f.sourceId) && !wcscmp(sourceSubId, f.sourceSubId);
+      return (objectId == f.objectId) && (componentIndex == f.componentIndex) && (sourceType == f.sourceType) && !wcscmp(sourceId, f.sourceId) &&
+         ((sourceSubId[0] == 0) || !wcscmp(sourceSubId, f.sourceSubId));
    }
 };
 
@@ -186,6 +189,10 @@ struct EvaluationSummary
    int notAssessable;
    int suppressed;
    int violationsBySeverity[POLICY_SEVERITY_CRITICAL + 1];
+   int exposures;       // Affects entries of vulnerability records that apply to the object
+   int possibleExposures;
+   int notExposed;
+   int suppressedExposures;
    int created;         // Findings created
    int changed;         // Findings with changed result
    int deleted;         // Findings deleted because object left the scope
@@ -222,7 +229,7 @@ enum class EvaluationMode
 
 void InitFindings();
 void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const EvaluationSummary& summary);
-bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationMode mode, EvaluationSummary *summary);
+bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, EvaluationMode mode, EvaluationSummary *summary);
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);

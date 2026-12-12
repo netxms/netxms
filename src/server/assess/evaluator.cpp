@@ -66,6 +66,8 @@ const char *AssessmentReasonName(AssessmentReason reason)
          return "script-no-result";
       case AssessmentReason::SCRIPT_TIMEOUT:
          return "script-timeout";
+      case AssessmentReason::NO_RULE:
+         return "no-rule";
       default:
          return "none";
    }

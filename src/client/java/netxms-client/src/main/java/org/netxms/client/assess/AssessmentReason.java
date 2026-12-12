@@ -33,7 +33,8 @@ public enum AssessmentReason
    BLOCK_NOT_SUPPORTED(7),
    SCRIPT_ERROR(8),
    SCRIPT_NO_RESULT(9),
-   SCRIPT_TIMEOUT(10);
+   SCRIPT_TIMEOUT(10),
+   NO_RULE(11);
 
    private int value;
 

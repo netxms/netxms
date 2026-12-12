@@ -659,6 +659,12 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
    m_entryCount += record->m_affects.size();
    if (!record->m_withdrawn)
    {
+      // Digest of the whole record: any change in the record is a change for every platform it has entries on
+      char *text = json_dumps(json, JSON_COMPACT | JSON_SORT_KEYS);
+      BYTE recordDigest[SHA256_DIGEST_SIZE];
+      CalculateSHA256Hash(text, strlen(text), recordDigest);
+      MemFree(text);
+
       for(int j = 0; j < record->m_affects.size(); j++)
       {
          const AffectsEntry *entry = record->m_affects.get(j);
@@ -667,19 +673,54 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
          if (!resolvePlatform(entry->platform, &scheme, &platformEnabled) || !platformEnabled)
             continue;
 
-         StructArray<AffectsReference> *entries = m_index.get(entry->platform);
-         if (entries == nullptr)
+         PlatformEntries *platform = m_index.get(entry->platform);
+         if (platform == nullptr)
          {
-            entries = new StructArray<AffectsReference>(0, 64);
-            m_index.set(entry->platform, entries);
+            platform = new PlatformEntries();
+            m_index.set(entry->platform, platform);
          }
          AffectsReference reference;
          reference.record = record;
          reference.entry = entry;
-         entries->add(reference);
+         platform->entries.add(reference);
+
+         // Digests of entries are combined in a way that does not depend on the order records are added in,
+         // because that order is different when dataset is built from a bundle and when it is loaded from database
+         SHA256_STATE context;
+         SHA256Init(&context);
+         SHA256Update(&context, recordDigest, SHA256_DIGEST_SIZE);
+         char *aid = entry->aid.getUTF8String();
+         SHA256Update(&context, aid, strlen(aid));
+         MemFree(aid);
+         BYTE entryDigest[SHA256_DIGEST_SIZE];
+         SHA256Final(&context, entryDigest);
+         for(int k = 0; k < SHA256_DIGEST_SIZE; k++)
+            platform->digest[k] ^= entryDigest[k];
       }
    }
    return true;
+}
+
+/**
+ * Get platforms whose affects entries in this dataset differ from those in the other one
+ */
+void AdvisoryDataset::getChangedPlatforms(const AdvisoryDataset& other, StringSet *platforms) const
+{
+   m_index.forEach(
+      [&other, platforms] (const wchar_t *id, const PlatformEntries *platform)
+      {
+         const BYTE *otherDigest = other.getPlatformDigest(id);
+         if ((otherDigest == nullptr) || memcmp(platform->digest, otherDigest, SHA256_DIGEST_SIZE))
+            platforms->add(id);
+         return _CONTINUE;
+      });
+   other.m_index.forEach(
+      [this, platforms] (const wchar_t *id, const PlatformEntries *platform)
+      {
+         if (m_index.get(id) == nullptr)
+            platforms->add(id);
+         return _CONTINUE;
+      });
 }
 
 /**

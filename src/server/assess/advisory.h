@@ -27,6 +27,7 @@
 #include <nms_util.h>
 #include <nxsrvapi.h>
 #include <nxsnmp.h>
+#include <nxcrypto.h>
 #include "evaluator.h"
 
 /**
@@ -205,6 +206,21 @@ struct AffectsReference
 };
 
 /**
+ * Affects entries on one platform, with digest of their content. Digest changes whenever an entry is added
+ * to or removed from the platform, or any property of a record with an entry on the platform is changed.
+ */
+struct PlatformEntries
+{
+   StructArray<AffectsReference> entries;
+   BYTE digest[SHA256_DIGEST_SIZE];
+
+   PlatformEntries() : entries(0, 64)
+   {
+      memset(digest, 0, SHA256_DIGEST_SIZE);
+   }
+};
+
+/**
  * Advisory dataset: vendors, firmware platforms and vulnerability records, with index of affects entries by
  * platform. Dataset is filled with addVendor(), addPlatform() and addRecord() in this order (platform refers to
  * vendor, record refers to platforms), and is not changed after it is put to use.
@@ -215,7 +231,7 @@ private:
    StringObjectMap<AdvisoryVendor> m_vendors;
    StringObjectMap<AdvisoryPlatform> m_platforms;
    StringObjectMap<VulnRecord> m_records;
-   StringObjectMap<StructArray<AffectsReference>> m_index;   // Entries on enabled platforms of records that are not withdrawn
+   StringObjectMap<PlatformEntries> m_index;   // Entries on enabled platforms of records that are not withdrawn
    int m_entryCount;
 
    bool parseAffectsEntry(json_t *json, json_t *sources, AffectsEntry *entry, bool *unsupportedTarget, StringBuffer *error) const;
@@ -233,7 +249,17 @@ public:
    const StringObjectMap<AdvisoryPlatform>& getPlatforms() const { return m_platforms; }
    const StringObjectMap<VulnRecord>& getRecords() const { return m_records; }
    const VulnRecord *findRecord(const wchar_t *id) const { return m_records.get(id); }
-   const StructArray<AffectsReference> *getEntriesForPlatform(const wchar_t *platform) const { return m_index.get(platform); }
+   const StructArray<AffectsReference> *getEntriesForPlatform(const wchar_t *platform) const
+   {
+      const PlatformEntries *p = m_index.get(platform);
+      return (p != nullptr) ? &p->entries : nullptr;
+   }
+   const BYTE *getPlatformDigest(const wchar_t *platform) const
+   {
+      const PlatformEntries *p = m_index.get(platform);
+      return (p != nullptr) ? p->digest : nullptr;
+   }
+   void getChangedPlatforms(const AdvisoryDataset& other, StringSet *platforms) const;
    StringList getIndexedPlatforms() const { return m_index.keys(); }
    int getEntryCount() const { return m_entryCount; }   // Affects entries in all records
 };
@@ -298,7 +324,22 @@ struct AdvisoryMatch
    wchar_t version[64];   // Version of the firmware that matched
 };
 
+/**
+ * Confidence that a vulnerability applies to an object. Values are stored in database
+ * (assess_findings.confidence), so existing codes cannot be changed.
+ */
+enum class AdvisoryConfidence
+{
+   EXACT = 0,
+   PROBABLE = 1,
+   POSSIBLE = 2
+};
+
 const wchar_t *AdvisoryQualityName(AdvisoryQuality quality);
+const char *AdvisoryConfidenceName(AdvisoryConfidence confidence);
+AdvisoryConfidence GetMatchConfidence(const AdvisoryMatch& match);
+int GetAdvisorySeverity(int32_t cvssScore);
+int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence);
 void MatchAdvisories(const AdvisoryDataset& dataset, const AssessmentSubject& subject, StructArray<AdvisoryMatch> *matches);
 AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStream& platforms, const ByteStream& records, AdvisoryImportReport *report);
 

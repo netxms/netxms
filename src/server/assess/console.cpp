@@ -233,7 +233,7 @@ static shared_ptr<NetObj> FindObjectArgument(ServerConsole *console, const wchar
 }
 
 /**
- * Console command "assess run <object>": evaluate all policies for an object and update its findings
+ * Console command "assess run <object>": evaluate all policies and advisories for an object and update its findings
  */
 static void HandleRunCommand(ServerConsole *console, const wchar_t *arg)
 {
@@ -244,10 +244,12 @@ static void HandleRunCommand(ServerConsole *console, const wchar_t *arg)
       return;
 
    EvaluationSummary summary;
-   if (EvaluateObject(object, EvaluationMode::NORMAL, &summary))
+   if (EvaluateObject(object, *GetAdvisoryDataset(), EvaluationMode::NORMAL, &summary))
    {
       console->printf(L"Policies: %d, compliant: %d, violations: %d, not assessable: %d, suppressed: %d\n", summary.policies, summary.compliant,
          summary.violations, summary.notAssessable, summary.suppressed);
+      console->printf(L"Advisories: %d exposures, %d possible exposures, %d not exposed, %d suppressed\n", summary.exposures, summary.possibleExposures,
+         summary.notExposed, summary.suppressedExposures);
       console->printf(L"Findings created: %d, changed: %d, deleted: %d\n", summary.created, summary.changed, summary.deleted);
    }
    else
@@ -283,24 +285,34 @@ static void HandleFindingsCommand(ServerConsole *console, const wchar_t *arg)
    for(int i = 0; i < findings.size(); i++)
    {
       const AssessmentFinding *f = findings.get(i);
-      console->printf(L"[" INT64_FMT L"] %s: %s (result %hs", f->id, f->sourceId, stateNames[static_cast<int>(GetEffectiveFindingState(*f, suppressions))],
-         ConditionResultName((f->result == FindingResult::PASS) ? ConditionResult::MET : ((f->result == FindingResult::FAIL) ? ConditionResult::NOT_MET : ConditionResult::UNKNOWN)));
+      console->printf(L"[" INT64_FMT L"] %s %s%s%s: %s (result %s", f->id, FindingSourceTypeName(f->sourceType), f->sourceId, (f->sourceSubId[0] != 0) ? L" " : L"", f->sourceSubId,
+         stateNames[static_cast<int>(GetEffectiveFindingState(*f, suppressions))], FindingResultName(f->result));
       if (f->result == FindingResult::UNKNOWN)
          console->printf(L", reason %hs", AssessmentReasonName(static_cast<AssessmentReason>(f->reason)));
-      console->printf(L", severity %hs, first seen %s, changed %s, evaluated %s)\n   %hs\n", PolicySeverityName(f->severity),
+      if (f->sourceType == FindingSourceType::ADVISORY)
+         console->printf(L", confidence %hs", AdvisoryConfidenceName(static_cast<AdvisoryConfidence>(f->confidence)));
+      console->printf(L", severity %hs, priority %d, first seen %s, changed %s, evaluated %s)\n   %hs\n", PolicySeverityName(f->severity), f->priority,
          FormatTimestamp(f->firstSeen).cstr(), FormatTimestamp(f->lastChanged).cstr(), FormatTimestamp(f->lastEvaluated).cstr(), f->evidence.c_str());
    }
    console->printf(L"%d findings, %d suppressions\n", findings.size(), suppressions.size());
 }
 
 /**
- * Console commands "assess suppress <object> <policy> [<comments>]" and "assess unsuppress <object> <policy>"
+ * Console commands "assess suppress <object> <policy> [<comments>]" and "assess unsuppress <object> <policy>",
+ * or with "advisory <record ID>" in place of policy for findings of all affects entries of a vulnerability record
  */
 static void HandleSuppressCommand(ServerConsole *console, const wchar_t *arg, bool suppress)
 {
-   wchar_t buffer[256], policyId[256];
+   wchar_t buffer[256], sourceId[256];
    arg = ExtractWord(arg, buffer);
-   arg = ExtractWord(arg, policyId);
+   arg = ExtractWord(arg, sourceId);
+   FindingSourceType sourceType = FindingSourceType::POLICY;
+   if (!wcsicmp(sourceId, L"advisory"))
+   {
+      sourceType = FindingSourceType::ADVISORY;
+      arg = ExtractWord(arg, sourceId);
+   }
+
    shared_ptr<NetObj> object = FindObjectArgument(console, buffer);
    if (object == nullptr)
       return;
@@ -309,10 +321,15 @@ static void HandleSuppressCommand(ServerConsole *console, const wchar_t *arg, bo
       console->print(L"Object is not a node\n");
       return;
    }
+   if ((wcslen(sourceId) >= MAX_FINDING_SOURCE_ID_LENGTH) || ((sourceType == FindingSourceType::ADVISORY) && (GetAdvisoryDataset()->findRecord(sourceId) == nullptr)))
+   {
+      console->print(L"Vulnerability record not found\n");
+      return;
+   }
 
    bool success = suppress ?
-      SuppressFinding(object->getId(), -1, FindingSourceType::POLICY, policyId, L"", 0, StringBuffer(arg).trim()) :
-      UnsuppressFinding(object->getId(), -1, FindingSourceType::POLICY, policyId, L"");
+      SuppressFinding(object->getId(), -1, sourceType, sourceId, L"", 0, StringBuffer(arg).trim()) :
+      UnsuppressFinding(object->getId(), -1, sourceType, sourceId, L"");
    console->print(success ? L"Done\n" : L"Database failure\n");
 }
 

@@ -710,6 +710,167 @@ static void TestAdvisoryMatching(json_t *root)
 }
 
 /**
+ * Add record with single affects entry on given platform to dataset
+ */
+static void AddTestRecord(AdvisoryDataset *dataset, const char *id, int revision, const char *platform, const char *fixed, const char *quality = "vendor-cna",
+      const char *models = "", bool withdrawn = false)
+{
+   char text[1024];
+   snprintf(text, sizeof(text), "{\"id\":\"%s\",\"rev\":%d,\"sources\":[{\"id\":\"s1\"}],\"withdrawn\":%s,\"affects\":["
+      "{\"aid\":\"a1\",\"platform\":\"%s\",\"quality\":\"%s\",\"source\":\"s1\",\"ranges\":[{\"fixed\":\"%s\"}]%s}]}",
+      id, revision, withdrawn ? "true" : "false", platform, quality, fixed, models);
+   json_error_t jsonError;
+   json_t *json = json_loads(text, 0, &jsonError);
+   AssertNotNull(json);
+   StringBuffer error;
+   AssertTrueEx(dataset->addRecord(json, &error), error.cstr());
+   json_decref(json);
+}
+
+/**
+ * Test what advisory findings are derived from: digests of platforms that tell when advisories for a platform
+ * were changed, confidence of a match, severity and priority
+ */
+static void TestAdvisoryAssessment()
+{
+   StartTest(L"Advisory platform digests");
+
+   AdvisoryDataset d1, d2, d3, d4, d5, d6;
+   AddTestRecord(&d1, "CVE-1", 1, "junos", "21.4R3");
+   AddTestRecord(&d1, "CVE-2", 1, "junos", "22.1R1");
+   AddTestRecord(&d1, "CVE-3", 1, "routeros", "7.17");
+
+   // Same records added in another order
+   AddTestRecord(&d2, "CVE-3", 1, "routeros", "7.17");
+   AddTestRecord(&d2, "CVE-2", 1, "junos", "22.1R1");
+   AddTestRecord(&d2, "CVE-1", 1, "junos", "21.4R3");
+
+   AssertNotNull(d1.getPlatformDigest(L"junos"));
+   AssertNotNull(d1.getPlatformDigest(L"routeros"));
+   AssertNull(d1.getPlatformDigest(L"aoscx"));
+   AssertTrue(memcmp(d1.getPlatformDigest(L"junos"), d2.getPlatformDigest(L"junos"), SHA256_DIGEST_SIZE) == 0);
+   AssertTrue(memcmp(d1.getPlatformDigest(L"routeros"), d2.getPlatformDigest(L"routeros"), SHA256_DIGEST_SIZE) == 0);
+   AssertTrue(memcmp(d1.getPlatformDigest(L"junos"), d1.getPlatformDigest(L"routeros"), SHA256_DIGEST_SIZE) != 0);
+   StringSet changed;
+   d1.getChangedPlatforms(d2, &changed);
+   AssertEquals(changed.size(), 0);
+
+   // Record changed (only its revision), record added, platform added
+   AddTestRecord(&d3, "CVE-1", 2, "junos", "21.4R3");
+   AddTestRecord(&d3, "CVE-2", 1, "junos", "22.1R1");
+   AddTestRecord(&d3, "CVE-3", 1, "routeros", "7.17");
+   AddTestRecord(&d3, "CVE-4", 1, "aoscx", "10.13");
+   d3.getChangedPlatforms(d1, &changed);
+   AssertEquals(changed.size(), 2);
+   AssertTrue(changed.contains(L"junos"));
+   AssertTrue(changed.contains(L"aoscx"));
+   changed.clear();
+   d1.getChangedPlatforms(d3, &changed);   // the same seen from the other side
+   AssertEquals(changed.size(), 2);
+   AssertTrue(changed.contains(L"junos"));
+   AssertTrue(changed.contains(L"aoscx"));
+
+   // Record removed, record withdrawn (withdrawn record is not matched, so it is a change for its platform)
+   AddTestRecord(&d4, "CVE-1", 1, "junos", "21.4R3");
+   AddTestRecord(&d4, "CVE-2", 1, "junos", "22.1R1");
+   changed.clear();
+   d4.getChangedPlatforms(d1, &changed);
+   AssertEquals(changed.size(), 1);
+   AssertTrue(changed.contains(L"routeros"));
+
+   AddTestRecord(&d5, "CVE-1", 1, "junos", "21.4R3");
+   AddTestRecord(&d5, "CVE-2", 1, "junos", "22.1R1");
+   AddTestRecord(&d5, "CVE-3", 1, "routeros", "7.17", "vendor-cna", "", true);
+   AssertNull(d5.getPlatformDigest(L"routeros"));
+   changed.clear();
+   d5.getChangedPlatforms(d4, &changed);
+   AssertEquals(changed.size(), 0);
+
+   // Empty dataset against dataset with records
+   changed.clear();
+   d6.getChangedPlatforms(d1, &changed);
+   AssertEquals(changed.size(), 2);
+   changed.clear();
+   d6.getChangedPlatforms(d6, &changed);
+   AssertEquals(changed.size(), 0);
+   EndTest();
+
+   StartTest(L"Advisory confidence, severity and priority");
+   AdvisoryDataset d;
+   AddTestRecord(&d, "Q-CURATED", 1, "junos", "21.4R3", "curated");
+   AddTestRecord(&d, "Q-CSAF", 1, "junos", "21.4R3", "vendor-csaf");
+   AddTestRecord(&d, "Q-CNA", 1, "junos", "21.4R3", "vendor-cna");
+   AddTestRecord(&d, "Q-THIRD", 1, "junos", "21.4R3", "third-party-cna");
+   AddTestRecord(&d, "Q-NVD", 1, "junos", "21.4R3", "nvd");
+   AddTestRecord(&d, "M-STRONG", 1, "junos", "21.4R3", "vendor-cna", ",\"models\":[{\"type\":\"product_code\",\"pattern\":\"EX*\"}]");
+   AddTestRecord(&d, "M-WEAK", 1, "junos", "21.4R3", "vendor-cna", ",\"models\":[{\"type\":\"product_name\",\"pattern\":\"EX*\"}]");
+   AddTestRecord(&d, "M-WEAK-THIRD", 1, "junos", "21.4R3", "third-party-cna", ",\"models\":[{\"type\":\"product_name\",\"pattern\":\"EX*\"}]");
+   AddTestRecord(&d, "M-WEAK-NVD", 1, "junos", "21.4R3", "nvd", ",\"models\":[{\"type\":\"product_name\",\"pattern\":\"EX*\"}]");
+
+   static const struct
+   {
+      const wchar_t *record;
+      bool productCodeKnown;
+      AdvisoryConfidence confidence;
+   } expected[] =
+   {
+      { L"Q-CURATED", true, AdvisoryConfidence::EXACT },
+      { L"Q-CSAF", true, AdvisoryConfidence::EXACT },
+      { L"Q-CNA", true, AdvisoryConfidence::EXACT },
+      { L"Q-THIRD", true, AdvisoryConfidence::PROBABLE },
+      { L"Q-NVD", true, AdvisoryConfidence::POSSIBLE },
+      { L"M-STRONG", true, AdvisoryConfidence::EXACT },
+      { L"M-WEAK", true, AdvisoryConfidence::PROBABLE },
+      { L"M-WEAK-THIRD", true, AdvisoryConfidence::PROBABLE },
+      { L"M-WEAK-NVD", true, AdvisoryConfidence::POSSIBLE }
+   };
+
+   json_error_t jsonError;
+   json_t *subjectDefinition = json_loads("{\"firmware\":[{\"platform\":\"junos\",\"version\":\"21.4R1\"}],\"attributes\":{\"productCode\":\"EX4300-48T\",\"productName\":\"EX4300\"}}", 0, &jsonError);
+   AssertNotNull(subjectDefinition);
+   TestSubject subject(subjectDefinition);
+   StructArray<AdvisoryMatch> matches(0, 16);
+   MatchAdvisories(d, subject, &matches);
+   AssertEquals(matches.size(), 9);
+   for(size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++)
+   {
+      const AdvisoryMatch *match = nullptr;
+      for(int j = 0; j < matches.size(); j++)
+         if (!wcscmp(matches.get(j)->record->getId(), expected[i].record))
+            match = matches.get(j);
+      AssertNotNull(match);
+      AssertEquals(static_cast<int32_t>(GetMatchConfidence(*match)), static_cast<int32_t>(expected[i].confidence));
+   }
+   json_decref(subjectDefinition);
+
+   AssertEquals(AdvisoryConfidenceName(AdvisoryConfidence::EXACT), "exact");
+   AssertEquals(AdvisoryConfidenceName(AdvisoryConfidence::PROBABLE), "probable");
+   AssertEquals(AdvisoryConfidenceName(AdvisoryConfidence::POSSIBLE), "possible");
+
+   // CVSS score (multiplied by 10) to severity: none, low, medium, high, critical; no score is medium
+   AssertEquals(GetAdvisorySeverity(-1), 2);
+   AssertEquals(GetAdvisorySeverity(0), 0);
+   AssertEquals(GetAdvisorySeverity(1), 1);
+   AssertEquals(GetAdvisorySeverity(39), 1);
+   AssertEquals(GetAdvisorySeverity(40), 2);
+   AssertEquals(GetAdvisorySeverity(69), 2);
+   AssertEquals(GetAdvisorySeverity(70), 3);
+   AssertEquals(GetAdvisorySeverity(89), 3);
+   AssertEquals(GetAdvisorySeverity(90), 4);
+   AssertEquals(GetAdvisorySeverity(100), 4);
+
+   AssertEquals(GetAdvisoryPriority(100, AdvisoryConfidence::EXACT), 500);
+   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::EXACT), 490);
+   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::PROBABLE), 392);
+   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::POSSIBLE), 245);
+   AssertEquals(GetAdvisoryPriority(0, AdvisoryConfidence::EXACT), 0);
+   AssertEquals(GetAdvisoryPriority(-1, AdvisoryConfidence::EXACT), 250);
+   AssertEquals(GetAdvisoryPriority(-1, AdvisoryConfidence::POSSIBLE), 125);
+   AssertTrue(GetAdvisoryPriority(75, AdvisoryConfidence::EXACT) > GetAdvisoryPriority(90, AdvisoryConfidence::PROBABLE));
+   EndTest();
+}
+
+/**
  * Load vector file from given directory
  */
 static json_t *LoadVectors(const char *directory, const char *name)
@@ -764,5 +925,6 @@ int main(int argc, char *argv[])
    root = LoadVectors(directory, "assess-matching.json");
    TestAdvisoryMatching(root);
    json_decref(root);
+   TestAdvisoryAssessment();
    return 0;
 }

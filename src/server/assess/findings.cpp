@@ -54,7 +54,7 @@ void InitFindings()
 /**
  * Columns of finding without evidence and timestamps, and all columns
  */
-#define FINDING_KEY_COLUMNS   L"id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity"
+#define FINDING_KEY_COLUMNS   L"id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,confidence,priority"
 #define FINDING_COLUMNS       FINDING_KEY_COLUMNS L",evidence,first_seen,last_changed,last_evaluated"
 
 /**
@@ -75,17 +75,19 @@ static void ReadFindings(DB_RESULT hResult, bool allColumns, ObjectArray<Assessm
       f->result = static_cast<FindingResult>(DBGetFieldLong(hResult, i, 6));
       f->reason = DBGetFieldLong(hResult, i, 7);
       f->severity = DBGetFieldLong(hResult, i, 8);
+      f->confidence = DBGetFieldLong(hResult, i, 9);
+      f->priority = DBGetFieldLong(hResult, i, 10);
       if (allColumns)
       {
-         char *evidence = DBGetFieldUTF8(hResult, i, 9, nullptr, 0);
+         char *evidence = DBGetFieldUTF8(hResult, i, 11, nullptr, 0);
          if (evidence != nullptr)
          {
             f->evidence = evidence;
             MemFree(evidence);
          }
-         f->firstSeen = static_cast<time_t>(DBGetFieldInt64(hResult, i, 10));
-         f->lastChanged = static_cast<time_t>(DBGetFieldInt64(hResult, i, 11));
-         f->lastEvaluated = static_cast<time_t>(DBGetFieldInt64(hResult, i, 12));
+         f->firstSeen = static_cast<time_t>(DBGetFieldInt64(hResult, i, 12));
+         f->lastChanged = static_cast<time_t>(DBGetFieldInt64(hResult, i, 13));
+         f->lastEvaluated = static_cast<time_t>(DBGetFieldInt64(hResult, i, 14));
       }
       else
       {
@@ -280,14 +282,23 @@ bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
  */
 static void BuildFindingDetails(const ObjectArray<AssessmentFinding>& findings, const ObjectArray<FindingSuppression>& suppressions, ObjectArray<FindingDetails> *details)
 {
+   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
    for(int i = 0; i < findings.size(); i++)
    {
       const AssessmentFinding *f = findings.get(i);
       auto d = new FindingDetails();
       d->finding = *f;
       d->state = GetEffectiveFindingState(*f, suppressions);
-      shared_ptr<Policy> policy = (f->sourceType == FindingSourceType::POLICY) ? FindPolicy(f->sourceId) : shared_ptr<Policy>();
-      d->title = (policy != nullptr) ? policy->getDefinition().getTitle() : f->sourceId;
+      if (f->sourceType == FindingSourceType::POLICY)
+      {
+         shared_ptr<Policy> policy = FindPolicy(f->sourceId);
+         d->title = (policy != nullptr) ? policy->getDefinition().getTitle() : f->sourceId;
+      }
+      else
+      {
+         const VulnRecord *record = dataset->findRecord(f->sourceId);
+         d->title = ((record != nullptr) && (*record->getTitle() != 0)) ? record->getTitle() : f->sourceId;
+      }
       if (f->reason != 0)
          d->reason = String(AssessmentReasonName(static_cast<AssessmentReason>(f->reason)), "ASCII");
       d->suppressionDefined = false;
@@ -438,8 +449,8 @@ FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const Ob
 static bool InsertFinding(DB_HANDLE hdb, const AssessmentFinding& f)
 {
    DB_STATEMENT hStmt = DBPrepare(hdb,
-      L"INSERT INTO assess_findings (id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,evidence,first_seen,last_changed,last_evaluated)"
-      L" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+      L"INSERT INTO assess_findings (id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,evidence,first_seen,last_changed,last_evaluated,confidence,priority)"
+      L" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
    if (hStmt == nullptr)
       return false;
 
@@ -458,6 +469,9 @@ static bool InsertFinding(DB_HANDLE hdb, const AssessmentFinding& f)
    DBBind(hStmt, 11, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(f.firstSeen));
    DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(f.lastChanged));
    DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(f.lastEvaluated));
+   wchar_t confidence[2] = { static_cast<wchar_t>(f.confidence + '0'), 0 };
+   DBBind(hStmt, 14, DB_SQLTYPE_VARCHAR, confidence, DB_BIND_STATIC);
+   DBBind(hStmt, 15, DB_SQLTYPE_INTEGER, f.priority);
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    return success;
@@ -468,7 +482,7 @@ static bool InsertFinding(DB_HANDLE hdb, const AssessmentFinding& f)
  */
 static bool UpdateFinding(DB_HANDLE hdb, const AssessmentFinding& f)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE assess_findings SET result=?,reason=?,severity=?,evidence=?,last_changed=?,last_evaluated=? WHERE id=?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE assess_findings SET result=?,reason=?,severity=?,evidence=?,last_changed=?,last_evaluated=?,confidence=?,priority=? WHERE id=?");
    if (hStmt == nullptr)
       return false;
 
@@ -479,7 +493,10 @@ static bool UpdateFinding(DB_HANDLE hdb, const AssessmentFinding& f)
    DBBind(hStmt, 4, DB_SQLTYPE_TEXT, DB_CTYPE_UTF8_STRING, f.evidence.c_str(), DB_BIND_STATIC);
    DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(f.lastChanged));
    DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(f.lastEvaluated));
-   DBBind(hStmt, 7, DB_SQLTYPE_BIGINT, f.id);
+   wchar_t confidence[2] = { static_cast<wchar_t>(f.confidence + '0'), 0 };
+   DBBind(hStmt, 7, DB_SQLTYPE_VARCHAR, confidence, DB_BIND_STATIC);
+   DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, f.priority);
+   DBBind(hStmt, 9, DB_SQLTYPE_BIGINT, f.id);
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    return success;
@@ -513,6 +530,10 @@ void EvaluationSummary::add(const EvaluationSummary& other)
    suppressed += other.suppressed;
    for(int i = 0; i <= POLICY_SEVERITY_CRITICAL; i++)
       violationsBySeverity[i] += other.violationsBySeverity[i];
+   exposures += other.exposures;
+   possibleExposures += other.possibleExposures;
+   notExposed += other.notExposed;
+   suppressedExposures += other.suppressedExposures;
    created += other.created;
    changed += other.changed;
    deleted += other.deleted;
@@ -589,32 +610,35 @@ static void RegisterStateChange(const AssessmentFinding& finding, int oldState, 
 }
 
 /**
- * Evaluate given policies for an object and bring its findings in line with the results: finding exists for
- * every policy the object is in scope of and is deleted when object leaves the scope. If single policy ID
- * is given, only findings of that policy are touched; otherwise all findings of policies are. Findings of
- * other sources are never touched. Changes of effective state are reported by events after database is updated.
+ * Finding that should exist for an object according to its source
  */
-static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObjectArray<Policy>& policies, const wchar_t *singlePolicyId, EvaluationMode mode, EvaluationSummary *summary)
+struct ExpectedFinding
 {
-   int32_t eventThreshold = ConfigReadInt(L"Assessment.Events.SeverityThreshold", 3);
-   ObjectArray<ViolationEvent> events(0, 8, Ownership::True);
+   FindingSourceType sourceType;
+   wchar_t sourceId[MAX_FINDING_SOURCE_ID_LENGTH];
+   wchar_t sourceSubId[MAX_FINDING_SOURCE_ID_LENGTH];
+   FindingResult result;
+   int32_t reason;
+   int32_t severity;
+   int32_t confidence;
+   int32_t priority;
+   std::string evidence;
+};
 
-   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+/**
+ * Priority of policy finding: violation is ranked by severity of the policy on the scale from 0 to 500,
+ * result that cannot be assessed has half of that, compliant result has none
+ */
+static inline int32_t GetPolicyFindingPriority(FindingResult result, int32_t severity)
+{
+   return (result == FindingResult::FAIL) ? severity * 125 : ((result == FindingResult::UNKNOWN) ? severity * 62 : 0);
+}
 
-   ObjectArray<AssessmentFinding> existing(0, 32, Ownership::True);
-   ObjectArray<FindingSuppression> suppressions(0, 8, Ownership::True);
-   if (!LoadObjectFindings(hdb, object->getId(), &existing) || !LoadObjectSuppressions(hdb, object->getId(), &suppressions))
-   {
-      DBConnectionPoolReleaseConnection(hdb);
-      return false;
-   }
-
-   // Evaluation can run scripts and read stored configuration, so it is done before transaction is started
-   ObjectSubject subject(object);
-   time_t now = time(nullptr);
-   ObjectArray<AssessmentFinding> inserts(0, 32, Ownership::True);
-   ObjectArray<AssessmentFinding> updates(0, 32, Ownership::False);
-   IntegerArray<int64_t> inScope(32, 32);   // IDs of existing findings that stay
+/**
+ * Evaluate given policies for an object: one finding for every policy the object is in scope of
+ */
+static void EvaluatePolicies(const AssessmentSubject& subject, const SharedObjectArray<Policy>& policies, ObjectArray<ExpectedFinding> *expected)
+{
    for(int i = 0; i < policies.size(); i++)
    {
       const Policy *policy = policies.get(i);
@@ -626,19 +650,122 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
       ConditionOutcome outcome = policy->getDefinition().check(subject, evidenceJson);
       char *evidence = json_dumps(evidenceJson, JSON_COMPACT);
       json_decref(evidenceJson);
-      FindingResult result = ToFindingResult(outcome.result);
-      int32_t reason = static_cast<int32_t>(outcome.reason);
 
-      AssessmentFinding *finding = nullptr;
-      for(int j = 0; j < existing.size(); j++)
-      {
-         AssessmentFinding *f = existing.get(j);
-         if ((f->sourceType == FindingSourceType::POLICY) && (f->componentIndex == -1) && !wcscmp(f->sourceId, policy->getId()) && (f->sourceSubId[0] == 0))
-         {
-            finding = f;
-            break;
-         }
-      }
+      auto f = new ExpectedFinding();
+      f->sourceType = FindingSourceType::POLICY;
+      wcslcpy(f->sourceId, policy->getId(), MAX_FINDING_SOURCE_ID_LENGTH);
+      f->sourceSubId[0] = 0;
+      f->result = ToFindingResult(outcome.result);
+      f->reason = static_cast<int32_t>(outcome.reason);
+      f->severity = severity;
+      f->confidence = static_cast<int32_t>(AdvisoryConfidence::EXACT);
+      f->priority = GetPolicyFindingPriority(f->result, severity);
+      f->evidence = evidence;
+      MemFree(evidence);
+      expected->add(f);
+   }
+}
+
+/**
+ * Evaluate vulnerability advisories for an object: one finding for every affects entry that applies to it.
+ * Entry that depends on feature or configuration of the device gives unknown result, because there is nothing
+ * to check that with; any other entry gives failure.
+ */
+static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryDataset& dataset, ObjectArray<ExpectedFinding> *expected)
+{
+   static const char *modelMatchNames[] = { "none", "strong", "weak" };
+
+   StructArray<AdvisoryMatch> matches(0, 64);
+   MatchAdvisories(dataset, subject, &matches);
+   for(int i = 0; i < matches.size(); i++)
+   {
+      const AdvisoryMatch *match = matches.get(i);
+      AdvisoryConfidence confidence = match->entry->conditional ? AdvisoryConfidence::POSSIBLE : GetMatchConfidence(*match);
+
+      auto f = new ExpectedFinding();
+      f->sourceType = FindingSourceType::ADVISORY;
+      wcslcpy(f->sourceId, match->record->getId(), MAX_FINDING_SOURCE_ID_LENGTH);
+      wcslcpy(f->sourceSubId, match->entry->aid, MAX_FINDING_SOURCE_ID_LENGTH);
+      f->result = match->entry->conditional ? FindingResult::UNKNOWN : FindingResult::FAIL;
+      f->reason = static_cast<int32_t>(match->entry->conditional ? AssessmentReason::NO_RULE : AssessmentReason::NONE);
+      f->severity = GetAdvisorySeverity(match->record->getCvssScore());
+      f->confidence = static_cast<int32_t>(confidence);
+      f->priority = GetAdvisoryPriority(match->record->getCvssScore(), confidence);
+
+      // Same form as evidence of firmware condition, so that it is presented the same way
+      json_t *item = json_object();
+      json_object_set_new(item, "type", json_string("firmware"));
+      json_object_set_new(item, "platform", json_string_w(match->entry->platform));
+      json_object_set_new(item, "componentIndex", json_integer(-1));
+      json_object_set_new(item, "version", json_string_w(match->version));
+      json_object_set_new(item, "modelMatch", json_string(modelMatchNames[static_cast<int>(match->modelMatch)]));
+      json_object_set_new(item, "result", json_string("true"));
+      json_t *evidenceJson = json_array();
+      json_array_append_new(evidenceJson, item);
+      char *evidence = json_dumps(evidenceJson, JSON_COMPACT);
+      json_decref(evidenceJson);
+      f->evidence = evidence;
+      MemFree(evidence);
+      expected->add(f);
+   }
+}
+
+/**
+ * Build key of finding within an object
+ */
+static inline void GetFindingKey(FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, StringBuffer *key)
+{
+   key->append(static_cast<int32_t>(sourceType));
+   key->append(L'\x1F');
+   key->append(sourceId);
+   key->append(L'\x1F');
+   key->append(sourceSubId);
+}
+
+/**
+ * Bring findings of an object in line with what its sources expect: finding is created for every expected
+ * finding that does not exist, updated if it differs, and deleted if it exists and is not expected anymore.
+ * If single policy ID is given, expected findings are those of that policy and only findings of that policy
+ * are touched; otherwise all findings of the object are. Changes of effective state are reported by events
+ * after database is updated.
+ */
+static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArray<ExpectedFinding>& expected, const wchar_t *singlePolicyId, EvaluationMode mode, EvaluationSummary *summary)
+{
+   int32_t eventThreshold = ConfigReadInt(L"Assessment.Events.SeverityThreshold", 3);
+   ObjectArray<ViolationEvent> events(0, 8, Ownership::True);
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+
+   ObjectArray<AssessmentFinding> existing(0, 64, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 8, Ownership::True);
+   if (!LoadObjectFindings(hdb, object->getId(), &existing) || !LoadObjectSuppressions(hdb, object->getId(), &suppressions))
+   {
+      DBConnectionPoolReleaseConnection(hdb);
+      return false;
+   }
+
+   StringObjectMap<AssessmentFinding> existingByKey(Ownership::False);
+   existingByKey.setIgnoreCase(false);
+   for(int i = 0; i < existing.size(); i++)
+   {
+      AssessmentFinding *f = existing.get(i);
+      if (f->componentIndex != -1)
+         continue;
+      StringBuffer key;
+      GetFindingKey(f->sourceType, f->sourceId, f->sourceSubId, &key);
+      existingByKey.set(key, f);
+   }
+
+   time_t now = time(nullptr);
+   ObjectArray<AssessmentFinding> inserts(0, 64, Ownership::True);
+   ObjectArray<AssessmentFinding> updates(0, 64, Ownership::False);
+   HashSet<int64_t> retained;   // IDs of existing findings that stay
+   for(int i = 0; i < expected.size(); i++)
+   {
+      const ExpectedFinding *e = expected.get(i);
+      StringBuffer key;
+      GetFindingKey(e->sourceType, e->sourceId, e->sourceSubId, &key);
+      AssessmentFinding *finding = existingByKey.get(key);
 
       int oldState = (finding != nullptr) ? static_cast<int>(GetEffectiveFindingState(*finding, suppressions)) : -1;
       if (finding == nullptr)
@@ -647,26 +774,31 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
          finding->id = ++s_lastFindingId;
          finding->objectId = object->getId();
          finding->componentIndex = -1;
-         finding->sourceType = FindingSourceType::POLICY;
-         wcslcpy(finding->sourceId, policy->getId(), MAX_FINDING_SOURCE_ID_LENGTH);
-         finding->sourceSubId[0] = 0;
-         finding->result = result;
-         finding->reason = reason;
-         finding->severity = severity;
-         finding->evidence = evidence;
+         finding->sourceType = e->sourceType;
+         wcslcpy(finding->sourceId, e->sourceId, MAX_FINDING_SOURCE_ID_LENGTH);
+         wcslcpy(finding->sourceSubId, e->sourceSubId, MAX_FINDING_SOURCE_ID_LENGTH);
+         finding->result = e->result;
+         finding->reason = e->reason;
+         finding->severity = e->severity;
+         finding->confidence = e->confidence;
+         finding->priority = e->priority;
+         finding->evidence = e->evidence;
          finding->firstSeen = finding->lastChanged = now;
          inserts.add(finding);
          summary->created++;
       }
       else
       {
-         bool resultChanged = (finding->result != result) || (finding->reason != reason);
-         if (resultChanged || (finding->severity != severity) || (finding->evidence != evidence))
+         bool resultChanged = (finding->result != e->result) || (finding->reason != e->reason);
+         if (resultChanged || (finding->severity != e->severity) || (finding->confidence != e->confidence) ||
+             (finding->priority != e->priority) || (finding->evidence != e->evidence))
          {
-            finding->result = result;
-            finding->reason = reason;
-            finding->severity = severity;
-            finding->evidence = evidence;
+            finding->result = e->result;
+            finding->reason = e->reason;
+            finding->severity = e->severity;
+            finding->confidence = e->confidence;
+            finding->priority = e->priority;
+            finding->evidence = e->evidence;
             if (resultChanged)
             {
                finding->lastChanged = now;
@@ -674,29 +806,49 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
             }
             updates.add(finding);
          }
-         inScope.add(finding->id);
+         retained.put(finding->id);
       }
       finding->lastEvaluated = now;
-      MemFree(evidence);
 
-      summary->policies++;
       FindingState newState = GetEffectiveFindingState(*finding, suppressions);
-      RegisterStateChange(*finding, oldState, static_cast<int>(newState), mode, eventThreshold, &events, summary);
-      switch(newState)
+      if (finding->sourceType == FindingSourceType::POLICY)
       {
-         case FindingState::COMPLIANT:
-            summary->compliant++;
-            break;
-         case FindingState::VIOLATION:
-            summary->violations++;
-            summary->violationsBySeverity[std::min(std::max(finding->severity, POLICY_SEVERITY_NORMAL), POLICY_SEVERITY_CRITICAL)]++;
-            break;
-         case FindingState::NOT_ASSESSABLE:
-            summary->notAssessable++;
-            break;
-         case FindingState::SUPPRESSED:
-            summary->suppressed++;
-            break;
+         summary->policies++;
+         RegisterStateChange(*finding, oldState, static_cast<int>(newState), mode, eventThreshold, &events, summary);
+         switch(newState)
+         {
+            case FindingState::COMPLIANT:
+               summary->compliant++;
+               break;
+            case FindingState::VIOLATION:
+               summary->violations++;
+               summary->violationsBySeverity[std::min(std::max(finding->severity, POLICY_SEVERITY_NORMAL), POLICY_SEVERITY_CRITICAL)]++;
+               break;
+            case FindingState::NOT_ASSESSABLE:
+               summary->notAssessable++;
+               break;
+            case FindingState::SUPPRESSED:
+               summary->suppressed++;
+               break;
+         }
+      }
+      else
+      {
+         switch(newState)
+         {
+            case FindingState::COMPLIANT:
+               summary->notExposed++;
+               break;
+            case FindingState::VIOLATION:
+               summary->exposures++;
+               break;
+            case FindingState::NOT_ASSESSABLE:
+               summary->possibleExposures++;
+               break;
+            case FindingState::SUPPRESSED:
+               summary->suppressedExposures++;
+               break;
+         }
       }
    }
 
@@ -711,20 +863,36 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
       for(int i = 0; (i < existing.size()) && success; i++)
       {
          const AssessmentFinding *f = existing.get(i);
-         if ((f->sourceType == FindingSourceType::POLICY) && !inScope.contains(f->id) && ((singlePolicyId == nullptr) || !wcscmp(f->sourceId, singlePolicyId)))
-         {
-            success = ExecuteQueryOnObject(hdb, static_cast<uint64_t>(f->id), L"DELETE FROM assess_findings WHERE id=?");
-            summary->deleted++;
-            modified = true;
+         if (retained.contains(f->id) || (f->componentIndex != -1))
+            continue;
+         if ((singlePolicyId != nullptr) && ((f->sourceType != FindingSourceType::POLICY) || wcscmp(f->sourceId, singlePolicyId)))
+            continue;
+
+         success = ExecuteQueryOnObject(hdb, static_cast<uint64_t>(f->id), L"DELETE FROM assess_findings WHERE id=?");
+         summary->deleted++;
+         modified = true;
+         if (f->sourceType == FindingSourceType::POLICY)
             RegisterStateChange(*f, static_cast<int>(GetEffectiveFindingState(*f, suppressions)), -1, mode, eventThreshold, &events, summary);
+      }
+
+      // Time of evaluation is set for all findings that were evaluated with one statement
+      if (success && (retained.size() > 0))
+      {
+         DB_STATEMENT hStmt = DBPrepare(hdb, (singlePolicyId != nullptr) ?
+            L"UPDATE assess_findings SET last_evaluated=? WHERE object_id=? AND source_type='0' AND source_id=?" :
+            L"UPDATE assess_findings SET last_evaluated=? WHERE object_id=?");
+         success = (hStmt != nullptr);
+         if (success)
+         {
+            DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(now));
+            DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, object->getId());
+            if (singlePolicyId != nullptr)
+               DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, singlePolicyId, DB_BIND_STATIC);
+            success = DBExecute(hStmt);
+            DBFreeStatement(hStmt);
          }
       }
-      for(int i = 0; (i < inScope.size()) && success; i++)
-      {
-         wchar_t query[256];
-         nx_swprintf(query, 256, L"UPDATE assess_findings SET last_evaluated=%u WHERE id=?", static_cast<uint32_t>(now));
-         success = ExecuteQueryOnObject(hdb, static_cast<uint64_t>(inScope.get(i)), query);
-      }
+
       if (success)
          success = DBCommit(hdb);
       else
@@ -742,19 +910,26 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const SharedObje
          NotifyOnFindingsChange(object);
    }
 
-   nxlog_debug_tag(DEBUG_TAG_ASSESS, 5, L"Evaluation of object %s [%u] %s (%d policies, %d compliant, %d violations, %d not assessable, %d suppressed; %d findings created, %d changed, %d deleted)",
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 5, L"Evaluation of object %s [%u] %s (%d policies: %d compliant, %d violations, %d not assessable, %d suppressed; "
+      L"%d exposures, %d possible exposures, %d not exposed, %d suppressed exposures; %d findings created, %d changed, %d deleted)",
       object->getName(), object->getId(), success ? L"completed" : L"failed", summary->policies, summary->compliant, summary->violations,
-      summary->notAssessable, summary->suppressed, summary->created, summary->changed, summary->deleted);
+      summary->notAssessable, summary->suppressed, summary->exposures, summary->possibleExposures, summary->notExposed, summary->suppressedExposures,
+      summary->created, summary->changed, summary->deleted);
    return success;
 }
 
 /**
- * Evaluate all policies for an object and update its findings
+ * Evaluate all policies and given advisory dataset for an object and update its findings
  */
-bool EvaluateObject(const shared_ptr<NetObj>& object, EvaluationMode mode, EvaluationSummary *summary)
+bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, EvaluationMode mode, EvaluationSummary *summary)
 {
+   // Evaluation can run scripts and read stored configuration, so it is done before database is touched
+   ObjectSubject subject(object);
+   ObjectArray<ExpectedFinding> expected(0, 64, Ownership::True);
    unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
-   return ReconcileFindings(object, *policies, nullptr, mode, summary);
+   EvaluatePolicies(subject, *policies, &expected);
+   EvaluateAdvisories(subject, dataset, &expected);
+   return ReconcileFindings(object, expected, nullptr, mode, summary);
 }
 
 /**
@@ -768,7 +943,10 @@ bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *po
    shared_ptr<Policy> policy = FindPolicy(policyId);
    if (policy != nullptr)
       policies.add(policy);
-   return ReconcileFindings(object, policies, policyId, EvaluationMode::POLICY_CHANGE, summary);
+
+   ObjectArray<ExpectedFinding> expected(0, 1, Ownership::True);
+   EvaluatePolicies(ObjectSubject(object), policies, &expected);
+   return ReconcileFindings(object, expected, policyId, EvaluationMode::POLICY_CHANGE, summary);
 }
 
 /**
@@ -845,6 +1023,10 @@ static bool GetFindingWithState(DB_HANDLE hdb, uint32_t objectId, int32_t compon
  */
 static void ReportSuppressionChange(DB_HANDLE hdb, const AssessmentFinding& before, FindingState stateBefore)
 {
+   // Only violations of policies are reported by events
+   if (before.sourceType != FindingSourceType::POLICY)
+      return;
+
    AssessmentFinding after;
    FindingState stateAfter;
    if (!GetFindingWithState(hdb, before.objectId, before.componentIndex, before.sourceType, before.sourceId, before.sourceSubId, &after, &stateAfter) ||

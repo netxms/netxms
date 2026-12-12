@@ -44,6 +44,7 @@ struct ObjectState
    char firmwareHash[HASH_TEXT_LENGTH];
    char configHash[HASH_TEXT_LENGTH];
    char policiesHash[HASH_TEXT_LENGTH];
+   char advisoriesHash[HASH_TEXT_LENGTH];
    bool exists;
 
    ObjectState()
@@ -51,12 +52,14 @@ struct ObjectState
       firmwareHash[0] = 0;
       configHash[0] = 0;
       policiesHash[0] = 0;
+      advisoriesHash[0] = 0;
       exists = false;
    }
 
    bool equals(const ObjectState& other) const
    {
-      return !strcmp(firmwareHash, other.firmwareHash) && !strcmp(configHash, other.configHash) && !strcmp(policiesHash, other.policiesHash);
+      return !strcmp(firmwareHash, other.firmwareHash) && !strcmp(configHash, other.configHash) && !strcmp(policiesHash, other.policiesHash) &&
+         !strcmp(advisoriesHash, other.advisoriesHash);
    }
 };
 
@@ -70,9 +73,10 @@ static inline void GetObjectKey(uint32_t objectId, wchar_t *key)
 
 /**
  * Calculate current state of the node. Firmware hash covers firmware list and device properties that conditions
- * and selections can refer to; configuration hash covers latest stored configuration.
+ * and selections can refer to; configuration hash covers latest stored configuration; advisories hash covers
+ * affects entries of given advisory dataset on platforms of node's firmware (empty if there are none).
  */
-static void GetCurrentState(const Node& node, ObjectState *state)
+static void GetCurrentState(const Node& node, const AdvisoryDataset& dataset, ObjectState *state)
 {
    StringBuffer identity;
    StructArray<FirmwareInfo> firmware = node.getFirmwareInformation();
@@ -102,6 +106,24 @@ static void GetCurrentState(const Node& node, ObjectState *state)
    }
 
    GetPolicySetHash(state->policiesHash);
+
+   SHA256_STATE context;
+   SHA256Init(&context);
+   bool platformFound = false;
+   for(int i = 0; i < firmware.size(); i++)
+   {
+      const FirmwareInfo *fw = firmware.get(i);
+      const BYTE *digest = (fw->componentIndex == -1) ? dataset.getPlatformDigest(fw->platform) : nullptr;
+      if (digest != nullptr)
+      {
+         SHA256Update(&context, fw->platform, wcslen(fw->platform) * sizeof(wchar_t));
+         SHA256Update(&context, digest, SHA256_DIGEST_SIZE);
+         platformFound = true;
+      }
+   }
+   SHA256Final(&context, hash);   // Finalized in any case to release hash context
+   if (platformFound)
+      BinToStrA(hash, SHA256_DIGEST_SIZE, state->advisoriesHash);
 }
 
 /**
@@ -109,7 +131,7 @@ static void GetCurrentState(const Node& node, ObjectState *state)
  */
 static void LoadObjectState(DB_HANDLE hdb, uint32_t objectId, ObjectState *state)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT firmware_hash,config_hash,policies_hash FROM assess_object_state WHERE object_id=?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT firmware_hash,config_hash,policies_hash,advisories_hash FROM assess_object_state WHERE object_id=?");
    if (hStmt == nullptr)
       return;
 
@@ -122,6 +144,7 @@ static void LoadObjectState(DB_HANDLE hdb, uint32_t objectId, ObjectState *state
          DBGetFieldA(hResult, 0, 0, state->firmwareHash, HASH_TEXT_LENGTH);
          DBGetFieldA(hResult, 0, 1, state->configHash, HASH_TEXT_LENGTH);
          DBGetFieldA(hResult, 0, 2, state->policiesHash, HASH_TEXT_LENGTH);
+         DBGetFieldA(hResult, 0, 3, state->advisoriesHash, HASH_TEXT_LENGTH);
          state->exists = true;
       }
       DBFreeResult(hResult);
@@ -135,22 +158,24 @@ static void LoadObjectState(DB_HANDLE hdb, uint32_t objectId, ObjectState *state
 static void SaveObjectState(DB_HANDLE hdb, uint32_t objectId, const ObjectState& state, bool exists)
 {
    DB_STATEMENT hStmt = DBPrepare(hdb, exists ?
-      L"UPDATE assess_object_state SET firmware_hash=?,config_hash=?,policies_hash=?,last_evaluated=? WHERE object_id=?" :
-      L"INSERT INTO assess_object_state (firmware_hash,config_hash,policies_hash,last_evaluated,object_id) VALUES (?,?,?,?,?)");
+      L"UPDATE assess_object_state SET firmware_hash=?,config_hash=?,policies_hash=?,advisories_hash=?,last_evaluated=? WHERE object_id=?" :
+      L"INSERT INTO assess_object_state (firmware_hash,config_hash,policies_hash,advisories_hash,last_evaluated,object_id) VALUES (?,?,?,?,?,?)");
    if (hStmt == nullptr)
       return;
 
    DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, DB_CTYPE_UTF8_STRING, state.firmwareHash, DB_BIND_STATIC);
    DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, DB_CTYPE_UTF8_STRING, state.configHash, DB_BIND_STATIC);
    DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, DB_CTYPE_UTF8_STRING, state.policiesHash, DB_BIND_STATIC);
-   DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(time(nullptr)));
-   DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, objectId);
+   DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, DB_CTYPE_UTF8_STRING, state.advisoriesHash, DB_BIND_STATIC);
+   DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(time(nullptr)));
+   DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, objectId);
    DBExecute(hStmt);
    DBFreeStatement(hStmt);
 }
 
 /**
- * Evaluate all policies for an object if it is requested by force or if object's state differs from stored one
+ * Evaluate all policies and advisories for an object if it is requested by force or if object's state differs
+ * from stored one
  */
 static void EvaluationTask(void *arg)
 {
@@ -167,8 +192,11 @@ static void EvaluationTask(void *arg)
    if ((object == nullptr) || object->isDeleteInitiated())
       return;
 
+   // State is calculated for the same advisory dataset the object is evaluated against, so that an import
+   // that happens in between is not missed
+   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
    ObjectState current, stored;
-   GetCurrentState(static_cast<Node&>(*object), &current);
+   GetCurrentState(static_cast<Node&>(*object), *dataset, &current);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    LoadObjectState(hdb, objectId, &stored);
@@ -181,7 +209,7 @@ static void EvaluationTask(void *arg)
    }
 
    EvaluationSummary summary;
-   if (EvaluateObject(object, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
+   if (EvaluateObject(object, *dataset, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
    {
       hdb = DBConnectionPoolAcquireConnection();
       SaveObjectState(hdb, objectId, current, stored.exists);
@@ -190,8 +218,9 @@ static void EvaluationTask(void *arg)
 }
 
 /**
- * Request evaluation of all policies for an object. Evaluation is done by evaluation thread pool; unless forced,
- * it is skipped when firmware, stored configuration and policies are the same as at previous evaluation.
+ * Request evaluation of all policies and advisories for an object. Evaluation is done by evaluation thread pool;
+ * unless forced, it is skipped when firmware, stored configuration, policies and advisories for platforms of
+ * object's firmware are the same as at previous evaluation.
  */
 void RequestEvaluation(uint32_t objectId, bool force)
 {
@@ -224,6 +253,30 @@ void RequestEvaluationOfAllNodes()
    for(int i = 0; i < nodes->size(); i++)
       RequestEvaluation(nodes->get(i)->getId(), true);
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Evaluation of all nodes requested (%d nodes)", nodes->size());
+}
+
+/**
+ * Request evaluation of nodes that have firmware on any of given platforms (after change of advisories for
+ * those platforms). Evaluation is not forced: node is evaluated if advisories for its platforms did change.
+ */
+void RequestEvaluationForPlatforms(const StringSet& platforms)
+{
+   int count = 0;
+   unique_ptr<SharedObjectArray<NetObj>> nodes = g_idxNodeById.getObjects();
+   for(int i = 0; i < nodes->size(); i++)
+   {
+      StructArray<FirmwareInfo> firmware = static_cast<Node*>(nodes->get(i))->getFirmwareInformation();
+      for(int j = 0; j < firmware.size(); j++)
+      {
+         if ((firmware.get(j)->componentIndex == -1) && platforms.contains(firmware.get(j)->platform))
+         {
+            RequestEvaluation(nodes->get(i)->getId(), false);
+            count++;
+            break;
+         }
+      }
+   }
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Evaluation requested for %d nodes with firmware on platforms with changed advisories", count);
 }
 
 /**

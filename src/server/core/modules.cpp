@@ -231,7 +231,7 @@ void NXCORE_EXPORTABLE GetObjectFindings(uint32_t objectId, ObjectArray<FindingD
  */
 const wchar_t NXCORE_EXPORTABLE *FindingSourceTypeName(FindingSourceType type)
 {
-   return L"policy";
+   return (type == FindingSourceType::ADVISORY) ? L"advisory" : L"policy";
 }
 
 /**

@@ -23,7 +23,8 @@ package org.netxms.client.assess;
  */
 public enum FindingSourceType
 {
-   POLICY(0);
+   POLICY(0),
+   ADVISORY(1);
 
    private int value;
 

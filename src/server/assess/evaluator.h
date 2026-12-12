@@ -60,7 +60,8 @@ enum class AssessmentReason
    BLOCK_NOT_SUPPORTED = 7,         // Condition is restricted to a block, but configuration dialect has no blocks
    SCRIPT_ERROR = 8,                // Script cannot be found, compiled or executed
    SCRIPT_NO_RESULT = 9,            // Script returned null
-   SCRIPT_TIMEOUT = 10              // Script execution was stopped on timeout
+   SCRIPT_TIMEOUT = 10,             // Script execution was stopped on timeout
+   NO_RULE = 11                     // Vulnerability depends on feature or configuration of the device and there is no rule to check that
 };
 
 /**

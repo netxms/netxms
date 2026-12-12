@@ -454,8 +454,15 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
    }
 
    s_datasetLock.lock();
+   shared_ptr<AdvisoryDataset> previousDataset = s_dataset;
    s_dataset = dataset;
    s_datasetLock.unlock();
+
+   // Only nodes with firmware on platforms whose affects entries did change need to be evaluated again
+   StringSet changedPlatforms;
+   dataset->getChangedPlatforms(*previousDataset, &changedPlatforms);
+   if (changedPlatforms.size() > 0)
+      RequestEvaluationForPlatforms(changedPlatforms);
 
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Full advisory bundle of publisher \"%s\" with sequence number " INT64_FMT L" imported by user [%u]%s%s (%d vulnerability records, %d left out as invalid)",
       bundle.getPublisher(), bundle.getSequence(), userId, force ? L" with rollback protection turned off" : L"",

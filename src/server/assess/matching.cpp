@@ -270,3 +270,68 @@ void MatchAdvisories(const AdvisoryDataset& dataset, const AssessmentSubject& su
          matches->add(*candidates.get(i));
    }
 }
+
+/**
+ * Get name of confidence level
+ */
+const char *AdvisoryConfidenceName(AdvisoryConfidence confidence)
+{
+   static const char *names[] = { "exact", "probable", "possible" };
+   return names[static_cast<int>(confidence)];
+}
+
+/**
+ * Get confidence of a match from quality of advisory data and from the way the model was matched: the lower
+ * of the two. Data of the vendor or of the publisher of the bundle with model matched by a firm attribute
+ * (or any model) is exact; data of a third party or model matched by name only is probable; data derived
+ * from product configurations of NVD is possible.
+ */
+AdvisoryConfidence GetMatchConfidence(const AdvisoryMatch& match)
+{
+   AdvisoryConfidence confidence;
+   switch(match.entry->quality)
+   {
+      case AdvisoryQuality::THIRD_PARTY_CNA:
+         confidence = AdvisoryConfidence::PROBABLE;
+         break;
+      case AdvisoryQuality::NVD:
+         confidence = AdvisoryConfidence::POSSIBLE;
+         break;
+      default:
+         confidence = AdvisoryConfidence::EXACT;
+         break;
+   }
+   if ((match.modelMatch == ModelMatchStrength::WEAK) && (confidence == AdvisoryConfidence::EXACT))
+      confidence = AdvisoryConfidence::PROBABLE;
+   return confidence;
+}
+
+/**
+ * Get severity of vulnerability (same scale as severity of events and policies) from its highest CVSS score
+ * multiplied by 10: none (0.0) is normal, low (up to 3.9) is warning, medium (up to 6.9) is minor, high
+ * (up to 8.9) is major, critical is critical. Vulnerability without score is treated as medium.
+ */
+int GetAdvisorySeverity(int32_t cvssScore)
+{
+   if (cvssScore < 0)
+      return 2;
+   if (cvssScore == 0)
+      return 0;
+   if (cvssScore < 40)
+      return 1;
+   if (cvssScore < 70)
+      return 2;
+   return (cvssScore < 90) ? 3 : 4;
+}
+
+/**
+ * Get priority of exposure, the key findings are sorted by (higher is more urgent): CVSS score on the scale
+ * from 0 to 500 (250 if vulnerability has no score), reduced to 80% for probable and to 50% for possible
+ * exposure.
+ */
+int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence)
+{
+   static const int32_t share[] = { 100, 80, 50 };
+   int32_t base = (cvssScore >= 0) ? std::min(cvssScore, 100) * 5 : 250;
+   return base * share[static_cast<int>(confidence)] / 100;
+}

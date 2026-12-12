@@ -24,6 +24,27 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.36 to 71.37
+ */
+static bool H_UpgradeFromV36()
+{
+   static const wchar_t *batch =
+      L"ALTER TABLE assess_findings ADD confidence char(1)\n"
+      L"ALTER TABLE assess_findings ADD priority integer\n"
+      L"UPDATE assess_findings SET confidence='0',priority=0\n"
+      L"UPDATE assess_findings SET priority=severity*125 WHERE result='1'\n"
+      L"UPDATE assess_findings SET priority=severity*62 WHERE result='2'\n"
+      L"ALTER TABLE assess_object_state ADD advisories_hash varchar(64)\n"
+      L"<END>";
+   CHK_EXEC(SQLBatch(batch));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"assess_findings", L"confidence"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"assess_findings", L"priority"));
+
+   CHK_EXEC(SetMinorSchemaVersion(37));
+   return true;
+}
+
+/**
  * Upgrade from 71.35 to 71.36
  */
 static bool H_UpgradeFromV35()
@@ -1014,6 +1035,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 36, 71, 37, H_UpgradeFromV36 },
    { 35, 71, 36, H_UpgradeFromV35 },
    { 34, 71, 35, H_UpgradeFromV34 },
    { 33, 71, 34, H_UpgradeFromV33 },

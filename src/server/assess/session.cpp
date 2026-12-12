@@ -350,15 +350,22 @@ static void SetSuppression(const NXCPMessage& request, NXCPMessage *response, Cl
       return;
    }
 
-   // Compliance policy is the only source of findings
-   if (request.getFieldAsInt32(VID_SOURCE_TYPE) != static_cast<int32_t>(FindingSourceType::POLICY))
+   // Suppression is accepted only for a source that exists: a policy, or a vulnerability record known to the server
+   int32_t sourceTypeCode = request.getFieldAsInt32(VID_SOURCE_TYPE);
+   if ((sourceTypeCode != static_cast<int32_t>(FindingSourceType::POLICY)) && (sourceTypeCode != static_cast<int32_t>(FindingSourceType::ADVISORY)))
    {
       response->setField(VID_RCC, RCC_INVALID_ARGUMENT);
       return;
    }
-   if (FindPolicy(sourceId) == nullptr)
+   FindingSourceType sourceType = static_cast<FindingSourceType>(sourceTypeCode);
+   if ((sourceType == FindingSourceType::POLICY) && (FindPolicy(sourceId) == nullptr))
    {
       response->setField(VID_RCC, RCC_INVALID_POLICY_ID);
+      return;
+   }
+   if ((sourceType == FindingSourceType::ADVISORY) && (GetAdvisoryDataset()->findRecord(sourceId) == nullptr))
+   {
+      response->setField(VID_RCC, RCC_INVALID_ARGUMENT);
       return;
    }
 
@@ -367,18 +374,19 @@ static void SetSuppression(const NXCPMessage& request, NXCPMessage *response, Cl
    if (suppress)
    {
       wchar_t *comments = request.getFieldAsString(VID_COMMENTS);
-      success = SuppressFinding(object->getId(), componentIndex, FindingSourceType::POLICY, sourceId, sourceSubId, session->getUserId(), CHECK_NULL_EX(comments));
+      success = SuppressFinding(object->getId(), componentIndex, sourceType, sourceId, sourceSubId, session->getUserId(), CHECK_NULL_EX(comments));
       MemFree(comments);
    }
    else
    {
-      success = UnsuppressFinding(object->getId(), componentIndex, FindingSourceType::POLICY, sourceId, sourceSubId);
+      success = UnsuppressFinding(object->getId(), componentIndex, sourceType, sourceId, sourceSubId);
    }
    response->setField(VID_RCC, success ? RCC_SUCCESS : RCC_DB_FAILURE);
    if (success)
    {
-      session->writeAuditLog(AUDIT_OBJECTS, true, object->getId(), suppress ? L"Assessment finding of compliance policy \"%s\" suppressed" :
-         L"Suppression of assessment finding of compliance policy \"%s\" removed", sourceId);
+      const wchar_t *sourceName = (sourceType == FindingSourceType::POLICY) ? L"compliance policy" : L"vulnerability record";
+      session->writeAuditLog(AUDIT_OBJECTS, true, object->getId(), suppress ? L"Assessment finding of %s \"%s\" suppressed" :
+         L"Suppression of assessment finding of %s \"%s\" removed", sourceName, sourceId);
    }
 }
 

@@ -35,7 +35,8 @@
  */
 enum class FindingSourceType
 {
-   POLICY = 0     // Compliance policy; source ID is policy ID
+   POLICY = 0,    // Compliance policy; source ID is policy ID
+   ADVISORY = 1   // Vulnerability advisory; source ID is ID of vulnerability record, sub-ID is ID of its affects entry
 };
 
 /**
@@ -61,7 +62,8 @@ enum class FindingState
 };
 
 /**
- * Assessment finding: result of checking an object against single source (compliance policy)
+ * Assessment finding: result of checking an object against single source (compliance policy or affects entry of
+ * vulnerability record)
  */
 struct AssessmentFinding
 {
@@ -74,6 +76,8 @@ struct AssessmentFinding
    FindingResult result;
    int32_t reason;            // Why result is unknown (0 if there is no reason)
    int32_t severity;
+   int32_t confidence;        // Confidence that the finding applies to the object (0 = exact, 1 = probable, 2 = possible)
+   int32_t priority;          // Sort key, higher is more urgent
    std::string evidence;      // JSON document, UTF-8
    time_t firstSeen;
    time_t lastChanged;
