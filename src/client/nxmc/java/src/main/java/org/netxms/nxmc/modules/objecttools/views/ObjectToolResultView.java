@@ -125,18 +125,24 @@ public abstract class ObjectToolResultView extends AdHocObjectView
       long id = memento.getAsLong("tool", 0);
       long alarm = memento.getAsLong("contextObject.alarm", 0);
       long objectId = memento.getAsLong("contextObject.object", 0);
-      long contextId = memento.getAsLong("object.contextId", 0);
+      long contextId = memento.getAsLong("contextObject.contextId", 0);
       
       this.tool = ObjectToolsCache.getInstance().findTool(id);
       if (this.tool == null)
          throw(new ViewNotRestoredException(i18n.tr("Invalid tool id")));
-      
+
+      if (session.findObjectById(objectId) == null)
+         throw(new ViewNotRestoredException(i18n.tr("Invalid object id")));
+
       Job job = new Job(i18n.tr("Find alarm id"), this) {
          
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
-            object = new ObjectContext(session.findObjectById(objectId), alarm > 0 ? session.getAlarm(alarm) : null, contextId);
+            AbstractObject contextObject = session.findObjectById(objectId);
+            if (contextObject == null)
+               return; // Object was deleted after the check in restoreState
+            object = new ObjectContext(contextObject, alarm > 0 ? session.getAlarm(alarm) : null, contextId);
             runInUIThread(() -> setName(getViewName(object.object, tool)));
          }
          

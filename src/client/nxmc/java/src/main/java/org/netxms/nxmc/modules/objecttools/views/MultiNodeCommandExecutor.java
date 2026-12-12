@@ -288,7 +288,9 @@ public class MultiNodeCommandExecutor extends ObjectView
             long objectId = Long.parseLong(elements[1]);
             long alarmId = Long.parseLong(elements[2]);
             long contextId = Long.parseLong(elements[3]);
-            destinationList.add(new ObjectContext(session.findObjectById(objectId), alarmId > 0 ? session.getAlarm(alarmId) : null, contextId));
+            AbstractObject object = session.findObjectById(objectId);
+            if (object != null) // Skip objects deleted since the view was saved
+               destinationList.add(new ObjectContext(object, alarmId > 0 ? session.getAlarm(alarmId) : null, contextId));
          }
       }
    }
@@ -307,6 +309,8 @@ public class MultiNodeCommandExecutor extends ObjectView
          {
             restoreContextObjects(applicableObjects, restoredApplicableObjects);
             restoreContextObjects(sourceObjects, restoredSourceObjects);
+            if (sourceObjects.isEmpty())
+               sourceObjects.addAll(applicableObjects);
             runInUIThread(() -> createExecutors(false));
          }
 
@@ -616,5 +620,24 @@ public class MultiNodeCommandExecutor extends ObjectView
 
       restoredApplicableObjects = memento.getAsStringList("applicableObjects");
       restoredSourceObjects = memento.getAsStringList("sourceObjects");
+
+      boolean targetFound = false;
+      for(String s : restoredApplicableObjects)
+      {
+         String[] elements = s.split(":");
+         try
+         {
+            if ((elements.length == 4) && elements[0].equals("ObjectContext") && (session.findObjectById(Long.parseLong(elements[1])) != null))
+            {
+               targetFound = true;
+               break;
+            }
+         }
+         catch(NumberFormatException e)
+         {
+         }
+      }
+      if (!targetFound)
+         throw(new ViewNotRestoredException(i18n.tr("Target objects no longer exist")));
    }
 }
