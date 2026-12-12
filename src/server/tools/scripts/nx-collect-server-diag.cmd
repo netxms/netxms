@@ -11,13 +11,13 @@ if /I "%~1"=="-u" (
    shift
    goto parse_args
 )
-if /I "%~1"=="-p" (
+if "%~1"=="-p" (
    set nxadm_opts=%nxadm_opts% -p %~2
    shift
    shift
    goto parse_args
 )
-if /I "%~1"=="-P" (
+if "%~1"=="-P" (
    set nxadm_prompt_password=1
    shift
    goto parse_args
