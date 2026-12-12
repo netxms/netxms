@@ -108,7 +108,7 @@ static bool IsValidEntityId(const char *id)
 /**
  * Check ID of vulnerability record or affects entry: printable ASCII characters without spaces
  */
-static bool IsValidRecordId(const char *id)
+bool IsValidVulnRecordId(const char *id)
 {
    size_t length = strlen(id);
    if ((length == 0) || (length >= MAX_VULN_RECORD_ID_LENGTH))
@@ -366,7 +366,7 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
    *unsupportedTarget = false;
 
    const char *aid = json_is_object(json) ? GetString(json, "aid") : nullptr;
-   if ((aid == nullptr) || !IsValidRecordId(aid))
+   if ((aid == nullptr) || !IsValidVulnRecordId(aid))
    {
       error->append(L"affects entry without valid ID");
       return false;
@@ -519,7 +519,7 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
 bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
 {
    const char *id = json_is_object(json) ? GetString(json, "id") : nullptr;
-   if ((id == nullptr) || !IsValidRecordId(id))
+   if ((id == nullptr) || !IsValidVulnRecordId(id))
    {
       error->append(L"missing or invalid record ID");
       return false;
@@ -702,6 +702,22 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
 }
 
 /**
+ * Find affects entry by IDs of vulnerability record and of the entry
+ */
+const AffectsEntry *AdvisoryDataset::findEntry(const wchar_t *recordId, const wchar_t *aid) const
+{
+   const VulnRecord *record = m_records.get(recordId);
+   if (record == nullptr)
+      return nullptr;
+   for(int i = 0; i < record->getAffects().size(); i++)
+   {
+      if (!wcscmp(record->getAffects().get(i)->aid, aid))
+         return record->getAffects().get(i);
+   }
+   return nullptr;
+}
+
+/**
  * Get platforms whose affects entries in this dataset differ from those in the other one
  */
 void AdvisoryDataset::getChangedPlatforms(const AdvisoryDataset& other, StringSet *platforms) const
@@ -752,6 +768,9 @@ json_t *AdvisoryImportReport::toJson() const
    json_object_set_new(json, "records", json_integer(records.total));
    json_object_set_new(json, "recordsSkipped", json_integer(records.skipped));
    json_object_set_new(json, "unsupportedEntries", json_integer(unsupportedEntries));
+   json_object_set_new(json, "rules", json_integer(rules.total));
+   json_object_set_new(json, "rulesSkipped", json_integer(rules.skipped));
+   json_object_set_new(json, "rulesUnsupported", json_integer(unsupportedRules));
    json_t *list = json_array();
    for(int i = 0; i < messages.size(); i++)
       json_array_append_new(list, json_string_w(messages.get(i)));
@@ -762,7 +781,8 @@ json_t *AdvisoryImportReport::toJson() const
 
 /**
  * Process content of bundle member (JSON Lines: one JSON object per line). Handler adds the record to
- * the dataset; a record it does not accept is counted as skipped and reported.
+ * the dataset; a record it does not accept is counted as skipped. Text set by the handler is added to
+ * the report, also for a record it did accept.
  */
 static void ProcessMember(const char *member, const ByteStream& content, ImportCounter *counter, AdvisoryImportReport *report,
       const std::function<bool (json_t*, StringBuffer*)>& handler)
@@ -790,10 +810,9 @@ static void ProcessMember(const char *member, const ByteStream& content, ImportC
          if (json == nullptr)
             error.append(L"not a valid JSON document");
          if ((json == nullptr) || !handler(json, &error))
-         {
             counter->skipped++;
+         if (!error.isEmpty())
             report->addMessage(member, line, error);
-         }
          json_decref(json);
       }
       start += length + 1;
@@ -812,11 +831,16 @@ AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStrea
    ProcessMember("vulns.jsonl", records, &report->records, report,
       [dataset] (json_t *json, StringBuffer *error)
       {
+         StringBuffer reason;
+         if (dataset->addRecord(json, &reason))
+            return true;
+
          // Record ID is the first thing a reader of the report looks for
          const char *id = json_is_object(json) ? GetString(json, "id") : nullptr;
-         if ((id != nullptr) && IsValidRecordId(id))
+         if ((id != nullptr) && IsValidVulnRecordId(id))
             error->appendFormattedString(L"record %hs: ", id);
-         return dataset->addRecord(json, error);
+         error->append(reason);
+         return false;
       });
 
    dataset->getPlatforms().forEach(
@@ -833,4 +857,52 @@ AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStrea
          return _CONTINUE;
       });
    return dataset;
+}
+
+/**
+ * Build list of advisory rules from member of full bundle. Rule is left out and reported if it is not valid,
+ * if its ID does not start with name of the publisher, if another rule has the same ID, or if the affects
+ * entry it targets does not exist in the dataset built from the same bundle. Rule with condition this server
+ * cannot evaluate is kept and reported.
+ */
+void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, const AdvisoryDataset& dataset, AdvisoryImportReport *report, SharedObjectArray<AdvisoryRule> *rules)
+{
+   StringBuffer prefix(publisher);
+   prefix.append(L':');
+   StringSet ids;
+   ProcessMember("rules.jsonl", content, &report->rules, report,
+      [&prefix, &dataset, &ids, report, rules] (json_t *json, StringBuffer *error)
+      {
+         StringBuffer reason;
+         AdvisoryRule *rule = AdvisoryRule::parse(json, false, &reason);
+         if (rule == nullptr)
+         {
+            const char *id = json_object_get_string_utf8(json, "rule_id", "");
+            if (*id != 0)
+               error->appendFormattedString(L"rule %hs: ", id);
+            error->append(reason);
+            return false;
+         }
+
+         if (wcsncmp(rule->getId(), prefix, prefix.length()) != 0)
+            error->appendFormattedString(L"rule %s: rule ID does not start with name of the publisher", rule->getId());
+         else if (ids.contains(rule->getId()))
+            error->appendFormattedString(L"rule %s: duplicate rule ID", rule->getId());
+         else if (dataset.findEntry(rule->getRecordId(), rule->getAid()) == nullptr)
+            error->appendFormattedString(L"rule %s: affects entry %s of vulnerability record %s does not exist", rule->getId(), rule->getAid(), rule->getRecordId());
+         if (!error->isEmpty())
+         {
+            delete rule;
+            return false;
+         }
+
+         if (!rule->isSupported())
+         {
+            report->unsupportedRules++;
+            error->appendFormattedString(L"rule %s: condition cannot be evaluated by this server and gives unknown result (%s)", rule->getId(), rule->getConditionError());
+         }
+         ids.add(rule->getId());
+         rules->add(shared_ptr<AdvisoryRule>(rule));
+         return true;
+      });
 }

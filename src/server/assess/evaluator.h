@@ -61,7 +61,8 @@ enum class AssessmentReason
    SCRIPT_ERROR = 8,                // Script cannot be found, compiled or executed
    SCRIPT_NO_RESULT = 9,            // Script returned null
    SCRIPT_TIMEOUT = 10,             // Script execution was stopped on timeout
-   NO_RULE = 11                     // Vulnerability depends on feature or configuration of the device and there is no rule to check that
+   NO_RULE = 11,                    // Vulnerability depends on feature or configuration of the device and there is no rule to check that
+   RULE_NOT_SUPPORTED = 12          // Advisory rule has condition that this server cannot evaluate
 };
 
 /**
@@ -157,12 +158,44 @@ struct ConditionOutcome
 };
 
 /**
- * Data source for evaluation of conditions against single object
+ * Stored device configuration of an assessment subject, prepared for evaluation of conditions
+ */
+struct PreparedConfiguration
+{
+   bool loaded;
+   ConfigState state;
+   int64_t backupId;       // Backup ID and time are set unless there is no backup
+   time_t timestamp;
+   ConfigDialect dialect;
+   ParsedConfig lines;     // Filled only when configuration is available and its dialect is known
+
+   PreparedConfiguration()
+   {
+      loaded = false;
+      state = ConfigState::NO_BACKUP;
+      backupId = 0;
+      timestamp = 0;
+      dialect = ConfigDialect::NONE;
+   }
+};
+
+/**
+ * Data source for evaluation of conditions against single object. Subject is created for one evaluation of
+ * the object and is used by one thread: stored configuration is read and parsed once for its lifetime.
  */
 class AssessmentSubject
 {
+private:
+   mutable PreparedConfiguration m_configurations[2];   // Running and startup configuration
+
 public:
    virtual ~AssessmentSubject() { }
+
+   /**
+    * Get latest stored configuration of the object, parsed according to configuration dialect of the object.
+    * Many conditions can refer to configuration within one evaluation, so it is read and parsed only once.
+    */
+   const PreparedConfiguration& getPreparedConfiguration(ConfigSource source) const;
 
    /**
     * Get firmware running on the object
@@ -204,7 +237,11 @@ public:
     */
    virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const = 0;
 
-   static AssessmentCondition *parse(json_t *definition, StringBuffer *error);
+   /**
+    * Parse condition definition. Leaf "nxsl" is accepted only if scripts are allowed: definitions that come from
+    * signed bundles cannot refer to executable code.
+    */
+   static AssessmentCondition *parse(json_t *definition, bool allowScripts, StringBuffer *error);
 };
 
 /**

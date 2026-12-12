@@ -31,7 +31,7 @@
 #include "evaluator.h"
 
 /**
- * This header, advisory.cpp and matching.cpp are shared by the module and by the unit test that does not link
+ * This header, advisory.cpp, matching.cpp and rules.cpp are shared by the module and by the unit test that does not link
  * server core, so they depend on libnetxms, libnxsnmp and libnxsrv only.
  */
 
@@ -40,6 +40,11 @@
  */
 #define MAX_ADVISORY_ENTITY_ID_LENGTH  64
 #define MAX_VULN_RECORD_ID_LENGTH      128
+
+/**
+ * Maximum length of advisory rule ID
+ */
+#define MAX_ADVISORY_RULE_ID_LENGTH    128
 
 /**
  * Vendor of firmware platforms (used for display and reporting only)
@@ -249,6 +254,7 @@ public:
    const StringObjectMap<AdvisoryPlatform>& getPlatforms() const { return m_platforms; }
    const StringObjectMap<VulnRecord>& getRecords() const { return m_records; }
    const VulnRecord *findRecord(const wchar_t *id) const { return m_records.get(id); }
+   const AffectsEntry *findEntry(const wchar_t *recordId, const wchar_t *aid) const;
    const StructArray<AffectsReference> *getEntriesForPlatform(const wchar_t *platform) const
    {
       const PlatformEntries *p = m_index.get(platform);
@@ -262,6 +268,112 @@ public:
    void getChangedPlatforms(const AdvisoryDataset& other, StringSet *platforms) const;
    StringList getIndexedPlatforms() const { return m_index.keys(); }
    int getEntryCount() const { return m_entryCount; }   // Affects entries in all records
+};
+
+/**
+ * Advisory rule: condition that tells if vulnerability applies to an object that runs affected firmware
+ * (feature in use, configuration present). Rule targets one affects entry of a vulnerability record.
+ * Rule objects are never changed after creation.
+ */
+class AdvisoryRule
+{
+private:
+   MutableString m_id;
+   int32_t m_revision;
+   MutableString m_recordId;
+   MutableString m_aid;
+   bool m_enabled;
+   bool m_local;                       // Defined on this server (not by advisory bundle)
+   AssessmentCondition *m_condition;   // nullptr if this server cannot evaluate the condition
+   MutableString m_conditionError;     // Why the condition cannot be evaluated
+   json_t *m_json;
+   BYTE m_digest[SHA256_DIGEST_SIZE];
+
+   AdvisoryRule();
+
+public:
+   ~AdvisoryRule();
+
+   const wchar_t *getId() const { return m_id; }
+   int32_t getRevision() const { return m_revision; }
+   const wchar_t *getRecordId() const { return m_recordId; }
+   const wchar_t *getAid() const { return m_aid; }
+   bool isEnabled() const { return m_enabled; }
+   bool isLocal() const { return m_local; }
+   bool isSupported() const { return m_condition != nullptr; }
+   const wchar_t *getConditionError() const { return m_conditionError; }
+   json_t *getJson() const { return m_json; }
+   const BYTE *getDigest() const { return m_digest; }
+
+   ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const;
+
+   static AdvisoryRule *parse(json_t *definition, bool local, StringBuffer *error);
+};
+
+/**
+ * State of advisory rule within rule set
+ */
+enum class AdvisoryRuleState
+{
+   ACTIVE,        // Rule is used for evaluation of its affects entry
+   DISABLED,
+   REPLACED,      // Rule of the bundle is replaced by local rule with the same ID
+   NO_TARGET      // Affects entry the rule targets does not exist in advisory dataset
+};
+
+/**
+ * Member of advisory rule set
+ */
+struct AdvisoryRuleSetMember
+{
+   shared_ptr<AdvisoryRule> rule;
+   AdvisoryRuleState state;
+
+   AdvisoryRuleSetMember(const shared_ptr<AdvisoryRule>& _rule, AdvisoryRuleState _state) : rule(_rule)
+   {
+      state = _state;
+   }
+};
+
+/**
+ * Digest of active rules that target affects entries on one platform
+ */
+struct PlatformRulesDigest
+{
+   BYTE value[SHA256_DIGEST_SIZE];
+
+   PlatformRulesDigest()
+   {
+      memset(value, 0, SHA256_DIGEST_SIZE);
+   }
+};
+
+/**
+ * Advisory rules in effect for an advisory dataset: rules of the bundle and local rules, where local rule
+ * replaces rule of the bundle with the same ID. Rule set is built for one dataset and is not changed after
+ * that: change of the dataset or of any rule means new rule set.
+ */
+class AdvisoryRuleSet
+{
+private:
+   ObjectArray<AdvisoryRuleSetMember> m_members;         // All rules, ordered by ID (rule of the bundle before local one)
+   StringObjectMap<ObjectArray<AdvisoryRule>> m_index;   // Active rules by affects entry
+   StringObjectMap<PlatformRulesDigest> m_digests;       // Digests of active rules by platform
+   int m_activeCount;
+
+public:
+   AdvisoryRuleSet();
+   AdvisoryRuleSet(const AdvisoryDataset& dataset, const SharedObjectArray<AdvisoryRule>& bundleRules, const SharedObjectArray<AdvisoryRule>& localRules);
+
+   const ObjectArray<AdvisoryRuleSetMember>& getMembers() const { return m_members; }
+   int getActiveCount() const { return m_activeCount; }
+   const ObjectArray<AdvisoryRule> *getRules(const wchar_t *recordId, const wchar_t *aid) const;
+   const BYTE *getPlatformDigest(const wchar_t *platform) const
+   {
+      const PlatformRulesDigest *d = m_digests.get(platform);
+      return (d != nullptr) ? d->value : nullptr;
+   }
+   void getChangedPlatforms(const AdvisoryRuleSet& other, StringSet *platforms) const;
 };
 
 /**
@@ -289,6 +401,8 @@ struct AdvisoryImportReport
    ImportCounter records;
    int32_t disabledPlatforms;    // Platforms with version scheme not known to this server
    int32_t unsupportedEntries;   // Affects entries with target this server does not support
+   ImportCounter rules;
+   int32_t unsupportedRules;     // Rules with condition this server cannot evaluate (kept, give unknown result)
    StringList messages;          // Why records were skipped; only first messages are kept
    int32_t droppedMessages;
 
@@ -296,6 +410,7 @@ struct AdvisoryImportReport
    {
       disabledPlatforms = 0;
       unsupportedEntries = 0;
+      unsupportedRules = 0;
       droppedMessages = 0;
    }
 
@@ -336,11 +451,15 @@ enum class AdvisoryConfidence
 };
 
 const wchar_t *AdvisoryQualityName(AdvisoryQuality quality);
+bool IsValidVulnRecordId(const char *id);
 const char *AdvisoryConfidenceName(AdvisoryConfidence confidence);
+const wchar_t *AdvisoryRuleStateName(AdvisoryRuleState state);
 AdvisoryConfidence GetMatchConfidence(const AdvisoryMatch& match);
+ConditionOutcome EvaluateExposure(const AdvisoryMatch& match, const AdvisoryRuleSet& rules, const AssessmentSubject& subject, json_t *evidence, AdvisoryConfidence *confidence);
 int GetAdvisorySeverity(int32_t cvssScore);
 int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence);
 void MatchAdvisories(const AdvisoryDataset& dataset, const AssessmentSubject& subject, StructArray<AdvisoryMatch> *matches);
 AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStream& platforms, const ByteStream& records, AdvisoryImportReport *report);
+void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, const AdvisoryDataset& dataset, AdvisoryImportReport *report, SharedObjectArray<AdvisoryRule> *rules);
 
 #endif

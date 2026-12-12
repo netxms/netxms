@@ -4389,3 +4389,19 @@ CREATE TABLE vuln_affects
 ) TABLE_TYPE;
 
 CREATE INDEX idx_vuln_affects_platform ON vuln_affects(platform);
+
+/**
+ * Advisory rules: conditions that tell if a vulnerability applies to an object that runs affected firmware.
+ * Local rule replaces rule of the bundle with the same ID.
+ */
+CREATE TABLE vuln_rules
+(
+   rule_id varchar(127) not null,
+   origin char(1) not null,  // 0 = advisory bundle, 1 = local
+   rev integer not null,
+   record_id varchar(127) not null,
+   aid varchar(127) not null,
+   enabled char(1) not null,
+   definition SQL_TEXT not null,
+   PRIMARY KEY(rule_id,origin)
+) TABLE_TYPE;

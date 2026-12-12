@@ -668,10 +668,11 @@ static void EvaluatePolicies(const AssessmentSubject& subject, const SharedObjec
 
 /**
  * Evaluate vulnerability advisories for an object: one finding for every affects entry that applies to it.
- * Entry that depends on feature or configuration of the device gives unknown result, because there is nothing
- * to check that with; any other entry gives failure.
+ * Result comes from rules of the entry: failure if the object is exposed, pass if it runs affected firmware
+ * but a rule tells that vulnerability does not apply, unknown if that cannot be told. Finding with result
+ * "pass" has no priority.
  */
-static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryDataset& dataset, ObjectArray<ExpectedFinding> *expected)
+static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryDataset& dataset, const AdvisoryRuleSet& rules, ObjectArray<ExpectedFinding> *expected)
 {
    static const char *modelMatchNames[] = { "none", "strong", "weak" };
 
@@ -680,17 +681,6 @@ static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryD
    for(int i = 0; i < matches.size(); i++)
    {
       const AdvisoryMatch *match = matches.get(i);
-      AdvisoryConfidence confidence = match->entry->conditional ? AdvisoryConfidence::POSSIBLE : GetMatchConfidence(*match);
-
-      auto f = new ExpectedFinding();
-      f->sourceType = FindingSourceType::ADVISORY;
-      wcslcpy(f->sourceId, match->record->getId(), MAX_FINDING_SOURCE_ID_LENGTH);
-      wcslcpy(f->sourceSubId, match->entry->aid, MAX_FINDING_SOURCE_ID_LENGTH);
-      f->result = match->entry->conditional ? FindingResult::UNKNOWN : FindingResult::FAIL;
-      f->reason = static_cast<int32_t>(match->entry->conditional ? AssessmentReason::NO_RULE : AssessmentReason::NONE);
-      f->severity = GetAdvisorySeverity(match->record->getCvssScore());
-      f->confidence = static_cast<int32_t>(confidence);
-      f->priority = GetAdvisoryPriority(match->record->getCvssScore(), confidence);
 
       // Same form as evidence of firmware condition, so that it is presented the same way
       json_t *item = json_object();
@@ -702,6 +692,20 @@ static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryD
       json_object_set_new(item, "result", json_string("true"));
       json_t *evidenceJson = json_array();
       json_array_append_new(evidenceJson, item);
+
+      AdvisoryConfidence confidence;
+      ConditionOutcome outcome = EvaluateExposure(*match, rules, subject, evidenceJson, &confidence);
+
+      auto f = new ExpectedFinding();
+      f->sourceType = FindingSourceType::ADVISORY;
+      wcslcpy(f->sourceId, match->record->getId(), MAX_FINDING_SOURCE_ID_LENGTH);
+      wcslcpy(f->sourceSubId, match->entry->aid, MAX_FINDING_SOURCE_ID_LENGTH);
+      f->result = (outcome.result == ConditionResult::MET) ? FindingResult::FAIL : ((outcome.result == ConditionResult::NOT_MET) ? FindingResult::PASS : FindingResult::UNKNOWN);
+      f->reason = static_cast<int32_t>(outcome.reason);
+      f->severity = GetAdvisorySeverity(match->record->getCvssScore());
+      f->confidence = static_cast<int32_t>(confidence);
+      f->priority = (f->result != FindingResult::PASS) ? GetAdvisoryPriority(match->record->getCvssScore(), confidence) : 0;
+
       char *evidence = json_dumps(evidenceJson, JSON_COMPACT);
       json_decref(evidenceJson);
       f->evidence = evidence;
@@ -919,16 +923,16 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
 }
 
 /**
- * Evaluate all policies and given advisory dataset for an object and update its findings
+ * Evaluate all policies and given advisory dataset with its rules for an object and update its findings
  */
-bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, EvaluationMode mode, EvaluationSummary *summary)
+bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, const AdvisoryRuleSet& rules, EvaluationMode mode, EvaluationSummary *summary)
 {
    // Evaluation can run scripts and read stored configuration, so it is done before database is touched
    ObjectSubject subject(object);
    ObjectArray<ExpectedFinding> expected(0, 64, Ownership::True);
    unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
    EvaluatePolicies(subject, *policies, &expected);
-   EvaluateAdvisories(subject, dataset, &expected);
+   EvaluateAdvisories(subject, dataset, rules, &expected);
    return ReconcileFindings(object, expected, nullptr, mode, summary);
 }
 

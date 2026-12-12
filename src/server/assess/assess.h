@@ -121,7 +121,7 @@ public:
 };
 
 /**
- * Result of operation on policies and assignments
+ * Result of operation on policies, assignments and local advisory rules
  */
 enum class PolicyOperationResult
 {
@@ -229,7 +229,7 @@ enum class EvaluationMode
 
 void InitFindings();
 void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const EvaluationSummary& summary);
-bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, EvaluationMode mode, EvaluationSummary *summary);
+bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, const AdvisoryRuleSet& rules, EvaluationMode mode, EvaluationSummary *summary);
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
@@ -368,7 +368,11 @@ struct BundleImportOutcome
 };
 
 shared_ptr<AdvisoryDataset> GetAdvisoryDataset();
-void LoadAdvisoryDataset();
+void GetAdvisoryData(shared_ptr<AdvisoryDataset> *dataset, shared_ptr<AdvisoryRuleSet> *rules);
+void LoadAdvisoryData();
+PolicyOperationResult UpdateLocalRule(json_t *definition, uint32_t userId, StringBuffer *error);
+PolicyOperationResult SetRuleEnabled(const wchar_t *id, bool enabled, uint32_t userId);
+PolicyOperationResult DeleteLocalRule(const wchar_t *id, uint32_t userId);
 bool GetBundleImportHistory(StructArray<BundleImportRecord> *history);
 bool GetLastImportedBundle(BundleType type, const wchar_t *packId, BundleImportRecord *record);
 bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleImportOutcome *outcome);

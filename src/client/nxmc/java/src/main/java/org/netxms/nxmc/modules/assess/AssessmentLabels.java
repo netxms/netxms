@@ -114,6 +114,8 @@ public final class AssessmentLabels
             return i18n.tr("Script execution timed out");
          case NO_RULE:
             return i18n.tr("Vulnerability depends on feature or configuration of the device, and there is no rule to check that");
+         case RULE_NOT_SUPPORTED:
+            return i18n.tr("Advisory rule has condition that this version of the server cannot evaluate");
          default:
             return "";
       }

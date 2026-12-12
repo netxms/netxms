@@ -23,16 +23,21 @@
 #include "assess.h"
 
 /**
- * Advisory dataset in use. Dataset is never changed: import builds a new one and replaces the pointer,
- * so a dataset obtained from here can be used without locking for as long as the pointer is held.
+ * Advisory dataset and rule set in use. Neither is ever changed: import builds a new dataset, import and
+ * change of a local rule build a new rule set, and pointers are replaced. What is obtained from here can be
+ * used without locking for as long as the pointer is held. Rule set is always the one built for the dataset.
  */
 static shared_ptr<AdvisoryDataset> s_dataset = make_shared<AdvisoryDataset>();
+static shared_ptr<AdvisoryRuleSet> s_rules = make_shared<AdvisoryRuleSet>();
 static Mutex s_datasetLock(MutexType::FAST);
 
 /**
- * Lock that makes imports run one at a time
+ * Lock that makes imports and changes of local rules run one at a time. Lists of stored rules are
+ * protected by it.
  */
-static Mutex s_importLock;
+static Mutex s_updateLock;
+static SharedObjectArray<AdvisoryRule> s_bundleRules(0, 64);
+static SharedObjectArray<AdvisoryRule> s_localRules(0, 16);
 
 /**
  * Get advisory dataset in use
@@ -41,6 +46,39 @@ shared_ptr<AdvisoryDataset> GetAdvisoryDataset()
 {
    LockGuard lockGuard(s_datasetLock);
    return s_dataset;
+}
+
+/**
+ * Get advisory dataset in use together with rule set built for it
+ */
+void GetAdvisoryData(shared_ptr<AdvisoryDataset> *dataset, shared_ptr<AdvisoryRuleSet> *rules)
+{
+   LockGuard lockGuard(s_datasetLock);
+   *dataset = s_dataset;
+   *rules = s_rules;
+}
+
+/**
+ * Put advisory dataset to use together with rule set built for it from stored rules, and request evaluation
+ * of nodes with firmware on platforms whose affects entries or rules did change (update lock must be held)
+ */
+static void ActivateAdvisoryData(const shared_ptr<AdvisoryDataset>& dataset)
+{
+   auto rules = make_shared<AdvisoryRuleSet>(*dataset, s_bundleRules, s_localRules);
+
+   s_datasetLock.lock();
+   shared_ptr<AdvisoryDataset> previousDataset = s_dataset;
+   shared_ptr<AdvisoryRuleSet> previousRules = s_rules;
+   s_dataset = dataset;
+   s_rules = rules;
+   s_datasetLock.unlock();
+
+   StringSet changedPlatforms;
+   if (dataset != previousDataset)
+      dataset->getChangedPlatforms(*previousDataset, &changedPlatforms);
+   rules->getChangedPlatforms(*previousRules, &changedPlatforms);
+   if (changedPlatforms.size() > 0)
+      RequestEvaluationForPlatforms(changedPlatforms);
 }
 
 /**
@@ -75,26 +113,45 @@ static int LoadDefinitions(DB_HANDLE hdb, const wchar_t *query, const wchar_t *d
 }
 
 /**
- * Load advisory dataset from database
+ * Add rule to the list of stored rules it belongs to
  */
-void LoadAdvisoryDataset()
+static bool AddStoredRule(json_t *json, bool local, StringBuffer *error)
+{
+   AdvisoryRule *rule = AdvisoryRule::parse(json, local, error);
+   if (rule == nullptr)
+      return false;
+   (local ? s_localRules : s_bundleRules).add(shared_ptr<AdvisoryRule>(rule));
+   return true;
+}
+
+/**
+ * Load advisory dataset and advisory rules from database. Nothing is evaluated because of that: nodes are
+ * evaluated when their state is found to differ from the stored one.
+ */
+void LoadAdvisoryData()
 {
    auto dataset = make_shared<AdvisoryDataset>();
    AdvisoryDataset *d = dataset.get();
+
+   LockGuard updateLockGuard(s_updateLock);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    int rejected = LoadDefinitions(hdb, L"SELECT definition FROM vuln_vendors", L"vendor", [d] (json_t *json, StringBuffer *error) { return d->addVendor(json, error); });
    rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_platforms", L"firmware platform", [d] (json_t *json, StringBuffer *error) { return d->addPlatform(json, error); });
    rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_records", L"vulnerability record", [d] (json_t *json, StringBuffer *error) { return d->addRecord(json, error); });
+   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='0'", L"advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, false, error); });
+   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='1'", L"local advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, true, error); });
    DBConnectionPoolReleaseConnection(hdb);
 
+   auto rules = make_shared<AdvisoryRuleSet>(*dataset, s_bundleRules, s_localRules);
    if (rejected > 0)
-      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"%d stored vendors, firmware platforms and vulnerability records were not loaded", rejected);
-   nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Advisory dataset loaded (%d vulnerability records with %d affects entries, %d firmware platforms)",
-      dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size());
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"%d stored vendors, firmware platforms, vulnerability records and advisory rules were not loaded", rejected);
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Advisory data loaded (%d vulnerability records with %d affects entries, %d firmware platforms, %d advisory rules with %d active)",
+      dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size(), rules->getMembers().size(), rules->getActiveCount());
 
    LockGuard lockGuard(s_datasetLock);
    s_dataset = dataset;
+   s_rules = rules;
 }
 
 /**
@@ -189,6 +246,43 @@ static bool SaveAdvisoryDataset(DB_HANDLE hdb, const AdvisoryDataset& dataset)
       });
    DBFreeStatement(hStmt);
    DBFreeStatement(hStmtAffects);
+   return success;
+}
+
+/**
+ * Bind properties of a rule to statement with parameters rev, record_id, aid, enabled, definition, rule_id
+ */
+static void BindRule(DB_STATEMENT hStmt, const AdvisoryRule& rule)
+{
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, rule.getRevision());
+   DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, rule.getRecordId(), DB_BIND_STATIC);
+   DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, rule.getAid(), DB_BIND_STATIC);
+   DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, rule.isEnabled() ? L"1" : L"0", DB_BIND_STATIC);
+   BindDefinition(hStmt, 5, rule.getJson());
+   DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, rule.getId(), DB_BIND_STATIC);
+}
+
+/**
+ * Replace stored rules of the bundle with given ones (within transaction started by caller). Local rules
+ * are not touched.
+ */
+static bool SaveBundleRules(DB_HANDLE hdb, const SharedObjectArray<AdvisoryRule>& rules)
+{
+   if (!DBQuery(hdb, L"DELETE FROM vuln_rules WHERE origin='0'"))
+      return false;
+   if (rules.isEmpty())
+      return true;
+
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO vuln_rules (rev,record_id,aid,enabled,definition,rule_id,origin) VALUES (?,?,?,?,?,?,'0')", true);
+   if (hStmt == nullptr)
+      return false;
+   bool success = true;
+   for(int i = 0; success && (i < rules.size()); i++)
+   {
+      BindRule(hStmt, *rules.get(i));
+      success = DBExecute(hStmt);
+   }
+   DBFreeStatement(hStmt);
    return success;
 }
 
@@ -330,9 +424,10 @@ static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_
 }
 
 /**
- * Check bundle and build advisory dataset from it. Returns nullptr and sets message if bundle cannot be imported.
+ * Check bundle and build advisory dataset and list of advisory rules from it. Returns nullptr and sets message
+ * if bundle cannot be imported.
  */
-static AdvisoryDataset *PrepareDataset(SignedBundle *bundle, bool force, BundleImportOutcome *outcome)
+static AdvisoryDataset *PrepareDataset(SignedBundle *bundle, bool force, BundleImportOutcome *outcome, SharedObjectArray<AdvisoryRule> *rules)
 {
    if (bundle->getType() != BundleType::FULL)
    {
@@ -380,7 +475,11 @@ static AdvisoryDataset *PrepareDataset(SignedBundle *bundle, bool force, BundleI
          delete dataset;
          return nullptr;
       }
-      if (bundle->getMembers().get(i)->records > 0)
+      if (!strcmp(name, "rules.jsonl"))
+      {
+         BuildAdvisoryRules(content, bundle->getPublisher(), *dataset, &outcome->report, rules);
+      }
+      else if (bundle->getMembers().get(i)->records > 0)
       {
          StringBuffer note;
          note.appendFormattedString(L"%hs: " INT64_FMT L" records are not imported (not supported by this version of the server)", name, bundle->getMembers().get(i)->records);
@@ -406,7 +505,7 @@ static AdvisoryDataset *PrepareDataset(SignedBundle *bundle, bool force, BundleI
  */
 bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleImportOutcome *outcome)
 {
-   LockGuard lockGuard(s_importLock);
+   LockGuard lockGuard(s_updateLock);
 
    SignedBundle bundle;
    if (!OpenTrustedBundle(fileName, &bundle, &outcome->message))
@@ -419,14 +518,15 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
    wcslcpy(outcome->publisher, bundle.getPublisher(), MAX_BUNDLE_PUBLISHER_LENGTH);
    outcome->sequence = bundle.getSequence();
 
-   shared_ptr<AdvisoryDataset> dataset(PrepareDataset(&bundle, force, outcome));
+   SharedObjectArray<AdvisoryRule> rules(0, 64);
+   shared_ptr<AdvisoryDataset> dataset(PrepareDataset(&bundle, force, outcome, &rules));
    outcome->imported = (dataset != nullptr);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    bool success = DBBegin(hdb);
    if (success)
    {
-      success = ((dataset == nullptr) || SaveAdvisoryDataset(hdb, *dataset)) && SaveHistoryRecord(hdb, bundle, userId, force, *outcome);
+      success = ((dataset == nullptr) || (SaveAdvisoryDataset(hdb, *dataset) && SaveBundleRules(hdb, rules))) && SaveHistoryRecord(hdb, bundle, userId, force, *outcome);
       if (success)
          success = DBCommit(hdb);
       else
@@ -453,19 +553,137 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
       return false;
    }
 
-   s_datasetLock.lock();
-   shared_ptr<AdvisoryDataset> previousDataset = s_dataset;
-   s_dataset = dataset;
-   s_datasetLock.unlock();
+   s_bundleRules.clear();
+   for(int i = 0; i < rules.size(); i++)
+      s_bundleRules.add(rules.getShared(i));
+   ActivateAdvisoryData(dataset);
 
-   // Only nodes with firmware on platforms whose affects entries did change need to be evaluated again
-   StringSet changedPlatforms;
-   dataset->getChangedPlatforms(*previousDataset, &changedPlatforms);
-   if (changedPlatforms.size() > 0)
-      RequestEvaluationForPlatforms(changedPlatforms);
-
-   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Full advisory bundle of publisher \"%s\" with sequence number " INT64_FMT L" imported by user [%u]%s%s (%d vulnerability records, %d left out as invalid)",
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Full advisory bundle of publisher \"%s\" with sequence number " INT64_FMT L" imported by user [%u]%s%s (%d vulnerability records, %d left out as invalid; %d advisory rules, %d left out)",
       bundle.getPublisher(), bundle.getSequence(), userId, force ? L" with rollback protection turned off" : L"",
-      outcome->publisherChanged ? L", publisher of advisory data changed" : L"", outcome->report.records.total - outcome->report.records.skipped, outcome->report.records.skipped);
+      outcome->publisherChanged ? L", publisher of advisory data changed" : L"", outcome->report.records.total - outcome->report.records.skipped, outcome->report.records.skipped,
+      outcome->report.rules.total - outcome->report.rules.skipped, outcome->report.rules.skipped);
    return true;
+}
+
+/**
+ * Find rule by ID in list of stored rules. Returns index of the rule or -1.
+ */
+static int FindStoredRule(const SharedObjectArray<AdvisoryRule>& rules, const wchar_t *id)
+{
+   for(int i = 0; i < rules.size(); i++)
+   {
+      if (!wcscmp(rules.get(i)->getId(), id))
+         return i;
+   }
+   return -1;
+}
+
+/**
+ * Store local rule in place of local rule with the same ID, or as new rule if there is none, and put it
+ * to use (update lock must be held)
+ */
+static PolicyOperationResult StoreLocalRule(const shared_ptr<AdvisoryRule>& rule, uint32_t userId)
+{
+   int index = FindStoredRule(s_localRules, rule->getId());
+   if ((index != -1) && json_equal(s_localRules.get(index)->getJson(), rule->getJson()))
+      return PolicyOperationResult::SUCCESS;
+
+   bool success = false;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, (index == -1) ?
+      L"INSERT INTO vuln_rules (rev,record_id,aid,enabled,definition,rule_id,origin) VALUES (?,?,?,?,?,?,'1')" :
+      L"UPDATE vuln_rules SET rev=?,record_id=?,aid=?,enabled=?,definition=? WHERE rule_id=? AND origin='1'");
+   if (hStmt != nullptr)
+   {
+      BindRule(hStmt, *rule);
+      success = DBExecute(hStmt);
+      DBFreeStatement(hStmt);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   if (!success)
+      return PolicyOperationResult::DB_FAILURE;
+
+   if (index == -1)
+      s_localRules.add(rule);
+   else
+      s_localRules.replace(index, rule);
+   ActivateAdvisoryData(GetAdvisoryDataset());
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Local advisory rule \"%s\" for affects entry %s of vulnerability record %s %s by user [%u] (revision %d, %s)", rule->getId(),
+      rule->getAid(), rule->getRecordId(), (index == -1) ? L"created" : L"updated", userId, rule->getRevision(), rule->isEnabled() ? L"enabled" : L"disabled");
+   return PolicyOperationResult::SUCCESS;
+}
+
+/**
+ * Create local rule or replace existing local rule with the same ID. Local rule with ID of a rule of the
+ * bundle is used in place of that rule. Affects entry the rule targets does not have to exist: rule is kept
+ * and takes effect when the entry appears in advisory data.
+ */
+PolicyOperationResult UpdateLocalRule(json_t *definition, uint32_t userId, StringBuffer *error)
+{
+   shared_ptr<AdvisoryRule> rule(AdvisoryRule::parse(definition, true, error));
+   if (rule == nullptr)
+      return PolicyOperationResult::INVALID_DEFINITION;
+   if (!rule->isSupported())
+   {
+      error->append(rule->getConditionError());
+      return PolicyOperationResult::INVALID_DEFINITION;
+   }
+
+   LockGuard lockGuard(s_updateLock);
+   return StoreLocalRule(rule, userId);
+}
+
+/**
+ * Enable or disable rule. For rule of the bundle that has no local replacement, local rule is created as copy
+ * of it with requested state.
+ */
+PolicyOperationResult SetRuleEnabled(const wchar_t *id, bool enabled, uint32_t userId)
+{
+   LockGuard lockGuard(s_updateLock);
+
+   int index = FindStoredRule(s_localRules, id);
+   shared_ptr<AdvisoryRule> current;
+   if (index != -1)
+   {
+      current = s_localRules.getShared(index);
+   }
+   else
+   {
+      index = FindStoredRule(s_bundleRules, id);
+      if (index == -1)
+         return PolicyOperationResult::NOT_FOUND;
+      current = s_bundleRules.getShared(index);
+   }
+   if (current->isEnabled() == enabled)
+      return PolicyOperationResult::SUCCESS;
+
+   json_t *definition = json_deep_copy(current->getJson());
+   json_object_set_new(definition, "enabled", json_boolean(enabled));
+   StringBuffer error;
+   shared_ptr<AdvisoryRule> rule(AdvisoryRule::parse(definition, true, &error));
+   json_decref(definition);
+   return (rule != nullptr) ? StoreLocalRule(rule, userId) : PolicyOperationResult::INVALID_DEFINITION;
+}
+
+/**
+ * Delete local rule. Rule of the bundle with the same ID is in effect again.
+ */
+PolicyOperationResult DeleteLocalRule(const wchar_t *id, uint32_t userId)
+{
+   LockGuard lockGuard(s_updateLock);
+
+   int index = FindStoredRule(s_localRules, id);
+   if (index == -1)
+      return PolicyOperationResult::NOT_FOUND;
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = ExecuteQueryOnObject(hdb, id, L"DELETE FROM vuln_rules WHERE rule_id=? AND origin='1'");
+   DBConnectionPoolReleaseConnection(hdb);
+   if (!success)
+      return PolicyOperationResult::DB_FAILURE;
+
+   s_localRules.remove(index);
+   ActivateAdvisoryData(GetAdvisoryDataset());
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Local advisory rule \"%s\" deleted by user [%u]", id, userId);
+   return PolicyOperationResult::SUCCESS;
 }

@@ -74,9 +74,10 @@ static inline void GetObjectKey(uint32_t objectId, wchar_t *key)
 /**
  * Calculate current state of the node. Firmware hash covers firmware list and device properties that conditions
  * and selections can refer to; configuration hash covers latest stored configuration; advisories hash covers
- * affects entries of given advisory dataset on platforms of node's firmware (empty if there are none).
+ * affects entries of given advisory dataset on platforms of node's firmware (empty if there are none) and
+ * rules that target those entries.
  */
-static void GetCurrentState(const Node& node, const AdvisoryDataset& dataset, ObjectState *state)
+static void GetCurrentState(const Node& node, const AdvisoryDataset& dataset, const AdvisoryRuleSet& rules, ObjectState *state)
 {
    StringBuffer identity;
    StructArray<FirmwareInfo> firmware = node.getFirmwareInformation();
@@ -118,6 +119,9 @@ static void GetCurrentState(const Node& node, const AdvisoryDataset& dataset, Ob
       {
          SHA256Update(&context, fw->platform, wcslen(fw->platform) * sizeof(wchar_t));
          SHA256Update(&context, digest, SHA256_DIGEST_SIZE);
+         const BYTE *rulesDigest = rules.getPlatformDigest(fw->platform);
+         if (rulesDigest != nullptr)
+            SHA256Update(&context, rulesDigest, SHA256_DIGEST_SIZE);
          platformFound = true;
       }
    }
@@ -192,11 +196,13 @@ static void EvaluationTask(void *arg)
    if ((object == nullptr) || object->isDeleteInitiated())
       return;
 
-   // State is calculated for the same advisory dataset the object is evaluated against, so that an import
-   // that happens in between is not missed
-   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   // State is calculated for the same advisory dataset and rules the object is evaluated against, so that
+   // an import or a change of rules that happens in between is not missed
+   shared_ptr<AdvisoryDataset> dataset;
+   shared_ptr<AdvisoryRuleSet> rules;
+   GetAdvisoryData(&dataset, &rules);
    ObjectState current, stored;
-   GetCurrentState(static_cast<Node&>(*object), *dataset, &current);
+   GetCurrentState(static_cast<Node&>(*object), *dataset, *rules, &current);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    LoadObjectState(hdb, objectId, &stored);
@@ -209,7 +215,7 @@ static void EvaluationTask(void *arg)
    }
 
    EvaluationSummary summary;
-   if (EvaluateObject(object, *dataset, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
+   if (EvaluateObject(object, *dataset, *rules, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
    {
       hdb = DBConnectionPoolAcquireConnection();
       SaveObjectState(hdb, objectId, current, stored.exists);
@@ -256,8 +262,9 @@ void RequestEvaluationOfAllNodes()
 }
 
 /**
- * Request evaluation of nodes that have firmware on any of given platforms (after change of advisories for
- * those platforms). Evaluation is not forced: node is evaluated if advisories for its platforms did change.
+ * Request evaluation of nodes that have firmware on any of given platforms (after change of advisories or
+ * advisory rules for those platforms). Evaluation is not forced: node is evaluated if advisories or rules for
+ * its platforms did change.
  */
 void RequestEvaluationForPlatforms(const StringSet& platforms)
 {
@@ -276,7 +283,7 @@ void RequestEvaluationForPlatforms(const StringSet& platforms)
          }
       }
    }
-   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Evaluation requested for %d nodes with firmware on platforms with changed advisories", count);
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Evaluation requested for %d nodes with firmware on platforms with changed advisories or advisory rules", count);
 }
 
 /**

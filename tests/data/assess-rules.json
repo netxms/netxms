@@ -1,0 +1,256 @@
+{
+  "description": "Normative test vectors for advisory rules: conditions that tell if a vulnerability applies to an object that runs affected firmware. Vendors, platforms and records form the advisory dataset (platforms that are not defined here come from the built-in platform registry of the server); every affects entry matches any version. \"validation\": single rule definitions; \"local\" tells if the rule is defined on the server (true) or comes from a bundle, \"valid\" if it is accepted as a rule, and \"supported\" if its condition can be evaluated (a rule that is valid and not supported is kept and gives unknown result). \"import\": rules member of a bundle and IDs of rules that are accepted from it, with those of them that are not supported. \"evaluation\": sets of rules of the bundle and local rules, expected state of rules (\"active\", \"disabled\", \"replaced\" for rule of the bundle replaced by local rule with the same ID, \"no-target\"), and vectors. Each vector has a subject in the same form as in assess-conditions.json, the affects entry (which has to match the subject), and expected result of the finding (\"fail\": exposed, \"pass\": affected version but vulnerability does not apply, \"unknown\"), reason for unknown result and confidence. When \"rules\" is present, it lists the rules evaluated for the entry and result of each, in the order they appear in evidence.",
+  "vendors": [
+    {"id": "acme", "name": "Acme"}
+  ],
+  "platforms": [
+    {"id": "acme-os", "vendor": "acme", "name": "Acme OS", "scheme": "intdot"}
+  ],
+  "records": [
+    {"id": "PLAIN", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}]},
+    {"id": "CONDITIONAL", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
+    {"id": "NVD", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "nvd", "source": "s1", "ranges": [{}]}]},
+    {"id": "THIRD-PARTY", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "third-party-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
+    {"id": "WEAK-MODEL", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "models": [{"type": "product_name", "pattern": "*EX43*"}]}]},
+    {"id": "TWO-ENTRIES", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}, {"aid": "a2", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
+    {"id": "OTHER-PLATFORM", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "acme-os", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
+    {"id": "WITHDRAWN", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}], "withdrawn": true}
+  ],
+  "validation": [
+    {"comment": "Minimal rule: enabled when flag is omitted", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": true, "supported": true},
+    {"comment": "All elements", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": true, "description": "Exploitable only when J-Web is enabled"}, "valid": true, "supported": true},
+    {"comment": "Disabled rule is a valid rule", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": false}, "valid": true, "supported": true},
+    {"comment": "Elements that are not known are ignored", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "references": ["https://example.com/advisory"], "future_element": {"a": 1}}, "valid": true, "supported": true},
+    {"comment": "Combinators in condition", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"all": [{"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, {"not": {"attribute": {"name": "customAttribute:snmp", "op": "eq", "value": "on"}}}, {"any": [{"attribute": {"name": "productCode", "op": "eq", "value": "EX4300-48T"}}, {"config": {"line": "^set system services web-management"}}]}]}}, "valid": true, "supported": true},
+    {"comment": "Rule ID can have letters, digits, dot, underscore, colon and hyphen", "local": false, "rule": {"rule_id": "Acme_1:CVE-2026-1234:a1:j.web-ui", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": true, "supported": true},
+    {"comment": "Rule ID of 127 characters", "local": false, "rule": {"rule_id": "acme:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": true, "supported": true},
+    {"comment": "Local rule can refer to a script", "local": true, "rule": {"rule_id": "local:PLAIN:a1:script", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"nxsl": "Check-Feature"}}, "valid": true, "supported": true},
+    {"comment": "Local rule can refer to a script inside of combinators", "local": true, "rule": {"rule_id": "local:PLAIN:a1:script", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"all": [{"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, {"not": {"nxsl": "Check-Feature"}}]}}, "valid": true, "supported": true},
+    {"comment": "Rule of a bundle cannot refer to a script: rule is kept as not supported", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"nxsl": "Check-Feature"}}, "valid": true, "supported": false},
+    {"comment": "Script inside of combinators in rule of a bundle", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"any": [{"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, {"not": {"nxsl": "Check-Feature"}}]}}, "valid": true, "supported": false},
+    {"comment": "Condition of a kind this server does not know: rule is kept as not supported", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"fact": {"name": "services.http.enabled", "op": "eq", "value": true}}}, "valid": true, "supported": false},
+    {"comment": "Condition that is not valid: rule is kept as not supported", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "resembles", "value": "on"}}}, "valid": true, "supported": false},
+    {"comment": "Condition that is not an object", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": "always"}, "valid": true, "supported": false},
+    {"comment": "Local rule with condition that is not valid is not supported as well", "local": true, "rule": {"rule_id": "local:PLAIN:a1:future", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"fact": {"name": "services.http.enabled", "op": "eq", "value": true}}}, "valid": true, "supported": false},
+    {"comment": "Not an object", "local": false, "rule": ["acme:PLAIN:a1:jweb"], "valid": false},
+    {"comment": "Missing rule ID", "local": false, "rule": {"rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Empty rule ID", "local": false, "rule": {"rule_id": "", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Rule ID that is not a string", "local": false, "rule": {"rule_id": 17, "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Space in rule ID", "local": false, "rule": {"rule_id": "acme:PLAIN a1", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Slash in rule ID", "local": false, "rule": {"rule_id": "acme:PLAIN/a1", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Rule ID of 128 characters", "local": false, "rule": {"rule_id": "acme:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Missing revision", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Revision 0", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 0, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Negative revision", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": -1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Revision that is not an integer", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": "1", "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Revision above 2147483647", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 2147483648, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Missing vulnerability record ID", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Empty vulnerability record ID", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Space in vulnerability record ID", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "CVE 2026", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Missing ID of affects entry", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "ID of affects entry that is not a string", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": 1, "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Missing effect", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Effect that is not known", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "exclude", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Effect that is not a string", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": true, "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": false},
+    {"comment": "Enabled flag that is not a boolean", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": "yes"}, "valid": false},
+    {"comment": "Description that is not a string", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "description": ["text"]}, "valid": false},
+    {"comment": "Missing condition", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require"}, "valid": false}
+  ],
+  "import": {
+    "comment": "Member rules.jsonl of a bundle of publisher \"acme\", imported together with the dataset above. Rule is left out when it is not valid, when its ID does not start with name of the publisher followed by colon, when its ID was already used, or when its target does not exist.",
+    "publisher": "acme",
+    "rules": [
+      {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:TWO-ENTRIES:a2:jweb", "rev": 1, "vuln": "TWO-ENTRIES", "aid": "a2", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:WITHDRAWN:a1:jweb", "rev": 1, "vuln": "WITHDRAWN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:CONDITIONAL:a1:disabled", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": false},
+      {"rule_id": "acme:CONDITIONAL:a1:future", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"fact": {"name": "services.http.enabled", "op": "eq", "value": true}}},
+      {"rule_id": "acme:CONDITIONAL:a1:script", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"nxsl": "Check-Feature"}},
+      {"rule_id": "other:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme-PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acmex:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "local:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:snmp", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:MISSING:a1:jweb", "rev": 1, "vuln": "MISSING", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:PLAIN:a9:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a9", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:PLAIN:a1:effect", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "exclude", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:PLAIN:a1:norev", "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}
+    ],
+    "accepted": ["acme:PLAIN:a1:jweb", "acme:TWO-ENTRIES:a2:jweb", "acme:WITHDRAWN:a1:jweb", "acme:CONDITIONAL:a1:disabled", "acme:CONDITIONAL:a1:future", "acme:CONDITIONAL:a1:script"],
+    "unsupported": ["acme:CONDITIONAL:a1:future", "acme:CONDITIONAL:a1:script"]
+  },
+  "evaluation": [
+    {
+      "comment": "No rules: entry gives failure, entry that depends on feature or configuration gives unknown result",
+      "bundle": [],
+      "local": [],
+      "states": [],
+      "vectors": [
+        {"comment": "Entry without rules", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": []},
+        {"comment": "Conditional entry without rules", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "CONDITIONAL", "aid": "a1", "result": "unknown", "reason": "no-rule", "confidence": "possible", "rules": []},
+        {"comment": "Confidence from quality of data", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "NVD", "aid": "a1", "result": "fail", "confidence": "possible"},
+        {"comment": "Conditional entry: possible whatever the quality is", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "THIRD-PARTY", "aid": "a1", "result": "unknown", "reason": "no-rule", "confidence": "possible"},
+        {"comment": "Confidence from weak model match", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "WEAK-MODEL", "aid": "a1", "result": "fail", "confidence": "probable"}
+      ]
+    },
+    {
+      "comment": "One rule on an entry",
+      "bundle": [
+        {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:CONDITIONAL:a1:jweb", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:NVD:a1:jweb", "rev": 1, "vuln": "NVD", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:THIRD-PARTY:a1:jweb", "rev": 1, "vuln": "THIRD-PARTY", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:WEAK-MODEL:a1:code", "rev": 1, "vuln": "WEAK-MODEL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "productCode", "op": "eq", "value": "EX4300-48T"}}},
+        {"rule_id": "acme:TWO-ENTRIES:a2:jweb", "rev": 1, "vuln": "TWO-ENTRIES", "aid": "a2", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:OTHER-PLATFORM:a1:jweb", "rev": 1, "vuln": "OTHER-PLATFORM", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:WITHDRAWN:a1:jweb", "rev": 1, "vuln": "WITHDRAWN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}
+      ],
+      "local": [],
+      "states": [
+        {"rule": "acme:PLAIN:a1:jweb", "origin": "bundle", "state": "active"},
+        {"rule": "acme:WITHDRAWN:a1:jweb", "origin": "bundle", "state": "active"}
+      ],
+      "vectors": [
+        {"comment": "Condition is true: object is exposed", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:jweb", "result": "true"}]},
+        {"comment": "Condition is false: affected version, vulnerability does not apply", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:jweb", "result": "false"}]},
+        {"comment": "Conditional entry with rule that is true is a confirmed exposure", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "CONDITIONAL", "aid": "a1", "result": "fail", "confidence": "exact"},
+        {"comment": "Conditional entry with rule that is false", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "CONDITIONAL", "aid": "a1", "result": "pass", "confidence": "exact"},
+        {"comment": "True rule does not raise confidence above quality of data", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "NVD", "aid": "a1", "result": "fail", "confidence": "possible"},
+        {"comment": "True rule on data of third party", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "THIRD-PARTY", "aid": "a1", "result": "fail", "confidence": "probable"},
+        {"comment": "False rule gives pass whatever the quality is", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "NVD", "aid": "a1", "result": "pass", "confidence": "possible"},
+        {"comment": "Rule that cannot be evaluated for the object: unknown, with reason of the condition", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productName": "EX4300-48T"}, "unknownAttributes": ["productCode"]}, "record": "WEAK-MODEL", "aid": "a1", "result": "unknown", "reason": "attribute-not-available", "confidence": "possible", "rules": [{"rule": "acme:WEAK-MODEL:a1:code", "result": "unknown"}]},
+        {"comment": "Rule applies to its entry only: first entry has none", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "TWO-ENTRIES", "aid": "a1", "result": "fail", "confidence": "exact", "rules": []},
+        {"comment": "Rule applies to its entry only: second entry has one", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "TWO-ENTRIES", "aid": "a2", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:TWO-ENTRIES:a2:jweb", "result": "false"}]},
+        {"comment": "Entry on a platform defined by the bundle", "subject": {"firmware": [{"platform": "acme-os", "version": "1.0"}], "attributes": {"customAttribute:jweb": "off"}}, "record": "OTHER-PLATFORM", "aid": "a1", "result": "pass", "confidence": "exact"}
+      ]
+    },
+    {
+      "comment": "Several rules on an entry are combined as \"all\"; all of them are evaluated, in order of rule IDs",
+      "bundle": [
+        {"rule_id": "acme:PLAIN:a1:3-snmp", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:snmp", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:PLAIN:a1:1-jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:PLAIN:a1:2-code", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "productCode", "op": "eq", "value": "EX4300-48T"}}},
+        {"rule_id": "acme:CONDITIONAL:a1:2-config", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"config": {"line": "^set system services web-management"}}},
+        {"rule_id": "acme:CONDITIONAL:a1:1-code", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "productCode", "op": "eq", "value": "EX4300-48T"}}}
+      ],
+      "local": [],
+      "states": [],
+      "vectors": [
+        {"comment": "All true", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:1-jweb", "result": "true"}, {"rule": "acme:PLAIN:a1:2-code", "result": "true"}, {"rule": "acme:PLAIN:a1:3-snmp", "result": "true"}]},
+        {"comment": "One false", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:1-jweb", "result": "false"}, {"rule": "acme:PLAIN:a1:2-code", "result": "true"}, {"rule": "acme:PLAIN:a1:3-snmp", "result": "true"}]},
+        {"comment": "All false", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "off", "productCode": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "pass", "confidence": "exact"},
+        {"comment": "True and unknown: unknown", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productName": "EX4300-48T"}, "unknownAttributes": ["productCode"]}, "record": "PLAIN", "aid": "a1", "result": "unknown", "reason": "attribute-not-available", "confidence": "possible", "rules": [{"rule": "acme:PLAIN:a1:1-jweb", "result": "true"}, {"rule": "acme:PLAIN:a1:2-code", "result": "unknown"}, {"rule": "acme:PLAIN:a1:3-snmp", "result": "true"}]},
+        {"comment": "False and unknown: false decides", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off"}, "unknownAttributes": ["productCode"]}, "record": "PLAIN", "aid": "a1", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:1-jweb", "result": "false"}, {"rule": "acme:PLAIN:a1:2-code", "result": "unknown"}, {"rule": "acme:PLAIN:a1:3-snmp", "result": "false"}]},
+        {"comment": "Reason is the one of the first rule with unknown result", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productName": "EX4300-48T"}, "unknownAttributes": ["productCode"]}, "record": "CONDITIONAL", "aid": "a1", "result": "unknown", "reason": "attribute-not-available", "confidence": "possible", "rules": [{"rule": "acme:CONDITIONAL:a1:1-code", "result": "unknown"}, {"rule": "acme:CONDITIONAL:a1:2-config", "result": "unknown"}]}
+      ]
+    },
+    {
+      "comment": "Local rule replaces rule of the bundle with the same ID",
+      "bundle": [
+        {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:CONDITIONAL:a1:jweb", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}
+      ],
+      "local": [
+        {"rule_id": "acme:PLAIN:a1:jweb", "rev": 2, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:snmp", "op": "eq", "value": "on"}}},
+        {"rule_id": "local:CONDITIONAL:a1:snmp", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:snmp", "op": "eq", "value": "on"}}}
+      ],
+      "states": [
+        {"rule": "acme:PLAIN:a1:jweb", "origin": "bundle", "state": "replaced"},
+        {"rule": "acme:PLAIN:a1:jweb", "origin": "local", "state": "active"},
+        {"rule": "acme:CONDITIONAL:a1:jweb", "origin": "bundle", "state": "active"},
+        {"rule": "local:CONDITIONAL:a1:snmp", "origin": "local", "state": "active"}
+      ],
+      "vectors": [
+        {"comment": "Only local rule is evaluated", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:jweb", "result": "true"}]},
+        {"comment": "Local rule with its own ID is added to rules of the bundle", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "CONDITIONAL", "aid": "a1", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:CONDITIONAL:a1:jweb", "result": "false"}, {"rule": "local:CONDITIONAL:a1:snmp", "result": "true"}]},
+        {"comment": "Both true", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "CONDITIONAL", "aid": "a1", "result": "fail", "confidence": "exact"}
+      ]
+    },
+    {
+      "comment": "Rule that is disabled is not used; disabled local rule switches off rule of the bundle with the same ID",
+      "bundle": [
+        {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:CONDITIONAL:a1:jweb", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:NVD:a1:jweb", "rev": 1, "vuln": "NVD", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": false}
+      ],
+      "local": [
+        {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": false},
+        {"rule_id": "acme:CONDITIONAL:a1:jweb", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": false},
+        {"rule_id": "acme:NVD:a1:jweb", "rev": 1, "vuln": "NVD", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": true}
+      ],
+      "states": [
+        {"rule": "acme:PLAIN:a1:jweb", "origin": "bundle", "state": "replaced"},
+        {"rule": "acme:PLAIN:a1:jweb", "origin": "local", "state": "disabled"},
+        {"rule": "acme:NVD:a1:jweb", "origin": "bundle", "state": "replaced"},
+        {"rule": "acme:NVD:a1:jweb", "origin": "local", "state": "active"}
+      ],
+      "vectors": [
+        {"comment": "Entry is left without rules", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": []},
+        {"comment": "Conditional entry is left without rules", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "CONDITIONAL", "aid": "a1", "result": "unknown", "reason": "no-rule", "confidence": "possible", "rules": []},
+        {"comment": "Local rule switches on disabled rule of the bundle", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "NVD", "aid": "a1", "result": "pass", "confidence": "possible", "rules": [{"rule": "acme:NVD:a1:jweb", "result": "false"}]}
+      ]
+    },
+    {
+      "comment": "Disabled rule of the bundle",
+      "bundle": [
+        {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": false}
+      ],
+      "local": [],
+      "states": [
+        {"rule": "acme:PLAIN:a1:jweb", "origin": "bundle", "state": "disabled"}
+      ],
+      "vectors": [
+        {"comment": "Rule is not used", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": []}
+      ]
+    },
+    {
+      "comment": "Rule with condition this server cannot evaluate gives unknown result",
+      "bundle": [
+        {"rule_id": "acme:PLAIN:a1:1-future", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"fact": {"name": "services.http.enabled", "op": "eq", "value": true}}},
+        {"rule_id": "acme:PLAIN:a1:2-jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:CONDITIONAL:a1:script", "rev": 1, "vuln": "CONDITIONAL", "aid": "a1", "effect": "require", "condition": {"nxsl": "Check-Feature"}}
+      ],
+      "local": [],
+      "states": [
+        {"rule": "acme:PLAIN:a1:1-future", "origin": "bundle", "state": "active"},
+        {"rule": "acme:CONDITIONAL:a1:script", "origin": "bundle", "state": "active"}
+      ],
+      "vectors": [
+        {"comment": "Exposure cannot be confirmed", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "unknown", "reason": "rule-not-supported", "confidence": "possible", "rules": [{"rule": "acme:PLAIN:a1:1-future", "result": "unknown"}, {"rule": "acme:PLAIN:a1:2-jweb", "result": "true"}]},
+        {"comment": "Another rule that is false still decides", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:1-future", "result": "unknown"}, {"rule": "acme:PLAIN:a1:2-jweb", "result": "false"}]},
+        {"comment": "Script named by rule of a bundle is not executed", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {}, "scripts": {"Check-Feature": "false"}}, "record": "CONDITIONAL", "aid": "a1", "result": "unknown", "reason": "rule-not-supported", "confidence": "possible"}
+      ]
+    },
+    {
+      "comment": "Local rule with a script",
+      "bundle": [],
+      "local": [
+        {"rule_id": "local:PLAIN:a1:script", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"nxsl": "Check-Feature"}}
+      ],
+      "states": [],
+      "vectors": [
+        {"comment": "Script returns true", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {}, "scripts": {"Check-Feature": "true"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact"},
+        {"comment": "Script returns false", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {}, "scripts": {"Check-Feature": "false"}}, "record": "PLAIN", "aid": "a1", "result": "pass", "confidence": "exact"},
+        {"comment": "Script returns null", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {}, "scripts": {"Check-Feature": "null"}}, "record": "PLAIN", "aid": "a1", "result": "unknown", "reason": "script-no-result", "confidence": "possible"},
+        {"comment": "Script does not exist", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {}}, "record": "PLAIN", "aid": "a1", "result": "unknown", "reason": "script-error", "confidence": "possible"}
+      ]
+    },
+    {
+      "comment": "Rule with target that does not exist has no effect",
+      "bundle": [],
+      "local": [
+        {"rule_id": "local:MISSING:a1:jweb", "rev": 1, "vuln": "MISSING", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "local:PLAIN:a9:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a9", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "local:MISSING:a1:disabled", "rev": 1, "vuln": "MISSING", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}, "enabled": false}
+      ],
+      "states": [
+        {"rule": "local:MISSING:a1:jweb", "origin": "local", "state": "no-target"},
+        {"rule": "local:PLAIN:a9:jweb", "origin": "local", "state": "no-target"},
+        {"rule": "local:MISSING:a1:disabled", "origin": "local", "state": "disabled"}
+      ],
+      "vectors": [
+        {"comment": "Entry of the same record is not affected by rule for entry that does not exist", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": []}
+      ]
+    }
+  ]
+}

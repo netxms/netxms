@@ -236,7 +236,7 @@ AssessmentSelection *AssessmentSelection::parse(json_t *definition, StringBuffer
 
    if (!strcmp(type, "attribute"))
    {
-      AssessmentCondition *condition = AssessmentCondition::parse(definition, error);
+      AssessmentCondition *condition = AssessmentCondition::parse(definition, false, error);
       return (condition != nullptr) ? new AttributeSelection(condition) : nullptr;
    }
 
@@ -398,7 +398,7 @@ PolicyDefinition *PolicyDefinition::parse(json_t *definition, StringBuffer *erro
    if (check == nullptr)
       error->append(L"missing check in policy definition");
    else
-      policy->m_check = AssessmentCondition::parse(check, error);
+      policy->m_check = AssessmentCondition::parse(check, true, error);
    if (policy->m_check == nullptr)
    {
       delete policy;

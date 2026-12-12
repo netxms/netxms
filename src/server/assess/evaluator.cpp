@@ -68,6 +68,8 @@ const char *AssessmentReasonName(AssessmentReason reason)
          return "script-timeout";
       case AssessmentReason::NO_RULE:
          return "no-rule";
+      case AssessmentReason::RULE_NOT_SUPPORTED:
+         return "rule-not-supported";
       default:
          return "none";
    }
@@ -423,6 +425,29 @@ ConfigDialect GetConfigDialect(const AssessmentSubject& subject)
 }
 
 /**
+ * Get latest stored configuration of the subject, parsed according to its configuration dialect
+ */
+const PreparedConfiguration& AssessmentSubject::getPreparedConfiguration(ConfigSource source) const
+{
+   PreparedConfiguration& configuration = m_configurations[(source == ConfigSource::RUNNING) ? 0 : 1];
+   if (!configuration.loaded)
+   {
+      ConfigSnapshot snapshot;
+      configuration.state = getConfiguration(source, &snapshot);
+      configuration.backupId = snapshot.backupId;
+      configuration.timestamp = snapshot.timestamp;
+      if (configuration.state == ConfigState::AVAILABLE)
+      {
+         configuration.dialect = GetConfigDialect(*this);
+         if (configuration.dialect != ConfigDialect::NONE)
+            ParseDeviceConfiguration(configuration.dialect, snapshot.text, &configuration.lines);
+      }
+      configuration.loaded = true;
+   }
+   return configuration;
+}
+
+/**
  * Leaf condition "config": presence of a line in stored device configuration, optionally within a block
  */
 class ConfigCondition : public AssessmentCondition
@@ -479,33 +504,30 @@ ConditionOutcome ConfigCondition::evaluate(const AssessmentSubject& subject, jso
    json_object_set_new(e, "source", json_string((m_source == ConfigSource::RUNNING) ? "running" : "startup"));
 
    ConditionOutcome outcome(ConditionResult::UNKNOWN, AssessmentReason::NO_BACKUP);
-   ConfigSnapshot snapshot;
-   ConfigState state = subject.getConfiguration(m_source, &snapshot);
-   if (state != ConfigState::NO_BACKUP)
+   const PreparedConfiguration& configuration = subject.getPreparedConfiguration(m_source);
+   if (configuration.state != ConfigState::NO_BACKUP)
    {
-      json_object_set_new(e, "backupId", json_integer(snapshot.backupId));
-      json_object_set_new(e, "backupTime", json_time_string(snapshot.timestamp));
+      json_object_set_new(e, "backupId", json_integer(configuration.backupId));
+      json_object_set_new(e, "backupTime", json_time_string(configuration.timestamp));
    }
 
-   if (state == ConfigState::BINARY)
+   if (configuration.state == ConfigState::BINARY)
    {
       outcome.reason = AssessmentReason::BINARY_BACKUP;
    }
-   else if (state == ConfigState::AVAILABLE)
+   else if (configuration.state == ConfigState::AVAILABLE)
    {
-      ConfigDialect dialect = GetConfigDialect(subject);
-      if (dialect == ConfigDialect::NONE)
+      if (configuration.dialect == ConfigDialect::NONE)
       {
          outcome.reason = AssessmentReason::NO_CONFIG_DIALECT;
       }
-      else if ((dialect == ConfigDialect::JUNOS) && (m_block.size() > 0))
+      else if ((configuration.dialect == ConfigDialect::JUNOS) && (m_block.size() > 0))
       {
          outcome.reason = AssessmentReason::BLOCK_NOT_SUPPORTED;
       }
       else
       {
-         ParsedConfig config;
-         ParseDeviceConfiguration(dialect, snapshot.text, &config);
+         const ParsedConfig& config = configuration.lines;
          int found = -1;
          for(int i = 0; (i < config.size()) && (found == -1); i++)
          {
@@ -732,7 +754,7 @@ static AssessmentCondition *ParseAttributeCondition(json_t *leaf, StringBuffer *
 /**
  * Parse condition definition. Returns nullptr and sets error text if definition is not valid.
  */
-AssessmentCondition *AssessmentCondition::parse(json_t *definition, StringBuffer *error)
+AssessmentCondition *AssessmentCondition::parse(json_t *definition, bool allowScripts, StringBuffer *error)
 {
    if (!json_is_object(definition) || (json_object_size(definition) != 1))
    {
@@ -755,7 +777,7 @@ AssessmentCondition *AssessmentCondition::parse(json_t *definition, StringBuffer
       json_t *element;
       json_array_foreach(body, i, element)
       {
-         AssessmentCondition *child = parse(element, error);
+         AssessmentCondition *child = parse(element, allowScripts, error);
          if (child == nullptr)
          {
             delete combinator;
@@ -768,7 +790,7 @@ AssessmentCondition *AssessmentCondition::parse(json_t *definition, StringBuffer
 
    if (!strcmp(type, "not"))
    {
-      AssessmentCondition *child = parse(body, error);
+      AssessmentCondition *child = parse(body, allowScripts, error);
       return (child != nullptr) ? new NotCondition(child) : nullptr;
    }
 
@@ -783,6 +805,11 @@ AssessmentCondition *AssessmentCondition::parse(json_t *definition, StringBuffer
 
    if (!strcmp(type, "nxsl"))
    {
+      if (!allowScripts)
+      {
+         error->append(L"\"nxsl\" condition is not allowed here");
+         return nullptr;
+      }
       if (!json_is_string(body) || (*json_string_value(body) == 0))
       {
          error->append(L"\"nxsl\" condition must be a name of library script");

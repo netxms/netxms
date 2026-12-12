@@ -37,7 +37,7 @@ static json_t *ParseJsonArgument(ServerConsole *console, const wchar_t *text)
 }
 
 /**
- * Print result of operation on policy or assignment
+ * Print result of operation on policy, assignment or local advisory rule
  */
 static void PrintOperationResult(ServerConsole *console, PolicyOperationResult result, const StringBuffer& error)
 {
@@ -50,7 +50,7 @@ static void PrintOperationResult(ServerConsole *console, PolicyOperationResult r
          console->printf(L"Invalid definition (%s)\n", error.cstr());
          break;
       case PolicyOperationResult::NOT_FOUND:
-         console->print(L"Policy or assignment not found\n");
+         console->print(L"Policy, assignment or rule not found\n");
          break;
       default:
          console->print(L"Database failure\n");
@@ -77,7 +77,7 @@ static void HandleEvaluateCommand(ServerConsole *console, const wchar_t *arg)
       return;
 
    StringBuffer error;
-   AssessmentCondition *condition = AssessmentCondition::parse(json, &error);
+   AssessmentCondition *condition = AssessmentCondition::parse(json, true, &error);
    json_decref(json);
    if (condition == nullptr)
    {
@@ -243,8 +243,11 @@ static void HandleRunCommand(ServerConsole *console, const wchar_t *arg)
    if (object == nullptr)
       return;
 
+   shared_ptr<AdvisoryDataset> dataset;
+   shared_ptr<AdvisoryRuleSet> rules;
+   GetAdvisoryData(&dataset, &rules);
    EvaluationSummary summary;
-   if (EvaluateObject(object, *GetAdvisoryDataset(), EvaluationMode::NORMAL, &summary))
+   if (EvaluateObject(object, *dataset, *rules, EvaluationMode::NORMAL, &summary))
    {
       console->printf(L"Policies: %d, compliant: %d, violations: %d, not assessable: %d, suppressed: %d\n", summary.policies, summary.compliant,
          summary.violations, summary.notAssessable, summary.suppressed);
@@ -500,6 +503,7 @@ static void HandleImportCommand(ServerConsole *console, const wchar_t *arg)
       console->printf(L"   Vulnerability records: %d (%d left out as invalid)\n", report.records.total, report.records.skipped);
       if (report.unsupportedEntries > 0)
          console->printf(L"   %d affects entries have target that is not supported and are left out\n", report.unsupportedEntries);
+      console->printf(L"   Advisory rules:        %d (%d left out, %d with condition this server cannot evaluate)\n", report.rules.total, report.rules.skipped, report.unsupportedRules);
    }
    for(int i = 0; i < report.messages.size(); i++)
       console->printf(L"   %s\n", report.messages.get(i));
@@ -543,9 +547,12 @@ static void HandleAdvisoriesCommand(ServerConsole *console)
    else
       console->print(L"No advisory bundle was imported\n");
 
-   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   shared_ptr<AdvisoryDataset> dataset;
+   shared_ptr<AdvisoryRuleSet> rules;
+   GetAdvisoryData(&dataset, &rules);
    console->printf(L"%d vulnerability records with %d affects entries, %d firmware platforms and %d vendors defined by the bundle\n",
       dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size(), dataset->getVendors().size());
+   console->printf(L"%d advisory rules, %d active\n", rules->getMembers().size(), rules->getActiveCount());
 
    StringList platforms = dataset->getIndexedPlatforms();
    platforms.sort();
@@ -568,7 +575,9 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
 {
    wchar_t id[256];
    ExtractWord(arg, id);
-   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   shared_ptr<AdvisoryDataset> dataset;
+   shared_ptr<AdvisoryRuleSet> rules;
+   GetAdvisoryData(&dataset, &rules);
    const VulnRecord *record = dataset->findRecord(id);
    if (record == nullptr)
    {
@@ -585,6 +594,9 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
       console->printf(L"   %s: %s on platform %s, quality %s%s, %d versions, %d version ranges, %d model matchers\n", entry->aid.cstr(),
          entry->notAffected ? L"not affected" : L"affected", entry->platform.cstr(), AdvisoryQualityName(entry->quality),
          entry->conditional ? L", conditional" : L"", entry->versions.size(), entry->ranges.size(), entry->models.size());
+      const ObjectArray<AdvisoryRule> *entryRules = rules->getRules(record->getId(), entry->aid);
+      for(int j = 0; (entryRules != nullptr) && (j < entryRules->size()); j++)
+         console->printf(L"      rule %s (%s, revision %d)\n", entryRules->get(j)->getId(), entryRules->get(j)->isLocal() ? L"local" : L"bundle", entryRules->get(j)->getRevision());
    }
    if (record->getSkippedEntryCount() > 0)
       console->printf(L"   %d affects entries with target that is not supported\n", record->getSkippedEntryCount());
@@ -592,6 +604,86 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
    char *text = json_dumps(record->getJson(), JSON_INDENT(3));
    console->printf(L"%hs\n", text);
    MemFree(text);
+}
+
+/**
+ * Console command "assess rules": list advisory rules of the bundle and local rules
+ */
+static void HandleRulesCommand(ServerConsole *console)
+{
+   shared_ptr<AdvisoryDataset> dataset;
+   shared_ptr<AdvisoryRuleSet> rules;
+   GetAdvisoryData(&dataset, &rules);
+   for(int i = 0; i < rules->getMembers().size(); i++)
+   {
+      const AdvisoryRuleSetMember *m = rules->getMembers().get(i);
+      console->printf(L"%-48s %-6s revision %-4d %s %s: %s%s\n", m->rule->getId(), m->rule->isLocal() ? L"local" : L"bundle", m->rule->getRevision(),
+         m->rule->getRecordId(), m->rule->getAid(), AdvisoryRuleStateName(m->state), m->rule->isSupported() ? L"" : L", condition cannot be evaluated");
+   }
+   console->printf(L"%d rules, %d active\n", rules->getMembers().size(), rules->getActiveCount());
+}
+
+/**
+ * Console command "assess rule set <definition> | enable <id> | disable <id> | delete <id> | show <id>". Rule
+ * is created or replaced as local rule; local rule with ID of a rule of the bundle is used in place of it.
+ * Disabling a rule of the bundle creates local copy of it that is disabled, and deleting that local rule
+ * puts the rule of the bundle back in effect.
+ */
+static void HandleRuleCommand(ServerConsole *console, const wchar_t *arg)
+{
+   wchar_t buffer[256];
+   arg = ExtractWord(arg, buffer);
+   StringBuffer error;
+   if (IsCommand(L"SET", buffer, 1))
+   {
+      json_t *json = ParseJsonArgument(console, arg);
+      if (json == nullptr)
+         return;
+      PolicyOperationResult result = UpdateLocalRule(json, 0, &error);
+      PrintOperationResult(console, result, error);
+      if ((result == PolicyOperationResult::SUCCESS) &&
+          (GetAdvisoryDataset()->findEntry(json_object_get_string(json, "vuln", L""), json_object_get_string(json, "aid", L"")) == nullptr))
+         console->print(L"Affects entry the rule targets does not exist; rule has no effect until it does\n");
+      json_decref(json);
+   }
+   else if (IsCommand(L"ENABLE", buffer, 1) || IsCommand(L"DISABLE", buffer, 2))
+   {
+      bool enable = IsCommand(L"ENABLE", buffer, 1);
+      ExtractWord(arg, buffer);
+      PrintOperationResult(console, SetRuleEnabled(buffer, enable, 0), error);
+   }
+   else if (IsCommand(L"DELETE", buffer, 3))
+   {
+      ExtractWord(arg, buffer);
+      PrintOperationResult(console, DeleteLocalRule(buffer, 0), error);
+   }
+   else if (IsCommand(L"SHOW", buffer, 2))
+   {
+      ExtractWord(arg, buffer);
+      shared_ptr<AdvisoryDataset> dataset;
+      shared_ptr<AdvisoryRuleSet> rules;
+      GetAdvisoryData(&dataset, &rules);
+      bool found = false;
+      for(int i = 0; i < rules->getMembers().size(); i++)
+      {
+         const AdvisoryRuleSetMember *m = rules->getMembers().get(i);
+         if (wcscmp(m->rule->getId(), buffer) != 0)
+            continue;
+         console->printf(L"%s rule, %s\n", m->rule->isLocal() ? L"Local" : L"Bundle", AdvisoryRuleStateName(m->state));
+         if (!m->rule->isSupported())
+            console->printf(L"Condition cannot be evaluated (%s)\n", m->rule->getConditionError());
+         char *text = json_dumps(m->rule->getJson(), JSON_INDENT(3));
+         console->printf(L"%hs\n", text);
+         MemFree(text);
+         found = true;
+      }
+      if (!found)
+         console->print(L"Rule not found\n");
+   }
+   else
+   {
+      console->print(L"Invalid rule command\n");
+   }
 }
 
 /**
@@ -609,14 +701,18 @@ static void HandleMatchCommand(ServerConsole *console, const wchar_t *arg)
    }
 
    static const wchar_t *strengthNames[] = { L"any model", L"model matched", L"model matched by name" };
-   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   shared_ptr<AdvisoryDataset> dataset;
+   shared_ptr<AdvisoryRuleSet> rules;
+   GetAdvisoryData(&dataset, &rules);
    StructArray<AdvisoryMatch> matches(0, 64);
    MatchAdvisories(*dataset, ObjectSubject(object), &matches);
    for(int i = 0; i < matches.size(); i++)
    {
       const AdvisoryMatch *m = matches.get(i);
-      console->printf(L"%s %s: %s %s, %s, quality %s%s: %s\n", m->record->getId(), m->entry->aid.cstr(), m->entry->platform.cstr(), m->version,
-         strengthNames[static_cast<int>(m->modelMatch)], AdvisoryQualityName(m->entry->quality), m->entry->conditional ? L", conditional" : L"", m->record->getTitle());
+      const ObjectArray<AdvisoryRule> *entryRules = rules->getRules(m->record->getId(), m->entry->aid);
+      console->printf(L"%s %s: %s %s, %s, quality %s%s, %d rules: %s\n", m->record->getId(), m->entry->aid.cstr(), m->entry->platform.cstr(), m->version,
+         strengthNames[static_cast<int>(m->modelMatch)], AdvisoryQualityName(m->entry->quality), m->entry->conditional ? L", conditional" : L"",
+         (entryRules != nullptr) ? entryRules->size() : 0, m->record->getTitle());
    }
    console->printf(L"%d affects entries apply to %s [%u]\n", matches.size(), object->getName(), object->getId());
 }
@@ -709,6 +805,14 @@ bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
    else if (IsCommand(L"MATCH", buffer, 1))
    {
       HandleMatchCommand(console, arg);
+   }
+   else if (IsCommand(L"RULES", buffer, 5))
+   {
+      HandleRulesCommand(console);
+   }
+   else if (IsCommand(L"RULE", buffer, 4))
+   {
+      HandleRuleCommand(console, arg);
    }
    else
    {

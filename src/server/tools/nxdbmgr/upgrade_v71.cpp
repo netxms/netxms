@@ -24,6 +24,26 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.37 to 71.38
+ */
+static bool H_UpgradeFromV37()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE vuln_rules ("
+      L"   rule_id varchar(127) not null,"
+      L"   origin char(1) not null,"
+      L"   rev integer not null,"
+      L"   record_id varchar(127) not null,"
+      L"   aid varchar(127) not null,"
+      L"   enabled char(1) not null,"
+      L"   definition $SQL:TEXT not null,"
+      L"   PRIMARY KEY(rule_id,origin))"));
+
+   CHK_EXEC(SetMinorSchemaVersion(38));
+   return true;
+}
+
+/**
  * Upgrade from 71.36 to 71.37
  */
 static bool H_UpgradeFromV36()
@@ -1035,6 +1055,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 37, 71, 38, H_UpgradeFromV37 },
    { 36, 71, 37, H_UpgradeFromV36 },
    { 35, 71, 36, H_UpgradeFromV35 },
    { 34, 71, 35, H_UpgradeFromV34 },

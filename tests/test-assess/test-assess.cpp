@@ -19,8 +19,8 @@
 ** File: test-assess.cpp
 **
 ** Runs condition evaluator, configuration dialect parsers, advisory record validation and advisory matching
-** of the assessment module against assess-conditions.json, assess-config-dialects.json, assess-advisories.json
-** and assess-matching.json, and tests building of advisory dataset. Directory with vector files is taken from
+** of the assessment module against assess-conditions.json, assess-config-dialects.json, assess-advisories.json,
+** assess-matching.json and assess-rules.json, and tests building of advisory dataset. Directory with vector files is taken from
 ** the first argument, or is test-data under the NetXMS share directory where the build installs them.
 **
 **/
@@ -41,9 +41,16 @@ class TestSubject : public AssessmentSubject
 {
 private:
    json_t *m_definition;
+   mutable int m_configurationReads;
 
 public:
-   TestSubject(json_t *definition) { m_definition = definition; }
+   TestSubject(json_t *definition)
+   {
+      m_definition = definition;
+      m_configurationReads = 0;
+   }
+
+   int getConfigurationReadCount() const { return m_configurationReads; }
 
    virtual StructArray<FirmwareInfo> getFirmware() const override
    {
@@ -88,6 +95,7 @@ public:
 
    virtual ConfigState getConfiguration(ConfigSource source, ConfigSnapshot *snapshot) const override
    {
+      m_configurationReads++;
       json_t *config = json_object_get(m_definition, "config");
       if (config == nullptr)
          return ConfigState::NO_BACKUP;
@@ -168,7 +176,7 @@ static void TestEvaluation(json_t *root)
          FailVector(L"Evaluation", i, vector, L"unknown subject");
 
       StringBuffer error;
-      AssessmentCondition *condition = AssessmentCondition::parse(json_object_get(vector, "condition"), &error);
+      AssessmentCondition *condition = AssessmentCondition::parse(json_object_get(vector, "condition"), true, &error);
       if (condition == nullptr)
          FailVector(L"Evaluation", i, vector, StringBuffer(L"condition rejected: ").append(error));
 
@@ -217,7 +225,7 @@ static void TestInvalidConditions(json_t *root)
    json_array_foreach(vectors, i, vector)
    {
       StringBuffer error;
-      AssessmentCondition *condition = AssessmentCondition::parse(json_object_get(vector, "condition"), &error);
+      AssessmentCondition *condition = AssessmentCondition::parse(json_object_get(vector, "condition"), true, &error);
       if (condition != nullptr)
          FailVector(L"Invalid condition", i, vector, L"condition accepted");
       if (error.isEmpty())
@@ -871,6 +879,412 @@ static void TestAdvisoryAssessment()
 }
 
 /**
+ * Test that stored configuration is read once for a subject, whatever number of conditions refer to it
+ */
+static void TestConfigurationReuse()
+{
+   StartTest(L"Reading of stored configuration");
+
+   json_error_t jsonError;
+   json_t *definition = json_loads("{\"firmware\":[{\"platform\":\"ios\",\"version\":\"15.2(7)E3\"}],\"attributes\":{},"
+      "\"config\":{\"backupId\":1,\"timestamp\":1709287200,\"running\":\"hostname sw1\\nip http server\\n\",\"startup\":\"hostname sw1\\n\"}}", 0, &jsonError);
+   AssertNotNull(definition);
+   json_t *conditionJson = json_loads("{\"all\":[{\"config\":{\"line\":\"^ip http server$\"}},{\"config\":{\"line\":\"^hostname sw1$\"}},"
+      "{\"config\":{\"line\":\"^ip http secure-server$\",\"present\":false}}]}", 0, &jsonError);
+   AssertNotNull(conditionJson);
+   json_t *startupConditionJson = json_loads("{\"config\":{\"source\":\"startup\",\"line\":\"^ip http server$\"}}", 0, &jsonError);
+   AssertNotNull(startupConditionJson);
+
+   StringBuffer error;
+   AssessmentCondition *condition = AssessmentCondition::parse(conditionJson, false, &error);
+   AssertNotNull(condition);
+   AssessmentCondition *startupCondition = AssessmentCondition::parse(startupConditionJson, false, &error);
+   AssertNotNull(startupCondition);
+
+   TestSubject subject(definition);
+   json_t *evidence = json_array();
+   AssertTrue(condition->evaluate(subject, evidence).result == ConditionResult::MET);
+   AssertEquals(subject.getConfigurationReadCount(), 1);
+   AssertTrue(condition->evaluate(subject, evidence).result == ConditionResult::MET);
+   AssertEquals(subject.getConfigurationReadCount(), 1);
+
+   // Running and startup configuration are read separately, each once
+   AssertTrue(startupCondition->evaluate(subject, evidence).result == ConditionResult::NOT_MET);
+   AssertEquals(subject.getConfigurationReadCount(), 2);
+   AssertTrue(startupCondition->evaluate(subject, evidence).result == ConditionResult::NOT_MET);
+   AssertTrue(condition->evaluate(subject, evidence).result == ConditionResult::MET);
+   AssertEquals(subject.getConfigurationReadCount(), 2);
+   AssertEquals(static_cast<int>(json_array_size(evidence)), 11);
+
+   // Subject without backup is asked once as well
+   json_t *noBackup = json_loads("{\"firmware\":[{\"platform\":\"ios\",\"version\":\"15.2(7)E3\"}],\"attributes\":{}}", 0, &jsonError);
+   TestSubject subject2(noBackup);
+   ConditionOutcome outcome = condition->evaluate(subject2, evidence);
+   AssertTrue((outcome.result == ConditionResult::UNKNOWN) && (outcome.reason == AssessmentReason::NO_BACKUP));
+   AssertEquals(subject2.getConfigurationReadCount(), 1);
+
+   json_decref(evidence);
+   json_decref(noBackup);
+   delete condition;
+   delete startupCondition;
+   json_decref(conditionJson);
+   json_decref(startupConditionJson);
+   json_decref(definition);
+   EndTest();
+}
+
+/**
+ * Parse rules listed in test vectors file; all of them have to be valid
+ */
+static void ParseTestRules(json_t *list, bool local, SharedObjectArray<AdvisoryRule> *rules)
+{
+   size_t i;
+   json_t *element;
+   json_array_foreach(list, i, element)
+   {
+      StringBuffer error;
+      AdvisoryRule *rule = AdvisoryRule::parse(element, local, &error);
+      if (rule == nullptr)
+         FailVector(L"Rule set", i, element, error);
+      rules->add(shared_ptr<AdvisoryRule>(rule));
+   }
+}
+
+/**
+ * Create rule for affects entry "a1" of given record from JSON text of its condition
+ */
+static shared_ptr<AdvisoryRule> CreateTestRule(const char *id, const char *recordId, const char *condition, bool local = false, bool enabled = true)
+{
+   char text[1024];
+   snprintf(text, sizeof(text), "{\"rule_id\":\"%s\",\"rev\":1,\"vuln\":\"%s\",\"aid\":\"a1\",\"effect\":\"require\",\"enabled\":%s,\"condition\":%s}",
+      id, recordId, enabled ? "true" : "false", condition);
+   json_error_t jsonError;
+   json_t *json = json_loads(text, 0, &jsonError);
+   AssertNotNull(json);
+   StringBuffer error;
+   AdvisoryRule *rule = AdvisoryRule::parse(json, local, &error);
+   json_decref(json);
+   AssertNotNull(rule);
+   return shared_ptr<AdvisoryRule>(rule);
+}
+
+/**
+ * Get platforms with rules that differ between two rule sets as sorted, comma separated list
+ */
+static String GetChangedRulePlatforms(const AdvisoryRuleSet& s1, const AdvisoryRuleSet& s2)
+{
+   StringSet changed;
+   s1.getChangedPlatforms(s2, &changed);
+   StringList list;
+   changed.forEach([&list] (const wchar_t *platform) { list.add(platform); return true; });
+   list.sort(true, true);
+   StringBuffer text;
+   for(int i = 0; i < list.size(); i++)
+   {
+      if (i > 0)
+         text.append(L",");
+      text.append(list.get(i));
+   }
+   return text;
+}
+
+/**
+ * Test advisory rules: validation of rule definitions, rules of a bundle, rule sets, results that rules give
+ * to affects entries, and digests that tell when rules for a platform were changed
+ */
+static void TestAdvisoryRules(json_t *root)
+{
+   AdvisoryDataset dataset;
+   size_t i, j, k;
+   json_t *vector, *element, *scenario;
+
+   json_array_foreach(json_object_get(root, "vendors"), i, vector)
+   {
+      StringBuffer error;
+      if (!dataset.addVendor(vector, &error))
+         FailVector(L"Rules dataset vendor", i, vector, error);
+   }
+   json_array_foreach(json_object_get(root, "platforms"), i, vector)
+   {
+      StringBuffer error;
+      if (!dataset.addPlatform(vector, &error))
+         FailVector(L"Rules dataset platform", i, vector, error);
+   }
+   json_array_foreach(json_object_get(root, "records"), i, vector)
+   {
+      StringBuffer error;
+      if (!dataset.addRecord(vector, &error))
+         FailVector(L"Rules dataset record", i, vector, error);
+   }
+   AssertTrue(dataset.getRecords().size() > 0);
+
+   StartTest(L"Advisory rule definitions");
+   json_t *vectors = json_object_get(root, "validation");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      StringBuffer error;
+      AdvisoryRule *rule = AdvisoryRule::parse(json_object_get(vector, "rule"), json_object_get_boolean(vector, "local", false), &error);
+      if (json_object_get_boolean(vector, "valid", false))
+      {
+         if (rule == nullptr)
+            FailVector(L"Rule validation", i, vector, error);
+         if (rule->isSupported() != json_object_get_boolean(vector, "supported", true))
+            FailVector(L"Rule validation", i, vector, rule->isSupported() ? L"condition is accepted" : rule->getConditionError());
+         if (!rule->isSupported() && (*rule->getConditionError() == 0))
+            FailVector(L"Rule validation", i, vector, L"no reason for condition that is not supported");
+         if (rule->isLocal() != json_object_get_boolean(vector, "local", false))
+            FailVector(L"Rule validation", i, vector, L"wrong origin");
+         if (rule->isEnabled() != json_object_get_boolean(json_object_get(vector, "rule"), "enabled", true))
+            FailVector(L"Rule validation", i, vector, L"wrong enabled flag");
+      }
+      else
+      {
+         if (rule != nullptr)
+            FailVector(L"Rule validation", i, vector, L"rule that is not valid was accepted");
+         if (error.isEmpty())
+            FailVector(L"Rule validation", i, vector, L"no error text");
+      }
+      delete rule;
+   }
+   EndTest();
+
+   StartTest(L"Advisory rules of a bundle");
+   json_t *import = json_object_get(root, "import");
+   ByteStream content(0);
+   size_t ruleCount = json_array_size(json_object_get(import, "rules"));
+   AssertTrue(ruleCount > 0);
+   json_array_foreach(json_object_get(import, "rules"), i, element)
+   {
+      char *text = json_dumps(element, JSON_COMPACT);
+      content.write(text, strlen(text));
+      content.write("\n", 1);
+      MemFree(text);
+   }
+   AdvisoryImportReport report;
+   SharedObjectArray<AdvisoryRule> imported(0, 16);
+   BuildAdvisoryRules(content, String(json_object_get_string_utf8(import, "publisher", ""), "utf8"), dataset, &report, &imported);
+   StringBuffer actual, expected, actualUnsupported, expectedUnsupported;
+   for(int n = 0; n < imported.size(); n++)
+   {
+      actual.append(imported.get(n)->getId()).append(L" ");
+      if (!imported.get(n)->isSupported())
+         actualUnsupported.append(imported.get(n)->getId()).append(L" ");
+      AssertFalse(imported.get(n)->isLocal());
+   }
+   json_array_foreach(json_object_get(import, "accepted"), i, element)
+      expected.appendUtf8String(json_string_value(element)).append(L" ");
+   json_array_foreach(json_object_get(import, "unsupported"), i, element)
+      expectedUnsupported.appendUtf8String(json_string_value(element)).append(L" ");
+   AssertEquals(actual.cstr(), expected.cstr());
+   AssertEquals(actualUnsupported.cstr(), expectedUnsupported.cstr());
+   AssertEquals(report.rules.total, static_cast<int32_t>(ruleCount));
+   AssertEquals(report.rules.skipped, static_cast<int32_t>(ruleCount) - imported.size());
+   AssertEquals(report.unsupportedRules, static_cast<int32_t>(json_array_size(json_object_get(import, "unsupported"))));
+   // One message for every rule that is left out and for every rule that is kept as not supported
+   AssertEquals(report.messages.size(), report.rules.skipped + report.unsupportedRules);
+   json_t *reportJson = report.toJson();
+   AssertEquals(json_object_get_int32(reportJson, "rules", -1), report.rules.total);
+   AssertEquals(json_object_get_int32(reportJson, "rulesSkipped", -1), report.rules.skipped);
+   AssertEquals(json_object_get_int32(reportJson, "rulesUnsupported", -1), report.unsupportedRules);
+   json_decref(reportJson);
+
+   // Empty lines are not rules, line that is not JSON is a rule that is left out
+   SetContent(&content, "\n{\"rule_id\":\"acme:x\",\"rev\":1,\"vuln\":\"PLAIN\",\"aid\":\"a1\",\"effect\":\"require\",\"condition\":{\"attribute\":{\"name\":\"productCode\",\"op\":\"eq\",\"value\":\"X\"}}}\n  \nnot json\n");
+   AdvisoryImportReport report2;
+   SharedObjectArray<AdvisoryRule> imported2(0, 16);
+   BuildAdvisoryRules(content, L"acme", dataset, &report2, &imported2);
+   AssertEquals(report2.rules.total, 2);
+   AssertEquals(report2.rules.skipped, 1);
+   AssertEquals(imported2.size(), 1);
+   AssertEquals(report2.messages.size(), 1);
+   EndTest();
+
+   StartTest(L"Advisory rule sets and exposure");
+   static const char *stateNames[] = { "active", "disabled", "replaced", "no-target" };
+   static const char *resultNames[] = { "pass", "fail", "unknown" };   // By condition result: not met, met, unknown
+   int vectorCount = 0;
+   json_array_foreach(json_object_get(root, "evaluation"), k, scenario)
+   {
+      SharedObjectArray<AdvisoryRule> bundleRules(0, 16), localRules(0, 16);
+      ParseTestRules(json_object_get(scenario, "bundle"), false, &bundleRules);
+      ParseTestRules(json_object_get(scenario, "local"), true, &localRules);
+      AdvisoryRuleSet rules(dataset, bundleRules, localRules);
+      AssertEquals(rules.getMembers().size(), bundleRules.size() + localRules.size());
+
+      int active = 0;
+      for(int n = 0; n < rules.getMembers().size(); n++)
+      {
+         if (rules.getMembers().get(n)->state == AdvisoryRuleState::ACTIVE)
+            active++;
+         if (n > 0)
+            AssertTrue(wcscmp(rules.getMembers().get(n - 1)->rule->getId(), rules.getMembers().get(n)->rule->getId()) <= 0);
+      }
+      AssertEquals(rules.getActiveCount(), active);
+
+      json_array_foreach(json_object_get(scenario, "states"), i, vector)
+      {
+         String id(json_object_get_string_utf8(vector, "rule", ""), "utf8");
+         bool local = !strcmp(json_object_get_string_utf8(vector, "origin", ""), "local");
+         const AdvisoryRuleSetMember *member = nullptr;
+         for(int n = 0; n < rules.getMembers().size(); n++)
+         {
+            const AdvisoryRuleSetMember *m = rules.getMembers().get(n);
+            if (!wcscmp(m->rule->getId(), id) && (m->rule->isLocal() == local))
+               member = m;
+         }
+         if (member == nullptr)
+            FailVector(L"Rule state", i, vector, L"rule is not in the rule set");
+         if (strcmp(stateNames[static_cast<int>(member->state)], json_object_get_string_utf8(vector, "state", "")))
+         {
+            StringBuffer message;
+            message.appendFormattedString(L"wrong state (%hs)", stateNames[static_cast<int>(member->state)]);
+            FailVector(L"Rule state", i, vector, message);
+         }
+      }
+
+      json_array_foreach(json_object_get(scenario, "vectors"), i, vector)
+      {
+         vectorCount++;
+         TestSubject subject(json_object_get(vector, "subject"));
+         String recordId(json_object_get_string_utf8(vector, "record", ""), "utf8");
+         String aid(json_object_get_string_utf8(vector, "aid", ""), "utf8");
+
+         StructArray<AdvisoryMatch> matches(0, 16);
+         MatchAdvisories(dataset, subject, &matches);
+         const AdvisoryMatch *match = nullptr;
+         for(int n = 0; n < matches.size(); n++)
+         {
+            if (!wcscmp(matches.get(n)->record->getId(), recordId) && !wcscmp(matches.get(n)->entry->aid, aid))
+               match = matches.get(n);
+         }
+         if (match == nullptr)
+            FailVector(L"Exposure", i, vector, L"affects entry does not match the subject");
+
+         json_t *evidence = json_array();
+         AdvisoryConfidence confidence;
+         ConditionOutcome outcome = EvaluateExposure(*match, rules, subject, evidence, &confidence);
+
+         StringBuffer got;
+         got.appendFormattedString(L"%hs/%hs/%hs", resultNames[static_cast<int>(outcome.result)], AssessmentReasonName(outcome.reason), AdvisoryConfidenceName(confidence));
+         StringBuffer want;
+         want.appendFormattedString(L"%hs/%hs/%hs", json_object_get_string_utf8(vector, "result", ""), json_object_get_string_utf8(vector, "reason", "none"),
+            json_object_get_string_utf8(vector, "confidence", ""));
+
+         // Rules as they appear in evidence: element for the rule, then elements of its condition
+         StringBuffer gotRules, wantRules;
+         json_array_foreach(evidence, j, element)
+         {
+            if (!strcmp(json_object_get_string_utf8(element, "type", ""), "rule"))
+               gotRules.appendFormattedString(L"%hs=%hs ", json_object_get_string_utf8(element, "rule", ""), json_object_get_string_utf8(element, "result", ""));
+         }
+         json_t *expectedRules = json_object_get(vector, "rules");
+         json_array_foreach(expectedRules, j, element)
+            wantRules.appendFormattedString(L"%hs=%hs ", json_object_get_string_utf8(element, "rule", ""), json_object_get_string_utf8(element, "result", ""));
+         json_decref(evidence);
+
+         if (!got.equals(want) || ((expectedRules != nullptr) && !gotRules.equals(wantRules)))
+         {
+            StringBuffer message;
+            message.appendFormattedString(L"scenario %d: got %s with rules [ %s]", static_cast<int>(k), got.cstr(), gotRules.cstr());
+            FailVector(L"Exposure", i, vector, message);
+         }
+      }
+   }
+   AssertTrue(vectorCount > 0);
+   EndTest();
+
+   StartTest(L"Advisory rule digests");
+   static const char *c1 = "{\"attribute\":{\"name\":\"customAttribute:jweb\",\"op\":\"eq\",\"value\":\"on\"}}";
+   static const char *c2 = "{\"attribute\":{\"name\":\"customAttribute:jweb\",\"op\":\"eq\",\"value\":\"off\"}}";
+   SharedObjectArray<AdvisoryRule> none(0, 4), b1(0, 4), b1r(0, 4), b2(0, 4), b3(0, 4), b4(0, 4), b5(0, 4), l1(0, 4), l2(0, 4), l3(0, 4);
+   b1.add(CreateTestRule("acme:1", "PLAIN", c1));
+   b1.add(CreateTestRule("acme:2", "NVD", c1));
+   b1.add(CreateTestRule("acme:3", "OTHER-PLATFORM", c1));
+   b1r.add(CreateTestRule("acme:3", "OTHER-PLATFORM", c1));
+   b1r.add(CreateTestRule("acme:2", "NVD", c1));
+   b1r.add(CreateTestRule("acme:1", "PLAIN", c1));
+   AdvisoryRuleSet empty, e2(dataset, none, none), s1(dataset, b1, none), s1r(dataset, b1r, none);
+   AssertNull(empty.getPlatformDigest(L"junos"));
+   AssertNull(e2.getPlatformDigest(L"junos"));
+   AssertNull(empty.getRules(L"PLAIN", L"a1"));
+   AssertEquals(GetChangedRulePlatforms(empty, e2).cstr(), L"");
+   AssertNotNull(s1.getPlatformDigest(L"junos"));
+   AssertNotNull(s1.getPlatformDigest(L"acme-os"));
+   AssertNull(s1.getPlatformDigest(L"routeros"));
+   AssertEquals(GetChangedRulePlatforms(s1, empty).cstr(), L"acme-os,junos");
+   AssertEquals(GetChangedRulePlatforms(empty, s1).cstr(), L"acme-os,junos");
+
+   // Order of rules does not matter
+   AssertEquals(GetChangedRulePlatforms(s1, s1r).cstr(), L"");
+   AssertTrue(memcmp(s1.getPlatformDigest(L"junos"), s1r.getPlatformDigest(L"junos"), SHA256_DIGEST_SIZE) == 0);
+
+   // Condition of a rule changed
+   b2.add(CreateTestRule("acme:1", "PLAIN", c2));
+   b2.add(CreateTestRule("acme:2", "NVD", c1));
+   b2.add(CreateTestRule("acme:3", "OTHER-PLATFORM", c1));
+   AdvisoryRuleSet s2(dataset, b2, none);
+   AssertEquals(GetChangedRulePlatforms(s2, s1).cstr(), L"junos");
+
+   // Rule removed, rule disabled, rule moved to another entry on the same platform
+   b3.add(CreateTestRule("acme:1", "PLAIN", c1));
+   b3.add(CreateTestRule("acme:2", "NVD", c1));
+   AdvisoryRuleSet s3(dataset, b3, none);
+   AssertEquals(GetChangedRulePlatforms(s3, s1).cstr(), L"acme-os");
+   AssertNull(s3.getPlatformDigest(L"acme-os"));
+   b4.add(CreateTestRule("acme:1", "PLAIN", c1));
+   b4.add(CreateTestRule("acme:2", "NVD", c1, false, false));
+   b4.add(CreateTestRule("acme:3", "OTHER-PLATFORM", c1));
+   AdvisoryRuleSet s4(dataset, b4, none);
+   AssertEquals(GetChangedRulePlatforms(s4, s1).cstr(), L"junos");
+   b5.add(CreateTestRule("acme:1", "CONDITIONAL", c1));
+   b5.add(CreateTestRule("acme:2", "NVD", c1));
+   b5.add(CreateTestRule("acme:3", "OTHER-PLATFORM", c1));
+   AdvisoryRuleSet s5(dataset, b5, none);
+   AssertEquals(GetChangedRulePlatforms(s5, s1).cstr(), L"junos");
+
+   // Local rule that replaces rule of the bundle is a change even when it has the same content: local rule
+   // can refer to scripts. Local rule that switches off a rule of the bundle is the same as no rule.
+   l1.add(CreateTestRule("acme:3", "OTHER-PLATFORM", c1, true));
+   AdvisoryRuleSet s6(dataset, b1, l1);
+   AssertEquals(GetChangedRulePlatforms(s6, s1).cstr(), L"acme-os");
+   l2.add(CreateTestRule("acme:3", "OTHER-PLATFORM", c1, true, false));
+   AdvisoryRuleSet s7(dataset, b1, l2);
+   AssertEquals(GetChangedRulePlatforms(s7, s1).cstr(), L"acme-os");
+   AssertEquals(GetChangedRulePlatforms(s7, s3).cstr(), L"");
+
+   // Rule without target changes nothing; it takes effect when the dataset gets its target
+   l3.add(CreateTestRule("local:1", "FUTURE", c1, true));
+   AdvisoryRuleSet s8(dataset, b1, l3);
+   AssertEquals(GetChangedRulePlatforms(s8, s1).cstr(), L"");
+   AssertEquals(s8.getActiveCount(), 3);
+   AdvisoryDataset extended;
+   json_array_foreach(json_object_get(root, "vendors"), i, vector)
+   {
+      StringBuffer error;
+      AssertTrue(extended.addVendor(vector, &error));
+   }
+   json_array_foreach(json_object_get(root, "platforms"), i, vector)
+   {
+      StringBuffer error;
+      AssertTrue(extended.addPlatform(vector, &error));
+   }
+   json_array_foreach(json_object_get(root, "records"), i, vector)
+   {
+      StringBuffer error;
+      AssertTrue(extended.addRecord(vector, &error));
+   }
+   AddTestRecord(&extended, "FUTURE", 1, "routeros", "7.17");
+   AdvisoryRuleSet s9(extended, b1, l3);
+   AssertEquals(GetChangedRulePlatforms(s9, s8).cstr(), L"routeros");
+   AssertEquals(s9.getActiveCount(), 4);
+   AssertNotNull(s9.getRules(L"FUTURE", L"a1"));
+   AssertEquals(s9.getRules(L"FUTURE", L"a1")->size(), 1);
+   AssertNull(s9.getRules(L"FUTURE", L"a2"));
+   EndTest();
+}
+
+/**
  * Load vector file from given directory
  */
 static json_t *LoadVectors(const char *directory, const char *name)
@@ -916,6 +1330,7 @@ int main(int argc, char *argv[])
    TestInvalidConditions(root);
    TestPolicies(root);
    json_decref(root);
+   TestConfigurationReuse();
 
    root = LoadVectors(directory, "assess-advisories.json");
    TestAdvisoryVectors(root);
@@ -926,5 +1341,9 @@ int main(int argc, char *argv[])
    TestAdvisoryMatching(root);
    json_decref(root);
    TestAdvisoryAssessment();
+
+   root = LoadVectors(directory, "assess-rules.json");
+   TestAdvisoryRules(root);
+   json_decref(root);
    return 0;
 }

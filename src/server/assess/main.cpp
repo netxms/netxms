@@ -42,12 +42,12 @@ static bool InitModule(Config *config)
 }
 
 /**
- * Server start hook. Advisory dataset is loaded here and not on module initialization: on a standby server of
+ * Server start hook. Advisory data is loaded here and not on module initialization: on a standby server of
  * a cluster it would only take memory and be out of date by the time the server becomes active.
  */
 static void OnServerStart()
 {
-   LoadAdvisoryDataset();
+   LoadAdvisoryData();
    StartEvaluation();
 }
 
