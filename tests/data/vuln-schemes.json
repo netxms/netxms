@@ -141,6 +141,7 @@
     { "scheme": "intdot", "raw": " 2.72 ", "platform": "ilo4", "version": "2.72" },
     { "scheme": "intdot", "raw": "3.20", "platform": "cip-device", "version": "3.20" },
     { "scheme": "intdot", "raw": "09.0.03", "platform": "hirschmann-classic", "version": "09.0.03" },
+    { "scheme": "intdot", "raw": "7.7.21", "platform": "ibos", "version": "7.7.21" },
     { "scheme": "intdot", "raw": "2.72 Sep 04 2019", "version": null },
     { "scheme": "intdot", "raw": "FL.", "version": null },
     { "scheme": "intdot", "raw": "", "version": null },

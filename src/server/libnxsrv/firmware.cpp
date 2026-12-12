@@ -84,6 +84,7 @@ static const FirmwarePlatform s_platforms[] =
    { L"asa", L"cisco", L"ASA", FirmwareVersionScheme::EXACT, ConfigDialect::NONE },
    { L"cip-device", L"", L"EtherNet/IP device", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
    { L"hirschmann-classic", L"hirschmann", L"Hirschmann Classic", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"ibos", L"waystream", L"iBOS", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
    { L"ilo4", L"hpe", L"iLO 4", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
    { L"ilo5", L"hpe", L"iLO 5", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
    { L"ilo6", L"hpe", L"iLO 6", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },

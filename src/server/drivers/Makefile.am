@@ -11,7 +11,7 @@
 DRIVERS = arista at avaya bdcom bulat cambium cisco dell dlink edgecore eltex \
 	etherwan extreme fortinet hirschmann hpe huawei ignitenet juniper \
 	lenovo mds mellanox mikrotik moxa net-snmp netonix origo ping3 planet qtech \
-	rittal saf siemens symbol-ws tb tplink ubnt unix westerstrand zyxel
+	rittal saf siemens symbol-ws tb tplink ubnt unix waystream westerstrand zyxel
 
 SUBDIRS = $(DRIVERS)
 
@@ -25,7 +25,7 @@ pkglib_LTLIBRARIES = arista.la at.la avaya.la bdcom.la bulat.la cambium.la cisco
 	fortinet.la hirschmann.la hpe.la huawei.la ignitenet.la juniper.la \
 	lenovo.la mds.la mellanox.la mikrotik.la moxa.la net-snmp.la netonix.la origo.la \
 	ping3.la planet.la qtech.la rittal.la saf.la siemens.la symbol-ws.la \
-	tb.la tplink.la ubnt.la unix.la westerstrand.la zyxel.la
+	tb.la tplink.la ubnt.la unix.la waystream.la westerstrand.la zyxel.la
 
 arista_la_SOURCES = arista/arista.cpp arista/eos.cpp
 arista_la_CPPFLAGS=-I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
@@ -298,6 +298,13 @@ unix_la_LIBADD += @top_srcdir@/src/jansson/libnxjansson.la
 else
 unix_la_LIBADD += -ljansson
 endif
+
+waystream_la_SOURCES = waystream/waystream.cpp
+waystream_la_CPPFLAGS=-I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
+waystream_la_LDFLAGS = -module -avoid-version
+waystream_la_LIBADD = ../../libnetxms/libnetxms.la \
+	../../snmp/libnxsnmp/libnxsnmp.la \
+	../libnxsrv/libnxsrv.la
 
 westerstrand_la_SOURCES = westerstrand/westerstrand.cpp
 westerstrand_la_CPPFLAGS=-I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
