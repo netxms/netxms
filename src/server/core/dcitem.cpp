@@ -1457,7 +1457,7 @@ DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *
          }
          else
          {
-            QueueIDataInsert(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), getStorageClass(), nullptr);
+            QueueIDataInsert(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), getStorageClass());
             storedInDb = true;
          }
 

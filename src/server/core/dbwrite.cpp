@@ -45,8 +45,6 @@ struct DELAYED_IDATA_INSERT
    Timestamp timestamp;
    uint32_t nodeId;
    uint32_t dciId;
-   SampleAttributes *attributes; // Sample attributes (located in same memory block) or nullptr if sample has default attributes
-   bool attributesOnly;          // true if only sample attributes should be written (sample without value)
    TCHAR *transformedValue;
    TCHAR rawValue[2]; // Actual size determined by text part length
 };
@@ -228,51 +226,29 @@ void NXCORE_EXPORTABLE QueueSQLRequest(const TCHAR *query, int bindCount, int *s
 }
 
 /**
- * Create INSERT request for idata_xxx table. Sample attributes (if provided) are placed into same memory block after value strings.
+ * Queue INSERT request for idata_xxx table
  */
-static DELAYED_IDATA_INSERT *CreateIDataInsertRequest(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const TCHAR *rawValue, const TCHAR *transformedValue, const SampleAttributes *attributes)
+void QueueIDataInsert(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const TCHAR *rawValue, const TCHAR *transformedValue, DCObjectStorageClass storageClass)
 {
+   if (s_queueMonitorDiscardFlag)
+      return;
+
    size_t rawValueLength = _tcslen(rawValue);
    size_t transformedValueLength = _tcslen(transformedValue);
-   size_t size = sizeof(DELAYED_IDATA_INSERT) + (rawValueLength + transformedValueLength) * sizeof(TCHAR);
-   size_t attributesOffset = 0;
-   if (attributes != nullptr)
-   {
-      attributesOffset = size + (sizeof(SampleAttributes) - size % sizeof(SampleAttributes)) % sizeof(SampleAttributes);  // MemAlloc result is suitably aligned for any type
-      size = attributesOffset + sizeof(SampleAttributes);
-   }
-   auto rq = static_cast<DELAYED_IDATA_INSERT*>(MemAlloc(size));
-   rq->timestamp = timestamp;
-   rq->nodeId = nodeId;
-   rq->dciId = dciId;
-   rq->attributesOnly = false;
+	auto rq = static_cast<DELAYED_IDATA_INSERT*>(MemAlloc(sizeof(DELAYED_IDATA_INSERT) + (rawValueLength + transformedValueLength) * sizeof(TCHAR)));
+	rq->timestamp = timestamp;
+	rq->nodeId = nodeId;
+	rq->dciId = dciId;
    rq->transformedValue = rq->rawValue + rawValueLength + 1;
    memcpy(rq->rawValue, rawValue, (rawValueLength + 1) * sizeof(TCHAR));
    memcpy(rq->transformedValue, transformedValue, (transformedValueLength + 1) * sizeof(TCHAR));
-   if (attributes != nullptr)
-   {
-      rq->attributes = reinterpret_cast<SampleAttributes*>(reinterpret_cast<char*>(rq) + attributesOffset);
-      memcpy(rq->attributes, attributes, sizeof(SampleAttributes));
-   }
-   else
-   {
-      rq->attributes = nullptr;
-   }
-   return rq;
-}
-
-/**
- * Put INSERT request for idata_xxx table into appropriate writer queue
- */
-static void EnqueueIDataInsertRequest(DELAYED_IDATA_INSERT *rq, DCObjectStorageClass storageClass)
-{
    if ((g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB))
    {
       s_idataWriters[static_cast<int>(storageClass)].queue->put(rq);
    }
    else if (s_idataWriterCount > 1)
    {
-      int hash = rq->nodeId % s_idataWriterCount;
+      int hash = nodeId % s_idataWriterCount;
       s_idataWriters[hash].queue->put(rq);
    }
    else
@@ -283,108 +259,35 @@ static void EnqueueIDataInsertRequest(DELAYED_IDATA_INSERT *rq, DCObjectStorageC
 }
 
 /**
- * Queue INSERT request for idata_xxx table. If sample attributes are provided and are not default ones, matching
- * record in dci_sample_attributes will be written by same writer right after idata record.
+ * Replace stored sample of DCI: sample with same timestamp and its attributes are deleted, then new ones are written,
+ * all in one transaction on calling thread. Value is not written if it is not provided (sample without value), record
+ * in dci_sample_attributes is not written if attributes are not provided.
  */
-void QueueIDataInsert(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const TCHAR *rawValue, const TCHAR *transformedValue,
+static bool ReplaceStoredSample(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const wchar_t *rawValue, const wchar_t *transformedValue,
       DCObjectStorageClass storageClass, const SampleAttributes *attributes)
 {
-   if (s_queueMonitorDiscardFlag)
-      return;
-
-   if ((attributes != nullptr) && attributes->isDefault())
-      attributes = nullptr;
-   EnqueueIDataInsertRequest(CreateIDataInsertRequest(timestamp, nodeId, dciId, rawValue, transformedValue, attributes), storageClass);
-}
-
-/**
- * Queue INSERT request for dci_sample_attributes table only (sample without value). Request is placed into same queue
- * as idata INSERT requests for that DCI.
- */
-void QueueSampleAttributesInsert(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, DCObjectStorageClass storageClass, const SampleAttributes& attributes)
-{
-   if (s_queueMonitorDiscardFlag)
-      return;
-
-   DELAYED_IDATA_INSERT *rq = CreateIDataInsertRequest(timestamp, nodeId, dciId, _T(""), _T(""), &attributes);
-   rq->attributesOnly = true;
-   EnqueueIDataInsertRequest(rq, storageClass);
-}
-
-/**
- * Append column values for dci_sample_attributes INSERT to given query
- */
-static void AppendSampleAttributesValues(StringBuffer& query, const DELAYED_IDATA_INSERT *rq)
-{
-   const SampleAttributes *a = rq->attributes;
-   query.append(_T('('));
-   query.append(rq->dciId);
-   query.append(_T(','));
-   query.append(rq->timestamp);
-   query.append(_T(','));
-   query.append(static_cast<int32_t>(a->quality));
-   if (a->bounded && (a->quality != SampleQuality::MISSING))
-   {
-      query.append(L',');
-      query.append(static_cast<uint32_t>(SAMPLE_ATTR_FLAG_BOUNDED));
-      query.append(L',');
-      query.append(a->lower, L"%.17g");
-      query.append(L',');
-      query.append(a->upper, L"%.17g");
-      query.append(L',');
-   }
-   else
-   {
-      query.append(L",0,0,0,");
-   }
-   query.append(a->completeness, _T("%.17g"));
-   query.append(_T(','));
-   query.append(a->methodId);
-   query.append(_T(')'));
-}
-
-/**
- * Write sample attributes from given request
- */
-static bool WriteSampleAttributes(DB_HANDLE hdb, StringBuffer& query, const DELAYED_IDATA_INSERT *rq)
-{
-   query.clear(false);
-   query.append(_T("INSERT INTO dci_sample_attributes (item_id,sample_timestamp,quality,flags,lower_bound,upper_bound,completeness,method_id) VALUES "));
-   AppendSampleAttributesValues(query, rq);
-   return DBQuery(hdb, query);
-}
-
-/**
- * Replace stored sample described by given request: sample of that DCI with same timestamp and its attributes are
- * deleted, then new ones are written, all in one transaction on calling thread. Request is destroyed by this function.
- */
-static bool ReplaceStoredSample(DELAYED_IDATA_INSERT *rq, DCObjectStorageClass storageClass)
-{
    if (HAIsFenced())
-   {
-      MemFree(rq);
       return false;   // node fenced - no further role-sensitive work
-   }
 
    StringBuffer table(L"idata");
-   StringBuffer timestamp;
+   StringBuffer timestampValue;
    if (!(g_flags & AF_SINGLE_TABLE_PERF_DATA))
    {
       table.append(L'_');
-      table.append(rq->nodeId);
-      timestamp.append(rq->timestamp);
+      table.append(nodeId);
+      timestampValue.append(timestamp);
    }
    else if (g_dbSyntax == DB_SYNTAX_TSDB)
    {
       table.append(L"_sc_");
       table.append(DCObject::getStorageClassName(storageClass));
-      timestamp.append(L"ms_to_timestamptz(");
-      timestamp.append(rq->timestamp);
-      timestamp.append(L')');
+      timestampValue.append(L"ms_to_timestamptz(");
+      timestampValue.append(timestamp);
+      timestampValue.append(L')');
    }
    else
    {
-      timestamp.append(rq->timestamp);
+      timestampValue.append(timestamp);
    }
 
    bool idataLock = ((g_flags & AF_DBWRITER_HK_INTERLOCK) != 0);
@@ -396,28 +299,55 @@ static bool ReplaceStoredSample(DELAYED_IDATA_INSERT *rq, DCObjectStorageClass s
    if (success)
    {
       StringBuffer query(L"DELETE FROM ");
-      query.append(table).append(L" WHERE item_id=").append(rq->dciId).append(L" AND idata_timestamp=").append(timestamp);
+      query.append(table).append(L" WHERE item_id=").append(dciId).append(L" AND idata_timestamp=").append(timestampValue);
       success = DBQuery(hdb, query);
 
       if (success)
       {
          query.clear(false);
-         query.append(L"DELETE FROM dci_sample_attributes WHERE item_id=").append(rq->dciId).append(L" AND sample_timestamp=").append(rq->timestamp);
+         query.append(L"DELETE FROM dci_sample_attributes WHERE item_id=").append(dciId).append(L" AND sample_timestamp=").append(timestamp);
          success = DBQuery(hdb, query);
       }
 
-      if (success && !rq->attributesOnly)
+      if (success && (transformedValue != nullptr))
       {
          query.clear(false);
          query.append(L"INSERT INTO ").append(table).append(L" (item_id,idata_timestamp,idata_value,raw_value) VALUES (")
-            .append(rq->dciId).append(L',').append(timestamp).append(L',')
-            .append(DBPrepareString(hdb, rq->transformedValue)).append(L',')
-            .append(DBPrepareString(hdb, rq->rawValue)).append(L')');
+            .append(dciId).append(L',').append(timestampValue).append(L',')
+            .append(DBPrepareString(hdb, transformedValue)).append(L',')
+            .append(DBPrepareString(hdb, rawValue)).append(L')');
          success = DBQuery(hdb, query);
       }
 
-      if (success && (rq->attributes != nullptr))
-         success = WriteSampleAttributes(hdb, query, rq);
+      if (success && (attributes != nullptr))
+      {
+         query.clear(false);
+         query.append(L"INSERT INTO dci_sample_attributes (item_id,sample_timestamp,quality,flags,lower_bound,upper_bound,completeness,method_id) VALUES (");
+         query.append(dciId);
+         query.append(L',');
+         query.append(timestamp);
+         query.append(L',');
+         query.append(static_cast<int32_t>(attributes->quality));
+         if (attributes->bounded && (attributes->quality != SampleQuality::MISSING))
+         {
+            query.append(L',');
+            query.append(static_cast<uint32_t>(SAMPLE_ATTR_FLAG_BOUNDED));
+            query.append(L',');
+            query.append(attributes->lower, L"%.17g");
+            query.append(L',');
+            query.append(attributes->upper, L"%.17g");
+            query.append(L',');
+         }
+         else
+         {
+            query.append(L",0,0,0,");
+         }
+         query.append(attributes->completeness, L"%.17g");
+         query.append(L',');
+         query.append(attributes->methodId);
+         query.append(L')');
+         success = DBQuery(hdb, query);
+      }
 
       if (success)
          success = DBCommit(hdb);
@@ -429,7 +359,6 @@ static bool ReplaceStoredSample(DELAYED_IDATA_INSERT *rq, DCObjectStorageClass s
    if (idataLock)
       s_idataWriteLock.unlock();
 
-   MemFree(rq);
    return success;
 }
 
@@ -444,7 +373,7 @@ bool ReplaceIDataRecord(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, co
 {
    if ((attributes != nullptr) && attributes->isDefault())
       attributes = nullptr;
-   return ReplaceStoredSample(CreateIDataInsertRequest(timestamp, nodeId, dciId, rawValue, transformedValue, attributes), storageClass);
+   return ReplaceStoredSample(timestamp, nodeId, dciId, rawValue, transformedValue, storageClass, attributes);
 }
 
 /**
@@ -453,9 +382,7 @@ bool ReplaceIDataRecord(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, co
  */
 bool ReplaceSampleAttributes(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, DCObjectStorageClass storageClass, const SampleAttributes& attributes)
 {
-   DELAYED_IDATA_INSERT *rq = CreateIDataInsertRequest(timestamp, nodeId, dciId, L"", L"", &attributes);
-   rq->attributesOnly = true;
-   return ReplaceStoredSample(rq, storageClass);
+   return ReplaceStoredSample(timestamp, nodeId, dciId, nullptr, nullptr, storageClass, &attributes);
 }
 
 /**
@@ -593,11 +520,7 @@ static void IDataWriteThread(IDataWriter *writer)
 
 				// For Oracle preparing statement even for one time execution is preferred
 				// For other databases it will actually slow down inserts
-				if (rq->attributesOnly)
-				{
-				   success = true;
-				}
-				else if (g_dbSyntax == DB_SYNTAX_ORACLE)
+				if (g_dbSyntax == DB_SYNTAX_ORACLE)
 				{
 				   query.append(_T("INSERT INTO idata_")).append(rq->nodeId).append(_T(" (item_id,idata_timestamp,idata_value,raw_value) VALUES (?,?,?,?)"));
                DB_STATEMENT hStmt = DBPrepare(hdb, query);
@@ -631,9 +554,6 @@ static void IDataWriteThread(IDataWriter *writer)
                   .append(_T(')'));
                success = DBQuery(hdb, query);
 				}
-
-				if (success && (rq->attributes != nullptr))
-				   success = WriteSampleAttributes(hdb, query, rq);
 
 				MemFree(rq);
 
@@ -701,24 +621,18 @@ static void IDataWriteThreadSingleTable_Generic(IDataWriter *writer)
          int count = 0;
          while(true)
          {
-            bool success = true;
-            if (!rq->attributesOnly)
-            {
-               query.clear(false);
-               query.append(_T("INSERT INTO idata (item_id,idata_timestamp,idata_value,raw_value) VALUES ("));
-               query.append(rq->dciId);
-               query.append(_T(','));
-               query.append(rq->timestamp);
-               query.append(_T(','));
-               query.append(DBPrepareString(hdb, rq->transformedValue));
-               query.append(_T(','));
-               query.append(DBPrepareString(hdb, rq->rawValue));
-               query.append(_T(')'));
-               success = DBQuery(hdb, query);
-            }
+            query.clear(false);
+            query.append(_T("INSERT INTO idata (item_id,idata_timestamp,idata_value,raw_value) VALUES ("));
+            query.append(rq->dciId);
+            query.append(_T(','));
+            query.append(rq->timestamp);
+            query.append(_T(','));
+            query.append(DBPrepareString(hdb, rq->transformedValue));
+            query.append(_T(','));
+            query.append(DBPrepareString(hdb, rq->rawValue));
+            query.append(_T(')'));
 
-            if (success && (rq->attributes != nullptr))
-               success = WriteSampleAttributes(hdb, query, rq);
+            bool success = DBQuery(hdb, query);
 
             MemFree(rq);
 
@@ -754,23 +668,9 @@ static void IDataWriteThreadSingleTable_Generic(IDataWriter *writer)
  */
 struct PreparedStatement_PostgreSQL
 {
-   TCHAR *statement;             // INSERT into idata table, nullptr if all requests are for sample attributes only
-   TCHAR *attributesStatement;   // INSERT into dci_sample_attributes table, nullptr if there are no samples with attributes
+   TCHAR *statement;
    int32_t numRecords;
 };
-
-/**
- * Execute prepared PostgreSQL INSERT statement and free statement text
- */
-static bool ExecutePreparedStatement_PostgreSQL(DB_HANDLE hdb, PreparedStatement_PostgreSQL *s)
-{
-   bool success = (s->statement != nullptr) ? DBQuery(hdb, s->statement) : true;
-   if (success && (s->attributesStatement != nullptr))
-      success = DBQuery(hdb, s->attributesStatement);
-   MemFree(s->statement);
-   MemFree(s->attributesStatement);
-   return success;
-}
 
 /**
  * Worker thread that prepares INSERT statements for PostgreSQL database
@@ -798,8 +698,6 @@ static void QueryPrepareThread_PostgreSQL(IDataWriter *writer, ObjectQueue<Prepa
    StringBuffer query;
    query.setAllocationStep(65536);
 
-   StringBuffer attributesQuery;
-
    while(true)
    {
       DELAYED_IDATA_INSERT *rq = writer->queue->getOrBlock();
@@ -810,41 +708,27 @@ static void QueryPrepareThread_PostgreSQL(IDataWriter *writer, ObjectQueue<Prepa
          break;   // node fenced - no further role-sensitive work
 
       query.append(queryBase);
-      int count = 0, dataCount = 0, attributesCount = 0;
+      int count = 0;
       while(true)
       {
-         if (rq->attributes != nullptr)
+         query.append((count > 0) ? _T(",(") : _T(" ("), 2);
+         query.append(rq->dciId);
+         if (convertTimestamps)
          {
-            if (attributesCount == 0)
-               attributesQuery.append(L"INSERT INTO dci_sample_attributes (item_id,sample_timestamp,quality,flags,lower_bound,upper_bound,completeness,method_id) VALUES ");
-            else
-               attributesQuery.append(L',');
-            AppendSampleAttributesValues(attributesQuery, rq);
-            attributesCount++;
+            query.append(L",ms_to_timestamptz(", 19);
+            query.append(rq->timestamp);
+            query.append(L"),", 2);
          }
-
-         if (!rq->attributesOnly)
+         else
          {
-            query.append((dataCount > 0) ? _T(",(") : _T(" ("), 2);
-            dataCount++;
-            query.append(rq->dciId);
-            if (convertTimestamps)
-            {
-               query.append(L",ms_to_timestamptz(", 19);
-               query.append(rq->timestamp);
-               query.append(L"),", 2);
-            }
-            else
-            {
-               query.append(L',');
-               query.append(rq->timestamp);
-               query.append(L',');
-            }
-            query.append(DBPrepareString(g_dbDriver, rq->transformedValue));
             query.append(L',');
-            query.append(DBPrepareString(g_dbDriver, rq->rawValue));
-            query.append(L')');
+            query.append(rq->timestamp);
+            query.append(L',');
          }
+         query.append(DBPrepareString(g_dbDriver, rq->transformedValue));
+         query.append(L',');
+         query.append(DBPrepareString(g_dbDriver, rq->rawValue));
+         query.append(L')');
          MemFree(rq);
 
          count++;
@@ -858,25 +742,8 @@ static void QueryPrepareThread_PostgreSQL(IDataWriter *writer, ObjectQueue<Prepa
 
       InterlockedAdd(&writer->pendingRequests, count);
       PreparedStatement_PostgreSQL *s = memoryPool->allocate();
-      if (dataCount > 0)
-      {
-         query.append(L" ON CONFLICT DO NOTHING");
-         s->statement = query.takeBuffer();
-      }
-      else
-      {
-         query.clear(false);
-         s->statement = nullptr;
-      }
-      if (attributesCount > 0)
-      {
-         attributesQuery.append(L" ON CONFLICT DO NOTHING");
-         s->attributesStatement = attributesQuery.takeBuffer();
-      }
-      else
-      {
-         s->attributesStatement = nullptr;
-      }
+      query.append(L" ON CONFLICT DO NOTHING");
+      s->statement = query.takeBuffer();
       s->numRecords = count;
       statementQueue->put(s);
 
@@ -957,7 +824,6 @@ static void IDataWriteThreadSingleTable_PostgreSQL(IDataWriter *writer)
          // noticed the fence (they post their end-of-job indicators after it)
          InterlockedAdd(&writer->pendingRequests, -statement->numRecords);
          MemFree(statement->statement);
-         MemFree(statement->attributesStatement);
          memoryPool.free(statement);
          continue;
       }
@@ -968,8 +834,9 @@ static void IDataWriteThreadSingleTable_PostgreSQL(IDataWriter *writer)
             [writer, statement, &memoryPool] ()
             {
                DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-               ExecutePreparedStatement_PostgreSQL(hdb, statement);
+               DBQuery(hdb, statement->statement);
                InterlockedAdd(&writer->pendingRequests, -statement->numRecords);
+               MemFree(statement->statement);
                memoryPool.free(statement);
                DBConnectionPoolReleaseConnection(hdb);
             });
@@ -985,9 +852,10 @@ static void IDataWriteThreadSingleTable_PostgreSQL(IDataWriter *writer)
             int count = 0;
             while(true)
             {
-               bool success = ExecutePreparedStatement_PostgreSQL(hdb, statement);
+               bool success = DBQuery(hdb, statement->statement);
                count += statement->numRecords;
                InterlockedAdd(&writer->pendingRequests, -statement->numRecords);
+               MemFree(statement->statement);
                memoryPool.free(statement);
 
                if (!success || (count >= maxRecordsPerTxn))
@@ -1002,8 +870,7 @@ static void IDataWriteThreadSingleTable_PostgreSQL(IDataWriter *writer)
          else
          {
             MemFree(statement->statement);
-            MemFree(statement->attributesStatement);
-            memoryPool.free(statement);
+               memoryPool.free(statement);
          }
          DBConnectionPoolReleaseConnection(hdb);
 
@@ -1060,21 +927,13 @@ static void IDataWriteThreadSingleTable_Oracle(IDataWriter *writer)
          DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO idata (item_id,idata_timestamp,idata_value,raw_value) VALUES (?,?,?,?)");
          if (hStmt != nullptr)
          {
-            StringBuffer attributesQuery;
             while(true)
             {
-               bool success = true;
-               if (!rq->attributesOnly)
-               {
-                  DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, rq->dciId);
-                  DBBind(hStmt, 2, DB_SQLTYPE_BIGINT, rq->timestamp);
-                  DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, rq->transformedValue, DB_BIND_STATIC);
-                  DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, rq->rawValue, DB_BIND_STATIC);
-                  success = DBExecute(hStmt);
-               }
-
-               if (success && (rq->attributes != nullptr))
-                  success = WriteSampleAttributes(hdb, attributesQuery, rq);
+               DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, rq->dciId);
+               DBBind(hStmt, 2, DB_SQLTYPE_BIGINT, rq->timestamp);
+               DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, rq->transformedValue, DB_BIND_STATIC);
+               DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, rq->rawValue, DB_BIND_STATIC);
+               bool success = DBExecute(hStmt);
 
                MemFree(rq);
 

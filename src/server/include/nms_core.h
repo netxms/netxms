@@ -2105,12 +2105,10 @@ void SaveObjects(DB_HANDLE hdb, uint32_t watchdogId, bool saveRuntimeData);
 
 void NXCORE_EXPORTABLE QueueSQLRequest(const TCHAR *query);
 void NXCORE_EXPORTABLE QueueSQLRequest(const TCHAR *query, int bindCount, int *sqlTypes, const TCHAR **values);
-void QueueIDataInsert(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const TCHAR *rawValue, const TCHAR *transformedValue,
-      DCObjectStorageClass storageClass, const SampleAttributes *attributes);
+void QueueIDataInsert(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const TCHAR *rawValue, const TCHAR *transformedValue, DCObjectStorageClass storageClass);
 bool ReplaceIDataRecord(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, const wchar_t *rawValue, const wchar_t *transformedValue,
       DCObjectStorageClass storageClass, const SampleAttributes *attributes);  // Intentionally not exported - DCItem::processNewValue is the only producer
 bool ReplaceSampleAttributes(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, DCObjectStorageClass storageClass, const SampleAttributes& attributes);  // Intentionally not exported - DCItem::processNewValue is the only producer
-void QueueSampleAttributesInsert(Timestamp timestamp, uint32_t nodeId, uint32_t dciId, DCObjectStorageClass storageClass, const SampleAttributes& attributes);  // Intentionally not exported - DCItem::processNewValue is the only producer
 void QueueRawDciDataUpdate(Timestamp timestamp, uint32_t dciId, const TCHAR *rawValue, const TCHAR *transformedValue, Timestamp cacheTimestamp, bool anomalyDetected);
 void QueueRawDciDataDelete(uint32_t dciId);
 int64_t GetIDataWriterQueueSize();
