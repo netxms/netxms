@@ -1,6 +1,6 @@
 /* 
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2024 Victor Kirhenshtein
+** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU Lesser General Public License as published
@@ -28,9 +28,9 @@
 /**
  * Internal queue buffer
  */
-struct QueueBuffer
+struct SQueueBuffer
 {
-   QueueBuffer *next;
+   SQueueBuffer *next;
    size_t head;
    size_t tail;
    size_t count;
@@ -66,7 +66,7 @@ SQueueBase::SQueueBase(size_t elementSize, size_t blockSize)
    m_blockCount = 1;
    m_size = 0;
    m_readers = 0;
-   m_head = static_cast<QueueBuffer*>(MemAllocZeroed(sizeof(QueueBuffer) + m_blockSize * elementSize - DECLARED_DATA_SIZE));
+   m_head = static_cast<SQueueBuffer*>(MemAllocZeroed(sizeof(SQueueBuffer) + m_blockSize * elementSize - DECLARED_DATA_SIZE));
    m_tail = m_head;
 }
 
@@ -101,7 +101,7 @@ void SQueueBase::put(const void *element)
    if (m_tail->count == m_blockSize)
    {
       // Allocate new buffer
-      m_tail->next = static_cast<QueueBuffer*>(MemAllocZeroed(sizeof(QueueBuffer) + m_blockSize * m_elementSize - DECLARED_DATA_SIZE));
+      m_tail->next = static_cast<SQueueBuffer*>(MemAllocZeroed(sizeof(SQueueBuffer) + m_blockSize * m_elementSize - DECLARED_DATA_SIZE));
       m_tail = m_tail->next;
       m_blockCount++;
    }
@@ -135,7 +135,7 @@ void SQueueBase::insert(const void *element)
    if (m_head->count == m_blockSize)
    {
       // Allocate new buffer
-      auto newHead = static_cast<QueueBuffer*>(MemAllocZeroed(sizeof(QueueBuffer) + m_blockSize * m_elementSize - DECLARED_DATA_SIZE));
+      auto newHead = static_cast<SQueueBuffer*>(MemAllocZeroed(sizeof(SQueueBuffer) + m_blockSize * m_elementSize - DECLARED_DATA_SIZE));
       newHead->next = m_head;
       m_head = newHead;
       m_blockCount++;

@@ -188,6 +188,11 @@ public:
 };
 
 /**
+ * Internal queue buffer
+ */
+struct SQueueBuffer;
+
+/**
  * Simplified queue that holds POD objects (base implementation for template)
  */
 class LIBNETXMS_EXPORTABLE SQueueBase
@@ -200,8 +205,8 @@ private:
    pthread_mutex_t m_lock;
    pthread_cond_t m_wakeupCondition;
 #endif
-   QueueBuffer *m_head;
-   QueueBuffer *m_tail;
+   SQueueBuffer *m_head;
+   SQueueBuffer *m_tail;
    size_t m_size;
    size_t m_blockSize;
    size_t m_blockCount;
