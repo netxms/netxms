@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2022 Victor Kirhenshtein
+** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU Lesser General Public License as published by
@@ -38,8 +38,8 @@ static Mutex s_driverListLock;
  */
 bool LIBNXDB_EXPORTABLE DBInit()
 {
-	memset(s_drivers, 0, sizeof(s_drivers));
-	return true;
+   memset(s_drivers, 0, sizeof(s_drivers));
+   return true;
 }
 
 /**
@@ -60,7 +60,6 @@ DB_DRIVER LIBNXDB_EXPORTABLE DBLoadDriver(const TCHAR *module, const TCHAR *init
    bool alreadyLoaded = false;
    int position = -1;
    TCHAR szErrorText[256];
-   int i; // have to define it here because otherwise HP aCC complains at goto statements
 
    s_driverListLock.lock();
 
@@ -130,7 +129,7 @@ DB_DRIVER LIBNXDB_EXPORTABLE DBLoadDriver(const TCHAR *module, const TCHAR *init
 		goto failure;
 	}
 
-	for(i = 0; i < MAX_DB_DRIVERS; i++)
+	for(int i = 0; i < MAX_DB_DRIVERS; i++)
 	{
 		if ((s_drivers[i] != nullptr) && (!stricmp(s_drivers[i]->m_name, *driverName)))
 		{

@@ -19,11 +19,7 @@
 #define NMEA_CONVSTR_BUF    (256)
 #define NMEA_TIMEPARSE_BUF  (256)
 
-#if defined(WINCE) || defined(UNDER_CE)
-#   define  NMEA_CE
-#endif
-
-#if defined(WIN32) || defined(NMEA_CE)
+#if defined(WIN32)
 #   define  NMEA_WIN
 #else
 #   define  NMEA_UNI
@@ -41,7 +37,7 @@
 # define NMEA_INLINE    inline
 #endif
 
-#if !defined(NDEBUG) && !defined(NMEA_CE)
+#if !defined(NDEBUG)
 #   include <assert.h>
 #   define NMEA_ASSERT(x)   assert(x)
 #else
