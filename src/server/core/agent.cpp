@@ -27,7 +27,7 @@
 /**
  * Externals
  */
-void EnqueueSNMPTrap(SNMP_PDU *pdu, const InetAddress& srcAddr, int32_t zoneUIN, int srcPort, SNMP_Transport *snmpTransport);
+void EnqueueSNMPTrap(SNMP_PDU *pdu, const InetAddress& srcAddr, int32_t zoneUIN, uint16_t srcPort, SNMP_Transport *snmpTransport);
 bool IsTrapCredentialValidationEnabled(const shared_ptr<Node>& node);
 TrapCredentialCheckResult ValidateTrapCredentials(SNMP_PDU *pdu, SNMP_SecurityContext *securityContext);
 bool ValidateTrapCredentialsForAdditionalAgents(SNMP_PDU *pdu, const shared_ptr<Node>& node);

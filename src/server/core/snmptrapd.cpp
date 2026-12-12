@@ -431,7 +431,7 @@ static void WriterThread()
 /**
  * Enqueue SNMP trap for processing
  */
-void EnqueueSNMPTrap(SNMP_PDU *pdu, const InetAddress& srcAddr, int32_t zoneUIN, int srcPort, SNMP_Transport *snmpTransport)
+void EnqueueSNMPTrap(SNMP_PDU *pdu, const InetAddress& srcAddr, int32_t zoneUIN, uint16_t srcPort, SNMP_Transport *snmpTransport)
 {
    InterlockedIncrement64(&g_snmpTrapsReceived);
 

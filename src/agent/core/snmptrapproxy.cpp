@@ -72,6 +72,14 @@ ConnectionProcessingResult SNMPTrapListener::processDatagram(SOCKET s)
       return CPR_COMPLETED;
    }
 
+   uint16_t sourcePort = 0;
+   if (addr.sa.sa_family == AF_INET)
+      sourcePort = ntohs(addr.sa4.sin_port);
+#ifdef WITH_IPV6
+   if (addr.sa.sa_family == AF_INET6)
+      sourcePort = ntohs(addr.sa6.sin6_port);
+#endif
+
    InetAddress sender = InetAddress::createFromSockaddr(reinterpret_cast<struct sockaddr*>(&addr));
    TCHAR ipAddrStr[64];
 
@@ -88,7 +96,7 @@ ConnectionProcessingResult SNMPTrapListener::processDatagram(SOCKET s)
 
    NXCPMessage *msg = new NXCPMessage(CMD_SNMP_TRAP, GenerateMessageId(), 4); // Use version 4
    msg->setField(VID_IP_ADDRESS, sender);
-   msg->setField(VID_PORT, g_snmpTrapPort);
+   msg->setField(VID_PORT, sourcePort);
    msg->setField(VID_PDU_SIZE, static_cast<uint32_t>(pduLength));
    msg->setField(VID_PDU, m_buffer, pduLength);
    msg->setField(VID_ZONE_UIN, g_zoneUIN);
