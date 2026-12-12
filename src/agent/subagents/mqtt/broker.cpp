@@ -292,7 +292,7 @@ MqttBroker *MqttBroker::createFromConfig(const ConfigEntry *config, StructArray<
                TCHAR tmp[512];
                _tcscpy(tmp, name);
                _tcscat(tmp, _T(".description"));
-               const TCHAR *description = metricRoot->getSubEntryValue(tmp, 0 , _T(""));
+               const TCHAR *description = metricRoot->getSubEntryValue(tmp);
 
                _tcscpy(tmp, name);
                _tcscat(tmp, _T(".dataType"));
@@ -365,7 +365,7 @@ MqttBroker *MqttBroker::createFromConfig(const ConfigEntry *config, StructArray<
                TCHAR tmp[512];
                _tcscpy(tmp, name);
                _tcscat(tmp, _T(".description"));
-               const TCHAR *description = metricRoot->getSubEntryValue(tmp, 0 , _T(""));
+               const TCHAR *description = metricRoot->getSubEntryValue(tmp);
 
                TCHAR listName[MAX_PARAM_NAME];
                if (prefixMetricNames)

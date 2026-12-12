@@ -332,6 +332,7 @@ static inline bool ValidateComponentToken(const AgentComponentToken *token, cons
 #define DCIDESC_AGENT_REJECTEDCONNECTIONS            _T("Agent: rejected connections")
 #define DCIDESC_AGENT_SESSION_AGENTS_COUNT           _T("Agent: connected session agents")
 #define DCIDESC_AGENT_SNMP_ISPROXYENABLED            _T("Check if SNMP proxy is enabled")
+#define DCIDESC_AGENT_SNMP_ISTRAPPROXYENABLED        _T("Check if SNMP trap proxy is enabled")
 #define DCIDESC_AGENT_SNMP_REQUESTS                  _T("Number of SNMP requests sent")
 #define DCIDESC_AGENT_SNMP_RESPONSES                 _T("Number of SNMP responses received")
 #define DCIDESC_AGENT_SNMP_SERVERREQUESTS            _T("Number of SNMP proxy requests received from server")

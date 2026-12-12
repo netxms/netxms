@@ -577,7 +577,7 @@ static NETXMS_SUBAGENT_LIST s_lists[] =
  */
 static NETXMS_SUBAGENT_TABLE s_tables[] =
 {
-   { _T("Oracle.DataFiles(*)"), H_TableQuery, (const TCHAR *)&s_tqDataFiles, _T("SID"), _T("Oracle: data files") },
+   { _T("Oracle.DataFiles(*)"), H_TableQuery, (const TCHAR *)&s_tqDataFiles, _T("NAME"), _T("Oracle: data files") },
    { _T("Oracle.Sessions(*)"), H_TableQuery, (const TCHAR *)&s_tqSessions, _T("SID"), _T("Oracle: open sessions") },
    { _T("Oracle.TableSpaces(*)"), H_TableQuery, (const TCHAR *)&s_tqTableSpaces, _T("NAME"), _T("Oracle: table spaces") }
 };

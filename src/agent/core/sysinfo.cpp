@@ -734,7 +734,7 @@ LONG H_ThreadPoolInfo(const TCHAR *metric, const TCHAR *arg, TCHAR *value, Abstr
 
    ThreadPoolInfo info;
    if (!ThreadPoolGetInfo(poolName, &info))
-      return SYSINFO_RC_UNSUPPORTED;
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
 
    switch(CAST_FROM_POINTER(arg, int))
    {
@@ -816,7 +816,7 @@ LONG H_FileLineCount(const TCHAR *metric, const TCHAR *arg, TCHAR *value, Abstra
    if (fd == -1)
       return SYSINFO_RC_ERROR;
 
-   uint32_t lineCount = 0;
+   uint64_t lineCount = 0;
    char buffer[8192];
    bool hasData = false;
    bool lastCharIsNL = false;
@@ -837,7 +837,7 @@ LONG H_FileLineCount(const TCHAR *metric, const TCHAR *arg, TCHAR *value, Abstra
    if (hasData && !lastCharIsNL)
       lineCount++; // Last line without '\n' char (an empty file has no lines)
 
-   ret_uint(value, lineCount);
+   ret_uint64(value, lineCount);
    return SYSINFO_RC_SUCCESS;
 }
 

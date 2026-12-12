@@ -201,7 +201,7 @@ DataCollectionError GetThreadPoolStat(ThreadPoolStat stat, const TCHAR *param, T
 
    ThreadPoolInfo info;
    if (!ThreadPoolGetInfo(poolName, &info))
-      return DCE_NOT_SUPPORTED;
+      return DCE_NO_SUCH_INSTANCE;
 
    switch(stat)
    {

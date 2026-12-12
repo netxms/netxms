@@ -1708,7 +1708,7 @@ LONG H_SIPRegistrationTestTable(const TCHAR *param, const TCHAR *arg, Table *val
    value->addColumn(_T("LOGIN"), DCI_DT_STRING, _T("Login"));
    value->addColumn(_T("DOMAIN"), DCI_DT_STRING, _T("Domain"));
    value->addColumn(_T("PROXY"), DCI_DT_STRING, _T("Proxy"));
-   value->addColumn(_T("INTERVAL"), DCI_DT_INT, _T("Proxy"));
+   value->addColumn(_T("INTERVAL"), DCI_DT_INT, _T("Interval"));
    value->addColumn(_T("STATUS"), DCI_DT_INT, _T("Status"));
    value->addColumn(_T("STATUS_TEXT"), DCI_DT_STRING, _T("Status Text"));
    value->addColumn(_T("ELAPSED_TIME"), DCI_DT_INT, _T("Elapsed Time"));
@@ -1723,7 +1723,7 @@ LONG H_SIPRegistrationTestTable(const TCHAR *param, const TCHAR *arg, Table *val
       value->set(1, t->getLogin());
       value->set(2, t->getDomain());
       value->set(3, t->getProxy());
-      value->set(4, t->getInterval());
+      value->set(4, t->getInterval() / 1000);
       value->set(5, t->getStatus());
       value->set(6, CodeToText(t->getStatus(), s_sipStatusCodes));
       value->set(7, t->getElapsedTime());

@@ -393,17 +393,17 @@ static NETXMS_SUBAGENT_TABLE s_tables[] =
    { _T("EnduroX.Clients"), H_ClientsTable, NULL, _T("ID"), _T("Enduro/X clients") },
    { _T("EnduroX.Machines"), H_MachinesTable, NULL, _T("ID"), _T("Enduro/X machines") },
    { _T("EnduroX.Queues"), H_QueuesTable, NULL, _T("NAME"), _T("Enduro/X queues") },
-   { _T("EnduroX.ServerInstances"), H_ServerInstancesTable, NULL, _T("ID"), _T("Enduro/X server instances") },
-   { _T("EnduroX.Servers"), H_ServersTable, NULL, _T("BASE_ID"), _T("Enduro/X servers") },
-   { _T("EnduroX.ServiceGroups"), H_ServiceGroupsTable, NULL, _T("SVCNAME,SRVGROUP"), _T("Enduro/X service groups") },
+   { _T("EnduroX.ServerInstances"), H_ServerInstancesTable, NULL, _T("GROUP_ID,ID"), _T("Enduro/X server instances") },
+   { _T("EnduroX.Servers"), H_ServersTable, NULL, _T("GROUP_ID,BASE_ID"), _T("Enduro/X servers") },
+   { _T("EnduroX.ServiceGroups"), H_ServiceGroupsTable, NULL, _T("SVCNAME,SRVGROUP,LMID"), _T("Enduro/X service groups") },
    { _T("EnduroX.Services"), H_ServicesTable, NULL, _T("NAME"), _T("Enduro/X services") }
 #else
    { _T("Tuxedo.Clients"), H_ClientsTable, NULL, _T("ID"), _T("Tuxedo clients") },
    { _T("Tuxedo.Machines"), H_MachinesTable, NULL, _T("ID"), _T("Tuxedo machines") },
    { _T("Tuxedo.Queues"), H_QueuesTable, NULL, _T("NAME"), _T("Tuxedo queues") },
-   { _T("Tuxedo.ServerInstances"), H_ServerInstancesTable, NULL, _T("ID"), _T("Tuxedo server instances") },
-   { _T("Tuxedo.Servers"), H_ServersTable, NULL, _T("BASE_ID"), _T("Tuxedo servers") },
-   { _T("Tuxedo.ServiceGroups"), H_ServiceGroupsTable, NULL, _T("SVCNAME,SRVGROUP"), _T("Tuxedo service groups") },
+   { _T("Tuxedo.ServerInstances"), H_ServerInstancesTable, NULL, _T("GROUP_ID,ID"), _T("Tuxedo server instances") },
+   { _T("Tuxedo.Servers"), H_ServersTable, NULL, _T("GROUP_ID,BASE_ID"), _T("Tuxedo servers") },
+   { _T("Tuxedo.ServiceGroups"), H_ServiceGroupsTable, NULL, _T("SVCNAME,SRVGROUP,LMID"), _T("Tuxedo service groups") },
    { _T("Tuxedo.Services"), H_ServicesTable, NULL, _T("NAME"), _T("Tuxedo services") }
 #endif
 };
