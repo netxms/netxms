@@ -517,7 +517,7 @@ public class BaseFileViewer extends Composite
    {
       String ps = filterText(escapeFilter.filter(lineEndNormalizer.normalize(s)));
       if (ps.isEmpty())
-         return; // StyledText.append() adds a line offset even for empty text (issue #4271)
+         return;
       text.append(ps);
 
       if (lineCountLimit > 0)

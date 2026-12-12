@@ -640,7 +640,7 @@ public class StyledText extends Composite
     */
    protected void updateLineOffsets(int startPos)
    {
-      if ((startPos == 0) || (content.charAt(startPos - 1) == '\n'))
+      if ((startPos == 0) && lineOffsets.isEmpty())
          lineOffsets.add(startPos);
 
       int lineStartPos = startPos;
@@ -666,7 +666,7 @@ public class StyledText extends Composite
          return;
       }
 
-      if ((startPos == 0) || (content.charAt(startPos - 1) == '\n'))
+      if ((startPos == 0) && lineOffsets.isEmpty())
          lineOffsets.add(startPos);
 
       StringBuilder line = new StringBuilder();
