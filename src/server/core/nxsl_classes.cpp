@@ -7891,7 +7891,7 @@ NXSL_METHOD_DEFINITION(Event, getParameter)
       return NXSL_ERR_NOT_STRING;
 
    Event *event = static_cast<Event*>(object->getData());
-   const TCHAR *value = argv[0]->isInteger() ? event->getParameter(argv[0]->getValueAsInt32()) : event->getNamedParameter(argv[0]->getValueAsCString());
+   const TCHAR *value = argv[0]->isInteger() ? event->getParameter(argv[0]->getValueAsInt32() - 1) : event->getNamedParameter(argv[0]->getValueAsCString());
    *result = (value != nullptr) ? vm->createValue(value) : vm->createValue();
    return 0;
 }
