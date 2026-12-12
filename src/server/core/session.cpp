@@ -8062,8 +8062,8 @@ void ClientSession::resolveAlarm(const NXCPMessage& request, bool terminate)
    }
    if (object != nullptr)
    {
-      // User should have "terminate alarm" right to the object
-      if (object->checkAccessRights(m_userId, OBJECT_ACCESS_TERM_ALARMS))
+      // User should have "terminate alarms" right to the object for terminate and "update alarms" right for resolve
+      if (object->checkAccessRights(m_userId, terminate ? OBJECT_ACCESS_TERM_ALARMS : OBJECT_ACCESS_UPDATE_ALARMS))
       {
          response.setField(VID_RCC,
             byHelpdeskRef ?
