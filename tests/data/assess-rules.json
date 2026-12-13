@@ -14,7 +14,8 @@
     {"id": "WEAK-MODEL", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "models": [{"type": "product_name", "pattern": "*EX43*"}]}]},
     {"id": "TWO-ENTRIES", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}, {"aid": "a2", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
     {"id": "OTHER-PLATFORM", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "acme-os", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
-    {"id": "WITHDRAWN", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}], "withdrawn": true}
+    {"id": "WITHDRAWN", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}], "withdrawn": true},
+    {"id": "plain", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "A1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}]}
   ],
   "validation": [
     {"comment": "Minimal rule: enabled when flag is omitted", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": true, "supported": true},
@@ -121,7 +122,8 @@
         {"comment": "Rule that cannot be evaluated for the object: unknown, with reason of the condition", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productName": "EX4300-48T"}, "unknownAttributes": ["productCode"]}, "record": "WEAK-MODEL", "aid": "a1", "result": "unknown", "reason": "attribute-not-available", "confidence": "possible", "rules": [{"rule": "acme:WEAK-MODEL:a1:code", "result": "unknown"}]},
         {"comment": "Rule applies to its entry only: first entry has none", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "TWO-ENTRIES", "aid": "a1", "result": "fail", "confidence": "exact", "rules": []},
         {"comment": "Rule applies to its entry only: second entry has one", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "TWO-ENTRIES", "aid": "a2", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:TWO-ENTRIES:a2:jweb", "result": "false"}]},
-        {"comment": "Entry on a platform defined by the bundle", "subject": {"firmware": [{"platform": "acme-os", "version": "1.0"}], "attributes": {"customAttribute:jweb": "off"}}, "record": "OTHER-PLATFORM", "aid": "a1", "result": "pass", "confidence": "exact"}
+        {"comment": "Entry on a platform defined by the bundle", "subject": {"firmware": [{"platform": "acme-os", "version": "1.0"}], "attributes": {"customAttribute:jweb": "off"}}, "record": "OTHER-PLATFORM", "aid": "a1", "result": "pass", "confidence": "exact"},
+        {"comment": "IDs of records and entries are case sensitive: rule for PLAIN a1 is not a rule for plain A1", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "plain", "aid": "A1", "result": "fail", "confidence": "exact", "rules": []}
       ]
     },
     {

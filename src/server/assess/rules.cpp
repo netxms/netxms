@@ -190,6 +190,8 @@ static int CompareMembers(const AdvisoryRuleSetMember **m1, const AdvisoryRuleSe
  */
 AdvisoryRuleSet::AdvisoryRuleSet() : m_members(0, 16, Ownership::True), m_index(Ownership::True), m_digests(Ownership::True)
 {
+   m_index.setIgnoreCase(false);
+   m_digests.setIgnoreCase(false);
    m_activeCount = 0;
 }
 
@@ -199,6 +201,9 @@ AdvisoryRuleSet::AdvisoryRuleSet() : m_members(0, 16, Ownership::True), m_index(
 AdvisoryRuleSet::AdvisoryRuleSet(const AdvisoryDataset& dataset, const SharedObjectArray<AdvisoryRule>& bundleRules, const SharedObjectArray<AdvisoryRule>& localRules) :
    m_members(bundleRules.size() + localRules.size(), 16, Ownership::True), m_index(Ownership::True), m_digests(Ownership::True)
 {
+   // IDs of vulnerability records and affects entries are case sensitive
+   m_index.setIgnoreCase(false);
+   m_digests.setIgnoreCase(false);
    m_activeCount = 0;
 
    StringSet localIds;
