@@ -29,6 +29,7 @@
 NXSL_Library::NXSL_Library() : m_mutex(MutexType::FAST)
 {
    m_scriptList = new ObjectArray<NXSL_LibraryScript>(16, 16, Ownership::True);
+   m_stdlib = nullptr;
 }
 
 /**
@@ -45,7 +46,20 @@ NXSL_Library::~NXSL_Library()
 bool NXSL_Library::addScript(NXSL_LibraryScript *script)
 {
    m_scriptList->add(script);
+   if ((m_stdlib == nullptr) && !_tcsicmp(script->getName(), NXSL_STDLIB_NAME))
+      m_stdlib = script;
    return true;
+}
+
+/**
+ * Delete script at given position in script list
+ */
+void NXSL_Library::deleteInternal(int index)
+{
+   bool stdlib = (m_scriptList->get(index) == m_stdlib);
+   m_scriptList->remove(index);
+   if (stdlib)
+      m_stdlib = findScript(NXSL_STDLIB_NAME);
 }
 
 /**
@@ -56,7 +70,7 @@ void NXSL_Library::deleteScript(const TCHAR *pszName)
    for(int i = 0; i < m_scriptList->size(); i++)
       if (!_tcsicmp(m_scriptList->get(i)->getName(), pszName))
       {
-         m_scriptList->remove(i);
+         deleteInternal(i);
          break;
       }
 }
@@ -69,7 +83,7 @@ void NXSL_Library::deleteScript(uint32_t id)
    for(int i = 0; i < m_scriptList->size(); i++)
       if (m_scriptList->get(i)->getId() == id)
       {
-         m_scriptList->remove(i);
+         deleteInternal(i);
          break;
       }
 }

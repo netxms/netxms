@@ -536,6 +536,23 @@ bool NXSL_Environment::loadModule(NXSL_VM *vm, const NXSL_ModuleImport *importIn
 }
 
 /**
+ * Load script with name "stdlib" from script library into VM as module with all its functions imported.
+ * Does nothing if environment has no library or library has no valid script with that name.
+ */
+void NXSL_Environment::loadStdlib(NXSL_VM *vm)
+{
+   if (m_library == nullptr)
+      return;
+
+   NXSL_Program *stdlib = m_library->getStdlib();
+   if (stdlib != nullptr)
+   {
+      static const NXSL_ModuleImport importInfo = { NXSL_STDLIB_NAME, 0, MODULE_IMPORT_FULL };
+      vm->loadModule(stdlib, &importInfo);
+   }
+}
+
+/**
  * Write trace message
  * Default implementation does nothing
  */

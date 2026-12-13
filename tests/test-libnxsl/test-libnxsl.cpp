@@ -388,6 +388,76 @@ static void TestSwitchMemoryUsage()
    EndTest();
 }
 
+/**
+ * Run inline script in environment that uses given script library and return its integer result (-1 on any failure)
+ */
+static int32_t RunScriptWithLibrary(NXSL_Library *library, const char *source)
+{
+   NXSL_Environment *env = new NXSL_Environment();
+   env->setLibrary(library);
+
+   NXSL_CompilationDiagnostic compileDiag;
+   NXSL_VM *vm = NXSLCompileAndCreateVM(source, env, &compileDiag);
+   if (vm == nullptr)
+      return -1;
+
+   int32_t result = -1;
+   if (vm->run() && (vm->getResult() != nullptr) && vm->getResult()->isInteger())
+      result = vm->getResult()->getValueAsInt32();
+   delete vm;
+   return result;
+}
+
+/**
+ * Add script to library
+ */
+static void AddLibraryScript(NXSL_Library *library, uint32_t id, const TCHAR *name, const TCHAR *source)
+{
+   NXSL_Environment env;
+   auto script = new NXSL_LibraryScript(id, uuid::generate(), name, MemCopyString(source), &env);
+   AssertTrue(script->isValid());
+   library->addScript(script);
+}
+
+/**
+ * Test loading of library script "stdlib" into every VM
+ */
+static void TestStdlib()
+{
+   static const char *script = "return StdlibTestFunction(21);";
+
+   StartTest(_T("Library script \"stdlib\" is loaded into every VM"));
+   NXSL_Library library;
+   AddLibraryScript(&library, 1, _T("other"), _T("function StdlibTestFunction(x) { return x * 100; }"));
+   AssertEquals(RunScriptWithLibrary(&library, script), -1);
+
+   AddLibraryScript(&library, 2, _T("stdlib"), _T("function StdlibTestFunction(x) { return x * 2; }"));
+   AssertEquals(RunScriptWithLibrary(&library, script), 42);
+   AssertEquals(RunScriptWithLibrary(&library, "return stdlib::StdlibTestFunction(4);"), 8);
+   AssertEquals(RunScriptWithLibrary(&library, "import stdlib;\nreturn StdlibTestFunction(5);"), 10);
+   EndTest();
+
+   StartTest(_T("Library script \"stdlib\" - replace"));
+   library.deleteScript(2);
+   library.addScript(new NXSL_LibraryScript());   // Invalid entry with empty name should not be picked up
+   AddLibraryScript(&library, 3, _T("stdlib"), _T("function StdlibTestFunction(x) { return x * 3; }"));
+   AssertEquals(RunScriptWithLibrary(&library, script), 63);
+   EndTest();
+
+   StartTest(_T("Library script \"stdlib\" - duplicate name"));
+   AddLibraryScript(&library, 4, _T("StdLib"), _T("function StdlibTestFunction(x) { return x * 4; }"));
+   AssertEquals(RunScriptWithLibrary(&library, script), 63);   // First script with that name is used
+   library.deleteScript(3);
+   AssertEquals(RunScriptWithLibrary(&library, script), 84);
+   EndTest();
+
+   StartTest(_T("Library script \"stdlib\" - delete"));
+   library.deleteScript(_T("STDLIB"));
+   AssertEquals(RunScriptWithLibrary(&library, script), -1);
+   AssertEquals(RunScriptWithLibrary(&library, "return 7;"), 7);
+   EndTest();
+}
+
 int main(int argc, char *argv[])
 {
    InitNetXMSProcess(true);
@@ -422,6 +492,7 @@ int main(int argc, char *argv[])
    TestStop();
    TestFileIOAccessControl();
    TestSwitchMemoryUsage();
+   TestStdlib();
    RunTestScript(_T("addr.nxsl"));
    RunTestScript(_T("arrays.nxsl"));
    RunTestScript(_T("base64.nxsl"));

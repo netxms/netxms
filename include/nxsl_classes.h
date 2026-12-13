@@ -1093,6 +1093,7 @@ public:
    void registerModuleSet(size_t count, const NXSL_ExtModule *list);
 
    bool loadModule(NXSL_VM *vm, const NXSL_ModuleImport *importInfo);
+   void loadStdlib(NXSL_VM *vm);
 };
 
 /**
@@ -1308,8 +1309,9 @@ class LIBNXSL_EXPORTABLE NXSL_Library
 private:
    ObjectArray<NXSL_LibraryScript> *m_scriptList;
    Mutex m_mutex;
+   NXSL_LibraryScript *m_stdlib;  // Script that is loaded into every VM as module "stdlib" (first script with that name)
 
-   void deleteInternal(int nIndex);
+   void deleteInternal(int index);
 
 public:
    NXSL_Library();
@@ -1322,6 +1324,7 @@ public:
    void deleteScript(const TCHAR *name);
    void deleteScript(uint32_t id);
    NXSL_Program *findNxslProgram(const TCHAR *name);
+   NXSL_Program *getStdlib() const { return (m_stdlib != nullptr) ? m_stdlib->getProgram() : nullptr; }
    NXSL_LibraryScript *findScript(uint32_t id);
    NXSL_LibraryScript *findScript(const TCHAR *name);
    StringList *getScriptDependencies(const TCHAR *name);

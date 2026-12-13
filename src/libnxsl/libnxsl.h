@@ -41,6 +41,11 @@ typedef void *yyscan_t;
 #define MAX_STRING_SIZE    8192
 
 /**
+ * Name of library script that is loaded into every VM as module
+ */
+#define NXSL_STDLIB_NAME   _T("stdlib")
+
+/**
  * Check if file I/O functions are permitted by VM's security context
  */
 static inline bool CheckFileIOAccess(NXSL_VM *vm)
