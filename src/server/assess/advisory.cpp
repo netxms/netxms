@@ -876,7 +876,7 @@ void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, con
       [&prefix, &dataset, &ids, report, rules] (json_t *json, StringBuffer *error)
       {
          StringBuffer reason;
-         AdvisoryRule *rule = AdvisoryRule::parse(json, false, &reason);
+         AdvisoryRule *rule = AdvisoryRule::parse(json, AdvisoryRuleOrigin::BUNDLE, &reason);
          if (rule == nullptr)
          {
             const char *id = json_object_get_string_utf8(json, "rule_id", "");

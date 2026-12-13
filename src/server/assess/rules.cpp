@@ -55,7 +55,7 @@ AdvisoryRule::AdvisoryRule()
 {
    m_revision = 0;
    m_enabled = true;
-   m_local = false;
+   m_origin = AdvisoryRuleOrigin::BUNDLE;
    m_condition = nullptr;
    m_json = nullptr;
    memset(m_digest, 0, SHA256_DIGEST_SIZE);
@@ -73,10 +73,10 @@ AdvisoryRule::~AdvisoryRule()
 /**
  * Parse rule definition. Returns nullptr and sets error text if definition is not a valid rule. Rule with
  * condition that cannot be parsed is still a rule (bundle can be made for newer server that knows more kinds
- * of conditions): it is returned as not supported, with the reason kept in the rule. Local rule can use
- * scripts in its condition, rule of a bundle cannot.
+ * of conditions): it is returned as not supported, with the reason kept in the rule. Rule defined on this
+ * server can use scripts in its condition; rule of a bundle and local copy of it cannot.
  */
-AdvisoryRule *AdvisoryRule::parse(json_t *definition, bool local, StringBuffer *error)
+AdvisoryRule *AdvisoryRule::parse(json_t *definition, AdvisoryRuleOrigin origin, StringBuffer *error)
 {
    if (!json_is_object(definition))
    {
@@ -139,18 +139,19 @@ AdvisoryRule *AdvisoryRule::parse(json_t *definition, bool local, StringBuffer *
    rule->m_recordId = String(recordId, "utf8");
    rule->m_aid = String(aid, "utf8");
    rule->m_enabled = (enabled == nullptr) || json_is_true(enabled);
-   rule->m_local = local;
+   rule->m_origin = origin;
    rule->m_json = json_incref(definition);
 
    StringBuffer conditionError;
-   rule->m_condition = AssessmentCondition::parse(condition, local, &conditionError);
+   rule->m_condition = AssessmentCondition::parse(condition, origin == AdvisoryRuleOrigin::LOCAL, &conditionError);
    rule->m_conditionError = conditionError;
 
    char *text = json_dumps(definition, JSON_COMPACT | JSON_SORT_KEYS);
    SHA256_STATE state;
    SHA256Init(&state);
    SHA256Update(&state, text, strlen(text));
-   SHA256Update(&state, local ? "L" : "B", 1);
+   static const char originCodes[] = { 'B', 'L', 'C' };
+   SHA256Update(&state, &originCodes[static_cast<int>(origin)], 1);
    SHA256Final(&state, rule->m_digest);
    MemFree(text);
    return rule;

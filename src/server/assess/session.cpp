@@ -370,19 +370,23 @@ static void SetSuppression(const NXCPMessage& request, NXCPMessage *response, Cl
    }
 
    int32_t componentIndex = request.getFieldAsInt32(VID_COMPONENT_INDEX);
-   bool success;
+   bool success, changed;
    if (suppress)
    {
       wchar_t *comments = request.getFieldAsString(VID_COMMENTS);
-      success = SuppressFinding(object->getId(), componentIndex, sourceType, sourceId, sourceSubId, session->getUserId(), CHECK_NULL_EX(comments));
+      success = changed = SuppressFinding(object->getId(), componentIndex, sourceType, sourceId, sourceSubId, session->getUserId(), CHECK_NULL_EX(comments));
       MemFree(comments);
    }
    else
    {
-      success = UnsuppressFinding(object->getId(), componentIndex, sourceType, sourceId, sourceSubId);
+      // Finding that is not suppressed is not an error (suppression of all affects entries of a vulnerability record
+      // can be removed by request for another entry of the same record), but nothing was changed
+      PolicyOperationResult result = UnsuppressFinding(object->getId(), componentIndex, sourceType, sourceId, sourceSubId);
+      changed = (result == PolicyOperationResult::SUCCESS);
+      success = changed || (result == PolicyOperationResult::NOT_FOUND);
    }
    response->setField(VID_RCC, success ? RCC_SUCCESS : RCC_DB_FAILURE);
-   if (success)
+   if (changed)
    {
       const wchar_t *sourceName = (sourceType == FindingSourceType::POLICY) ? L"compliance policy" : L"vulnerability record";
       session->writeAuditLog(AUDIT_OBJECTS, true, object->getId(), suppress ? L"Assessment finding of %s \"%s\" suppressed" :

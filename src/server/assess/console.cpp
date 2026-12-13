@@ -328,10 +328,24 @@ static void HandleSuppressCommand(ServerConsole *console, const wchar_t *arg, bo
       return;
    }
 
-   bool success = suppress ?
-      SuppressFinding(object->getId(), -1, sourceType, sourceId, L"", 0, StringBuffer(arg).trim()) :
-      UnsuppressFinding(object->getId(), -1, sourceType, sourceId, L"");
-   console->print(success ? L"Done\n" : L"Database failure\n");
+   if (suppress)
+   {
+      console->print(SuppressFinding(object->getId(), -1, sourceType, sourceId, L"", 0, StringBuffer(arg).trim()) ? L"Done\n" : L"Database failure\n");
+      return;
+   }
+
+   switch(UnsuppressFinding(object->getId(), -1, sourceType, sourceId, L""))
+   {
+      case PolicyOperationResult::SUCCESS:
+         console->print(L"Done\n");
+         break;
+      case PolicyOperationResult::NOT_FOUND:
+         console->print(L"Findings of this source are not suppressed for the object\n");
+         break;
+      default:
+         console->print(L"Database failure\n");
+         break;
+   }
 }
 
 /**

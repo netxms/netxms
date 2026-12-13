@@ -363,7 +363,9 @@ DataCollectionError GetAssessmentTable(DataCollectionTarget *object, const wchar
       return DCE_COLLECTION_ERROR;
 
    auto table = make_shared<Table>();
-   table->addColumn(L"SOURCE_ID", DCI_DT_STRING, L"Policy ID", true);
+   table->addColumn(L"SOURCE_TYPE", DCI_DT_STRING, L"Source type", true);
+   table->addColumn(L"SOURCE_ID", DCI_DT_STRING, L"Source ID", true);
+   table->addColumn(L"SOURCE_SUB_ID", DCI_DT_STRING, L"Source sub-ID", true);
    table->addColumn(L"TITLE", DCI_DT_STRING, L"Title");
    table->addColumn(L"STATE", DCI_DT_STRING, L"State");
    table->addColumn(L"RESULT", DCI_DT_STRING, L"Result");
@@ -377,16 +379,18 @@ DataCollectionError GetAssessmentTable(DataCollectionTarget *object, const wchar
    {
       const FindingDetails *d = details.get(i);
       table->addRow();
-      table->set(0, d->finding.sourceId);
-      table->set(1, d->title);
-      table->set(2, FindingStateName(d->state));
-      table->set(3, FindingResultName(d->finding.result));
-      table->set(4, d->finding.severity);
-      table->set(5, d->reason);
-      table->set(6, (d->state == FindingState::SUPPRESSED) ? 1 : 0);
-      table->set(7, static_cast<int64_t>(d->finding.firstSeen));
-      table->set(8, static_cast<int64_t>(d->finding.lastChanged));
-      table->set(9, static_cast<int64_t>(d->finding.lastEvaluated));
+      table->set(0, FindingSourceTypeName(d->finding.sourceType));
+      table->set(1, d->finding.sourceId);
+      table->set(2, d->finding.sourceSubId);
+      table->set(3, d->title);
+      table->set(4, FindingStateName(d->state));
+      table->set(5, FindingResultName(d->finding.result));
+      table->set(6, d->finding.severity);
+      table->set(7, d->reason);
+      table->set(8, (d->state == FindingState::SUPPRESSED) ? 1 : 0);
+      table->set(9, static_cast<int64_t>(d->finding.firstSeen));
+      table->set(10, static_cast<int64_t>(d->finding.lastChanged));
+      table->set(11, static_cast<int64_t>(d->finding.lastEvaluated));
    }
    *value = table;
    return DCE_SUCCESS;
@@ -1082,13 +1086,15 @@ static void BindSuppressionKey(DB_STATEMENT hStmt, int pos, uint32_t objectId, i
 }
 
 /**
- * Delete suppression records for given object and finding source
+ * Delete suppression records for given object and finding source: with sub-ID, record for that sub-ID;
+ * without sub-ID, all records of the source (record without sub-ID covers all sub-IDs of the source).
  */
 static bool DeleteSuppression(DB_HANDLE hdb, uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId)
 {
    // Empty sub-ID is stored as NULL by some databases, so it cannot be compared with bound value
-   StringBuffer query(L"DELETE FROM assess_suppressions WHERE object_id=? AND component_index=? AND source_type=? AND source_id=? AND ");
-   query.append((*sourceSubId != 0) ? L"source_sub_id=?" : L"(source_sub_id IS NULL OR source_sub_id='')");
+   StringBuffer query(L"DELETE FROM assess_suppressions WHERE object_id=? AND component_index=? AND source_type=? AND source_id=?");
+   if (*sourceSubId != 0)
+      query.append(L" AND source_sub_id=?");
    DB_STATEMENT hStmt = DBPrepare(hdb, query);
    if (hStmt == nullptr)
       return false;
@@ -1199,15 +1205,48 @@ bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceTyp
 }
 
 /**
- * Remove suppression of finding source for an object
+ * Remove suppression of finding source for an object. With sub-ID, suppression of that sub-ID and suppression
+ * of all sub-IDs of the source are removed (the latter is what keeps the finding suppressed if it was set for
+ * the source as a whole); without sub-ID, all suppressions of the source. Returns NOT_FOUND if there is
+ * nothing to remove.
  */
-bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId)
+PolicyOperationResult UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   ObjectArray<FindingSuppression> suppressions(0, 8, Ownership::True);
+   if (!LoadObjectSuppressions(hdb, objectId, &suppressions))
+   {
+      DBConnectionPoolReleaseConnection(hdb);
+      return PolicyOperationResult::DB_FAILURE;
+   }
+
+   IntegerArray<uint32_t> ids;
+   for(int i = 0; i < suppressions.size(); i++)
+   {
+      const FindingSuppression *s = suppressions.get(i);
+      if ((s->componentIndex == componentIndex) && (s->sourceType == sourceType) && !wcscmp(s->sourceId, sourceId) &&
+          ((*sourceSubId == 0) || (s->sourceSubId[0] == 0) || !wcscmp(s->sourceSubId, sourceSubId)))
+         ids.add(s->id);
+   }
+   if (ids.isEmpty())
+   {
+      DBConnectionPoolReleaseConnection(hdb);
+      return PolicyOperationResult::NOT_FOUND;
+   }
+
    AssessmentFinding before;
    FindingState stateBefore;
    bool findingExists = GetFindingWithState(hdb, objectId, componentIndex, sourceType, sourceId, sourceSubId, &before, &stateBefore);
-   bool success = DeleteSuppression(hdb, objectId, componentIndex, sourceType, sourceId, sourceSubId);
+   bool success = DBBegin(hdb);
+   if (success)
+   {
+      for(int i = 0; success && (i < ids.size()); i++)
+         success = ExecuteQueryOnObject(hdb, ids.get(i), L"DELETE FROM assess_suppressions WHERE id=?");
+      if (success)
+         success = DBCommit(hdb);
+      else
+         DBRollback(hdb);
+   }
    if (success && findingExists)
       ReportSuppressionChange(hdb, before, stateBefore);
    DBConnectionPoolReleaseConnection(hdb);
@@ -1217,5 +1256,5 @@ bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceT
       if (object != nullptr)
          NotifyOnFindingsChange(object);
    }
-   return success;
+   return success ? PolicyOperationResult::SUCCESS : PolicyOperationResult::DB_FAILURE;
 }

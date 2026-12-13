@@ -252,7 +252,7 @@ bool LoadPolicyFindingDetails(const wchar_t *policyId, ObjectArray<FindingDetail
 bool DeleteSuppressionsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
 FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const ObjectArray<FindingSuppression>& suppressions);
 bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments);
-bool UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId);
+PolicyOperationResult UnsuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId);
 
 /**
  * Object evaluated by dry run

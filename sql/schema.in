@@ -4461,12 +4461,12 @@ CREATE TABLE vuln_enrichment
 
 /**
  * Advisory rules: conditions that tell if a vulnerability applies to an object that runs affected firmware.
- * Local rule replaces rule of the bundle with the same ID.
+ * Local rule or local copy of bundle rule replaces rule of the bundle with the same ID.
  */
 CREATE TABLE vuln_rules
 (
    rule_id varchar(127) not null,
-   origin char(1) not null,  // 0 = advisory bundle, 1 = local
+   origin char(1) not null,  // 0 = advisory bundle, 1 = local, 2 = local copy of bundle rule
    rev integer not null,
    record_id varchar(127) not null,
    aid varchar(127) not null,

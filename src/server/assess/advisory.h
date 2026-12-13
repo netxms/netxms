@@ -271,6 +271,16 @@ public:
 };
 
 /**
+ * Origin of advisory rule (stored in database as digit)
+ */
+enum class AdvisoryRuleOrigin
+{
+   BUNDLE = 0,       // Rule of advisory bundle
+   LOCAL = 1,        // Rule defined on this server
+   LOCAL_COPY = 2    // Copy of bundle rule made on this server to change its state
+};
+
+/**
  * Advisory rule: condition that tells if vulnerability applies to an object that runs affected firmware
  * (feature in use, configuration present). Rule targets one affects entry of a vulnerability record.
  * Rule objects are never changed after creation.
@@ -283,7 +293,7 @@ private:
    MutableString m_recordId;
    MutableString m_aid;
    bool m_enabled;
-   bool m_local;                       // Defined on this server (not by advisory bundle)
+   AdvisoryRuleOrigin m_origin;
    AssessmentCondition *m_condition;   // nullptr if this server cannot evaluate the condition
    MutableString m_conditionError;     // Why the condition cannot be evaluated
    json_t *m_json;
@@ -299,7 +309,8 @@ public:
    const wchar_t *getRecordId() const { return m_recordId; }
    const wchar_t *getAid() const { return m_aid; }
    bool isEnabled() const { return m_enabled; }
-   bool isLocal() const { return m_local; }
+   AdvisoryRuleOrigin getOrigin() const { return m_origin; }
+   bool isLocal() const { return m_origin != AdvisoryRuleOrigin::BUNDLE; }   // Stored on this server, used in place of bundle rule with the same ID
    bool isSupported() const { return m_condition != nullptr; }
    const wchar_t *getConditionError() const { return m_conditionError; }
    json_t *getJson() const { return m_json; }
@@ -307,7 +318,7 @@ public:
 
    ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const;
 
-   static AdvisoryRule *parse(json_t *definition, bool local, StringBuffer *error);
+   static AdvisoryRule *parse(json_t *definition, AdvisoryRuleOrigin origin, StringBuffer *error);
 };
 
 /**

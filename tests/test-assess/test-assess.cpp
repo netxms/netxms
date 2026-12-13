@@ -943,7 +943,7 @@ static void ParseTestRules(json_t *list, bool local, SharedObjectArray<AdvisoryR
    json_array_foreach(list, i, element)
    {
       StringBuffer error;
-      AdvisoryRule *rule = AdvisoryRule::parse(element, local, &error);
+      AdvisoryRule *rule = AdvisoryRule::parse(element, local ? AdvisoryRuleOrigin::LOCAL : AdvisoryRuleOrigin::BUNDLE, &error);
       if (rule == nullptr)
          FailVector(L"Rule set", i, element, error);
       rules->add(shared_ptr<AdvisoryRule>(rule));
@@ -962,7 +962,7 @@ static shared_ptr<AdvisoryRule> CreateTestRule(const char *id, const char *recor
    json_t *json = json_loads(text, 0, &jsonError);
    AssertNotNull(json);
    StringBuffer error;
-   AdvisoryRule *rule = AdvisoryRule::parse(json, local, &error);
+   AdvisoryRule *rule = AdvisoryRule::parse(json, local ? AdvisoryRuleOrigin::LOCAL : AdvisoryRuleOrigin::BUNDLE, &error);
    json_decref(json);
    AssertNotNull(rule);
    return shared_ptr<AdvisoryRule>(rule);
@@ -1024,7 +1024,7 @@ static void TestAdvisoryRules(json_t *root)
    json_array_foreach(vectors, i, vector)
    {
       StringBuffer error;
-      AdvisoryRule *rule = AdvisoryRule::parse(json_object_get(vector, "rule"), json_object_get_boolean(vector, "local", false), &error);
+      AdvisoryRule *rule = AdvisoryRule::parse(json_object_get(vector, "rule"), json_object_get_boolean(vector, "local", false) ? AdvisoryRuleOrigin::LOCAL : AdvisoryRuleOrigin::BUNDLE, &error);
       if (json_object_get_boolean(vector, "valid", false))
       {
          if (rule == nullptr)
@@ -1047,6 +1047,17 @@ static void TestAdvisoryRules(json_t *root)
       }
       delete rule;
    }
+
+   // Local copy of bundle rule is used in place of that rule, but cannot refer to a script
+   json_t *scriptRule = json_loads("{\"rule_id\":\"acme:PLAIN:a1:jweb\",\"rev\":1,\"vuln\":\"PLAIN\",\"aid\":\"a1\",\"effect\":\"require\",\"condition\":{\"nxsl\":\"Check-Feature\"}}", 0, nullptr);
+   AssertNotNull(scriptRule);
+   StringBuffer copyError;
+   AdvisoryRule *copy = AdvisoryRule::parse(scriptRule, AdvisoryRuleOrigin::LOCAL_COPY, &copyError);
+   json_decref(scriptRule);
+   AssertNotNull(copy);
+   AssertTrue(copy->isLocal());
+   AssertFalse(copy->isSupported());
+   delete copy;
    EndTest();
 
    StartTest(L"Advisory rules of a bundle");

@@ -127,12 +127,12 @@ static int LoadDefinitions(DB_HANDLE hdb, const wchar_t *query, const wchar_t *d
 /**
  * Add rule to the list of stored rules it belongs to
  */
-static bool AddStoredRule(json_t *json, bool local, StringBuffer *error)
+static bool AddStoredRule(json_t *json, AdvisoryRuleOrigin origin, StringBuffer *error)
 {
-   AdvisoryRule *rule = AdvisoryRule::parse(json, local, error);
+   AdvisoryRule *rule = AdvisoryRule::parse(json, origin, error);
    if (rule == nullptr)
       return false;
-   (local ? s_localRules : s_bundleRules).add(shared_ptr<AdvisoryRule>(rule));
+   (rule->isLocal() ? s_localRules : s_bundleRules).add(shared_ptr<AdvisoryRule>(rule));
    return true;
 }
 
@@ -151,8 +151,9 @@ void LoadAdvisoryData()
    int rejected = LoadDefinitions(hdb, L"SELECT definition FROM vuln_vendors", L"vendor", [d] (json_t *json, StringBuffer *error) { return d->addVendor(json, error); });
    rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_platforms", L"firmware platform", [d] (json_t *json, StringBuffer *error) { return d->addPlatform(json, error); });
    rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_records", L"vulnerability record", [d] (json_t *json, StringBuffer *error) { return d->addRecord(json, error); });
-   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='0'", L"advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, false, error); });
-   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='1'", L"local advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, true, error); });
+   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='0'", L"advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, AdvisoryRuleOrigin::BUNDLE, error); });
+   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='1'", L"local advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, AdvisoryRuleOrigin::LOCAL, error); });
+   rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='2'", L"local copy of advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, AdvisoryRuleOrigin::LOCAL_COPY, error); });
 
    auto enrichment = make_shared<EnrichmentData>();
    DB_UNBUFFERED_RESULT hResult = DBSelectUnbuffered(hdb, L"SELECT id,kev,kev_added,kev_due,kev_ransomware,epss_score,epss_percentile,epss_date FROM vuln_enrichment");
@@ -690,20 +691,24 @@ static int FindStoredRule(const SharedObjectArray<AdvisoryRule>& rules, const wc
 }
 
 /**
- * Store local rule in place of local rule with the same ID, or as new rule if there is none, and put it
- * to use (update lock must be held)
+ * Store local rule (or local copy of bundle rule) in place of local rule with the same ID, or as new rule
+ * if there is none, and put it to use (update lock must be held)
  */
 static PolicyOperationResult StoreLocalRule(const shared_ptr<AdvisoryRule>& rule, uint32_t userId)
 {
    int index = FindStoredRule(s_localRules, rule->getId());
-   if ((index != -1) && json_equal(s_localRules.get(index)->getJson(), rule->getJson()))
+   if ((index != -1) && (s_localRules.get(index)->getOrigin() == rule->getOrigin()) && json_equal(s_localRules.get(index)->getJson(), rule->getJson()))
       return PolicyOperationResult::SUCCESS;
+
+   // Local rule and local copy of bundle rule replace each other, so there is at most one row with origin other than bundle
+   StringBuffer query;
+   query.appendFormattedString((index == -1) ?
+      L"INSERT INTO vuln_rules (rev,record_id,aid,enabled,definition,rule_id,origin) VALUES (?,?,?,?,?,?,'%d')" :
+      L"UPDATE vuln_rules SET rev=?,record_id=?,aid=?,enabled=?,definition=?,origin='%d' WHERE rule_id=? AND origin<>'0'", static_cast<int>(rule->getOrigin()));
 
    bool success = false;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_STATEMENT hStmt = DBPrepare(hdb, (index == -1) ?
-      L"INSERT INTO vuln_rules (rev,record_id,aid,enabled,definition,rule_id,origin) VALUES (?,?,?,?,?,?,'1')" :
-      L"UPDATE vuln_rules SET rev=?,record_id=?,aid=?,enabled=?,definition=? WHERE rule_id=? AND origin='1'");
+   DB_STATEMENT hStmt = DBPrepare(hdb, query);
    if (hStmt != nullptr)
    {
       BindRule(hStmt, *rule);
@@ -732,7 +737,7 @@ static PolicyOperationResult StoreLocalRule(const shared_ptr<AdvisoryRule>& rule
  */
 PolicyOperationResult UpdateLocalRule(json_t *definition, uint32_t userId, StringBuffer *error)
 {
-   shared_ptr<AdvisoryRule> rule(AdvisoryRule::parse(definition, true, error));
+   shared_ptr<AdvisoryRule> rule(AdvisoryRule::parse(definition, AdvisoryRuleOrigin::LOCAL, error));
    if (rule == nullptr)
       return PolicyOperationResult::INVALID_DEFINITION;
    if (!rule->isSupported())
@@ -746,8 +751,8 @@ PolicyOperationResult UpdateLocalRule(json_t *definition, uint32_t userId, Strin
 }
 
 /**
- * Enable or disable rule. For rule of the bundle that has no local replacement, local rule is created as copy
- * of it with requested state.
+ * Enable or disable rule. For rule of the bundle that has no local replacement, local copy of it is created
+ * with requested state. Such copy is still a definition made by the bundle, so it cannot use scripts.
  */
 PolicyOperationResult SetRuleEnabled(const wchar_t *id, bool enabled, uint32_t userId)
 {
@@ -772,7 +777,7 @@ PolicyOperationResult SetRuleEnabled(const wchar_t *id, bool enabled, uint32_t u
    json_t *definition = json_deep_copy(current->getJson());
    json_object_set_new(definition, "enabled", json_boolean(enabled));
    StringBuffer error;
-   shared_ptr<AdvisoryRule> rule(AdvisoryRule::parse(definition, true, &error));
+   shared_ptr<AdvisoryRule> rule(AdvisoryRule::parse(definition, current->isLocal() ? current->getOrigin() : AdvisoryRuleOrigin::LOCAL_COPY, &error));
    json_decref(definition);
    return (rule != nullptr) ? StoreLocalRule(rule, userId) : PolicyOperationResult::INVALID_DEFINITION;
 }
@@ -789,7 +794,7 @@ PolicyOperationResult DeleteLocalRule(const wchar_t *id, uint32_t userId)
       return PolicyOperationResult::NOT_FOUND;
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   bool success = ExecuteQueryOnObject(hdb, id, L"DELETE FROM vuln_rules WHERE rule_id=? AND origin='1'");
+   bool success = ExecuteQueryOnObject(hdb, id, L"DELETE FROM vuln_rules WHERE rule_id=? AND origin<>'0'");
    DBConnectionPoolReleaseConnection(hdb);
    if (!success)
       return PolicyOperationResult::DB_FAILURE;
