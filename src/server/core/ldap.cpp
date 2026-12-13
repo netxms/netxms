@@ -383,6 +383,18 @@ void LDAPConnection::open()
    int version = LDAP_VERSION3;
    ldap_set_option(m_ldapConn, LDAP_OPT_PROTOCOL_VERSION, &version); // default is version 2, it's recommended to use version 3
    ldap_set_option(m_ldapConn, LDAP_OPT_REFERRALS, LDAP_OPT_OFF);
+
+   // Without these connect and bind wait indefinitely for server that does not answer
+   // (searches are called with their own timeout)
+#if !defined(_WIN32) && (defined(LDAP_OPT_NETWORK_TIMEOUT) || defined(LDAP_OPT_TIMEOUT))
+   struct ldap_timeval timeout = { 10, 0 };
+#ifdef LDAP_OPT_NETWORK_TIMEOUT
+   ldap_set_option(m_ldapConn, LDAP_OPT_NETWORK_TIMEOUT, &timeout);
+#endif
+#ifdef LDAP_OPT_TIMEOUT
+   ldap_set_option(m_ldapConn, LDAP_OPT_TIMEOUT, &timeout);
+#endif
+#endif
    nxlog_debug_tag(LDAP_DEBUG_TAG, 6, _T("LDAPConnection::initLDAP(): LDAP session initialized"));
 }
 
@@ -1303,4 +1315,17 @@ void LDAPSyncThread()
       baseline = GetMonotonicClockTime();
    }
    nxlog_debug_tag(LDAP_DEBUG_TAG, 1, L"LDAP synchronization thread stopped");
+}
+
+/**
+ * Stop LDAP synchronization on server shutdown: wait for synchronization in progress to complete (on any
+ * thread - it can be started from server console as well) and do not let another one start. Synchronization
+ * lock is taken and never released.
+ */
+void StopLDAPSynchronization()
+{
+#if WITH_LDAP
+   s_syncLock.lock();
+   nxlog_debug_tag(LDAP_DEBUG_TAG, 2, L"LDAP synchronization stopped");
+#endif
 }

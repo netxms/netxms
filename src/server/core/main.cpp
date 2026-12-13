@@ -185,6 +185,7 @@ void ReportingServerConnector();
 void ServerStatCollector();
 void TunnelListenerThread();
 void LDAPSyncThread();
+void StopLDAPSynchronization();
 
 /**
  * Global variables
@@ -1973,7 +1974,10 @@ void NXCORE_EXPORTABLE Shutdown()
    // Wait for critical threads
    ThreadJoin(s_pollManagerThread);
    ThreadJoin(s_syncerThread);
-   ThreadJoin(s_ldapSyncThread);   // Synchronization in progress must complete before user database is saved
+   // Synchronization in progress (on synchronization thread or started from server console) must complete
+   // before user database is saved
+   StopLDAPSynchronization();
+   ThreadJoin(s_ldapSyncThread);
 
    nxlog_debug_tag(DEBUG_TAG_SHUTDOWN, 2, _T("Waiting for listener threads to stop"));
    ThreadJoin(s_tunnelListenerThread);
@@ -2088,6 +2092,8 @@ void NXCORE_EXPORTABLE FastShutdown(ShutdownReason reason)
       nxlog_close();
       return;
    }
+
+   StopLDAPSynchronization();   // Synchronization in progress must complete before user database is saved
 
 	DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 	SaveObjects(hdb, INVALID_INDEX, true);
