@@ -92,6 +92,7 @@ public:
  * on anything else, so that an archive cannot be read in two different ways:
  *  - entries are located through the central directory only, which has to end exactly where the end of central
  *    directory record starts (no data appended or prepended to the archive);
+ *  - archive starts with local header of an entry and entries do not overlap each other or the central directory;
  *  - local header of an entry has to agree with its central directory record (name, flags, method, and also CRC
  *    and sizes unless the entry was written with data descriptor);
  *  - compression method is "stored" or "deflate"; no encryption, no multi-part archives;
@@ -111,6 +112,7 @@ private:
       uint64_t compressedSize;
       uint64_t uncompressedSize;
       uint64_t localHeaderOffset;
+      uint64_t endOffset;   // Where next entry (central directory for the last one) starts
    };
 
    int m_fd;

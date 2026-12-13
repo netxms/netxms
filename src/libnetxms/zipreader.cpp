@@ -26,6 +26,7 @@
 #include <nxcrypto.h>
 #include <zlib.h>
 #include <set>
+#include <algorithm>
 
 #define IO_BUFFER_SIZE              65536
 
@@ -338,8 +339,16 @@ bool ZipArchiveReader::readDirectory()
    }
 
    m_directoryOffset = directoryOffset;
-   if (entryCount == 0)
+   if (directorySize == 0)
+   {
+      // No entries (number of entries cannot be larger than size of the directory allows)
+      if (directoryOffset != 0)
+      {
+         m_errorText = _T("archive has data before first entry");
+         return false;
+      }
       return true;
+   }
 
    BYTE *directory = MemAllocArrayNoInit<BYTE>(static_cast<size_t>(directorySize));
    bool success = readAt(directoryOffset, directory, static_cast<size_t>(directorySize));
@@ -439,6 +448,33 @@ bool ZipArchiveReader::parseDirectory(const BYTE *directory, size_t size, uint64
       m_errorText = _T("size of central directory does not match number of entries");
       return false;
    }
+
+   // Entries cannot share any part of the archive: in order of their positions, first one starts where the archive
+   // starts and each one ends before the next one (central directory for the last one) starts
+   std::vector<size_t> order(m_entries.size());
+   for(size_t i = 0; i < order.size(); i++)
+      order[i] = i;
+   std::sort(order.begin(), order.end(),
+      [this] (size_t e1, size_t e2) -> bool
+      {
+         return m_entries[e1].localHeaderOffset < m_entries[e2].localHeaderOffset;
+      });
+   if (m_entries[order[0]].localHeaderOffset != 0)
+   {
+      m_errorText = _T("archive has data before first entry");
+      return false;
+   }
+   for(size_t i = 0; i < order.size(); i++)
+   {
+      Entry& entry = m_entries[order[i]];
+      entry.endOffset = (i + 1 < order.size()) ? m_entries[order[i + 1]].localHeaderOffset : m_directoryOffset;
+      uint64_t space = entry.endOffset - entry.localHeaderOffset;
+      if ((space < LOCAL_HEADER_SIZE + entry.name.size()) || (space - LOCAL_HEADER_SIZE - entry.name.size() < entry.compressedSize))
+      {
+         m_errorText = _T("entries overlap");
+         return false;
+      }
+   }
    return true;
 }
 
@@ -491,9 +527,9 @@ bool ZipArchiveReader::locateEntryData(const Entry& entry, uint64_t *dataOffset)
    }
 
    *dataOffset = entry.localHeaderOffset + LOCAL_HEADER_SIZE + nameLength + extraLength;
-   if ((*dataOffset > m_directoryOffset) || (m_directoryOffset - *dataOffset < entry.compressedSize))
+   if ((*dataOffset > entry.endOffset) || (entry.endOffset - *dataOffset < entry.compressedSize))
    {
-      m_errorText = _T("entry is outside of the archive");
+      m_errorText = _T("entry data overlaps next entry or central directory");
       return false;
    }
 

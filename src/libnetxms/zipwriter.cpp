@@ -375,7 +375,7 @@ bool ZipArchiveWriter::getEntryDigest(const char *name, BYTE *digest) const
 bool ZipArchiveWriter::writeCentralDirectory()
 {
    uint64_t directoryOffset = m_position;
-   bool needZip64 = (m_entries.size() > 0xFFFF) || (directoryOffset >= 0xFFFFFFFF);
+   bool needZip64 = (m_entries.size() >= 0xFFFF) || (directoryOffset >= 0xFFFFFFFF);
 
    for(const Entry& entry : m_entries)
    {

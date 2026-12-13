@@ -520,6 +520,20 @@ void TestZipArchiveReader()
    AssertTrue(reader.readEntry(reader.findEntry("entries/0.txt"), 1024, &content));
    AssertTrue(memcmp(content.buffer(), "entries/0.txt", 13) == 0);
    reader.close();
+
+   // Number of entries that is ZIP64 marker in end of central directory record
+   AssertTrue(writer.open(fileName));
+   for(int i = 0; i < 65535; i++)
+   {
+      char name[32];
+      snprintf(name, sizeof(name), "%d", i);
+      AssertTrue(writer.beginEntry(name));
+      AssertTrue(writer.endEntry());
+   }
+   AssertTrue(writer.close());
+   AssertTrue(reader.open(fileName));
+   AssertEquals(reader.getEntryCount(), 65535);
+   reader.close();
    EndTest();
 
    StartTest(_T("ZipArchiveReader - archive in the form other tools write"));
@@ -576,6 +590,16 @@ void TestZipArchiveReader()
    bad = good;
    bad.insert(bad.begin(), 16, 'x');
    AssertOpenFails(fileName, bad, _T("central directory is not where end of central directory record says it is"));
+   WriteLE(&bad[end + 16 + 16], central0 + 16, 4);
+   WriteLE(&bad[central0 + 16 + 42], local0 + 16, 4);
+   WriteLE(&bad[central1 + 16 + 42], FindRecord(good, 0x04034B50, 1) + 16, 4);
+   WriteLE(&bad[central2 + 16 + 42], local2 + 16, 4);
+   AssertOpenFails(fileName, bad, _T("archive has data before first entry"));
+
+   bad = BuildArchive(std::vector<RawEntry>());
+   bad.insert(bad.begin(), 16, 'x');
+   WriteLE(&bad[16 + 16], 16, 4);
+   AssertOpenFails(fileName, bad, _T("archive has data before first entry"));
 
    bad = good;
    WriteLE(&bad[end + 4], 1, 2);
@@ -589,6 +613,11 @@ void TestZipArchiveReader()
    bad = good;
    WriteLE(&bad[end + 8], 2, 2);
    WriteLE(&bad[end + 10], 2, 2);
+   AssertOpenFails(fileName, bad, _T("size of central directory does not match number of entries"));
+
+   bad = good;
+   WriteLE(&bad[end + 8], 0, 2);
+   WriteLE(&bad[end + 10], 0, 2);
    AssertOpenFails(fileName, bad, _T("size of central directory does not match number of entries"));
 
    bad = good;
@@ -629,9 +658,18 @@ void TestZipArchiveReader()
    bad = good;
    WriteLE(&bad[central2 + 24], text.size() - 1, 4);
    AssertReadFails(fileName, bad, 2, _T("local header does not match central directory record"));
+
+   // Entries that share part of the archive
    bad = good;
    WriteLE(&bad[central2 + 42], local0, 4);
-   AssertReadFails(fileName, bad, 2, _T("local header does not match central directory record"));
+   AssertOpenFails(fileName, bad, _T("entries overlap"));
+   bad = good;
+   WriteLE(&bad[central0 + 20], 100, 4);   // a.txt takes local header of b.txt as part of its content
+   WriteLE(&bad[central0 + 24], 100, 4);
+   AssertOpenFails(fileName, bad, _T("entries overlap"));
+   bad = good;
+   WriteLE(&bad[local0 + 28], 8, 2);   // extra field in local header of a.txt moves its content into b.txt
+   AssertReadFails(fileName, bad, 0, _T("entry data overlaps next entry or central directory"));
 
    // Content that does not match what central directory declares
    bad = good;
