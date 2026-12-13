@@ -42,6 +42,7 @@ void TestSlotCatalog();
 void TestKpiInputDigest();
 void TestKpiDerivation();
 void TestKpiEngineDays();
+void TestKpiLedger();
 void TestObjectToolMasking();
 void TestPhysicalPlacement();
 void TestSplitCommandLine();
@@ -117,6 +118,7 @@ int main(int argc, char *argv[])
    TestKpiInputDigest();
    TestKpiDerivation();
    TestKpiEngineDays();
+   TestKpiLedger();
    TestAccessChangeStamp();
    TestObjectToolMasking();
    TestPhysicalPlacement();

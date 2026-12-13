@@ -1,0 +1,368 @@
+/*
+** NetXMS - Network Management System
+** Copyright (C) 2003-2026 Raden Solutions
+**
+** This program is free software; you can redistribute it and/or modify
+** it under the terms of the GNU General Public License as published by
+** the Free Software Foundation; either version 2 of the License, or
+** (at your option) any later version.
+**
+** This program is distributed in the hope that it will be useful,
+** but WITHOUT ANY WARRANTY; without even the implied warranty of
+** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+** GNU General Public License for more details.
+**
+** You should have received a copy of the GNU General Public License
+** along with this program; if not, write to the Free Software
+** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+**
+** File: kpi_snapshot.cpp
+**
+** Tests for annual snapshots: conditions of freeze, automatic freeze, supersede chain, immutability of
+** stored content, stale state, lock on declarations of a frozen year, and retention after facility is deleted.
+**
+**/
+
+#include <nms_common.h>
+#include <nms_util.h>
+#include <nxcpapi.h>
+#include <nms_core.h>
+#include <testtools.h>
+#include <cmath>
+
+/**
+ * Get first field of first row of query result as number
+ */
+static int QueryNumber(const wchar_t *query)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, query);
+   AssertNotNull(hResult);
+   int count = DBGetFieldLong(hResult, 0, 0);
+   DBFreeResult(hResult);
+   DBConnectionPoolReleaseConnection(hdb);
+   return count;
+}
+
+/**
+ * Get number of rows of given facility in given table
+ */
+static int CountRows(const wchar_t *table, uint32_t facilityId)
+{
+   wchar_t query[256];
+   nx_swprintf(query, 256, L"SELECT count(*) FROM %s WHERE facility_id=%u", table, facilityId);
+   return QueryNumber(query);
+}
+
+/**
+ * Wait until given number of events of given code from given facility is in event log; returns number found
+ */
+static int WaitForEvents(uint32_t facilityId, uint32_t eventCode, int expectedCount)
+{
+   wchar_t query[256];
+   nx_swprintf(query, 256, L"SELECT count(*) FROM event_log WHERE event_source=%u AND event_code=%u", facilityId, eventCode);
+   int count = 0;
+   for(int i = 0; (i < 300) && (count < expectedCount); i++)
+   {
+      ThreadSleepMs(100);
+      count = QueryNumber(query);
+   }
+   return count;
+}
+
+/**
+ * Write records of one day: IT energy of 40 kWh and total energy of 50 kWh
+ */
+static void WriteDay(uint32_t facilityId, int32_t day, KpiDayState state)
+{
+   KpiDailyRecord records[ENERGY_COMPONENT_COUNT];
+   for(int i = 0; i < ENERGY_COMPONENT_COUNT; i++)
+   {
+      KpiDailyRecord *r = &records[i];
+      r->facilityId = facilityId;
+      r->day = day;
+      r->component = static_cast<EnergyComponent>(i);
+      r->value = (r->component == EnergyComponent::EIT) ? 40 : ((r->component == EnergyComponent::EDC_GROSS) ? 50 : 0);
+      r->attributes = SampleAttributes();
+      r->attributes.methodId = 7;
+      r->state = state;
+      r->basis.lowest = (i == 0) ? 2 : -1;
+      memset(r->basis.share, 0, sizeof(r->basis.share));
+      if (i == 0)
+         r->basis.share[2] = 1;
+      strcpy(r->inputDigest, "snapshot-test");
+      r->computedAt = 1770000000;
+   }
+   AssertTrue(WriteKpiDailyRecords(records, std::vector<ComputationDiagnostic>()));
+}
+
+/**
+ * Read content of snapshot
+ */
+static char *ReadContent(uint32_t id, KpiSnapshotInfo *info)
+{
+   char *content = nullptr;
+   AssertTrue(ReadKpiSnapshot(id, info, &content));
+   AssertNotNull(content);
+   return content;
+}
+
+/**
+ * Test annual snapshots
+ */
+void TestKpiSnapshots()
+{
+   StartTest(L"KPI snapshots - conditions of freeze");
+
+   shared_ptr<Facility> facility = make_shared<Facility>(L"kpi-snapshot-facility");
+   NetObjInsert(facility, true, false);
+   uint32_t facilityId = facility->getId();
+
+   // In operation from December 1, 2024, so reporting year 2024 has 31 days
+   AssertEquals(SetFacilityDeclaration(*facility, L"entryIntoOperation", 20200101, L"2024-12", nullptr), RCC_SUCCESS);
+   AssertEquals(SetFacilityDeclaration(*facility, L"goGranularity", 20200101, L"ANNUAL", nullptr), RCC_SUCCESS);
+
+   uint32_t id = 0;
+   KpiSnapshotStatus status;
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, nullptr, nullptr, &id), RCC_INCOMPATIBLE_OPERATION);   // no records
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
+   AssertTrue(status.state == KpiSnapshotState::BLOCKED);
+   AssertEquals(status.firstUnsettledDay, 20241201);
+   AssertEquals(FreezeKpiSnapshot(*facility, 2023, nullptr, nullptr, &id), RCC_INCOMPATIBLE_OPERATION);   // before entry into operation
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2023, &status));
+   AssertTrue(status.state == KpiSnapshotState::BLOCKED);
+   AssertEquals(status.firstUnsettledDay, 0);
+   AssertEquals(FreezeKpiSnapshot(*facility, 24, nullptr, nullptr, &id), RCC_INVALID_ARGUMENT);
+
+   for(int32_t day = 20241201; day <= 20241231; day++)
+      if (day != 20241210)
+         WriteDay(facilityId, day, (day == 20241215) ? KpiDayState::PROVISIONAL : KpiDayState::SETTLED);
+
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, nullptr, nullptr, &id), RCC_INCOMPATIBLE_OPERATION);   // day without records
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
+   AssertEquals(status.firstUnsettledDay, 20241210);
+   WriteDay(facilityId, 20241210, KpiDayState::SETTLED);
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, nullptr, nullptr, &id), RCC_INCOMPATIBLE_OPERATION);   // provisional day
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
+   AssertTrue(status.state == KpiSnapshotState::BLOCKED);
+   AssertEquals(status.firstUnsettledDay, 20241215);
+
+   // December 31 is settled, but automatic freeze does not take a year with a provisional day
+   FreezeDueKpiSnapshots();
+   AssertEquals(CountRows(L"kpi_annual_snapshots", facilityId), 0);
+   AssertEquals(id, static_cast<uint32_t>(0));
+
+   // Facility in design
+   shared_ptr<Facility> designFacility = make_shared<Facility>(L"kpi-snapshot-design-facility");
+   NetObjInsert(designFacility, true, false);
+   AssertEquals(SetFacilityDeclaration(*designFacility, L"entryIntoOperation", 20200101, L"DESIGN:2028", nullptr), RCC_SUCCESS);
+   WriteDay(designFacility->getId(), 20241231, KpiDayState::SETTLED);
+   AssertEquals(FreezeKpiSnapshot(*designFacility, 2024, nullptr, nullptr, &id), RCC_INCOMPATIBLE_OPERATION);
+   AssertTrue(GetKpiSnapshotStatus(*designFacility, 2024, &status));
+   AssertTrue(status.state == KpiSnapshotState::BLOCKED);
+   AssertEquals(status.firstUnsettledDay, 0);
+   EndTest();
+
+   StartTest(L"KPI snapshots - automatic freeze");
+
+   // Power purchase agreement over 2024 (366 days): 31 days of the facility in operation get 310 kWh
+   LedgerEntry entry;
+   memset(&entry, 0, sizeof(entry));
+   entry.kind = LedgerEntryKind::PPA;
+   entry.energyType = LedgerEnergyType::RENEWABLE;
+   entry.quantity = 3660;
+   entry.periodFrom = 20240101;
+   entry.periodTo = 20241231;
+   entry.assetCommissioned = 20200101;
+   wcscpy(entry.justification, L"contract");
+   uint32_t entryId = 0;
+   AssertEquals(AddKpiLedgerEntry(*facility, entry, nullptr, &entryId), RCC_SUCCESS);
+
+   AssertTrue(SettleKpiDay(facilityId, 20241215));
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
+   AssertTrue(status.state == KpiSnapshotState::NONE);
+   AssertEquals(status.firstUnsettledDay, 0);
+
+   FreezeDueKpiSnapshots();
+   AssertEquals(CountRows(L"kpi_annual_snapshots", facilityId), 1);
+   FreezeDueKpiSnapshots();   // nothing to do on the second run
+   AssertEquals(CountRows(L"kpi_annual_snapshots", facilityId), 1);
+   AssertEquals(CountRows(L"kpi_annual_snapshots", designFacility->getId()), 0);
+
+   std::vector<KpiSnapshotInfo> snapshots;
+   AssertTrue(ReadKpiSnapshots(facilityId, &snapshots));
+   AssertEquals(static_cast<int>(snapshots.size()), 1);
+   uint32_t id1 = snapshots[0].id;
+   AssertTrue(id1 != 0);
+   AssertEquals(snapshots[0].facilityId, facilityId);
+   AssertEquals(snapshots[0].reportingYear, 2024);
+   AssertEquals(snapshots[0].version, 1);
+   AssertEquals(snapshots[0].supersedes, static_cast<uint32_t>(0));
+   AssertEquals(snapshots[0].setId, L"EED-2026");
+   AssertEquals(snapshots[0].frozenBy, static_cast<uint32_t>(0));
+   AssertEquals(snapshots[0].reason, L"");
+   AssertTrue(snapshots[0].frozenAt >= time(nullptr) - 60);
+
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
+   AssertTrue(status.state == KpiSnapshotState::FROZEN);
+   AssertEquals(status.snapshotId, id1);
+   AssertEquals(status.version, 1);
+   AssertFalse(status.stale);
+   AssertEquals(WaitForEvents(facilityId, EVENT_KPI_SNAPSHOT_FROZEN, 1), 1);
+   EndTest();
+
+   StartTest(L"KPI snapshots - content");
+
+   KpiSnapshotInfo info;
+   char *content1 = ReadContent(id1, &info);
+   AssertEquals(info.id, id1);
+   AssertEquals(info.version, 1);
+   json_t *json = json_loads(content1, 0, nullptr);
+   AssertNotNull(json);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "format"))), 1);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "reportingYear"))), 2024);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(json, "facility"), "id"))), facilityId);
+   AssertTrue(!strcmp(json_string_value(json_object_get(json_object_get(json, "facility"), "name")), "kpi-snapshot-facility"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(json_object_get(json, "definitionSet"), "id")), "EED-2026"));
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json_object_get(json_object_get(json, "definitionSet"), "parameters"), "ncMaxAssetAgeYears"))), 10);
+
+   json_t *window = json_object_get(json, "window");
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(window, "dayFrom"))), 20241201);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(window, "dayTo"))), 20241231);
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "quantities"), "EDC"), "value")) - 1550) < 1e-6);
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "quantities"), "ERES_PPA"), "value")) - 310) < 1e-6);
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "kpis"), "PUE"), "value")) - 1.25) < 1e-9);
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "kpis"), "REF"), "value")) - 0.2) < 1e-9);
+   AssertTrue(json_is_true(json_object_get(window, "classApplicable")) || json_is_false(json_object_get(window, "classApplicable")));
+
+   json_t *days = json_object_get(json, "days");
+   AssertEquals(static_cast<int>(json_array_size(days)), 31);
+   json_t *day = json_array_get(days, 14);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(day, "day"))), 20241215);
+   AssertTrue(!strcmp(json_string_value(json_object_get(day, "state")), "SETTLED"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(day, "inputDigest")), "snapshot-test"));
+   json_t *eit = json_object_get(json_object_get(day, "components"), "EIT");
+   AssertTrue(json_real_value(json_object_get(eit, "value")) == 40);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(eit, "methodId"))), 7);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json_object_get(eit, "basis"), "lowest"))), 2);
+   AssertEquals(static_cast<int>(json_object_size(json_object_get(day, "components"))), ENERGY_COMPONENT_COUNT);
+
+   AssertTrue(json_is_array(json_object_get(json, "methods")));
+   AssertTrue(json_is_array(json_object_get(json, "profile")));
+   AssertTrue(json_is_array(json_object_get(json, "proxyDeclarations")));
+   AssertEquals(static_cast<int64_t>(json_integer_value(json_object_get(json, "profileAsOf"))), static_cast<int64_t>(info.frozenAt));
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "declarations"))), 2);
+
+   json_t *ledger = json_object_get(json, "ledger");
+   AssertEquals(static_cast<int>(json_array_size(ledger)), 1);
+   json_t *contribution = json_array_get(ledger, 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(contribution, "entry"), "id"))), entryId);
+   AssertTrue(json_is_true(json_object_get(contribution, "qualifies")));
+   AssertTrue(json_is_true(json_object_get(contribution, "newCapacity")));
+   AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "quantity")), "ERES_PPA"));
+   AssertTrue(fabs(json_real_value(json_object_get(contribution, "volume")) - 3660) < 1e-6);
+   AssertTrue(fabs(json_real_value(json_object_get(contribution, "windowVolume")) - 310) < 1e-6);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(contribution, "reasonCode"))), 0);
+   json_decref(json);
+   EndTest();
+
+   StartTest(L"KPI snapshots - changes after freeze");
+
+   // Times of changes are compared with time of freeze in seconds
+   ThreadSleepMs(1100);
+
+   // Declaration in effect in the frozen year cannot be replaced; new value from another day can be declared
+   AssertEquals(SetFacilityDeclaration(*facility, L"goGranularity", 20200101, L"MONTHLY", nullptr), RCC_INCOMPATIBLE_OPERATION);
+   AssertTrue(GetFacilityDeclaration(*facility, L"goGranularity", 20241231).equals(L"ANNUAL"));
+   AssertEquals(SetFacilityDeclaration(*facility, L"entryIntoOperation", 20200101, L"2024-11", nullptr), RCC_INCOMPATIBLE_OPERATION);
+   AssertEquals(SetFacilityDeclaration(*facility, L"reportedName", 20200101, L"Snapshot DC", nullptr), RCC_SUCCESS);   // new record
+   AssertEquals(SetFacilityDeclaration(*facility, L"reportedName", 20200101, L"Snapshot DC 1", nullptr), RCC_INCOMPATIBLE_OPERATION);
+   AssertEquals(SetFacilityDeclaration(*facility, L"dcType", 20250101, L"colocation", nullptr), RCC_SUCCESS);   // effective after the frozen year
+   AssertEquals(SetFacilityDeclaration(*facility, L"dcType", 20250101, L"enterprise", nullptr), RCC_SUCCESS);
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
+   AssertTrue(status.state == KpiSnapshotState::FROZEN);
+   AssertTrue(status.stale);   // declaration effective in the year was made
+
+   // Declaration of the design facility is not locked
+   AssertEquals(SetFacilityDeclaration(*designFacility, L"entryIntoOperation", 20200101, L"DESIGN:2029", nullptr), RCC_SUCCESS);
+
+   // Correction of the ledger
+   entry.quantity = 7320;
+   wcscpy(entry.justification, L"final invoice");
+   uint32_t newEntryId = 0;
+   AssertEquals(SupersedeKpiLedgerEntry(entryId, entry, nullptr, &newEntryId), RCC_SUCCESS);
+
+   // Automatic freeze never supersedes, stored snapshot is not changed
+   FreezeDueKpiSnapshots();
+   AssertEquals(CountRows(L"kpi_annual_snapshots", facilityId), 1);
+   char *content = ReadContent(id1, &info);
+   AssertTrue(!strcmp(content, content1));
+   MemFree(content);
+   EndTest();
+
+   StartTest(L"KPI snapshots - supersede");
+
+   uint32_t id2 = 0;
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, nullptr, nullptr, &id2), RCC_INVALID_ARGUMENT);   // reason is mandatory
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, L"   ", nullptr, &id2), RCC_INVALID_ARGUMENT);
+   AssertEquals(id2, static_cast<uint32_t>(0));
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, L"  ledger corrected by final invoice ", nullptr, &id2), RCC_SUCCESS);
+   AssertTrue(id2 > id1);
+
+   AssertTrue(ReadKpiSnapshots(facilityId, &snapshots));
+   AssertEquals(static_cast<int>(snapshots.size()), 2);
+   AssertEquals(snapshots[0].id, id1);
+   AssertEquals(snapshots[1].id, id2);
+   AssertEquals(snapshots[1].version, 2);
+   AssertEquals(snapshots[1].supersedes, id1);
+   AssertEquals(snapshots[1].reason, L"ledger corrected by final invoice");
+
+   AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
+   AssertTrue(status.state == KpiSnapshotState::FROZEN);
+   AssertEquals(status.snapshotId, id2);
+   AssertEquals(status.version, 2);
+   AssertFalse(status.stale);
+
+   AssertEquals(WaitForEvents(facilityId, EVENT_KPI_SNAPSHOT_SUPERSEDED, 1), 1);
+   AssertEquals(WaitForEvents(facilityId, EVENT_KPI_SNAPSHOT_FROZEN, 1), 1);
+
+   // First version is kept as it was; second one has the corrected ledger
+   content = ReadContent(id1, &info);
+   AssertTrue(!strcmp(content, content1));
+   MemFree(content);
+   content = ReadContent(id2, &info);
+   AssertEquals(info.supersedes, id1);
+   json = json_loads(content, 0, nullptr);
+   MemFree(content);
+   AssertNotNull(json);
+   window = json_object_get(json, "window");
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "quantities"), "ERES_PPA"), "value")) - 620) < 1e-6);
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "kpis"), "REF"), "value")) - 0.4) < 1e-9);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "ledger"))), 1);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(json_array_get(json_object_get(json, "ledger"), 0), "entry"), "id"))), newEntryId);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "declarations"))), 3);   // dcType is effective after the year
+   json_decref(json);
+
+   AssertFalse(ReadKpiSnapshot(id2 + 1000, &info, &content));
+   EndTest();
+
+   StartTest(L"KPI snapshots - retention after facility is deleted");
+
+   designFacility->deleteObject();
+   facility->deleteObject();
+   facility.reset();
+   int records = -1;
+   for(int i = 0; (i < 1200) && (records != 0); i++)
+   {
+      ThreadSleepMs(100);
+      records = CountRows(L"kpi_daily_records", facilityId);
+   }
+   AssertEquals(records, 0);   // daily records are deleted with the facility
+   AssertEquals(CountRows(L"kpi_annual_snapshots", facilityId), 2);
+   AssertEquals(CountRows(L"kpi_ledger_entries", facilityId), 2);
+   content = ReadContent(id1, &info);
+   AssertTrue(!strcmp(content, content1));
+   MemFree(content);
+   MemFree(content1);
+   EndTest();
+}

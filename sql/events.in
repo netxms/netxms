@@ -2504,6 +2504,32 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'   4) cvssScore - CVSS score (empty if vulnerability record has none)' CONCAT CRLF CONCAT
 		'   5) knownExploited - true if vulnerability is listed as known exploited, otherwise false'
 	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_KPI_SNAPSHOT_FROZEN, 'SYS_KPI_SNAPSHOT_FROZEN', 'aa90d938-dc80-45d8-bfbb-9c981582ca29',
+		EVENT_SEVERITY_NORMAL, 1,
+		'Annual snapshot of reporting year %<year> is frozen',
+		'Generated when annual snapshot of a reporting year is frozen for the first time (version 1), automatically after all days of the year are settled or on request. Source of the event is the facility.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) facility - Facility name' CONCAT CRLF CONCAT
+		'   2) year - Reporting year' CONCAT CRLF CONCAT
+		'   3) version - Snapshot version (always 1)' CONCAT CRLF CONCAT
+		'   4) snapshotId - Snapshot ID'
+	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_KPI_SNAPSHOT_SUPERSEDED, 'SYS_KPI_SNAPSHOT_SUPERSEDED', 'ef123f36-61e2-48ff-b355-b51fd03b58f3',
+		EVENT_SEVERITY_NORMAL, 1,
+		'Annual snapshot of reporting year %<year> is superseded by version %<version> (%<reason>)',
+		'Generated when new version of annual snapshot is frozen for a reporting year that already has a snapshot. Previous version is kept. Source of the event is the facility.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) facility - Facility name' CONCAT CRLF CONCAT
+		'   2) year - Reporting year' CONCAT CRLF CONCAT
+		'   3) version - Version of new snapshot' CONCAT CRLF CONCAT
+		'   4) snapshotId - ID of new snapshot' CONCAT CRLF CONCAT
+		'   5) supersededSnapshotId - ID of superseded snapshot' CONCAT CRLF CONCAT
+		'   6) reason - Reason given for new version'
+	);
 
 /*
 ** SNMP traps

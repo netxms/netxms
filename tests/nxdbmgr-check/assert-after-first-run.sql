@@ -160,3 +160,5 @@ INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_coverage_edges WHERE facility_id=999154)=0 THEN 193 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_facility_declarations WHERE facility_id=999248)=1 AND (SELECT count(*) FROM kpi_proxy_declarations WHERE facility_id=999249)=1 THEN 194 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_daily_records WHERE facility_id=999155)=0 AND (SELECT count(*) FROM kpi_daily_diagnostics WHERE facility_id=999156)=0 THEN 195 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
+/* 211: ledger entries and annual snapshots retained */
+INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_ledger_entries WHERE facility_id=999250)=1 AND (SELECT count(*) FROM kpi_annual_snapshots WHERE facility_id=999251)=1 THEN 211 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;

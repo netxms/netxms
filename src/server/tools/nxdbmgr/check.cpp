@@ -2968,6 +2968,8 @@ static const OrphanRelation s_orphanRelations[] =
    // Insert-only records: kept after facility is deleted
    { OrphanStage::ReportOnly, L"facility declarations", L"kpi_facility_declarations", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
    { OrphanStage::ReportOnly, L"proxy declarations", L"kpi_proxy_declarations", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
+   { OrphanStage::ReportOnly, L"energy attribute ledger entries", L"kpi_ledger_entries", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
+   { OrphanStage::ReportOnly, L"annual snapshots", L"kpi_annual_snapshots", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
 
    // Event processing policy chains: chain 0 is the main chain and has its own row, so zero is not "not set"
    { OrphanStage::EventPolicy, L"event processing rules", L"event_policy", L"chain_id", L"event_policy_chain", L"chain_id", L"chain", OrphanFix::DeleteRow, false, nullptr },

@@ -24,6 +24,72 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.41 to 71.42
+ */
+static bool H_UpgradeFromV41()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_ledger_entries ("
+      L"   id integer not null,"
+      L"   facility_id integer not null,"
+      L"   kind char(1) not null,"
+      L"   energy_type char(1) not null,"
+      L"   quantity $SQL:DOUBLE not null,"
+      L"   period_from integer not null,"
+      L"   period_to integer not null,"
+      L"   asset_commissioned integer not null,"
+      L"   production_from integer not null,"
+      L"   production_to integer not null,"
+      L"   external_ref varchar(127) null,"
+      L"   justification varchar(1023) not null,"
+      L"   created_by integer not null,"
+      L"   created_at $SQL:INT64 not null,"
+      L"   superseded_by integer not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_annual_snapshots ("
+      L"   id integer not null,"
+      L"   facility_id integer not null,"
+      L"   reporting_year integer not null,"
+      L"   version integer not null,"
+      L"   supersedes integer not null,"
+      L"   set_id varchar(31) not null,"
+      L"   set_version varchar(31) not null,"
+      L"   frozen_at $SQL:INT64 not null,"
+      L"   frozen_by integer not null,"
+      L"   reason varchar(1023) null,"
+      L"   content $SQL:TEXT not null,"
+      L"   PRIMARY KEY(id),"
+      L"   UNIQUE(facility_id,reporting_year,version))"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_KPI_SNAPSHOT_FROZEN, L"SYS_KPI_SNAPSHOT_FROZEN",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"aa90d938-dc80-45d8-bfbb-9c981582ca29",
+            L"Annual snapshot of reporting year %<year> is frozen",
+            L"Generated when annual snapshot of a reporting year is frozen for the first time (version 1), automatically after all days of the year are settled or on request. Source of the event is the facility.\r\n"
+            L"Parameters:\r\n"
+            L"   1) facility - Facility name\r\n"
+            L"   2) year - Reporting year\r\n"
+            L"   3) version - Snapshot version (always 1)\r\n"
+            L"   4) snapshotId - Snapshot ID"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_KPI_SNAPSHOT_SUPERSEDED, L"SYS_KPI_SNAPSHOT_SUPERSEDED",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"ef123f36-61e2-48ff-b355-b51fd03b58f3",
+            L"Annual snapshot of reporting year %<year> is superseded by version %<version> (%<reason>)",
+            L"Generated when new version of annual snapshot is frozen for a reporting year that already has a snapshot. Previous version is kept. Source of the event is the facility.\r\n"
+            L"Parameters:\r\n"
+            L"   1) facility - Facility name\r\n"
+            L"   2) year - Reporting year\r\n"
+            L"   3) version - Version of new snapshot\r\n"
+            L"   4) snapshotId - ID of new snapshot\r\n"
+            L"   5) supersededSnapshotId - ID of superseded snapshot\r\n"
+            L"   6) reason - Reason given for new version"));
+
+   CHK_EXEC(SetMinorSchemaVersion(42));
+   return true;
+}
+
+/**
  * Upgrade from 71.40 to 71.41
  */
 static bool H_UpgradeFromV40()
@@ -1251,6 +1317,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 41, 71, 42, H_UpgradeFromV41 },
    { 40, 71, 41, H_UpgradeFromV40 },
    { 39, 71, 40, H_UpgradeFromV39 },
    { 38, 71, 39, H_UpgradeFromV38 },

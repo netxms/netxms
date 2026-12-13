@@ -715,34 +715,105 @@ EED reporting year):
 Daily ratios are never stored — mean-of-daily-PUE is not monthly PUE; the single stored
 representation is the component record (KPI doc §6.1, unchanged).
 
-### 6.6 Annual frozen snapshots
+### 6.6 Energy attribute ledger and annual frozen snapshots
+
+*As built in increment 4 (issue #4235). Tables carry the `kpi_` prefix used by the KPI engine code.*
+
+**Energy attribute ledger.** Contracted energy attributes are not metered, so they are entered by
+the operator:
 
 ```
-gdc_annual_snapshots
-   id              integer      not null   -- IDG_GREENDC_SNAPSHOT
-   facility_id     integer      not null
-   reporting_year  integer      not null
-   version         integer      not null   -- 1..n per (facility, year)
-   supersedes      integer      null       -- previous snapshot id in the chain
-   frozen_at       integer      not null
-   frozen_by       integer      not null   -- user id
-   content         SQL_TEXT     not null   -- JSON provenance bundle
+kpi_ledger_entries
+   id                  integer       not null   -- max(id)+1 under a mutex, as kpi_proxy_declarations
+   facility_id         integer       not null
+   kind                char(1)       not null   -- '0' PPA, '1' guarantee of origin, '2' on-site adjustment
+   energy_type         char(1)       not null   -- '0' renewable, '1' nuclear
+   quantity            SQL_DOUBLE    not null   -- kWh
+   period_from         integer       not null   -- first facility-local day covered (YYYYMMDD)
+   period_to           integer       not null   -- last day covered, inclusive
+   asset_commissioned  integer       not null   -- 0 = not stated
+   production_from     integer       not null   -- guarantee of origin only; 0 = not stated
+   production_to       integer       not null
+   external_ref        varchar(127)  null
+   justification       varchar(1023) not null
+   created_by          integer       not null
+   created_at          SQL_INT64     not null
+   superseded_by       integer       not null   -- 0 = current
+   PRIMARY KEY(id)
+```
+
+The table is append-only: a correction or withdrawal (quantity 0) is a new entry that supersedes
+the old one; only `superseded_by` is ever updated. Entries are kept after the facility is deleted.
+
+Qualification is a function of the definition set (`RegulatoryDefinitionSet::qualify()`), per
+entry and reporting year (facility-local calendar year). Rules of `EED-2026`:
+
+| Rule | Result |
+|---|---|
+| Covered period does not overlap the year | not qualifying, `OUTSIDE_REPORT_YEAR` |
+| Covered period partly in the year | qualifies pro rata by days, `PERIOD_PARTLY_OUTSIDE` |
+| PPA | `ERES_PPA` or `ENUC_PPA` |
+| Guarantee of origin | `ERES_GOO` or `ENUC_GOO` if covered period and production period lie in the same unit of `goGranularity` in force on December 31 of the year (`ANNUAL`: calendar year, `MONTHLY`: calendar month, `DAILY` and `HOURLY`: day); otherwise `GRANULARITY_NOT_DECLARED`, `PRODUCTION_PERIOD_MISSING`, `PERIOD_EXCEEDS_GRANULARITY` or `PRODUCTION_PERIOD_MISMATCH` |
+| On-site adjustment | adds to `ERES_OS` or `ENUC_OS`; never new capacity |
+| Asset commissioned on or after January 1 of (year − `ncMaxAssetAgeYears`) | PPA or guarantee of origin also counts into the `_NC` quantity |
+| Asset commissioning day not stated | base quantity only, `ASSET_AGE_UNKNOWN` |
+
+Not checked: that qualifying volume does not exceed consumption of the matching unit, and double
+counting between a PPA and its own guarantees of origin. The ledger has day resolution, so hourly
+matching is expected to be done before an entry is made.
+
+Window derivation (§6.5) reads current entries overlapping the window and gives the window, for
+each reporting year it touches, the share of the volume qualifying in that year that corresponds
+to the days of the entry in that year lying in the window. A window equal to a calendar year gets
+exactly the yearly qualifying volume; a shorter window gets its share by days, so REF and LEEF
+stay defined for months and rolling windows.
+
+**Annual snapshots.**
+
+```
+kpi_annual_snapshots
+   id              integer       not null
+   facility_id     integer       not null
+   reporting_year  integer       not null   -- facility-local calendar year
+   version         integer       not null   -- 1..n per (facility, year)
+   supersedes      integer       not null   -- ID of previous version; 0 for version 1
+   set_id          varchar(31)   not null
+   set_version     varchar(31)   not null
+   frozen_at       SQL_INT64     not null
+   frozen_by       integer       not null   -- 0 if frozen automatically
+   reason          varchar(1023) null       -- mandatory for version 2 and later
+   content         SQL_TEXT      not null   -- JSON document
    PRIMARY KEY(id)
    UNIQUE(facility_id, reporting_year, version)
 ```
 
-`content` is the complete, self-contained provenance bundle (KPI doc §6.3): derived annual KPI
-values with bounds and coverage levels; component totals; method ids/versions used per day-range;
-per-component completeness; metering-profile state at freeze; day-level quality-class distribution
-(365-entry class vector); input digests. Self-containment is deliberate — the snapshot must answer
-"what did we report, from what inputs" even if daily records are later corrected.
+A year can be frozen when every day from January 1 (or from entry of the facility into operation)
+to December 31 is `SETTLED`. `content` (`"format": 1`, written with sorted keys) is self-contained:
+facility, definition set with parameters, the derived window of the year (component totals,
+quantities, KPIs with bounds, rating classes, EIT basis), every day with state, input digest and
+per-component value, quality, bounds, completeness and method, the method registry rows referred
+to, effective metering profile at freeze time (`profileAsOf`; the profile has no history),
+declarations in effect during the year, proxy declarations in force, and ledger entries with their
+qualification. Per-day values are included because daily records are deleted with the facility
+and the snapshot is what remains.
 
-Rows are **insert-only at the storage layer's honor and the server's enforcement**: no NXCP/REST
-mutation path exists; a post-freeze correction creates version n+1 with `supersedes` set, requires
-`SYSTEM_ACCESS_GDC_MANAGE`, and writes an audit record (`writeAuditLogWithValues` convention).
-Freeze is triggered by a scheduled year-close task (facility reporting-year anchor + settlement
-lag) and manually via command. `EVENT_GDC_SNAPSHOT_FROZEN` / `EVENT_GDC_SNAPSHOT_SUPERSEDED` fire
-accordingly.
+Rows are insert-only: the server has no `UPDATE` or `DELETE` for the table, and snapshots are kept
+after the facility is deleted. Freeze runs under the engine lock, so a year is never read in the
+middle of a recomputation. The scheduled task `System.KPISnapshotFreeze` (hourly) freezes
+version 1 of every year with settled December 31 that has no snapshot; it never supersedes. A
+manual freeze of a year that has a snapshot creates version n+1 with `supersedes` set and needs a
+reason. `SYS_KPI_SNAPSHOT_FROZEN` and `SYS_KPI_SNAPSHOT_SUPERSEDED` are posted with the facility
+as source, and both are audited.
+
+After a freeze, a change to records, ledger or declarations of the year is not an error: the gap
+map reports the snapshot as `stale` (daily record recomputed with another result, ledger entry
+covering the year created, or declaration effective in the year made after `frozen_at`; times are
+compared in seconds). A declaration record in effect in a frozen year cannot be replaced by a
+declaration for the same day; a new value is declared from another day.
+
+Open for increment 5: access right for freeze and supersede (the functions take the session for
+audit only), and whether the automatic freeze should wait for cancellation of guarantees of
+origin, which usually comes weeks after the year ends.
 
 ### 6.7 Facility internal metrics and mirror DCIs
 
@@ -824,7 +895,7 @@ templates via `CreateEventTemplate` in the upgrade proc):
 | `SYS_GDC_DATA_GAP` | expected binding produced no samples for a computation day (per slot, on the Facility) |
 | `SYS_GDC_DAY_SETTLED` | P→S transition |
 | `SYS_GDC_COMPONENT_DEGRADED` | settled component quality below MEASURED (parameters: component, quality, completeness) |
-| `SYS_GDC_SNAPSHOT_FROZEN` / `SYS_GDC_SNAPSHOT_SUPERSEDED` | §6.6 |
+| `SYS_KPI_SNAPSHOT_FROZEN` / `SYS_KPI_SNAPSHOT_SUPERSEDED` | §6.6 |
 | `SYS_GDC_BINDING_INVALID` | a previously valid binding fails re-validation (object deleted, unit changed) |
 
 **Config parameters** (via `CreateConfigParam` + `sql/setup.in` row):
@@ -851,14 +922,15 @@ New tables (all in `sql/schema.in`; `nxdbmgr` table list regenerates automatical
 | `dci_sample_attributes` | §4.3 | **core table**, not GreenDC-owned; TSDB hypertable on TSDB builds; retention tied to DCI history |
 | `computation_methods` | §4.5 | **core table**; methods namespaced by owning engine |
 | `gdc_daily_components` | §6.4 | no retention (regulatory substrate) |
-| `gdc_annual_snapshots` | §6.6 | insert-only |
+| `kpi_ledger_entries` | §6.6 | append-only (only `superseded_by` is updated); kept after facility is deleted |
+| `kpi_annual_snapshots` | §6.6 | insert-only; kept after facility is deleted |
 | `gdc_meter_coverage` | §5.5 | reserved, lands with OQ-1 resolution (v0.2) |
 
 Upgrade: one procedure at the head of the current major version's upgrade file
 (`upgrade_v70.cpp` `H_UpgradeFromV12` shape: `CreateTable` × n, `CreateConfigParam` × 3,
 `CreateEventTemplate` × 6, `SetMinorSchemaVersion`), new entry atop `s_dbUpgradeMap[]`, version
-bump in `include/netxmsdb.h`. New ID generator `IDG_GREENDC_SNAPSHOT = 40` (`nms_core.h:85`
-follows `IDG_NETCONF_QUERY = 39`). Objects requiring a `MODIFY_*` persistence bit reuse the
+bump in `include/netxmsdb.h`. Snapshot and ledger IDs are allocated as `max(id)+1` under a lock;
+no ID generator is added. Objects requiring a `MODIFY_*` persistence bit reuse the
 class-specific alias space at `0x80000000` (`nms_objects.h:940-943`) for their class tables.
 
 ---

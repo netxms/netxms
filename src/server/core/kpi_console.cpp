@@ -476,6 +476,8 @@ static void DeclareFacilityAttribute(ServerConsole *console, const wchar_t *args
       ConsolePrintf(console, L"Declaration %s set to \"%s\", effective from %d\n\n", key, value.cstr(), day);
    else if (rcc == RCC_INVALID_ARGUMENT)
       ConsoleWrite(console, L"ERROR: Declaration is not valid (unknown key, value not accepted for the key, or invalid day)\n\n");
+   else if (rcc == RCC_INCOMPATIBLE_OPERATION)
+      ConsoleWrite(console, L"ERROR: Declaration made for this day is in effect in a reporting year that has an annual snapshot and cannot be replaced (declare new value from another day)\n\n");
    else
       ConsolePrintf(console, L"ERROR: Cannot set declaration (RCC %u)\n\n", rcc);
 }
@@ -1085,6 +1087,430 @@ static void DeriveWindow(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Show energy attribute ledger of facility: kpi ledger list <facility>
+ */
+static void ShowLedger(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   std::vector<LedgerEntry> entries;
+   if (!LoadKpiLedgerEntries(facility->getId(), &entries))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read ledger entries from database\n\n");
+      return;
+   }
+
+   ConsolePrintf(console, L"Energy attribute ledger of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   if (entries.empty())
+   {
+      ConsoleWrite(console, L"No ledger entries\n\n");
+      return;
+   }
+
+   ConsoleWrite(console,
+      L"ID       | Kind   | Type      | Quantity, kWh | From     | To       | Asset    | Production        | State             | Reference            | Justification\n"
+      L"---------+--------+-----------+---------------+----------+----------+----------+-------------------+-------------------+----------------------+---------------------------\n");
+   for(const LedgerEntry& e : entries)
+   {
+      wchar_t state[32], asset[16], production[32];
+      if (e.supersededBy != 0)
+         nx_swprintf(state, 32, L"superseded by %u", e.supersededBy);
+      else
+         wcscpy(state, L"current");
+      if (e.assetCommissioned != 0)
+         nx_swprintf(asset, 16, L"%d", e.assetCommissioned);
+      else
+         wcscpy(asset, L"-");
+      if (e.productionFrom != 0)
+         nx_swprintf(production, 32, L"%d-%d", e.productionFrom, e.productionTo);
+      else
+         wcscpy(production, L"-");
+      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-8d | %-8d | %-8s | %-17s | %-17s | %-20s | %s\n", e.id, LedgerEntryKindName(e.kind),
+         (e.energyType == LedgerEnergyType::NUCLEAR) ? L"nuclear" : L"renewable", e.quantity, e.periodFrom, e.periodTo, asset, production, state, e.externalRef, e.justification);
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
+ * Parse content of ledger entry:
+ *    ppa|goo|os_adj renewable|nuclear <quantity> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] "<justification>"
+ * Reports error to console and returns false if arguments are not valid.
+ */
+static bool ParseLedgerEntry(ServerConsole *console, const wchar_t *args, LedgerEntry *entry)
+{
+   memset(entry, 0, sizeof(LedgerEntry));
+
+   wchar_t buffer[256];
+   wchar_t *eptr;
+
+   args = ExtractWord(args, buffer);
+   if (!wcsicmp(buffer, L"ppa"))
+      entry->kind = LedgerEntryKind::PPA;
+   else if (!wcsicmp(buffer, L"goo"))
+      entry->kind = LedgerEntryKind::GOO;
+   else if (!wcsicmp(buffer, L"os_adj"))
+      entry->kind = LedgerEntryKind::OS_ADJ;
+   else
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing kind (expected ppa, goo, or os_adj)\n\n");
+      return false;
+   }
+
+   args = ExtractWord(args, buffer);
+   if (!wcsicmp(buffer, L"renewable"))
+      entry->energyType = LedgerEnergyType::RENEWABLE;
+   else if (!wcsicmp(buffer, L"nuclear"))
+      entry->energyType = LedgerEnergyType::NUCLEAR;
+   else
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing energy type (expected renewable or nuclear)\n\n");
+      return false;
+   }
+
+   args = ExtractWord(args, buffer);
+   entry->quantity = wcstod(buffer, &eptr);
+   if ((buffer[0] == 0) || (*eptr != 0))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing quantity\n\n");
+      return false;
+   }
+
+   args = ExtractWord(args, buffer);
+   entry->periodFrom = wcstol(buffer, &eptr, 10);
+   bool valid = (buffer[0] != 0) && (*eptr == 0);
+   args = ExtractWord(args, buffer);
+   entry->periodTo = wcstol(buffer, &eptr, 10);
+   if (!valid || (buffer[0] == 0) || (*eptr != 0))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing first or last day of covered period (expected YYYYMMDD)\n\n");
+      return false;
+   }
+
+   // Optional attributes before the justification
+   while(true)
+   {
+      const wchar_t *next = ExtractWord(args, buffer);
+      if (!wcsnicmp(buffer, L"asset=", 6))
+      {
+         entry->assetCommissioned = wcstol(&buffer[6], &eptr, 10);
+         valid = (buffer[6] != 0) && (*eptr == 0) && (entry->assetCommissioned != 0);
+      }
+      else if (!wcsnicmp(buffer, L"production=", 11))
+      {
+         entry->productionFrom = wcstol(&buffer[11], &eptr, 10);
+         valid = (*eptr == L'-') && (entry->productionFrom != 0);
+         if (valid)
+         {
+            entry->productionTo = wcstol(eptr + 1, &eptr, 10);
+            valid = (*eptr == 0) && (entry->productionTo != 0);
+         }
+      }
+      else if (!wcsnicmp(buffer, L"ref=", 4))
+      {
+         valid = (wcslen(&buffer[4]) < 128);
+         wcslcpy(entry->externalRef, &buffer[4], 128);
+      }
+      else
+      {
+         break;
+      }
+      if (!valid)
+      {
+         ConsolePrintf(console, L"ERROR: Invalid attribute \"%s\" (expected asset=<day>, production=<from-day>-<to-day>, or ref=<reference of at most 127 characters>)\n\n", buffer);
+         return false;
+      }
+      args = next;
+   }
+
+   StringBuffer justification(args);
+   justification.trim();
+   if ((justification.length() >= 2) && (justification.charAt(0) == L'"') && (justification.charAt(justification.length() - 1) == L'"'))
+   {
+      justification.shrink(1);
+      justification.removeRange(0, 1);
+   }
+   if (justification.length() > 1023)
+   {
+      ConsoleWrite(console, L"ERROR: Justification is too long (at most 1023 characters)\n\n");
+      return false;
+   }
+   wcslcpy(entry->justification, justification, 1024);
+   return true;
+}
+
+/**
+ * Report result of ledger command
+ */
+static void ReportLedgerResult(ServerConsole *console, uint32_t rcc, uint32_t id, const wchar_t *invalidArgumentText)
+{
+   if (rcc == RCC_SUCCESS)
+      ConsolePrintf(console, L"Ledger entry [%u] created\n\n", id);
+   else if (rcc == RCC_INVALID_ARGUMENT)
+      ConsolePrintf(console, L"ERROR: %s\n\n", invalidArgumentText);
+   else if (rcc == RCC_INVALID_OBJECT_ID)
+      ConsoleWrite(console, L"ERROR: Facility of this entry does not exist\n\n");
+   else
+      ConsolePrintf(console, L"ERROR: Cannot store ledger entry (RCC %u)\n\n", rcc);
+}
+
+#define INVALID_LEDGER_ENTRY_TEXT L"negative quantity, invalid days, production period on entry that is not a guarantee of origin, asset on adjustment, or missing justification"
+
+/**
+ * Add ledger entry: kpi ledger add <facility> <content> (see ParseLedgerEntry)
+ */
+static void AddLedgerEntry(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   LedgerEntry entry;
+   if (!ParseLedgerEntry(console, args, &entry))
+      return;
+
+   uint32_t id = 0;
+   uint32_t rcc = AddKpiLedgerEntry(*facility, entry, nullptr, &id);
+   ReportLedgerResult(console, rcc, id, L"Entry is not valid (" INVALID_LEDGER_ENTRY_TEXT L")");
+}
+
+/**
+ * Supersede ledger entry: kpi ledger supersede <id> <content> (see ParseLedgerEntry)
+ */
+static void SupersedeLedgerEntry(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   uint32_t id = wcstoul(buffer, nullptr, 0);
+
+   LedgerEntry entry;
+   if (!ParseLedgerEntry(console, args, &entry))
+      return;
+
+   uint32_t newId = 0;
+   uint32_t rcc = SupersedeKpiLedgerEntry(id, entry, nullptr, &newId);
+   ReportLedgerResult(console, rcc, newId, L"Entry does not exist, is already superseded, or new content is not valid (" INVALID_LEDGER_ENTRY_TEXT L")");
+}
+
+/**
+ * Read facility and reporting year from command arguments: <facility> <year>. Reports errors to console.
+ * Returns rest of arguments or nullptr on error.
+ */
+static const wchar_t *ParseFacilityAndYear(ServerConsole *console, const wchar_t *args, shared_ptr<Facility> *facility, int32_t *year)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   *facility = FindFacility(console, buffer);
+   if (*facility == nullptr)
+      return nullptr;
+
+   wchar_t *eptr;
+   args = ExtractWord(args, buffer);
+   *year = wcstol(buffer, &eptr, 10);
+   if ((buffer[0] == 0) || (*eptr != 0) || (*year < 1900) || (*year > 9999))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing reporting year\n\n");
+      return nullptr;
+   }
+   return args;
+}
+
+/**
+ * Show qualification of current ledger entries for a reporting year: kpi ledger qualify <facility> <year> [<set-id>]
+ */
+static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
+{
+   shared_ptr<Facility> facility;
+   int32_t year;
+   args = ParseFacilityAndYear(console, args, &facility, &year);
+   if (args == nullptr)
+      return;
+
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   const RegulatoryDefinitionSet *set = (buffer[0] != 0) ? FindDefinitionSet(buffer) : DefaultDefinitionSet(year);
+   if (set == nullptr)
+   {
+      ConsolePrintf(console, L"ERROR: Definition set \"%s\" does not exist\n\n", buffer);
+      return;
+   }
+
+   std::vector<LedgerEntry> entries;
+   std::vector<FacilityDeclaration> declarations;
+   if (!ReadKpiLedgerEntries(facility->getId(), year * 10000 + 101, year * 10000 + 1231, &entries) || !LoadFacilityDeclarations(facility->getId(), &declarations))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read ledger entries or declarations from database\n\n");
+      return;
+   }
+
+   LedgerTotals totals;
+   std::vector<LedgerContribution> contributions;
+   SumLedgerEntries(entries, declarations, *set, year * 10000 + 101, year * 10000 + 1231, &totals, &contributions);
+
+   ConsolePrintf(console, L"Qualification of ledger entries of facility %s [%u] for year %d by definition set %s version %s\n\n",
+      facility->getName(), facility->getId(), year, set->id(), set->version());
+   if (contributions.empty())
+   {
+      ConsoleWrite(console, L"No current ledger entries cover days of this year\n\n");
+      return;
+   }
+
+   ConsoleWrite(console,
+      L"ID       | Kind   | Type      | Quantity, kWh | Qualifies as | New capacity | Volume, kWh   | Remark\n"
+      L"---------+--------+-----------+---------------+--------------+--------------+---------------+---------------------------\n");
+   for(const LedgerContribution& c : contributions)
+   {
+      bool qualifies = (c.qualification.quantity != -1);
+      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-12s | %-12s | %-13g | %s\n", c.entry.id, LedgerEntryKindName(c.entry.kind),
+         (c.entry.energyType == LedgerEnergyType::NUCLEAR) ? L"nuclear" : L"renewable", c.entry.quantity,
+         qualifies ? RegQuantityName(static_cast<RegQuantity>(c.qualification.quantity)) : L"-",
+         c.qualification.newCapacity ? L"yes" : L"no", c.qualification.volume,
+         (c.qualification.reason != LedgerReason::NONE) ? LedgerReasonName(c.qualification.reason) : L"");
+   }
+
+   wchar_t value[32], nc[32];
+   ConsoleWrite(console, L"\nQualifying volumes, kWh (of them from new capacity):\n");
+   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ERES_PPA", FormatNumber(totals.eresPpa, value), FormatNumber(totals.eresPpaNc, nc));
+   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ERES_GOO", FormatNumber(totals.eresGoo, value), FormatNumber(totals.eresGooNc, nc));
+   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ENUC_PPA", FormatNumber(totals.enucPpa, value), FormatNumber(totals.enucPpaNc, nc));
+   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ENUC_GOO", FormatNumber(totals.enucGoo, value), FormatNumber(totals.enucGooNc, nc));
+   ConsolePrintf(console, L"   %-12s %s\n", L"ERES_OS adj.", FormatNumber(totals.osAdjRes, value));
+   ConsolePrintf(console, L"   %-12s %s\n\n", L"ENUC_OS adj.", FormatNumber(totals.osAdjNuc, value));
+}
+
+/**
+ * Show annual snapshots of facility: kpi snapshot list <facility>
+ */
+static void ShowSnapshots(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   std::vector<KpiSnapshotInfo> snapshots;
+   if (!ReadKpiSnapshots(facility->getId(), &snapshots))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read snapshots from database\n\n");
+      return;
+   }
+
+   ConsolePrintf(console, L"Annual snapshots of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   if (snapshots.empty())
+   {
+      ConsoleWrite(console, L"No snapshots\n\n");
+      return;
+   }
+
+   ConsoleWrite(console,
+      L"ID       | Year | Version | Supersedes | Definition set       | Frozen at            | By       | State      | Reason\n"
+      L"---------+------+---------+------------+----------------------+----------------------+----------+------------+---------------------------\n");
+   for(size_t i = 0; i < snapshots.size(); i++)
+   {
+      const KpiSnapshotInfo& s = snapshots[i];
+      const wchar_t *state = L"superseded";
+      if ((i + 1 == snapshots.size()) || (snapshots[i + 1].reportingYear != s.reportingYear))
+      {
+         KpiSnapshotStatus status;
+         state = !GetKpiSnapshotStatus(*facility, s.reportingYear, &status) ? L"unknown" : (status.stale ? L"stale" : L"current");
+      }
+      wchar_t set[64], timeText[64];
+      nx_swprintf(set, 64, L"%s/%s", s.setId, s.setVersion);
+      ConsolePrintf(console, L"%-8u | %-4d | %-7d | %-10u | %-20s | %-20s | %-8u | %-10s | %s\n", s.id, s.reportingYear, s.version, s.supersedes, set,
+         FormatTimestamp(s.frozenAt, timeText), s.frozenBy, state, s.reason);
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
+ * Show content of annual snapshot as JSON document: kpi snapshot show <id>
+ */
+static void ShowSnapshot(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   uint32_t id = wcstoul(buffer, nullptr, 0);
+
+   KpiSnapshotInfo info;
+   char *content;
+   if (!ReadKpiSnapshot(id, &info, &content))
+   {
+      ConsolePrintf(console, L"ERROR: Snapshot [%u] does not exist or cannot be read\n\n", id);
+      return;
+   }
+
+   wchar_t timeText[64];
+   ConsolePrintf(console, L"Snapshot [%u] of facility [%u] for year %d, version %d, frozen at %s by definition set %s version %s\n\n", info.id, info.facilityId,
+      info.reportingYear, info.version, FormatTimestamp(info.frozenAt, timeText), info.setId, info.setVersion);
+
+   // Stored document is compact; it is shown indented
+   json_t *json = json_loads(content, 0, nullptr);
+   MemFree(content);
+   if (json == nullptr)
+   {
+      ConsoleWrite(console, L"ERROR: Content of the snapshot is not a valid JSON document\n\n");
+      return;
+   }
+   char *text = json_dumps(json, JSON_INDENT(3) | JSON_SORT_KEYS);
+   json_decref(json);
+   wchar_t *wtext = WideStringFromUTF8String(text);
+   MemFree(text);
+   ConsoleWrite(console, wtext);
+   ConsoleWrite(console, L"\n\n");
+   MemFree(wtext);
+}
+
+/**
+ * Freeze annual snapshot: kpi snapshot freeze <facility> <year> ["<reason>"]
+ * Reason is mandatory if the year already has a snapshot.
+ */
+static void FreezeSnapshot(ServerConsole *console, const wchar_t *args)
+{
+   shared_ptr<Facility> facility;
+   int32_t year;
+   args = ParseFacilityAndYear(console, args, &facility, &year);
+   if (args == nullptr)
+      return;
+
+   StringBuffer reason(args);
+   reason.trim();
+   if ((reason.length() >= 2) && (reason.charAt(0) == L'"') && (reason.charAt(reason.length() - 1) == L'"'))
+   {
+      reason.shrink(1);
+      reason.removeRange(0, 1);
+   }
+
+   uint32_t id = 0;
+   uint32_t rcc = FreezeKpiSnapshot(*facility, year, reason, nullptr, &id);
+   if (rcc == RCC_SUCCESS)
+   {
+      ConsolePrintf(console, L"Snapshot [%u] frozen\n\n", id);
+   }
+   else if (rcc == RCC_INCOMPATIBLE_OPERATION)
+   {
+      KpiSnapshotStatus status;
+      if (GetKpiSnapshotStatus(*facility, year, &status) && (status.firstUnsettledDay != 0))
+         ConsolePrintf(console, L"ERROR: Year cannot be frozen: day %d has no settled records\n\n", status.firstUnsettledDay);
+      else
+         ConsoleWrite(console, L"ERROR: Year cannot be frozen: facility is in design or not in operation in that year\n\n");
+   }
+   else if (rcc == RCC_INVALID_ARGUMENT)
+   {
+      ConsoleWrite(console, L"ERROR: Reason is required to supersede existing snapshot (at most 1023 characters)\n\n");
+   }
+   else
+   {
+      ConsolePrintf(console, L"ERROR: Cannot freeze snapshot (RCC %u)\n\n", rcc);
+   }
+}
+
+/**
  * Rebuild mirrored DCIs from daily records: kpi resync-dci <facility>
  */
 static void ResyncDcis(ServerConsole *console, const wchar_t *args)
@@ -1167,6 +1593,34 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
    {
       ShowGapMap(console, args);
    }
+   else if (IsCommand(L"LEDGER", subcommand, 1))
+   {
+      wchar_t action[256];
+      const wchar_t *next = ExtractWord(args, action);
+      if (IsCommand(L"LIST", action, 1))
+         ShowLedger(console, next);
+      else if (IsCommand(L"ADD", action, 1))
+         AddLedgerEntry(console, next);
+      else if (IsCommand(L"SUPERSEDE", action, 1))
+         SupersedeLedgerEntry(console, next);
+      else if (IsCommand(L"QUALIFY", action, 1))
+         ShowLedgerQualification(console, next);
+      else
+         ConsoleWrite(console, L"ERROR: Invalid ledger subcommand (expected list, add, supersede, or qualify)\n\n");
+   }
+   else if (IsCommand(L"SNAPSHOT", subcommand, 2))
+   {
+      wchar_t action[256];
+      const wchar_t *next = ExtractWord(args, action);
+      if (IsCommand(L"LIST", action, 1))
+         ShowSnapshots(console, next);
+      else if (IsCommand(L"SHOW", action, 1))
+         ShowSnapshot(console, next);
+      else if (IsCommand(L"FREEZE", action, 1))
+         FreezeSnapshot(console, next);
+      else
+         ConsoleWrite(console, L"ERROR: Invalid snapshot subcommand (expected list, show, or freeze)\n\n");
+   }
    else if (IsCommand(L"PROXY", subcommand, 3))
    {
       wchar_t action[256];
@@ -1206,6 +1660,10 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   derive <facility> <from-day> <to-day> [<set-id>]\n"
          L"   diagnostics <facility> <day>\n"
          L"   gapmap <facility> [<from-day> [<to-day>]]\n"
+         L"   ledger list <facility>\n"
+         L"   ledger add <facility> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] \"<justification>\"\n"
+         L"   ledger supersede <id> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] \"<justification>\"\n"
+         L"   ledger qualify <facility> <year> [<set-id>]\n"
          L"   profile <facility>\n"
          L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"
          L"   profile clear <facility> <slot>\n"
@@ -1216,6 +1674,9 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   recompute <facility> <from-day> <to-day> \"<reason>\"\n"
          L"   records <facility> [<from-day> [<to-day>]]\n"
          L"   resync-dci <facility>\n"
+         L"   snapshot list <facility>\n"
+         L"   snapshot show <id>\n"
+         L"   snapshot freeze <facility> <year> [\"<reason>\"]\n"
          L"   status [<facility>]\n\n");
    }
 }

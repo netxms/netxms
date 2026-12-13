@@ -65,6 +65,8 @@ void TestKpiProxyDeclarations();
 void TestKpiGapMap();
 void TestKpiDailyRecords();
 void TestKpiEngine();
+void TestKpiLedgerStore();
+void TestKpiSnapshots();
 void TestObjectHierarchy();
 void TestRecommission();
 void TestSampleAttributes();
@@ -363,6 +365,8 @@ int main(int argc, char *argv[])
    TestKpiGapMap();
    TestKpiDailyRecords();
    TestKpiEngine();
+   TestKpiLedgerStore();
+   TestKpiSnapshots();
    TestSshKeys();
    TestSubnetBinding();
    TestUserGroups();

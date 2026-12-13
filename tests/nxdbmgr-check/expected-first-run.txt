@@ -203,3 +203,5 @@ Missing container object 999982 properties. Create?
 1 daily computation diagnostics refer to non-existing facility [999156] (kpi_daily_diagnostics.facility_id). Delete them?
 1 facility declarations refer to non-existing facility [999248] (kpi_facility_declarations.facility_id)
 1 proxy declarations refer to non-existing facility [999249] (kpi_proxy_declarations.facility_id)
+1 energy attribute ledger entries refer to non-existing facility [999250] (kpi_ledger_entries.facility_id)
+1 annual snapshots refer to non-existing facility [999251] (kpi_annual_snapshots.facility_id)

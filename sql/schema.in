@@ -1768,6 +1768,49 @@ CREATE TABLE kpi_definition_sets
 ) TABLE_TYPE;
 
 /**
+ * Energy attribute ledger (append only; only superseded_by is updated; kept after facility is deleted)
+ */
+CREATE TABLE kpi_ledger_entries
+(
+   id integer not null,
+   facility_id integer not null,
+   kind char(1) not null,  // '0' power purchase agreement, '1' guarantee of origin, '2' on-site adjustment
+   energy_type char(1) not null,  // '0' renewable, '1' nuclear
+   quantity SQL_DOUBLE not null,  // kWh
+   period_from integer not null,  // first facility-local day covered (YYYYMMDD)
+   period_to integer not null,  // last day covered, inclusive
+   asset_commissioned integer not null,  // commissioning day of production asset; 0 = not stated
+   production_from integer not null,  // guarantee of origin: first day of production period; 0 = not stated
+   production_to integer not null,  // last day of production period, inclusive; 0 = not stated
+   external_ref varchar(127) null,  // certificate or contract number
+   justification varchar(1023) not null,
+   created_by integer not null,
+   created_at SQL_INT64 not null,
+   superseded_by integer not null,  // 0 = current
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
+ * Annual snapshots (insert only; later version of the same year supersedes previous one; kept after facility is deleted)
+ */
+CREATE TABLE kpi_annual_snapshots
+(
+   id integer not null,
+   facility_id integer not null,
+   reporting_year integer not null,  // facility-local calendar year
+   version integer not null,  // 1 for first snapshot of the year
+   supersedes integer not null,  // ID of previous version; 0 for version 1
+   set_id varchar(31) not null,
+   set_version varchar(31) not null,
+   frozen_at SQL_INT64 not null,
+   frozen_by integer not null,  // 0 if frozen automatically
+   reason varchar(1023) null,
+   content SQL_TEXT not null,  // JSON document
+   PRIMARY KEY(id),
+   UNIQUE(facility_id,reporting_year,version)
+) TABLE_TYPE;
+
+/**
  * Collected table DCI data
  */
 #ifdef DB_TSDB

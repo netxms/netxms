@@ -135,6 +135,7 @@ void ScheduledFileUpload(const shared_ptr<ScheduledTaskParameters>& parameters);
 void RegenerateAnomalyProfiles(const shared_ptr<ScheduledTaskParameters>& parameters);
 void HourlyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
 void KpiEngineCycleTask(const shared_ptr<ScheduledTaskParameters>& parameters);
+void KpiSnapshotFreezeTask(const shared_ptr<ScheduledTaskParameters>& parameters);
 void DailyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
 void SyncTrafficObserverConfig(const shared_ptr<ScheduledTaskParameters>& parameters);
 
@@ -1794,6 +1795,7 @@ bool ActivateServer()
    RegisterSchedulerTaskHandler(INCIDENT_CREATE_TASK_ID, CreateIncidentFromAlarmTask, 0); //No access right because it will be used only by server
    RegisterSchedulerTaskHandler(L"Traffic.ConfigSync", SyncTrafficObserverConfig, SYSTEM_ACCESS_USER_SCHEDULED_TASKS);
    RegisterSchedulerTaskHandler(L"System.KPIEngineCycle", KpiEngineCycleTask, 0);   // No access right because it will be used only by server
+   RegisterSchedulerTaskHandler(L"System.KPISnapshotFreeze", KpiSnapshotFreezeTask, 0);   // No access right because it will be used only by server
    InitializeTaskScheduler();
 
    // Schedule unbound agent tunnel processing and automatic agent certificate renewal
@@ -1805,6 +1807,9 @@ bool ActivateServer()
 
    // KPI engine cycle (facilities without selected computation provider are skipped)
    AddUniqueRecurrentScheduledTask(L"System.KPIEngineCycle", L"15 * * * *", L"", nullptr, 0, 0, SYSTEM_ACCESS_FULL, L"KPI engine cycle", nullptr, true);
+
+   // Automatic freeze of annual KPI snapshots for reporting years with all days settled
+   AddUniqueRecurrentScheduledTask(L"System.KPISnapshotFreeze", L"45 * * * *", L"", nullptr, 0, 0, SYSTEM_ACCESS_FULL, L"Freeze annual KPI snapshots", nullptr, true);
 
    // Initialize anomaly detection subsystem
    RegisterSchedulerTaskHandler(L"System.RegenerateAnomalyProfiles", RegenerateAnomalyProfiles, 0);

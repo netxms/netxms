@@ -251,6 +251,8 @@
 #define EVENT_KPI_SUBSET_VIOLATION                  197
 #define EVENT_VULN_EXPOSURE_OPENED                  198
 #define EVENT_VULN_EXPOSURE_RESOLVED                199
+#define EVENT_KPI_SNAPSHOT_FROZEN                   200
+#define EVENT_KPI_SNAPSHOT_SUPERSEDED               201
 
 #define EVENT_SNMP_UNMATCHED_TRAP                   500
 #define EVENT_SNMP_COLD_START                       501

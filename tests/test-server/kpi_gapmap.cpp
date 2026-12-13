@@ -138,6 +138,21 @@ void TestKpiGapMap()
    AssertEquals(AddProxyDeclaration(*facility, L"eed.eit", ProxyKind::ADD, 5, 20200101, 20200131, L"old", nullptr, &expiredProxyId), RCC_SUCCESS);
    AssertEquals(SetFacilityDeclaration(*facility, L"reportedName", 20200101, L"Gap DC", nullptr), RCC_SUCCESS);
 
+   // Power purchase agreement covering the window, and guarantee of origin that does not qualify (no declared granularity)
+   LedgerEntry ledgerEntry;
+   memset(&ledgerEntry, 0, sizeof(ledgerEntry));
+   ledgerEntry.kind = LedgerEntryKind::PPA;
+   ledgerEntry.energyType = LedgerEnergyType::RENEWABLE;
+   ledgerEntry.quantity = 1000;
+   ledgerEntry.periodFrom = (firstDay / 10000) * 10000 + 101;
+   ledgerEntry.periodTo = (lastDay / 10000) * 10000 + 1231;
+   wcscpy(ledgerEntry.justification, L"contract");
+   uint32_t ppaId, gooId;
+   AssertEquals(AddKpiLedgerEntry(*facility, ledgerEntry, nullptr, &ppaId), RCC_SUCCESS);
+   ledgerEntry.kind = LedgerEntryKind::GOO;
+   ledgerEntry.energyType = LedgerEnergyType::NUCLEAR;
+   AssertEquals(AddKpiLedgerEntry(*facility, ledgerEntry, nullptr, &gooId), RCC_SUCCESS);
+
    // Wait for background database writers
    json_t *map = nullptr;
    json_t *eit = nullptr, *samples = nullptr;
@@ -223,6 +238,43 @@ void TestKpiGapMap()
    AssertTrue(fabs(json_real_value(json_array_get(json_object_get(basis, "share"), 2)) - 5.0 / total) < 0.000001);
    AssertTrue(fabs(json_real_value(json_array_get(json_object_get(basis, "share"), 0)) - 24.0 * days / total) < 0.000001);
    AssertTrue(json_real_value(json_array_get(json_object_get(basis, "share"), 3)) == 0);
+
+   // Ledger entries with qualification, data points they satisfy, and state of annual snapshot
+   json_t *ledger = json_object_get(map, "ledger");
+   AssertTrue(static_cast<int>(json_array_size(ledger)) >= 2);
+   json_t *contribution = json_array_get(ledger, 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(contribution, "entry"), "id"))), ppaId);
+   AssertTrue(json_is_true(json_object_get(contribution, "qualifies")));
+   AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "quantity")), "ERES_PPA"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "reason")), "ASSET_AGE_UNKNOWN"));
+   contribution = json_array_get(ledger, 1);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(contribution, "entry"), "id"))), gooId);
+   AssertTrue(json_is_false(json_object_get(contribution, "qualifies")));
+   AssertTrue(json_is_null(json_object_get(contribution, "quantity")));
+   AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "reason")), "GRANULARITY_NOT_DECLARED"));
+
+   json_t *dataPoints = json_object_get(json_object_get(map, "definitionSet"), "dataPoints");
+   int ledgerPoints = 0;
+   size_t index;
+   json_t *point;
+   json_array_foreach(dataPoints, index, point)
+   {
+      const char *pointId = json_string_value(json_object_get(point, "id"));
+      if (json_is_null(json_object_get(point, "ledger")))
+         continue;
+      ledgerPoints++;
+      AssertTrue(json_is_true(json_object_get(point, "satisfied")) == !strcmp(pointId, "E_RES_PPA"));
+   }
+   AssertEquals(ledgerPoints, 4);
+
+   json_t *snapshots = json_object_get(map, "snapshots");
+   AssertEquals(static_cast<int>(json_array_size(snapshots)), lastDay / 10000 - firstDay / 10000 + 1);
+   json_t *snapshot = json_array_get(snapshots, 0);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(snapshot, "year"))), firstDay / 10000);
+   AssertTrue(!strcmp(json_string_value(json_object_get(snapshot, "status")), "BLOCKED"));
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(snapshot, "firstUnsettledDay"))), (firstDay / 10000) * 10000 + 101);
+   AssertTrue(json_is_null(json_object_get(snapshot, "version")));
+   AssertTrue(json_is_null(json_object_get(snapshot, "stale")));
 
    json_t *missing = json_object_get(map, "missingDeclarations");
    size_t keyCount;

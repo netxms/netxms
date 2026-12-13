@@ -90,6 +90,11 @@ public:
       ComposeEed2026(m_parameters, raw, ledger, out);
    }
 
+   virtual LedgerQualification qualify(const LedgerEntry& entry, int reportYear, const std::vector<FacilityDeclaration>& declarations) const override
+   {
+      return QualifyEed2026(m_parameters, entry, reportYear, declarations);
+   }
+
    virtual char classify(KpiId kpi, double value, double *margin) const override;
    virtual const DataPoint *dataPoints(int *count) const override;
 };
@@ -101,17 +106,17 @@ const DataPoint *Eed2026DefinitionSet::dataPoints(int *count) const
 {
    static const DataPoint dataPoints[] =
    {
-      { L"E_DC", L"eed.edc", nullptr },
-      { L"E_IT", L"eed.eit", nullptr },
-      { L"E_DC_BG", L"eed.edc_bg", nullptr },
-      { L"W_IN", L"eed.win", nullptr },
-      { L"W_IN_FRE", L"eed.win_fre", nullptr },
-      { L"E_REUSE", L"eed.reuse", nullptr },
-      { L"E_RES_OS", L"eed.res_os", nullptr },
-      { L"E_RES_PPA", nullptr, L"PPA" },
-      { L"E_RES_GOO", nullptr, L"GOO" },
-      { L"E_NUC_PPA", nullptr, L"PPA" },
-      { L"E_NUC_GOO", nullptr, L"GOO" }
+      { L"E_DC", L"eed.edc", nullptr, -1 },
+      { L"E_IT", L"eed.eit", nullptr, -1 },
+      { L"E_DC_BG", L"eed.edc_bg", nullptr, -1 },
+      { L"W_IN", L"eed.win", nullptr, -1 },
+      { L"W_IN_FRE", L"eed.win_fre", nullptr, -1 },
+      { L"E_REUSE", L"eed.reuse", nullptr, -1 },
+      { L"E_RES_OS", L"eed.res_os", nullptr, -1 },
+      { L"E_RES_PPA", nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ERES_PPA) },
+      { L"E_RES_GOO", nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ERES_GOO) },
+      { L"E_NUC_PPA", nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ENUC_PPA) },
+      { L"E_NUC_GOO", nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ENUC_GOO) }
    };
    *count = static_cast<int>(sizeof(dataPoints) / sizeof(dataPoints[0]));
    return dataPoints;
@@ -184,6 +189,20 @@ const RegulatoryDefinitionSet *DefaultDefinitionSet(int reportYear)
 }
 
 /**
+ * Create JSON document from parameters of definition set
+ */
+json_t *DefinitionSetParametersToJson(const DefinitionSetParameters& p)
+{
+   json_t *parameters = json_object();
+   json_object_set_new(parameters, "minimumEitBasis", json_integer(p.minimumEitBasis));
+   json_object_set_new(parameters, "wueUnitScale", json_real(p.wueUnitScale));
+   json_object_set_new(parameters, "classRoundingDecimals", json_integer(p.classRoundingDecimals));
+   json_object_set_new(parameters, "capLeef", json_boolean(p.capLeef));
+   json_object_set_new(parameters, "ncMaxAssetAgeYears", json_integer(p.ncMaxAssetAgeYears));
+   return parameters;
+}
+
+/**
  * Record definition sets compiled into the server in the registry (kpi_definition_sets), so that results stay
  * attributable to the set and version they were derived with. Registry rows are never updated or deleted.
  */
@@ -209,13 +228,7 @@ void RegisterDefinitionSets()
       if (registered)
          continue;
 
-      const DefinitionSetParameters& p = set->parameters();
-      json_t *parameters = json_object();
-      json_object_set_new(parameters, "minimumEitBasis", json_integer(p.minimumEitBasis));
-      json_object_set_new(parameters, "wueUnitScale", json_real(p.wueUnitScale));
-      json_object_set_new(parameters, "classRoundingDecimals", json_integer(p.classRoundingDecimals));
-      json_object_set_new(parameters, "capLeef", json_boolean(p.capLeef));
-      json_object_set_new(parameters, "ncMaxAssetAgeYears", json_integer(p.ncMaxAssetAgeYears));
+      json_t *parameters = DefinitionSetParametersToJson(set->parameters());
 
       bool success = false;
       hStmt = DBPrepare(hdb, L"INSERT INTO kpi_definition_sets (set_id,version,display_name,parameters,registered_at) VALUES (?,?,?,?,?)");

@@ -1668,6 +1668,7 @@ uint32_t NXCORE_EXPORTABLE AddProxyDeclaration(const Facility& facility, const w
 uint32_t NXCORE_EXPORTABLE SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t validFrom, int32_t validTo,
       const wchar_t *justification, ClientSession *session, uint32_t *newId);
 uint32_t NXCORE_EXPORTABLE EndProxyDeclaration(uint32_t id, int32_t lastDay, ClientSession *session, uint32_t *newId);
+json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r);
 bool NXCORE_EXPORTABLE LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations);
 bool NXCORE_EXPORTABLE GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations);
 int32_t NXCORE_EXPORTABLE ParseEntryIntoOperation(const wchar_t *value);
@@ -1817,6 +1818,85 @@ struct LedgerTotals
 };
 
 /**
+ * Kind of energy attribute ledger entry (stored as character)
+ */
+enum class LedgerEntryKind : char
+{
+   PPA = '0',        // power purchase agreement
+   GOO = '1',        // guarantee of origin
+   OS_ADJ = '2'      // adjustment of energy generated on site (adds generation that no slot sees)
+};
+
+/**
+ * Type of energy of ledger entry (stored as character)
+ */
+enum class LedgerEnergyType : char
+{
+   RENEWABLE = '0',
+   NUCLEAR = '1'
+};
+
+/**
+ * Energy attribute ledger entry (kpi_ledger_entries). Days are facility-local (YYYYMMDD).
+ */
+struct LedgerEntry
+{
+   uint32_t id;
+   uint32_t facilityId;
+   LedgerEntryKind kind;
+   LedgerEnergyType energyType;
+   double quantity;              // kWh
+   int32_t periodFrom;           // first day covered
+   int32_t periodTo;             // last day covered, inclusive
+   int32_t assetCommissioned;    // commissioning day of production asset; 0 = not stated
+   int32_t productionFrom;       // guarantee of origin: first day of production period; 0 = not stated
+   int32_t productionTo;         // last day of production period, inclusive; 0 = not stated
+   wchar_t externalRef[128];     // certificate or contract number
+   wchar_t justification[1024];
+   uint32_t createdBy;
+   time_t createdAt;
+   uint32_t supersededBy;        // 0 = current
+};
+
+/**
+ * Reason for ledger entry not qualifying, or qualifying with a remark, in a reporting year.
+ * Numeric values are stored in annual snapshots and never change.
+ */
+enum class LedgerReason : int16_t
+{
+   NONE = 0,                        // qualifies in full
+   OUTSIDE_REPORT_YEAR = 1,         // not qualifying: covered period does not overlap the reporting year
+   PERIOD_PARTLY_OUTSIDE = 2,       // qualifies pro rata by days: covered period is partly outside the reporting year
+   ASSET_AGE_UNKNOWN = 3,           // qualifies, not as new capacity: commissioning day of production asset is not stated
+   GRANULARITY_NOT_DECLARED = 4,    // not qualifying: facility has no goGranularity declaration in force
+   PRODUCTION_PERIOD_MISSING = 5,   // not qualifying: guarantee of origin without production period
+   PERIOD_EXCEEDS_GRANULARITY = 6,  // not qualifying: covered period is not within one unit of declared granularity
+   PRODUCTION_PERIOD_MISMATCH = 7   // not qualifying: production period is not within the unit of covered period
+};
+
+/**
+ * Result of qualification of a ledger entry for a reporting year under a definition set
+ */
+struct LedgerQualification
+{
+   int16_t quantity;       // RegQuantity fed by the entry (ERES_OS or ENUC_OS for adjustment); -1 if entry does not qualify
+   bool newCapacity;       // entry also feeds the new capacity (_NC) quantity
+   double volume;          // qualifying volume in the reporting year, kWh
+   LedgerReason reason;
+};
+
+/**
+ * Contribution of a ledger entry to a window, for one reporting year touched by both
+ */
+struct LedgerContribution
+{
+   LedgerEntry entry;
+   int32_t reportYear;
+   LedgerQualification qualification;
+   double windowVolume;    // part of qualifying volume that falls into the window (pro rata by days), kWh
+};
+
+/**
  * KPI derived for one facility over a window of facility-local days
  */
 struct KpiWindow
@@ -1834,7 +1914,8 @@ struct KpiWindow
    bool classApplicable;          // window is a calendar year or 12 months ending on last day
    RatingClass pueClass;
    RatingClass wueClass;
-   std::vector<uint32_t> ledgerEntryIds;
+   std::vector<LedgerContribution> ledger;      // every current ledger entry overlapping the window, per reporting year
+   std::vector<uint32_t> ledgerEntryIds;        // entries with volume in the window
 };
 
 /**
@@ -1857,6 +1938,7 @@ struct DataPoint
    const wchar_t *id;         // e.g. L"E_DC"
    const wchar_t *slotTag;    // slot that provides the data point; nullptr if it comes from energy attribute ledger
    const wchar_t *ledgerKind; // kind of ledger entries that provide the data point; nullptr if it comes from a slot
+   int16_t ledgerQuantity;    // RegQuantity fed by ledger entries that provide the data point; -1 if it comes from a slot
 };
 
 /**
@@ -1873,6 +1955,7 @@ public:
    virtual const wchar_t *displayName() const = 0;
    virtual const DefinitionSetParameters& parameters() const = 0;
    virtual void compose(const ComponentTotal *raw, const LedgerTotals& ledger, KpiWindow *out) const = 0;
+   virtual LedgerQualification qualify(const LedgerEntry& entry, int reportYear, const std::vector<FacilityDeclaration>& declarations) const = 0;
    virtual char classify(KpiId kpi, double value, double *margin) const = 0;   // returns 0 if set has no rating scale for the KPI
    virtual const DataPoint *dataPoints(int *count) const = 0;                  // reportable data points
 };
@@ -1880,7 +1963,19 @@ public:
 const RegulatoryDefinitionSet NXCORE_EXPORTABLE *FindDefinitionSet(const wchar_t *id);
 const RegulatoryDefinitionSet NXCORE_EXPORTABLE *DefaultDefinitionSet(int reportYear);
 void RegisterDefinitionSets();
+json_t *DefinitionSetParametersToJson(const DefinitionSetParameters& p);
 void ComposeEed2026(const DefinitionSetParameters& parameters, const ComponentTotal *raw, const LedgerTotals& ledger, KpiWindow *out);
+LedgerQualification QualifyEed2026(const DefinitionSetParameters& parameters, const LedgerEntry& entry, int reportYear, const std::vector<FacilityDeclaration>& declarations);
+const wchar_t NXCORE_EXPORTABLE *LedgerReasonName(LedgerReason reason);
+const wchar_t NXCORE_EXPORTABLE *LedgerEntryKindName(LedgerEntryKind kind);
+json_t NXCORE_EXPORTABLE *LedgerEntryToJson(const LedgerEntry& e);
+json_t NXCORE_EXPORTABLE *LedgerContributionsToJson(const std::vector<LedgerContribution>& contributions);
+uint32_t NXCORE_EXPORTABLE AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, ClientSession *session, uint32_t *id);
+uint32_t NXCORE_EXPORTABLE SupersedeKpiLedgerEntry(uint32_t id, const LedgerEntry& entry, ClientSession *session, uint32_t *newId);
+bool NXCORE_EXPORTABLE LoadKpiLedgerEntries(uint32_t facilityId, std::vector<LedgerEntry> *entries);
+bool NXCORE_EXPORTABLE ReadKpiLedgerEntries(uint32_t facilityId, int32_t dayFrom, int32_t dayTo, std::vector<LedgerEntry> *entries);
+void NXCORE_EXPORTABLE SumLedgerEntries(const std::vector<LedgerEntry>& entries, const std::vector<FacilityDeclaration>& declarations,
+      const RegulatoryDefinitionSet& set, int32_t dayFrom, int32_t dayTo, LedgerTotals *totals, std::vector<LedgerContribution> *contributions);
 const wchar_t NXCORE_EXPORTABLE *EnergyComponentName(EnergyComponent component);
 const wchar_t NXCORE_EXPORTABLE *RegQuantityName(RegQuantity quantity);
 const wchar_t NXCORE_EXPORTABLE *KpiName(KpiId kpi);
@@ -1940,6 +2035,7 @@ struct KpiEngineStatus
 const wchar_t NXCORE_EXPORTABLE *KpiSkipReasonName(KpiSkipReason reason);
 const wchar_t NXCORE_EXPORTABLE *SampleQualityName(SampleQuality quality);
 const wchar_t NXCORE_EXPORTABLE *ComputationDiagnosticCodeName(ComputationDiagnosticCode code);
+bool NXCORE_EXPORTABLE GetKpiDayNumber(int32_t day, int32_t *number);
 int32_t NXCORE_EXPORTABLE AddDaysToKpiDay(int32_t day, int32_t count);
 void NXCORE_EXPORTABLE GetKpiDayPlan(const TimeZoneRule& rule, int32_t day, time_t now, int32_t settlementLag, KpiDayPlan *plan);
 int32_t NXCORE_EXPORTABLE GetLastComputableKpiDay(const TimeZoneRule& rule, time_t now, int32_t marginSeconds);
@@ -1954,6 +2050,54 @@ uint32_t NXCORE_EXPORTABLE ResyncKpiDcis(const Facility& facility);
 bool NXCORE_EXPORTABLE GetKpiEngineStatus(const Facility& facility, KpiEngineStatus *status);
 shared_ptr<DCItem> NXCORE_EXPORTABLE FindKpiBoundItem(uint32_t ownerId, uint32_t dciId);
 json_t NXCORE_EXPORTABLE *BuildGapMap(const Facility& facility, time_t from, time_t to);
+
+/**
+ * Header of annual snapshot (kpi_annual_snapshots)
+ */
+struct KpiSnapshotInfo
+{
+   uint32_t id;
+   uint32_t facilityId;
+   int32_t reportingYear;     // facility-local calendar year
+   int32_t version;           // 1 for first snapshot of the year
+   uint32_t supersedes;       // ID of previous version; 0 for version 1
+   wchar_t setId[32];
+   wchar_t setVersion[32];
+   time_t frozenAt;
+   uint32_t frozenBy;         // 0 if frozen automatically
+   wchar_t reason[1024];
+};
+
+/**
+ * State of annual snapshot of a reporting year
+ */
+enum class KpiSnapshotState : int16_t
+{
+   NONE = 0,      // no snapshot; year can be frozen
+   FROZEN = 1,    // year has a snapshot
+   BLOCKED = 2    // no snapshot; year cannot be frozen
+};
+
+/**
+ * State of annual snapshot of a reporting year with details
+ */
+struct KpiSnapshotStatus
+{
+   KpiSnapshotState state;
+   uint32_t snapshotId;       // FROZEN: ID of latest version
+   int32_t version;           // FROZEN: latest version
+   time_t frozenAt;           // FROZEN: time of latest version
+   bool stale;                // FROZEN: records, ledger or declarations of the year were changed after latest version was frozen
+   int32_t firstUnsettledDay; // BLOCKED: first day without settled records; 0 if facility is in design or not in operation in that year
+};
+
+const wchar_t NXCORE_EXPORTABLE *KpiSnapshotStateName(KpiSnapshotState state);
+uint32_t NXCORE_EXPORTABLE FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, ClientSession *session, uint32_t *id);
+void NXCORE_EXPORTABLE FreezeDueKpiSnapshots();
+bool NXCORE_EXPORTABLE ReadKpiSnapshots(uint32_t facilityId, std::vector<KpiSnapshotInfo> *snapshots);
+bool NXCORE_EXPORTABLE ReadKpiSnapshot(uint32_t id, KpiSnapshotInfo *info, char **content);
+bool NXCORE_EXPORTABLE GetKpiSnapshotStatus(const Facility& facility, int32_t year, KpiSnapshotStatus *status);
+bool IsFacilityDeclarationFrozen(uint32_t facilityId, const wchar_t *key, int32_t effectiveFrom, bool *frozen);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);

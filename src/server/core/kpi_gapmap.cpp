@@ -388,11 +388,12 @@ static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
  * Describe reportable data points of default definition set for the last day of the window: source that would
  * satisfy each of them and whether it does. Data point provided by a slot is satisfied when the slot is metered
  * and has primary bindings, is proxied and has a proxy declaration in force within the window, or is declared
- * not applicable. Data points provided by energy attribute ledger are not satisfied.
+ * not applicable. Data point provided by energy attribute ledger is satisfied when an entry that qualifies for
+ * its quantity covers days of the window.
  */
-static json_t *DataPointsToJson(const BindingSet& bindings, const std::vector<WindowProxy>& proxies, int32_t lastDay)
+static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const BindingSet& bindings, const std::vector<WindowProxy>& proxies,
+      const std::vector<LedgerContribution>& ledger)
 {
-   const RegulatoryDefinitionSet *set = DefaultDefinitionSet(lastDay / 10000);
 
    json_t *json = json_object();
    json_object_set_new(json, "setId", json_string_w(set->id()));
@@ -428,6 +429,12 @@ static json_t *DataPointsToJson(const BindingSet& bindings, const std::vector<Wi
             satisfied = (state == SlotState::NOT_APPLICABLE);
          }
       }
+      else
+      {
+         for(const LedgerContribution& c : ledger)
+            if (c.qualification.quantity == p.ledgerQuantity)
+               satisfied = true;
+      }
 
       json_t *entry = json_object();
       json_object_set_new(entry, "id", json_string_w(p.id));
@@ -445,7 +452,8 @@ static json_t *DataPointsToJson(const BindingSet& bindings, const std::vector<Wi
  * state of the engine and daily records of each day with their diagnostics; reportable data points of the
  * definition set; for each first-class slot the stored profile record, the effective profile entry, summing level, valid bindings
  * with sample presence, rejected bindings with reasons, and proxy declarations in force; achieved IT energy
- * measurement basis; facility declarations missing on the last day of the window. Returns nullptr if window is empty
+ * measurement basis; energy attribute ledger entries covering the window with their qualification; state of annual
+ * snapshot of each reporting year the window touches; facility declarations missing on the last day of the window. Returns nullptr if window is empty
  * or data cannot be read from database.
  */
 json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
@@ -667,7 +675,45 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
    DBConnectionPoolReleaseConnection(hdb);
 
    json_object_set_new(root, "eitBasis", EitBasisToJson(bindings, proxies, from, to));
-   json_object_set_new(root, "definitionSet", DataPointsToJson(bindings, proxies, lastDay));
+
+   // Energy attribute ledger: current entries covering days of the window, qualified under the definition set
+   const RegulatoryDefinitionSet *set = DefaultDefinitionSet(lastDay / 10000);
+   std::vector<LedgerEntry> ledgerEntries;
+   std::vector<FacilityDeclaration> declarations;
+   if (!ReadKpiLedgerEntries(facility.getId(), firstDay, lastDay, &ledgerEntries) || !LoadFacilityDeclarations(facility.getId(), &declarations))
+   {
+      json_decref(root);
+      return nullptr;
+   }
+   LedgerTotals ledgerTotals;
+   std::vector<LedgerContribution> ledger;
+   SumLedgerEntries(ledgerEntries, declarations, *set, firstDay, lastDay, &ledgerTotals, &ledger);
+   json_object_set_new(root, "ledger", LedgerContributionsToJson(ledger));
+   json_object_set_new(root, "definitionSet", DataPointsToJson(set, bindings, proxies, ledger));
+
+   // Annual snapshot of each reporting year the window touches
+   json_t *snapshots = json_array();
+   for(int32_t year = firstDay / 10000; year <= lastDay / 10000; year++)
+   {
+      KpiSnapshotStatus status;
+      if (!GetKpiSnapshotStatus(facility, year, &status))
+      {
+         json_decref(snapshots);
+         json_decref(root);
+         return nullptr;
+      }
+      bool frozen = (status.state == KpiSnapshotState::FROZEN);
+      json_t *json = json_object();
+      json_object_set_new(json, "year", json_integer(year));
+      json_object_set_new(json, "status", json_string_w(KpiSnapshotStateName(status.state)));
+      json_object_set_new(json, "snapshotId", frozen ? json_integer(status.snapshotId) : json_null());
+      json_object_set_new(json, "version", frozen ? json_integer(status.version) : json_null());
+      json_object_set_new(json, "frozenAt", frozen ? json_integer(static_cast<int64_t>(status.frozenAt)) : json_null());
+      json_object_set_new(json, "stale", frozen ? json_boolean(status.stale) : json_null());
+      json_object_set_new(json, "firstUnsettledDay", (status.firstUnsettledDay != 0) ? json_integer(status.firstUnsettledDay) : json_null());
+      json_array_append_new(snapshots, json);
+   }
+   json_object_set_new(root, "snapshots", snapshots);
 
    // Declarations with no value in force on the last day of the window (DECLARATION_MISSING)
    json_t *missing = json_array();

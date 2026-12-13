@@ -22,6 +22,7 @@
 
 #include "nxcore.h"
 #include <cmath>
+#include <algorithm>
 
 #define DEBUG_TAG L"kpi.derive"
 
@@ -58,7 +59,7 @@ static int32_t DateFromDays(int32_t days)
 /**
  * Get number of days since 1970-01-01 for given day (YYYYMMDD). Returns false if day is not a valid calendar date.
  */
-static bool DayNumber(int32_t day, int32_t *number)
+bool GetKpiDayNumber(int32_t day, int32_t *number)
 {
    if ((day < 19000101) || (day > 99991231))
       return false;
@@ -73,7 +74,7 @@ static bool DayNumber(int32_t day, int32_t *number)
 int32_t AddDaysToKpiDay(int32_t day, int32_t count)
 {
    int32_t number;
-   return DayNumber(day, &number) ? DateFromDays(number + count) : 0;
+   return GetKpiDayNumber(day, &number) ? DateFromDays(number + count) : 0;
 }
 
 /**
@@ -142,10 +143,11 @@ void DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int3
    out->dayTo = dayTo;
    wcslcpy(out->setId, set.id(), 32);
    wcslcpy(out->setVersion, set.version(), 32);
+   out->ledger.clear();
    out->ledgerEntryIds.clear();
 
    int32_t firstDay, lastDay;
-   int32_t daysTotal = (DayNumber(dayFrom, &firstDay) && DayNumber(dayTo, &lastDay) && (firstDay <= lastDay)) ? lastDay - firstDay + 1 : 0;
+   int32_t daysTotal = (GetKpiDayNumber(dayFrom, &firstDay) && GetKpiDayNumber(dayTo, &lastDay) && (firstDay <= lastDay)) ? lastDay - firstDay + 1 : 0;
 
    int32_t daysWithValue[ENERGY_COMPONENT_COUNT];
    double completeness[ENERGY_COMPONENT_COUNT];
@@ -238,15 +240,15 @@ void DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int3
 
 /**
  * Derive KPI of facility for window of facility-local days (YYYYMMDD, inclusive) from stored daily records under
- * given definition set (set in force for the year of the last day if not given). Days before entry of the facility
- * into operation are outside the window. Computation providers are not called and nothing is stored.
+ * given definition set (set in force for the year of the last day if not given) and current entries of energy
+ * attribute ledger. Days before entry of the facility into operation are outside the window. Computation providers are not called and nothing is stored.
  * Returns false if window is not valid, lies before entry into operation, facility is in design on the last day,
  * or on database failure.
  */
 bool DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, const RegulatoryDefinitionSet *set, KpiWindow *out)
 {
    int32_t firstDay, lastDay;
-   if (!DayNumber(dayFrom, &firstDay) || !DayNumber(dayTo, &lastDay) || (firstDay > lastDay))
+   if (!GetKpiDayNumber(dayFrom, &firstDay) || !GetKpiDayNumber(dayTo, &lastDay) || (firstDay > lastDay))
       return false;
 
    int32_t clipDay = GetFacilityClipDay(facility, dayTo);
@@ -267,9 +269,21 @@ bool DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, c
    if (set == nullptr)
       set = DefaultDefinitionSet(dayTo / 10000);
 
-   // Energy attribute ledger is not implemented yet: all ledger volumes are zero
-   DeriveKpiWindowFromRecords(records, dayFrom, dayTo, *set, LedgerTotals(), out);
+   std::vector<LedgerEntry> entries;
+   std::vector<FacilityDeclaration> declarations;
+   if (!ReadKpiLedgerEntries(facility.getId(), dayFrom, dayTo, &entries) || !LoadFacilityDeclarations(facility.getId(), &declarations))
+      return false;
+
+   LedgerTotals ledger;
+   std::vector<LedgerContribution> contributions;
+   SumLedgerEntries(entries, declarations, *set, dayFrom, dayTo, &ledger, &contributions);
+
+   DeriveKpiWindowFromRecords(records, dayFrom, dayTo, *set, ledger, out);
    out->facilityId = facility.getId();
+   for(const LedgerContribution& c : contributions)
+      if ((c.windowVolume > 0) && (std::find(out->ledgerEntryIds.begin(), out->ledgerEntryIds.end(), c.entry.id) == out->ledgerEntryIds.end()))
+         out->ledgerEntryIds.push_back(c.entry.id);
+   out->ledger = std::move(contributions);
    nxlog_debug_tag(DEBUG_TAG, 6, L"KPI of facility %s [%u] derived for days %d - %d under definition set %s version %s (%d records)",
       facility.getName(), facility.getId(), dayFrom, dayTo, set->id(), set->version(), static_cast<int>(records.size()));
    return true;

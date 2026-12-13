@@ -50,3 +50,5 @@ DELETE FROM policy_source_list WHERE object_id=999967;
 /* KPI engine tables: insert-only records are report only */
 DELETE FROM kpi_facility_declarations WHERE facility_id=999248;
 DELETE FROM kpi_proxy_declarations WHERE facility_id=999249;
+DELETE FROM kpi_ledger_entries WHERE facility_id=999250;
+DELETE FROM kpi_annual_snapshots WHERE facility_id=999251;

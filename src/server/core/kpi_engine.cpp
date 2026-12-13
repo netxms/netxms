@@ -33,7 +33,7 @@
 /**
  * Lock held while daily records of any facility are computed (engine cycle or request)
  */
-static Mutex s_engineLock;
+Mutex g_kpiEngineLock;
 
 /**
  * Definition of DCI that mirrors daily records of one component
@@ -696,7 +696,7 @@ static void ProcessFacility(const Facility& facility, time_t now)
  */
 void RunKpiEngineCycle(time_t now)
 {
-   if (!s_engineLock.tryLock())
+   if (!g_kpiEngineLock.tryLock())
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"Engine cycle skipped: computation is already running");
       return;
@@ -708,7 +708,7 @@ void RunKpiEngineCycle(time_t now)
       ProcessFacility(static_cast<const Facility&>(*facilities->get(i)), now);
    nxlog_debug_tag(DEBUG_TAG, 4, L"Engine cycle completed in %d ms (%d facilities)", static_cast<int>(GetMonotonicClockTime() - startTime), facilities->size());
 
-   s_engineLock.unlock();
+   g_kpiEngineLock.unlock();
 }
 
 /**
@@ -729,7 +729,7 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
    if ((AddDaysToKpiDay(dayFrom, 0) == 0) || (AddDaysToKpiDay(dayTo, 0) == 0) || (dayTo < dayFrom))
       return RCC_INVALID_ARGUMENT;
 
-   LockGuard lockGuard(s_engineLock);
+   LockGuard lockGuard(g_kpiEngineLock);
 
    time_t now = time(nullptr);
    FacilityContext context;
@@ -803,7 +803,7 @@ uint32_t RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, cons
  */
 uint32_t ResyncKpiDcis(const Facility& facility)
 {
-   LockGuard lockGuard(s_engineLock);
+   LockGuard lockGuard(g_kpiEngineLock);
 
    time_t now = time(nullptr);
    FacilityContext context;

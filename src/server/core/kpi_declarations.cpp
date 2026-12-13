@@ -286,7 +286,8 @@ int32_t GetFacilityClipDay(const Facility& facility, int32_t day)
 
 /**
  * Declare value of given key for facility, effective from given facility-local day (YYYYMMDD). Declarations are
- * insert only: a correction is a new record with a later day. Declaration made again for the same day replaces the record.
+ * insert only: a correction is a new record with a later day. Declaration made again for the same day replaces the record,
+ * unless that record is in effect in a reporting year that has an annual snapshot (RCC_INCOMPATIBLE_OPERATION).
  * Session can be null for changes made by the system or from server console. Returns RCC.
  */
 uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, ClientSession *session)
@@ -319,6 +320,14 @@ uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, in
    wchar_t previousValue[256];
    int32_t previousEffectiveFrom;
    bool success = ReadDeclaration(hdb, facility.getId(), key, effectiveFrom, previousValue, &previousEffectiveFrom);
+   bool frozen = false;
+   if (success && (previousEffectiveFrom == effectiveFrom))
+      success = IsFacilityDeclarationFrozen(facility.getId(), key, effectiveFrom, &frozen);
+   if (frozen)
+   {
+      DBConnectionPoolReleaseConnection(hdb);
+      return RCC_INCOMPATIBLE_OPERATION;
+   }
    if (success)
    {
       DB_STATEMENT hStmt = DBPrepare(hdb, (previousEffectiveFrom == effectiveFrom) ?
@@ -532,9 +541,9 @@ static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r)
 }
 
 /**
- * Create JSON document from proxy declaration record (for audit log)
+ * Create JSON document from proxy declaration record (for audit log and annual snapshots)
  */
-static json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r)
+json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r)
 {
    json_t *json = json_object();
    json_object_set_new(json, "id", json_integer(r.id));
