@@ -80,6 +80,7 @@ static void PrintPublicKey(const BYTE *publicKey)
  */
 static bool LoadKey(const wchar_t *fileName, BYTE *privateKey, BYTE *publicKey)
 {
+#ifdef WITH_ED25519
    size_t size;
    BYTE *data = LoadFile(fileName, &size);
    if (data == nullptr)
@@ -103,6 +104,10 @@ static bool LoadKey(const wchar_t *fileName, BYTE *privateKey, BYTE *publicKey)
    if (!success)
       WriteToTerminalEx(L"File %s does not contain Ed25519 private key in PEM format\n", fileName);
    return success;
+#else
+   WriteToTerminal(L"Ed25519 is not supported by OpenSSL library this tool is built with\n");
+   return false;
+#endif
 }
 
 /**
@@ -110,6 +115,7 @@ static bool LoadKey(const wchar_t *fileName, BYTE *privateKey, BYTE *publicKey)
  */
 static int GenerateKey(const wchar_t *fileName)
 {
+#ifdef WITH_ED25519
    BYTE privateKey[ED25519_KEY_SIZE], publicKey[ED25519_KEY_SIZE];
    if (!Ed25519GenerateKey(privateKey, publicKey))
    {
@@ -150,6 +156,10 @@ static int GenerateKey(const wchar_t *fileName)
    PrintPublicKey(publicKey);
    WriteToTerminal(L"Public key should be added to trust store of every server that will accept bundles signed with this key.\n");
    return 0;
+#else
+   WriteToTerminal(L"Ed25519 is not supported by OpenSSL library this tool is built with\n");
+   return 2;
+#endif
 }
 
 /**

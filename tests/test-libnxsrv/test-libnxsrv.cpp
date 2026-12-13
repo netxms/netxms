@@ -2,6 +2,7 @@
 #include <nms_util.h>
 #include <math.h>
 #include <nxsrvapi.h>
+#include <nxcrypto.h>
 #include <nddrv.h>
 #include <entity_mib.h>
 #include <nxforecast.h>
@@ -2470,7 +2471,9 @@ int main(int argc, char *argv[])
       wchar_to_mb(path, -1, vectorFile, MAX_PATH);
    }
    TestFirmwareVersions(vectorFile);
+#ifdef WITH_ED25519
    TestEd25519();
    TestSignedBundles();
+#endif
    return 0;
 }

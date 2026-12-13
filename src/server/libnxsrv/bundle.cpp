@@ -339,7 +339,11 @@ bool SignedBundle::verify(const BYTE *publicKey, const wchar_t *publisher)
 
    if (!Ed25519Verify(publicKey, m_manifestText.buffer(), m_manifestText.size(), m_signature))
    {
+#ifdef WITH_ED25519
       m_errorText.append(L"signature of the manifest is not valid");
+#else
+      m_errorText.append(L"signature of the manifest cannot be checked (Ed25519 is not supported by OpenSSL library)");
+#endif
       return false;
    }
 

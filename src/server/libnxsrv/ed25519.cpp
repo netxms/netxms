@@ -22,11 +22,13 @@
 **/
 
 #include "libnxsrv.h"
-#include <openssl/evp.h>
-#include <openssl/err.h>
+#include <nxcrypto.h>
+
+#ifdef WITH_ED25519
 
 /**
- * Generate Ed25519 key pair. Both keys are in raw form (ED25519_KEY_SIZE bytes each).
+ * Generate Ed25519 key pair. Both keys are in raw form (ED25519_KEY_SIZE bytes each). Always fails if OpenSSL
+ * library does not support Ed25519.
  */
 bool LIBNXSRV_EXPORTABLE Ed25519GenerateKey(BYTE *privateKey, BYTE *publicKey)
 {
@@ -46,6 +48,7 @@ bool LIBNXSRV_EXPORTABLE Ed25519GenerateKey(BYTE *privateKey, BYTE *publicKey)
 
 /**
  * Sign data with Ed25519 private key in raw form. Signature buffer should be ED25519_SIGNATURE_SIZE bytes long.
+ * Always fails if OpenSSL library does not support Ed25519.
  */
 bool LIBNXSRV_EXPORTABLE Ed25519Sign(const BYTE *privateKey, const void *data, size_t size, BYTE *signature)
 {
@@ -65,7 +68,7 @@ bool LIBNXSRV_EXPORTABLE Ed25519Sign(const BYTE *privateKey, const void *data, s
 
 /**
  * Check Ed25519 signature (ED25519_SIGNATURE_SIZE bytes) of data against public key in raw form. Returns true
- * only if signature is valid.
+ * only if signature is valid (never if OpenSSL library does not support Ed25519).
  */
 bool LIBNXSRV_EXPORTABLE Ed25519Verify(const BYTE *publicKey, const void *data, size_t size, const BYTE *signature)
 {
@@ -85,3 +88,22 @@ bool LIBNXSRV_EXPORTABLE Ed25519Verify(const BYTE *publicKey, const void *data, 
       ERR_clear_error();   // Invalid signature is an expected outcome and should not stay in error queue of the thread
    return valid;
 }
+
+#else   /* WITH_ED25519 */
+
+bool LIBNXSRV_EXPORTABLE Ed25519GenerateKey(BYTE *privateKey, BYTE *publicKey)
+{
+   return false;
+}
+
+bool LIBNXSRV_EXPORTABLE Ed25519Sign(const BYTE *privateKey, const void *data, size_t size, BYTE *signature)
+{
+   return false;
+}
+
+bool LIBNXSRV_EXPORTABLE Ed25519Verify(const BYTE *publicKey, const void *data, size_t size, const BYTE *signature)
+{
+   return false;
+}
+
+#endif   /* WITH_ED25519 */

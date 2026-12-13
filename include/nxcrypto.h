@@ -36,6 +36,13 @@
 #include <openssl/core_names.h>
 #endif
 
+/**
+ * Ed25519 signatures are available starting from OpenSSL 1.1.1 and LibreSSL 3.7.0
+ */
+#if (OPENSSL_VERSION_NUMBER >= 0x10101000L) && (!defined(LIBRESSL_VERSION_NUMBER) || (LIBRESSL_VERSION_NUMBER >= 0x3070000fL))
+#define WITH_ED25519 1
+#endif
+
 #ifdef _WIN32
 #include <wincrypt.h>
 #endif
