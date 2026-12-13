@@ -4,6 +4,7 @@
 #include <nxcldefs.h>
 #include <testtools.h>
 #include <netxms-version.h>
+#include <string>
 
 static TCHAR *s_testScriptDirectory = nullptr;
 
@@ -458,6 +459,225 @@ static void TestStdlib()
    EndTest();
 }
 
+/**
+ * Number of variables in variable system test (should be well above number of variables
+ * that variable system keeps within the object and searches sequentially)
+ */
+#define VARIABLE_TEST_COUNT 200
+
+/**
+ * Check that variable system finds exactly the variables with numbers in given range (with given step)
+ */
+static void CheckVariables(NXSL_VariableSystem *vs, NXSL_Variable **variables, int count, int step)
+{
+   for(int i = 0; i < count; i++)
+   {
+      char name[32];
+      snprintf(name, 32, "var%d", i);
+      NXSL_Variable *v = vs->find(name);
+      if (i % step == 0)
+      {
+         AssertTrue(v == variables[i]);
+         AssertEquals(v->getValue()->getValueAsInt32(), i);
+      }
+      else
+      {
+         AssertNull(v);
+      }
+   }
+}
+
+/**
+ * Check handling of variables with same name: most recently created one is found
+ */
+static void CheckDuplicateVariables(NXSL_VM *vm, NXSL_VariableSystem *vs)
+{
+   vs->create("duplicate", vm->createValue(static_cast<int32_t>(1)));
+   vs->create("duplicate", vm->createValue(static_cast<int32_t>(2)));
+   AssertEquals(vs->find("duplicate")->getValue()->getValueAsInt32(), 2);
+   vs->remove("duplicate");
+   AssertEquals(vs->find("duplicate")->getValue()->getValueAsInt32(), 1);
+   vs->remove("duplicate");
+   AssertNull(vs->find("duplicate"));
+}
+
+/**
+ * Test variable system
+ */
+static void TestVariableSystem()
+{
+   NXSL_VM vm(new NXSL_Environment());
+   NXSL_VariableSystem *vs = new NXSL_VariableSystem(&vm, NXSL_VariableSystemType::GLOBAL);
+   NXSL_Variable *variables[VARIABLE_TEST_COUNT];
+   char name[32];
+
+   StartTest(_T("Variable system - create and find"));
+   CheckDuplicateVariables(&vm, vs);
+   for(int i = 0; i < VARIABLE_TEST_COUNT; i++)
+   {
+      snprintf(name, 32, "var%d", i);
+      AssertNull(vs->find(name));
+      variables[i] = vs->create(name, vm.createValue(static_cast<int32_t>(i)));
+      CheckVariables(vs, variables, i + 1, 1);   // Variables created earlier should stay at same address
+   }
+   CheckDuplicateVariables(&vm, vs);
+   CheckVariables(vs, variables, VARIABLE_TEST_COUNT, 1);
+   EndTest();
+
+   StartTest(_T("Variable system - clone"));
+   NXSL_VariableSystem *clone = new NXSL_VariableSystem(&vm, vs);
+   int position = 0;
+   clone->forEach(
+      [&position] (const NXSL_Identifier& n, NXSL_Value *value) -> void
+      {
+         // Variables are enumerated in order of creation
+         char expectedName[32];
+         snprintf(expectedName, 32, "var%d", position);
+         AssertTrue(!strcmp(n.value, expectedName));
+         AssertEquals(value->getValueAsInt32(), position);
+         position++;
+      });
+   AssertEquals(position, VARIABLE_TEST_COUNT);
+   AssertTrue(clone->find("var0") != variables[0]);
+   EndTest();
+
+   StartTest(_T("Variable system - remove"));
+   for(int i = 0; i < VARIABLE_TEST_COUNT; i++)
+   {
+      if (i % 3 != 0)
+      {
+         snprintf(name, 32, "var%d", i);
+         vs->remove(name);
+      }
+   }
+   vs->remove("no-such-variable");
+   CheckVariables(vs, variables, VARIABLE_TEST_COUNT, 3);
+   position = 0;
+   vs->forEach(
+      [&position] (const NXSL_Identifier& n, NXSL_Value *value) -> void
+      {
+         AssertEquals(value->getValueAsInt32(), position);
+         position += 3;
+      });
+   AssertTrue(position >= VARIABLE_TEST_COUNT);
+   EndTest();
+
+   StartTest(_T("Variable system - merge"));
+   NXSL_VariableSystem *target = new NXSL_VariableSystem(&vm, NXSL_VariableSystemType::GLOBAL);
+   target->create("var3", vm.createValue(static_cast<int32_t>(-1)));
+   target->merge(vs);
+   AssertEquals(target->find("var3")->getValue()->getValueAsInt32(), -1);
+   AssertEquals(target->find("var99")->getValue()->getValueAsInt32(), 99);
+   AssertNull(target->find("var100"));
+   target->merge(clone, true);
+   AssertEquals(target->find("var3")->getValue()->getValueAsInt32(), 3);
+   AssertEquals(target->find("var100")->getValue()->getValueAsInt32(), 100);
+   delete target;
+   delete clone;
+   EndTest();
+
+   StartTest(_T("Variable system - clear"));
+   vs->clear();
+   AssertNull(vs->find("var0"));
+   AssertNull(vs->find("var99"));
+   for(int i = 0; i < VARIABLE_TEST_COUNT; i++)
+   {
+      snprintf(name, 32, "var%d", i);
+      variables[i] = vs->create(name, vm.createValue(static_cast<int32_t>(i)));
+   }
+   CheckVariables(vs, variables, VARIABLE_TEST_COUNT, 1);
+   vs->clear();
+   CheckDuplicateVariables(&vm, vs);
+   delete vs;
+   EndTest();
+}
+
+/**
+ * Script that checks local variables of functions: recursion, large number of variables in one function,
+ * return from function called within try block by run time error, large number of variable references
+ * in one function
+ */
+static const char *s_localVariablesScript =
+   "function sum(n)\n"
+   "{\n"
+   "   if (n == 0) return 0;\n"
+   "   current = n;\n"
+   "   below = sum(n - 1);\n"
+   "   return (current == n) ? current + below : -1000000;\n"
+   "}\n"
+   "function many(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)\n"
+   "{\n"
+   "   a1 = p1; a2 = p2; a3 = p3; a4 = p4; a5 = p5; a6 = p6; a7 = p7; a8 = p8; a9 = p9; a10 = p10; a11 = p11; a12 = p12;\n"
+   "   b1 = a1 * 2; b2 = a2 * 2; b3 = a3 * 2; b4 = a4 * 2; b5 = a5 * 2; b6 = a6 * 2;\n"
+   "   if ($1 != 1 or $12 != 12) return -1;\n"
+   "   return a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + b1 + b2 + b3 + b4 + b5 + b6 + sum(3);\n"
+   "}\n"
+   "function fail(n)\n"
+   "{\n"
+   "   saved = n;\n"
+   "   if (n == 0) return saved * undefinedVariable;\n"
+   "   return fail(n - 1) + saved;\n"
+   "}\n"
+   "function references(v)\n"
+   "{\n"
+   "   r = 0;\n"
+   "   for(j = 0; j < 3; j++)\n"
+   "   {\n"
+   "      r = r%s;\n"
+   "      r = r + sum(1);\n"
+   "   }\n"
+   "   return r;\n"
+   "}\n"
+   "result = 0;\n"
+   "for(i = 0; i < 3; i++)\n"
+   "{\n"
+   "   if (sum(100) != 5050) return 1;\n"
+   "   if (many(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) != 126) return 2;\n"
+   "   caught = false;\n"
+   "   marker = i * 10;\n"
+   "   try { fail(50); } catch { caught = true; }\n"
+   "   if (!caught or marker != i * 10) return 3;\n"
+   "   if (references(2) != 1803) return 4;\n"
+   "   result++;\n"
+   "}\n"
+   "return result + $1;\n";
+
+/**
+ * Test local variables of functions
+ */
+static void TestLocalVariables()
+{
+   StartTest(_T("Local variables of functions"));
+
+   // Expression with 300 references to variable (more than variable system can keep reference restore points for)
+   std::string references;
+   for(int i = 0; i < 300; i++)
+      references.append(" + v");
+   char *source = MemAllocArray<char>(strlen(s_localVariablesScript) + references.length() + 1);
+   sprintf(source, s_localVariablesScript, references.c_str());
+
+   NXSL_CompilationDiagnostic compileDiag;
+   NXSL_VM *vm = NXSLCompileAndCreateVM(source, new NXSL_Environment(), &compileDiag);
+   MemFree(source);
+   if (vm == nullptr)
+      WriteToTerminalEx(_T("\n   Compilation error: %s\n"), compileDiag.errorText.cstr());
+   AssertNotNull(vm);
+
+   // Each run of same VM should give same result
+   for(int i = 0; i < 3; i++)
+   {
+      NXSL_Value *arg = vm->createValue(static_cast<int32_t>(i * 100));
+      bool success = vm->run(1, &arg);
+      if (!success)
+         WriteToTerminalEx(_T("\n   Script error: %s\n"), vm->getErrorText());
+      AssertTrue(success);
+      AssertNotNull(vm->getResult());
+      AssertEquals(vm->getResult()->getValueAsInt32(), i * 100 + 3);
+   }
+   delete vm;
+   EndTest();
+}
+
 int main(int argc, char *argv[])
 {
    InitNetXMSProcess(true);
@@ -493,6 +713,8 @@ int main(int argc, char *argv[])
    TestFileIOAccessControl();
    TestSwitchMemoryUsage();
    TestStdlib();
+   TestVariableSystem();
+   TestLocalVariables();
    RunTestScript(_T("addr.nxsl"));
    RunTestScript(_T("arrays.nxsl"));
    RunTestScript(_T("base64.nxsl"));

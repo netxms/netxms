@@ -1121,11 +1121,6 @@ public:
 };
 
 /**
- * Variable hash map element
- */
-struct NXSL_VariablePtr;
-
-/**
  * NXSL program instruction
  */
 struct NXSL_Instruction;
@@ -1157,16 +1152,43 @@ enum class NXSL_VariableSystemType
 };
 
 /**
- * Variable system
+ * Number of variables that variable system keeps within the object itself
+ */
+#define NXSL_VS_INLINE_VARIABLES       8
+
+/**
+ * Number of variable reference restore points that variable system keeps within the object itself
+ */
+#define NXSL_VS_INLINE_RESTORE_POINTS  16
+
+/**
+ * Number of variables in variable system up to which variable list is searched sequentially
+ */
+#define NXSL_VS_LINEAR_SEARCH_LIMIT    16
+
+/**
+ * Variable system. First NXSL_VS_INLINE_VARIABLES variables are kept within the object itself. Variables are
+ * searched sequentially until there are more than NXSL_VS_LINEAR_SEARCH_LIMIT of them, then hash index is built.
  */
 class LIBNXSL_EXPORTABLE NXSL_VariableSystem : public NXSL_RuntimeObject
 {
 protected:
-   MemoryPool m_pool;
-   NXSL_VariablePtr *m_variables;
    NXSL_VariableSystemType m_type;
+   int m_count;                     // Number of variables
+   int m_capacity;                  // Allocated size of variable list
+   int m_inlineUsed;                // Number of used elements in inline variable storage
+   NXSL_Variable **m_variables;     // All variables in order of creation
+   NXSL_Variable **m_index;         // Hash index (open addressing), nullptr if variable list is searched sequentially
+   uint32_t m_indexSize;            // Size of hash index (always power of 2)
    int m_restorePointCount;
-   VREF_RESTORE_POINT m_restorePoints[MAX_VREF_RESTORE_POINTS];
+   int m_restorePointCapacity;
+   VREF_RESTORE_POINT *m_restorePoints;
+   MemoryPool m_pool;               // Storage for variables that do not fit into inline storage
+   NXSL_Variable *m_inlineVariableList[NXSL_VS_INLINE_VARIABLES];
+   VREF_RESTORE_POINT m_inlineRestorePoints[NXSL_VS_INLINE_RESTORE_POINTS];
+   alignas(NXSL_Variable) char m_inlineVariables[NXSL_VS_INLINE_VARIABLES * sizeof(NXSL_Variable)];
+
+   void buildIndex();
 
 public:
    NXSL_VariableSystem(NXSL_VM *vm, NXSL_VariableSystemType type);
@@ -1193,6 +1215,11 @@ public:
 
    void dump(FILE *fp) const;
 };
+
+/**
+ * Maximum number of empty local variable systems kept by VM for reuse
+ */
+#define MAX_SPARE_LOCAL_VARIABLE_SYSTEMS  16
 
 /**
  * NXSL module information
@@ -1421,6 +1448,8 @@ protected:
    NXSL_VariableSystem *m_expressionVariables;
    NXSL_VariableSystem **m_exportedExpressionVariables;
    NXSL_VariableSystem *m_contextVariables;
+   NXSL_VariableSystem *m_spareLocalVariables[MAX_SPARE_LOCAL_VARIABLE_SYSTEMS]; // Empty local variable systems kept for reuse
+   int m_spareLocalVariablesCount;
    NXSL_Value *m_context;
 
    NXSL_Storage *m_storage;
@@ -1459,6 +1488,9 @@ protected:
    int callStringMethod(NXSL_Value *s, const NXSL_Identifier& name, int argc, NXSL_Value **argv, NXSL_Value **result);
    void error(int errorCode, int sourceLine = -1, const TCHAR *customMessage = nullptr);
    NXSL_Value *matchRegexp(NXSL_Value *value, NXSL_Value *regexp, bool ignoreCase);
+
+   NXSL_VariableSystem *createLocalVariables();
+   void destroyLocalVariables(NXSL_VariableSystem *variables);
 
    NXSL_Variable *findVariable(const NXSL_Identifier& name, NXSL_VariableSystem **vs = nullptr);
    NXSL_Variable *findOrCreateVariable(const NXSL_Identifier& name, NXSL_VariableSystem **vs = nullptr);

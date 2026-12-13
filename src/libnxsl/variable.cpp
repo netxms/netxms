@@ -23,19 +23,11 @@
 
 #include "libnxsl.h"
 
-#undef uthash_malloc
-#define uthash_malloc(sz) m_pool.allocate(sz)
-#undef uthash_free
-#define uthash_free(ptr,sz) do { } while(0)
-
-#include <uthash.h>
-
 /**
  * Create variable with NULL value
  */
 NXSL_Variable::NXSL_Variable(NXSL_VM *vm, const NXSL_Identifier& name) : NXSL_RuntimeObject(vm), m_name(name)
 {
-   m_name = name;
    m_value = vm->createValue();    // Create NULL value
    m_value->onVariableSet();
 	m_constant = false;
@@ -68,41 +60,55 @@ NXSL_Variable::~NXSL_Variable()
 }
 
 /**
- * Variable pointer structure
+ * Calculate hash of variable name (FNV-1a)
  */
-struct NXSL_VariablePtr
+static inline uint32_t HashIdentifier(const NXSL_Identifier& name)
 {
-   UT_hash_handle hh;
-   NXSL_Variable v;
+   uint32_t h = 2166136261u;
+   for(int i = 0; i < name.length; i++)
+      h = (h ^ static_cast<BYTE>(name.value[i])) * 16777619u;
+   return h;
+}
 
-   // Implicitly delete destructor because NXSL_Variable contained inside
-   // will be disposed by owning variable system
-   ~NXSL_VariablePtr() = delete;
-};
+/**
+ * Put variable into hash index. Variable replaces variable with same name that is already in the index,
+ * so most recently created variable is the one found by name.
+ */
+static inline void AddToIndex(NXSL_Variable **index, uint32_t indexSize, NXSL_Variable *v)
+{
+   uint32_t mask = indexSize - 1;
+   uint32_t i = HashIdentifier(v->getName()) & mask;
+   while((index[i] != nullptr) && !index[i]->getName().equals(v->getName()))
+      i = (i + 1) & mask;
+   index[i] = v;
+}
 
 /**
  * Create new variable system
  */
 NXSL_VariableSystem::NXSL_VariableSystem(NXSL_VM *vm, NXSL_VariableSystemType type) : NXSL_RuntimeObject(vm), m_pool(4096)
 {
-   m_variables = nullptr;
-	m_type = type;
-	m_restorePointCount = 0;
+   m_type = type;
+   m_count = 0;
+   m_capacity = NXSL_VS_INLINE_VARIABLES;
+   m_inlineUsed = 0;
+   m_variables = m_inlineVariableList;
+   m_index = nullptr;
+   m_indexSize = 0;
+   m_restorePointCount = 0;
+   m_restorePointCapacity = NXSL_VS_INLINE_RESTORE_POINTS;
+   m_restorePoints = m_inlineRestorePoints;
 }
 
 /**
  * Clone existing variable system
  */
-NXSL_VariableSystem::NXSL_VariableSystem(NXSL_VM *vm, const NXSL_VariableSystem *src) : NXSL_RuntimeObject(vm), m_pool(4096)
+NXSL_VariableSystem::NXSL_VariableSystem(NXSL_VM *vm, const NXSL_VariableSystem *src) : NXSL_VariableSystem(vm, src->m_type)
 {
-   m_variables = nullptr;
-   m_type = src->m_type;
-   m_restorePointCount = 0;
-
-   NXSL_VariablePtr *var, *tmp;
-   HASH_ITER(hh, src->m_variables, var, tmp)
+   for(int i = 0; i < src->m_count; i++)
    {
-      create(var->v.getName(), vm->createValue(var->v.getValue()));
+      NXSL_Variable *v = src->m_variables[i];
+      create(v->getName(), vm->createValue(v->getValue()));
    }
 }
 
@@ -112,8 +118,12 @@ NXSL_VariableSystem::NXSL_VariableSystem(NXSL_VM *vm, const NXSL_VariableSystem 
 NXSL_VariableSystem::~NXSL_VariableSystem()
 {
    clear();
+   if (m_variables != m_inlineVariableList)
+      MemFree(m_variables);
    for(int i = 0; i < m_restorePointCount; i++)
       m_vm->destroyIdentifier(m_restorePoints[i].identifier);
+   if (m_restorePoints != m_inlineRestorePoints)
+      MemFree(m_restorePoints);
 }
 
 /**
@@ -121,12 +131,29 @@ NXSL_VariableSystem::~NXSL_VariableSystem()
  */
 void NXSL_VariableSystem::clear()
 {
-   NXSL_VariablePtr *var, *tmp;
-   HASH_ITER(hh, m_variables, var, tmp)
-   {
-      HASH_DEL(m_variables, var);
-      var->v.~NXSL_Variable();
-   }
+   for(int i = 0; i < m_count; i++)
+      m_variables[i]->~NXSL_Variable();
+   m_count = 0;
+   m_inlineUsed = 0;
+   MemFreeAndNull(m_index);
+   m_indexSize = 0;
+   m_pool.clear();
+}
+
+/**
+ * Build hash index for current set of variables
+ */
+void NXSL_VariableSystem::buildIndex()
+{
+   uint32_t size = 64;
+   while(size < static_cast<uint32_t>(m_count) * 4)
+      size *= 2;
+
+   MemFree(m_index);
+   m_index = MemAllocArray<NXSL_Variable*>(size);
+   m_indexSize = size;
+   for(int i = 0; i < m_count; i++)
+      AddToIndex(m_index, m_indexSize, m_variables[i]);
 }
 
 /**
@@ -134,17 +161,17 @@ void NXSL_VariableSystem::clear()
  */
 void NXSL_VariableSystem::merge(NXSL_VariableSystem *src, bool overwrite)
 {
-   NXSL_VariablePtr *var, *tmp;
-   HASH_ITER(hh, src->m_variables, var, tmp)
+   for(int i = 0; i < src->m_count; i++)
    {
-      NXSL_Variable *targetVar = find(var->v.getName());
+      NXSL_Variable *var = src->m_variables[i];
+      NXSL_Variable *targetVar = find(var->getName());
       if (targetVar == nullptr)
       {
-         create(var->v.getName(), m_vm->createValue(var->v.getValue()));
+         create(var->getName(), m_vm->createValue(var->getValue()));
       }
       else if (overwrite)
       {
-         targetVar->setValue(m_vm->createValue(var->v.getValue()));
+         targetVar->setValue(m_vm->createValue(var->getValue()));
       }
    }
 }
@@ -171,13 +198,28 @@ void NXSL_VariableSystem::addAll(const NXSL_ValueHashMap<NXSL_Identifier>& src)
 }
 
 /**
- * Find variable by name
+ * Find variable by name. If there are variables with same name, most recently created one is returned.
  */
 NXSL_Variable *NXSL_VariableSystem::find(const NXSL_Identifier& name)
 {
-   NXSL_VariablePtr *var;
-   HASH_FIND(hh, m_variables, name.value, name.length, var);
-   return (var != nullptr) ? &var->v : nullptr;
+   if (m_index != nullptr)
+   {
+      uint32_t mask = m_indexSize - 1;
+      for(uint32_t i = HashIdentifier(name) & mask; m_index[i] != nullptr; i = (i + 1) & mask)
+      {
+         if (m_index[i]->m_name.equals(name))
+            return m_index[i];
+      }
+      return nullptr;
+   }
+
+   for(int i = m_count - 1; i >= 0; i--)
+   {
+      NXSL_Variable *v = m_variables[i];
+      if ((v->m_name.length == name.length) && (v->m_name.value[0] == name.value[0]) && !memcmp(v->m_name.value, name.value, name.length))
+         return v;
+   }
+   return nullptr;
 }
 
 /**
@@ -185,9 +227,39 @@ NXSL_Variable *NXSL_VariableSystem::find(const NXSL_Identifier& name)
  */
 NXSL_Variable *NXSL_VariableSystem::create(const NXSL_Identifier& name, NXSL_Value *value)
 {
-   NXSL_VariablePtr *var = static_cast<NXSL_VariablePtr*>(m_pool.allocate(sizeof(NXSL_VariablePtr)));
-   NXSL_Variable *v = new (&var->v) NXSL_Variable(m_vm, name, (value != nullptr) ? value : m_vm->createValue(), isConstant());
-   HASH_ADD_KEYPTR(hh, m_variables, v->m_name.value, v->m_name.length, var);
+   void *p;
+   if (m_inlineUsed < NXSL_VS_INLINE_VARIABLES)
+      p = &m_inlineVariables[sizeof(NXSL_Variable) * m_inlineUsed++];
+   else
+      p = m_pool.allocate(sizeof(NXSL_Variable));
+   NXSL_Variable *v = new (p) NXSL_Variable(m_vm, name, (value != nullptr) ? value : m_vm->createValue(), isConstant());
+
+   if (m_count == m_capacity)
+   {
+      m_capacity *= 2;
+      if (m_variables == m_inlineVariableList)
+      {
+         m_variables = MemAllocArrayNoInit<NXSL_Variable*>(m_capacity);
+         memcpy(m_variables, m_inlineVariableList, sizeof(NXSL_Variable*) * m_count);
+      }
+      else
+      {
+         m_variables = MemReallocArray(m_variables, m_capacity);
+      }
+   }
+   m_variables[m_count++] = v;
+
+   if (m_index != nullptr)
+   {
+      if (static_cast<uint32_t>(m_count) * 2 > m_indexSize)
+         buildIndex();
+      else
+         AddToIndex(m_index, m_indexSize, v);
+   }
+   else if (m_count > NXSL_VS_LINEAR_SEARCH_LIMIT)
+   {
+      buildIndex();
+   }
    return v;
 }
 
@@ -196,13 +268,19 @@ NXSL_Variable *NXSL_VariableSystem::create(const NXSL_Identifier& name, NXSL_Val
  */
 void NXSL_VariableSystem::remove(const NXSL_Identifier& name)
 {
-   NXSL_VariablePtr *var;
-   HASH_FIND(hh, m_variables, name.value, name.length, var);
-   if (var != nullptr)
-   {
-      HASH_DEL(m_variables, var);
-      var->v.~NXSL_Variable();
-   }
+   NXSL_Variable *v = find(name);
+   if (v == nullptr)
+      return;
+
+   int i = m_count - 1;
+   while(m_variables[i] != v)
+      i--;
+   m_count--;
+   memmove(&m_variables[i], &m_variables[i + 1], sizeof(NXSL_Variable*) * (m_count - i));
+   v->~NXSL_Variable();
+
+   if (m_index != nullptr)
+      buildIndex();
 }
 
 /**
@@ -212,6 +290,20 @@ bool NXSL_VariableSystem::createVariableReferenceRestorePoint(uint32_t addr, NXS
 {
    if ((m_restorePointCount >= MAX_VREF_RESTORE_POINTS) || (m_type == NXSL_VariableSystemType::CONTEXT))
       return false;
+
+   if (m_restorePointCount == m_restorePointCapacity)
+   {
+      m_restorePointCapacity = std::min(m_restorePointCapacity * 2, MAX_VREF_RESTORE_POINTS);
+      if (m_restorePoints == m_inlineRestorePoints)
+      {
+         m_restorePoints = MemAllocArrayNoInit<VREF_RESTORE_POINT>(m_restorePointCapacity);
+         memcpy(m_restorePoints, m_inlineRestorePoints, sizeof(VREF_RESTORE_POINT) * m_restorePointCount);
+      }
+      else
+      {
+         m_restorePoints = MemReallocArray(m_restorePoints, m_restorePointCapacity);
+      }
+   }
 
    m_restorePoints[m_restorePointCount].addr = addr;
    m_restorePoints[m_restorePointCount].identifier = identifier;
@@ -234,11 +326,8 @@ void NXSL_VariableSystem::restoreVariableReferences(StructArray<NXSL_Instruction
  */
 void NXSL_VariableSystem::forEach(void (*callback)(const NXSL_Identifier&, NXSL_Value*, void*), void *context) const
 {
-   NXSL_VariablePtr *var, *tmp;
-   HASH_ITER(hh, m_variables, var, tmp)
-   {
-      callback(var->v.getName(), var->v.getValue(), context);
-   }
+   for(int i = 0; i < m_count; i++)
+      callback(m_variables[i]->getName(), m_variables[i]->getValue(), context);
 }
 
 /**
@@ -246,11 +335,8 @@ void NXSL_VariableSystem::forEach(void (*callback)(const NXSL_Identifier&, NXSL_
  */
 void NXSL_VariableSystem::forEach(std::function<void (const NXSL_Identifier&, NXSL_Value*)> callback) const
 {
-   NXSL_VariablePtr *var, *tmp;
-   HASH_ITER(hh, m_variables, var, tmp)
-   {
-      callback(var->v.getName(), var->v.getValue());
-   }
+   for(int i = 0; i < m_count; i++)
+      callback(m_variables[i]->getName(), m_variables[i]->getValue());
 }
 
 /**
@@ -258,9 +344,6 @@ void NXSL_VariableSystem::forEach(std::function<void (const NXSL_Identifier&, NX
  */
 void NXSL_VariableSystem::dump(FILE *fp) const
 {
-   NXSL_VariablePtr *var, *tmp;
-   HASH_ITER(hh, m_variables, var, tmp)
-   {
-      _ftprintf(fp, _T("   %-16hs = \"%s\"\n"), var->v.getName().value, var->v.getValue()->getValueAsCString());
-   }
+   for(int i = 0; i < m_count; i++)
+      _ftprintf(fp, _T("   %-16hs = \"%s\"\n"), m_variables[i]->getName().value, m_variables[i]->getValue()->getValueAsCString());
 }
