@@ -2457,26 +2457,29 @@ void NXSL_VM::doBinaryOperation(int nOpCode)
    uint32_t dwLen1, dwLen2;
    int nType;
    bool bResult;
-   bool dynamicValues = false;
 
+   // Both operands are owned by this operation and destroyed at the end of it. Case value kept in
+   // instruction or in constant list and switch value left on data stack get additional reference.
    switch(nOpCode)
    {
       case OPCODE_CASE:
       case OPCODE_CASE_LT:
       case OPCODE_CASE_GT:
-		   pVal1 = m_instructionSet.get(m_cp)->m_operand.m_constant;
-		   pVal2 = m_dataStack.peek();
+         pVal1 = createValueRef(m_instructionSet.get(m_cp)->m_operand.m_constant);
+         pVal2 = m_dataStack.peek();
+         if (pVal2 != nullptr)
+            pVal2->incRefCount();
          break;
       case OPCODE_CASE_CONST:
       case OPCODE_CASE_CONST_LT:
       case OPCODE_CASE_CONST_GT:
-         pVal1 = m_env->getConstantValue(*(m_instructionSet.get(m_cp)->m_operand.m_identifier), this);
+         pVal1 = m_env->getConstantValue(*(m_instructionSet.get(m_cp)->m_operand.m_identifier), this);   // new value
          if (pVal1 == nullptr)
          {
             var = (m_constants != nullptr) ? m_constants->find(*(m_instructionSet.get(m_cp)->m_operand.m_identifier)) : nullptr;
             if (var != nullptr)
             {
-               pVal1 = var->getValue();
+               pVal1 = createValueRef(var->getValue());
             }
             else
             {
@@ -2484,12 +2487,13 @@ void NXSL_VM::doBinaryOperation(int nOpCode)
                return;
             }
          }
-		   pVal2 = m_dataStack.peek();
+         pVal2 = m_dataStack.peek();
+         if (pVal2 != nullptr)
+            pVal2->incRefCount();
          break;
       default:
 		   pVal2 = m_dataStack.pop();
 		   pVal1 = m_dataStack.pop();
-         dynamicValues = true;
          break;
    }
 
@@ -2512,12 +2516,12 @@ void NXSL_VM::doBinaryOperation(int nOpCode)
                bool success = true;
                if (pVal1->isConversionNeeded(nType))
                {
-                  pVal1 = dynamicValues ? getNonSharedValue(pVal1) : createValue(pVal1);
+                  pVal1 = getNonSharedValue(pVal1);
                   success = pVal1->convert(nType);
                }
                if (success && pVal2->isConversionNeeded(nType))
                {
-                  pVal2 = dynamicValues ? getNonSharedValue(pVal2) : createValue(pVal2);
+                  pVal2 = getNonSharedValue(pVal2);
                   success = pVal2->convert(nType);
                }
 
@@ -2803,11 +2807,8 @@ void NXSL_VM::doBinaryOperation(int nOpCode)
       error(NXSL_ERR_DATA_STACK_UNDERFLOW);
    }
 
-   if (dynamicValues)
-   {
-      destroyValue(pVal1);
-      destroyValue(pVal2);
-   }
+   destroyValue(pVal1);
+   destroyValue(pVal2);
 
    if (pRes != nullptr)
       m_dataStack.push(pRes);

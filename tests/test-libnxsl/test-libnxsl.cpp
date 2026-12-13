@@ -269,6 +269,125 @@ static void TestFileIOAccessControl()
    EndTest();
 }
 
+/**
+ * Number of loop iterations in scripts for switch statement memory usage test
+ */
+#define SWITCH_TEST_ITERATIONS   100000
+
+/**
+ * Limit for growth of VM memory usage in switch statement memory usage test. Value that is not
+ * released on each case comparison makes VM grow by tens of megabytes.
+ */
+#define SWITCH_TEST_MEMORY_LIMIT 1048576
+
+/**
+ * Script with switch statements where case values are literals
+ */
+static const char *s_switchScript =
+   "x = 2;\n"
+   "r = 2.5;\n"
+   "s = \"b\";\n"
+   "count = 0;\n"
+   "for(i = 0; i < 100000; i++)\n"
+   "{\n"
+   "   switch(x)\n"
+   "   {\n"
+   "      case 1: count += 1000; break;\n"
+   "      case 2: count++; break;\n"
+   "   }\n"
+   "   switch(x + 3)\n"
+   "   {\n"
+   "      case 1 ... 3: count += 1000; break;\n"
+   "      case 4 ... 6: count++; break;\n"
+   "   }\n"
+   "   switch(r)\n"
+   "   {\n"
+   "      case 2: count += 1000; break;\n"
+   "      case 2.5: count++; break;\n"
+   "   }\n"
+   "   switch(s)\n"
+   "   {\n"
+   "      case \"a\": count += 1000; break;\n"
+   "      case \"b\": count++; break;\n"
+   "   }\n"
+   "}\n"
+   "return count;\n";
+
+/**
+ * Script with switch statements where case values are constants resolved at run time
+ * (provided by environment and added to VM)
+ */
+static const char *s_switchConstScript =
+   "x = 1;\n"
+   "s = NXSL::Version;\n"
+   "count = 0;\n"
+   "for(i = 0; i < 100000; i++)\n"
+   "{\n"
+   "   switch(x)\n"
+   "   {\n"
+   "      case SeekOrigin::Begin: count += 1000; break;\n"
+   "      case SeekOrigin::Current: count++; break;\n"
+   "   }\n"
+   "   switch(x)\n"
+   "   {\n"
+   "      case SeekOrigin::End ... TEST_HIGH: count += 1000; break;\n"
+   "      case SeekOrigin::Begin ... SeekOrigin::Current: count++; break;\n"
+   "   }\n"
+   "   switch(x + 6)\n"
+   "   {\n"
+   "      case TEST_HIGH: count += 1000; break;\n"
+   "      case TEST_LOW ... TEST_HIGH: count++; break;\n"
+   "   }\n"
+   "   switch(s)\n"
+   "   {\n"
+   "      case TEST_LOW: count += 1000; break;\n"
+   "      case NXSL::Version: count++; break;\n"
+   "   }\n"
+   "}\n"
+   "return count;\n";
+
+/**
+ * Run script for switch statement memory usage test. Program is compiled without environment,
+ * so constants provided by environment are resolved at run time.
+ */
+static void RunSwitchScript(const char *source)
+{
+   NXSL_CompilationDiagnostic compileDiag;
+   NXSL_Program *program = NXSLCompile(source, nullptr, &compileDiag);
+   AssertNotNull(program);
+
+   NXSL_VM *vm = new NXSL_VM(new NXSL_Environment());
+   AssertTrue(vm->load(program));
+   delete program;
+   AssertTrue(vm->addConstant("TEST_LOW", vm->createValue(static_cast<int32_t>(5))));
+   AssertTrue(vm->addConstant("TEST_HIGH", vm->createValue(static_cast<int32_t>(10))));
+
+   uint64_t memoryUsage = vm->getMemoryUsage();
+   bool success = vm->run();
+   if (!success)
+      WriteToTerminalEx(_T("\n   Script error: %s\n"), vm->getErrorText());
+   AssertTrue(success);
+   AssertNotNull(vm->getResult());
+   AssertEquals(vm->getResult()->getValueAsInt32(), SWITCH_TEST_ITERATIONS * 4);
+   AssertTrue(vm->getMemoryUsage() - memoryUsage < SWITCH_TEST_MEMORY_LIMIT);
+
+   delete vm;
+}
+
+/**
+ * Test that values used for case comparison in switch statement are released
+ */
+static void TestSwitchMemoryUsage()
+{
+   StartTest(_T("Memory usage of switch statement"));
+   RunSwitchScript(s_switchScript);
+   EndTest();
+
+   StartTest(_T("Memory usage of switch statement with run time constants"));
+   RunSwitchScript(s_switchConstScript);
+   EndTest();
+}
+
 int main(int argc, char *argv[])
 {
    InitNetXMSProcess(true);
@@ -302,6 +421,7 @@ int main(int argc, char *argv[])
    TestCompiler();
    TestStop();
    TestFileIOAccessControl();
+   TestSwitchMemoryUsage();
    RunTestScript(_T("addr.nxsl"));
    RunTestScript(_T("arrays.nxsl"));
    RunTestScript(_T("base64.nxsl"));
