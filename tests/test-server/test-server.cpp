@@ -21,11 +21,19 @@
 ** Test launcher for server core code that needs an initialized server. It takes the
 ** place of netxmsd: prepares a SQLite database with test data in a scratch work
 ** directory, runs the regular server initialization, executes the tests inside the
-** running server, and shuts the server down.
+** running server, and shuts the server down. Database on a database server can be
+** used instead of SQLite database: it has to be empty, test launcher initializes it
+** and leaves it initialized.
 **
 ** Options:
+**    -d <file>    use external database: file with database connection parameters as in
+**                 server configuration file (DBDriver, DBServer, DBName, DBLogin, DBPassword)
 **    -D <level>   server debug level (written to the log file in the work directory)
 **    -k           keep the work directory after a successful run
+**    -s           store collected data in single table instead of table per object
+**    -t <type>    database type for initialization as accepted by "nxdbmgr init"; required
+**                 for PostgreSQL (pgsql or tsdb) and ODBC drivers, otherwise deduced from
+**                 driver name
 **
 **/
 
@@ -71,6 +79,14 @@ static TCHAR s_workDir[MAX_PATH];
 static bool s_keepWorkDir = false;
 
 /**
+ * File with database connection parameters of external database (nullptr to use SQLite database in work directory),
+ * database type for initialization (nullptr to deduce it from driver name), and storage of collected data in single table
+ */
+static const char *s_dbConfigFile = nullptr;
+static const char *s_dbType = nullptr;
+static bool s_singleTablePerfData = false;
+
+/**
  * Set once all tests have passed and the server is being shut down
  */
 static bool s_serverStopping = false;
@@ -114,10 +130,27 @@ static bool RunDatabaseManager(const TCHAR *configFile, const TCHAR *arguments)
 static bool WriteConfigFile(const TCHAR *configFile)
 {
    StringBuffer content;
-   content.append(_T("DBDriver = sqlite\n"));
-   content.append(_T("DBName = "));
-   content.append(s_workDir);
-   content.append(FS_PATH_SEPARATOR _T("netxms.db\n"));
+   if (s_dbConfigFile != nullptr)
+   {
+      WCHAR dbConfigFileName[MAX_PATH];
+      utf8_to_wchar(s_dbConfigFile, -1, dbConfigFileName, MAX_PATH);
+      char *dbConfig = LoadFileAsUTF8String(dbConfigFileName);
+      if (dbConfig == nullptr)
+      {
+         WriteToTerminalEx(_T("Cannot read database configuration file \"%hs\"\n"), s_dbConfigFile);
+         return false;
+      }
+      content.appendUtf8String(dbConfig);
+      content.append(_T("\n"));
+      MemFree(dbConfig);
+   }
+   else
+   {
+      content.append(_T("DBDriver = sqlite\n"));
+      content.append(_T("DBName = "));
+      content.append(s_workDir);
+      content.append(FS_PATH_SEPARATOR _T("netxms.db\n"));
+   }
    content.append(_T("DataDirectory = "));
    content.append(s_workDir);
    content.append(FS_PATH_SEPARATOR _T("data\n"));
@@ -158,12 +191,36 @@ static bool PrepareDatabase(const TCHAR *configFile)
       nullptr
    };
 
-   if (!RunDatabaseManager(configFile, _T("init")))
+   StringBuffer initCommand(_T("init"));
+   if (s_dbType != nullptr)
+   {
+      initCommand.append(_T(' '));
+      initCommand.appendUtf8String(s_dbType);
+   }
+   if (!RunDatabaseManager(configFile, initCommand))
       return false;
 
    for(int i = 0; settings[i] != nullptr; i++)
    {
       if (!RunDatabaseManager(configFile, settings[i]))
+         return false;
+   }
+
+   if (s_singleTablePerfData)
+   {
+      // There is no option of database manager for that, single table mode is selected by record in metadata
+      TCHAR batchFile[MAX_PATH];
+      _sntprintf(batchFile, MAX_PATH, _T("%s") FS_PATH_SEPARATOR _T("single-table.sql"), s_workDir);
+      static const char *batch = "UPDATE metadata SET var_value='1' WHERE var_name='SingleTablePerfData';\n";
+      if (SaveFile(batchFile, batch, strlen(batch), false) != SaveFileStatus::SUCCESS)
+      {
+         WriteToTerminalEx(_T("Cannot write file \"%s\"\n"), batchFile);
+         return false;
+      }
+      StringBuffer batchCommand(_T("batch \""));
+      batchCommand.append(batchFile);
+      batchCommand.append(_T('"'));
+      if (!RunDatabaseManager(configFile, batchCommand))
          return false;
    }
    return true;
@@ -213,9 +270,21 @@ int main(int argc, char *argv[])
       {
          s_keepWorkDir = true;
       }
+      else if (!strcmp(argv[i], "-d") && (i + 1 < argc))
+      {
+         s_dbConfigFile = argv[++i];
+      }
+      else if (!strcmp(argv[i], "-t") && (i + 1 < argc))
+      {
+         s_dbType = argv[++i];
+      }
+      else if (!strcmp(argv[i], "-s"))
+      {
+         s_singleTablePerfData = true;
+      }
       else
       {
-         WriteToTerminal(_T("Usage: test-server [-D <debug level>] [-k]\n"));
+         WriteToTerminal(_T("Usage: test-server [-d <database configuration file>] [-D <debug level>] [-k] [-s] [-t <database type>]\n"));
          return 1;
       }
    }

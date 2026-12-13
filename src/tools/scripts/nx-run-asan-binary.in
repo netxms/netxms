@@ -56,9 +56,10 @@ else
 fi
 
 # Check for config specified with -c. test-server writes its own configuration file
-# into a scratch directory: it always uses the SQLite database driver and loads no modules
+# into a scratch directory and uses the SQLite database driver, unless file with
+# parameters of external database is given with -d
 if [ "$BINARY_NAME" == "test-server" ]; then
-	CONFIG=""
+	CONFIG=`getopt -q -- d:D:kst: "$@" | sed -n "s/.* -d '\\([^']*\\)'.*/\\1/p"`
 else
 	CONFIG=`getopt -q -- c: "$@" | sed -e 's,--.*,,' | cut -d "'" -f 2 | xargs`
 	if [ "x$CONFIG" == "x" ]; then

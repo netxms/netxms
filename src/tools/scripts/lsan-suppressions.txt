@@ -6,3 +6,8 @@ leak:AddActionFromConfig
 leak:AddExternalMetric
 leak:AddExternalParameter
 leak:AddExternalTable
+
+# PostgreSQL client library creates its BIO method for encrypted connections once per
+# process and does not free it. Reported in processes that unload the database driver
+# before exit without having it preloaded (nxdbmgr started by test-server)
+leak:BIO_meth_new

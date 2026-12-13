@@ -131,6 +131,18 @@ Do not create a new standalone binary for server core code. There are two homes:
   SQL. `-D <level>` sets the server debug level (log goes to the work
   directory), `-k` keeps the work directory after a successful run; it is always
   kept after a failure.
+  Collected data is written by a different background writer and into different tables
+  depending on the database, so code that reads or writes collected data should also be run
+  outside the default configuration. `-s` switches the database to a single data table
+  (`SingleTablePerfData`), also with SQLite. `-d <file>` runs the tests on an external
+  database: the file holds the `DBDriver` / `DBServer` / `DBName` / `DBLogin` / `DBPassword`
+  lines of a server configuration file and is copied into the generated `netxmsd.conf`.
+  `-t <type>` is passed to `nxdbmgr init` and is required with the PostgreSQL and ODBC
+  drivers, where the type cannot be deduced from the driver name (`-t pgsql`, or `-t tsdb`
+  for TimescaleDB; the extension must already be created in the database). The external
+  database must be empty, because
+  `nxdbmgr init` refuses an initialized one, and it is left initialized after the run.
+  `nx-run-asan-binary` reads the driver name from the `-d` file and preloads that driver.
   The database comes from `nxdbmgr init` with default configuration, so the server
   runs with zoning enabled and objects created with `zoneUIN` 0 land in the default
   zone. For code with an `IsZoningEnabled()` branch, the zoning path is covered as is
