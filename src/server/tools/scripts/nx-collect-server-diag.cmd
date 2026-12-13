@@ -1,7 +1,10 @@
 @echo off
+setlocal
 
 REM Parse command line arguments for nxadm credentials
 set nxadm_opts=
+set nxadm_prompt_password=
+set nxadm_pw=
 
 :parse_args
 if "%~1"=="" goto done_args
@@ -12,7 +15,7 @@ if /I "%~1"=="-u" (
    goto parse_args
 )
 if "%~1"=="-p" (
-   set nxadm_opts=%nxadm_opts% -p %~2
+   set nxadm_opts=%nxadm_opts% -p "%~2"
    shift
    shift
    goto parse_args
@@ -26,10 +29,10 @@ shift
 goto parse_args
 :done_args
 
-if defined nxadm_prompt_password (
-   set /p nxadm_pw="Password: "
-   set nxadm_opts=%nxadm_opts% -p %nxadm_pw%
-)
+REM Password is read without echo. Variable is expanded when a line is parsed, so
+REM password is read and added to nxadm options by separate lines, not within one block.
+if defined nxadm_prompt_password for /f "usebackq delims=" %%p in (`powershell.exe -NoProfile -Command "$p = Read-Host 'Password' -AsSecureString; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($p))"`) do set "nxadm_pw=%%p"
+if defined nxadm_prompt_password set nxadm_opts=%nxadm_opts% -p "%nxadm_pw%"
 
 REM Create folder
 FOR /F "delims=" %%a in ('powershell.exe Get-Date -format "yyyyMMdd-HHmmss"') DO SET timeanddate=%%a
