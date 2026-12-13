@@ -31,9 +31,53 @@
 static ThreadPool *s_threadPool = nullptr;
 
 /**
- * Objects with requested evaluation that is not started yet (object ID -> evaluation is forced)
+ * Summary of evaluations requested for many objects by one change (of a policy, of advisories or of advisory
+ * rules). Shared by all those evaluations; changes they do not report by individual events are reported by
+ * single summary event with the server as source, posted when last of them is completed.
  */
-static std::map<uint32_t, bool> s_pending;
+struct EvaluationBatchSummary
+{
+   Mutex mutex;
+   wchar_t policyId[MAX_POLICY_ID_LENGTH];   // Empty if batch is not for single policy
+   EvaluationSummary total;
+
+   EvaluationBatchSummary(const wchar_t *_policyId) : mutex(MutexType::FAST)
+   {
+      wcslcpy(policyId, _policyId, MAX_POLICY_ID_LENGTH);
+   }
+
+   ~EvaluationBatchSummary()
+   {
+      if (total.unreported > 0)
+         PostSummaryEvent(g_dwMgmtNode, (policyId[0] != 0) ? L"policy" : L"advisories", policyId, total);
+   }
+
+   void add(const EvaluationSummary& summary)
+   {
+      mutex.lock();
+      total.add(summary);
+      mutex.unlock();
+   }
+};
+
+/**
+ * Requested evaluation of an object that is not started yet
+ */
+struct PendingEvaluation
+{
+   bool force;
+   shared_ptr<EvaluationBatchSummary> batch;   // Batch the evaluation belongs to, if any
+
+   PendingEvaluation()
+   {
+      force = false;
+   }
+};
+
+/**
+ * Objects with requested evaluation that is not started yet
+ */
+static std::map<uint32_t, PendingEvaluation> s_pending;
 static Mutex s_pendingLock(MutexType::FAST);
 
 /**
@@ -185,11 +229,14 @@ static void EvaluationTask(void *arg)
 {
    uint32_t objectId = CAST_FROM_POINTER(arg, uint32_t);
 
+   PendingEvaluation request;
    s_pendingLock.lock();
    auto it = s_pending.find(objectId);
-   bool force = (it != s_pending.end()) ? it->second : false;
    if (it != s_pending.end())
+   {
+      request = it->second;
       s_pending.erase(it);
+   }
    s_pendingLock.unlock();
 
    shared_ptr<NetObj> object = FindObjectById(objectId, OBJECT_NODE);
@@ -206,18 +253,31 @@ static void EvaluationTask(void *arg)
    LoadObjectState(hdb, objectId, &stored);
    DBConnectionPoolReleaseConnection(hdb);
 
-   if (!force && stored.exists && current.equals(stored))
+   if (!request.force && stored.exists && current.equals(stored))
    {
       nxlog_debug_tag(DEBUG_TAG_ASSESS, 6, L"Evaluation of object %s [%u] skipped (nothing changed)", object->getName(), objectId);
       return;
    }
 
+   // Findings are recorded without individual events when the object is evaluated for the first time; for exposures,
+   // also when advisories for platforms of its firmware are there for the first time (object was not evaluated against any)
+   EvaluationMode mode = EvaluationMode::NORMAL;
+   if (!stored.exists)
+      mode = EvaluationMode::FIRST_EVALUATION;
+   else if ((stored.advisoriesHash[0] == 0) && (current.advisoriesHash[0] != 0))
+      mode = EvaluationMode::ADVISORY_BASELINE;
+
    EvaluationSummary summary;
-   if (EvaluateObject(object, advisoryData, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
+   if (EvaluateObject(object, advisoryData, mode, &summary))
    {
       hdb = DBConnectionPoolAcquireConnection();
       SaveObjectState(hdb, objectId, current, stored.exists);
       DBConnectionPoolReleaseConnection(hdb);
+
+      if (request.batch != nullptr)
+         request.batch->add(summary);
+      else if (summary.unreported > 0)
+         PostSummaryEvent(objectId, L"object", L"", summary);
    }
 
    // Enrichment data is not part of object state: when it is replaced, priority of existing findings is updated
@@ -228,11 +288,10 @@ static void EvaluationTask(void *arg)
 }
 
 /**
- * Request evaluation of all policies and advisories for an object. Evaluation is done by evaluation thread pool;
- * unless forced, it is skipped when firmware, stored configuration, policies and advisories for platforms of
- * object's firmware are the same as at previous evaluation.
+ * Request evaluation of all policies and advisories for an object, optionally as part of a batch. Evaluation
+ * that is already requested and not started is not requested again; it joins the batch if it has none.
  */
-void RequestEvaluation(uint32_t objectId, bool force)
+static void RequestEvaluation(uint32_t objectId, bool force, const shared_ptr<EvaluationBatchSummary>& batch)
 {
    if (s_threadPool == nullptr)
       return;
@@ -240,10 +299,10 @@ void RequestEvaluation(uint32_t objectId, bool force)
    s_pendingLock.lock();
    auto it = s_pending.find(objectId);
    bool queued = (it != s_pending.end());
-   if (queued)
-      it->second = it->second || force;
-   else
-      s_pending[objectId] = force;
+   PendingEvaluation& request = queued ? it->second : s_pending[objectId];
+   request.force = request.force || force;
+   if (request.batch == nullptr)
+      request.batch = batch;
    s_pendingLock.unlock();
 
    if (!queued)
@@ -252,6 +311,16 @@ void RequestEvaluation(uint32_t objectId, bool force)
       GetObjectKey(objectId, key);
       ThreadPoolExecuteSerialized(s_threadPool, key, EvaluationTask, CAST_TO_POINTER(objectId, void*));
    }
+}
+
+/**
+ * Request evaluation of all policies and advisories for an object. Evaluation is done by evaluation thread pool;
+ * unless forced, it is skipped when firmware, stored configuration, policies and advisories for platforms of
+ * object's firmware are the same as at previous evaluation.
+ */
+void RequestEvaluation(uint32_t objectId, bool force)
+{
+   RequestEvaluation(objectId, force, shared_ptr<EvaluationBatchSummary>());
 }
 
 /**
@@ -268,10 +337,12 @@ void RequestEvaluationOfAllNodes()
 /**
  * Request evaluation of nodes that have firmware on any of given platforms (after change of advisories or
  * advisory rules for those platforms). Evaluation is not forced: node is evaluated if advisories or rules for
- * its platforms did change.
+ * its platforms did change. Changes that are not reported by individual events are reported by one summary
+ * event for all nodes.
  */
 void RequestEvaluationForPlatforms(const StringSet& platforms)
 {
+   shared_ptr<EvaluationBatchSummary> batch = make_shared<EvaluationBatchSummary>(L"");
    int count = 0;
    unique_ptr<SharedObjectArray<NetObj>> nodes = g_idxNodeById.getObjects();
    for(int i = 0; i < nodes->size(); i++)
@@ -281,7 +352,7 @@ void RequestEvaluationForPlatforms(const StringSet& platforms)
       {
          if ((firmware.get(j)->componentIndex == -1) && platforms.contains(firmware.get(j)->platform))
          {
-            RequestEvaluation(nodes->get(i)->getId(), false);
+            RequestEvaluation(nodes->get(i)->getId(), false, batch);
             count++;
             break;
          }
@@ -291,33 +362,11 @@ void RequestEvaluationForPlatforms(const StringSet& platforms)
 }
 
 /**
- * Results of evaluation of single policy for all nodes. Shared by all requests created for one policy change;
- * summary event is posted when last of them is completed.
- */
-struct PolicyChangeSummary
-{
-   Mutex mutex;
-   wchar_t policyId[MAX_POLICY_ID_LENGTH];
-   EvaluationSummary total;
-
-   PolicyChangeSummary(const wchar_t *_policyId) : mutex(MutexType::FAST)
-   {
-      wcslcpy(policyId, _policyId, MAX_POLICY_ID_LENGTH);
-   }
-
-   ~PolicyChangeSummary()
-   {
-      if (total.unreported > 0)
-         PostSummaryEvent(g_dwMgmtNode, policyId, total);
-   }
-};
-
-/**
  * Evaluation of single policy for an object
  */
 struct PolicyEvaluationRequest
 {
-   shared_ptr<PolicyChangeSummary> changeSummary;
+   shared_ptr<EvaluationBatchSummary> batch;
    uint32_t objectId;
    wchar_t policyId[MAX_POLICY_ID_LENGTH];
    char oldPolicySetHash[HASH_TEXT_LENGTH];
@@ -336,9 +385,7 @@ static void PolicyEvaluationTask(PolicyEvaluationRequest *request)
       EvaluationSummary summary;
       if (EvaluateObjectForPolicy(object, request->policyId, &summary))
       {
-         request->changeSummary->mutex.lock();
-         request->changeSummary->total.add(summary);
-         request->changeSummary->mutex.unlock();
+         request->batch->add(summary);
 
          DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
          DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE assess_object_state SET policies_hash=? WHERE object_id=? AND policies_hash=?");
@@ -364,12 +411,12 @@ void RequestPolicyEvaluation(const wchar_t *policyId, const char *oldPolicySetHa
    if (s_threadPool == nullptr)
       return;
 
-   shared_ptr<PolicyChangeSummary> changeSummary = make_shared<PolicyChangeSummary>(policyId);
+   shared_ptr<EvaluationBatchSummary> batch = make_shared<EvaluationBatchSummary>(policyId);
    unique_ptr<SharedObjectArray<NetObj>> nodes = g_idxNodeById.getObjects();
    for(int i = 0; i < nodes->size(); i++)
    {
       auto request = new PolicyEvaluationRequest();
-      request->changeSummary = changeSummary;
+      request->batch = batch;
       request->objectId = nodes->get(i)->getId();
       wcslcpy(request->policyId, policyId, MAX_POLICY_ID_LENGTH);
       memcpy(request->oldPolicySetHash, oldPolicySetHash, HASH_TEXT_LENGTH);

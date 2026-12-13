@@ -78,6 +78,7 @@ struct AssessmentFinding
    int32_t severity;
    int32_t confidence;        // Confidence that the finding applies to the object (0 = exact, 1 = probable, 2 = possible)
    int32_t priority;          // Sort key, higher is more urgent
+   bool reported;             // Advisory finding counts as open exposure reported by event
    std::string evidence;      // JSON document, UTF-8
    time_t firstSeen;
    time_t lastChanged;

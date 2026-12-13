@@ -243,6 +243,14 @@ INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_messag
     VALUES (0,56,'4b44357d-fa78-4b7b-8691-7acb35bda1ee',7944,'Terminate compliance policy violation alarm when violation is resolved',
         '%m',6,'POLICY_VIOLATION_%i_%<componentIndex>_%<policyId>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
 
+INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window)
+    VALUES (0,57,'3d519658-c94d-4f85-a3fc-7d383afa0ad8',7944,'Generate alarm when exposure to vulnerability is detected',
+        '%m',5,'VULN_%i_%<vulnId>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
+
+INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window)
+    VALUES (0,58,'6ff2f62e-649f-4b51-aacd-aabea3c2684b',7944,'Terminate vulnerability exposure alarm when exposure is resolved',
+        '%m',6,'VULN_%i_%<vulnId>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
+
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,0,EVENT_NODE_DOWN);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,1,EVENT_NODE_UP);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,2,EVENT_SERVICE_DOWN);
@@ -313,3 +321,5 @@ INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,53,EVENT_S
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,54,EVENT_PENDING_DATABASE_UPGRADE);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,55,EVENT_POLICY_VIOLATION_OPENED);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,56,EVENT_POLICY_VIOLATION_RESOLVED);
+INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,57,EVENT_VULN_EXPOSURE_OPENED);
+INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,58,EVENT_VULN_EXPOSURE_RESOLVED);

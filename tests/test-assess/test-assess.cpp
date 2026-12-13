@@ -1430,6 +1430,38 @@ static void TestEnrichment(json_t *root)
          FailVector(L"Priority", i, vector, L"priority without enrichment differs");
    }
    EndTest();
+
+   StartTest(L"Exposures reported by individual events");
+   VulnEnrichment knownExploited, scoreOnly;
+   memset(&knownExploited, 0, sizeof(VulnEnrichment));
+   knownExploited.kev = true;
+   memset(&scoreOnly, 0, sizeof(VulnEnrichment));
+   scoreOnly.epssScore = EPSS_SCALE;
+
+   // Severity at or above the threshold
+   AssertTrue(IsReportableExposure(3, AdvisoryConfidence::EXACT, nullptr, 3));
+   AssertTrue(IsReportableExposure(4, AdvisoryConfidence::PROBABLE, nullptr, 3));
+   AssertFalse(IsReportableExposure(2, AdvisoryConfidence::EXACT, nullptr, 3));
+   AssertTrue(IsReportableExposure(0, AdvisoryConfidence::EXACT, nullptr, 0));
+   AssertTrue(IsReportableExposure(GetAdvisorySeverity(70), AdvisoryConfidence::EXACT, nullptr, 3));
+   AssertFalse(IsReportableExposure(GetAdvisorySeverity(69), AdvisoryConfidence::EXACT, nullptr, 3));
+   AssertFalse(IsReportableExposure(GetAdvisorySeverity(-1), AdvisoryConfidence::EXACT, nullptr, 3));
+   AssertTrue(IsReportableExposure(GetAdvisorySeverity(-1), AdvisoryConfidence::EXACT, nullptr, 2));
+
+   // Known exploited vulnerability is reported at any severity; high probability of exploitation alone is not enough
+   AssertTrue(IsReportableExposure(0, AdvisoryConfidence::EXACT, &knownExploited, 4));
+   AssertTrue(IsReportableExposure(1, AdvisoryConfidence::PROBABLE, &knownExploited, 4));
+   AssertFalse(IsReportableExposure(2, AdvisoryConfidence::EXACT, &scoreOnly, 3));
+
+   // Threshold above all severities leaves known exploited vulnerabilities only
+   AssertFalse(IsReportableExposure(4, AdvisoryConfidence::EXACT, nullptr, EXPOSURE_THRESHOLD_KNOWN_EXPLOITED));
+   AssertFalse(IsReportableExposure(4, AdvisoryConfidence::EXACT, &scoreOnly, EXPOSURE_THRESHOLD_KNOWN_EXPLOITED));
+   AssertTrue(IsReportableExposure(4, AdvisoryConfidence::EXACT, &knownExploited, EXPOSURE_THRESHOLD_KNOWN_EXPLOITED));
+
+   // Possible exposure is never reported
+   AssertFalse(IsReportableExposure(4, AdvisoryConfidence::POSSIBLE, nullptr, 0));
+   AssertFalse(IsReportableExposure(4, AdvisoryConfidence::POSSIBLE, &knownExploited, 0));
+   EndTest();
 }
 
 /**

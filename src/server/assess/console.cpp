@@ -247,6 +247,8 @@ static void HandleRunCommand(ServerConsole *console, const wchar_t *arg)
    EvaluationSummary summary;
    if (EvaluateObject(object, data, EvaluationMode::NORMAL, &summary))
    {
+      if (summary.unreported > 0)
+         PostSummaryEvent(object->getId(), L"object", L"", summary);
       console->printf(L"Policies: %d, compliant: %d, violations: %d, not assessable: %d, suppressed: %d\n", summary.policies, summary.compliant,
          summary.violations, summary.notAssessable, summary.suppressed);
       console->printf(L"Advisories: %d exposures, %d possible exposures, %d not exposed, %d suppressed\n", summary.exposures, summary.possibleExposures,
@@ -292,6 +294,8 @@ static void HandleFindingsCommand(ServerConsole *console, const wchar_t *arg)
          console->printf(L", reason %hs", AssessmentReasonName(static_cast<AssessmentReason>(f->reason)));
       if (f->sourceType == FindingSourceType::ADVISORY)
          console->printf(L", confidence %hs", AdvisoryConfidenceName(static_cast<AdvisoryConfidence>(f->confidence)));
+      if (f->reported)
+         console->print(L", reported by event");
       console->printf(L", severity %hs, priority %d, first seen %s, changed %s, evaluated %s)\n   %hs\n", PolicySeverityName(f->severity), f->priority,
          FormatTimestamp(f->firstSeen).cstr(), FormatTimestamp(f->lastChanged).cstr(), FormatTimestamp(f->lastEvaluated).cstr(), f->evidence.c_str());
    }

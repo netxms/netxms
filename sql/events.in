@@ -2407,20 +2407,30 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 	(
 		EVENT_ASSESSMENT_SUMMARY, 'SYS_ASSESSMENT_SUMMARY', '94338471-0fbd-4265-8dd0-16731aba1fc0',
 		EVENT_SEVERITY_NORMAL, 1,
-		'Compliance assessment completed (%<violations> violations, %<notAssessable> not assessable)',
-		'Generated after evaluation of compliance policies when effective state of findings was changed and changes were not reported by individual events: on first evaluation of the object, for changes that do not open or resolve a violation, and for policies with severity below configured threshold. After change of a policy or its assignments single event with the server as source is generated for all objects, with policy ID set and counts covering findings of that policy.' CONCAT CRLF CONCAT
+		'Assessment completed (policies: %<violations> violations, %<notAssessable> not assessable; vulnerabilities: %<exposures> exposures, %<possibleExposures> possible exposures)',
+		'Generated after evaluation of compliance policies and vulnerability advisories when effective state of findings was changed and changes were not reported by individual events: on first evaluation of the object, on first evaluation against advisories for platforms of its firmware, for changes that do not open or resolve a violation or an exposure, for policies with severity below configured threshold, and for vulnerabilities that do not qualify for individual events. After change of a policy or its assignments single event with the server as source is generated for all objects, with policy ID set and counts covering findings of that policy. After change of advisories or advisory rules single event with the server as source is generated for all objects evaluated because of that change, with counts covering all findings of those objects.' CONCAT CRLF CONCAT
 		'Parameters:' CONCAT CRLF CONCAT
 		'   1) policyId - Policy ID if event is for single policy on all objects, otherwise empty' CONCAT CRLF CONCAT
-		'   2) findings - Number of findings' CONCAT CRLF CONCAT
-		'   3) compliant - Number of compliant findings' CONCAT CRLF CONCAT
-		'   4) violations - Number of violations' CONCAT CRLF CONCAT
-		'   5) notAssessable - Number of findings that cannot be assessed' CONCAT CRLF CONCAT
-		'   6) suppressed - Number of suppressed findings' CONCAT CRLF CONCAT
+		'   2) findings - Number of policy findings' CONCAT CRLF CONCAT
+		'   3) compliant - Number of compliant policy findings' CONCAT CRLF CONCAT
+		'   4) violations - Number of policy violations' CONCAT CRLF CONCAT
+		'   5) notAssessable - Number of policy findings that cannot be assessed' CONCAT CRLF CONCAT
+		'   6) suppressed - Number of suppressed policy findings' CONCAT CRLF CONCAT
 		'   7) violationsNormal - Number of violations with severity normal' CONCAT CRLF CONCAT
 		'   8) violationsWarning - Number of violations with severity warning' CONCAT CRLF CONCAT
 		'   9) violationsMinor - Number of violations with severity minor' CONCAT CRLF CONCAT
 		'   10) violationsMajor - Number of violations with severity major' CONCAT CRLF CONCAT
-		'   11) violationsCritical - Number of violations with severity critical'
+		'   11) violationsCritical - Number of violations with severity critical' CONCAT CRLF CONCAT
+		'   12) exposures - Number of exposures to vulnerabilities (affects entries of vulnerability records that apply)' CONCAT CRLF CONCAT
+		'   13) possibleExposures - Number of possible exposures (it cannot be told if vulnerability applies)' CONCAT CRLF CONCAT
+		'   14) notExposed - Number of vulnerabilities in firmware that do not apply according to advisory rules' CONCAT CRLF CONCAT
+		'   15) suppressedExposures - Number of suppressed advisory findings' CONCAT CRLF CONCAT
+		'   16) exposuresNormal - Number of exposures with severity normal' CONCAT CRLF CONCAT
+		'   17) exposuresWarning - Number of exposures with severity warning' CONCAT CRLF CONCAT
+		'   18) exposuresMinor - Number of exposures with severity minor' CONCAT CRLF CONCAT
+		'   19) exposuresMajor - Number of exposures with severity major' CONCAT CRLF CONCAT
+		'   20) exposuresCritical - Number of exposures with severity critical' CONCAT CRLF CONCAT
+		'   21) scope - What the counts cover: object (findings of source object), policy (findings of single policy on all objects), advisories (findings of objects evaluated after change of advisories or advisory rules)'
 	);
 INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
 	(
@@ -2464,6 +2474,35 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'   4) parentComponent - Component the subset belongs to' CONCAT CRLF CONCAT
 		'   5) subsetValue - Value of subset component' CONCAT CRLF CONCAT
 		'   6) parentValue - Value of parent component'
+	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_VULN_EXPOSURE_OPENED, 'SYS_VULN_EXPOSURE_OPENED', '6c2c1180-2b97-4478-bf02-1a4bc8a0db0c',
+		EVENT_SEVERITY_WARNING, 1,
+		'Exposure to vulnerability %<vulnId> detected (severity %<severity>)',
+		'Generated when object becomes exposed to a vulnerability: its firmware is affected according to vulnerability record and no advisory rule tells that vulnerability does not apply. Generated once for vulnerability record, also when several of its affects entries apply to the object. Only for vulnerabilities that are listed as known exploited or have severity at or above configured threshold, and only when confidence is probable or better. Not generated for suppressed findings, on first evaluation of the object, and on first evaluation against advisories for platforms of its firmware.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) vulnId - Vulnerability record ID' CONCAT CRLF CONCAT
+		'   2) vulnTitle - Title of vulnerability record (can be empty)' CONCAT CRLF CONCAT
+		'   3) severity - Severity derived from CVSS score (normal, warning, minor, major, critical)' CONCAT CRLF CONCAT
+		'   4) cvssScore - CVSS score (empty if vulnerability record has none)' CONCAT CRLF CONCAT
+		'   5) knownExploited - true if vulnerability is listed as known exploited, otherwise false' CONCAT CRLF CONCAT
+		'   6) confidence - Confidence that vulnerability record applies to the object (exact, probable)' CONCAT CRLF CONCAT
+		'   7) priority - Priority of the finding (0 to 1000)' CONCAT CRLF CONCAT
+		'   8) findingId - Finding ID (of most urgent finding if several affects entries apply)'
+	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_VULN_EXPOSURE_RESOLVED, 'SYS_VULN_EXPOSURE_RESOLVED', '838d21b3-eebc-49d1-87ef-9dca60f5277a',
+		EVENT_SEVERITY_NORMAL, 1,
+		'Exposure to vulnerability %<vulnId> is resolved',
+		'Generated when exposure that counted as open is over: firmware of the object is no longer affected, advisory rule tells that vulnerability does not apply or it cannot be told anymore if it does, finding was suppressed, vulnerability record was removed, or exposure no longer qualifies for individual events (vulnerability is no longer listed as known exploited; severity, confidence or configured threshold was changed). Exposure recorded without event, on first evaluation of the object or first evaluation against advisories for platforms of its firmware, counts as open as well.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) vulnId - Vulnerability record ID' CONCAT CRLF CONCAT
+		'   2) vulnTitle - Title of vulnerability record (can be empty)' CONCAT CRLF CONCAT
+		'   3) severity - Severity derived from CVSS score (normal, warning, minor, major, critical)' CONCAT CRLF CONCAT
+		'   4) cvssScore - CVSS score (empty if vulnerability record has none)' CONCAT CRLF CONCAT
+		'   5) knownExploited - true if vulnerability is listed as known exploited, otherwise false'
 	);
 
 /*

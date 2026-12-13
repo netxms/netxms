@@ -24,6 +24,108 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.40 to 71.41
+ */
+static bool H_UpgradeFromV40()
+{
+   CHK_EXEC(SQLBatch(
+      L"ALTER TABLE assess_findings ADD reported char(1)\n"
+      L"UPDATE assess_findings SET reported='0'\n"
+      L"<END>"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"assess_findings", L"reported"));
+
+   CHK_EXEC(CreateConfigParam(L"Assessment.Events.ExposureSeverityThreshold", L"3",
+         L"Minimal severity of vulnerability (derived from CVSS score) for generating individual events on exposure of an object to it (SYS_VULN_EXPOSURE_OPENED and SYS_VULN_EXPOSURE_RESOLVED). Exposure to known exploited vulnerability is reported at any severity.",
+         nullptr, 'C', true, false, false, false));
+   CHK_EXEC(SQLBatch(
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.ExposureSeverityThreshold','0','Normal (any CVSS score)')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.ExposureSeverityThreshold','1','Warning (CVSS score 0.1 or higher)')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.ExposureSeverityThreshold','2','Minor (CVSS score 4.0 or higher, or no score)')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.ExposureSeverityThreshold','3','Major (CVSS score 7.0 or higher)')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.ExposureSeverityThreshold','4','Critical (CVSS score 9.0 or higher)')\n"
+      L"INSERT INTO config_values (var_name,var_value,var_description) VALUES ('Assessment.Events.ExposureSeverityThreshold','5','Known exploited vulnerabilities only')\n"
+      L"<END>"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_VULN_EXPOSURE_OPENED, L"SYS_VULN_EXPOSURE_OPENED",
+            EVENT_SEVERITY_WARNING, EF_LOG, L"6c2c1180-2b97-4478-bf02-1a4bc8a0db0c",
+            L"Exposure to vulnerability %<vulnId> detected (severity %<severity>)",
+            L"Generated when object becomes exposed to a vulnerability: its firmware is affected according to vulnerability record and no advisory rule tells that vulnerability does not apply. Generated once for vulnerability record, also when several of its affects entries apply to the object. Only for vulnerabilities that are listed as known exploited or have severity at or above configured threshold, and only when confidence is probable or better. Not generated for suppressed findings, on first evaluation of the object, and on first evaluation against advisories for platforms of its firmware.\r\n"
+            L"Parameters:\r\n"
+            L"   1) vulnId - Vulnerability record ID\r\n"
+            L"   2) vulnTitle - Title of vulnerability record (can be empty)\r\n"
+            L"   3) severity - Severity derived from CVSS score (normal, warning, minor, major, critical)\r\n"
+            L"   4) cvssScore - CVSS score (empty if vulnerability record has none)\r\n"
+            L"   5) knownExploited - true if vulnerability is listed as known exploited, otherwise false\r\n"
+            L"   6) confidence - Confidence that vulnerability record applies to the object (exact, probable)\r\n"
+            L"   7) priority - Priority of the finding (0 to 1000)\r\n"
+            L"   8) findingId - Finding ID (of most urgent finding if several affects entries apply)"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_VULN_EXPOSURE_RESOLVED, L"SYS_VULN_EXPOSURE_RESOLVED",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"838d21b3-eebc-49d1-87ef-9dca60f5277a",
+            L"Exposure to vulnerability %<vulnId> is resolved",
+            L"Generated when exposure that counted as open is over: firmware of the object is no longer affected, advisory rule tells that vulnerability does not apply or it cannot be told anymore if it does, finding was suppressed, vulnerability record was removed, or exposure no longer qualifies for individual events (vulnerability is no longer listed as known exploited; severity, confidence or configured threshold was changed). Exposure recorded without event, on first evaluation of the object or first evaluation against advisories for platforms of its firmware, counts as open as well.\r\n"
+            L"Parameters:\r\n"
+            L"   1) vulnId - Vulnerability record ID\r\n"
+            L"   2) vulnTitle - Title of vulnerability record (can be empty)\r\n"
+            L"   3) severity - Severity derived from CVSS score (normal, warning, minor, major, critical)\r\n"
+            L"   4) cvssScore - CVSS score (empty if vulnerability record has none)\r\n"
+            L"   5) knownExploited - true if vulnerability is listed as known exploited, otherwise false"));
+
+   CHK_EXEC(SQLQuery(
+            L"UPDATE event_cfg SET message='Assessment completed (policies: %<violations> violations, %<notAssessable> not assessable; vulnerabilities: %<exposures> exposures, %<possibleExposures> possible exposures)',"
+            L"description='Generated after evaluation of compliance policies and vulnerability advisories when effective state of findings was changed and changes were not reported by individual events: on first evaluation of the object, on first evaluation against advisories for platforms of its firmware, for changes that do not open or resolve a violation or an exposure, for policies with severity below configured threshold, and for vulnerabilities that do not qualify for individual events. After change of a policy or its assignments single event with the server as source is generated for all objects, with policy ID set and counts covering findings of that policy. After change of advisories or advisory rules single event with the server as source is generated for all objects evaluated because of that change, with counts covering all findings of those objects.\r\n"
+            L"Parameters:\r\n"
+            L"   1) policyId - Policy ID if event is for single policy on all objects, otherwise empty\r\n"
+            L"   2) findings - Number of policy findings\r\n"
+            L"   3) compliant - Number of compliant policy findings\r\n"
+            L"   4) violations - Number of policy violations\r\n"
+            L"   5) notAssessable - Number of policy findings that cannot be assessed\r\n"
+            L"   6) suppressed - Number of suppressed policy findings\r\n"
+            L"   7) violationsNormal - Number of violations with severity normal\r\n"
+            L"   8) violationsWarning - Number of violations with severity warning\r\n"
+            L"   9) violationsMinor - Number of violations with severity minor\r\n"
+            L"   10) violationsMajor - Number of violations with severity major\r\n"
+            L"   11) violationsCritical - Number of violations with severity critical\r\n"
+            L"   12) exposures - Number of exposures to vulnerabilities (affects entries of vulnerability records that apply)\r\n"
+            L"   13) possibleExposures - Number of possible exposures (it cannot be told if vulnerability applies)\r\n"
+            L"   14) notExposed - Number of vulnerabilities in firmware that do not apply according to advisory rules\r\n"
+            L"   15) suppressedExposures - Number of suppressed advisory findings\r\n"
+            L"   16) exposuresNormal - Number of exposures with severity normal\r\n"
+            L"   17) exposuresWarning - Number of exposures with severity warning\r\n"
+            L"   18) exposuresMinor - Number of exposures with severity minor\r\n"
+            L"   19) exposuresMajor - Number of exposures with severity major\r\n"
+            L"   20) exposuresCritical - Number of exposures with severity critical\r\n"
+            L"   21) scope - What the counts cover: object (findings of source object), policy (findings of single policy on all objects), advisories (findings of objects evaluated after change of advisories or advisory rules)' WHERE guid='94338471-0fbd-4265-8dd0-16731aba1fc0'"));
+
+   // Rule number is position within chain, so new rules are added after last rule of main chain
+   int ruleId = 0;
+   DB_RESULT hResult = SQLSelect(L"SELECT count(*),max(rule_id) FROM event_policy WHERE chain_id=0");
+   if (hResult == nullptr)
+      return false;
+   if (DBGetFieldLong(hResult, 0, 0) > 0)
+      ruleId = DBGetFieldLong(hResult, 0, 1) + 1;
+   DBFreeResult(hResult);
+
+   CHK_EXEC(SQLQueryFormatted(
+      L"INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window) "
+      L"VALUES (0,%d,'3d519658-c94d-4f85-a3fc-7d383afa0ad8',7944,'Generate alarm when exposure to vulnerability is detected',"
+      L"'%%m',5,'VULN_%%i_%%<vulnId>','',0,%d,0,0,0,0)",
+      ruleId, EVENT_ALARM_TIMEOUT));
+   CHK_EXEC(SQLQueryFormatted(L"INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,%d,%d)", ruleId, EVENT_VULN_EXPOSURE_OPENED));
+
+   ruleId++;
+   CHK_EXEC(SQLQueryFormatted(
+      L"INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window) "
+      L"VALUES (0,%d,'6ff2f62e-649f-4b51-aacd-aabea3c2684b',7944,'Terminate vulnerability exposure alarm when exposure is resolved',"
+      L"'%%m',6,'VULN_%%i_%%<vulnId>','',0,%d,0,0,0,0)",
+      ruleId, EVENT_ALARM_TIMEOUT));
+   CHK_EXEC(SQLQueryFormatted(L"INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,%d,%d)", ruleId, EVENT_VULN_EXPOSURE_RESOLVED));
+
+   CHK_EXEC(SetMinorSchemaVersion(41));
+   return true;
+}
+
+/**
  * Upgrade from 71.39 to 71.40
  */
 static bool H_UpgradeFromV39()
@@ -1149,6 +1251,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 40, 71, 41, H_UpgradeFromV40 },
    { 39, 71, 40, H_UpgradeFromV39 },
    { 38, 71, 39, H_UpgradeFromV38 },
    { 37, 71, 38, H_UpgradeFromV37 },

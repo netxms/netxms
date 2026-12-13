@@ -190,13 +190,14 @@ struct EvaluationSummary
    int suppressed;
    int violationsBySeverity[POLICY_SEVERITY_CRITICAL + 1];
    int exposures;       // Affects entries of vulnerability records that apply to the object
+   int exposuresBySeverity[POLICY_SEVERITY_CRITICAL + 1];
    int possibleExposures;
    int notExposed;
    int suppressedExposures;
    int created;         // Findings created
    int changed;         // Findings with changed result
    int deleted;         // Findings deleted because object left the scope
-   int unreported;      // Changes of effective state not reported by individual events
+   int unreported;      // Changes of effective state not reported by individual events (reason to post summary event)
 
    void add(const EvaluationSummary& other);
 
@@ -222,9 +223,10 @@ struct PolicyFindingCounts
  */
 enum class EvaluationMode
 {
-   NORMAL,              // Violations opened and resolved are reported by individual events, other changes by summary event
-   FIRST_EVALUATION,    // First evaluation of the object: summary event only
-   POLICY_CHANGE        // Evaluation after policy change: new findings are not reported individually, no summary event for the object
+   NORMAL,              // Violations and exposures opened and resolved are reported by individual events
+   FIRST_EVALUATION,    // First evaluation of the object: no individual events
+   ADVISORY_BASELINE,   // First evaluation of the object against advisories for platforms of its firmware: no individual events for exposures
+   POLICY_CHANGE        // Evaluation of single policy after its change: new findings are not reported individually
 };
 
 /**
@@ -238,7 +240,7 @@ struct AdvisoryData
 };
 
 void InitFindings();
-void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const EvaluationSummary& summary);
+void PostSummaryEvent(uint32_t objectId, const wchar_t *scope, const wchar_t *policyId, const EvaluationSummary& summary);
 bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryData& advisoryData, EvaluationMode mode, EvaluationSummary *summary);
 void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentData& previous, const EnrichmentData& current);
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);

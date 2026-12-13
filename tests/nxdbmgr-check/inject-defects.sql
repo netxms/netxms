@@ -28,7 +28,7 @@ INSERT INTO icmp_target_address_list (node_id,ip_addr) VALUES (999121,'10.99.0.9
 INSERT INTO software_inventory (node_id,package_id,name,version,user_name,vendor,install_date,url,description,uninstall_key) VALUES (999122,'x','x',NULL,NULL,NULL,0,NULL,NULL,NULL);
 INSERT INTO hardware_inventory (node_id,category,component_index,hw_type,vendor,model,location,capacity,part_number,serial_number,description) VALUES (999123,0,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
 INSERT INTO object_firmware (object_id,sequence_number,component_index,fw_role,name,platform,version,raw_version) VALUES (999983,0,-1,'0',NULL,NULL,NULL,NULL);
-INSERT INTO assess_findings (id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,evidence,first_seen,last_changed,last_evaluated,confidence,priority) VALUES (1,999984,-1,'0','x',NULL,'1',0,0,NULL,0,0,0,'0',0);
+INSERT INTO assess_findings (id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,evidence,first_seen,last_changed,last_evaluated,confidence,priority,reported) VALUES (1,999984,-1,'0','x',NULL,'1',0,0,NULL,0,0,0,'0',0,'0');
 INSERT INTO assess_suppressions (id,object_id,component_index,source_type,source_id,source_sub_id,user_id,suppression_time,comments) VALUES (1,999985,-1,'0','x',NULL,0,0,NULL);
 INSERT INTO assess_object_state (object_id,firmware_hash,config_hash,policies_hash,last_evaluated) VALUES (999986,NULL,NULL,NULL,0);
 INSERT INTO node_components (node_id,component_index,parent_index,position,component_class,if_index,name,description,model,serial_number,vendor,firmware) VALUES (999124,1,0,0,0,0,NULL,NULL,NULL,NULL,NULL,NULL);

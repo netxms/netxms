@@ -54,7 +54,7 @@ void InitFindings()
 /**
  * Columns of finding without evidence and timestamps, and all columns
  */
-#define FINDING_KEY_COLUMNS   L"id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,confidence,priority"
+#define FINDING_KEY_COLUMNS   L"id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,confidence,priority,reported"
 #define FINDING_COLUMNS       FINDING_KEY_COLUMNS L",evidence,first_seen,last_changed,last_evaluated"
 
 /**
@@ -77,17 +77,18 @@ static void ReadFindings(DB_RESULT hResult, bool allColumns, ObjectArray<Assessm
       f->severity = DBGetFieldLong(hResult, i, 8);
       f->confidence = DBGetFieldLong(hResult, i, 9);
       f->priority = DBGetFieldLong(hResult, i, 10);
+      f->reported = (DBGetFieldLong(hResult, i, 11) != 0);
       if (allColumns)
       {
-         char *evidence = DBGetFieldUTF8(hResult, i, 11, nullptr, 0);
+         char *evidence = DBGetFieldUTF8(hResult, i, 12, nullptr, 0);
          if (evidence != nullptr)
          {
             f->evidence = evidence;
             MemFree(evidence);
          }
-         f->firstSeen = static_cast<time_t>(DBGetFieldInt64(hResult, i, 12));
-         f->lastChanged = static_cast<time_t>(DBGetFieldInt64(hResult, i, 13));
-         f->lastEvaluated = static_cast<time_t>(DBGetFieldInt64(hResult, i, 14));
+         f->firstSeen = static_cast<time_t>(DBGetFieldInt64(hResult, i, 13));
+         f->lastChanged = static_cast<time_t>(DBGetFieldInt64(hResult, i, 14));
+         f->lastEvaluated = static_cast<time_t>(DBGetFieldInt64(hResult, i, 15));
       }
       else
       {
@@ -453,8 +454,8 @@ FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const Ob
 static bool InsertFinding(DB_HANDLE hdb, const AssessmentFinding& f)
 {
    DB_STATEMENT hStmt = DBPrepare(hdb,
-      L"INSERT INTO assess_findings (id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,evidence,first_seen,last_changed,last_evaluated,confidence,priority)"
-      L" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+      L"INSERT INTO assess_findings (id,object_id,component_index,source_type,source_id,source_sub_id,result,reason,severity,evidence,first_seen,last_changed,last_evaluated,confidence,priority,reported)"
+      L" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
    if (hStmt == nullptr)
       return false;
 
@@ -476,6 +477,7 @@ static bool InsertFinding(DB_HANDLE hdb, const AssessmentFinding& f)
    wchar_t confidence[2] = { static_cast<wchar_t>(f.confidence + '0'), 0 };
    DBBind(hStmt, 14, DB_SQLTYPE_VARCHAR, confidence, DB_BIND_STATIC);
    DBBind(hStmt, 15, DB_SQLTYPE_INTEGER, f.priority);
+   DBBind(hStmt, 16, DB_SQLTYPE_VARCHAR, f.reported ? L"1" : L"0", DB_BIND_STATIC);
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    return success;
@@ -486,7 +488,7 @@ static bool InsertFinding(DB_HANDLE hdb, const AssessmentFinding& f)
  */
 static bool UpdateFinding(DB_HANDLE hdb, const AssessmentFinding& f)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE assess_findings SET result=?,reason=?,severity=?,evidence=?,last_changed=?,last_evaluated=?,confidence=?,priority=? WHERE id=?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE assess_findings SET result=?,reason=?,severity=?,evidence=?,last_changed=?,last_evaluated=?,confidence=?,priority=?,reported=? WHERE id=?");
    if (hStmt == nullptr)
       return false;
 
@@ -500,7 +502,8 @@ static bool UpdateFinding(DB_HANDLE hdb, const AssessmentFinding& f)
    wchar_t confidence[2] = { static_cast<wchar_t>(f.confidence + '0'), 0 };
    DBBind(hStmt, 7, DB_SQLTYPE_VARCHAR, confidence, DB_BIND_STATIC);
    DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, f.priority);
-   DBBind(hStmt, 9, DB_SQLTYPE_BIGINT, f.id);
+   DBBind(hStmt, 9, DB_SQLTYPE_VARCHAR, f.reported ? L"1" : L"0", DB_BIND_STATIC);
+   DBBind(hStmt, 10, DB_SQLTYPE_BIGINT, f.id);
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    return success;
@@ -535,6 +538,8 @@ void EvaluationSummary::add(const EvaluationSummary& other)
    for(int i = 0; i <= POLICY_SEVERITY_CRITICAL; i++)
       violationsBySeverity[i] += other.violationsBySeverity[i];
    exposures += other.exposures;
+   for(int i = 0; i <= POLICY_SEVERITY_CRITICAL; i++)
+      exposuresBySeverity[i] += other.exposuresBySeverity[i];
    possibleExposures += other.possibleExposures;
    notExposed += other.notExposed;
    suppressedExposures += other.suppressedExposures;
@@ -574,9 +579,11 @@ static void PostViolationEvent(uint32_t code, const AssessmentFinding& finding)
 }
 
 /**
- * Post summary event
+ * Post summary event. Scope tells what the counts cover: findings of source object ("object"), findings of
+ * single policy on all objects ("policy"), or findings of all objects evaluated after change of advisories
+ * or advisory rules ("advisories").
  */
-void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const EvaluationSummary& summary)
+void PostSummaryEvent(uint32_t objectId, const wchar_t *scope, const wchar_t *policyId, const EvaluationSummary& summary)
 {
    EventBuilder(EVENT_ASSESSMENT_SUMMARY, objectId)
       .param(L"policyId", policyId)
@@ -590,6 +597,16 @@ void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const Evaluati
       .param(L"violationsMinor", static_cast<int32_t>(summary.violationsBySeverity[2]))
       .param(L"violationsMajor", static_cast<int32_t>(summary.violationsBySeverity[3]))
       .param(L"violationsCritical", static_cast<int32_t>(summary.violationsBySeverity[4]))
+      .param(L"exposures", static_cast<int32_t>(summary.exposures))
+      .param(L"possibleExposures", static_cast<int32_t>(summary.possibleExposures))
+      .param(L"notExposed", static_cast<int32_t>(summary.notExposed))
+      .param(L"suppressedExposures", static_cast<int32_t>(summary.suppressedExposures))
+      .param(L"exposuresNormal", static_cast<int32_t>(summary.exposuresBySeverity[0]))
+      .param(L"exposuresWarning", static_cast<int32_t>(summary.exposuresBySeverity[1]))
+      .param(L"exposuresMinor", static_cast<int32_t>(summary.exposuresBySeverity[2]))
+      .param(L"exposuresMajor", static_cast<int32_t>(summary.exposuresBySeverity[3]))
+      .param(L"exposuresCritical", static_cast<int32_t>(summary.exposuresBySeverity[4]))
+      .param(L"scope", scope)
       .post();
 }
 
@@ -611,6 +628,76 @@ static void RegisterStateChange(const AssessmentFinding& finding, int oldState, 
       events->add(new ViolationEvent((newState == violation) ? EVENT_POLICY_VIOLATION_OPENED : EVENT_POLICY_VIOLATION_RESOLVED, finding));
    else
       summary->unreported++;
+}
+
+/**
+ * Exposure of an object to a vulnerability as seen by one evaluation. Exposure is open while the object has
+ * at least one finding of the vulnerability record that is in effective state "violation" and qualifies for
+ * individual events (IsReportableExposure). Findings that make it open are marked as reported in database,
+ * which is how next evaluation knows what was reported before: events do not depend on what the threshold,
+ * the enrichment data or the record were at that time.
+ */
+struct Exposure
+{
+   wchar_t recordId[MAX_FINDING_SOURCE_ID_LENGTH];
+   bool wasOpen;        // Open according to findings as they were stored
+   bool open;           // Open according to findings as they are now
+   int changes;         // Findings of the record with changed effective state
+   int64_t findingId;   // Most urgent finding that makes exposure open; any finding of the record if there is none
+   int32_t severity;
+   int32_t confidence;
+   int32_t priority;
+};
+
+/**
+ * Get exposure for vulnerability record of given advisory finding, creating it if needed
+ */
+static Exposure *GetExposure(StringObjectMap<Exposure> *exposures, const AssessmentFinding& finding)
+{
+   Exposure *e = exposures->get(finding.sourceId);
+   if (e == nullptr)
+   {
+      e = new Exposure();
+      wcslcpy(e->recordId, finding.sourceId, MAX_FINDING_SOURCE_ID_LENGTH);
+      e->wasOpen = false;
+      e->open = false;
+      e->changes = 0;
+      e->findingId = finding.id;
+      e->severity = finding.severity;
+      e->confidence = finding.confidence;
+      e->priority = finding.priority;
+      exposures->set(finding.sourceId, e);
+   }
+   return e;
+}
+
+/**
+ * Post event for exposure opened or resolved. Vulnerability record can be missing from the dataset when
+ * exposure is resolved because the record was removed.
+ */
+static void PostExposureEvent(uint32_t objectId, const Exposure& exposure, const AdvisoryData& advisoryData)
+{
+   const VulnRecord *record = advisoryData.dataset->findRecord(exposure.recordId);
+   wchar_t cvssScore[16] = L"";
+   if ((record != nullptr) && (record->getCvssScore() >= 0))
+      nx_swprintf(cvssScore, 16, L"%d.%d", record->getCvssScore() / 10, record->getCvssScore() % 10);
+   const VulnEnrichment *enrichment = advisoryData.enrichment->find(exposure.recordId);
+
+   EventBuilder builder(exposure.open ? EVENT_VULN_EXPOSURE_OPENED : EVENT_VULN_EXPOSURE_RESOLVED, objectId);
+   builder
+      .param(L"vulnId", exposure.recordId)
+      .param(L"vulnTitle", (record != nullptr) ? record->getTitle() : L"")
+      .param(L"severity", String(PolicySeverityName(exposure.severity), "ASCII"))
+      .param(L"cvssScore", cvssScore)
+      .param(L"knownExploited", ((enrichment != nullptr) && enrichment->kev) ? L"true" : L"false");
+   if (exposure.open)
+   {
+      builder
+         .param(L"confidence", String(AdvisoryConfidenceName(static_cast<AdvisoryConfidence>(exposure.confidence)), "ASCII"))
+         .param(L"priority", exposure.priority)
+         .param(L"findingId", exposure.findingId);
+   }
+   builder.post();
 }
 
 /**
@@ -735,13 +822,19 @@ static inline void GetFindingKey(FindingSourceType sourceType, const wchar_t *so
  * Bring findings of an object in line with what its sources expect: finding is created for every expected
  * finding that does not exist, updated if it differs, and deleted if it exists and is not expected anymore.
  * If single policy ID is given, expected findings are those of that policy and only findings of that policy
- * are touched; otherwise all findings of the object are. Changes of effective state are reported by events
- * after database is updated.
+ * are touched; otherwise all findings of the object are. Violations and exposures that are opened or resolved
+ * are reported by individual events after database is updated; other changes of effective state are counted
+ * as unreported, and summary event for them is left to the caller. Advisory data is the one advisory findings
+ * were evaluated against.
  */
-static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArray<ExpectedFinding>& expected, const wchar_t *singlePolicyId, EvaluationMode mode, EvaluationSummary *summary)
+static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArray<ExpectedFinding>& expected, const wchar_t *singlePolicyId,
+   const AdvisoryData& advisoryData, EvaluationMode mode, EvaluationSummary *summary)
 {
    int32_t eventThreshold = ConfigReadInt(L"Assessment.Events.SeverityThreshold", 3);
+   int32_t exposureThreshold = ConfigReadInt(L"Assessment.Events.ExposureSeverityThreshold", 3);
    ObjectArray<ViolationEvent> events(0, 8, Ownership::True);
+   StringObjectMap<Exposure> exposures(Ownership::True);
+   exposures.setIgnoreCase(false);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
@@ -763,6 +856,14 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
       StringBuffer key;
       GetFindingKey(f->sourceType, f->sourceId, f->sourceSubId, &key);
       existingByKey.set(key, f);
+
+      // Exposures that were open before this evaluation, including those of findings that will be deleted
+      if ((f->sourceType == FindingSourceType::ADVISORY) && (singlePolicyId == nullptr))
+      {
+         Exposure *e = GetExposure(&exposures, *f);
+         if (f->reported)
+            e->wasOpen = true;
+      }
    }
 
    time_t now = time(nullptr);
@@ -777,6 +878,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
       AssessmentFinding *finding = existingByKey.get(key);
 
       int oldState = (finding != nullptr) ? static_cast<int>(GetEffectiveFindingState(*finding, suppressions)) : -1;
+      bool update = false;   // Existing finding has to be updated in database
       if (finding == nullptr)
       {
          finding = new AssessmentFinding();
@@ -791,6 +893,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
          finding->severity = e->severity;
          finding->confidence = e->confidence;
          finding->priority = e->priority;
+         finding->reported = false;
          finding->evidence = e->evidence;
          finding->firstSeen = finding->lastChanged = now;
          inserts.add(finding);
@@ -813,7 +916,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
                finding->lastChanged = now;
                summary->changed++;
             }
-            updates.add(finding);
+            update = true;
          }
          retained.put(finding->id);
       }
@@ -843,6 +946,25 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
       }
       else
       {
+         Exposure *exposure = GetExposure(&exposures, *finding);
+         if (oldState != static_cast<int>(newState))
+            exposure->changes++;
+         bool reportable = (newState == FindingState::VIOLATION) &&
+            IsReportableExposure(finding->severity, static_cast<AdvisoryConfidence>(finding->confidence), advisoryData.enrichment->find(finding->sourceId), exposureThreshold);
+         if (reportable && (!exposure->open || (finding->priority > exposure->priority)))
+         {
+            exposure->open = true;
+            exposure->findingId = finding->id;
+            exposure->severity = finding->severity;
+            exposure->confidence = finding->confidence;
+            exposure->priority = finding->priority;
+         }
+         if (finding->reported != reportable)
+         {
+            finding->reported = reportable;
+            update = true;
+         }
+
          switch(newState)
          {
             case FindingState::COMPLIANT:
@@ -850,6 +972,7 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
                break;
             case FindingState::VIOLATION:
                summary->exposures++;
+               summary->exposuresBySeverity[std::min(std::max(finding->severity, POLICY_SEVERITY_NORMAL), POLICY_SEVERITY_CRITICAL)]++;
                break;
             case FindingState::NOT_ASSESSABLE:
                summary->possibleExposures++;
@@ -859,6 +982,10 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
                break;
          }
       }
+
+      // New finding is in the list of inserts already
+      if (update && (oldState != -1))
+         updates.add(finding);
    }
 
    bool modified = !inserts.isEmpty() || !updates.isEmpty();
@@ -882,6 +1009,8 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
          modified = true;
          if (f->sourceType == FindingSourceType::POLICY)
             RegisterStateChange(*f, static_cast<int>(GetEffectiveFindingState(*f, suppressions)), -1, mode, eventThreshold, &events, summary);
+         else
+            GetExposure(&exposures, *f)->changes++;
       }
 
       // Time of evaluation is set for all findings that were evaluated with one statement
@@ -913,8 +1042,21 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
    {
       for(int i = 0; i < events.size(); i++)
          PostViolationEvent(events.get(i)->code, events.get(i)->finding);
-      if ((summary->unreported > 0) && (mode != EvaluationMode::POLICY_CHANGE))
-         PostSummaryEvent(object->getId(), L"", *summary);
+
+      // Exposure that is opened or resolved is reported by individual event, unless findings are recorded as a baseline;
+      // changes of findings that do not open or resolve the exposure are left to summary event
+      exposures.forEach(
+         [object, &advisoryData, mode, summary] (const wchar_t *recordId, Exposure *exposure) -> EnumerationCallbackResult
+         {
+            if (exposure->wasOpen == exposure->open)
+               summary->unreported += exposure->changes;
+            else if (mode == EvaluationMode::NORMAL)
+               PostExposureEvent(object->getId(), *exposure, advisoryData);
+            else
+               summary->unreported += std::max(exposure->changes, 1);
+            return _CONTINUE;
+         });
+
       if (modified)
          NotifyOnFindingsChange(object);
    }
@@ -930,7 +1072,9 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
 /**
  * Update priority of existing advisory findings after change of enrichment data, without evaluating anything:
  * findings of vulnerabilities whose enrichment gives another priority than before get priority calculated
- * from the new enrichment. Finding with result "pass" keeps having no priority.
+ * from the new enrichment. Finding with result "pass" keeps having no priority. The exception is vulnerability
+ * that became or ceased to be known exploited, when that decides if exposure to it is reported by individual
+ * events: objects with findings of such vulnerability are evaluated, so that exposures are opened or resolved.
  */
 void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentData& previous, const EnrichmentData& current)
 {
@@ -952,7 +1096,9 @@ void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentDa
       DBFreeResult(hResult);
    }
 
+   int32_t exposureThreshold = ConfigReadInt(L"Assessment.Events.ExposureSeverityThreshold", 3);
    IntegerArray<uint32_t> objects(0, 64);
+   IntegerArray<uint32_t> objectsToEvaluate(0, 64);
    int updated = 0;
    bool success = !recordIds.isEmpty() && DBBegin(hdb);
    if (success)
@@ -978,6 +1124,10 @@ void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentDa
          if (!success)
             break;
 
+         int severity = GetAdvisorySeverity(record->getCvssScore());
+         bool evaluate = IsReportableExposure(severity, AdvisoryConfidence::EXACT, previous.find(record->getId()), exposureThreshold) !=
+            IsReportableExposure(severity, AdvisoryConfidence::EXACT, current.find(record->getId()), exposureThreshold);
+
          DBBind(hStmtObjects, 1, DB_SQLTYPE_VARCHAR, record->getId(), DB_BIND_STATIC);
          hResult = DBSelectPrepared(hStmtObjects);
          if (hResult != nullptr)
@@ -988,6 +1138,8 @@ void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentDa
                uint32_t objectId = DBGetFieldUInt32(hResult, j, 0);
                if (!objects.contains(objectId))
                   objects.add(objectId);
+               if (evaluate && !objectsToEvaluate.contains(objectId))
+                  objectsToEvaluate.add(objectId);
             }
             DBFreeResult(hResult);
             updated++;
@@ -1027,7 +1179,10 @@ void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentDa
       if (object != nullptr)
          NotifyOnFindingsChange(object);
    }
-   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Priority of findings of %d vulnerabilities on %d objects updated after change of enrichment data", updated, objects.size());
+   for(int i = 0; i < objectsToEvaluate.size(); i++)
+      RequestEvaluation(objectsToEvaluate.get(i), true);
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Priority of findings of %d vulnerabilities on %d objects updated after change of enrichment data (evaluation requested for %d objects)",
+      updated, objects.size(), objectsToEvaluate.size());
 }
 
 /**
@@ -1041,7 +1196,7 @@ bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryData& adviso
    unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
    EvaluatePolicies(subject, *policies, &expected);
    EvaluateAdvisories(subject, advisoryData, &expected);
-   return ReconcileFindings(object, expected, nullptr, mode, summary);
+   return ReconcileFindings(object, expected, nullptr, advisoryData, mode, summary);
 }
 
 /**
@@ -1058,7 +1213,7 @@ bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *po
 
    ObjectArray<ExpectedFinding> expected(0, 1, Ownership::True);
    EvaluatePolicies(ObjectSubject(object), policies, &expected);
-   return ReconcileFindings(object, expected, policyId, EvaluationMode::POLICY_CHANGE, summary);
+   return ReconcileFindings(object, expected, policyId, GetAdvisoryData(), EvaluationMode::POLICY_CHANGE, summary);
 }
 
 /**
@@ -1132,12 +1287,12 @@ static bool GetFindingWithState(DB_HANDLE hdb, uint32_t objectId, int32_t compon
 }
 
 /**
- * Report change of effective state caused by change of suppression: suppressed violation is resolved,
- * violation that is no longer suppressed is opened. Computed result of the finding is not changed.
+ * Report change of effective state of policy finding caused by change of suppression: suppressed violation is
+ * resolved, violation that is no longer suppressed is opened. Computed result of the finding is not changed.
  */
 static void ReportSuppressionChange(DB_HANDLE hdb, const AssessmentFinding& before, FindingState stateBefore)
 {
-   // Only violations of policies are reported by events
+   // Exposures are reported by evaluation of the object
    if (before.sourceType != FindingSourceType::POLICY)
       return;
 
@@ -1151,6 +1306,20 @@ static void ReportSuppressionChange(DB_HANDLE hdb, const AssessmentFinding& befo
       PostViolationEvent(EVENT_POLICY_VIOLATION_OPENED, after);
    else if (stateBefore == FindingState::VIOLATION)
       PostViolationEvent(EVENT_POLICY_VIOLATION_RESOLVED, after);
+}
+
+/**
+ * Actions common to all changes of suppressions of an object: clients are notified, and for advisory findings
+ * evaluation of the object is requested. Exposure to a vulnerability depends on all findings of its record,
+ * and it is evaluation that tells if it was opened or resolved by the change.
+ */
+static void OnSuppressionChange(uint32_t objectId, FindingSourceType sourceType)
+{
+   shared_ptr<NetObj> object = FindObjectById(objectId);
+   if (object != nullptr)
+      NotifyOnFindingsChange(object);
+   if (sourceType == FindingSourceType::ADVISORY)
+      RequestEvaluation(objectId, true);
 }
 
 /**
@@ -1196,11 +1365,7 @@ bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceTyp
       ReportSuppressionChange(hdb, before, stateBefore);
    DBConnectionPoolReleaseConnection(hdb);
    if (success)
-   {
-      shared_ptr<NetObj> object = FindObjectById(objectId);
-      if (object != nullptr)
-         NotifyOnFindingsChange(object);
-   }
+      OnSuppressionChange(objectId, sourceType);
    return success;
 }
 
@@ -1251,10 +1416,6 @@ PolicyOperationResult UnsuppressFinding(uint32_t objectId, int32_t componentInde
       ReportSuppressionChange(hdb, before, stateBefore);
    DBConnectionPoolReleaseConnection(hdb);
    if (success)
-   {
-      shared_ptr<NetObj> object = FindObjectById(objectId);
-      if (object != nullptr)
-         NotifyOnFindingsChange(object);
-   }
+      OnSuppressionChange(objectId, sourceType);
    return success ? PolicyOperationResult::SUCCESS : PolicyOperationResult::DB_FAILURE;
 }

@@ -4304,6 +4304,7 @@ CREATE TABLE assess_findings
    severity integer not null,
    confidence char(1) not null,  // 0 = exact, 1 = probable, 2 = possible
    priority integer not null,  // sort key, higher is more urgent
+   reported char(1) not null,  // 1 = advisory finding counts as open exposure reported by event
    evidence SQL_TEXT null,
    first_seen integer not null,
    last_changed integer not null,

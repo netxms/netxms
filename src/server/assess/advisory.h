@@ -524,6 +524,22 @@ bool IsValidVulnRecordId(const char *id);
 const char *AdvisoryConfidenceName(AdvisoryConfidence confidence);
 const wchar_t *AdvisoryRuleStateName(AdvisoryRuleState state);
 AdvisoryConfidence GetMatchConfidence(const AdvisoryMatch& match);
+
+/**
+ * Value of severity threshold for exposure events that leaves only known exploited vulnerabilities reported
+ */
+#define EXPOSURE_THRESHOLD_KNOWN_EXPLOITED   5
+
+/**
+ * Check if exposure to a vulnerability qualifies for being reported by individual events: confidence is probable
+ * or better, and vulnerability either is listed as known exploited or has severity at or above the threshold.
+ * Enrichment is nullptr if there is none for the vulnerability.
+ */
+static inline bool IsReportableExposure(int32_t severity, AdvisoryConfidence confidence, const VulnEnrichment *enrichment, int32_t severityThreshold)
+{
+   return (confidence != AdvisoryConfidence::POSSIBLE) && ((severity >= severityThreshold) || ((enrichment != nullptr) && enrichment->kev));
+}
+
 ConditionOutcome EvaluateExposure(const AdvisoryMatch& match, const AdvisoryRuleSet& rules, const AssessmentSubject& subject, json_t *evidence, AdvisoryConfidence *confidence);
 int GetAdvisorySeverity(int32_t cvssScore);
 int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence, const VulnEnrichment *enrichment);
