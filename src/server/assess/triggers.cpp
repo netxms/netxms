@@ -198,11 +198,9 @@ static void EvaluationTask(void *arg)
 
    // State is calculated for the same advisory dataset and rules the object is evaluated against, so that
    // an import or a change of rules that happens in between is not missed
-   shared_ptr<AdvisoryDataset> dataset;
-   shared_ptr<AdvisoryRuleSet> rules;
-   GetAdvisoryData(&dataset, &rules);
+   AdvisoryData advisoryData = GetAdvisoryData();
    ObjectState current, stored;
-   GetCurrentState(static_cast<Node&>(*object), *dataset, *rules, &current);
+   GetCurrentState(static_cast<Node&>(*object), *advisoryData.dataset, *advisoryData.rules, &current);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    LoadObjectState(hdb, objectId, &stored);
@@ -215,12 +213,18 @@ static void EvaluationTask(void *arg)
    }
 
    EvaluationSummary summary;
-   if (EvaluateObject(object, *dataset, *rules, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
+   if (EvaluateObject(object, advisoryData, stored.exists ? EvaluationMode::NORMAL : EvaluationMode::FIRST_EVALUATION, &summary))
    {
       hdb = DBConnectionPoolAcquireConnection();
       SaveObjectState(hdb, objectId, current, stored.exists);
       DBConnectionPoolReleaseConnection(hdb);
    }
+
+   // Enrichment data is not part of object state: when it is replaced, priority of existing findings is updated
+   // without evaluation. Evaluation that was running at that moment could have stored priority calculated from
+   // the old data after that, so it is repeated.
+   if (GetAdvisoryData().enrichment != advisoryData.enrichment)
+      RequestEvaluation(objectId, true);
 }
 
 /**

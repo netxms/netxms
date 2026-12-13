@@ -23,12 +23,14 @@
 #include "assess.h"
 
 /**
- * Advisory dataset and rule set in use. Neither is ever changed: import builds a new dataset, import and
- * change of a local rule build a new rule set, and pointers are replaced. What is obtained from here can be
- * used without locking for as long as the pointer is held. Rule set is always the one built for the dataset.
+ * Advisory dataset, rule set and enrichment data in use. None of them is ever changed: import builds a new
+ * dataset or new enrichment data, import and change of a local rule build a new rule set, and pointers are
+ * replaced. What is obtained from here can be used without locking for as long as the pointer is held.
+ * Rule set is always the one built for the dataset.
  */
 static shared_ptr<AdvisoryDataset> s_dataset = make_shared<AdvisoryDataset>();
 static shared_ptr<AdvisoryRuleSet> s_rules = make_shared<AdvisoryRuleSet>();
+static shared_ptr<EnrichmentData> s_enrichment = make_shared<EnrichmentData>();
 static Mutex s_datasetLock(MutexType::FAST);
 
 /**
@@ -49,28 +51,35 @@ shared_ptr<AdvisoryDataset> GetAdvisoryDataset()
 }
 
 /**
- * Get advisory dataset in use together with rule set built for it
+ * Get advisory data in use: dataset, rule set built for it, and enrichment data
  */
-void GetAdvisoryData(shared_ptr<AdvisoryDataset> *dataset, shared_ptr<AdvisoryRuleSet> *rules)
+AdvisoryData GetAdvisoryData()
 {
+   AdvisoryData data;
    LockGuard lockGuard(s_datasetLock);
-   *dataset = s_dataset;
-   *rules = s_rules;
+   data.dataset = s_dataset;
+   data.rules = s_rules;
+   data.enrichment = s_enrichment;
+   return data;
 }
 
 /**
- * Put advisory dataset to use together with rule set built for it from stored rules, and request evaluation
- * of nodes with firmware on platforms whose affects entries or rules did change (update lock must be held)
+ * Put advisory dataset and enrichment data to use (either can be the one already in use), together with
+ * rule set built for the dataset from stored rules. Nodes with firmware on platforms whose affects entries
+ * or rules did change are evaluated; change of enrichment data evaluates nothing, priority of existing
+ * findings is updated instead. Update lock must be held.
  */
-static void ActivateAdvisoryData(const shared_ptr<AdvisoryDataset>& dataset)
+static void ActivateAdvisoryData(const shared_ptr<AdvisoryDataset>& dataset, const shared_ptr<EnrichmentData>& enrichment)
 {
    auto rules = make_shared<AdvisoryRuleSet>(*dataset, s_bundleRules, s_localRules);
 
    s_datasetLock.lock();
    shared_ptr<AdvisoryDataset> previousDataset = s_dataset;
    shared_ptr<AdvisoryRuleSet> previousRules = s_rules;
+   shared_ptr<EnrichmentData> previousEnrichment = s_enrichment;
    s_dataset = dataset;
    s_rules = rules;
+   s_enrichment = enrichment;
    s_datasetLock.unlock();
 
    StringSet changedPlatforms;
@@ -79,6 +88,9 @@ static void ActivateAdvisoryData(const shared_ptr<AdvisoryDataset>& dataset)
    rules->getChangedPlatforms(*previousRules, &changedPlatforms);
    if (changedPlatforms.size() > 0)
       RequestEvaluationForPlatforms(changedPlatforms);
+
+   if (enrichment != previousEnrichment)
+      UpdateAdvisoryPriorities(*dataset, *previousEnrichment, *enrichment);
 }
 
 /**
@@ -141,17 +153,39 @@ void LoadAdvisoryData()
    rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_records", L"vulnerability record", [d] (json_t *json, StringBuffer *error) { return d->addRecord(json, error); });
    rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='0'", L"advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, false, error); });
    rejected += LoadDefinitions(hdb, L"SELECT definition FROM vuln_rules WHERE origin='1'", L"local advisory rule", [] (json_t *json, StringBuffer *error) { return AddStoredRule(json, true, error); });
+
+   auto enrichment = make_shared<EnrichmentData>();
+   DB_UNBUFFERED_RESULT hResult = DBSelectUnbuffered(hdb, L"SELECT id,kev,kev_added,kev_due,kev_ransomware,epss_score,epss_percentile,epss_date FROM vuln_enrichment");
+   if (hResult != nullptr)
+   {
+      while(DBFetch(hResult))
+      {
+         wchar_t id[MAX_VULN_RECORD_ID_LENGTH];
+         DBGetField(hResult, 0, id, MAX_VULN_RECORD_ID_LENGTH);
+         VulnEnrichment e;
+         e.kev = (DBGetFieldInt32(hResult, 1) != 0);
+         e.kevAdded = static_cast<time_t>(DBGetFieldUInt32(hResult, 2));
+         e.kevDue = static_cast<time_t>(DBGetFieldUInt32(hResult, 3));
+         e.kevRansomware = (DBGetFieldInt32(hResult, 4) != 0);
+         e.epssScore = DBGetFieldInt32(hResult, 5);
+         e.epssPercentile = DBGetFieldInt32(hResult, 6);
+         e.epssDate = static_cast<time_t>(DBGetFieldUInt32(hResult, 7));
+         enrichment->add(id, e);
+      }
+      DBFreeResult(hResult);
+   }
    DBConnectionPoolReleaseConnection(hdb);
 
    auto rules = make_shared<AdvisoryRuleSet>(*dataset, s_bundleRules, s_localRules);
    if (rejected > 0)
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"%d stored vendors, firmware platforms, vulnerability records and advisory rules were not loaded", rejected);
-   nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Advisory data loaded (%d vulnerability records with %d affects entries, %d firmware platforms, %d advisory rules with %d active)",
-      dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size(), rules->getMembers().size(), rules->getActiveCount());
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Advisory data loaded (%d vulnerability records with %d affects entries, %d firmware platforms, %d advisory rules with %d active, enrichment of %d vulnerabilities)",
+      dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size(), rules->getMembers().size(), rules->getActiveCount(), enrichment->size());
 
    LockGuard lockGuard(s_datasetLock);
    s_dataset = dataset;
    s_rules = rules;
+   s_enrichment = enrichment;
 }
 
 /**
@@ -286,6 +320,38 @@ static bool SaveBundleRules(DB_HANDLE hdb, const SharedObjectArray<AdvisoryRule>
    return success;
 }
 
+/**
+ * Replace stored enrichment data with given one (within transaction started by caller)
+ */
+static bool SaveEnrichmentData(DB_HANDLE hdb, const EnrichmentData& data)
+{
+   if (!DBQuery(hdb, L"DELETE FROM vuln_enrichment"))
+      return false;
+   if (data.size() == 0)
+      return true;
+
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO vuln_enrichment (id,kev,kev_added,kev_due,kev_ransomware,epss_score,epss_percentile,epss_date) VALUES (?,?,?,?,?,?,?,?)", true);
+   if (hStmt == nullptr)
+      return false;
+   bool success = true;
+   data.getEntries().forEach(
+      [hStmt, &success] (const wchar_t *id, const VulnEnrichment *e)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, id, DB_BIND_STATIC);
+         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, e->kev ? L"1" : L"0", DB_BIND_STATIC);
+         DBBind(hStmt, 3, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(e->kevAdded));
+         DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(e->kevDue));
+         DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, e->kevRansomware ? L"1" : L"0", DB_BIND_STATIC);
+         DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, e->epssScore);
+         DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, e->epssPercentile);
+         DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(e->epssDate));
+         success = DBExecute(hStmt);
+         return success ? _CONTINUE : _STOP;
+      });
+   DBFreeStatement(hStmt);
+   return success;
+}
+
 #define HISTORY_COLUMNS L"id,bundle_type,publisher,pack_id,bundle_sequence,key_id,creation_time,import_time,user_id,forced,result,record_count,skipped_count"
 
 /**
@@ -414,8 +480,9 @@ static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_
    DBBind(hStmt, 9, DB_SQLTYPE_INTEGER, userId);
    DBBind(hStmt, 10, DB_SQLTYPE_VARCHAR, forced ? L"1" : L"0", DB_BIND_STATIC);
    DBBind(hStmt, 11, DB_SQLTYPE_VARCHAR, outcome.imported ? L"0" : L"1", DB_BIND_STATIC);
-   DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, outcome.report.records.total);
-   DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, outcome.report.records.skipped);
+   const ImportCounter& counter = (bundle.getType() == BundleType::ENRICHMENT) ? outcome.report.enrichment : outcome.report.records;
+   DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, counter.total);
+   DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, counter.skipped);
    BindDefinition(hStmt, 14, report);
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
@@ -424,60 +491,92 @@ static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_
 }
 
 /**
- * Check bundle and build advisory dataset and list of advisory rules from it. Returns nullptr and sets message
- * if bundle cannot be imported.
+ * What a bundle brings: advisory dataset with rules (full bundle), enrichment data (enrichment bundle, or full
+ * bundle that has enrichment member)
  */
-static AdvisoryDataset *PrepareDataset(SignedBundle *bundle, bool force, BundleImportOutcome *outcome, SharedObjectArray<AdvisoryRule> *rules)
+struct BundleContent
 {
-   if (bundle->getType() != BundleType::FULL)
+   shared_ptr<AdvisoryDataset> dataset;
+   SharedObjectArray<AdvisoryRule> rules;
+   shared_ptr<EnrichmentData> enrichment;
+
+   BundleContent() : rules(0, 64) { }
+};
+
+/**
+ * Check share of records of one kind that were left out as invalid. Bundle where it is above the limit is
+ * not used: what is absent from a bundle is removed from the server, so a broken producer could silently
+ * remove a large part of the data.
+ */
+static bool CheckSkippedRecords(const ImportCounter& counter, const wchar_t *description, BundleImportOutcome *outcome)
+{
+   int32_t maxSkipped = ConfigReadInt(L"Assessment.Import.MaxSkippedRecords", 1);
+   if (static_cast<int64_t>(counter.skipped) * 100 <= static_cast<int64_t>(counter.total) * maxSkipped)
+      return true;
+   outcome->message.appendFormattedString(L"%d of %d %s are not valid, which is more than %d%% allowed", counter.skipped, counter.total, description, maxSkipped);
+   return false;
+}
+
+/**
+ * Check bundle and build from its members what it brings. Returns false and sets message if bundle cannot
+ * be imported.
+ */
+static bool ReadBundleContent(SignedBundle *bundle, bool force, BundleImportOutcome *outcome, BundleContent *content)
+{
+   if (bundle->getType() == BundleType::POLICY_PACK)
    {
       outcome->message.appendFormattedString(L"import of bundles of type \"%s\" is not supported", BundleTypeName(bundle->getType()));
-      return nullptr;
+      return false;
    }
 
-   // Rollback protection: bundle should be newer than the bundle of the same publisher that was imported last,
-   // also when bundles of other publishers were imported since then
+   // Rollback protection: bundle should be newer than the bundle of the same type and publisher that was
+   // imported last, also when bundles of other publishers were imported since then
    BundleImportRecord last, lastOfPublisher;
    if (!GetLastImportedBundle(bundle->getType(), bundle->getPackId(), &last) ||
        !FindLastImportedBundle(bundle->getType(), bundle->getPackId(), bundle->getPublisher(), &lastOfPublisher))
    {
       outcome->message.append(L"database failure");
-      return nullptr;
+      return false;
    }
    if ((lastOfPublisher.id != 0) && (bundle->getSequence() <= lastOfPublisher.sequence) && !force)
    {
       outcome->message.appendFormattedString(L"sequence number " INT64_FMT L" is not greater than sequence number " INT64_FMT L" of the bundle of this publisher imported last",
          bundle->getSequence(), lastOfPublisher.sequence);
-      return nullptr;
+      return false;
    }
    outcome->publisherChanged = (last.id != 0) && (wcscmp(last.publisher, bundle->getPublisher()) != 0);
 
-   ByteStream vendors(0), platforms(0), records(0);
-   if (!bundle->readMember("vendors.jsonl", &vendors) || !bundle->readMember("platforms.jsonl", &platforms) || !bundle->readMember("vulns.jsonl", &records))
+   if (bundle->getType() == BundleType::FULL)
    {
-      outcome->message.append(bundle->getErrorText());
-      return nullptr;
+      ByteStream vendors(0), platforms(0), records(0);
+      if (!bundle->readMember("vendors.jsonl", &vendors) || !bundle->readMember("platforms.jsonl", &platforms) || !bundle->readMember("vulns.jsonl", &records))
+      {
+         outcome->message.append(bundle->getErrorText());
+         return false;
+      }
+      content->dataset.reset(BuildAdvisoryDataset(vendors, platforms, records, &outcome->report));
    }
 
-   AdvisoryDataset *dataset = BuildAdvisoryDataset(vendors, platforms, records, &outcome->report);
-
-   // Check content of the remaining members as well, so that a bundle with damaged member is not accepted
+   // Content of every member is read, so that a bundle with damaged member is not accepted
    for(int i = 0; i < bundle->getMembers().size(); i++)
    {
       const char *name = bundle->getMembers().get(i)->name;
       if (!strcmp(name, "vendors.jsonl") || !strcmp(name, "platforms.jsonl") || !strcmp(name, "vulns.jsonl"))
          continue;
 
-      ByteStream content(0);
-      if (!bundle->readMember(name, &content))
+      ByteStream member(0);
+      if (!bundle->readMember(name, &member))
       {
          outcome->message.append(bundle->getErrorText());
-         delete dataset;
-         return nullptr;
+         return false;
       }
-      if (!strcmp(name, "rules.jsonl"))
+      if (!strcmp(name, "rules.jsonl") && (content->dataset != nullptr))
       {
-         BuildAdvisoryRules(content, bundle->getPublisher(), *dataset, &outcome->report, rules);
+         BuildAdvisoryRules(member, bundle->getPublisher(), *content->dataset, &outcome->report, &content->rules);
+      }
+      else if (!strcmp(name, "enrichment.jsonl"))
+      {
+         content->enrichment.reset(BuildEnrichmentData(member, &outcome->report));
       }
       else if (bundle->getMembers().get(i)->records > 0)
       {
@@ -487,21 +586,16 @@ static AdvisoryDataset *PrepareDataset(SignedBundle *bundle, bool force, BundleI
       }
    }
 
-   int32_t maxSkipped = ConfigReadInt(L"Assessment.Import.MaxSkippedRecords", 1);
-   if (static_cast<int64_t>(outcome->report.records.skipped) * 100 > static_cast<int64_t>(outcome->report.records.total) * maxSkipped)
-   {
-      outcome->message.appendFormattedString(L"%d of %d vulnerability records are not valid, which is more than %d%% allowed",
-         outcome->report.records.skipped, outcome->report.records.total, maxSkipped);
-      delete dataset;
-      return nullptr;
-   }
-   return dataset;
+   return CheckSkippedRecords(outcome->report.records, L"vulnerability records", outcome) &&
+      CheckSkippedRecords(outcome->report.enrichment, L"enrichment records", outcome);
 }
 
 /**
  * Import bundle from file. Bundle that is not authentic (not an archive in accepted form, not signed with
  * enabled key from trust store, manifest that does not match the key) leaves no trace except log record.
- * Authentic bundle is recorded in import history whether it was imported or rejected.
+ * Authentic bundle is recorded in import history whether it was imported or rejected. Full bundle replaces
+ * advisory dataset and rules of the bundle; enrichment bundle replaces enrichment data, and so does full
+ * bundle that has enrichment member. Enrichment data imported last is the one in use.
  */
 bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleImportOutcome *outcome)
 {
@@ -518,15 +612,19 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
    wcslcpy(outcome->publisher, bundle.getPublisher(), MAX_BUNDLE_PUBLISHER_LENGTH);
    outcome->sequence = bundle.getSequence();
 
-   SharedObjectArray<AdvisoryRule> rules(0, 64);
-   shared_ptr<AdvisoryDataset> dataset(PrepareDataset(&bundle, force, outcome, &rules));
-   outcome->imported = (dataset != nullptr);
+   BundleContent content;
+   outcome->imported = ReadBundleContent(&bundle, force, outcome, &content);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    bool success = DBBegin(hdb);
    if (success)
    {
-      success = ((dataset == nullptr) || (SaveAdvisoryDataset(hdb, *dataset) && SaveBundleRules(hdb, rules))) && SaveHistoryRecord(hdb, bundle, userId, force, *outcome);
+      if (outcome->imported)
+      {
+         success = ((content.dataset == nullptr) || (SaveAdvisoryDataset(hdb, *content.dataset) && SaveBundleRules(hdb, content.rules))) &&
+            ((content.enrichment == nullptr) || SaveEnrichmentData(hdb, *content.enrichment));
+      }
+      success = success && SaveHistoryRecord(hdb, bundle, userId, force, *outcome);
       if (success)
          success = DBCommit(hdb);
       else
@@ -553,15 +651,28 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
       return false;
    }
 
-   s_bundleRules.clear();
-   for(int i = 0; i < rules.size(); i++)
-      s_bundleRules.add(rules.getShared(i));
-   ActivateAdvisoryData(dataset);
+   AdvisoryData current = GetAdvisoryData();
+   if (content.dataset != nullptr)
+   {
+      s_bundleRules.clear();
+      for(int i = 0; i < content.rules.size(); i++)
+         s_bundleRules.add(content.rules.getShared(i));
+   }
+   ActivateAdvisoryData((content.dataset != nullptr) ? content.dataset : current.dataset, (content.enrichment != nullptr) ? content.enrichment : current.enrichment);
 
-   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Full advisory bundle of publisher \"%s\" with sequence number " INT64_FMT L" imported by user [%u]%s%s (%d vulnerability records, %d left out as invalid; %d advisory rules, %d left out)",
-      bundle.getPublisher(), bundle.getSequence(), userId, force ? L" with rollback protection turned off" : L"",
-      outcome->publisherChanged ? L", publisher of advisory data changed" : L"", outcome->report.records.total - outcome->report.records.skipped, outcome->report.records.skipped,
-      outcome->report.rules.total - outcome->report.rules.skipped, outcome->report.rules.skipped);
+   StringBuffer summary;
+   if (content.dataset != nullptr)
+   {
+      summary.appendFormattedString(L"%d vulnerability records, %d left out as invalid; %d advisory rules, %d left out", outcome->report.records.total - outcome->report.records.skipped,
+         outcome->report.records.skipped, outcome->report.rules.total - outcome->report.rules.skipped, outcome->report.rules.skipped);
+   }
+   if (content.enrichment != nullptr)
+   {
+      summary.appendFormattedString(L"%senrichment of %d vulnerabilities, %d records left out as invalid", summary.isEmpty() ? L"" : L"; ", content.enrichment->size(), outcome->report.enrichment.skipped);
+   }
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Bundle of type \"%s\" of publisher \"%s\" with sequence number " INT64_FMT L" imported by user [%u]%s%s (%s)",
+      BundleTypeName(bundle.getType()), bundle.getPublisher(), bundle.getSequence(), userId, force ? L" with rollback protection turned off" : L"",
+      outcome->publisherChanged ? L", publisher changed" : L"", summary.cstr());
    return true;
 }
 
@@ -607,7 +718,8 @@ static PolicyOperationResult StoreLocalRule(const shared_ptr<AdvisoryRule>& rule
       s_localRules.add(rule);
    else
       s_localRules.replace(index, rule);
-   ActivateAdvisoryData(GetAdvisoryDataset());
+   AdvisoryData current = GetAdvisoryData();
+   ActivateAdvisoryData(current.dataset, current.enrichment);
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Local advisory rule \"%s\" for affects entry %s of vulnerability record %s %s by user [%u] (revision %d, %s)", rule->getId(),
       rule->getAid(), rule->getRecordId(), (index == -1) ? L"created" : L"updated", userId, rule->getRevision(), rule->isEnabled() ? L"enabled" : L"disabled");
    return PolicyOperationResult::SUCCESS;
@@ -683,7 +795,8 @@ PolicyOperationResult DeleteLocalRule(const wchar_t *id, uint32_t userId)
       return PolicyOperationResult::DB_FAILURE;
 
    s_localRules.remove(index);
-   ActivateAdvisoryData(GetAdvisoryDataset());
+   AdvisoryData current = GetAdvisoryData();
+   ActivateAdvisoryData(current.dataset, current.enrichment);
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Local advisory rule \"%s\" deleted by user [%u]", id, userId);
    return PolicyOperationResult::SUCCESS;
 }

@@ -325,13 +325,14 @@ int GetAdvisorySeverity(int32_t cvssScore)
 }
 
 /**
- * Get priority of exposure, the key findings are sorted by (higher is more urgent): CVSS score on the scale
- * from 0 to 500 (250 if vulnerability has no score), reduced to 80% for probable and to 50% for possible
- * exposure.
+ * Get priority of exposure, the key findings are sorted by (higher is more urgent), on the scale from 0 to
+ * 1000: CVSS score on the scale from 0 to 500 (250 if vulnerability has no score), plus what enrichment adds
+ * (up to 500, see GetEnrichmentPriority); the sum is reduced to 80% for probable and to 50% for possible
+ * exposure. Enrichment is nullptr if there is none for the vulnerability.
  */
-int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence)
+int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence, const VulnEnrichment *enrichment)
 {
    static const int32_t share[] = { 100, 80, 50 };
-   int32_t base = (cvssScore >= 0) ? std::min(cvssScore, 100) * 5 : 250;
+   int32_t base = ((cvssScore >= 0) ? std::min(cvssScore, 100) * 5 : 250) + GetEnrichmentPriority(enrichment);
    return base * share[static_cast<int>(confidence)] / 100;
 }

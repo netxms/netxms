@@ -24,6 +24,29 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.38 to 71.39
+ */
+static bool H_UpgradeFromV38()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE vuln_enrichment ("
+      L"   id varchar(127) not null,"
+      L"   kev char(1) not null,"
+      L"   kev_added integer not null,"
+      L"   kev_due integer not null,"
+      L"   kev_ransomware char(1) not null,"
+      L"   epss_score integer not null,"
+      L"   epss_percentile integer not null,"
+      L"   epss_date integer not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(SQLQuery(L"UPDATE config SET description='Maximum share of vulnerability records or enrichment records that can be left out as invalid when assessment bundle is imported. Bundle with larger share of invalid records is rejected.' WHERE var_name='Assessment.Import.MaxSkippedRecords'"));
+
+   CHK_EXEC(SetMinorSchemaVersion(39));
+   return true;
+}
+
+/**
  * Upgrade from 71.37 to 71.38
  */
 static bool H_UpgradeFromV37()
@@ -1055,6 +1078,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 38, 71, 39, H_UpgradeFromV38 },
    { 37, 71, 38, H_UpgradeFromV37 },
    { 36, 71, 37, H_UpgradeFromV36 },
    { 35, 71, 36, H_UpgradeFromV35 },

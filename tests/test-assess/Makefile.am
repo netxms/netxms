@@ -12,6 +12,7 @@ bin_PROGRAMS = test-assess
 test_assess_SOURCES = test-assess.cpp \
 	../../src/server/assess/advisory.cpp \
 	../../src/server/assess/config_dialects.cpp \
+	../../src/server/assess/enrichment.cpp \
 	../../src/server/assess/evaluator.cpp \
 	../../src/server/assess/matching.cpp \
 	../../src/server/assess/policy.cpp \

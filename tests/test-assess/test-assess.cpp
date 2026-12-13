@@ -20,7 +20,7 @@
 **
 ** Runs condition evaluator, configuration dialect parsers, advisory record validation and advisory matching
 ** of the assessment module against assess-conditions.json, assess-config-dialects.json, assess-advisories.json,
-** assess-matching.json and assess-rules.json, and tests building of advisory dataset. Directory with vector files is taken from
+** assess-matching.json, assess-rules.json and assess-enrichment.json, and tests building of advisory dataset. Directory with vector files is taken from
 ** the first argument, or is test-data under the NetXMS share directory where the build installs them.
 **
 **/
@@ -867,14 +867,14 @@ static void TestAdvisoryAssessment()
    AssertEquals(GetAdvisorySeverity(90), 4);
    AssertEquals(GetAdvisorySeverity(100), 4);
 
-   AssertEquals(GetAdvisoryPriority(100, AdvisoryConfidence::EXACT), 500);
-   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::EXACT), 490);
-   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::PROBABLE), 392);
-   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::POSSIBLE), 245);
-   AssertEquals(GetAdvisoryPriority(0, AdvisoryConfidence::EXACT), 0);
-   AssertEquals(GetAdvisoryPriority(-1, AdvisoryConfidence::EXACT), 250);
-   AssertEquals(GetAdvisoryPriority(-1, AdvisoryConfidence::POSSIBLE), 125);
-   AssertTrue(GetAdvisoryPriority(75, AdvisoryConfidence::EXACT) > GetAdvisoryPriority(90, AdvisoryConfidence::PROBABLE));
+   AssertEquals(GetAdvisoryPriority(100, AdvisoryConfidence::EXACT, nullptr), 500);
+   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::EXACT, nullptr), 490);
+   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::PROBABLE, nullptr), 392);
+   AssertEquals(GetAdvisoryPriority(98, AdvisoryConfidence::POSSIBLE, nullptr), 245);
+   AssertEquals(GetAdvisoryPriority(0, AdvisoryConfidence::EXACT, nullptr), 0);
+   AssertEquals(GetAdvisoryPriority(-1, AdvisoryConfidence::EXACT, nullptr), 250);
+   AssertEquals(GetAdvisoryPriority(-1, AdvisoryConfidence::POSSIBLE, nullptr), 125);
+   AssertTrue(GetAdvisoryPriority(75, AdvisoryConfidence::EXACT, nullptr) > GetAdvisoryPriority(90, AdvisoryConfidence::PROBABLE, nullptr));
    EndTest();
 }
 
@@ -1285,6 +1285,143 @@ static void TestAdvisoryRules(json_t *root)
 }
 
 /**
+ * Test enrichment of vulnerabilities: validation of enrichment records, building of enrichment data from
+ * bundle member, and priority of exposures
+ */
+static void TestEnrichment(json_t *root)
+{
+   size_t i;
+   json_t *vector;
+
+   StartTest(L"Enrichment records");
+   json_t *vectors = json_object_get(root, "validation");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      EnrichmentData data;
+      StringBuffer error;
+      bool accepted = data.add(json_object_get(vector, "record"), &error);
+      if (!json_object_get_boolean(vector, "valid", false))
+      {
+         if (accepted)
+            FailVector(L"Enrichment", i, vector, L"record that is not valid was accepted");
+         if (error.isEmpty())
+            FailVector(L"Enrichment", i, vector, L"no error text");
+         AssertEquals(data.size(), 0);
+         continue;
+      }
+      if (!accepted)
+         FailVector(L"Enrichment", i, vector, error);
+
+      const VulnEnrichment *e = data.find(String(json_object_get_string_utf8(json_object_get(vector, "record"), "id", ""), "utf8"));
+      if (e == nullptr)
+         FailVector(L"Enrichment", i, vector, L"enrichment is not found by ID of the record");
+      StringBuffer got;
+      got.appendFormattedString(L"%s/%s/%s/%s/%d/%d/%s", BooleanToString(e->kev), BooleanToString(e->kevRansomware), FormatAdvisoryDate(e->kevAdded).cstr(),
+         FormatAdvisoryDate(e->kevDue).cstr(), e->epssScore, e->epssPercentile, FormatAdvisoryDate(e->epssDate).cstr());
+      json_t *expect = json_object_get(vector, "expect");
+      StringBuffer want;
+      want.appendFormattedString(L"%s/%s/%hs/%hs/%d/%d/%hs", BooleanToString(json_object_get_boolean(expect, "kev", false)), BooleanToString(json_object_get_boolean(expect, "ransomware", false)),
+         json_object_get_string_utf8(expect, "kevAdded", "?"), json_object_get_string_utf8(expect, "kevDue", "?"), json_object_get_int32(expect, "epssScore", -2),
+         json_object_get_int32(expect, "epssPercentile", -2), json_object_get_string_utf8(expect, "epssDate", "?"));
+      if (!got.equals(want))
+      {
+         StringBuffer message(L"got ");
+         message.append(got);
+         FailVector(L"Enrichment", i, vector, message);
+      }
+      AssertEquals(data.getKevCount(), e->kev ? 1 : 0);
+   }
+   EndTest();
+
+   StartTest(L"Enrichment data");
+   ByteStream content(0);
+   SetContent(&content,
+      "{\"id\":\"CVE-1\",\"kev\":{\"added\":\"2026-07-15\"},\"epss\":{\"score\":0.5}}\n"
+      "\n"
+      "{\"id\":\"CVE-2\",\"epss\":{\"score\":0.25}}\r\n"
+      "{\"id\":\"CVE-3\",\"kev\":{\"added\":\"2026-07-16\",\"ransomware\":true}}\n"
+      "{\"id\":\"CVE-2\",\"epss\":{\"score\":0.75}}\n"
+      "{\"id\":\"CVE-4\",\"epss\":{\"score\":7}}\n"
+      "not json\n"
+      "{\"id\":\"CVE-5\"}");
+   AdvisoryImportReport report;
+   EnrichmentData *data = BuildEnrichmentData(content, &report);
+   AssertNotNull(data);
+   AssertEquals(report.enrichment.total, 7);
+   AssertEquals(report.enrichment.skipped, 3);
+   AssertEquals(report.messages.size(), 3);
+   AssertTrue(wcsstr(report.messages.get(0), L"enrichment.jsonl, line 5") != nullptr);
+   AssertTrue(wcsstr(report.messages.get(0), L"CVE-2") != nullptr);
+   AssertEquals(data->size(), 4);
+   AssertEquals(data->getKevCount(), 2);
+   AssertNotNull(data->find(L"CVE-2"));
+   AssertEquals(data->find(L"CVE-2")->epssScore, 25000);   // First record for the vulnerability is the one used
+   AssertNull(data->find(L"CVE-4"));
+   AssertNull(data->find(L"cve-1"));
+   AssertTrue(data->find(L"CVE-3")->kevRansomware);
+   AssertFalse(data->find(L"CVE-1")->kevRansomware);
+   json_t *reportJson = report.toJson();
+   AssertEquals(json_object_get_int32(reportJson, "enrichment", -1), 7);
+   AssertEquals(json_object_get_int32(reportJson, "enrichmentSkipped", -1), 3);
+   json_decref(reportJson);
+
+   // What enrichment adds to priority tells if priority of findings has to be updated
+   AssertEquals(GetEnrichmentPriority(nullptr), 0);
+   AssertEquals(GetEnrichmentPriority(data->find(L"CVE-5")), 0);
+   AssertEquals(GetEnrichmentPriority(data->find(L"CVE-1")), 400);
+   AssertEquals(GetEnrichmentPriority(data->find(L"CVE-2")), 50);
+   AssertEquals(GetEnrichmentPriority(data->find(L"CVE-3")), 300);
+   delete data;
+
+   SetContent(&content, "");
+   AdvisoryImportReport emptyReport;
+   data = BuildEnrichmentData(content, &emptyReport);
+   AssertEquals(data->size(), 0);
+   AssertEquals(emptyReport.enrichment.total, 0);
+   delete data;
+   EndTest();
+
+   StartTest(L"Priority of exposures with enrichment");
+   vectors = json_object_get(root, "priority");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      json_t *cvss = json_object_get(vector, "cvss");
+      int32_t cvssScore = json_is_number(cvss) ? static_cast<int32_t>(json_number_value(cvss) * 10 + 0.5) : -1;
+
+      EnrichmentData enrichmentData;
+      json_t *record = json_object();
+      json_object_set_new(record, "id", json_string("CVE-TEST"));
+      if (json_object_get_boolean(vector, "kev", false))
+         json_object_set_new(record, "kev", json_pack("{s:s}", "added", "2026-07-15"));
+      if (json_is_number(json_object_get(vector, "epss")))
+         json_object_set_new(record, "epss", json_pack("{s:O}", "score", json_object_get(vector, "epss")));
+      StringBuffer error;
+      if (!enrichmentData.add(record, &error))
+         FailVector(L"Priority", i, vector, error);
+      json_decref(record);
+
+      const char *confidenceName = json_object_get_string_utf8(vector, "confidence", "");
+      AdvisoryConfidence confidence = !strcmp(confidenceName, "exact") ? AdvisoryConfidence::EXACT : (!strcmp(confidenceName, "probable") ? AdvisoryConfidence::PROBABLE : AdvisoryConfidence::POSSIBLE);
+      AssertTrue(!strcmp(confidenceName, AdvisoryConfidenceName(confidence)));
+
+      int32_t priority = GetAdvisoryPriority(cvssScore, confidence, enrichmentData.find(L"CVE-TEST"));
+      if (priority != json_object_get_int32(vector, "priority", -1))
+      {
+         StringBuffer message;
+         message.appendFormattedString(L"got %d", priority);
+         FailVector(L"Priority", i, vector, message);
+      }
+      // Enrichment that adds nothing gives the same priority as no enrichment
+      if (!json_object_get_boolean(vector, "kev", false) && !json_is_number(json_object_get(vector, "epss")) &&
+          (GetAdvisoryPriority(cvssScore, confidence, nullptr) != priority))
+         FailVector(L"Priority", i, vector, L"priority without enrichment differs");
+   }
+   EndTest();
+}
+
+/**
  * Load vector file from given directory
  */
 static json_t *LoadVectors(const char *directory, const char *name)
@@ -1344,6 +1481,10 @@ int main(int argc, char *argv[])
 
    root = LoadVectors(directory, "assess-rules.json");
    TestAdvisoryRules(root);
+   json_decref(root);
+
+   root = LoadVectors(directory, "assess-enrichment.json");
+   TestEnrichment(root);
    json_decref(root);
    return 0;
 }

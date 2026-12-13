@@ -243,11 +243,9 @@ static void HandleRunCommand(ServerConsole *console, const wchar_t *arg)
    if (object == nullptr)
       return;
 
-   shared_ptr<AdvisoryDataset> dataset;
-   shared_ptr<AdvisoryRuleSet> rules;
-   GetAdvisoryData(&dataset, &rules);
+   AdvisoryData data = GetAdvisoryData();
    EvaluationSummary summary;
-   if (EvaluateObject(object, *dataset, *rules, EvaluationMode::NORMAL, &summary))
+   if (EvaluateObject(object, data, EvaluationMode::NORMAL, &summary))
    {
       console->printf(L"Policies: %d, compliant: %d, violations: %d, not assessable: %d, suppressed: %d\n", summary.policies, summary.compliant,
          summary.violations, summary.notAssessable, summary.suppressed);
@@ -496,7 +494,7 @@ static void HandleImportCommand(ServerConsole *console, const wchar_t *arg)
       return;
 
    const AdvisoryImportReport& report = outcome.report;
-   if (report.records.total + report.platforms.total + report.vendors.total > 0)
+   if (outcome.type == BundleType::FULL)
    {
       console->printf(L"   Vendors:               %d (%d left out as invalid)\n", report.vendors.total, report.vendors.skipped);
       console->printf(L"   Firmware platforms:    %d (%d left out as invalid, %d with unknown version scheme)\n", report.platforms.total, report.platforms.skipped, report.disabledPlatforms);
@@ -505,6 +503,8 @@ static void HandleImportCommand(ServerConsole *console, const wchar_t *arg)
          console->printf(L"   %d affects entries have target that is not supported and are left out\n", report.unsupportedEntries);
       console->printf(L"   Advisory rules:        %d (%d left out, %d with condition this server cannot evaluate)\n", report.rules.total, report.rules.skipped, report.unsupportedRules);
    }
+   if (report.enrichment.total > 0)
+      console->printf(L"   Enrichment records:    %d (%d left out as invalid)\n", report.enrichment.total, report.enrichment.skipped);
    for(int i = 0; i < report.messages.size(); i++)
       console->printf(L"   %s\n", report.messages.get(i));
    if (report.droppedMessages > 0)
@@ -547,12 +547,13 @@ static void HandleAdvisoriesCommand(ServerConsole *console)
    else
       console->print(L"No advisory bundle was imported\n");
 
-   shared_ptr<AdvisoryDataset> dataset;
-   shared_ptr<AdvisoryRuleSet> rules;
-   GetAdvisoryData(&dataset, &rules);
+   AdvisoryData data = GetAdvisoryData();
+   const shared_ptr<AdvisoryDataset>& dataset = data.dataset;
+   const shared_ptr<AdvisoryRuleSet>& rules = data.rules;
    console->printf(L"%d vulnerability records with %d affects entries, %d firmware platforms and %d vendors defined by the bundle\n",
       dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size(), dataset->getVendors().size());
    console->printf(L"%d advisory rules, %d active\n", rules->getMembers().size(), rules->getActiveCount());
+   console->printf(L"Enrichment of %d vulnerabilities, %d listed as known exploited\n", data.enrichment->size(), data.enrichment->getKevCount());
 
    StringList platforms = dataset->getIndexedPlatforms();
    platforms.sort();
@@ -575,9 +576,9 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
 {
    wchar_t id[256];
    ExtractWord(arg, id);
-   shared_ptr<AdvisoryDataset> dataset;
-   shared_ptr<AdvisoryRuleSet> rules;
-   GetAdvisoryData(&dataset, &rules);
+   AdvisoryData data = GetAdvisoryData();
+   const shared_ptr<AdvisoryDataset>& dataset = data.dataset;
+   const shared_ptr<AdvisoryRuleSet>& rules = data.rules;
    const VulnRecord *record = dataset->findRecord(id);
    if (record == nullptr)
    {
@@ -588,6 +589,21 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
    console->printf(L"%s (revision %d%s): %s\n", record->getId(), record->getRevision(), record->isWithdrawn() ? L", withdrawn" : L"", record->getTitle());
    if (record->getCvssScore() >= 0)
       console->printf(L"   CVSS score %d.%d (%s)\n", record->getCvssScore() / 10, record->getCvssScore() % 10, record->getCvssVector());
+   const VulnEnrichment *enrichment = data.enrichment->find(record->getId());
+   if ((enrichment != nullptr) && enrichment->kev)
+   {
+      console->printf(L"   Known exploited: listed %s%s%s%s\n", FormatAdvisoryDate(enrichment->kevAdded).cstr(), (enrichment->kevDue != 0) ? L", remediation due " : L"",
+         FormatAdvisoryDate(enrichment->kevDue).cstr(), enrichment->kevRansomware ? L", used in ransomware campaigns" : L"");
+   }
+   if ((enrichment != nullptr) && (enrichment->epssScore >= 0))
+   {
+      console->printf(L"   EPSS score %d.%05d", enrichment->epssScore / EPSS_SCALE, enrichment->epssScore % EPSS_SCALE);
+      if (enrichment->epssPercentile >= 0)
+         console->printf(L", percentile %d.%05d", enrichment->epssPercentile / EPSS_SCALE, enrichment->epssPercentile % EPSS_SCALE);
+      if (enrichment->epssDate != 0)
+         console->printf(L" (%s)", FormatAdvisoryDate(enrichment->epssDate).cstr());
+      console->print(L"\n");
+   }
    for(int i = 0; i < record->getAffects().size(); i++)
    {
       const AffectsEntry *entry = record->getAffects().get(i);
@@ -611,9 +627,8 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
  */
 static void HandleRulesCommand(ServerConsole *console)
 {
-   shared_ptr<AdvisoryDataset> dataset;
-   shared_ptr<AdvisoryRuleSet> rules;
-   GetAdvisoryData(&dataset, &rules);
+   AdvisoryData data = GetAdvisoryData();
+   const shared_ptr<AdvisoryRuleSet>& rules = data.rules;
    for(int i = 0; i < rules->getMembers().size(); i++)
    {
       const AdvisoryRuleSetMember *m = rules->getMembers().get(i);
@@ -660,9 +675,8 @@ static void HandleRuleCommand(ServerConsole *console, const wchar_t *arg)
    else if (IsCommand(L"SHOW", buffer, 2))
    {
       ExtractWord(arg, buffer);
-      shared_ptr<AdvisoryDataset> dataset;
-      shared_ptr<AdvisoryRuleSet> rules;
-      GetAdvisoryData(&dataset, &rules);
+      AdvisoryData data = GetAdvisoryData();
+      const shared_ptr<AdvisoryRuleSet>& rules = data.rules;
       bool found = false;
       for(int i = 0; i < rules->getMembers().size(); i++)
       {
@@ -701,9 +715,9 @@ static void HandleMatchCommand(ServerConsole *console, const wchar_t *arg)
    }
 
    static const wchar_t *strengthNames[] = { L"any model", L"model matched", L"model matched by name" };
-   shared_ptr<AdvisoryDataset> dataset;
-   shared_ptr<AdvisoryRuleSet> rules;
-   GetAdvisoryData(&dataset, &rules);
+   AdvisoryData data = GetAdvisoryData();
+   const shared_ptr<AdvisoryDataset>& dataset = data.dataset;
+   const shared_ptr<AdvisoryRuleSet>& rules = data.rules;
    StructArray<AdvisoryMatch> matches(0, 64);
    MatchAdvisories(*dataset, ObjectSubject(object), &matches);
    for(int i = 0; i < matches.size(); i++)

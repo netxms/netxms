@@ -31,7 +31,7 @@
 #include "evaluator.h"
 
 /**
- * This header, advisory.cpp, matching.cpp and rules.cpp are shared by the module and by the unit test that does not link
+ * This header, advisory.cpp, enrichment.cpp, matching.cpp and rules.cpp are shared by the module and by the unit test that does not link
  * server core, so they depend on libnetxms, libnxsnmp and libnxsrv only.
  */
 
@@ -377,6 +377,63 @@ public:
 };
 
 /**
+ * Enrichment of a vulnerability: listing in catalog of known exploited vulnerabilities (KEV) and exploit
+ * prediction score (EPSS). Dates are start of the day in UTC, 0 if not set.
+ */
+struct VulnEnrichment
+{
+   bool kev;                 // Vulnerability is listed as known exploited
+   bool kevRansomware;       // Known to be used in ransomware campaigns
+   time_t kevAdded;
+   time_t kevDue;
+   int32_t epssScore;        // Probability of exploitation multiplied by 100000, -1 if there is no score
+   int32_t epssPercentile;   // Multiplied by 100000, -1 if not set
+   time_t epssDate;
+};
+
+/**
+ * Scale of EPSS score and percentile kept as integers
+ */
+#define EPSS_SCALE   100000
+
+/**
+ * Get what enrichment adds to priority of an exposure: 300 if vulnerability is listed as known exploited,
+ * plus EPSS score (probability of exploitation) on the scale from 0 to 200. Enrichment is nullptr if there
+ * is none for the vulnerability.
+ */
+static inline int32_t GetEnrichmentPriority(const VulnEnrichment *enrichment)
+{
+   if (enrichment == nullptr)
+      return 0;
+   int32_t priority = enrichment->kev ? 300 : 0;
+   if (enrichment->epssScore > 0)
+      priority += static_cast<int32_t>(static_cast<int64_t>(std::min(enrichment->epssScore, EPSS_SCALE)) * 200 / EPSS_SCALE);
+   return priority;
+}
+
+/**
+ * Enrichment data: enrichment of vulnerabilities by ID of vulnerability record. Data is not changed after
+ * it is put to use: import builds new data.
+ */
+class EnrichmentData
+{
+private:
+   StringObjectMap<VulnEnrichment> m_entries;
+   int m_kevCount;
+
+public:
+   EnrichmentData();
+
+   bool add(json_t *json, StringBuffer *error);
+   void add(const wchar_t *id, const VulnEnrichment& enrichment);
+
+   const VulnEnrichment *find(const wchar_t *id) const { return m_entries.get(id); }
+   const StringObjectMap<VulnEnrichment>& getEntries() const { return m_entries; }
+   int size() const { return m_entries.size(); }
+   int getKevCount() const { return m_kevCount; }
+};
+
+/**
  * Number of records of one kind processed by import
  */
 struct ImportCounter
@@ -403,6 +460,7 @@ struct AdvisoryImportReport
    int32_t unsupportedEntries;   // Affects entries with target this server does not support
    ImportCounter rules;
    int32_t unsupportedRules;     // Rules with condition this server cannot evaluate (kept, give unknown result)
+   ImportCounter enrichment;
    StringList messages;          // Why records were skipped; only first messages are kept
    int32_t droppedMessages;
 
@@ -457,9 +515,11 @@ const wchar_t *AdvisoryRuleStateName(AdvisoryRuleState state);
 AdvisoryConfidence GetMatchConfidence(const AdvisoryMatch& match);
 ConditionOutcome EvaluateExposure(const AdvisoryMatch& match, const AdvisoryRuleSet& rules, const AssessmentSubject& subject, json_t *evidence, AdvisoryConfidence *confidence);
 int GetAdvisorySeverity(int32_t cvssScore);
-int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence);
+int32_t GetAdvisoryPriority(int32_t cvssScore, AdvisoryConfidence confidence, const VulnEnrichment *enrichment);
+String FormatAdvisoryDate(time_t date);
 void MatchAdvisories(const AdvisoryDataset& dataset, const AssessmentSubject& subject, StructArray<AdvisoryMatch> *matches);
 AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStream& platforms, const ByteStream& records, AdvisoryImportReport *report);
+EnrichmentData *BuildEnrichmentData(const ByteStream& content, AdvisoryImportReport *report);
 void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, const AdvisoryDataset& dataset, AdvisoryImportReport *report, SharedObjectArray<AdvisoryRule> *rules);
 
 #endif

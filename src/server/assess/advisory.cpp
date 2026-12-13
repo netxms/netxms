@@ -771,6 +771,8 @@ json_t *AdvisoryImportReport::toJson() const
    json_object_set_new(json, "rules", json_integer(rules.total));
    json_object_set_new(json, "rulesSkipped", json_integer(rules.skipped));
    json_object_set_new(json, "rulesUnsupported", json_integer(unsupportedRules));
+   json_object_set_new(json, "enrichment", json_integer(enrichment.total));
+   json_object_set_new(json, "enrichmentSkipped", json_integer(enrichment.skipped));
    json_t *list = json_array();
    for(int i = 0; i < messages.size(); i++)
       json_array_append_new(list, json_string_w(messages.get(i)));
@@ -905,4 +907,15 @@ void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, con
          rules->add(shared_ptr<AdvisoryRule>(rule));
          return true;
       });
+}
+
+/**
+ * Build enrichment data from member of enrichment bundle or of full bundle. Records that are not valid are
+ * left out and reported; it is up to the caller to decide if the data can be used when there are such records.
+ */
+EnrichmentData *BuildEnrichmentData(const ByteStream& content, AdvisoryImportReport *report)
+{
+   auto data = new EnrichmentData();
+   ProcessMember("enrichment.jsonl", content, &report->enrichment, report, [data] (json_t *json, StringBuffer *error) { return data->add(json, error); });
+   return data;
 }

@@ -4391,6 +4391,23 @@ CREATE TABLE vuln_affects
 CREATE INDEX idx_vuln_affects_platform ON vuln_affects(platform);
 
 /**
+ * Enrichment of vulnerabilities: listing in catalog of known exploited vulnerabilities (KEV) and exploit
+ * prediction score (EPSS). Dates are start of the day in UTC, 0 if not set.
+ */
+CREATE TABLE vuln_enrichment
+(
+   id varchar(127) not null,  // ID of vulnerability record
+   kev char(1) not null,  // 1 = listed as known exploited
+   kev_added integer not null,
+   kev_due integer not null,
+   kev_ransomware char(1) not null,
+   epss_score integer not null,  // multiplied by 100000, -1 if there is no score
+   epss_percentile integer not null,  // multiplied by 100000, -1 if not set
+   epss_date integer not null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
  * Advisory rules: conditions that tell if a vulnerability applies to an object that runs affected firmware.
  * Local rule replaces rule of the bundle with the same ID.
  */

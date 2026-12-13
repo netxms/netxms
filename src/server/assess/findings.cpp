@@ -669,15 +669,15 @@ static void EvaluatePolicies(const AssessmentSubject& subject, const SharedObjec
 /**
  * Evaluate vulnerability advisories for an object: one finding for every affects entry that applies to it.
  * Result comes from rules of the entry: failure if the object is exposed, pass if it runs affected firmware
- * but a rule tells that vulnerability does not apply, unknown if that cannot be told. Finding with result
- * "pass" has no priority.
+ * but a rule tells that vulnerability does not apply, unknown if that cannot be told. Priority comes from
+ * severity of the vulnerability, its enrichment and confidence; finding with result "pass" has no priority.
  */
-static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryDataset& dataset, const AdvisoryRuleSet& rules, ObjectArray<ExpectedFinding> *expected)
+static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryData& advisoryData, ObjectArray<ExpectedFinding> *expected)
 {
    static const char *modelMatchNames[] = { "none", "strong", "weak" };
 
    StructArray<AdvisoryMatch> matches(0, 64);
-   MatchAdvisories(dataset, subject, &matches);
+   MatchAdvisories(*advisoryData.dataset, subject, &matches);
    for(int i = 0; i < matches.size(); i++)
    {
       const AdvisoryMatch *match = matches.get(i);
@@ -694,7 +694,7 @@ static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryD
       json_array_append_new(evidenceJson, item);
 
       AdvisoryConfidence confidence;
-      ConditionOutcome outcome = EvaluateExposure(*match, rules, subject, evidenceJson, &confidence);
+      ConditionOutcome outcome = EvaluateExposure(*match, *advisoryData.rules, subject, evidenceJson, &confidence);
 
       auto f = new ExpectedFinding();
       f->sourceType = FindingSourceType::ADVISORY;
@@ -704,7 +704,8 @@ static void EvaluateAdvisories(const AssessmentSubject& subject, const AdvisoryD
       f->reason = static_cast<int32_t>(outcome.reason);
       f->severity = GetAdvisorySeverity(match->record->getCvssScore());
       f->confidence = static_cast<int32_t>(confidence);
-      f->priority = (f->result != FindingResult::PASS) ? GetAdvisoryPriority(match->record->getCvssScore(), confidence) : 0;
+      f->priority = (f->result != FindingResult::PASS) ?
+         GetAdvisoryPriority(match->record->getCvssScore(), confidence, advisoryData.enrichment->find(match->record->getId())) : 0;
 
       char *evidence = json_dumps(evidenceJson, JSON_COMPACT);
       json_decref(evidenceJson);
@@ -923,16 +924,119 @@ static bool ReconcileFindings(const shared_ptr<NetObj>& object, const ObjectArra
 }
 
 /**
- * Evaluate all policies and given advisory dataset with its rules for an object and update its findings
+ * Update priority of existing advisory findings after change of enrichment data, without evaluating anything:
+ * findings of vulnerabilities whose enrichment gives another priority than before get priority calculated
+ * from the new enrichment. Finding with result "pass" keeps having no priority.
  */
-bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, const AdvisoryRuleSet& rules, EvaluationMode mode, EvaluationSummary *summary)
+void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentData& previous, const EnrichmentData& current)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+
+   // Only vulnerabilities that have findings are of interest; enrichment data covers many more
+   StringList recordIds;
+   DB_RESULT hResult = DBSelect(hdb, L"SELECT DISTINCT source_id FROM assess_findings WHERE source_type='1'");
+   if (hResult != nullptr)
+   {
+      int count = DBGetNumRows(hResult);
+      for(int i = 0; i < count; i++)
+      {
+         wchar_t id[MAX_FINDING_SOURCE_ID_LENGTH];
+         DBGetField(hResult, i, 0, id, MAX_FINDING_SOURCE_ID_LENGTH);
+         if (GetEnrichmentPriority(previous.find(id)) != GetEnrichmentPriority(current.find(id)))
+            recordIds.add(id);
+      }
+      DBFreeResult(hResult);
+   }
+
+   IntegerArray<uint32_t> objects(0, 64);
+   int updated = 0;
+   bool success = !recordIds.isEmpty() && DBBegin(hdb);
+   if (success)
+   {
+      DB_STATEMENT hStmtUpdate = DBPrepare(hdb, L"UPDATE assess_findings SET priority=? WHERE source_type='1' AND source_id=? AND confidence=? AND result<>'0'", true);
+      DB_STATEMENT hStmtObjects = DBPrepare(hdb, L"SELECT DISTINCT object_id FROM assess_findings WHERE source_type='1' AND source_id=? AND result<>'0'", true);
+      success = (hStmtUpdate != nullptr) && (hStmtObjects != nullptr);
+      for(int i = 0; success && (i < recordIds.size()); i++)
+      {
+         // Findings of a record that is not in the dataset anymore are deleted by evaluation of their objects
+         const VulnRecord *record = dataset.findRecord(recordIds.get(i));
+         if (record == nullptr)
+            continue;
+
+         for(int confidence = static_cast<int>(AdvisoryConfidence::EXACT); success && (confidence <= static_cast<int>(AdvisoryConfidence::POSSIBLE)); confidence++)
+         {
+            wchar_t confidenceText[2] = { static_cast<wchar_t>(L'0' + confidence), 0 };
+            DBBind(hStmtUpdate, 1, DB_SQLTYPE_INTEGER, GetAdvisoryPriority(record->getCvssScore(), static_cast<AdvisoryConfidence>(confidence), current.find(record->getId())));
+            DBBind(hStmtUpdate, 2, DB_SQLTYPE_VARCHAR, record->getId(), DB_BIND_STATIC);
+            DBBind(hStmtUpdate, 3, DB_SQLTYPE_VARCHAR, confidenceText, DB_BIND_STATIC);
+            success = DBExecute(hStmtUpdate);
+         }
+         if (!success)
+            break;
+
+         DBBind(hStmtObjects, 1, DB_SQLTYPE_VARCHAR, record->getId(), DB_BIND_STATIC);
+         hResult = DBSelectPrepared(hStmtObjects);
+         if (hResult != nullptr)
+         {
+            int count = DBGetNumRows(hResult);
+            for(int j = 0; j < count; j++)
+            {
+               uint32_t objectId = DBGetFieldUInt32(hResult, j, 0);
+               if (!objects.contains(objectId))
+                  objects.add(objectId);
+            }
+            DBFreeResult(hResult);
+            updated++;
+         }
+         else
+         {
+            success = false;
+         }
+      }
+      if (hStmtUpdate != nullptr)
+         DBFreeStatement(hStmtUpdate);
+      if (hStmtObjects != nullptr)
+         DBFreeStatement(hStmtObjects);
+
+      if (success)
+         success = DBCommit(hdb);
+      else
+         DBRollback(hdb);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+
+   if (recordIds.isEmpty())
+   {
+      nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Change of enrichment data does not change priority of any finding");
+      return;
+   }
+   if (!success)
+   {
+      // Priority is corrected by next evaluation of each object
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"Cannot update priority of findings after change of enrichment data (database failure)");
+      return;
+   }
+
+   for(int i = 0; i < objects.size(); i++)
+   {
+      shared_ptr<NetObj> object = FindObjectById(objects.get(i));
+      if (object != nullptr)
+         NotifyOnFindingsChange(object);
+   }
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Priority of findings of %d vulnerabilities on %d objects updated after change of enrichment data", updated, objects.size());
+}
+
+/**
+ * Evaluate all policies and given advisory data for an object and update its findings
+ */
+bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryData& advisoryData, EvaluationMode mode, EvaluationSummary *summary)
 {
    // Evaluation can run scripts and read stored configuration, so it is done before database is touched
    ObjectSubject subject(object);
    ObjectArray<ExpectedFinding> expected(0, 64, Ownership::True);
    unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
    EvaluatePolicies(subject, *policies, &expected);
-   EvaluateAdvisories(subject, dataset, rules, &expected);
+   EvaluateAdvisories(subject, advisoryData, &expected);
    return ReconcileFindings(object, expected, nullptr, mode, summary);
 }
 

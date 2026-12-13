@@ -227,9 +227,20 @@ enum class EvaluationMode
    POLICY_CHANGE        // Evaluation after policy change: new findings are not reported individually, no summary event for the object
 };
 
+/**
+ * Advisory data in use: dataset, rule set built for it, and enrichment data
+ */
+struct AdvisoryData
+{
+   shared_ptr<AdvisoryDataset> dataset;
+   shared_ptr<AdvisoryRuleSet> rules;
+   shared_ptr<EnrichmentData> enrichment;
+};
+
 void InitFindings();
 void PostSummaryEvent(uint32_t objectId, const wchar_t *policyId, const EvaluationSummary& summary);
-bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryDataset& dataset, const AdvisoryRuleSet& rules, EvaluationMode mode, EvaluationSummary *summary);
+bool EvaluateObject(const shared_ptr<NetObj>& object, const AdvisoryData& advisoryData, EvaluationMode mode, EvaluationSummary *summary);
+void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentData& previous, const EnrichmentData& current);
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
@@ -368,7 +379,7 @@ struct BundleImportOutcome
 };
 
 shared_ptr<AdvisoryDataset> GetAdvisoryDataset();
-void GetAdvisoryData(shared_ptr<AdvisoryDataset> *dataset, shared_ptr<AdvisoryRuleSet> *rules);
+AdvisoryData GetAdvisoryData();
 void LoadAdvisoryData();
 PolicyOperationResult UpdateLocalRule(json_t *definition, uint32_t userId, StringBuffer *error);
 PolicyOperationResult SetRuleEnabled(const wchar_t *id, bool enabled, uint32_t userId);
