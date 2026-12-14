@@ -408,10 +408,18 @@ void TestStringConversion()
    AssertNotNull(wcTextTest);
    AssertTrue(!wcscmp(wcText, wcTextTest));
    MemFree(wcTextTest);
+#ifndef _WIN32
+   // Byte sequence that is not valid in current locale gives empty string. It is valid in single byte
+   // locales, and conversion on Windows does not report invalid characters.
+   size_t expectedLength = mbstowcs(nullptr, utf8InvalidSequence, 0);
    wcTextTest = WideStringFromMBStringSysLocale(utf8InvalidSequence);
    AssertNotNull(wcTextTest);
-   AssertTrue(wcslen(wcTextTest) <= 1);
+   if (expectedLength == static_cast<size_t>(-1))
+      AssertTrue(wcTextTest[0] == 0);
+   else
+      AssertEquals(wcslen(wcTextTest), expectedLength);
    MemFree(wcTextTest);
+#endif
    EndTest();
 
    StartTest(_T("WideStringFromUTF8String"));
