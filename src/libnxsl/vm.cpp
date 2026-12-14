@@ -1884,7 +1884,7 @@ void NXSL_VM::execute()
       case OPCODE_BIT_NOT:
          doUnaryOperation(cp->m_opCode);
          break;
-      case OPCODE_INC:  // Post increment/decrement
+      case OPCODE_INC:  // Post increment/decrement; value is not pushed if stackItems is 1
       case OPCODE_DEC:
          pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
          if (!pVar->isConstant())
@@ -1892,7 +1892,8 @@ void NXSL_VM::execute()
             pValue = pVar->getValue();
             if (pValue->isNumeric())
             {
-               m_dataStack.push(createValueRef(pValue));
+               if (cp->m_stackItems == 0)
+                  m_dataStack.push(createValueRef(pValue));
                pValue = pVar->unshareValue();
                if (cp->m_opCode == OPCODE_INC)
                   pValue->increment();
@@ -1916,13 +1917,14 @@ void NXSL_VM::execute()
             error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
          }
          break;
-      case OPCODE_INC_VARPTR:  // Post increment/decrement
+      case OPCODE_INC_VARPTR:  // Post increment/decrement; value is not pushed if stackItems is 1
       case OPCODE_DEC_VARPTR:
          pVar = cp->m_operand.m_variable;
          pValue = pVar->getValue();
          if (pValue->isNumeric())
          {
-            m_dataStack.push(createValueRef(pValue));
+            if (cp->m_stackItems == 0)
+               m_dataStack.push(createValueRef(pValue));
             pValue = pVar->unshareValue();
             if (cp->m_opCode == OPCODE_INC_VARPTR)
                pValue->increment();
@@ -1934,7 +1936,7 @@ void NXSL_VM::execute()
             error(NXSL_ERR_NOT_NUMBER);
          }
          break;
-      case OPCODE_INCP: // Pre increment/decrement
+      case OPCODE_INCP: // Pre increment/decrement; value is not pushed if stackItems is 1
       case OPCODE_DECP:
          pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
          if (!pVar->isConstant())
@@ -1947,7 +1949,8 @@ void NXSL_VM::execute()
                   pValue->increment();
                else
                   pValue->decrement();
-               m_dataStack.push(createValueRef(pValue));
+               if (cp->m_stackItems == 0)
+                  m_dataStack.push(createValueRef(pValue));
 
                // Convert to direct variable access
                if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
@@ -1966,7 +1969,7 @@ void NXSL_VM::execute()
             error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
          }
          break;
-      case OPCODE_INCP_VARPTR: // Pre increment/decrement
+      case OPCODE_INCP_VARPTR: // Pre increment/decrement; value is not pushed if stackItems is 1
       case OPCODE_DECP_VARPTR:
          pVar = cp->m_operand.m_variable;
          pValue = pVar->getValue();
@@ -1977,7 +1980,8 @@ void NXSL_VM::execute()
                pValue->increment();
             else
                pValue->decrement();
-            m_dataStack.push(createValueRef(pValue));
+            if (cp->m_stackItems == 0)
+               m_dataStack.push(createValueRef(pValue));
          }
          else
          {

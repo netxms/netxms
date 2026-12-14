@@ -24,6 +24,7 @@ nxsltest_DATA = \
 	gethost.nxsl \
 	globals.nxsl \
 	hashmap.nxsl \
+	increment.nxsl \
 	inetaddr.nxsl \
 	invoke.nxsl \
 	json.nxsl \

@@ -262,6 +262,7 @@ protected:
    StructArray<import_symbol_t> m_importSymbols;
 
    uint32_t getFinalJumpDestination(uint32_t addr, int srcJump);
+   void markJumpTargets(bool *jumpTargets) const;
    uint32_t getExpressionVariableCodeBlock(const NXSL_Identifier& identifier);
 
    NXSL_Instruction *addInstructionPlaceholder(int line, int16_t opCode)

@@ -401,10 +401,6 @@ void NXSL_ProgramBuilder::dump(FILE *fp, uint32_t addr, const NXSL_Instruction& 
       case OPCODE_BIND:
       case OPCODE_ARRAY:
       case OPCODE_GLOBAL_ARRAY:
-      case OPCODE_INC:
-      case OPCODE_DEC:
-      case OPCODE_INCP:
-      case OPCODE_DECP:
       case OPCODE_SAFE_GET_ATTR:
       case OPCODE_GET_ATTRIBUTE:
       case OPCODE_SET_ATTRIBUTE:
@@ -416,6 +412,10 @@ void NXSL_ProgramBuilder::dump(FILE *fp, uint32_t addr, const NXSL_Instruction& 
          break;
       case OPCODE_SET:
       case OPCODE_CONCAT_VAR:
+      case OPCODE_INC:
+      case OPCODE_DEC:
+      case OPCODE_INCP:
+      case OPCODE_DECP:
          _ftprintf(fp, _T("%hs, %d\n"), instruction.m_operand.m_identifier->value, instruction.m_stackItems);
          break;
       case OPCODE_SET_EXPRVAR:
@@ -432,6 +432,10 @@ void NXSL_ProgramBuilder::dump(FILE *fp, uint32_t addr, const NXSL_Instruction& 
          break;
       case OPCODE_SET_VARPTR:
       case OPCODE_CONCAT_VARPTR:
+      case OPCODE_INC_VARPTR:
+      case OPCODE_DEC_VARPTR:
+      case OPCODE_INCP_VARPTR:
+      case OPCODE_DECP_VARPTR:
          _ftprintf(fp, _T("%hs, %d\n"), instruction.m_operand.m_variable->getName().value, instruction.m_stackItems);
          break;
       case OPCODE_PUSH_CONSTANT:
@@ -500,6 +504,30 @@ void NXSL_ProgramBuilder::dump(FILE *fp, const StructArray<NXSL_Instruction>& in
 }
 
 /**
+ * Mark instructions that can get control from anywhere but the preceding instruction (destination of a jump,
+ * start of a function, or address kept by other instruction). Such instruction cannot be merged with the
+ * preceding one. Provided array should have one zero initialized element for each instruction.
+ */
+void NXSL_ProgramBuilder::markJumpTargets(bool *jumpTargets) const
+{
+   uint32_t size = static_cast<uint32_t>(m_instructionSet.size());
+   for(int i = 0; i < m_instructionSet.size(); i++)
+   {
+      const NXSL_Instruction *instr = m_instructionSet.get(i);
+      if ((instr->getOperandType() == OP_TYPE_ADDR) && (instr->m_operand.m_addr < size))
+         jumpTargets[instr->m_operand.m_addr] = true;
+      if (instr->m_addr2 < size)
+         jumpTargets[instr->m_addr2] = true;
+   }
+   for(int i = 0; i < m_functions.size(); i++)
+   {
+      uint32_t addr = m_functions.get(i)->m_addr;
+      if (addr < size)
+         jumpTargets[addr] = true;
+   }
+}
+
+/**
  * Get final jump destination from a jump chain
  */
 uint32_t NXSL_ProgramBuilder::getFinalJumpDestination(uint32_t addr, int srcJump)
@@ -554,8 +582,11 @@ void NXSL_ProgramBuilder::optimize()
 {
 	int i;
 
-	// Convert push constant followed by NEG to single push constant
+	// Convert push constant followed by NEG to single push constant (NEG that is a jump destination
+	// is also executed for value pushed by other instruction and has to stay)
 	// Convert push integer and boolean constants to special push instructions
+	Buffer<bool, 4096> jumpTargets(m_instructionSet.size());
+	markJumpTargets(jumpTargets);
 	for(i = 0; (m_instructionSet.size() > 1) && (i < m_instructionSet.size() - 1); i++)
 	{
       NXSL_Instruction *instr = m_instructionSet.get(i);
@@ -564,9 +595,11 @@ void NXSL_ProgramBuilder::optimize()
 
 		if ((m_instructionSet.get(i + 1)->m_opCode == OPCODE_NEG) &&
 			 instr->m_operand.m_constant->isNumeric() &&
-			 !instr->m_operand.m_constant->isUnsigned())
+			 !instr->m_operand.m_constant->isUnsigned() &&
+			 !jumpTargets[i + 1])
 		{
 			instr->m_operand.m_constant->negate();
+			memmove(&jumpTargets[i + 1], &jumpTargets[i + 2], m_instructionSet.size() - i - 2);
 			removeInstructions(i + 1, 1);
 		}
 
@@ -675,17 +708,23 @@ void NXSL_ProgramBuilder::optimize()
 		}
 	}
 
-   // Convert SET/ESET/CONCAT_VAR followed by POP 1 to variant with POP
-   // (for CONCAT_VAR stackItems == 1 means "do not push result value")
+   // Convert SET/ESET/CONCAT_VAR/INC/DEC/INCP/DECP followed by POP 1 to variant with POP
+   // (for CONCAT_VAR, INC, DEC, INCP, and DECP stackItems == 1 means "do not push result value").
+   // POP that is a jump destination is also executed for value pushed by other instruction and has to stay.
+   memset(jumpTargets, 0, m_instructionSet.size());
+   markJumpTargets(jumpTargets);
    for(i = 0; (m_instructionSet.size() > 1) && (i < m_instructionSet.size() - 1); i++)
    {
       NXSL_Instruction *instr = m_instructionSet.get(i);
-      if (((instr->m_opCode == OPCODE_SET) || (instr->m_opCode == OPCODE_SET_ELEMENT) || (instr->m_opCode == OPCODE_CONCAT_VAR)) &&
+      if (((instr->m_opCode == OPCODE_SET) || (instr->m_opCode == OPCODE_SET_ELEMENT) || (instr->m_opCode == OPCODE_CONCAT_VAR) ||
+           (instr->m_opCode == OPCODE_INC) || (instr->m_opCode == OPCODE_DEC) || (instr->m_opCode == OPCODE_INCP) || (instr->m_opCode == OPCODE_DECP)) &&
           (instr->m_stackItems == 0) &&
           (m_instructionSet.get(i + 1)->m_opCode == OPCODE_POP) &&
-          (m_instructionSet.get(i + 1)->m_stackItems == 1))
+          (m_instructionSet.get(i + 1)->m_stackItems == 1) &&
+          !jumpTargets[i + 1])
       {
          instr->m_stackItems = 1;
+         memmove(&jumpTargets[i + 1], &jumpTargets[i + 2], m_instructionSet.size() - i - 2);
          removeInstructions(i + 1, 1);
       }
    }

@@ -1,0 +1,242 @@
+/* Increment and decrement of variables, as part of expression and as statement */
+
+// Value of expression
+i = 5;
+assert(i++ == 5);
+assert(i == 6);
+assert(++i == 7);
+assert(i == 7);
+assert(i-- == 7);
+assert(i == 6);
+assert(--i == 5);
+assert(i == 5);
+
+// Statement (value of expression is not used)
+i = 5;
+i++;
+assert(i == 6);
+++i;
+assert(i == 7);
+i--;
+assert(i == 6);
+--i;
+assert(i == 5);
+
+// Result is the same in both forms, including data type
+a = 5; a++;
+b = 5; c = b++;
+assert(a == b);
+assert(typeof(a) == typeof(b));
+assert(c == 5);
+assert(typeof(c) == "int32");
+a = 5; --a;
+b = 5; c = --b;
+assert(a == b);
+assert(typeof(a) == typeof(b));
+assert(c == 4);
+
+i = 2147483647;
+i++;
+assert(i == 2147483648);
+i--;
+i--;
+assert(i == 2147483646);
+
+i = 5000000000;
+i++;
+assert(i == 5000000001);
+assert(typeof(i) == "int64");
+
+u = uint32(4294967295);
+u++;
+assert(u == 4294967296);
+
+u = 1UL;
+u++;
+++u;
+assert(u == 3);
+assert(typeof(u) == "uint64");
+u--;
+assert(u == 2);
+
+r = 1.5;
+r++;
+assert(r == 2.5);
+r--;
+--r;
+assert(r == 0.5);
+assert(typeof(r) == "real");
+
+s = "41";
+s++;
+assert(s == 42);
+
+// Variable that shares value with other variable or container element
+a = 10;
+b = a;
+a++;
+assert(a == 11);
+assert(b == 10);
+b--;
+--b;
+assert(a == 11);
+assert(b == 8);
+
+x = 3;
+list = [x, x];
+x++;
+++x;
+assert(x == 5);
+assert(list[0] == 3);
+assert(list[1] == 3);
+
+function increment(v)
+{
+	v++;
+	++v;
+	return v;
+}
+
+n = 100;
+assert(increment(n) == 102);
+assert(n == 100);
+
+// Loops
+n = 0;
+for(i = 0; i < 100; i++)
+	n++;
+assert(n == 100);
+assert(i == 100);
+
+for(i = 0; i < 100; ++i)
+	--n;
+assert(n == 0);
+
+for(i = 100; i > 0; i--)
+	n++;
+assert(n == 100);
+assert(i == 0);
+
+while(n > 50)
+	n--;
+assert(n == 50);
+
+do
+{
+	--n;
+}
+while(n > 0);
+assert(n == 0);
+
+n = 0;
+for(v : [1, 2, 3, 4])
+{
+	if (v % 2 == 0)
+		continue;
+	n++;
+}
+assert(n == 2);
+
+// Global variables
+global counter = 0;
+
+function count()
+{
+	counter++;
+	++counter;
+	counter--;
+}
+
+for(i = 0; i < 10; i++)
+	count();
+assert(counter == 10);
+
+// Operand of conditional or logical operator that is used as statement
+function conditional(c)
+{
+	a = 10;
+	b = 20;
+	c ? a++ : b++;
+	c ? --a : --b;
+	c ? a++ : b--;
+	return a * 100 + b;
+}
+
+n = 0;
+for(i = 0; i < 20; i++)
+	n += conditional(i % 2 == 0);
+assert(n == 10 * 1120 + 10 * 1019);
+
+function logical(c)
+{
+	a = 10;
+	c && a++;
+	c || a--;
+	return a;
+}
+
+n = 0;
+for(i = 0; i < 20; i++)
+	n += logical(i % 2 == 0);
+assert(n == 10 * 11 + 10 * 9);
+
+// Errors
+const LIMIT = 5;
+
+function checkErrors()
+{
+	count = 0;
+
+	try
+	{
+		t = "text";
+		t++;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 4);
+		count++;
+	}
+
+	try
+	{
+		--undefinedVariable;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 4);
+		count++;
+	}
+
+	try
+	{
+		LIMIT++;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 25);
+		count++;
+	}
+
+	try
+	{
+		--LIMIT;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 25);
+		count++;
+	}
+
+	return count;
+}
+
+for(i = 0; i < 3; i++)
+	assert(checkErrors() == 4);
+assert(LIMIT == 5);
+
+return 0;

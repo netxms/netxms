@@ -74,6 +74,41 @@ p = !s1() && !s2();
 assert(!p);
 assert(!flag);
 
+// Check conditional operator
+n = 0;
+t = "";
+expected = "";
+for(i = 0; i < 20; i++)
+{
+	// Value left on stack by function would become operand of operation in progress
+	n += conditionalAssignment(i);
+	t = t .. conditionalConcatenation(i % 2 == 0);
+	expected ..= (i % 2 == 0) ? "xa" : "xb";
+	assert(conditionalNegation(i % 2 == 0) == ((i % 2 == 0) ? 0 - 1 : 0 - 2));
+}
+assert(n == 190);
+assert(t == expected);
+
+function conditionalAssignment(v)
+{
+	a = 0;
+	b = 0;
+	(v % 2 == 0) ? (a = v) : (b = v);	// value of expression is not used
+	return a + b;
+}
+
+function conditionalNegation(c)
+{
+	return -(c ? 1 : 2);
+}
+
+function conditionalConcatenation(c)
+{
+	s = "x";
+	c ? (s ..= "a") : (s ..= "b");
+	return s;
+}
+
 function s1()
 {
 	return true;
