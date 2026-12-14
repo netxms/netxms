@@ -174,6 +174,16 @@ static inline bool CheckFileIOAccess(NXSL_VM *vm)
 #define OPCODE_LOCAL          115
 #define OPCODE_CONCAT_VAR     116
 #define OPCODE_CONCAT_VARPTR  117
+#define OPCODE_JEQ            118
+#define OPCODE_JNE            119
+#define OPCODE_JLT            120
+#define OPCODE_JLE            121
+#define OPCODE_JGT            122
+#define OPCODE_JGE            123
+#define OPCODE_JNLT           124
+#define OPCODE_JNLE           125
+#define OPCODE_JNGT           126
+#define OPCODE_JNGE           127
 
 class NXSL_Compiler;
 
@@ -263,6 +273,7 @@ protected:
 
    uint32_t getFinalJumpDestination(uint32_t addr, int srcJump);
    void markJumpTargets(bool *jumpTargets) const;
+   void removeMarkedInstructions(const bool *removed);
    uint32_t getExpressionVariableCodeBlock(const NXSL_Identifier& identifier);
 
    NXSL_Instruction *addInstructionPlaceholder(int line, int16_t opCode)

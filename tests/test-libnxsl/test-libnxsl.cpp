@@ -460,6 +460,33 @@ static void TestStdlib()
 }
 
 /**
+ * Test instructions that keep code address in script imported from library (code of imported script
+ * is placed after code of the script that imports it)
+ */
+static void TestImportedScript()
+{
+   NXSL_Library library;
+   AddLibraryScript(&library, 1, _T("ImportTest"),
+      _T("function safeRemainder(a, b) { try { return a % b; } catch { return -100; } }\n")
+      _T("function calculate(v) { with x = { 10 }, y = { v * 2 } r = x + y; return r; }\n")
+      _T("function countBelow(limit) { n = 0; for(i = 0; i < 10; i++) { if (i < limit) n++; } return n; }\n"));
+
+   StartTest(_T("Imported script - try/catch"));
+   AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::safeRemainder(10, 3);"), 1);
+   AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::safeRemainder(10, 0);"), -100);
+   AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::safeRemainder(10, 0) + ImportTest::safeRemainder(d, 4);"), -98);
+   EndTest();
+
+   StartTest(_T("Imported script - expression variables"));
+   AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::calculate(d);"), 22);
+   EndTest();
+
+   StartTest(_T("Imported script - loop and conditional statement"));
+   AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::countBelow(d);"), 6);
+   EndTest();
+}
+
+/**
  * Number of variables in variable system test (should be well above number of variables
  * that variable system keeps within the object and searches sequentially)
  */
@@ -922,10 +949,12 @@ int main(int argc, char *argv[])
    TestFileIOAccessControl();
    TestSwitchMemoryUsage();
    TestStdlib();
+   TestImportedScript();
    TestVariableSystem();
    TestLocalVariables();
    TestGlobalVariablesAndConstants();
    RunTestScript(_T("addr.nxsl"));
+   RunTestScript(_T("arithmetic.nxsl"));
    RunTestScript(_T("arrays.nxsl"));
    RunTestScript(_T("base64.nxsl"));
    RunTestScript(_T("bitops.nxsl"));
@@ -933,6 +962,7 @@ int main(int argc, char *argv[])
    RunTestScript(_T("bytestream.nxsl"));
    RunTestScript(_T("concat.nxsl"));
    RunTestScript(_T("compound-assign.nxsl"));
+   RunTestScript(_T("conditions.nxsl"));
    RunTestScript(_T("control.nxsl"));
    RunTestScript(_T("do-first.nxsl"));
    RunTestScript(_T("gethost.nxsl"));

@@ -1,0 +1,277 @@
+/* Comparison used as condition of "if" statement, loop, or conditional operator */
+
+function compare(a, b)
+{
+	n = 0;
+	if (a == b)
+		n += 1;
+	if (a != b)
+		n += 2;
+	if (a < b)
+		n += 4;
+	if (a <= b)
+		n += 8;
+	if (a > b)
+		n += 16;
+	if (a >= b)
+		n += 32;
+	return n;
+}
+
+function compareWithElse(a, b)
+{
+	n = 0;
+	if (a == b) n += 1; else n += 100;
+	if (a != b) n += 2; else n += 200;
+	if (a < b) n += 4; else n += 400;
+	if (a <= b) n += 8; else n += 800;
+	if (a > b) n += 16; else n += 1600;
+	if (a >= b) n += 32; else n += 3200;
+	return n;
+}
+
+function compareConditional(a, b)
+{
+	return ((a == b) ? 1 : 0) + ((a != b) ? 2 : 0) + ((a < b) ? 4 : 0) + ((a <= b) ? 8 : 0) + ((a > b) ? 16 : 0) + ((a >= b) ? 32 : 0);
+}
+
+function compareLoops(a, b)
+{
+	n = 0;
+	while(a == b) { n += 1; break; }
+	while(a != b) { n += 2; break; }
+	while(a < b) { n += 4; break; }
+	while(a <= b) { n += 8; break; }
+	while(a > b) { n += 16; break; }
+	while(a >= b) { n += 32; break; }
+
+	// Loops with condition at the end are executed twice if condition is true
+	m = 0;
+	k = 0; do { k++; if (k == 2) break; } while(a == b); if (k == 2) m += 1;
+	k = 0; do { k++; if (k == 2) break; } while(a != b); if (k == 2) m += 2;
+	k = 0; do { k++; if (k == 2) break; } while(a < b); if (k == 2) m += 4;
+	k = 0; do { k++; if (k == 2) break; } while(a <= b); if (k == 2) m += 8;
+	k = 0; do { k++; if (k == 2) break; } while(a > b); if (k == 2) m += 16;
+	k = 0; do { k++; if (k == 2) break; } while(a >= b); if (k == 2) m += 32;
+	assert(n == m);
+	return n;
+}
+
+function checkAll(a, b, less, equal)
+{
+	expected = equal ? (1 + 8 + 32) : (less ? (2 + 4 + 8) : (2 + 16 + 32));
+	assert(compare(a, b) == expected);
+	assert(compareWithElse(a, b) == expected + (equal ? 200 + 400 + 1600 : (less ? 100 + 1600 + 3200 : 100 + 400 + 800)));
+	assert(compareConditional(a, b) == expected);
+	assert(compareLoops(a, b) == expected);
+}
+
+// Integers
+checkAll(1, 2, true, false);
+checkAll(2, 2, false, true);
+checkAll(3, 2, false, false);
+checkAll(-1, 0, true, false);
+checkAll(int64(1), uint32(2), true, false);
+checkAll(uint32(7), 7, false, true);
+checkAll(5000000000, 2, false, false);
+checkAll(-5000000000, uint32(4294967295), true, false);
+checkAll(uint32(4294967295), -1, false, false);
+checkAll(uint64(5), uint64(6), true, false);
+checkAll(uint64(5), 5, false, true);
+
+// Floating point numbers
+checkAll(1.5, 2, true, false);
+checkAll(2.0, 2, false, true);
+checkAll(2.5, 2.25, false, false);
+checkAll(3, 2.5, false, false);
+
+// Strings that are numbers
+checkAll("3", 20, true, false);
+checkAll("20", "3", false, false);
+checkAll("5", 5.0, false, true);
+
+// Strings and null
+function equality(a, b)
+{
+	n = 0;
+	if (a == b)
+		n += 1;
+	if (a != b)
+		n += 2;
+	n += (a == b) ? 4 : 0;
+	n += (a != b) ? 8 : 0;
+	while(a == b) { n += 16; break; }
+	while(a != b) { n += 32; break; }
+	return n;
+}
+
+assert(equality("abc", "abc") == 1 + 4 + 16);
+assert(equality("abc", "abd") == 2 + 8 + 32);
+assert(equality("abc", "ab") == 2 + 8 + 32);
+assert(equality("abc", 5) == 2 + 8 + 32);
+assert(equality(null, null) == 1 + 4 + 16);
+assert(equality(null, 5) == 2 + 8 + 32);
+assert(equality("abc", null) == 2 + 8 + 32);
+assert(equality(true, true) == 1 + 4 + 16);
+
+// Errors
+function comparisonErrors(a, b, code)
+{
+	count = 0;
+	try
+	{
+		if (a < b)
+			assert(false);
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == code);
+		count++;
+	}
+	try
+	{
+		while(a >= b)
+			assert(false);
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == code);
+		count++;
+	}
+	try
+	{
+		r = (a > b) ? 1 : 2;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == code);
+		count++;
+	}
+	return count;
+}
+
+for(i = 0; i < 3; i++)
+{
+	assert(comparisonErrors(null, 1, 5) == 3);
+	assert(comparisonErrors(1, null, 5) == 3);
+	assert(comparisonErrors(9007199254740993, 1.5, 13) == 3);
+}
+
+// Loops
+n = 0;
+i = 0;
+while(i < 10)
+{
+	i++;
+	if (i % 2 == 0)
+		continue;
+	n += i;
+}
+assert(n == 25);
+assert(i == 10);
+
+do
+{
+	i--;
+}
+while(i > 3);
+assert(i == 3);
+
+n = 0;
+for(i = 10; i != 5; i--)
+	n++;
+assert(n == 5);
+
+n = 0;
+for(i = 0; i <= 4; i++)
+	for(j = 4; j >= i; j--)
+		n++;
+assert(n == 15);
+
+primes = 0;
+for(i = 2; i < 100; i++)
+{
+	isPrime = true;
+	for(j = 2; j * j <= i; j++)
+	{
+		if (i % j == 0)
+		{
+			isPrime = false;
+			break;
+		}
+	}
+	if (isPrime)
+		primes++;
+}
+assert(primes == 25);
+
+// Comparison that gets control only on one of the paths to conditional jump
+function selected(useFlag, flag, a, b)
+{
+	n = 0;
+	if (useFlag ? flag : (a < b))
+		n += 1;
+	if (useFlag ? (a < b) : flag)
+		n += 2;
+	k = 0;
+	while(useFlag ? flag : (a != b))
+	{
+		k++;
+		if (k == 3)
+			break;
+	}
+	return n * 10 + k;
+}
+
+for(i = 0; i < 3; i++)
+{
+	assert(selected(true, true, 1, 2) == 33);
+	assert(selected(true, true, 2, 1) == 13);
+	assert(selected(true, false, 1, 2) == 20);
+	assert(selected(true, false, 2, 1) == 0);
+	assert(selected(false, true, 1, 2) == 33);
+	assert(selected(false, true, 2, 2) == 20);
+	assert(selected(false, false, 1, 2) == 13);
+	assert(selected(false, false, 2, 2) == 0);
+}
+
+// Comparison as operand of logical operator
+function logical(a, b, c)
+{
+	n = 0;
+	if ((a < b) && (b < c))
+		n += 1;
+	if ((a < b) || (b < c))
+		n += 2;
+	if (!(a < b))
+		n += 4;
+	if ((a < b) && !(b >= c) && (a != c))
+		n += 8;
+	return n;
+}
+
+assert(logical(1, 2, 3) == 1 + 2 + 8);
+assert(logical(1, 2, 2) == 2);
+assert(logical(2, 2, 3) == 2 + 4);
+assert(logical(3, 2, 1) == 4);
+
+// Result of comparison as value
+a = 1;
+b = 2;
+r = a < b;
+assert(r);
+assert(typeof(r) == "boolean");
+if (r)
+	n = 1;
+else
+	n = 2;
+assert(n == 1);
+r = (a == b);
+assert(!r);
+assert((a < b) == true);
+assert((a > b) == false);
+
+return 0;

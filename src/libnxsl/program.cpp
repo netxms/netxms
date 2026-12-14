@@ -60,7 +60,9 @@ static const char *s_nxslCommandMnemonic[] =
    "PUSH", "PUSH", "PUSH", "PUSH", "PUSH",
    "PUSH", "PUSH", "SPREAD", "ARGV", "APPEND",
    "FSTR", "CALL", "CALLS", "HASBITS", "LOCAL",
-   "CONCAT", "CONCAT"
+   "CONCAT", "CONCAT", "JEQ", "JNE", "JLT",
+   "JLE", "JGT", "JGE", "JNLT", "JNLE",
+   "JNGT", "JNGE"
 };
 
 /**
@@ -393,6 +395,16 @@ void NXSL_ProgramBuilder::dump(FILE *fp, uint32_t addr, const NXSL_Instruction& 
       case OPCODE_JNZ:
       case OPCODE_JZ_PEEK:
       case OPCODE_JNZ_PEEK:
+      case OPCODE_JEQ:
+      case OPCODE_JNE:
+      case OPCODE_JLT:
+      case OPCODE_JLE:
+      case OPCODE_JGT:
+      case OPCODE_JGE:
+      case OPCODE_JNLT:
+      case OPCODE_JNLE:
+      case OPCODE_JNGT:
+      case OPCODE_JNGE:
          _ftprintf(fp, _T("%04X\n"), instruction.m_operand.m_addr);
          break;
       case OPCODE_PUSH_CONSTREF:
@@ -528,6 +540,64 @@ void NXSL_ProgramBuilder::markJumpTargets(bool *jumpTargets) const
 }
 
 /**
+ * Remove all instructions marked in given array (one element for each instruction). Address of removed
+ * instruction that is kept by other instruction or by function becomes address of next instruction
+ * that is not removed.
+ */
+void NXSL_ProgramBuilder::removeMarkedInstructions(const bool *removed)
+{
+   uint32_t size = static_cast<uint32_t>(m_instructionSet.size());
+   Buffer<uint32_t, 4096> newAddresses(size + 1);
+   uint32_t count = 0;
+   for(uint32_t i = 0; i < size; i++)
+   {
+      newAddresses[i] = count;
+      if (!removed[i])
+         count++;
+   }
+   newAddresses[size] = count;
+   if (count == size)
+      return;
+
+   uint32_t removedCount = size - count;
+   for(uint32_t i = 0; i < size; i++)
+   {
+      NXSL_Instruction *instr = m_instructionSet.get(i);
+      if (removed[i])
+      {
+         instr->dispose(this);
+         continue;
+      }
+
+      if (instr->getOperandType() == OP_TYPE_ADDR)
+         instr->m_operand.m_addr = (instr->m_operand.m_addr <= size) ? newAddresses[instr->m_operand.m_addr] : instr->m_operand.m_addr - removedCount;
+      if ((instr->m_addr2 != INVALID_ADDRESS) && (instr->m_addr2 != OPTIONAL_FUNCTION_CALL))
+         instr->m_addr2 = (instr->m_addr2 <= size) ? newAddresses[instr->m_addr2] : instr->m_addr2 - removedCount;
+      if (newAddresses[i] != i)
+         *m_instructionSet.get(newAddresses[i]) = *instr;
+   }
+   m_instructionSet.shrinkTo(count);
+
+   for(int i = 0; i < m_functions.size(); i++)
+   {
+      NXSL_Function *f = m_functions.get(i);
+      f->m_addr = (f->m_addr <= size) ? newAddresses[f->m_addr] : f->m_addr - removedCount;
+   }
+}
+
+/**
+ * Instructions that compare two values and jump if result of comparison is true,
+ * indexed by offset of comparison instruction from OPCODE_EQ
+ */
+static const int16_t s_jumpIfTrue[] = { OPCODE_JEQ, OPCODE_JNE, OPCODE_JLT, OPCODE_JLE, OPCODE_JGT, OPCODE_JGE };
+
+/**
+ * Instructions that compare two values and jump if result of comparison is false,
+ * indexed by offset of comparison instruction from OPCODE_EQ
+ */
+static const int16_t s_jumpIfFalse[] = { OPCODE_JNE, OPCODE_JEQ, OPCODE_JNLT, OPCODE_JNLE, OPCODE_JNGT, OPCODE_JNGE };
+
+/**
  * Get final jump destination from a jump chain
  */
 uint32_t NXSL_ProgramBuilder::getFinalJumpDestination(uint32_t addr, int srcJump)
@@ -585,7 +655,9 @@ void NXSL_ProgramBuilder::optimize()
 	// Convert push constant followed by NEG to single push constant (NEG that is a jump destination
 	// is also executed for value pushed by other instruction and has to stay)
 	// Convert push integer and boolean constants to special push instructions
+	// Instructions that became part of preceding instruction are marked and removed all at once after each pass
 	Buffer<bool, 4096> jumpTargets(m_instructionSet.size());
+	Buffer<bool, 4096> removed(m_instructionSet.size());
 	markJumpTargets(jumpTargets);
 	for(i = 0; (m_instructionSet.size() > 1) && (i < m_instructionSet.size() - 1); i++)
 	{
@@ -599,8 +671,7 @@ void NXSL_ProgramBuilder::optimize()
 			 !jumpTargets[i + 1])
 		{
 			instr->m_operand.m_constant->negate();
-			memmove(&jumpTargets[i + 1], &jumpTargets[i + 2], m_instructionSet.size() - i - 2);
-			removeInstructions(i + 1, 1);
+			removed[i + 1] = true;
 		}
 
 		switch(instr->m_operand.m_constant->getDataType())
@@ -653,6 +724,7 @@ void NXSL_ProgramBuilder::optimize()
 		      break;
 		}
 	}
+	removeMarkedInstructions(removed);
 
 	// Convert jumps to address beyond code end to NRETs
 	for(i = 0; i < m_instructionSet.size(); i++)
@@ -713,6 +785,7 @@ void NXSL_ProgramBuilder::optimize()
    // POP that is a jump destination is also executed for value pushed by other instruction and has to stay.
    memset(jumpTargets, 0, m_instructionSet.size());
    markJumpTargets(jumpTargets);
+   memset(removed, 0, m_instructionSet.size());
    for(i = 0; (m_instructionSet.size() > 1) && (i < m_instructionSet.size() - 1); i++)
    {
       NXSL_Instruction *instr = m_instructionSet.get(i);
@@ -724,10 +797,10 @@ void NXSL_ProgramBuilder::optimize()
           !jumpTargets[i + 1])
       {
          instr->m_stackItems = 1;
-         memmove(&jumpTargets[i + 1], &jumpTargets[i + 2], m_instructionSet.size() - i - 2);
-         removeInstructions(i + 1, 1);
+         removed[i + 1] = true;
       }
    }
+   removeMarkedInstructions(removed);
 
    // Rewrite "s = s .. X[.. Y .. Z ...];" into in-place concat sequence.
    //
@@ -823,6 +896,28 @@ void NXSL_ProgramBuilder::optimize()
       // Skip past it; the outer for-loop will then i++ past the last CONCAT_VAR.
       i += 2 * chainLen - 1;
    }
+
+   // Convert comparison followed by JZ or JNZ to single instruction that compares two values and jumps
+   // without placing result of comparison on data stack. Jump that is a jump destination is also executed
+   // for value pushed by other instruction and has to stay.
+   memset(jumpTargets, 0, m_instructionSet.size());
+   markJumpTargets(jumpTargets);
+   memset(removed, 0, m_instructionSet.size());
+   for(i = 0; (m_instructionSet.size() > 1) && (i < m_instructionSet.size() - 1); i++)
+   {
+      NXSL_Instruction *instr = m_instructionSet.get(i);
+      if ((instr->m_opCode < OPCODE_EQ) || (instr->m_opCode > OPCODE_GE) || jumpTargets[i + 1])
+         continue;
+
+      NXSL_Instruction *jump = m_instructionSet.get(i + 1);
+      if ((jump->m_opCode != OPCODE_JZ) && (jump->m_opCode != OPCODE_JNZ))
+         continue;
+
+      instr->m_opCode = (jump->m_opCode == OPCODE_JNZ) ? s_jumpIfTrue[instr->m_opCode - OPCODE_EQ] : s_jumpIfFalse[instr->m_opCode - OPCODE_EQ];
+      instr->m_operand.m_addr = jump->m_operand.m_addr;
+      removed[i + 1] = true;
+   }
+   removeMarkedInstructions(removed);
 }
 
 /**
@@ -847,14 +942,7 @@ void NXSL_ProgramBuilder::removeInstructions(uint32_t start, int count)
 	for(i = 0; i < m_instructionSet.size(); i++)
 	{
       NXSL_Instruction *instr = m_instructionSet.get(i);
-		if (((instr->m_opCode == OPCODE_JMP) ||
-		     (instr->m_opCode == OPCODE_JZ) ||
-		     (instr->m_opCode == OPCODE_JNZ) ||
-		     (instr->m_opCode == OPCODE_JZ_PEEK) ||
-		     (instr->m_opCode == OPCODE_JNZ_PEEK) ||
-           (instr->m_opCode == OPCODE_CATCH) ||
-		     (instr->m_opCode == OPCODE_CALL)) &&
-		    (instr->m_operand.m_addr > start))
+		if ((instr->getOperandType() == OP_TYPE_ADDR) && (instr->m_operand.m_addr > start))
 		{
          instr->m_operand.m_addr -= count;
 		}

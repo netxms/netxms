@@ -1,0 +1,254 @@
+/* Arithmetic, bitwise and comparison operations on integers */
+
+function check(v, expected, type)
+{
+	assert(v == expected);
+	assert(typeof(v) == type);
+}
+
+i32 = 100;
+u32 = uint32(4000000000);
+i64 = 5000000000;
+u64 = uint64(7);
+max = 9223372036854775807;
+min = -9223372036854775807 - 1;
+
+// Result is int64 unless one of operands is uint64
+check(i32 + 5, 105, "int64");
+check(i32 - 105, -5, "int64");
+check(i32 * i32, 10000, "int64");
+check(i32 \ 7, 14, "int64");
+check(i32 % 7, 2, "int64");
+check(i32 & 7, 4, "int64");
+check(i32 | 7, 103, "int64");
+check(i32 ^ 7, 99, "int64");
+check(u32 + u32, 8000000000, "int64");
+check(u32 - i64, -1000000000, "int64");
+check(u32 * 2, 8000000000, "int64");
+check(i32 + i64, 5000000100, "int64");
+check(i64 * 2, 10000000000, "int64");
+check(i64 \ i32, 50000000, "int64");
+check(i64 % u32, 1000000000, "int64");
+check(i32 + u64, 107, "uint64");
+check(u64 * u64, 49, "uint64");
+check(i64 - u64, 4999999993, "uint64");
+check(i32 / 8, 12.5, "real");
+check(i32 + 0.5, 100.5, "real");
+check(i64 * 0.5, 2500000000, "real");
+
+// Operations on 32 bit operands do not overflow
+check(2147483647 + 1, 2147483648, "int64");
+x = 2147483647;
+check(x * x, 4611686014132420609, "int64");
+check(x + x, 4294967294, "int64");
+check(uint32(4294967295) + uint32(4294967295), 8589934590, "int64");
+check(uint32(4294967295) * uint32(4294967295), -8589934591, "int64");
+check(int32(-2147483647 - 1) - 1, -2147483649, "int64");
+check(uint32(1) - uint32(2), -1, "int64");
+
+// Operations on 64 bit operands wrap around
+check(max + 1, min, "int64");
+check(min - 1, max, "int64");
+check(max * 2, -2, "int64");
+check(min * -1, min, "int64");
+
+// Division
+check(7 \ 2, 3, "int64");
+check(-7 \ 2, -3, "int64");
+check(7 \ -2, -3, "int64");
+check(-7 \ -2, 3, "int64");
+check(7 % 2, 1, "int64");
+check(-7 % 2, -1, "int64");
+check(7 % -2, 1, "int64");
+check(-7 % -2, -1, "int64");
+check(i64 \ -1, -5000000000, "int64");
+check(i64 % -1, 0, "int64");
+check(min \ -1, min, "int64");
+check(min % -1, 0, "int64");
+check(min \ 1, min, "int64");
+check(min \ min, 1, "int64");
+check(max \ -1, min + 1, "int64");
+r = -9223372036854775808.0;
+check(r \ -1, min, "int64");
+check(7.9 \ 2, 3, "int64");
+
+function divisionErrors(a, zero)
+{
+	count = 0;
+	try
+	{
+		r = a \ zero;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 9);
+		count++;
+	}
+	try
+	{
+		r = a % zero;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 9);
+		count++;
+	}
+	try
+	{
+		a \= zero;
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 9);
+		count++;
+	}
+	return count;
+}
+
+assert(divisionErrors(10, 0) == 3);
+assert(divisionErrors(i64, int64(0)) == 3);
+assert(divisionErrors(u32, uint32(0)) == 3);
+assert(divisionErrors(u64, 0) == 3);
+assert(divisionErrors(10, uint64(0)) == 3);
+
+// Bitwise operations
+check(12 & 10, 8, "int64");
+check(12 | 10, 14, "int64");
+check(12 ^ 10, 6, "int64");
+check(-1 & 255, 255, "int64");
+check(-1 | 0, -1, "int64");
+check(-1 ^ -1, 0, "int64");
+check(uint32(0xFFFFFFFF) & -1, 4294967295, "int64");
+check(uint32(0xFFFFFFFF) ^ -1, -4294967296, "int64");
+check(i64 & 0xFFFFFFFF, 705032704, "int64");
+
+// Operands are not changed
+a = 10;
+b = 3;
+r = a + b;
+r = a - b;
+r = a * b;
+r = a \ b;
+r = a % b;
+r = a & b;
+r = a | b;
+r = a ^ b;
+r = a < b;
+check(a, 10, "int32");
+check(b, 3, "int32");
+
+c = a;
+r = c + 1;
+r = c * 5;
+check(a, 10, "int32");
+check(c, 10, "int32");
+
+list = [10, 3, uint32(7)];
+r = list[0] + list[1];
+r = list[0] * list[2];
+r = list[2] - list[0];
+check(list[0], 10, "int32");
+check(list[1], 3, "int32");
+check(list[2], 7, "uint32");
+
+map = { "a": 10 };
+r = map["a"] + map["a"];
+check(r, 20, "int64");
+check(map["a"], 10, "int32");
+
+function changeArguments(p, q)
+{
+	r = p + q;
+	r = p * q;
+	p = p + 1;
+	q = q * 2;
+	return p + q;
+}
+
+assert(changeArguments(a, b) == 17);
+check(a, 10, "int32");
+check(b, 3, "int32");
+
+const TEN = 10;
+check(TEN + 1, 11, "int64");
+check(TEN * TEN, 100, "int64");
+check(TEN, 10, "int32");
+
+// Intermediate results
+assert(a + b + a + b == 26);
+assert((a + b) * (a - b) == 91);
+assert(a * b + a \ b - a % b == 32);
+assert(a + a + a == 30);
+assert((a + b) * (a + b) - (a - b) * (a - b) == 120);
+assert(a - b - b - b == 1);
+assert((((a | b) & 9) ^ 1) == 8);
+check(a, 10, "int32");
+check(b, 3, "int32");
+
+s = 0;
+for(i = 1; i <= 100; i++)
+	s = s + i * 2 - i;
+assert(s == 5050);
+
+f = 1;
+for(i = 1; i <= 20; i++)
+	f = f * i;
+assert(f == 2432902008176640000);
+
+n = 5;
+n += 3;
+n *= 4;
+n -= 2;
+n \= 3;
+n %= 7;
+check(n, 3, "int64");
+
+// Numeric strings
+t = "5";
+check(t + 3, 8, "int64");
+check(t * t, 25, "int64");
+check("5" + "6", 11, "int64");
+assert(t == "5");
+assert(t .. "x" == "5x");
+t = "007";
+check(t + 1, 8, "int64");
+assert(t .. "" == "007");
+
+// Comparison
+assert(1 < 2);
+assert(!(2 < 1));
+assert(!(2 < 2));
+assert(2 <= 2);
+assert(1 <= 2);
+assert(!(3 <= 2));
+assert(3 > 2);
+assert(!(2 > 2));
+assert(2 >= 2);
+assert(!(1 >= 2));
+assert(2 == 2);
+assert(!(2 == 3));
+assert(2 != 3);
+assert(!(2 != 2));
+assert(i32 < i64);
+assert(i64 > u32);
+assert(u32 > i32);
+assert(uint32(4294967295) > -1);
+assert(int64(-1) < uint32(1));
+assert(5 == int64(5));
+assert(uint32(5) == 5);
+assert(int64(5) != uint32(6));
+assert(min < max);
+assert(min < 0);
+assert(max > u32);
+assert(-1 < 0);
+assert("10" > 9);
+assert("5" == 5);
+check(a < b, false, "boolean");
+check(a > b, true, "boolean");
+check(a == 10, true, "boolean");
+check(a != 10, false, "boolean");
+
+return 0;

@@ -1590,6 +1590,29 @@ void NXSL_VM::execute()
             error(NXSL_ERR_DATA_STACK_UNDERFLOW);
          }
          break;
+      case OPCODE_JEQ:    // Compare two values from data stack and jump if result of comparison is true
+      case OPCODE_JNE:
+      case OPCODE_JLT:
+      case OPCODE_JLE:
+      case OPCODE_JGT:
+      case OPCODE_JGE:
+      case OPCODE_JNLT:   // Compare two values from data stack and jump if result of comparison is false
+      case OPCODE_JNLE:
+      case OPCODE_JNGT:
+      case OPCODE_JNGE:
+         {
+            static const int16_t comparisons[] =
+            {
+               OPCODE_EQ, OPCODE_NE, OPCODE_LT, OPCODE_LE, OPCODE_GT, OPCODE_GE, OPCODE_LT, OPCODE_LE, OPCODE_GT, OPCODE_GE
+            };
+            int comparison = comparisons[cp->m_opCode - OPCODE_JEQ];
+            bool result = false;
+            if (!doIntegerOperation(comparison, &result))
+               doBinaryOperation(comparison, &result);
+            if (result == (cp->m_opCode < OPCODE_JNLT))
+               dwNext = cp->m_operand.m_addr;
+         }
+         break;
       case OPCODE_JZ_PEEK:
       case OPCODE_JNZ_PEEK:
 			pValue = m_dataStack.peek();
@@ -1848,27 +1871,30 @@ void NXSL_VM::execute()
       case OPCODE_ADD:
       case OPCODE_SUB:
       case OPCODE_MUL:
-      case OPCODE_DIV:
       case OPCODE_IDIV:
       case OPCODE_REM:
-      case OPCODE_CONCAT:
-      case OPCODE_LIKE:
-      case OPCODE_ILIKE:
-      case OPCODE_MATCH:
-      case OPCODE_IMATCH:
-      case OPCODE_IN:
       case OPCODE_EQ:
       case OPCODE_NE:
       case OPCODE_LT:
       case OPCODE_LE:
       case OPCODE_GT:
       case OPCODE_GE:
-      case OPCODE_AND:
-      case OPCODE_OR:
-      case OPCODE_HAS_BITS:
       case OPCODE_BIT_AND:
       case OPCODE_BIT_OR:
       case OPCODE_BIT_XOR:
+         if (!doIntegerOperation(cp->m_opCode))
+            doBinaryOperation(cp->m_opCode);
+         break;
+      case OPCODE_DIV:
+      case OPCODE_CONCAT:
+      case OPCODE_LIKE:
+      case OPCODE_ILIKE:
+      case OPCODE_MATCH:
+      case OPCODE_IMATCH:
+      case OPCODE_IN:
+      case OPCODE_AND:
+      case OPCODE_OR:
+      case OPCODE_HAS_BITS:
       case OPCODE_LSHIFT:
       case OPCODE_RSHIFT:
 		case OPCODE_CASE:
@@ -2500,16 +2526,134 @@ void NXSL_VM::getOrUpdateHashMapElement(int opcode, NXSL_Value *hashMap, NXSL_Va
 }
 
 /**
- * Perform binary operation on two operands from stack and push result to stack
+ * Check if value is an integer that is represented by signed 64 bit integer without loss
  */
-void NXSL_VM::doBinaryOperation(int nOpCode)
+static inline bool IsInt64Compatible(const NXSL_Value *v)
+{
+   int type = v->getDataType();
+   return (type == NXSL_DT_INT32) || (type == NXSL_DT_INT64) || (type == NXSL_DT_UINT32);
+}
+
+/**
+ * Perform binary operation on two values from data stack if both are integers and none of them is unsigned 64 bit,
+ * without conversion of operands to common data type. Result is the same as doBinaryOperation() produces for
+ * such operands: operation is done on signed 64 bit integers. Only comparison, addition, subtraction,
+ * multiplication, integer division, remainder, and bitwise AND, OR, and XOR are done here.
+ * Returns false if operation is not done (data stack is not changed then). Result of comparison is stored
+ * in comparisonResult if it is not null and pushed to data stack otherwise.
+ */
+bool NXSL_VM::doIntegerOperation(int opCode, bool *comparisonResult)
+{
+   NXSL_Value *val2 = m_dataStack.peek();
+   NXSL_Value *val1 = m_dataStack.peekAt(2);
+   if ((val1 == nullptr) || (val2 == nullptr) || !IsInt64Compatible(val1) || !IsInt64Compatible(val2))
+      return false;
+
+   int64_t a = val1->getValueAsInt64();
+   int64_t b = val2->getValueAsInt64();
+
+   bool result;
+   switch(opCode)
+   {
+      case OPCODE_EQ:
+         result = (a == b);
+         break;
+      case OPCODE_NE:
+         result = (a != b);
+         break;
+      case OPCODE_LT:
+         result = (a < b);
+         break;
+      case OPCODE_LE:
+         result = (a <= b);
+         break;
+      case OPCODE_GT:
+         result = (a > b);
+         break;
+      case OPCODE_GE:
+         result = (a >= b);
+         break;
+      default:
+         // Arithmetic and bitwise operations; result is placed into first operand if it is not shared
+         switch(opCode)
+         {
+            case OPCODE_ADD:
+               a = static_cast<int64_t>(static_cast<uint64_t>(a) + static_cast<uint64_t>(b));
+               break;
+            case OPCODE_SUB:
+               a = static_cast<int64_t>(static_cast<uint64_t>(a) - static_cast<uint64_t>(b));
+               break;
+            case OPCODE_MUL:
+               a = static_cast<int64_t>(static_cast<uint64_t>(a) * static_cast<uint64_t>(b));
+               break;
+            case OPCODE_IDIV:
+            case OPCODE_REM:
+               if (b == 0)
+               {
+                  error(NXSL_ERR_DIVIDE_BY_ZERO);
+                  return true;
+               }
+               // Division of minimal value by -1 causes arithmetic exception on some platforms
+               if (b == -1)
+                  a = (opCode == OPCODE_IDIV) ? static_cast<int64_t>(0 - static_cast<uint64_t>(a)) : 0;
+               else
+                  a = (opCode == OPCODE_IDIV) ? a / b : a % b;
+               break;
+            case OPCODE_BIT_AND:
+               a &= b;
+               break;
+            case OPCODE_BIT_OR:
+               a |= b;
+               break;
+            case OPCODE_BIT_XOR:
+               a ^= b;
+               break;
+            default:
+               return false;
+         }
+         m_dataStack.pop();
+         destroyValue(val2);
+         if (val1->isShared())
+         {
+            // New value gets name of first operand, as copy of it created by doBinaryOperation() does
+            NXSL_Value *v = createValue(a);
+            if (val1->getName() != nullptr)
+               v->setName(val1->getName());
+            val1->decRefCount();
+            m_dataStack.pop();
+            m_dataStack.push(v);
+         }
+         else
+         {
+            val1->set(a);  // Stays on data stack as result
+         }
+         return true;
+   }
+
+   m_dataStack.pop();
+   m_dataStack.pop();
+   destroyValue(val1);
+   destroyValue(val2);
+   if (comparisonResult != nullptr)
+      *comparisonResult = result;
+   else
+      m_dataStack.push(createValue(result));
+   return true;
+}
+
+/**
+ * Perform binary operation on two operands from stack and push result to stack. For comparison (EQ, NE, LT,
+ * LE, GT, GE) result is stored in comparisonResult instead if it is not null (it is not changed on error).
+ */
+void NXSL_VM::doBinaryOperation(int nOpCode, bool *comparisonResult)
 {
    NXSL_Value *pVal1, *pVal2, *pRes = nullptr;
    NXSL_Variable *var;
    const TCHAR *pszText1, *pszText2;
    uint32_t dwLen1, dwLen2;
    int nType;
-   bool bResult;
+   bool bResult = false;
+   bool comparisonDone = false;
 
    // Both operands are owned by this operation and destroyed at the end of it. Case value kept in
    // instruction or in constant list and switch value left on data stack get additional reference.
@@ -2620,19 +2764,24 @@ void NXSL_VM::doBinaryOperation(int nOpCode)
                         break;
                      case OPCODE_EQ:
                      case OPCODE_NE:
-                        pRes = createValue((nOpCode == OPCODE_EQ) ? pVal1->EQ(pVal2) : !pVal1->EQ(pVal2));
+                        bResult = (nOpCode == OPCODE_EQ) ? pVal1->EQ(pVal2) : !pVal1->EQ(pVal2);
+                        comparisonDone = true;
                         break;
                      case OPCODE_LT:
-                        pRes = createValue(pVal1->LT(pVal2));
+                        bResult = pVal1->LT(pVal2);
+                        comparisonDone = true;
                         break;
                      case OPCODE_LE:
-                        pRes = createValue(pVal1->LE(pVal2));
+                        bResult = pVal1->LE(pVal2);
+                        comparisonDone = true;
                         break;
                      case OPCODE_GT:
-                        pRes = createValue(pVal1->GT(pVal2));
+                        bResult = pVal1->GT(pVal2);
+                        comparisonDone = true;
                         break;
                      case OPCODE_GE:
-                        pRes = createValue(pVal1->GE(pVal2));
+                        bResult = pVal1->GE(pVal2);
+                        comparisonDone = true;
                         break;
                      case OPCODE_LSHIFT:
                         pRes = getNonSharedValue(pVal1);
@@ -2731,7 +2880,9 @@ void NXSL_VM::doBinaryOperation(int nOpCode)
                      else
                         bResult = false;
                   }
-                  pRes = createValue((nOpCode == OPCODE_NE) ? !bResult : bResult);
+                  if (nOpCode == OPCODE_NE)
+                     bResult = !bResult;
+                  comparisonDone = true;
                   break;
                case OPCODE_CONCAT:
                   pRes = getNonSharedValue(pVal1);
@@ -2863,8 +3014,17 @@ void NXSL_VM::doBinaryOperation(int nOpCode)
    destroyValue(pVal1);
    destroyValue(pVal2);
 
-   if (pRes != nullptr)
+   if (comparisonDone)
+   {
+      if (comparisonResult != nullptr)
+         *comparisonResult = bResult;
+      else
+         m_dataStack.push(createValue(bResult));
+   }
+   else if (pRes != nullptr)
+   {
       m_dataStack.push(pRes);
+   }
 }
 
 /**
@@ -2941,15 +3101,10 @@ void NXSL_VM::relocateCode(uint32_t start, uint32_t len, uint32_t shift)
    for(uint32_t i = start; i < last; i++)
 	{
       NXSL_Instruction *instr = m_instructionSet.get(i);
-      if ((instr->m_opCode == OPCODE_JMP) ||
-          (instr->m_opCode == OPCODE_JZ) ||
-          (instr->m_opCode == OPCODE_JNZ) ||
-          (instr->m_opCode == OPCODE_JZ_PEEK) ||
-          (instr->m_opCode == OPCODE_JNZ_PEEK) ||
-          (instr->m_opCode == OPCODE_CALL))
-      {
+      if (instr->getOperandType() == OP_TYPE_ADDR)
          instr->m_operand.m_addr += shift;
-      }
+      if ((instr->m_addr2 != INVALID_ADDRESS) && (instr->m_addr2 != OPTIONAL_FUNCTION_CALL))
+         instr->m_addr2 += shift;
 	}
 }
 

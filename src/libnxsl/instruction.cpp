@@ -132,6 +132,16 @@ OperandType NXSL_Instruction::getOperandType() const
       case OPCODE_JNZ:
       case OPCODE_JZ_PEEK:
       case OPCODE_JNZ_PEEK:
+      case OPCODE_JEQ:
+      case OPCODE_JNE:
+      case OPCODE_JLT:
+      case OPCODE_JLE:
+      case OPCODE_JGT:
+      case OPCODE_JGE:
+      case OPCODE_JNLT:
+      case OPCODE_JNLE:
+      case OPCODE_JNGT:
+      case OPCODE_JNGE:
          return OP_TYPE_ADDR;
       case OPCODE_CALL_EXTPTR:
          return OP_TYPE_EXT_FUNCTION;

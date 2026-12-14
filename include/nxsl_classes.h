@@ -753,6 +753,7 @@ public:
 
    void set(bool value);
    void set(int32_t value);
+   void set(int64_t value);
 
 	void setName(const char *name) { MemFree(m_name); m_name = MemCopyStringA(name); }
 	const char *getName() const { return m_name; }
@@ -1486,7 +1487,8 @@ protected:
    uint32_t callSelector(const NXSL_Identifier& name, int numElements);
    void pushProperty(const NXSL_Identifier& name);
    void doUnaryOperation(int nOpCode);
-   void doBinaryOperation(int nOpCode);
+   void doBinaryOperation(int nOpCode, bool *comparisonResult = nullptr);
+   bool doIntegerOperation(int opCode, bool *comparisonResult = nullptr);
    void buildString(int numElements);
    void getOrUpdateArrayElement(int opcode, NXSL_Value *array, NXSL_Value *index);
    bool setArrayElement(NXSL_Value *array, NXSL_Value *index, NXSL_Value *value);

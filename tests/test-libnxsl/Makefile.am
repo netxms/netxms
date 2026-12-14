@@ -12,6 +12,7 @@ nxsltestdir=$(pkgdatadir)/nxsltest
 
 nxsltest_DATA = \
 	addr.nxsl \
+	arithmetic.nxsl \
 	arrays.nxsl \
 	base64.nxsl \
 	bitops.nxsl \
@@ -19,6 +20,7 @@ nxsltest_DATA = \
 	bytestream.nxsl \
 	concat.nxsl \
 	compound-assign.nxsl \
+	conditions.nxsl \
 	control.nxsl \
 	do-first.nxsl \
 	gethost.nxsl \

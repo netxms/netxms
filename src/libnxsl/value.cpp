@@ -506,6 +506,16 @@ void NXSL_Value::set(int32_t value)
 }
 
 /**
+ * Set value to "int64"
+ */
+void NXSL_Value::set(int64_t value)
+{
+   dispose();
+   m_dataType = NXSL_DT_INT64;
+   m_value.int64 = value;
+}
+
+/**
  * Set value to "boolean"
  */
 void NXSL_Value::set(bool value)
@@ -1327,7 +1337,11 @@ void NXSL_Value::div(NXSL_Value *v)
          m_value.uint32 /= v->m_value.uint32;
          break;
       case NXSL_DT_INT64:
-         m_value.int64 /= v->m_value.int64;
+         // Division of minimal value by -1 causes arithmetic exception on some platforms
+         if (v->m_value.int64 == -1)
+            m_value.int64 = static_cast<int64_t>(0 - static_cast<uint64_t>(m_value.int64));
+         else
+            m_value.int64 /= v->m_value.int64;
          break;
       case NXSL_DT_UINT64:
          m_value.uint64 /= v->m_value.uint64;
@@ -1355,7 +1369,11 @@ void NXSL_Value::rem(NXSL_Value *v)
          m_value.uint32 %= v->m_value.uint32;
          break;
       case NXSL_DT_INT64:
-         m_value.int64 %= v->m_value.int64;
+         // Division of minimal value by -1 causes arithmetic exception on some platforms
+         if (v->m_value.int64 == -1)
+            m_value.int64 = 0;
+         else
+            m_value.int64 %= v->m_value.int64;
          break;
       case NXSL_DT_UINT64:
          m_value.uint64 %= v->m_value.uint64;
