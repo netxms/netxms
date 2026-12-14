@@ -233,7 +233,10 @@ void TestKpiSnapshots()
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "quantities"), "ERES_PPA"), "value")) - 310) < 1e-6);
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "kpis"), "PUE"), "value")) - 1.25) < 1e-9);
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "kpis"), "REF"), "value")) - 0.2) < 1e-9);
-   AssertTrue(json_is_true(json_object_get(window, "classApplicable")) || json_is_false(json_object_get(window, "classApplicable")));
+   // Window of one month is not one for which rating class is given
+   AssertTrue(json_is_false(json_object_get(window, "classApplicable")));
+   AssertTrue(json_is_null(json_object_get(window, "pueClass")));
+   AssertTrue(json_is_null(json_object_get(window, "wueClass")));
 
    json_t *days = json_object_get(json, "days");
    AssertEquals(static_cast<int>(json_array_size(days)), 31);
