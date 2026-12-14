@@ -307,6 +307,15 @@ int main(int argc, char *argv[])
       return 1;
    }
 
+#ifndef _WIN32
+   // Configuration file in work directory can contain credentials of external database
+   if (_tchmod(s_workDir, 0700) != 0)
+   {
+      WriteToTerminalEx(_T("Cannot set access rights on work directory \"%s\"\n"), s_workDir);
+      return 1;
+   }
+#endif
+
    atexit(ExitHandler);
 
    TCHAR configFile[MAX_PATH];
