@@ -1238,7 +1238,7 @@ public:
  */
 struct NXSL_Module
 {
-   TCHAR m_name[MAX_PATH];
+   TCHAR m_name[MAX_IDENTIFIER_LENGTH];
    uint32_t m_codeStart;
    int m_codeSize;
    int m_functionStart;
@@ -1439,6 +1439,9 @@ protected:
    NXSL_Environment *m_env;
    StringMap m_metadata;
 	void *m_userData;
+
+   NXSL_VM *m_registryNext;   // Next and previous VM in list of all VMs
+   NXSL_VM *m_registryPrev;
 
    StructArray<NXSL_Instruction> m_instructionSet;
    uint32_t m_cp;

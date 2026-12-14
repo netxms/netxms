@@ -40,24 +40,52 @@ extern NXSL_ClassRegistry g_nxslClassRegistry;
 static thread_local uint32_t s_recursionCounter = 0;
 
 /**
- * VM instance registry
+ * Number of VM lists in VM instance registry
  */
-static Mutex s_vmRegistryLock(MutexType::FAST);
-static HashSet<NXSL_VM*> s_vmRegistry;
+#define VM_REGISTRY_SIZE   64
+
+/**
+ * List of VM instances linked through fields of VM itself (aligned so that
+ * each list is in its own CPU cache line)
+ */
+struct alignas(64) NXSL_VMList
+{
+   Mutex lock;
+   NXSL_VM *first;
+
+   NXSL_VMList() : lock(MutexType::FAST)
+   {
+      first = nullptr;
+   }
+};
+
+/**
+ * VM instance registry. VM is placed into one of the lists according to its address, so that threads
+ * that create and destroy VMs at the same time rarely need the same lock.
+ */
+static NXSL_VMList s_vmRegistry[VM_REGISTRY_SIZE];
+
+/**
+ * Get registry list for given VM
+ */
+static inline NXSL_VMList *GetRegistryList(const NXSL_VM *vm)
+{
+   // Multiplication spreads all bits of address over upper 6 bits of the product
+   return &s_vmRegistry[(static_cast<uint64_t>(CAST_FROM_POINTER(vm, uintptr_t)) * _ULL(0x9E3779B97F4A7C15)) >> 58];
+}
 
 /**
  * Stop all registered VM instances
  */
 void NXSL_VM::stopAll()
 {
-   s_vmRegistryLock.lock();
-   s_vmRegistry.forEach(
-      [] (NXSL_VM* const& vm) -> EnumerationCallbackResult
-      {
+   for(int i = 0; i < VM_REGISTRY_SIZE; i++)
+   {
+      s_vmRegistry[i].lock.lock();
+      for(NXSL_VM *vm = s_vmRegistry[i].first; vm != nullptr; vm = vm->m_registryNext)
          vm->stop();
-         return _CONTINUE;
-      });
-   s_vmRegistryLock.unlock();
+      s_vmRegistry[i].lock.unlock();
+   }
 }
 
 /**
@@ -258,9 +286,14 @@ NXSL_VM::NXSL_VM(NXSL_Environment *env, NXSL_Storage *storage) : NXSL_ValueManag
       m_storage = m_localStorage;
 	}
 
-   s_vmRegistryLock.lock();
-   s_vmRegistry.put(this);
-   s_vmRegistryLock.unlock();
+   NXSL_VMList *list = GetRegistryList(this);
+   m_registryPrev = nullptr;
+   list->lock.lock();
+   m_registryNext = list->first;
+   if (list->first != nullptr)
+      list->first->m_registryPrev = this;
+   list->first = this;
+   list->lock.unlock();
 }
 
 /**
@@ -268,9 +301,15 @@ NXSL_VM::NXSL_VM(NXSL_Environment *env, NXSL_Storage *storage) : NXSL_ValueManag
  */
 NXSL_VM::~NXSL_VM()
 {
-   s_vmRegistryLock.lock();
-   s_vmRegistry.remove(this);
-   s_vmRegistryLock.unlock();
+   NXSL_VMList *list = GetRegistryList(this);
+   list->lock.lock();
+   if (m_registryPrev != nullptr)
+      m_registryPrev->m_registryNext = m_registryNext;
+   else
+      list->first = m_registryNext;
+   if (m_registryNext != nullptr)
+      m_registryNext->m_registryPrev = m_registryPrev;
+   list->lock.unlock();
 
    for(int i = 0; i < m_instructionSet.size(); i++)
       m_instructionSet.get(i)->dispose(this);
@@ -3184,7 +3223,7 @@ bool NXSL_VM::loadModule(NXSL_Program *module, const NXSL_ModuleImport *importIn
 
    // Register module as loaded
    auto m = new NXSL_Module;
-   _tcslcpy(m->m_name, importInfo->name, MAX_PATH);
+   _tcslcpy(m->m_name, importInfo->name, MAX_IDENTIFIER_LENGTH);
    m->m_codeStart = static_cast<uint32_t>(start);
    m->m_codeSize = module->m_instructionSet.size();
    m->m_functionStart = fnstart;
@@ -3244,7 +3283,7 @@ bool NXSL_VM::loadExternalModule(const NXSL_ExtModule *module, const NXSL_Module
 
    // Register module as loaded
    auto m = new NXSL_Module;
-   _tcslcpy(m->m_name, importInfo->name, MAX_PATH);
+   _tcslcpy(m->m_name, importInfo->name, MAX_IDENTIFIER_LENGTH);
    m->m_codeStart = 0;
    m->m_codeSize = 0;
    m->m_functionStart = fnstart;

@@ -97,6 +97,59 @@ static void TestStop()
 }
 
 /**
+ * Test stop of all VMs (each VM is registered on creation and removed from registry on destruction)
+ */
+static void TestStopAll()
+{
+   StartTest(_T("NXSL_VM::stopAll"));
+
+   NXSL_VM::stopAll();  // No VMs exist at this point
+
+   NXSL_VM *vms[8];
+   for(int i = 0; i < 8; i++)
+   {
+      vms[i] = new NXSL_VM(new NXSL_Environment());
+      AssertFalse(vms[i]->isStopRequested());
+   }
+
+   // Destroy most recently created, first created, and some of those between them
+   delete vms[7];
+   delete vms[0];
+   delete vms[3];
+   delete vms[4];
+
+   NXSL_VM::stopAll();
+   static const int remaining[] = { 1, 2, 5, 6 };
+   for(int i = 0; i < 4; i++)
+      AssertTrue(vms[remaining[i]]->isStopRequested());
+
+   // VM created after call is not affected by it
+   NXSL_VM *vm = new NXSL_VM(new NXSL_Environment());
+   AssertFalse(vm->isStopRequested());
+
+   delete vms[2];
+   delete vms[6];
+   NXSL_VM::stopAll();
+   AssertTrue(vm->isStopRequested());
+   AssertTrue(vms[1]->isStopRequested());
+   AssertTrue(vms[5]->isStopRequested());
+
+   delete vm;
+   delete vms[5];
+   delete vms[1];
+   NXSL_VM::stopAll();  // All VMs are destroyed
+
+   // VM created when registry is empty again
+   vm = new NXSL_VM(new NXSL_Environment());
+   AssertFalse(vm->isStopRequested());
+   NXSL_VM::stopAll();
+   AssertTrue(vm->isStopRequested());
+   delete vm;
+
+   EndTest();
+}
+
+/**
  * Run test NXSL script
  */
 static void RunTestScript(const TCHAR *name)
@@ -469,7 +522,8 @@ static void TestImportedScript()
    AddLibraryScript(&library, 1, _T("ImportTest"),
       _T("function safeRemainder(a, b) { try { return a % b; } catch { return -100; } }\n")
       _T("function calculate(v) { with x = { 10 }, y = { v * 2 } r = x + y; return r; }\n")
-      _T("function countBelow(limit) { n = 0; for(i = 0; i < 10; i++) { if (i < limit) n++; } return n; }\n"));
+      _T("function countBelow(limit) { n = 0; for(i = 0; i < 10; i++) { if (i < limit) n++; } return n; }\n")
+      _T("function remainder(a, b) { return a % b; }\n"));
 
    StartTest(_T("Imported script - try/catch"));
    AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::safeRemainder(10, 3);"), 1);
@@ -479,6 +533,21 @@ static void TestImportedScript()
 
    StartTest(_T("Imported script - expression variables"));
    AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::calculate(d);"), 22);
+   EndTest();
+
+   StartTest(_T("Imported script - name of script in error information"));
+   AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\ntry { return ImportTest::remainder(10, 0); } catch { return ($errormodule == \"ImportTest\") ? $errorline : -2; }"), 4);
+   AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 0;\ntry { return 10 % a; } catch { return ($errormodule == \"\") ? $errorline : -2; }"), 3);
+
+   NXSL_Environment *env = new NXSL_Environment();
+   env->setLibrary(&library);
+   NXSL_CompilationDiagnostic compileDiag;
+   NXSL_VM *vm = NXSLCompileAndCreateVM("import ImportTest;\nreturn ImportTest::remainder(10, 0);", env, &compileDiag);
+   AssertNotNull(vm);
+   AssertFalse(vm->run());
+   AssertEquals(vm->getErrorCode(), NXSL_ERR_DIVIDE_BY_ZERO);
+   AssertTrue(_tcsstr(vm->getErrorText(), _T("module ImportTest line 4")) != nullptr);
+   delete vm;
    EndTest();
 
    StartTest(_T("Imported script - loop and conditional statement"));
@@ -946,6 +1015,7 @@ int main(int argc, char *argv[])
 
    TestCompiler();
    TestStop();
+   TestStopAll();
    TestFileIOAccessControl();
    TestSwitchMemoryUsage();
    TestStdlib();
