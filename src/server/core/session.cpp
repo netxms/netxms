@@ -9855,7 +9855,11 @@ void ClientSession::writeAgentConfigFile(const NXCPMessage& request)
       if (object->getObjectClass() == OBJECT_NODE)
       {
          char *content = request.getFieldAsUtf8String(VID_CONFIG_FILE);
-         if (object->checkAccessRights(m_userId, OBJECT_ACCESS_CONFIGURE_AGENT))
+         if (content == nullptr)
+         {
+            response.setField(VID_RCC, RCC_INVALID_ARGUMENT);
+         }
+         else if (object->checkAccessRights(m_userId, OBJECT_ACCESS_CONFIGURE_AGENT))
          {
             shared_ptr<AgentConnectionEx> pConn = static_cast<Node&>(*object).createAgentConnection();
             if (pConn != nullptr)
@@ -10575,7 +10579,8 @@ void ClientSession::startSnmpWalk(const NXCPMessage& request)
          {
             SharedString snmpAgentName = request.getFieldAsSharedString(VID_SNMP_AGENT_NAME);
             AdditionalSnmpAgent *agent = !snmpAgentName.isEmpty() ? static_cast<Node&>(*object).getAdditionalSnmpAgent(snmpAgentName) : nullptr;
-            if (snmpAgentName.isEmpty() || (agent != nullptr))
+            wchar_t *baseOID = request.getFieldAsString(VID_SNMP_OID);
+            if ((baseOID != nullptr) && (snmpAgentName.isEmpty() || (agent != nullptr)))
             {
                delete agent;
                response.setField(VID_RCC, RCC_SUCCESS);
@@ -10583,12 +10588,14 @@ void ClientSession::startSnmpWalk(const NXCPMessage& request)
                incRefCount();
 
                SNMP_WalkerThreadArgs *args = new SNMP_WalkerThreadArgs(this, request.getId(), static_pointer_cast<Node>(object));
-               args->baseOID = request.getFieldAsString(VID_SNMP_OID);
+               args->baseOID = baseOID;
                args->snmpAgentName = snmpAgentName;
                ThreadPoolExecute(g_clientThreadPool, SNMP_WalkerThread, args);
             }
             else
             {
+               delete agent;
+               MemFree(baseOID);
                response.setField(VID_RCC, RCC_INVALID_ARGUMENT);
             }
          }
@@ -11381,8 +11388,16 @@ void ClientSession::pushDCIData(const NXCPMessage& request)
                {
                   if (dci->getDataSource() == DS_PUSH_AGENT)
                   {
-                     values.add(new ClientDataPushElement(object, dci, request.getFieldAsString(fieldId++)));
-                     bOK = true;
+                     wchar_t *value = request.getFieldAsString(fieldId++);
+                     if (value != nullptr)
+                     {
+                        values.add(new ClientDataPushElement(object, dci, value));
+                        bOK = true;
+                     }
+                     else
+                     {
+                        response.setField(VID_RCC, RCC_INVALID_ARGUMENT);
+                     }
                   }
                   else
                   {

@@ -2429,7 +2429,7 @@ DCObjectInfo::DCObjectInfo(const NXCPMessage& msg, const DCObject *object) : m_p
    m_templateId = (object != nullptr) ? object->getTemplateId() : 0;
    m_templateItemId = (object != nullptr) ? object->getTemplateItemId() : 0;
    m_flags = msg.getFieldAsUInt32(VID_FLAGS);
-   m_type = msg.getFieldAsInt16(VID_DCOBJECT_TYPE);
+   m_type = (object != nullptr) ? object->getType() : msg.getFieldAsInt16(VID_DCOBJECT_TYPE);
    msg.getFieldAsString(VID_NAME, m_name, MAX_ITEM_NAME);
    msg.getFieldAsString(VID_DESCRIPTION, m_description, MAX_DB_STRING);
    msg.getFieldAsString(VID_SYSTEM_TAG, m_systemTag, MAX_DCI_TAG_LENGTH);

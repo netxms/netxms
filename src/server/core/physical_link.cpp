@@ -663,6 +663,8 @@ uint32_t AddPhysicalLink(const NXCPMessage& msg, uint32_t userId)
    if (link->getId() != 0)
    {
       shared_ptr<PhysicalLink> oldLink = s_physicalLinks.get(link->getId());
+      if (oldLink == nullptr)
+         return RCC_INVALID_ARGUMENT;
       if (!CheckAccess(oldLink->getLeftObjectId(), userId) || !CheckAccess(oldLink->getRightObjectId(), userId))
          return RCC_ACCESS_DENIED;
    }
