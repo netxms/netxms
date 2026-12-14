@@ -353,7 +353,7 @@ static bool SaveEnrichmentData(DB_HANDLE hdb, const EnrichmentData& data)
    return success;
 }
 
-#define HISTORY_COLUMNS L"id,bundle_type,publisher,pack_id,bundle_sequence,key_id,creation_time,import_time,user_id,forced,result,record_count,skipped_count"
+#define HISTORY_COLUMNS L"id,bundle_type,publisher,pack_id,bundle_sequence,key_id,creation_time,import_time,user_id,forced,result,record_count,skipped_count,enrichment"
 
 /**
  * Read record of import history from query result
@@ -373,6 +373,7 @@ static void ReadHistoryRecord(DB_RESULT hResult, int row, BundleImportRecord *re
    record->imported = (DBGetFieldInt32(hResult, row, 10) == 0);
    record->recordCount = DBGetFieldInt32(hResult, row, 11);
    record->skippedCount = DBGetFieldInt32(hResult, row, 12);
+   record->enrichment = static_cast<BundleEnrichmentState>(DBGetFieldInt32(hResult, row, 13));
 }
 
 /**
@@ -449,6 +450,34 @@ bool GetLastImportedBundle(BundleType type, const wchar_t *packId, BundleImportR
 }
 
 /**
+ * Get the bundle of given publisher (full or enrichment) that enrichment data was imported from last. Returns
+ * false on database failure; ID in the record is 0 if there is no such bundle.
+ */
+static bool FindLastEnrichmentSource(const wchar_t *publisher, BundleImportRecord *record)
+{
+   memset(record, 0, sizeof(BundleImportRecord));
+
+   bool success = false;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " HISTORY_COLUMNS L" FROM assess_bundles WHERE id=(SELECT max(id) FROM assess_bundles WHERE publisher=? AND enrichment='1')");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, publisher, DB_BIND_STATIC);
+      DB_RESULT hResult = DBSelectPrepared(hStmt);
+      if (hResult != nullptr)
+      {
+         if (DBGetNumRows(hResult) > 0)
+            ReadHistoryRecord(hResult, 0, record);
+         DBFreeResult(hResult);
+         success = true;
+      }
+      DBFreeStatement(hStmt);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
  * Add record to import history (within transaction started by caller, or as single statement)
  */
 static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_t userId, bool forced, const BundleImportOutcome& outcome)
@@ -461,7 +490,7 @@ static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_
       id = DBGetFieldUInt32(hResult, 0, 0) + 1;
    DBFreeResult(hResult);
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO assess_bundles (" HISTORY_COLUMNS L",report) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO assess_bundles (" HISTORY_COLUMNS L",report) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
    if (hStmt == nullptr)
       return false;
 
@@ -484,7 +513,9 @@ static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_
    const ImportCounter& counter = (bundle.getType() == BundleType::ENRICHMENT) ? outcome.report.enrichment : outcome.report.records;
    DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, counter.total);
    DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, counter.skipped);
-   BindDefinition(hStmt, 14, report);
+   wchar_t enrichmentText[2] = { static_cast<wchar_t>(L'0' + static_cast<int>(outcome.imported ? outcome.enrichment : BundleEnrichmentState::NONE)), 0 };
+   DBBind(hStmt, 14, DB_SQLTYPE_VARCHAR, enrichmentText, DB_BIND_STATIC);
+   BindDefinition(hStmt, 15, report);
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    json_decref(report);
@@ -587,8 +618,41 @@ static bool ReadBundleContent(SignedBundle *bundle, bool force, BundleImportOutc
       }
    }
 
-   return CheckSkippedRecords(outcome->report.records, L"vulnerability records", outcome) &&
-      CheckSkippedRecords(outcome->report.enrichment, L"enrichment records", outcome);
+   if (!CheckSkippedRecords(outcome->report.records, L"vulnerability records", outcome) ||
+       !CheckSkippedRecords(outcome->report.enrichment, L"enrichment records", outcome))
+      return false;
+
+   // Enrichment data comes in bundles of both types, and their sequence numbers are separate, so it is ordered by
+   // creation time: bundle created earlier than the bundle that enrichment data of this publisher was imported
+   // from last does not replace enrichment data. Enrichment bundle is rejected, full bundle is imported without it.
+   if ((content->enrichment != nullptr) && !force)
+   {
+      BundleImportRecord source;
+      if (!FindLastEnrichmentSource(bundle->getPublisher(), &source))
+      {
+         outcome->message.append(L"database failure");
+         return false;
+      }
+      if ((source.id != 0) && (bundle->getCreationTime() < source.creationTime))
+      {
+         StringBuffer reason;
+         reason.appendFormattedString(L"bundle was created %s, earlier than %s bundle with sequence number " INT64_FMT L" created %s that enrichment data of this publisher was imported from last",
+            FormatTimestamp(bundle->getCreationTime()).cstr(), BundleTypeName(source.type), source.sequence, FormatTimestamp(source.creationTime).cstr());
+         if (bundle->getType() == BundleType::ENRICHMENT)
+         {
+            outcome->message.append(reason);
+            return false;
+         }
+
+         StringBuffer note(L"enrichment.jsonl: enrichment data is not imported (");
+         note.append(reason);
+         note.append(L')');
+         outcome->report.messages.add(note);
+         content->enrichment.reset();
+         outcome->enrichment = BundleEnrichmentState::OUTDATED;
+      }
+   }
+   return true;
 }
 
 /**
@@ -596,7 +660,9 @@ static bool ReadBundleContent(SignedBundle *bundle, bool force, BundleImportOutc
  * enabled key from trust store, manifest that does not match the key) leaves no trace except log record.
  * Authentic bundle is recorded in import history whether it was imported or rejected. Full bundle replaces
  * advisory dataset and rules of the bundle; enrichment bundle replaces enrichment data, and so does full
- * bundle that has enrichment member. Enrichment data imported last is the one in use.
+ * bundle that has enrichment member, unless bundle was created earlier than the bundle that enrichment data
+ * of the same publisher was imported from last (enrichment bundle is rejected then, full bundle is imported
+ * without its enrichment data). Enrichment data imported last is the one in use.
  */
 bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleImportOutcome *outcome)
 {
@@ -615,6 +681,8 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
 
    BundleContent content;
    outcome->imported = ReadBundleContent(&bundle, force, outcome, &content);
+   if (outcome->imported && (content.enrichment != nullptr))
+      outcome->enrichment = BundleEnrichmentState::IMPORTED;
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    bool success = DBBegin(hdb);
@@ -670,6 +738,10 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
    if (content.enrichment != nullptr)
    {
       summary.appendFormattedString(L"%senrichment of %d vulnerabilities, %d records left out as invalid", summary.isEmpty() ? L"" : L"; ", content.enrichment->size(), outcome->report.enrichment.skipped);
+   }
+   else if (outcome->enrichment == BundleEnrichmentState::OUTDATED)
+   {
+      summary.append(L"; enrichment data is older than data of this publisher imported before and is not imported");
    }
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_ASSESS, L"Bundle of type \"%s\" of publisher \"%s\" with sequence number " INT64_FMT L" imported by user [%u]%s%s (%s)",
       BundleTypeName(bundle.getType()), bundle.getPublisher(), bundle.getSequence(), userId, force ? L" with rollback protection turned off" : L"",

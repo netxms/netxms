@@ -544,10 +544,18 @@ static void HandleBundlesCommand(ServerConsole *console)
    for(int i = 0; i < history.size(); i++)
    {
       const BundleImportRecord *r = history.get(i);
-      console->printf(L"[%u] %s  %-8s  %s%s%s, sequence " INT64_FMT L", created %s, key %s, user [%u], %d records (%d left out)%s\n", r->id,
+      const wchar_t *enrichment = L"";
+      if (r->type == BundleType::FULL)
+      {
+         if (r->enrichment == BundleEnrichmentState::IMPORTED)
+            enrichment = L", with enrichment data";
+         else if (r->enrichment == BundleEnrichmentState::OUTDATED)
+            enrichment = L", enrichment data not imported as outdated";
+      }
+      console->printf(L"[%u] %s  %-8s  %s%s%s, sequence " INT64_FMT L", created %s, key %s, user [%u], %d records (%d left out)%s%s\n", r->id,
          FormatTimestamp(r->importTime).cstr(), r->imported ? L"imported" : L"rejected", BundleTypeName(r->type),
          (r->type == BundleType::POLICY_PACK) ? L" " : L" from ", (r->type == BundleType::POLICY_PACK) ? r->packId : r->publisher,
-         r->sequence, FormatTimestamp(r->creationTime).cstr(), r->keyId, r->userId, r->recordCount, r->skippedCount,
+         r->sequence, FormatTimestamp(r->creationTime).cstr(), r->keyId, r->userId, r->recordCount, r->skippedCount, enrichment,
          r->forced ? L", rollback protection turned off" : L"");
    }
    console->printf(L"%d records\n", history.size());

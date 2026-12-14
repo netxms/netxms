@@ -336,6 +336,16 @@ TrustStoreResult DeleteTrustedKey(const wchar_t *keyId, uint32_t userId);
 bool OpenTrustedBundle(const wchar_t *fileName, SignedBundle *bundle, StringBuffer *errorText);
 
 /**
+ * What was done with enrichment data of a bundle
+ */
+enum class BundleEnrichmentState
+{
+   NONE = 0,       // Bundle has no enrichment data, or bundle was rejected
+   IMPORTED = 1,   // Enrichment data of the bundle was put to use
+   OUTDATED = 2    // Left out: bundle is older than the one enrichment data of this publisher was imported from before
+};
+
+/**
  * Record of bundle import history
  */
 struct BundleImportRecord
@@ -353,6 +363,7 @@ struct BundleImportRecord
    bool imported;     // false if bundle was rejected
    int32_t recordCount;
    int32_t skippedCount;
+   BundleEnrichmentState enrichment;
 };
 
 /**
@@ -363,6 +374,7 @@ struct BundleImportOutcome
    bool verified;             // Bundle is authentic; the fields below are set only for such bundle
    bool imported;
    bool publisherChanged;     // Imported bundle is from another publisher than the one imported before
+   BundleEnrichmentState enrichment;
    BundleType type;
    wchar_t publisher[MAX_BUNDLE_PUBLISHER_LENGTH];
    int64_t sequence;
@@ -374,6 +386,7 @@ struct BundleImportOutcome
       verified = false;
       imported = false;
       publisherChanged = false;
+      enrichment = BundleEnrichmentState::NONE;
       type = BundleType::FULL;
       publisher[0] = 0;
       sequence = 0;

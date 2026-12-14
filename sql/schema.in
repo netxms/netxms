@@ -4465,6 +4465,7 @@ CREATE TABLE assess_bundles
    result char(1) not null,  // 0 = imported, 1 = rejected
    record_count integer not null,
    skipped_count integer not null,
+   enrichment char(1) not null,  // 0 = none, 1 = enrichment data imported, 2 = enrichment data left out as outdated
    report SQL_TEXT null,
    PRIMARY KEY(id)
 ) TABLE_TYPE;

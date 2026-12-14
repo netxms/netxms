@@ -24,6 +24,52 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.44 to 71.45
+ */
+static bool H_UpgradeFromV44()
+{
+   CHK_EXEC(SQLBatch(
+      L"ALTER TABLE assess_bundles ADD enrichment char(1)\n"
+      L"UPDATE assess_bundles SET enrichment='0'\n"
+      L"UPDATE assess_bundles SET enrichment='1' WHERE bundle_type='1' AND result='0'\n"
+      L"<END>"));
+
+   // Full bundle brought enrichment data if its import report has enrichment records
+   DB_RESULT hResult = SQLSelect(L"SELECT id,report FROM assess_bundles WHERE bundle_type='0' AND result='0'");
+   if (hResult != nullptr)
+   {
+      int count = DBGetNumRows(hResult);
+      for(int i = 0; i < count; i++)
+      {
+         char *report = DBGetFieldUTF8(hResult, i, 1, nullptr, 0);
+         json_t *json = (report != nullptr) ? json_loads(report, 0, nullptr) : nullptr;
+         MemFree(report);
+         bool enrichment = (json_object_get_int32(json, "enrichment", 0) > 0);
+         json_decref(json);
+         if (!enrichment)
+            continue;
+
+         wchar_t query[128];
+         nx_swprintf(query, 128, L"UPDATE assess_bundles SET enrichment='1' WHERE id=%u", DBGetFieldUInt32(hResult, i, 0));
+         if (!SQLQuery(query) && !g_ignoreErrors)
+         {
+            DBFreeResult(hResult);
+            return false;
+         }
+      }
+      DBFreeResult(hResult);
+   }
+   else if (!g_ignoreErrors)
+   {
+      return false;
+   }
+
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"assess_bundles", L"enrichment"));
+   CHK_EXEC(SetMinorSchemaVersion(45));
+   return true;
+}
+
+/**
  * Upgrade from 71.43 to 71.44
  */
 static bool H_UpgradeFromV43()
@@ -1368,6 +1414,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 44, 71, 45, H_UpgradeFromV44 },
    { 43, 71, 44, H_UpgradeFromV43 },
    { 42, 71, 43, H_UpgradeFromV42 },
    { 41, 71, 42, H_UpgradeFromV41 },
