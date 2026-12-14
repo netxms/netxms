@@ -58,6 +58,7 @@ void LIBNXDBMGR_EXPORTABLE SetTableSuffix(const TCHAR *s);
 void LIBNXDBMGR_EXPORTABLE SetDBMgrGUIMode(bool guiMode);
 void LIBNXDBMGR_EXPORTABLE SetDBMgrForcedConfirmationMode(bool forced);
 void LIBNXDBMGR_EXPORTABLE SetDBMgrFailOnFixMode(bool fail);
+bool LIBNXDBMGR_EXPORTABLE IsDBMgrFailOnFixMode();
 
 // SQL query tools
 void LIBNXDBMGR_EXPORTABLE ShowQuery(const TCHAR *query);

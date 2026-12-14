@@ -71,16 +71,24 @@ void LIBNXDBMGR_EXPORTABLE SetDBMgrForcedConfirmationMode(bool forced)
 static BulkAnswer s_bulkAnswer;
 
 /**
- * Fail execution if fix required
+ * Fail on fix mode: every confirmation is answered "No" without asking (nxdbmgr check stops at first error found)
  */
-static bool g_failOnFix = false;
+static bool s_failOnFix = false;
 
 /**
- * Set GUI mode
+ * Set fail on fix mode
  */
 void LIBNXDBMGR_EXPORTABLE SetDBMgrFailOnFixMode(bool fail)
 {
-   g_failOnFix = fail;
+   s_failOnFix = fail;
+}
+
+/**
+ * Check if fail on fix mode is set
+ */
+bool LIBNXDBMGR_EXPORTABLE IsDBMgrFailOnFixMode()
+{
+   return s_failOnFix;
 }
 
 /**
@@ -88,14 +96,10 @@ void LIBNXDBMGR_EXPORTABLE SetDBMgrFailOnFixMode(bool fail)
  */
 static bool GetYesNoInternal(BulkAnswer *bulkAnswer, const TCHAR *format, va_list args)
 {
-   if (g_failOnFix)
-   {
-      _tprintf(_T("\n DB fix required. Exit check.\n"));
-      exit(1);
-   }
-
    if (s_guiMode)
    {
+      if (s_failOnFix)
+         return false;
       if (s_forcedConfirmation || ((bulkAnswer != nullptr) && bulkAnswer->yesForAll))
          return true;
       if ((bulkAnswer != nullptr) && bulkAnswer->noForAll)
@@ -117,6 +121,11 @@ static bool GetYesNoInternal(BulkAnswer *bulkAnswer, const TCHAR *format, va_lis
       _vtprintf(format, args);
       _tprintf((bulkAnswer != nullptr) ? _T(" (Yes/No/All/Skip) ") : _T(" (Yes/No) "));
 
+      if (s_failOnFix)
+      {
+         _tprintf(_T("N\n"));
+         return false;
+      }
       if (s_forcedConfirmation || ((bulkAnswer != nullptr) && bulkAnswer->yesForAll))
       {
          _tprintf(_T("Y\n"));

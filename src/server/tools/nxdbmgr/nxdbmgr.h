@@ -45,7 +45,7 @@ struct COLUMN_IDENTIFIER
 //
 
 DB_HANDLE ConnectToDatabase();
-void CheckDatabase();
+bool CheckDatabase();
 bool CreateDatabase(const char *driver, const TCHAR *dbName, const TCHAR *dbLogin, const TCHAR *dbPassword);
 int InitDatabase(const char *initFile, const TCHAR *password);
 bool ClearDatabase(bool preMigration);

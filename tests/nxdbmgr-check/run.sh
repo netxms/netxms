@@ -14,13 +14,16 @@
 # Steps:
 #   1. init scratch database
 #   2. baseline.sql, forced check (creates per-object data tables), then a check that must be clean
-#   3. inject-defects.sql, forced check; log must contain every line of expected-first-run.txt and
-#      none of unexpected-first-run.txt; assert-after-first-run.sql must pass
-#   4. cleanup-report-only.sql, check must be clean; assert-after-cleanup.sql must pass
-#   5. inject-bulk-answer.sql, check with answers fed on stdin: "All" to the first link prompt must
+#   3. inject-defects.sql, check with -E must stop at first error found with exit code 1, change
+#      nothing and leave database unlocked (assert-after-stop.sql)
+#   4. forced check; log must contain every line of expected-first-run.txt and none of
+#      unexpected-first-run.txt; assert-after-first-run.sql must pass
+#   5. cleanup-report-only.sql, check must be clean; assert-after-cleanup.sql must pass
+#   6. inject-bulk-answer.sql, check with answers fed on stdin: "All" to the first link prompt must
 #      not answer the delete prompt of the same stage; assert-after-bulk-answer.sql must pass
 #
-# Every batch or check that prints "SQL query failed" fails the run.
+# A check exits with 0 only when the database has no unfixed errors left. Every batch or check that
+# prints "SQL query failed" fails the run.
 #
 # Assertion files are ordinary SQL batches: a false condition inserts a duplicate key into
 # nxdbmgr_check_assert, which fails the statement (see baseline.sql).
@@ -40,7 +43,7 @@ while getopts "d:H:U:b:kh" opt; do
       U) DBUSER="$OPTARG" ;;
       b) NXDBMGR="$OPTARG" ;;
       k) KEEP=1 ;;
-      *) sed -n '2,24p' "$0"; exit 2 ;;
+      *) sed -n '2,27p' "$0"; exit 2 ;;
    esac
 done
 
@@ -102,16 +105,17 @@ run_batch()
    [ $rc -eq 0 ] || fail "batch $1 exited with $rc"
 }
 
-# run_check <log name> [nxdbmgr options...]
-# Every check must exit 0 and run to completion; an aborted check is a harness failure even
-# when the defect it hit would have been reported later.
+# run_check <log name> <expected exit code> [nxdbmgr options...]
+# Every check must run to completion; an aborted check is a harness failure even when the defect
+# it hit would have been reported later.
 run_check()
 {
    local name="$1"
-   shift
+   local expected="$2"
+   shift 2
    "$NXDBMGR" -c "$CONF" -q "$@" check > "$WORK/$name.log" 2>&1
    local rc=$?
-   [ $rc -eq 0 ] || fail "check '$name' exited with $rc (see $WORK/$name.log)"
+   [ $rc -eq $expected ] || fail "check '$name' exited with $rc, expected $expected (see $WORK/$name.log)"
    grep -q "Database check aborted" "$WORK/$name.log" && fail "check '$name' was aborted (see $WORK/$name.log)"
    grep -q "Database check completed" "$WORK/$name.log" || fail "check '$name' did not complete (see $WORK/$name.log)"
    if grep -q "SQL query failed" "$WORK/$name.log"; then
@@ -119,7 +123,7 @@ run_check()
    fi
 }
 
-# run_interactive_check <log name> <answer>...
+# run_interactive_check <log name> <expected exit code> <answer>...
 # Runs a check without forced confirmation and feeds one answer line per prompt. A prompt that
 # finds no answer left reads end of file, which nxdbmgr treats as "Skip", and the final commit
 # prompt then rolls back, so a prompt sequence that differs from the expected one fails the
@@ -127,10 +131,11 @@ run_check()
 run_interactive_check()
 {
    local name="$1"
-   shift
+   local expected="$2"
+   shift 2
    printf '%s\n' "$@" | "$NXDBMGR" -c "$CONF" -q check > "$WORK/$name.log" 2>&1
    local rc=$?
-   [ $rc -eq 0 ] || fail "check '$name' exited with $rc (see $WORK/$name.log)"
+   [ $rc -eq $expected ] || fail "check '$name' exited with $rc, expected $expected (see $WORK/$name.log)"
    grep -q "Database check aborted" "$WORK/$name.log" && fail "check '$name' was aborted (see $WORK/$name.log)"
    grep -q "Database check completed" "$WORK/$name.log" || fail "check '$name' did not complete (see $WORK/$name.log)"
    if grep -q "SQL query failed" "$WORK/$name.log"; then
@@ -170,27 +175,37 @@ echo "Step 1: init"
 
 echo "Step 2: baseline"
 run_batch "$FIXTURES/baseline.sql" baseline
-run_check baseline-forced -f
-run_check baseline-clean -E
+run_check baseline-forced 0 -f
+run_check baseline-clean 0 -E
 assert_clean baseline-clean
 
-echo "Step 3: inject defects"
+echo "Step 3: inject defects, stop at first error"
 run_batch "$FIXTURES/inject-defects.sql" inject
-run_check first -f
+"$NXDBMGR" -c "$CONF" -q -E check > "$WORK/stop.log" 2>&1
+rc=$?
+[ $rc -eq 1 ] || fail "check 'stop' exited with $rc, expected 1 (see $WORK/stop.log)"
+grep -q "Check stopped at first error found" "$WORK/stop.log" || fail "check 'stop' did not stop at first error (see $WORK/stop.log)"
+grep -q "Database check aborted" "$WORK/stop.log" || fail "check 'stop' did not report abort (see $WORK/stop.log)"
+grep -q "SQL query failed" "$WORK/stop.log" && fail "check 'stop' had a failed SQL query (see $WORK/stop.log)"
+[ "$(grep -c '(Yes/No.*) N$' "$WORK/stop.log")" -eq 1 ] || fail "check 'stop' did not stop at first prompt (see $WORK/stop.log)"
+run_batch "$FIXTURES/assert-after-stop.sql" assert-stop
+
+echo "Step 4: forced repair"
+run_check first 1 -f
 assert_fragments first "$FIXTURES/expected-first-run.txt" present
 assert_fragments first "$FIXTURES/unexpected-first-run.txt" absent
 run_batch "$FIXTURES/assert-after-first-run.sql" assert-first
 
-echo "Step 4: cleanup report-only defects"
+echo "Step 5: cleanup report-only defects"
 run_batch "$FIXTURES/cleanup-report-only.sql" cleanup
-run_check final -E
+run_check final 0 -E
 assert_clean final
 run_batch "$FIXTURES/assert-after-cleanup.sql" assert-final
 
-echo "Step 5: bulk answer scope"
+echo "Step 6: bulk answer scope"
 run_batch "$FIXTURES/inject-bulk-answer.sql" inject-bulk
-# Prompts: link node 990002 (All), delete node 999990 (No), commit (Yes)
-run_interactive_check bulk All No Yes
+# Prompts: link node 990002 (All), delete node 999990 (No), commit (Yes); node 999990 is left unfixed
+run_interactive_check bulk 1 All No Yes
 grep -qF 'Unlinked node object "bulk-cannot-relink" [999990]. Delete it?' "$WORK/bulk.log" || fail "delete prompt for node 999990 not shown (see $WORK/bulk.log)"
 grep -qF 'Unlinked node object "bulk-cannot-relink" [999990]. Delete it? (Yes/No/All/Skip) Y' "$WORK/bulk.log" && fail "delete prompt for node 999990 answered by bulk answer to link prompt (see $WORK/bulk.log)"
 run_batch "$FIXTURES/assert-after-bulk-answer.sql" assert-bulk
