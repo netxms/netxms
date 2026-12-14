@@ -98,6 +98,7 @@ NXSL_VariableSystem::NXSL_VariableSystem(NXSL_VM *vm, NXSL_VariableSystemType ty
    m_restorePointCount = 0;
    m_restorePointCapacity = NXSL_VS_INLINE_RESTORE_POINTS;
    m_restorePoints = m_inlineRestorePoints;
+   m_base = nullptr;
 }
 
 /**
@@ -127,7 +128,7 @@ NXSL_VariableSystem::~NXSL_VariableSystem()
 }
 
 /**
- * Clear variable system
+ * Clear variable system (destroy all variables and detach from base variable system without copying variables from it)
  */
 void NXSL_VariableSystem::clear()
 {
@@ -138,6 +139,36 @@ void NXSL_VariableSystem::clear()
    MemFreeAndNull(m_index);
    m_indexSize = 0;
    m_pool.clear();
+   m_base = nullptr;
+}
+
+/**
+ * Create copy of variable from base variable system. Returns nullptr if there is no such variable in the base.
+ */
+NXSL_Variable *NXSL_VariableSystem::copyFromBase(const NXSL_Identifier& name)
+{
+   NXSL_Variable *v = m_base->find(name);
+   return (v != nullptr) ? create(v->getName(), m_vm->createValue(v->getValue())) : nullptr;
+}
+
+/**
+ * Detach from base variable system. Copies of all variables from the base that were not copied yet are created
+ * in this variable system, so that set of variables that can be found does not change.
+ */
+void NXSL_VariableSystem::detachFromBase()
+{
+   if (m_base == nullptr)
+      return;
+
+   NXSL_VariableSystem *base = m_base;
+   m_base = nullptr;
+   for(int i = 0; i < base->m_count; i++)
+   {
+      NXSL_Variable *v = base->m_variables[i];
+      // Second check skips variable hidden by more recently created variable with same name
+      if ((find(v->getName()) == nullptr) && (base->find(v->getName()) == v))
+         create(v->getName(), m_vm->createValue(v->getValue()));
+   }
 }
 
 /**
@@ -199,6 +230,7 @@ void NXSL_VariableSystem::addAll(const NXSL_ValueHashMap<NXSL_Identifier>& src)
 
 /**
  * Find variable by name. If there are variables with same name, most recently created one is returned.
+ * Variable that is found only in base variable system is copied from there.
  */
 NXSL_Variable *NXSL_VariableSystem::find(const NXSL_Identifier& name)
 {
@@ -210,16 +242,17 @@ NXSL_Variable *NXSL_VariableSystem::find(const NXSL_Identifier& name)
          if (m_index[i]->m_name.equals(name))
             return m_index[i];
       }
-      return nullptr;
    }
-
-   for(int i = m_count - 1; i >= 0; i--)
+   else
    {
-      NXSL_Variable *v = m_variables[i];
-      if ((v->m_name.length == name.length) && (v->m_name.value[0] == name.value[0]) && !memcmp(v->m_name.value, name.value, name.length))
-         return v;
+      for(int i = m_count - 1; i >= 0; i--)
+      {
+         NXSL_Variable *v = m_variables[i];
+         if ((v->m_name.length == name.length) && (v->m_name.value[0] == name.value[0]) && !memcmp(v->m_name.value, name.value, name.length))
+            return v;
+      }
    }
-   return nullptr;
+   return (m_base != nullptr) ? copyFromBase(name) : nullptr;
 }
 
 /**
@@ -264,10 +297,13 @@ NXSL_Variable *NXSL_VariableSystem::create(const NXSL_Identifier& name, NXSL_Val
 }
 
 /**
- * Remove variable
+ * Remove variable. Variable system is detached from base variable system, because variable
+ * with given name would be found there again otherwise.
  */
 void NXSL_VariableSystem::remove(const NXSL_Identifier& name)
 {
+   detachFromBase();
+
    NXSL_Variable *v = find(name);
    if (v == nullptr)
       return;

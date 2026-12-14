@@ -576,6 +576,89 @@ static void TestVariableSystem()
    delete clone;
    EndTest();
 
+   StartTest(_T("Variable system - base variable system"));
+   NXSL_VariableSystem *derived = new NXSL_VariableSystem(&vm, NXSL_VariableSystemType::GLOBAL);
+   derived->setBase(vs);
+   AssertNull(derived->find("var1"));
+   NXSL_Variable *copy = derived->find("var3");
+   AssertNotNull(copy);
+   AssertTrue(copy != variables[3]);
+   AssertTrue(derived->find("var3") == copy);
+   copy->setValue(vm.createValue(static_cast<int32_t>(-3)));
+   derived->create("own", vm.createValue(static_cast<int32_t>(1)));
+   AssertNull(vs->find("own"));
+   for(int i = 0; i < VARIABLE_TEST_COUNT; i++)
+   {
+      snprintf(name, 32, "var%d", i);
+      NXSL_Variable *v = derived->find(name);
+      if (i % 3 == 0)
+      {
+         AssertNotNull(v);
+         AssertTrue(v != variables[i]);
+         AssertEquals(v->getValue()->getValueAsInt32(), (i == 3) ? -3 : i);
+      }
+      else
+      {
+         AssertNull(v);
+      }
+   }
+   AssertTrue(derived->find("var3") == copy);
+   CheckVariables(vs, variables, VARIABLE_TEST_COUNT, 3);   // Base variable system should not be changed
+   delete derived;
+
+   // After detach all variables of the base are still found, but are independent from it
+   derived = new NXSL_VariableSystem(&vm, NXSL_VariableSystemType::GLOBAL);
+   derived->setBase(vs);
+   derived->find("var6")->setValue(vm.createValue(static_cast<int32_t>(-6)));
+   derived->detachFromBase();
+   position = 0;
+   derived->forEach(
+      [&position] (const NXSL_Identifier& n, NXSL_Value *value) -> void
+      {
+         position++;
+      });
+   AssertEquals(position, (VARIABLE_TEST_COUNT + 2) / 3);
+   AssertEquals(derived->find("var6")->getValue()->getValueAsInt32(), -6);
+   vs->create("created-after-detach", vm.createValue(static_cast<int32_t>(1)));
+   AssertNull(derived->find("created-after-detach"));
+   vs->remove("created-after-detach");
+   AssertEquals(derived->find("var9")->getValue()->getValueAsInt32(), 9);
+   delete derived;
+
+   // Removed variable should not be found again in the base
+   derived = new NXSL_VariableSystem(&vm, NXSL_VariableSystemType::GLOBAL);
+   derived->setBase(vs);
+   derived->remove("var12");
+   AssertNull(derived->find("var12"));
+   AssertEquals(derived->find("var15")->getValue()->getValueAsInt32(), 15);
+   AssertNotNull(vs->find("var12"));
+
+   // Clear removes link to the base
+   derived->setBase(vs);
+   AssertNotNull(derived->find("var12"));
+   derived->clear();
+   AssertNull(derived->find("var12"));
+   AssertNull(derived->find("var15"));
+   delete derived;
+
+   // Only most recently created of base variables with same name is visible
+   vs->create("duplicate", vm.createValue(static_cast<int32_t>(1)));
+   vs->create("duplicate", vm.createValue(static_cast<int32_t>(2)));
+   derived = new NXSL_VariableSystem(&vm, NXSL_VariableSystemType::GLOBAL);
+   derived->setBase(vs);
+   AssertEquals(derived->find("duplicate")->getValue()->getValueAsInt32(), 2);
+   derived->clear();
+   derived->setBase(vs);
+   derived->detachFromBase();
+   AssertEquals(derived->find("duplicate")->getValue()->getValueAsInt32(), 2);
+   derived->remove("duplicate");
+   AssertNull(derived->find("duplicate"));
+   delete derived;
+   vs->remove("duplicate");
+   vs->remove("duplicate");
+   CheckVariables(vs, variables, VARIABLE_TEST_COUNT, 3);
+   EndTest();
+
    StartTest(_T("Variable system - clear"));
    vs->clear();
    AssertNull(vs->find("var0"));
@@ -678,6 +761,132 @@ static void TestLocalVariables()
    EndTest();
 }
 
+/**
+ * Script that changes global variables and values of constants set before run and creates new global variable.
+ * Returns number below 100 if global variable or constant does not have original value at start.
+ */
+static const char *s_globalVariablesScript =
+   "function readCounter() { return counter; }\n"
+   "if ($1 == -1) return (RUN_CONSTANT == null) ? -1 : RUN_CONSTANT + LIMIT;\n"
+   "if (counter != 10) return 1;\n"
+   "if (list.size != 2) return 2;\n"
+   "if (map[\"key\"] != \"value\" or map.size != 1) return 3;\n"
+   "if (LIMIT != 5) return 4;\n"
+   "if (LIMITS.size != 2) return 5;\n"
+   "counter++;\n"
+   "counter = counter + $1;\n"
+   "if (readCounter() != 11 + $1) return 6;\n"
+   "list.append(3);\n"
+   "list[10] = 4;\n"
+   "map[\"key\"] = \"changed\";\n"
+   "map[\"new\"] = 1;\n"
+   "LIMITS.append(100);\n"
+   "if (LIMITS.size != 3) return 7;\n"
+   "global scriptGlobal = 42;\n"
+   "return 100 + counter;\n";
+
+/**
+ * Check that global variables set before run have their original values
+ */
+static void CheckOriginalGlobalVariables(NXSL_VM *vm)
+{
+   AssertEquals(vm->findGlobalVariable("counter")->getValue()->getValueAsInt32(), 10);
+   AssertEquals(vm->findGlobalVariable("list")->getValue()->getValueAsArray()->size(), 2);
+   NXSL_HashMap *map = vm->findGlobalVariable("map")->getValue()->getValueAsHashMap();
+   AssertEquals(map->size(), 1);
+   AssertEquals(map->get(_T("key"))->getValueAsCString(), _T("value"));
+   AssertEquals(vm->findGlobalVariable("untouched")->getValue()->getValueAsInt32(), 7);
+   AssertNull(vm->findGlobalVariable("scriptGlobal"));
+   AssertNull(vm->findGlobalVariable("$ARGS"));
+}
+
+/**
+ * Run script for test of global variables and constants, returns script result
+ */
+static int32_t RunGlobalVariablesScript(NXSL_VM *vm, int32_t argument, NXSL_VariableSystem **globals, NXSL_VariableSystem *constants)
+{
+   NXSL_Value *arg = vm->createValue(argument);
+   bool success = vm->run(1, &arg, globals, nullptr, constants);
+   if (!success)
+      WriteToTerminalEx(_T("\n   Script error: %s\n"), vm->getErrorText());
+   AssertTrue(success);
+   AssertNotNull(vm->getResult());
+   return vm->getResult()->getValueAsInt32();
+}
+
+/**
+ * Test global variables and constants set before run: script can change them, but each run should start with original values
+ */
+static void TestGlobalVariablesAndConstants()
+{
+   StartTest(_T("Global variables and constants set before run"));
+
+   NXSL_CompilationDiagnostic compileDiag;
+   NXSL_VM *vm = NXSLCompileAndCreateVM(s_globalVariablesScript, new NXSL_Environment(), &compileDiag);
+   if (vm == nullptr)
+      WriteToTerminalEx(_T("\n   Compilation error: %s\n"), compileDiag.errorText.cstr());
+   AssertNotNull(vm);
+
+   vm->setGlobalVariable("counter", vm->createValue(static_cast<int32_t>(10)));
+   NXSL_Array *list = new NXSL_Array(vm);
+   list->append(vm->createValue(static_cast<int32_t>(1)));
+   list->append(vm->createValue(static_cast<int32_t>(2)));
+   vm->setGlobalVariable("list", vm->createValue(list));
+   NXSL_HashMap *map = new NXSL_HashMap(vm);
+   map->set(_T("key"), vm->createValue(_T("value")));
+   vm->setGlobalVariable("map", vm->createValue(map));
+   vm->setGlobalVariable("untouched", vm->createValue(static_cast<int32_t>(7)));
+   AssertTrue(vm->addConstant("LIMIT", vm->createValue(static_cast<int32_t>(5))));
+   NXSL_Array *limits = new NXSL_Array(vm);
+   limits->append(vm->createValue(static_cast<int32_t>(1)));
+   limits->append(vm->createValue(static_cast<int32_t>(2)));
+   AssertTrue(vm->addConstant("LIMITS", vm->createValue(limits)));
+
+   for(int i = 0; i < 3; i++)
+   {
+      AssertEquals(RunGlobalVariablesScript(vm, i, nullptr, nullptr), 111 + i);
+      CheckOriginalGlobalVariables(vm);
+   }
+
+   // Caller gets global variables as they are at the end of run, including those not accessed by the script
+   for(int i = 0; i < 3; i++)
+   {
+      NXSL_VariableSystem *globals = nullptr;
+      AssertEquals(RunGlobalVariablesScript(vm, i, &globals, nullptr), 111 + i);
+      AssertNotNull(globals);
+      AssertEquals(globals->find("counter")->getValue()->getValueAsInt32(), 11 + i);
+      AssertEquals(globals->find("list")->getValue()->getValueAsArray()->size(), 4);
+      AssertEquals(globals->find("map")->getValue()->getValueAsHashMap()->size(), 2);
+      AssertEquals(globals->find("untouched")->getValue()->getValueAsInt32(), 7);
+      AssertEquals(globals->find("scriptGlobal")->getValue()->getValueAsInt32(), 42);
+      delete globals;
+      CheckOriginalGlobalVariables(vm);
+   }
+
+   // Constants passed to run are defined only for that run and do not replace existing constants
+   NXSL_VariableSystem *constants = new NXSL_VariableSystem(vm, NXSL_VariableSystemType::CONSTANT);
+   constants->create("RUN_CONSTANT", vm->createValue(static_cast<int32_t>(77)));
+   constants->create("LIMIT", vm->createValue(static_cast<int32_t>(500)));
+   AssertEquals(RunGlobalVariablesScript(vm, -1, nullptr, constants), 82);
+   delete constants;
+   AssertEquals(RunGlobalVariablesScript(vm, -1, nullptr, nullptr), -1);
+   AssertEquals(RunGlobalVariablesScript(vm, 0, nullptr, nullptr), 111);
+   CheckOriginalGlobalVariables(vm);
+
+   // Global variable changed or removed between runs
+   vm->setGlobalVariable("counter", vm->createValue(static_cast<int32_t>(11)));
+   AssertEquals(RunGlobalVariablesScript(vm, 0, nullptr, nullptr), 1);
+   vm->removeGlobalVariable("counter");
+   AssertNull(vm->findGlobalVariable("counter"));
+   AssertEquals(RunGlobalVariablesScript(vm, 0, nullptr, nullptr), 1);
+   vm->setGlobalVariable("counter", vm->createValue(static_cast<int32_t>(10)));
+   AssertEquals(RunGlobalVariablesScript(vm, 5, nullptr, nullptr), 116);
+   CheckOriginalGlobalVariables(vm);
+
+   delete vm;
+   EndTest();
+}
+
 int main(int argc, char *argv[])
 {
    InitNetXMSProcess(true);
@@ -715,6 +924,7 @@ int main(int argc, char *argv[])
    TestStdlib();
    TestVariableSystem();
    TestLocalVariables();
+   TestGlobalVariablesAndConstants();
    RunTestScript(_T("addr.nxsl"));
    RunTestScript(_T("arrays.nxsl"));
    RunTestScript(_T("base64.nxsl"));

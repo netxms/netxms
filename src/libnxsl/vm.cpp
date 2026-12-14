@@ -238,7 +238,7 @@ NXSL_VM::NXSL_VM(NXSL_Environment *env, NXSL_Storage *storage) : NXSL_ValueManag
    m_expressionVariables = nullptr;
    m_exportedExpressionVariables = nullptr;
    m_contextVariables = nullptr;
-   m_spareLocalVariablesCount = 0;
+   m_spareVariableSystemCount = 0;
    m_context = nullptr;
    m_securityContext = nullptr;
    m_subLevel = 0;    // Level of current subroutine
@@ -280,8 +280,8 @@ NXSL_VM::~NXSL_VM()
    delete m_localVariables;
    delete m_expressionVariables;
    delete m_contextVariables;
-   for(int i = 0; i < m_spareLocalVariablesCount; i++)
-      delete m_spareLocalVariables[i];
+   for(int i = 0; i < m_spareVariableSystemCount; i++)
+      delete m_spareVariableSystems[i];
    destroyValue(m_context);
    delete m_securityContext;
 
@@ -305,28 +305,32 @@ EnumerationCallbackResult NXSL_VM::createConstantsCallback(const void *key, void
 }
 
 /**
- * Get empty local variable system (one kept for reuse if available)
+ * Get empty variable system of given type (one kept for reuse if available)
  */
-NXSL_VariableSystem *NXSL_VM::createLocalVariables()
+NXSL_VariableSystem *NXSL_VM::createVariableSystem(NXSL_VariableSystemType type)
 {
-   if (m_spareLocalVariablesCount > 0)
-      return m_spareLocalVariables[--m_spareLocalVariablesCount];
-   return new NXSL_VariableSystem(this, NXSL_VariableSystemType::LOCAL);
+   if (m_spareVariableSystemCount > 0)
+   {
+      NXSL_VariableSystem *variables = m_spareVariableSystems[--m_spareVariableSystemCount];
+      variables->m_type = type;
+      return variables;
+   }
+   return new NXSL_VariableSystem(this, type);
 }
 
 /**
- * Destroy all variables in local variable system that is no longer needed and keep it for reuse,
- * so that function call does not need memory allocation for local variables. Variable references
- * in instructions should be already restored. Variable system is always deleted if built with
- * address sanitizer, so that use of variable after this call is detected.
+ * Destroy all variables in variable system that is no longer needed and keep it for reuse,
+ * so that function call or script run does not need memory allocation for variable system.
+ * Variable references in instructions should be already restored. Variable system is always
+ * deleted if built with address sanitizer, so that use of variable after this call is detected.
  */
-void NXSL_VM::destroyLocalVariables(NXSL_VariableSystem *variables)
+void NXSL_VM::destroyVariableSystem(NXSL_VariableSystem *variables)
 {
 #if !WITH_ADDRESS_SANITIZER
-   if (m_spareLocalVariablesCount < MAX_SPARE_LOCAL_VARIABLE_SYSTEMS)
+   if (m_spareVariableSystemCount < MAX_SPARE_VARIABLE_SYSTEMS)
    {
       variables->clear();
-      m_spareLocalVariables[m_spareLocalVariablesCount++] = variables;
+      m_spareVariableSystems[m_spareVariableSystemCount++] = variables;
       return;
    }
 #endif
@@ -449,19 +453,31 @@ bool NXSL_VM::run(const ObjectRefArray<NXSL_Value>& args, NXSL_VariableSystem **
    m_catchStack.reset();
    m_argvIndex = -1;
 
-   // Preserve original global variables and constants
-   NXSL_VariableSystem *savedGlobals = new NXSL_VariableSystem(this, m_globalVariables);
-   NXSL_VariableSystem *savedConstants = (m_constants != nullptr) ? new NXSL_VariableSystem(this, m_constants) : nullptr;
-   if (constants != nullptr)
+   // Preserve original global variables and constants: script works with variable systems that are
+   // based on original ones and get copy of original variable or constant when it is first accessed.
+   // If global variables should be passed to caller after run, all of them are copied in advance.
+   NXSL_VariableSystem *savedGlobals = m_globalVariables;
+   if (globals != nullptr)
    {
-      if (m_constants == nullptr)
-         m_constants = new NXSL_VariableSystem(this, NXSL_VariableSystemType::CONSTANT);
-      m_constants->merge(constants);
+      m_globalVariables = new NXSL_VariableSystem(this, savedGlobals);
+   }
+   else
+   {
+      m_globalVariables = createVariableSystem(NXSL_VariableSystemType::GLOBAL);
+      m_globalVariables->setBase(savedGlobals);
+   }
+   NXSL_VariableSystem *savedConstants = m_constants;
+   if ((savedConstants != nullptr) || (constants != nullptr))
+   {
+      m_constants = createVariableSystem(NXSL_VariableSystemType::CONSTANT);
+      m_constants->setBase(savedConstants);
+      if (constants != nullptr)
+         m_constants->merge(constants);
    }
 
    // Create local variable system for main() and bind arguments
    NXSL_Array *argsArray = new NXSL_Array(this);
-   m_localVariables = createLocalVariables();
+   m_localVariables = createVariableSystem(NXSL_VariableSystemType::LOCAL);
    for(int i = 0; i < args.size(); i++)
    {
       argsArray->set(i + 1, createValue(args.get(i)));
@@ -553,13 +569,14 @@ resume:
 
    // Restore global variables
    if (globals == nullptr)
-	   delete m_globalVariables;
-	else
-		*globals = m_globalVariables;
+      destroyVariableSystem(m_globalVariables);
+   else
+      *globals = m_globalVariables;
    m_globalVariables = savedGlobals;
 
-	// Restore constants
-   delete m_constants;
+   // Restore constants
+   if (m_constants != nullptr)
+      destroyVariableSystem(m_constants);
    m_constants = savedConstants;
 
    // Cleanup
@@ -584,7 +601,7 @@ resume:
       if (variableSystem != nullptr)
       {
          variableSystem->restoreVariableReferences(&m_instructionSet);
-         destroyLocalVariables(variableSystem);
+         destroyVariableSystem(variableSystem);
       }
 
       m_codeStack.pop();
@@ -594,7 +611,7 @@ resume:
    while((p = m_catchStack.pop()) != nullptr)
       delete p;
 
-   destroyLocalVariables(m_localVariables);
+   destroyVariableSystem(m_localVariables);
    m_localVariables = nullptr;
    delete_and_null(m_expressionVariables);
 
@@ -622,7 +639,7 @@ bool NXSL_VM::unwind()
       m_expressionVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
 
       m_localVariables->restoreVariableReferences(&m_instructionSet);
-      destroyLocalVariables(m_localVariables);
+      destroyVariableSystem(m_localVariables);
       m_localVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
 
       m_codeStack.pop();
@@ -1769,7 +1786,7 @@ void NXSL_VM::execute()
             if (savedLocals != nullptr)
             {
                m_localVariables->restoreVariableReferences(&m_instructionSet);
-               destroyLocalVariables(m_localVariables);
+               destroyVariableSystem(m_localVariables);
                m_localVariables = savedLocals;
             }
 
@@ -3131,7 +3148,7 @@ void NXSL_VM::callFunction(int nArgCount)
       m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
       m_codeStack.push(m_localVariables);
       m_localVariables->restoreVariableReferences(&m_instructionSet);
-      m_localVariables = createLocalVariables();
+      m_localVariables = createVariableSystem(NXSL_VariableSystemType::LOCAL);
       m_codeStack.push(m_expressionVariables);
       if (m_expressionVariables != nullptr)
       {
