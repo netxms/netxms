@@ -690,7 +690,7 @@ shared_ptr<NetObj> NXCORE_EXPORTABLE FindObjectByNameOrId(json_t *parent, const 
  * Removes content between <think> and </think> tags (case-insensitive).
  * Handles multiple thinking blocks and trims leading whitespace after removal.
  */
-static char *StripThinkingTags(const char *input)
+char *StripThinkingTags(const char *input)
 {
    if (input == nullptr)
       return nullptr;

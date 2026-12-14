@@ -82,6 +82,8 @@ import org.netxms.client.agent.config.AgentConfigurationHandle;
 import org.netxms.client.ai.AiTask;
 import org.netxms.client.ai.AiTool;
 import org.netxms.client.ai.AiSkill;
+import org.netxms.client.ai.AiChatHistory;
+import org.netxms.client.ai.AiChatInfo;
 import org.netxms.client.ai.AiChatResponse;
 import org.netxms.client.ai.AiDisabledItem;
 import org.netxms.client.ai.AiToolCall;
@@ -17848,6 +17850,77 @@ public class NXCSession
    {
       final NXCPMessage msg = newMessage(NXCPCodes.CMD_DELETE_AI_ASSISTANT_CHAT);
       msg.setFieldUInt32(NXCPCodes.VID_CHAT_ID, chatId);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Get saved AI assistant chats of current user, most recently updated first.
+    *
+    * @return list of saved chats
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<AiChatInfo> getAiAssistantChats() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_AI_ASSISTANT_CHATS);
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<AiChatInfo> chats = new ArrayList<>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 10)
+         chats.add(new AiChatInfo(response, fieldId));
+      return chats;
+   }
+
+   /**
+    * Get history of saved AI assistant chat (user prompts and final answers of assistant). Chat can be continued by sending
+    * new messages with given chat ID.
+    *
+    * @param chatId chat ID
+    * @return chat history
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public AiChatHistory getAiAssistantChatHistory(long chatId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_AI_ASSISTANT_CHAT_HISTORY);
+      msg.setFieldUInt32(NXCPCodes.VID_CHAT_ID, chatId);
+      sendMessage(msg);
+      return new AiChatHistory(waitForRCC(msg.getMessageId()));
+   }
+
+   /**
+    * Rename saved AI assistant chat.
+    *
+    * @param chatId chat ID
+    * @param title new title
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void renameAiAssistantChat(long chatId, String title) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_UPDATE_AI_ASSISTANT_CHAT);
+      msg.setFieldUInt32(NXCPCodes.VID_CHAT_ID, chatId);
+      msg.setField(NXCPCodes.VID_TITLE, title);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Pin or unpin saved AI assistant chat. Pinned chats are not deleted when retention time expires.
+    *
+    * @param chatId chat ID
+    * @param pinned true to pin chat
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void setAiAssistantChatPinned(long chatId, boolean pinned) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_UPDATE_AI_ASSISTANT_CHAT);
+      msg.setFieldUInt32(NXCPCodes.VID_CHAT_ID, chatId);
+      msg.setField(NXCPCodes.VID_IS_PINNED, pinned);
       sendMessage(msg);
       waitForRCC(msg.getMessageId());
    }

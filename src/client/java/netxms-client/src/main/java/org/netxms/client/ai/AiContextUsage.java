@@ -41,6 +41,30 @@ public class AiContextUsage
    }
 
    /**
+    * Create context usage object from token counts.
+    *
+    * @param tokens number of tokens occupied in context window
+    * @param window context window size or 0 if unknown
+    * @return context usage object or null if no tokens were used
+    */
+   public static AiContextUsage create(long tokens, int window)
+   {
+      if (tokens == 0)
+         return null;
+      AiContextUsage usage = new AiContextUsage();
+      usage.tokens = tokens;
+      usage.window = window;
+      return usage;
+   }
+
+   /**
+    * Create empty context usage object.
+    */
+   private AiContextUsage()
+   {
+   }
+
+   /**
     * Create context usage object from NXCP message.
     *
     * @param msg NXCP message

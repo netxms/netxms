@@ -619,7 +619,10 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_GET_AGENT_LOG_FILE"),
       _T("CMD_GET_FIRMWARE_PLATFORMS"),
       _T("CMD_GET_LINK_LAYER_NEIGHBORS"),
-      _T("CMD_MOVE_OBJECT")
+      _T("CMD_MOVE_OBJECT"),
+      _T("CMD_GET_AI_ASSISTANT_CHATS"),
+      _T("CMD_GET_AI_ASSISTANT_CHAT_HISTORY"),
+      _T("CMD_UPDATE_AI_ASSISTANT_CHAT")
    };
    static const TCHAR *reportingMessageNames[] =
    {
@@ -635,7 +638,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_RS_DEPLOY_REPORT_PACKAGE")
    };
 
-   if ((code >= CMD_LOGIN) && (code <= CMD_MOVE_OBJECT))
+   if ((code >= CMD_LOGIN) && (code <= CMD_UPDATE_AI_ASSISTANT_CHAT))
    {
       _tcscpy(buffer, messageNames[code - CMD_LOGIN]);
    }

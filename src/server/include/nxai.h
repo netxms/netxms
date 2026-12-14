@@ -832,6 +832,38 @@ struct AIChatMessageInfo
 };
 
 /**
+ * Summary of saved chat
+ */
+struct AIChatSummary
+{
+   uint32_t id;
+   uint32_t incidentId;
+   bool pinned;
+   time_t creationTime;
+   time_t lastUpdateTime;
+   AIContextUsage contextUsage;
+   wchar_t title[256];
+
+   void fillMessage(NXCPMessage *msg, uint32_t baseId) const;
+};
+
+/**
+ * Message of saved chat as shown to user (prompts and final answers)
+ */
+struct AIChatHistoryMessage
+{
+   time_t timestamp;
+   bool prompt;
+   std::string text;
+
+   AIChatHistoryMessage(time_t _timestamp, bool _prompt, const char *_text) : text(_text)
+   {
+      timestamp = _timestamp;
+      prompt = _prompt;
+   }
+};
+
+/**
  * Chat flags (stored in ai_chats.flags)
  */
 #define AI_CHAT_VISUALIZATIONS   0x0001   // visualization output is enabled
@@ -1176,6 +1208,26 @@ uint32_t NXCORE_EXPORTABLE ClearAIAssistantChat(uint32_t chatId, uint32_t userId
  * Delete chat
  */
 uint32_t NXCORE_EXPORTABLE DeleteAIAssistantChat(uint32_t chatId, uint32_t userId);
+
+/**
+ * Get saved chats of given user, most recently updated first
+ */
+uint32_t NXCORE_EXPORTABLE GetAIAssistantChats(uint32_t userId, std::vector<AIChatSummary> *chats);
+
+/**
+ * Get summary and visible messages (prompts and final answers) of saved chat
+ */
+uint32_t NXCORE_EXPORTABLE GetAIAssistantChatHistory(uint32_t chatId, uint32_t userId, AIChatSummary *summary, std::vector<AIChatHistoryMessage> *messages);
+
+/**
+ * Set title of saved chat
+ */
+uint32_t NXCORE_EXPORTABLE RenameAIAssistantChat(uint32_t chatId, uint32_t userId, const wchar_t *title);
+
+/**
+ * Pin or unpin saved chat (pinned chats are not deleted by retention)
+ */
+uint32_t NXCORE_EXPORTABLE SetAIAssistantChatPinned(uint32_t chatId, uint32_t userId, bool pinned);
 
 /**
  * Send single independent query to AI assistant

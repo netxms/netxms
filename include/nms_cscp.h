@@ -781,6 +781,9 @@ __PACK_END__
 #define CMD_GET_FIRMWARE_PLATFORMS        0x023E
 #define CMD_GET_LINK_LAYER_NEIGHBORS      0x023F
 #define CMD_MOVE_OBJECT                   0x0240
+#define CMD_GET_AI_ASSISTANT_CHATS        0x0241
+#define CMD_GET_AI_ASSISTANT_CHAT_HISTORY 0x0242
+#define CMD_UPDATE_AI_ASSISTANT_CHAT      0x0243
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101
@@ -1894,6 +1897,7 @@ __PACK_END__
 #define VID_OS_HOSTNAME             ((uint32_t)1098)
 #define VID_ICMP_JITTER             ((uint32_t)1099)
 #define VID_SOURCE_KIND             ((uint32_t)1100)
+#define VID_IS_PINNED               ((uint32_t)1101)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)

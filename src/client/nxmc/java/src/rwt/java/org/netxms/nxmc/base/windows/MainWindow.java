@@ -1039,14 +1039,27 @@ public class MainWindow extends Window implements MessageAreaHolder
          }
       });
 
-      ToolItem clearItem = new ToolItem(toolbar, SWT.PUSH);
-      clearItem.setImage(SharedIcons.IMG_CLEAR_LOG);
-      clearItem.setToolTipText(i18n.tr("Clear chat history"));
-      clearItem.addSelectionListener(new SelectionAdapter() {
+      final Image historyImage = ResourceManager.getImage("icons/dates.png");
+      chatArea.addDisposeListener((e) -> historyImage.dispose());
+      ToolItem historyItem = new ToolItem(toolbar, SWT.PUSH);
+      historyItem.setImage(historyImage);
+      historyItem.setToolTipText(i18n.tr("Chat history"));
+      historyItem.addSelectionListener(new SelectionAdapter() {
          @Override
          public void widgetSelected(SelectionEvent e)
          {
-            aiChatWidget.clearChatSession();
+            aiChatWidget.showChatHistory();
+         }
+      });
+
+      ToolItem newChatItem = new ToolItem(toolbar, SWT.PUSH);
+      newChatItem.setImage(SharedIcons.IMG_ADD_OBJECT);
+      newChatItem.setToolTipText(i18n.tr("New chat"));
+      newChatItem.addSelectionListener(new SelectionAdapter() {
+         @Override
+         public void widgetSelected(SelectionEvent e)
+         {
+            aiChatWidget.startNewChat();
          }
       });
 

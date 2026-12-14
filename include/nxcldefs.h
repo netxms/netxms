@@ -737,6 +737,8 @@ enum SessionState
 #define NX_NOTIFY_OBJECT_RIGHTS_CHANGED       71
 #define NX_NOTIFY_COMPLIANCE_POLICY_CHANGED   72
 #define NX_NOTIFY_ASSESSMENT_FINDINGS_CHANGED 73
+#define NX_NOTIFY_AI_CHAT_CHANGED             74
+#define NX_NOTIFY_AI_CHAT_DELETED             75
 
 /**
  * Request completion codes

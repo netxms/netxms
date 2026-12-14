@@ -592,6 +592,9 @@ public class NXCPCodes
    public static final int CMD_GET_FIRMWARE_PLATFORMS = 0x023E;
    public static final int CMD_GET_LINK_LAYER_NEIGHBORS = 0x023F;
    public static final int CMD_MOVE_OBJECT = 0x0240;
+   public static final int CMD_GET_AI_ASSISTANT_CHATS = 0x0241;
+   public static final int CMD_GET_AI_ASSISTANT_CHAT_HISTORY = 0x0242;
+   public static final int CMD_UPDATE_AI_ASSISTANT_CHAT = 0x0243;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;
@@ -1697,6 +1700,7 @@ public class NXCPCodes
    public static final long VID_OS_HOSTNAME = 1098;
    public static final long VID_ICMP_JITTER = 1099;
    public static final long VID_SOURCE_KIND = 1100;
+   public static final long VID_IS_PINNED = 1101;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;

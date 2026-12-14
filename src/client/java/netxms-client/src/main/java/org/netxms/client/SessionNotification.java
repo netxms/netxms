@@ -114,6 +114,8 @@ public class SessionNotification
    public static final int OBJECT_RIGHTS_CHANGED = 1071;   // subcode: server rights generation
    public static final int COMPLIANCE_POLICY_CHANGED = 1072;
    public static final int ASSESSMENT_FINDINGS_CHANGED = 1073;   // subcode: object ID
+   public static final int AI_CHAT_CHANGED = 1074;   // subcode: chat ID
+   public static final int AI_CHAT_DELETED = 1075;   // subcode: chat ID
 
 	public static final int CUSTOM_MESSAGE = 2000;
    public static final int OBJECT_SYNC_COMPLETED = 2001;

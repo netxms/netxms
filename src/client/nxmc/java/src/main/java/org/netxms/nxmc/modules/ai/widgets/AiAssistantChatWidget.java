@@ -22,6 +22,7 @@ import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.function.LongConsumer;
 import org.commonmark.Extension;
 import org.commonmark.ext.autolink.AutolinkExtension;
 import org.commonmark.ext.footnotes.FootnotesExtension;
@@ -36,6 +37,7 @@ import org.commonmark.renderer.html.HtmlRenderer;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.util.IPropertyChangeListener;
+import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.browser.BrowserFunction;
@@ -54,14 +56,17 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.ProgressBar;
 import org.eclipse.swt.widgets.Text;
+import org.netxms.client.NXCException;
 import org.netxms.client.NXCSession;
 import org.netxms.client.SessionListener;
 import org.netxms.client.SessionNotification;
+import org.netxms.client.ai.AiChatHistory;
 import org.netxms.client.ai.AiChatResponse;
 import org.netxms.client.ai.AiContextUsage;
 import org.netxms.client.ai.AiToolCall;
 import org.netxms.client.ai.AiQuestion;
 import org.netxms.client.constants.ObjectStatus;
+import org.netxms.client.constants.RCC;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.nxmc.PreferenceStore;
 import org.netxms.nxmc.Registry;
@@ -70,6 +75,7 @@ import org.netxms.nxmc.base.views.View;
 import org.netxms.nxmc.localization.DateFormatFactory;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.ai.AiChatContext;
+import org.netxms.nxmc.modules.ai.dialogs.AiChatHistoryDialog;
 import org.netxms.nxmc.modules.objects.widgets.helpers.BaseObjectLabelProvider;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.resources.SharedIcons;
@@ -96,7 +102,9 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
 
    private NXCSession session;
    private View view;
-   private long chatId;
+   private volatile long chatId;
+   private LongConsumer chatChangeListener = null;
+   private int displayGeneration = 0; // incremented when chat display is reset, so that responses to earlier requests are discarded
    private long boundIncidentId;
    private boolean withContext;
    private Object context = null;
@@ -125,9 +133,14 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
 
       ChatMessage(boolean isUser, String content)
       {
+         this(isUser, content, System.currentTimeMillis());
+      }
+
+      ChatMessage(boolean isUser, String content, long timestamp)
+      {
          this.isUser = isUser;
          this.content = content;
-         this.timestamp = System.currentTimeMillis();
+         this.timestamp = timestamp;
       }
    }
 
@@ -345,8 +358,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
             }
          };
 
-         // Initialize with welcome message
-         addAssistantMessage(i18n.tr("Hello! I can help you with setting up your monitoring environment, day-to-day operations, and analyzing problems. Feel free to ask any questions!"));
+         addWelcomeMessage();
          updateBrowserContent();
       }
       else
@@ -459,6 +471,7 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
          {
             chatId = session.createAiAssistantChat(boundIncidentId);
             runInUIThread(() -> {
+               fireChatChanged();
                chatInput.setEnabled(true);
                if (focusInput)
                   chatInput.setFocus();
@@ -484,7 +497,16 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
       if (n.getSubCode() != chatId)
          return;
 
-      if (n.getCode() == SessionNotification.AI_QUESTION)
+      if (n.getCode() == SessionNotification.AI_CHAT_DELETED)
+      {
+         // Current chat was deleted from chat history (possibly in another session)
+         final long deletedChatId = n.getSubCode();
+         getDisplay().asyncExec(() -> {
+            if (!isDisposed() && (chatId == deletedChatId))
+               startNewChat();
+         });
+      }
+      else if (n.getCode() == SessionNotification.AI_QUESTION)
       {
          getDisplay().asyncExec(() -> displayQuestion((AiQuestion)n.getObject()));
       }
@@ -548,7 +570,10 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
       addUserMessage(message);
       chatInput.setEnabled(false);
       currentMessageId = addThinkingMessage();
-      String currentContext = buildContextString();
+      final long requestChatId = chatId;
+      final int requestGeneration = displayGeneration;
+      final String fullContext = buildContextString();
+      String currentContext = fullContext;
       if ((currentContext != null) && currentContext.equals(lastSentContext))
       {
          currentContext = null; // Context did not change since last query, no need to send it again
@@ -564,8 +589,31 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
          {
             try
             {
-               final AiChatResponse response = session.updateAiAssistantChat(chatId, message, contextString);
+               AiChatResponse r;
+               try
+               {
+                  r = session.updateAiAssistantChat(requestChatId, message, contextString);
+               }
+               catch(NXCException e)
+               {
+                  if (e.getErrorCode() != RCC.INVALID_CHAT_ID)
+                     throw e;
+
+                  // Chat does not exist on server anymore (server was restarted before first request in this chat, or chat was deleted),
+                  // continue in new chat
+                  logger.info("AI assistant chat " + requestChatId + " does not exist on server, sending message to new chat");
+                  long newChatId = session.createAiAssistantChat(boundIncidentId);
+                  if (chatId == requestChatId)
+                  {
+                     chatId = newChatId;
+                     runInUIThread(() -> fireChatChanged());
+                  }
+                  r = session.updateAiAssistantChat(newChatId, message, fullContext);
+               }
+               final AiChatResponse response = r;
                runInUIThread(() -> {
+                  if (isDisposed() || (displayGeneration != requestGeneration))
+                     return;
                   updateMessage(currentMessageId, response.getText());
                   currentMessageId = null;
                   updateContextUsage(response.getContextUsage());
@@ -574,6 +622,8 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
             catch(Exception e)
             {
                runInUIThread(() -> {
+                  if (isDisposed() || (displayGeneration != requestGeneration))
+                     return;
                   updateMessage(currentMessageId, "Error: " + getErrorMessage());
                   currentMessageId = null;
                });
@@ -593,6 +643,8 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
          protected void jobFinalize()
          {
             runInUIThread(() -> {
+               if (isDisposed() || (displayGeneration != requestGeneration))
+                  return;
                chatInput.setEnabled(true);
                chatInput.setFocus();
             });
@@ -676,20 +728,29 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
     */
    private void insertMessageHtml(String escapedMessage, boolean isUser, String messageId)
    {
+      chatContent.append(buildMessageHtml(escapedMessage, isUser, messageId));
+      updateBrowserContent();
+   }
+
+   /**
+    * Build HTML for message bubble
+    *
+    * @param escapedMessage message text already prepared for HTML display
+    * @param isUser true if this is a user message, false for assistant
+    * @param messageId unique identifier for the message (null for user messages)
+    * @return HTML for message bubble
+    */
+   private String buildMessageHtml(String escapedMessage, boolean isUser, String messageId)
+   {
       String messageClass = isUser ? "user-message" : "assistant-message";
       String bubbleClass = isUser ? "user-bubble" : "assistant-bubble";
       String sender = isUser ? i18n.tr("User") : i18n.tr("AI Assistant");
       String id = messageId != null ? " id='" + messageId + "'" : "";
-
-      String messageHtml = "<div class='message " + messageClass + "'>" +
-                          "<div class='bubble " + bubbleClass + "'" + id + ">" +
-                          "<div class='sender'>" + sender + "</div>" +
-                          escapedMessage +
-                          "</div></div>";
-
-      chatContent.append(messageHtml);
-
-      updateBrowserContent();
+      return "<div class='message " + messageClass + "'>" +
+             "<div class='bubble " + bubbleClass + "'" + id + ">" +
+             "<div class='sender'>" + sender + "</div>" +
+             escapedMessage +
+             "</div></div>";
    }
 
    /**
@@ -820,13 +881,23 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
    }
 
    /**
-    * Clear all chat messages and reset to initial state
+    * Add welcome message to the chat
     */
-   public void clearChat()
+   private void addWelcomeMessage()
    {
+      addAssistantMessage(i18n.tr("Hello! I can help you with setting up your monitoring environment, day-to-day operations, and analyzing problems. Feel free to ask any questions!"));
+   }
+
+   /**
+    * Remove all messages from chat display. Responses and questions related to earlier requests are discarded after that.
+    */
+   private void resetDisplay()
+   {
+      displayGeneration++;
       chatContent.setLength(0);
       messages.clear();
-      addAssistantMessage("Hello! I can help you with setting up your monitoring environment, day-to-day operations, and analyzing problems. Feel free to ask any questions!");
+      pendingQuestion = null;
+      currentMessageId = null;
       lastSentContext = null; // Force context resend on next query
       updateContextUsage(null);
    }
@@ -887,24 +958,112 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
    }
 
    /**
-    * Clear chat on the server and locally
+    * Start new chat. Current chat stays in chat history if any requests were made in it, otherwise it is kept for reuse.
     */
-   public void clearChatSession()
+   public void startNewChat()
    {
-      new Job(i18n.tr("Clearing AI assistant chat"), view) {
+      if (chatBrowser == null)
+         return;
+
+      if (!hasMessagesToExport() && (currentMessageId == null))
+      {
+         chatInput.setFocus();
+         return;
+      }
+
+      new Job(i18n.tr("Creating AI assistant chat"), view) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
-            session.clearAiAssistantChat(chatId);
-            runInUIThread(() -> clearChat());
+            final long newChatId = session.createAiAssistantChat(boundIncidentId);
+            runInUIThread(() -> {
+               if (isDisposed())
+                  return;
+               chatId = newChatId;
+               fireChatChanged();
+               resetDisplay();
+               addWelcomeMessage();
+               chatInput.setEnabled(true);
+               chatInput.setFocus();
+            });
          }
 
          @Override
          protected String getErrorMessage()
          {
-            return i18n.tr("Cannot clear AI assistant chat");
+            return i18n.tr("Cannot create AI assistant chat");
          }
       }.start();
+   }
+
+   /**
+    * Open saved chat and show its history. New messages continue this chat.
+    *
+    * @param savedChatId ID of saved chat
+    */
+   public void openChat(final long savedChatId)
+   {
+      if (chatBrowser == null)
+         return;
+
+      new Job(i18n.tr("Loading AI assistant chat"), view) {
+         @Override
+         protected void run(IProgressMonitor monitor) throws Exception
+         {
+            final AiChatHistory history = session.getAiAssistantChatHistory(savedChatId);
+            runInUIThread(() -> {
+               if (isDisposed())
+                  return;
+               chatId = savedChatId;
+               fireChatChanged();
+               resetDisplay();
+               for(AiChatHistory.Message m : history.getMessages())
+               {
+                  messages.add(new ChatMessage(m.isPrompt(), m.getText(), m.getTimestamp().getTime()));
+                  chatContent.append(buildMessageHtml(prepareMessageText(m.getText()), m.isPrompt(), m.isPrompt() ? null : "msg_h" + messages.size()));
+               }
+               updateBrowserContent();
+               updateContextUsage(history.getInfo().getContextUsage());
+               chatInput.setEnabled(true);
+               chatInput.setFocus();
+            });
+         }
+
+         @Override
+         protected String getErrorMessage()
+         {
+            return i18n.tr("Cannot load AI assistant chat");
+         }
+      }.start();
+   }
+
+   /**
+    * Set listener called (in UI thread) when this widget switches to another chat. Listener receives ID of new current chat.
+    *
+    * @param listener chat change listener (null to remove)
+    */
+   public void setChatChangeListener(LongConsumer listener)
+   {
+      chatChangeListener = listener;
+   }
+
+   /**
+    * Notify chat change listener about change of current chat
+    */
+   private void fireChatChanged()
+   {
+      if ((chatChangeListener != null) && !isDisposed())
+         chatChangeListener.accept(chatId);
+   }
+
+   /**
+    * Show chat history dialog and open selected chat
+    */
+   public void showChatHistory()
+   {
+      AiChatHistoryDialog dlg = new AiChatHistoryDialog(getShell(), boundIncidentId);
+      if ((dlg.open() == Window.OK) && (dlg.getSelectedChatId() != chatId))
+         openChat(dlg.getSelectedChatId());
    }
 
    /**

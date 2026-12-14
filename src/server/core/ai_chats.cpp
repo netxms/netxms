@@ -32,6 +32,8 @@
 
 #define DEBUG_TAG L"ai.assistant"
 
+char *StripThinkingTags(const char *input);
+
 /**
  * Idle time after which saved chat is unloaded from memory (it is loaded again on next access)
  */
@@ -77,6 +79,86 @@ static Mutex s_chatsLock;
  * cannot be loaded and saved back
  */
 static Mutex s_storageLock;
+
+/**
+ * Notify sessions of chat owner about change in saved chats
+ */
+static void NotifyChatOwner(uint32_t userId, uint32_t code, uint32_t chatId)
+{
+   NXCPMessage msg(CMD_NOTIFY, 0);
+   msg.setField(VID_NOTIFICATION_CODE, code);
+   msg.setField(VID_NOTIFICATION_DATA, chatId);
+   NotifyClientSessions(msg,
+      [userId] (ClientSession *session) -> bool
+      {
+         return session->getUserId() == userId;
+      });
+}
+
+/**
+ * Check that saved chat exists and is owned by given user (user ID 0 matches any owner). Owner ID is returned on success.
+ */
+static uint32_t CheckSavedChatOwner(DB_HANDLE hdb, uint32_t chatId, uint32_t userId, uint32_t *ownerId)
+{
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT user_id FROM ai_chats WHERE id=?");
+   if (hStmt == nullptr)
+      return RCC_DB_FAILURE;
+
+   uint32_t rcc;
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, chatId);
+   DB_RESULT hResult = DBSelectPrepared(hStmt);
+   if (hResult != nullptr)
+   {
+      if (DBGetNumRows(hResult) > 0)
+      {
+         *ownerId = DBGetFieldUInt32(hResult, 0, 0);
+         rcc = ((userId == 0) || (*ownerId == userId)) ? RCC_SUCCESS : RCC_ACCESS_DENIED;
+      }
+      else
+      {
+         rcc = RCC_INVALID_CHAT_ID;
+      }
+      DBFreeResult(hResult);
+   }
+   else
+   {
+      rcc = RCC_DB_FAILURE;
+   }
+   DBFreeStatement(hStmt);
+   return rcc;
+}
+
+/**
+ * Fill NXCP message with chat summary
+ */
+void AIChatSummary::fillMessage(NXCPMessage *msg, uint32_t baseId) const
+{
+   msg->setField(baseId, id);
+   msg->setField(baseId + 1, title);
+   msg->setField(baseId + 2, pinned);
+   msg->setField(baseId + 3, incidentId);
+   msg->setFieldFromTime(baseId + 4, creationTime);
+   msg->setFieldFromTime(baseId + 5, lastUpdateTime);
+   msg->setField(baseId + 6, contextUsage.tokens);
+   msg->setField(baseId + 7, contextUsage.window);
+}
+
+/**
+ * Read chat summary from result of query "SELECT id,title,pinned,incident_id,creation_time,last_update_time,context_tokens,context_window FROM ai_chats"
+ */
+static void ReadChatSummary(DB_RESULT hResult, int row, AIChatSummary *summary)
+{
+   summary->id = DBGetFieldUInt32(hResult, row, 0);
+   DBGetField(hResult, row, 1, summary->title, 256);
+   wchar_t pinned[2];
+   DBGetField(hResult, row, 2, pinned, 2);
+   summary->pinned = (pinned[0] == L'1');
+   summary->incidentId = DBGetFieldUInt32(hResult, row, 3);
+   summary->creationTime = DBGetFieldTime(hResult, row, 4);
+   summary->lastUpdateTime = DBGetFieldTime(hResult, row, 5);
+   summary->contextUsage.tokens = DBGetFieldInt64(hResult, row, 6);
+   summary->contextUsage.window = DBGetFieldInt32(hResult, row, 7);
+}
 
 /**
  * Build chat title from first prompt: whitespace runs are replaced by single space, long text is shortened
@@ -202,6 +284,7 @@ void Chat::saveToDatabase()
       m_stored = true;
       m_storedMessageCount = messageCount;
       nxlog_debug_tag(DEBUG_TAG, 6, L"Chat [%u] saved to database (%d messages)", m_id, static_cast<int>(messageCount));
+      NotifyChatOwner(m_userId, NX_NOTIFY_AI_CHAT_CHANGED, m_id);
    }
    else
    {
@@ -512,8 +595,11 @@ uint32_t NXCORE_EXPORTABLE ClearAIAssistantChat(uint32_t chatId, uint32_t userId
    shared_ptr<Chat> chat = GetAIAssistantChat(chatId, userId, &rcc);
    if (chat != nullptr)
    {
+      bool wasStored = chat->isStored();
       chat->clear();
       nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u] history cleared", chatId);
+      if (wasStored)
+         NotifyChatOwner(chat->getUserId(), NX_NOTIFY_AI_CHAT_DELETED, chatId);
    }
    return rcc;
 }
@@ -525,7 +611,7 @@ uint32_t NXCORE_EXPORTABLE DeleteAIAssistantChat(uint32_t chatId, uint32_t userI
 {
    LockGuard storageLockGuard(s_storageLock);
 
-   uint32_t rcc;
+   uint32_t rcc, ownerId = 0;
    shared_ptr<Chat> chat;
    s_chatsLock.lock();
    auto it = s_chats.find(chatId);
@@ -548,11 +634,14 @@ uint32_t NXCORE_EXPORTABLE DeleteAIAssistantChat(uint32_t chatId, uint32_t userI
    }
    s_chatsLock.unlock();
 
+   bool stored = false;
    if (chat != nullptr)
    {
       chat->markDeleted();
+      ownerId = chat->getUserId();
       if (chat->isPersistent())
       {
+         stored = chat->isStored();
          DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
          if (!Chat::deleteFromDatabase(hdb, chatId))
             rcc = RCC_DB_FAILURE;
@@ -563,19 +652,134 @@ uint32_t NXCORE_EXPORTABLE DeleteAIAssistantChat(uint32_t chatId, uint32_t userI
    {
       // Saved chat that is not loaded
       DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-      DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT user_id FROM ai_chats WHERE id=?");
+      rcc = CheckSavedChatOwner(hdb, chatId, userId, &ownerId);
+      if (rcc == RCC_SUCCESS)
+      {
+         stored = true;
+         if (!Chat::deleteFromDatabase(hdb, chatId))
+            rcc = RCC_DB_FAILURE;
+      }
+      DBConnectionPoolReleaseConnection(hdb);
+   }
+
+   if (rcc == RCC_SUCCESS)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u] deleted", chatId);
+      if (stored)
+         NotifyChatOwner(ownerId, NX_NOTIFY_AI_CHAT_DELETED, chatId);
+   }
+   return rcc;
+}
+
+/**
+ * Get saved chats of given user, most recently updated first
+ */
+uint32_t NXCORE_EXPORTABLE GetAIAssistantChats(uint32_t userId, std::vector<AIChatSummary> *chats)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT id,title,pinned,incident_id,creation_time,last_update_time,context_tokens,context_window FROM ai_chats WHERE user_id=? ORDER BY last_update_time DESC");
+   if (hStmt == nullptr)
+   {
+      DBConnectionPoolReleaseConnection(hdb);
+      return RCC_DB_FAILURE;
+   }
+
+   uint32_t rcc;
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, userId);
+   DB_RESULT hResult = DBSelectPrepared(hStmt);
+   if (hResult != nullptr)
+   {
+      int count = DBGetNumRows(hResult);
+      chats->resize(count);
+      for(int i = 0; i < count; i++)
+         ReadChatSummary(hResult, i, &chats->at(i));
+      DBFreeResult(hResult);
+      rcc = RCC_SUCCESS;
+   }
+   else
+   {
+      rcc = RCC_DB_FAILURE;
+   }
+   DBFreeStatement(hStmt);
+   DBConnectionPoolReleaseConnection(hdb);
+   return rcc;
+}
+
+/**
+ * Get summary and visible messages (prompts and final answers) of saved chat. Messages of request that
+ * is still being processed are not included because chat is saved when request completes.
+ */
+uint32_t NXCORE_EXPORTABLE GetAIAssistantChatHistory(uint32_t chatId, uint32_t userId, AIChatSummary *summary, std::vector<AIChatHistoryMessage> *messages)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT id,title,pinned,incident_id,creation_time,last_update_time,context_tokens,context_window,user_id FROM ai_chats WHERE id=?");
+   if (hStmt == nullptr)
+   {
+      DBConnectionPoolReleaseConnection(hdb);
+      return RCC_DB_FAILURE;
+   }
+
+   uint32_t rcc;
+   DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, chatId);
+   DB_RESULT hResult = DBSelectPrepared(hStmt);
+   if (hResult != nullptr)
+   {
+      if (DBGetNumRows(hResult) > 0)
+      {
+         if ((userId == 0) || (DBGetFieldUInt32(hResult, 0, 8) == userId))
+         {
+            ReadChatSummary(hResult, 0, summary);
+            rcc = RCC_SUCCESS;
+         }
+         else
+         {
+            rcc = RCC_ACCESS_DENIED;
+         }
+      }
+      else
+      {
+         rcc = RCC_INVALID_CHAT_ID;
+      }
+      DBFreeResult(hResult);
+   }
+   else
+   {
+      rcc = RCC_DB_FAILURE;
+   }
+   DBFreeStatement(hStmt);
+
+   if (rcc == RCC_SUCCESS)
+   {
+      hStmt = DBPrepare(hdb, L"SELECT message_time,message_kind,content FROM ai_chat_messages WHERE chat_id=? AND message_kind IN ('0','1') ORDER BY message_index");
       if (hStmt != nullptr)
       {
          DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, chatId);
-         DB_RESULT hResult = DBSelectPrepared(hStmt);
+         hResult = DBSelectPrepared(hStmt);
          if (hResult != nullptr)
          {
-            if (DBGetNumRows(hResult) > 0)
+            int count = DBGetNumRows(hResult);
+            for(int i = 0; i < count; i++)
             {
-               if ((userId == 0) || (DBGetFieldUInt32(hResult, 0, 0) == userId))
-                  rcc = Chat::deleteFromDatabase(hdb, chatId) ? RCC_SUCCESS : RCC_DB_FAILURE;
-               else
-                  rcc = RCC_ACCESS_DENIED;
+               char *content = DBGetFieldUTF8(hResult, i, 2, nullptr, 0);
+               json_t *message = (content != nullptr) ? json_loads(content, 0, nullptr) : nullptr;
+               MemFree(content);
+               const char *text = json_object_get_string_utf8(message, "content", nullptr);
+               if (text != nullptr)
+               {
+                  wchar_t kind[2];
+                  DBGetField(hResult, i, 1, kind, 2);
+                  if (kind[0] == L'0')
+                  {
+                     messages->emplace_back(DBGetFieldTime(hResult, i, 0), true, text);
+                  }
+                  else
+                  {
+                     char *answer = StripThinkingTags(text);
+                     messages->emplace_back(DBGetFieldTime(hResult, i, 0), false, answer);
+                     MemFree(answer);
+                  }
+               }
+               json_decref(message);
             }
             DBFreeResult(hResult);
          }
@@ -589,11 +793,65 @@ uint32_t NXCORE_EXPORTABLE DeleteAIAssistantChat(uint32_t chatId, uint32_t userI
       {
          rcc = RCC_DB_FAILURE;
       }
-      DBConnectionPoolReleaseConnection(hdb);
    }
 
+   DBConnectionPoolReleaseConnection(hdb);
+   return rcc;
+}
+
+/**
+ * Update attribute of saved chat. Only title and pinned flag can be changed, and these are not written
+ * by chat itself after initial save, so update goes directly to database.
+ */
+static uint32_t UpdateSavedChat(uint32_t chatId, uint32_t userId, const wchar_t *query, const wchar_t *value)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   uint32_t ownerId;
+   uint32_t rcc = CheckSavedChatOwner(hdb, chatId, userId, &ownerId);
    if (rcc == RCC_SUCCESS)
-      nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u] deleted", chatId);
+   {
+      DB_STATEMENT hStmt = DBPrepare(hdb, query);
+      if (hStmt != nullptr)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, value, DB_BIND_STATIC, 255);
+         DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, chatId);
+         if (!DBExecute(hStmt))
+            rcc = RCC_DB_FAILURE;
+         DBFreeStatement(hStmt);
+      }
+      else
+      {
+         rcc = RCC_DB_FAILURE;
+      }
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+
+   if (rcc == RCC_SUCCESS)
+      NotifyChatOwner(ownerId, NX_NOTIFY_AI_CHAT_CHANGED, chatId);
+   return rcc;
+}
+
+/**
+ * Set title of saved chat
+ */
+uint32_t NXCORE_EXPORTABLE RenameAIAssistantChat(uint32_t chatId, uint32_t userId, const wchar_t *title)
+{
+   if ((title == nullptr) || (*title == 0))
+      return RCC_INVALID_ARGUMENT;
+   uint32_t rcc = UpdateSavedChat(chatId, userId, L"UPDATE ai_chats SET title=? WHERE id=?", title);
+   if (rcc == RCC_SUCCESS)
+      nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u] renamed to \"%s\"", chatId, title);
+   return rcc;
+}
+
+/**
+ * Pin or unpin saved chat
+ */
+uint32_t NXCORE_EXPORTABLE SetAIAssistantChatPinned(uint32_t chatId, uint32_t userId, bool pinned)
+{
+   uint32_t rcc = UpdateSavedChat(chatId, userId, L"UPDATE ai_chats SET pinned=? WHERE id=?", pinned ? L"1" : L"0");
+   if (rcc == RCC_SUCCESS)
+      nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u] %s", chatId, pinned ? L"pinned" : L"unpinned");
    return rcc;
 }
 
@@ -646,18 +904,21 @@ void DeleteExpiredAIChats(DB_HANDLE hdb, time_t cycleStartTime)
    if (retentionTime == 0)
       return;
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT id FROM ai_chats WHERE pinned='0' AND last_update_time<?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT id,user_id FROM ai_chats WHERE pinned='0' AND last_update_time<?");
    if (hStmt == nullptr)
       return;
 
-   IntegerArray<uint32_t> expiredChats;
+   IntegerArray<uint32_t> expiredChats, owners;
    DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(cycleStartTime - static_cast<time_t>(retentionTime) * 86400));
    DB_RESULT hResult = DBSelectPrepared(hStmt);
    if (hResult != nullptr)
    {
       int count = DBGetNumRows(hResult);
       for(int i = 0; i < count; i++)
+      {
          expiredChats.add(DBGetFieldUInt32(hResult, i, 0));
+         owners.add(DBGetFieldUInt32(hResult, i, 1));
+      }
       DBFreeResult(hResult);
    }
    DBFreeStatement(hStmt);
@@ -681,7 +942,8 @@ void DeleteExpiredAIChats(DB_HANDLE hdb, time_t cycleStartTime)
 
       if (chat != nullptr)
          chat->markDeleted();
-      Chat::deleteFromDatabase(hdb, chatId);
+      if (Chat::deleteFromDatabase(hdb, chatId))
+         NotifyChatOwner(owners.get(i), NX_NOTIFY_AI_CHAT_DELETED, chatId);
    }
    nxlog_debug_tag(DEBUG_TAG, 4, L"%d expired chats deleted", expiredChats.size());
 }

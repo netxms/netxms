@@ -1048,6 +1048,9 @@ private:
    void createAiAssistantChat(const NXCPMessage& request);
    void clearAiAssistantChat(const NXCPMessage& request);
    void deleteAiAssistantChat(const NXCPMessage& request);
+   void getAiAssistantChats(const NXCPMessage& request);
+   void getAiAssistantChatHistory(const NXCPMessage& request);
+   void updateAiAssistantChat(const NXCPMessage& request);
    void requestAiAssistantComment(const NXCPMessage& request);
    void getAiSkillsAndTools(const NXCPMessage& request);
    void modifyAiDisabledList(const NXCPMessage& request);

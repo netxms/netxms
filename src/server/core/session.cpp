@@ -2269,6 +2269,15 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_DELETE_AI_ASSISTANT_CHAT:
          deleteAiAssistantChat(*request);
          break;
+      case CMD_GET_AI_ASSISTANT_CHATS:
+         getAiAssistantChats(*request);
+         break;
+      case CMD_GET_AI_ASSISTANT_CHAT_HISTORY:
+         getAiAssistantChatHistory(*request);
+         break;
+      case CMD_UPDATE_AI_ASSISTANT_CHAT:
+         updateAiAssistantChat(*request);
+         break;
       case CMD_REQUEST_AI_ASSISTANT_COMMENT:
          requestAiAssistantComment(*request);
          break;
@@ -21238,6 +21247,129 @@ void ClientSession::deleteAiAssistantChat(const NXCPMessage& request)
    }
    uint32_t chatId = request.getFieldAsUInt32(VID_CHAT_ID);
    response.setField(VID_RCC, DeleteAIAssistantChat(chatId, m_userId));
+   sendMessage(response);
+}
+
+/**
+ * Get saved AI assistant chats of current user
+ *
+ * Called by:
+ * CMD_GET_AI_ASSISTANT_CHATS
+ *
+ * Return values:
+ * VID_RCC                          Request completion code
+ * VID_NUM_ELEMENTS                 Number of chats
+ * VID_ELEMENT_LIST_BASE            Chat list (10 fields per chat)
+ */
+void ClientSession::getAiAssistantChats(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   if (!checkSystemAccessRights(SYSTEM_ACCESS_USE_AI_ASSISTANT))
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      sendMessage(response);
+      return;
+   }
+
+   std::vector<AIChatSummary> chats;
+   uint32_t rcc = GetAIAssistantChats(m_userId, &chats);
+   if (rcc == RCC_SUCCESS)
+   {
+      uint32_t fieldId = VID_ELEMENT_LIST_BASE;
+      for(const AIChatSummary& c : chats)
+      {
+         c.fillMessage(&response, fieldId);
+         fieldId += 10;
+      }
+      response.setField(VID_NUM_ELEMENTS, static_cast<uint32_t>(chats.size()));
+   }
+   response.setField(VID_RCC, rcc);
+   sendMessage(response);
+}
+
+/**
+ * Get history of saved AI assistant chat
+ *
+ * Called by:
+ * CMD_GET_AI_ASSISTANT_CHAT_HISTORY
+ *
+ * Expected input parameters:
+ * VID_CHAT_ID     Chat ID
+ *
+ * Return values:
+ * VID_RCC                          Request completion code
+ * VID_ELEMENT_LIST_BASE            Chat summary (10 fields)
+ * VID_NUM_ELEMENTS                 Number of messages
+ * VID_ELEMENT_LIST_BASE + 10       Messages (10 fields per message)
+ */
+void ClientSession::getAiAssistantChatHistory(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   if (!checkSystemAccessRights(SYSTEM_ACCESS_USE_AI_ASSISTANT))
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      sendMessage(response);
+      return;
+   }
+
+   AIChatSummary summary;
+   std::vector<AIChatHistoryMessage> messages;
+   uint32_t rcc = GetAIAssistantChatHistory(request.getFieldAsUInt32(VID_CHAT_ID), m_userId, &summary, &messages);
+   if (rcc == RCC_SUCCESS)
+   {
+      summary.fillMessage(&response, VID_ELEMENT_LIST_BASE);
+      uint32_t fieldId = VID_ELEMENT_LIST_BASE + 10;
+      for(const AIChatHistoryMessage& m : messages)
+      {
+         response.setFieldFromTime(fieldId, m.timestamp);
+         response.setField(fieldId + 1, m.prompt);
+         response.setFieldFromUtf8String(fieldId + 2, m.text.c_str());
+         fieldId += 10;
+      }
+      response.setField(VID_NUM_ELEMENTS, static_cast<uint32_t>(messages.size()));
+   }
+   response.setField(VID_RCC, rcc);
+   sendMessage(response);
+}
+
+/**
+ * Update title or pinned flag of saved AI assistant chat
+ *
+ * Called by:
+ * CMD_UPDATE_AI_ASSISTANT_CHAT
+ *
+ * Expected input parameters:
+ * VID_CHAT_ID     Chat ID
+ * VID_TITLE       (optional) New title
+ * VID_IS_PINNED   (optional) New pinned flag
+ *
+ * Return values:
+ * VID_RCC                          Request completion code
+ */
+void ClientSession::updateAiAssistantChat(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   if (!checkSystemAccessRights(SYSTEM_ACCESS_USE_AI_ASSISTANT))
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      sendMessage(response);
+      return;
+   }
+
+   uint32_t chatId = request.getFieldAsUInt32(VID_CHAT_ID);
+   uint32_t rcc = RCC_SUCCESS;
+   if (request.isFieldExist(VID_TITLE))
+   {
+      wchar_t title[256];
+      request.getFieldAsString(VID_TITLE, title, 256);
+      TrimW(title);
+      rcc = RenameAIAssistantChat(chatId, m_userId, title);
+   }
+   if ((rcc == RCC_SUCCESS) && request.isFieldExist(VID_IS_PINNED))
+   {
+      rcc = SetAIAssistantChatPinned(chatId, m_userId, request.getFieldAsBoolean(VID_IS_PINNED));
+   }
+   response.setField(VID_RCC, rcc);
    sendMessage(response);
 }
 
