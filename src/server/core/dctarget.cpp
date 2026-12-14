@@ -32,6 +32,11 @@
 extern ThreadPool *g_dataCollectorThreadPool;
 
 /**
+ * Names of all existing database tables (set only while LoadObjects() is running)
+ */
+extern StringSet *g_objectLoadTableList;
+
+/**
  * Data collector worker
  */
 void DataCollector(const shared_ptr<DCObject>& dcObject);
@@ -315,34 +320,39 @@ bool DataCollectionTarget::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATE
    }
    DBFreeResult(hResult);
 
-   // Database handle passed to this method may point to cache database,
-   // so we need to acquire separate connection for checking existence of performance data tables
-   DB_HANDLE hdb2 = DBConnectionPoolAcquireConnection();
+   // Database handle passed to this method may point to cache database, so separate connection
+   // is needed for checking existence of performance data tables if list of tables is not available
+   DB_HANDLE hdb2 = (g_objectLoadTableList == nullptr) ? DBConnectionPoolAcquireConnection() : nullptr;
+   auto isTableExist = [hdb2, id] (const wchar_t *prefix) -> bool
+   {
+      wchar_t tableName[64];
+      nx_swprintf(tableName, 64, L"%s_%u", prefix, id);
+      return (hdb2 != nullptr) ? (DBIsTableExist(hdb2, tableName) == DBIsTableExist_Found) : g_objectLoadTableList->contains(tableName);
+   };
 
-   wchar_t tableName[64];
-   nx_swprintf(tableName, 64, L"idata_v5_%u", id);
-   if (DBIsTableExist(hdb2, tableName) == DBIsTableExist_Found)
+   if (isTableExist(L"idata_v5"))
    {
       m_runtimeFlags |= ODF_HAS_IDATA_V5_TABLE;
       nxlog_debug_tag(L"dc.v5migrate", 6, _T("DataCollectionTarget::loadFromDatabase(%s [%u]): Found idata_v5 table"), m_name, m_id);
    }
 
-   nx_swprintf(tableName, 64, L"tdata_v5_%u", id);
-   if (DBIsTableExist(hdb2, tableName) == DBIsTableExist_Found)
+   if (isTableExist(L"tdata_v5"))
    {
       m_runtimeFlags |= ODF_HAS_TDATA_V5_TABLE;
       nxlog_debug_tag(L"dc.v5migrate", 6, _T("DataCollectionTarget::loadFromDatabase(%s [%u]): Found tdata_v5 table"), m_name, m_id);
    }
 
-   nx_swprintf(tableName, 64, L"idata_1h_%u", id);
-   if (DBIsTableExist(hdb2, tableName) == DBIsTableExist_Found)
-      m_runtimeFlags |= ODF_HAS_IDATA_1H_TABLE;
+   // Aggregation on TSDB uses global continuous aggregates instead of per-object tables
+   if (g_dbSyntax != DB_SYNTAX_TSDB)
+   {
+      if (isTableExist(L"idata_1h"))
+         m_runtimeFlags |= ODF_HAS_IDATA_1H_TABLE;
+      if (isTableExist(L"idata_1d"))
+         m_runtimeFlags |= ODF_HAS_IDATA_1D_TABLE;
+   }
 
-   nx_swprintf(tableName, 64, L"idata_1d_%u", id);
-   if (DBIsTableExist(hdb2, tableName) == DBIsTableExist_Found)
-      m_runtimeFlags |= ODF_HAS_IDATA_1D_TABLE;
-
-   DBConnectionPoolReleaseConnection(hdb2);
+   if (hdb2 != nullptr)
+      DBConnectionPoolReleaseConnection(hdb2);
    return true;
 }
 
