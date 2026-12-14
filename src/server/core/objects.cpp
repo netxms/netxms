@@ -1436,6 +1436,16 @@ uint32_t FindLocalMgmtNode()
 }
 
 /**
+ * Interval between object load progress messages (milliseconds)
+ */
+#define OBJECT_LOAD_PROGRESS_INTERVAL  30000
+
+/**
+ * Time of last object load progress message
+ */
+static int64_t s_lastLoadProgressReport = 0;
+
+/**
  * Template function for loading objects from database
  *
  * @param className    object class name
@@ -1462,6 +1472,13 @@ template<typename T> static void LoadObjectsFromTable(const TCHAR *className, DB
       int count = DBGetNumRows(hResult);
       for (int i = 0; i < count; i++)
       {
+         int64_t now = GetMonotonicClockTime();
+         if (now - s_lastLoadProgressReport >= OBJECT_LOAD_PROGRESS_INTERVAL)
+         {
+            nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_OBJECT_INIT, _T("Loading %s (%d of %d done)"), pluralName, i, count);
+            s_lastLoadProgressReport = now;
+         }
+
          uint32_t id = DBGetFieldULong(hResult, i, 0);
          auto object = make_shared<T>();
          if (object->loadFromDatabase(hdb, id, preparedStatements))
@@ -1504,6 +1521,27 @@ void ExpandCommentMacrosTask(const shared_ptr<ScheduledTaskParameters> &paramete
          return _CONTINUE;
       });
    nxlog_debug_tag(_T("obj.comments"), 5, _T("Objects comments macros update complete"));
+}
+
+/**
+ * Names of all existing database tables in lower case. Set only while LoadObjects() is running,
+ * and can be nullptr even then if list of tables cannot be retrieved.
+ */
+static StringSet *s_startupTableNames = nullptr;
+
+/**
+ * Check for table existence. Table name must be in lower case. Uses list of tables read at the start of
+ * object load if available, otherwise queries main database (caller's handle may point to cache database
+ * during object load, so separate connection is used).
+ */
+bool IsDatabaseTableExist(const wchar_t *tableName)
+{
+   if (s_startupTableNames != nullptr)
+      return s_startupTableNames->contains(tableName);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool exists = (DBIsTableExist(hdb, tableName) == DBIsTableExist_Found);
+   DBConnectionPoolReleaseConnection(hdb);
+   return exists;
 }
 
 /**
@@ -1638,6 +1676,21 @@ bool LoadObjects()
          DBQuery(cachedb, _T("CREATE INDEX idx_dct_thresholds_table_id ON dct_thresholds(table_id)"));
       }
    }
+
+   // Read list of tables once, so that data collection targets do not have to query database for each performance data table
+   StringList *tables = DBGetTableList(mainDB);
+   if (tables != nullptr)
+   {
+      s_startupTableNames = new StringSet();
+      s_startupTableNames->addAll(tables);
+      delete tables;
+   }
+   else
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_OBJECT_INIT, _T("Cannot get list of database tables, existence of performance data tables will be checked for each object"));
+   }
+
+   s_lastLoadProgressReport = GetMonotonicClockTime();
 
    DB_STATEMENT preparedStatements[LSI_MAX_VALUE];
    memset(preparedStatements, 0, sizeof(preparedStatements));
@@ -1803,6 +1856,8 @@ bool LoadObjects()
 
 	// Load custom object classes provided by modules
    CALL_ALL_MODULES(pfLoadObjects, ());
+
+   delete_and_null(s_startupTableNames);
 
    // Execute post-load hooks on objects
    nxlog_debug_tag(DEBUG_TAG_OBJECT_INIT, 2, _T("Executing post-load object hooks..."));

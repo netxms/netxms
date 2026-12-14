@@ -198,6 +198,12 @@ static bool ConvertDataTables(DB_HANDLE hdb)
       {
          WriteToTerminalEx(_T("Skipping table \x1b[1mtdata_%u\x1b[0m\n"), id);
       }
+
+      // Per-object aggregate tables are replaced by continuous aggregates built from migrated raw data
+      if (DBIsTableExist(g_dbHandle, StringBuffer(L"idata_1h_").append(id)) == DBIsTableExist_Found)
+         CHK_EXEC_NO_SP(SQLQuery(FormatQuery(L"DROP TABLE idata_1h_%u", id)));
+      if (DBIsTableExist(g_dbHandle, StringBuffer(L"idata_1d_").append(id)) == DBIsTableExist_Found)
+         CHK_EXEC_NO_SP(SQLQuery(FormatQuery(L"DROP TABLE idata_1d_%u", id)));
    }
 
    return i == count;
