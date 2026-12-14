@@ -24,6 +24,18 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.43 to 71.44
+ */
+static bool H_UpgradeFromV43()
+{
+   CHK_EXEC(CreateConfigParam(L"AI.Chat.GenerateTitles", L"1",
+         L"Enable/disable generation of titles for saved AI assistant chats by LLM (provider for \"fast\" slot or default provider). Until title is generated, or if generation is disabled or fails, beginning of first prompt is used as title.",
+         nullptr, 'B', true, false, false, false));
+   CHK_EXEC(SetMinorSchemaVersion(44));
+   return true;
+}
+
+/**
  * Upgrade from 71.42 to 71.43
  */
 static bool H_UpgradeFromV42()
@@ -1356,6 +1368,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 43, 71, 44, H_UpgradeFromV43 },
    { 42, 71, 43, H_UpgradeFromV42 },
    { 41, 71, 42, H_UpgradeFromV41 },
    { 40, 71, 41, H_UpgradeFromV40 },

@@ -33,6 +33,7 @@
 #define DEBUG_TAG L"ai.assistant"
 
 char *StripThinkingTags(const char *input);
+std::string GenerateAIChatTitle(const char *prompt, const char *answer);
 
 /**
  * Idle time after which saved chat is unloaded from memory (it is loaded again on next access)
@@ -50,9 +51,14 @@ char *StripThinkingTags(const char *input);
 #define IDLE_CHECK_INTERVAL      300000
 
 /**
- * Maximum title length (in characters) derived from first prompt
+ * Maximum length (in characters) of automatically created title
  */
 #define MAX_AUTO_TITLE_LENGTH    80
+
+/**
+ * Thread pool for background tasks (title generation)
+ */
+static ThreadPool *s_taskThreadPool = nullptr;
 
 /**
  * Registry entry
@@ -177,12 +183,12 @@ static void ReadChatSummary(DB_RESULT hResult, int row, AIChatSummary *summary)
 }
 
 /**
- * Build chat title from first prompt: whitespace runs are replaced by single space, long text is shortened
+ * Build chat title from given text (first prompt or generated title): whitespace runs are replaced by single space, long text is shortened
  */
-static String BuildChatTitle(const char *prompt)
+static String BuildChatTitle(const char *source)
 {
    StringBuffer title;
-   wchar_t *text = WideStringFromUTF8String(prompt);
+   wchar_t *text = WideStringFromUTF8String(source);
    bool pendingSpace = false;
    for(const wchar_t *p = text; *p != 0; p++)
    {
@@ -208,6 +214,48 @@ static String BuildChatTitle(const char *prompt)
 }
 
 /**
+ * Generate chat title with LLM in background and replace title built from first prompt, unless chat was renamed or deleted meanwhile
+ */
+static void ScheduleTitleGeneration(uint32_t chatId, uint32_t userId, const String& initialTitle, const char *prompt, const char *answer)
+{
+   String currentTitle(initialTitle);
+   std::string promptText(prompt);
+   char *cleanAnswer = StripThinkingTags(answer);
+   std::string answerText(CHECK_NULL_EX_A(cleanAnswer));
+   MemFree(cleanAnswer);
+   ThreadPoolExecute(s_taskThreadPool,
+      [chatId, userId, currentTitle, promptText, answerText] () -> void
+      {
+         std::string generated = GenerateAIChatTitle(promptText.c_str(), answerText.empty() ? nullptr : answerText.c_str());
+         String title = BuildChatTitle(generated.c_str());
+         if (title.isEmpty())
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u]: title was not generated", chatId);
+            return;
+         }
+
+         DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+         DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE ai_chats SET title=? WHERE id=? AND title=?");
+         bool success = false;
+         if (hStmt != nullptr)
+         {
+            DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, title, DB_BIND_STATIC, 255);
+            DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, chatId);
+            DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, currentTitle, DB_BIND_STATIC, 255);
+            success = DBExecute(hStmt);
+            DBFreeStatement(hStmt);
+         }
+         DBConnectionPoolReleaseConnection(hdb);
+
+         if (success)
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u]: generated title \"%s\"", chatId, title.cstr());
+            NotifyChatOwner(userId, NX_NOTIFY_AI_CHAT_CHANGED, chatId);
+         }
+      });
+}
+
+/**
  * Save new messages and chat state to database. Called with chat mutex locked.
  */
 void Chat::saveToDatabase()
@@ -227,6 +275,25 @@ void Chat::saveToDatabase()
    }
    AIContextUsage contextUsage = getContextUsage();
 
+   bool newChat = !m_stored;
+   MutableString title;
+   const char *firstPrompt = nullptr, *firstAnswer = nullptr;
+   if (newChat)
+   {
+      for(size_t i = 0; i < messageCount; i++)
+      {
+         if ((firstPrompt == nullptr) && (m_messageInfo[i].kind == AIChatMessageKind::PROMPT))
+            firstPrompt = json_object_get_string_utf8(json_array_get(m_messages, i), "content", "");
+         else if ((firstPrompt != nullptr) && (m_messageInfo[i].kind == AIChatMessageKind::ANSWER))
+         {
+            firstAnswer = json_object_get_string_utf8(json_array_get(m_messages, i), "content", nullptr);
+            break;
+         }
+      }
+      if (firstPrompt != nullptr)
+         title = BuildChatTitle(firstPrompt);
+   }
+
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    bool success = DBBegin(hdb);
    if (success)
@@ -243,17 +310,8 @@ void Chat::saveToDatabase()
          DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, contextUsage.window);
          DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, m_id);
 
-         MutableString title;
-         if (!m_stored)
+         if (newChat)
          {
-            for(size_t i = 0; i < messageCount; i++)
-            {
-               if (m_messageInfo[i].kind == AIChatMessageKind::PROMPT)
-               {
-                  title = BuildChatTitle(json_object_get_string_utf8(json_array_get(m_messages, i), "content", ""));
-                  break;
-               }
-            }
             DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, m_userId);
             DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, title, DB_BIND_STATIC, 255);
             DBBind(hStmt, 9, DB_SQLTYPE_INTEGER, m_flags);
@@ -301,6 +359,8 @@ void Chat::saveToDatabase()
       m_storedMessageCount = messageCount;
       nxlog_debug_tag(DEBUG_TAG, 6, L"Chat [%u] saved to database (%d messages)", m_id, static_cast<int>(messageCount));
       NotifyChatOwner(m_userId, NX_NOTIFY_AI_CHAT_CHANGED, m_id);
+      if (newChat && (firstPrompt != nullptr) && (s_taskThreadPool != nullptr) && ConfigReadBoolean(L"AI.Chat.GenerateTitles", true))
+         ScheduleTitleGeneration(m_id, m_userId, title, firstPrompt, firstAnswer);
    }
    else
    {
@@ -907,8 +967,9 @@ static void UnloadIdleChats()
 /**
  * Initialize chat registry
  */
-void InitAIChats()
+void InitAIChats(ThreadPool *taskThreadPool)
 {
+   s_taskThreadPool = taskThreadPool;
    ThreadPoolScheduleRelative(g_mainThreadPool, IDLE_CHECK_INTERVAL, UnloadIdleChats);
 }
 
