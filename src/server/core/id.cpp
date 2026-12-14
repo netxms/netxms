@@ -40,7 +40,7 @@ void LoadLastEventId(DB_HANDLE hdb);
 /**
  * Constants
  */
-#define NUMBER_OF_GROUPS   41
+#define NUMBER_OF_GROUPS   42
 
 /**
  * Static data
@@ -58,7 +58,7 @@ static uint32_t s_freeIdTable[NUMBER_OF_GROUPS] =
       1, 1, 1, 1,
       1, 1, 1, 1,
       1, 1, 1, 1,
-      1
+      1, 1
    };
 static uint32_t s_idLimits[NUMBER_OF_GROUPS] =
    {
@@ -72,7 +72,7 @@ static uint32_t s_idLimits[NUMBER_OF_GROUPS] =
       0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE,
       0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE,
       0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE,
-      0xFFFFFFFE
+      0xFFFFFFFE, 0xFFFFFFFE
    };
 static const wchar_t *s_groupNames[NUMBER_OF_GROUPS] =
 {
@@ -116,7 +116,8 @@ static const wchar_t *s_groupNames[NUMBER_OF_GROUPS] =
    L"Connection History",
    L"AI Saved Prompts",
    L"NETCONF Queries",
-   L"Passive Room Elements"
+   L"Passive Room Elements",
+   L"AI Chats"
 };
 
 /**
@@ -533,6 +534,33 @@ bool InitIdTable()
       DBFreeResult(hResult);
    }
 
+   // Get first available AI chat id. IDs of chats that were not saved are not reused after normal restart (clients
+   // may still hold them) and while they are recorded as origin of AI memory entries and AI messages.
+   id = ConfigReadULong(L"FirstFreeAIChatId", s_freeIdTable[IDG_AI_CHAT]);
+   if (id > s_freeIdTable[IDG_AI_CHAT])
+      s_freeIdTable[IDG_AI_CHAT] = id;
+   hResult = DBSelect(hdb, L"SELECT max(id) FROM ai_chats");
+   if (hResult != nullptr)
+   {
+      if (DBGetNumRows(hResult) > 0)
+         s_freeIdTable[IDG_AI_CHAT] = std::max(s_freeIdTable[IDG_AI_CHAT], DBGetFieldULong(hResult, 0, 0) + 1);
+      DBFreeResult(hResult);
+   }
+   hResult = DBSelect(hdb, L"SELECT max(source_id) FROM ai_memory WHERE source_type='C'");
+   if (hResult != nullptr)
+   {
+      if (DBGetNumRows(hResult) > 0)
+         s_freeIdTable[IDG_AI_CHAT] = std::max(s_freeIdTable[IDG_AI_CHAT], DBGetFieldULong(hResult, 0, 0) + 1);
+      DBFreeResult(hResult);
+   }
+   hResult = DBSelect(hdb, L"SELECT max(origin_id) FROM ai_messages WHERE origin_type='C'");
+   if (hResult != nullptr)
+   {
+      if (DBGetNumRows(hResult) > 0)
+         s_freeIdTable[IDG_AI_CHAT] = std::max(s_freeIdTable[IDG_AI_CHAT], DBGetFieldULong(hResult, 0, 0) + 1);
+      DBFreeResult(hResult);
+   }
+
    LoadLastEventId(hdb);
 
    // ID groups for append-only log tables must start above records the
@@ -592,6 +620,7 @@ void SaveCurrentFreeId()
    uint32_t dciId = s_freeIdTable[IDG_ITEM];
    uint32_t alarmId = s_freeIdTable[IDG_ALARM];
    uint32_t deploymentJobId = s_freeIdTable[IDG_PACKAGE_DEPLOYMENT_JOB];
+   uint32_t aiChatId = s_freeIdTable[IDG_AI_CHAT];
    s_mutexTableAccess.unlock();
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
@@ -601,6 +630,7 @@ void SaveCurrentFreeId()
       ConfigWriteUInt32(hdb, _T("FirstFreeDCIId"), dciId, true, false, true);
       ConfigWriteUInt32(hdb, _T("FirstFreeAlarmId"), alarmId, true, false, true);
       ConfigWriteUInt32(hdb, _T("FirstFreeDeploymentJobId"), deploymentJobId, true, false, true);
+      ConfigWriteUInt32(hdb, L"FirstFreeAIChatId", aiChatId, true, false, true);
       ConfigWriteInt(hdb, _T("LastAuditRecordId"), GetLastAuditRecordId(), true, false, true);
       ConfigWriteInt64(hdb, _T("LastEventId"), GetLastEventId(), true, false, true);
       ConfigWriteInt64(hdb, _T("LastSNMPTrapId"), GetLastSnmpTrapId(), true, false, true);

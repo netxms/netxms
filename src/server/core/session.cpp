@@ -21159,7 +21159,7 @@ void ClientSession::createAiAssistantChat(const NXCPMessage& request)
          }
          else
          {
-            chat = CreateAIAssistantChat(m_userId, incidentId, &rcc);
+            chat = CreateAIAssistantChat(m_userId, incidentId, true, &rcc);
          }
       }
       else
@@ -21169,7 +21169,7 @@ void ClientSession::createAiAssistantChat(const NXCPMessage& request)
    }
    else
    {
-      chat = CreateAIAssistantChat(m_userId, 0, &rcc);
+      chat = CreateAIAssistantChat(m_userId, 0, true, &rcc);
    }
 
    if (chat != nullptr)

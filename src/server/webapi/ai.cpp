@@ -37,7 +37,7 @@ int H_AiChatCreate(Context *context)
    uint32_t incidentId = (request != nullptr) ? json_object_get_uint32(request, "incidentId", 0) : 0;
 
    uint32_t rcc;
-   shared_ptr<Chat> chat = CreateAIAssistantChat(context->getUserId(), incidentId, &rcc);
+   shared_ptr<Chat> chat = CreateAIAssistantChat(context->getUserId(), incidentId, true, &rcc);
    if (chat == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 6, _T("H_CreateChat: failed to create chat (rcc=%u)"), rcc);

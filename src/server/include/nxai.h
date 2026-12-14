@@ -806,6 +806,37 @@ struct AIContextUsage
 };
 
 /**
+ * Kind of message in chat history (stored as ASCII digit in ai_chat_messages.message_kind)
+ */
+enum class AIChatMessageKind : char
+{
+   PROMPT = 0,    // prompt entered by user
+   ANSWER = 1,    // final answer of the model
+   TOOL = 2,      // model message with tool calls, or tool result
+   INTERNAL = 3   // message added by server (request context, notices)
+};
+
+/**
+ * Metadata of single message in chat history
+ */
+struct AIChatMessageInfo
+{
+   time_t timestamp;
+   AIChatMessageKind kind;
+
+   AIChatMessageInfo(time_t _timestamp, AIChatMessageKind _kind)
+   {
+      timestamp = _timestamp;
+      kind = _kind;
+   }
+};
+
+/**
+ * Chat flags (stored in ai_chats.flags)
+ */
+#define AI_CHAT_VISUALIZATIONS   0x0001   // visualization output is enabled
+
+/**
  * Chat with AI assistant
  */
 class NXCORE_EXPORTABLE Chat
@@ -837,7 +868,21 @@ private:
    uint32_t m_originId;   // task or operator instance ID; chat ID for AIChatOrigin::CHAT
    std::atomic<bool> m_cancelled;   // set from another thread to stop request processing at next step
 
-   void addMessage(const char *role, const char *content)
+   // Persistence (history is saved to database after each request); members below are protected by m_mutex
+   // unless noted otherwise
+   bool m_persistent;              // chat is saved to database
+   bool m_stored;                  // chat record exists in database
+   bool m_deleted;                 // chat was deleted and must not be saved again (protected by m_storageMutex)
+   Mutex m_storageMutex;           // serializes database writes with deletion
+   uint32_t m_flags;               // AI_CHAT_* flags
+   size_t m_storedMessageCount;    // number of elements of m_messages already saved to database
+   std::vector<AIChatMessageInfo> m_messageInfo;   // metadata for each element of m_messages
+   std::vector<std::string> m_loadedSkills;        // skills loaded into this chat, in load order
+   std::string m_systemPromptAdditions;            // system prompt parts added at run time that cannot be rebuilt (prompt injection guard warnings)
+
+   Chat(uint32_t id, NetObj *context, json_t *eventData, uint32_t userId, const char *systemPrompt, bool isInteractive, bool enableTools);
+
+   void addMessage(const char *role, const char *content, AIChatMessageKind kind = AIChatMessageKind::INTERNAL)
    {
       if (!strcmp(role, "system"))
       {
@@ -851,10 +896,23 @@ private:
          json_t *message = json_object();
          json_object_set_new(message, "role", json_string(role));
          json_object_set_new(message, "content", json_string(content));
-         json_array_append_new(m_messages, message);
+         appendMessage(message, kind);
          nxlog_debug_tag(L"ai.chat", 8, L"Added message to chat: role=\"%hs\", content=\"%hs\"", role, content);
       }
    }
+
+   /**
+    * Append message to history (takes ownership of the reference)
+    */
+   void appendMessage(json_t *message, AIChatMessageKind kind)
+   {
+      json_array_append_new(m_messages, message);
+      m_messageInfo.emplace_back(time(nullptr), kind);
+   }
+
+   char *processRequest(const char *prompt, const char *context);
+   void saveToDatabase();
+   void restoreHistory(DB_HANDLE hdb);
 
    void initializeTools();
    AIToolResult callTool(const char *name, json_t *arguments);
@@ -865,6 +923,9 @@ public:
    Chat(NetObj *context = nullptr, json_t *eventData = nullptr, uint32_t userId = 0, const char *systemPrompt = nullptr, bool isInteractive = true, bool enableTools = true);
    ~Chat();
 
+   static shared_ptr<Chat> load(uint32_t chatId, uint32_t userId, uint32_t *rcc);
+   static bool deleteFromDatabase(DB_HANDLE hdb, uint32_t chatId);
+
    uint32_t getId() const { return m_id; }
    uint32_t getUserId() const { return m_userId; }
    uint32_t getBoundIncidentId() const { return m_boundIncidentId; }
@@ -874,6 +935,15 @@ public:
    AIChatOrigin getOrigin() const { return m_origin; }
    uint32_t getOriginId() const { return m_originId; }
    void setOrigin(AIChatOrigin origin, uint32_t originId) { m_origin = origin; m_originId = originId; }
+
+   /**
+    * Enable saving of chat history to database. Must be called before first request.
+    */
+   void enablePersistence() { m_persistent = true; }
+   bool isPersistent() const { return m_persistent; }
+   bool isStored() const { return m_stored; }   // advisory, read without lock
+
+   void markDeleted();
 
    /**
     * Request cancellation of current request processing. Can be called from any thread; request stops before its next step.
@@ -1087,12 +1157,13 @@ Chat NXCORE_EXPORTABLE *GetCurrentAIChat();
  * Create new chat
  * @param userId ID of the user creating the chat
  * @param incidentId ID of incident to bind to (0 for no binding)
+ * @param persistent true if chat history should be saved to database (chat is then kept in user's chat history)
  * @param rcc Pointer to store result code
  */
-shared_ptr<Chat> NXCORE_EXPORTABLE CreateAIAssistantChat(uint32_t userId, uint32_t incidentId, uint32_t *rcc);
+shared_ptr<Chat> NXCORE_EXPORTABLE CreateAIAssistantChat(uint32_t userId, uint32_t incidentId, bool persistent, uint32_t *rcc);
 
 /**
- * Get chat with given ID
+ * Get chat with given ID. Saved chat that is not in memory is loaded from database.
  */
 shared_ptr<Chat> NXCORE_EXPORTABLE GetAIAssistantChat(uint32_t chatId, uint32_t userId, uint32_t *rcc);
 

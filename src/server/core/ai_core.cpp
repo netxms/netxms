@@ -46,6 +46,7 @@ VolatileCounter64 g_aiFailedRequests = 0;
 void InitAITasks();
 void AITaskSchedulerThread(ThreadPool *aiTaskThreadPool);
 void InitAIWorkers();
+void InitAIChats();
 void LoadAIWorkerSettings();
 
 size_t GetRegisteredSkillCount();
@@ -1204,19 +1205,24 @@ json_t NXCORE_EXPORTABLE *GetAIDisabledExtrasAsJson()
 }
 
 /**
- * Saved chat sessions
+ * Question ID generator
  */
-static std::unordered_map<uint32_t, shared_ptr<Chat>> s_chats;
-static Mutex s_chatsLock;
-static VolatileCounter s_nextChatId = 0;
 static VolatileCounter64 s_nextQuestionId = 0;
 
 /**
  * Chat constructor
  */
-Chat::Chat(NetObj *context, json_t *eventData, uint32_t userId, const char *systemPrompt, bool isInteractive, bool enableTools)
+Chat::Chat(NetObj *context, json_t *eventData, uint32_t userId, const char *systemPrompt, bool isInteractive, bool enableTools) :
+         Chat(CreateUniqueId(IDG_AI_CHAT), context, eventData, userId, systemPrompt, isInteractive, enableTools)
 {
-   m_id = InterlockedIncrement(&s_nextChatId);
+}
+
+/**
+ * Chat constructor with explicit chat ID
+ */
+Chat::Chat(uint32_t id, NetObj *context, json_t *eventData, uint32_t userId, const char *systemPrompt, bool isInteractive, bool enableTools)
+{
+   m_id = id;
    m_boundIncidentId = 0;
    m_pendingQuestion = nullptr;
    m_asyncState = AsyncRequestState::IDLE;
@@ -1229,6 +1235,11 @@ Chat::Chat(NetObj *context, json_t *eventData, uint32_t userId, const char *syst
    m_originId = m_id;
    m_cancelled = false;
    m_userId = userId;
+   m_persistent = false;
+   m_stored = false;
+   m_deleted = false;
+   m_flags = 0;
+   m_storedMessageCount = 0;
 
    if (enableTools)
       initializeTools();
@@ -1380,6 +1391,8 @@ void Chat::bindToIncident(uint32_t incidentId)
 void Chat::enableVisualizationOutput()
 {
    LockGuard lockGuard(m_mutex);
+
+   m_flags |= AI_CHAT_VISUALIZATIONS;
 
    addMessage("system",
       "VISUALIZATION OUTPUT:\n"
@@ -1685,9 +1698,25 @@ void Chat::clear()
 
    json_decref(m_messages);
    m_messages = json_array();
+   m_messageInfo.clear();
+   m_loadedSkills.clear();
    m_lastUpdateTime = time(nullptr);
 
    SetAttributeWithLock(m_contextUsage, AIContextUsage(), m_asyncMutex);
+
+   // Cleared chat is saved again as new one on next request
+   if (m_stored)
+   {
+      LockGuard storageLockGuard(m_storageMutex);
+      if (!m_deleted)
+      {
+         DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+         deleteFromDatabase(hdb, m_id);
+         DBConnectionPoolReleaseConnection(hdb);
+      }
+      m_stored = false;
+      m_storedMessageCount = 0;
+   }
 }
 
 /**
@@ -1890,6 +1919,17 @@ public:
 char *Chat::sendRequest(const char *prompt, const char *context)
 {
    LockGuard lockGuard(m_mutex);
+   char *answer = processRequest(prompt, context);
+   if (m_persistent && (json_array_size(m_messages) > m_storedMessageCount))
+      saveToDatabase();
+   return answer;
+}
+
+/**
+ * Process request (called with chat mutex locked)
+ */
+char *Chat::processRequest(const char *prompt, const char *context)
+{
    CurrentChatScope currentChatScope(this);
 
    // Get provider for this chat's slot
@@ -1925,10 +1965,13 @@ char *Chat::sendRequest(const char *prompt, const char *context)
          snprintf(reinforcement, sizeof(reinforcement), s_guardReinforcement,
             guardResult.confidence, guardResult.reason.c_str());
          addMessage("system", reinforcement);
+         if (!m_systemPromptAdditions.empty())
+            m_systemPromptAdditions.append("\n\n");
+         m_systemPromptAdditions.append(reinforcement);
       }
    }
 
-   addMessage("user", prompt);
+   addMessage("user", prompt, AIChatMessageKind::PROMPT);
 
    // Step budget depends on the chat type; interactive chats can ask the user to extend it
    int maxSteps = m_isInteractive ? s_maxInteractiveSteps : s_maxBackgroundSteps;
@@ -1972,18 +2015,20 @@ char *Chat::sendRequest(const char *prompt, const char *context)
 
       if (json_is_object(message))
       {
-         json_array_append(m_messages, message);
          json_t *toolCalls = json_object_get(message, "tool_calls");
          if (json_is_array(toolCalls) && json_array_size(toolCalls) > 0)
          {
             if (finalAttempt)
             {
-               // Model was told that the tool-call limit was reached but still requested tools - hard stop
+               // Model was told that the tool-call limit was reached but still requested tools - hard stop.
+               // Message is not added to history: tool calls without results would be rejected by provider on next request.
                nxlog_debug_tag(DEBUG_TAG, 4, L"Chat [%u]: tool call requested after limit was reached, stopping request", m_id);
                m_lastError = "Tool call limit reached";
                json_decref(message);
                break;
             }
+
+            appendMessage(json_incref(message), AIChatMessageKind::TOOL);
 
             size_t i;
             json_t *tool;
@@ -2016,7 +2061,7 @@ char *Chat::sendRequest(const char *prompt, const char *context)
                      {
                         json_object_set(functionMessage, "tool_call_id", toolCallId);
                      }
-                     json_array_append_new(m_messages, functionMessage);
+                     appendMessage(functionMessage, AIChatMessageKind::TOOL);
                   }
                }
             }
@@ -2049,6 +2094,7 @@ char *Chat::sendRequest(const char *prompt, const char *context)
          }
          else
          {
+            appendMessage(json_incref(message), AIChatMessageKind::ANSWER);
             json_t *content = json_object_get(message, "content");
             if (json_is_string(content))
             {
@@ -2450,139 +2496,6 @@ void ProcessEventWithAIAssistant(Event *event, const shared_ptr<NetObj>& object,
 Chat NXCORE_EXPORTABLE *GetCurrentAIChat()
 {
    return s_currentChat;
-}
-
-/**
- * Create new chat
- */
-shared_ptr<Chat> NXCORE_EXPORTABLE CreateAIAssistantChat(uint32_t userId, uint32_t incidentId, uint32_t *rcc)
-{
-   if (!IsComponentRegistered(AI_ASSISTANT_COMPONENT))
-   {
-      *rcc = RCC_AI_ASSISTANT_NOT_AVAILABLE;
-      return nullptr;
-   }
-
-   // Validate incident if specified
-   if (incidentId != 0)
-   {
-      shared_ptr<Incident> incident = LoadIncidentById(incidentId);
-      if (incident == nullptr)
-      {
-         *rcc = RCC_INVALID_INCIDENT_ID;
-         return nullptr;
-      }
-   }
-
-   shared_ptr<Chat> chat = make_shared<Chat>(nullptr, nullptr, userId, nullptr);
-
-   // Bind to incident if specified
-   if (incidentId != 0)
-   {
-      chat->bindToIncident(incidentId);
-   }
-
-   s_chatsLock.lock();
-   s_chats.emplace(chat->getId(), chat);
-   s_chatsLock.unlock();
-
-   nxlog_debug_tag(DEBUG_TAG, 5, _T("New chat [%u] created for user [%u], bound to incident [%u]"),
-      chat->getId(), userId, incidentId);
-   *rcc = RCC_SUCCESS;
-   return chat;
-}
-
-/**
- * Get chat with given ID
- */
-shared_ptr<Chat> NXCORE_EXPORTABLE GetAIAssistantChat(uint32_t chatId, uint32_t userId, uint32_t *rcc)
-{
-   s_chatsLock.lock();
-   auto it = s_chats.find(chatId);
-   if (it != s_chats.end())
-   {
-      if ((userId == 0) || (it->second->getUserId() == userId))
-      {
-         *rcc = RCC_SUCCESS;
-         s_chatsLock.unlock();
-         return it->second;
-      }
-      else
-      {
-         *rcc = RCC_ACCESS_DENIED;
-      }
-   }
-   else
-   {
-      *rcc = RCC_INVALID_CHAT_ID;
-   }
-   s_chatsLock.unlock();
-   return nullptr;
-}
-
-/**
- * Clear history for given chat
- */
-uint32_t NXCORE_EXPORTABLE ClearAIAssistantChat(uint32_t chatId, uint32_t userId)
-{
-   shared_ptr<Chat> chat;
-   uint32_t rcc;
-   s_chatsLock.lock();
-   auto it = s_chats.find(chatId);
-   if (it != s_chats.end())
-   {
-      if ((userId == 0) || (it->second->getUserId() == userId))
-      {
-         chat = it->second;
-         rcc = RCC_SUCCESS;
-      }
-      else
-      {
-         rcc = RCC_ACCESS_DENIED;
-      }
-   }
-   else
-   {
-      rcc = RCC_INVALID_CHAT_ID;
-   }
-   s_chatsLock.unlock();
-
-   // Clear chat history outside of lock to avoid long blocking of other operations
-   if (chat != nullptr)
-   {
-      chat->clear();
-      nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u] history cleared", chatId);
-   }
-   return rcc;
-}
-
-/**
- * Delete chat
- */
-uint32_t NXCORE_EXPORTABLE DeleteAIAssistantChat(uint32_t chatId, uint32_t userId)
-{
-   uint32_t rcc;
-   s_chatsLock.lock();
-   auto it = s_chats.find(chatId);
-   if (it != s_chats.end())
-   {
-      if ((userId == 0) || (it->second->getUserId() == userId))
-      {
-         s_chats.erase(it);
-         nxlog_debug_tag(DEBUG_TAG, 5, L"Chat [%u] deleted", chatId);
-         rcc = RCC_SUCCESS;
-      }
-      else
-      {
-         rcc = RCC_ACCESS_DENIED;
-      }
-   }
-   else
-   {
-      rcc = RCC_INVALID_CHAT_ID;
-   }
-   s_chatsLock.unlock();
-   return rcc;
 }
 
 /**
@@ -3327,6 +3240,7 @@ bool InitAIAssistant()
          ConfigReadInt(L"ThreadPool.AITasks.MaxSize", 16));
    ThreadCreate(AITaskSchedulerThread, s_aiTaskThreadPool);
    InitAIWorkers();
+   InitAIChats();
 
    RegisterComponent(AI_ASSISTANT_COMPONENT);
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"AI assistant initialized");

@@ -82,6 +82,7 @@
 #define IDG_AI_SAVED_PROMPT         38
 #define IDG_NETCONF_QUERY           39
 #define IDG_ROOM_ELEMENT            40
+#define IDG_AI_CHAT                 41
 
 /**** Common includes ****/
 #include <nms_util.h>

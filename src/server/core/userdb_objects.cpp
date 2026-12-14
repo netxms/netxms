@@ -919,6 +919,12 @@ bool User::deleteFromDatabase(DB_HANDLE hdb)
       success = ExecuteQueryOnObject(hdb, m_id, _T("DELETE FROM ai_saved_prompts WHERE user_id=?"));
 
    if (success)
+      success = ExecuteQueryOnObject(hdb, m_id, L"DELETE FROM ai_chat_messages WHERE chat_id IN (SELECT id FROM ai_chats WHERE user_id=?)");
+
+   if (success)
+      success = ExecuteQueryOnObject(hdb, m_id, L"DELETE FROM ai_chats WHERE user_id=?");
+
+   if (success)
       success = ExecuteQueryOnObject(hdb, m_id, _T("DELETE FROM graph_acl WHERE user_id=?"));
 
    if (success)

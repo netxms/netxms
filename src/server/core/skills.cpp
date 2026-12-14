@@ -365,6 +365,9 @@ AIToolResult Chat::loadSkill(const char *skillName)
    json_decref(m_toolDeclarations);
    m_toolDeclarations = RebuildToolDeclarations(m_tools);
 
+   if (std::find(m_loadedSkills.begin(), m_loadedSkills.end(), skillName) == m_loadedSkills.end())
+      m_loadedSkills.emplace_back(skillName);
+
    return prompt;
 }
 

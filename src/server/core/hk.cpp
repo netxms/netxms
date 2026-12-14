@@ -46,6 +46,11 @@ void ProcessStorageClassMigrations();
 void CleanAIOperatorObservations(DB_HANDLE hdb, time_t cycleStartTime);
 
 /**
+ * Housekeeping for saved AI assistant chats
+ */
+void DeleteExpiredAIChats(DB_HANDLE hdb, time_t cycleStartTime);
+
+/**
  * Housekeeper wakeup condition
  */
 static Condition s_wakeupCondition(false);
@@ -547,6 +552,7 @@ static void HouseKeeper()
       if (!DeleteExpiredLogRecords(_T("AI operator execution log"), _T("ai_operator_execution_log"), _T("execution_timestamp"), _T("AIOperatorExecutionLog.RetentionTime"), hdb, cycleStartTime))
          break;
       CleanAIOperatorObservations(hdb, cycleStartTime);
+      DeleteExpiredAIChats(hdb, cycleStartTime);
       if (!ThrottleHousekeeper())
          break;
       if (!DeleteExpiredLogRecords(_T("notification log"), _T("notification_log"), _T("notification_timestamp"), _T("NotificationLog.RetentionTime"), hdb, cycleStartTime))

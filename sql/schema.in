@@ -4150,6 +4150,47 @@ CREATE TABLE ai_saved_prompts
 CREATE INDEX idx_ai_saved_prompts_user ON ai_saved_prompts(user_id);
 
 /**
+ * AI assistant saved chats (per-user chat history)
+ * pinned: '1' if chat is excluded from retention
+ * flags: 0x0001 = visualization output enabled
+ * loaded_skills: comma-separated list of skills loaded into chat
+ * system_additions: system prompt parts added at run time (prompt injection guard warnings)
+ */
+CREATE TABLE ai_chats
+(
+   id integer not null,
+   user_id integer not null,
+   title varchar(255) null,
+   pinned char(1) not null,
+   flags integer not null,
+   incident_id integer not null,
+   loaded_skills SQL_TEXT null,
+   system_additions SQL_TEXT null,
+   creation_time integer not null,
+   last_update_time integer not null,
+   context_tokens SQL_INT64 not null,
+   context_window integer not null,
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+CREATE INDEX idx_ai_chats_user ON ai_chats(user_id);
+
+/**
+ * Messages of AI assistant saved chats
+ * message_kind: 0 = user prompt, 1 = final answer, 2 = tool call or tool result, 3 = internal message
+ * content: message as JSON document
+ */
+CREATE TABLE ai_chat_messages
+(
+   chat_id integer not null,
+   message_index integer not null,
+   message_time integer not null,
+   message_kind char(1) not null,
+   content SQL_TEXT not null,
+   PRIMARY KEY(chat_id,message_index)
+) TABLE_TYPE;
+
+/**
  * AI assistant memory (environment facts, per-user notes, per-object notes)
  * scope_type: 0 = environment (scope_id 0), 1 = user (scope_id = user id), 2 = object (scope_id = object id)
  * created_by: M = model, H = human

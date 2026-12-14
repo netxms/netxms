@@ -24,6 +24,45 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.42 to 71.43
+ */
+static bool H_UpgradeFromV42()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE ai_chats ("
+      L"   id integer not null,"
+      L"   user_id integer not null,"
+      L"   title varchar(255) null,"
+      L"   pinned char(1) not null,"
+      L"   flags integer not null,"
+      L"   incident_id integer not null,"
+      L"   loaded_skills $SQL:TEXT null,"
+      L"   system_additions $SQL:TEXT null,"
+      L"   creation_time integer not null,"
+      L"   last_update_time integer not null,"
+      L"   context_tokens $SQL:INT64 not null,"
+      L"   context_window integer not null,"
+      L"   PRIMARY KEY(id))"));
+   CHK_EXEC(SQLQuery(L"CREATE INDEX idx_ai_chats_user ON ai_chats(user_id)"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE ai_chat_messages ("
+      L"   chat_id integer not null,"
+      L"   message_index integer not null,"
+      L"   message_time integer not null,"
+      L"   message_kind char(1) not null,"
+      L"   content $SQL:TEXT not null,"
+      L"   PRIMARY KEY(chat_id,message_index))"));
+
+   CHK_EXEC(CreateConfigParam(L"AI.Chat.RetentionTime", L"90",
+      L"Retention time in days for saved AI assistant chats. Chats that were not used for longer time are deleted by housekeeping process, except pinned chats. Set to 0 to keep chats forever.",
+      L"days", 'I', true, false, false, false));
+
+   CHK_EXEC(SetMinorSchemaVersion(43));
+   return true;
+}
+
+/**
  * Upgrade from 71.41 to 71.42
  */
 static bool H_UpgradeFromV41()
@@ -1317,6 +1356,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 42, 71, 43, H_UpgradeFromV42 },
    { 41, 71, 42, H_UpgradeFromV41 },
    { 40, 71, 41, H_UpgradeFromV40 },
    { 39, 71, 40, H_UpgradeFromV39 },

@@ -452,7 +452,7 @@ shared_ptr<Chat> ChatBot::acquireChat(const shared_ptr<ChatBotSession>& session)
       return chat;
 
    uint32_t rcc;
-   chat = CreateAIAssistantChat(session->userId, 0, &rcc);
+   chat = CreateAIAssistantChat(session->userId, 0, false, &rcc);
    if (chat == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"Chat bot \"%s\": cannot create AI assistant chat for user [%u] (RCC=%u)", m_name, session->userId, rcc);
