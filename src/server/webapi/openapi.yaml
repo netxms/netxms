@@ -895,6 +895,31 @@ paths:
       security:
         - BearerAuth: []
   /v1/ai/chat:
+    get:
+      operationId: listAiChats
+      summary: List saved AI chats
+      description: |
+        List saved AI assistant chats of the current user, most recently updated first.
+        Chat is saved after each completed request, so chat without completed requests is not listed.
+      responses:
+        '200':
+          description: List of saved chats
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AiChatSummary'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Access denied
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - AI Chat
     post:
       operationId: createAiChat
       summary: Create AI chat session
@@ -1163,7 +1188,10 @@ paths:
     post:
       operationId: clearAiChatHistory
       summary: Clear AI chat history
-      description: Clear the conversation history of an AI chat session.
+      description: |
+        Clear the conversation history of an AI chat session. Saved chat is removed from the list
+        of saved chats (including its title and pinned flag) and is saved again as new one after
+        next completed request.
       parameters:
         - name: chat-id
           in: path
@@ -1187,10 +1215,91 @@ paths:
       tags:
         - AI Chat
   /v1/ai/chat/{chat-id}:
+    get:
+      operationId: getAiChat
+      summary: Get saved AI chat
+      description: |
+        Get saved AI assistant chat with its messages (user prompts and final assistant answers).
+        Messages of request that is still being processed are not included. Chat without completed
+        requests is not saved and is reported as not found. Sending a message to saved chat continues
+        the conversation with full context.
+      parameters:
+        - name: chat-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Chat session ID
+      responses:
+        '200':
+          description: Chat retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiChatDetails'
+        '400':
+          description: Invalid chat ID
+        '401':
+          description: Unauthorized
+        '403':
+          description: Access denied
+        '404':
+          description: Chat not found or not saved yet
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - AI Chat
+    patch:
+      operationId: updateAiChat
+      summary: Modify saved AI chat
+      description: Change title or pinned flag of saved AI assistant chat. Pinned chats are not deleted by retention policy.
+      parameters:
+        - name: chat-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Chat session ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  description: New chat title (leading and trailing whitespace is removed, must not be empty)
+                pinned:
+                  type: boolean
+                  description: Pinned flag
+      responses:
+        '200':
+          description: Chat modified successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiChatSummary'
+        '400':
+          description: Invalid chat ID, empty title, or invalid field type
+        '401':
+          description: Unauthorized
+        '403':
+          description: Access denied
+        '404':
+          description: Chat not found or not saved yet
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - AI Chat
     delete:
       operationId: deleteAiChat
       summary: Delete AI chat session
-      description: Delete an AI chat session and all its history.
+      description: Delete an AI chat session and all its history, including saved copy.
       parameters:
         - name: chat-id
           in: path
@@ -17136,6 +17245,65 @@ components:
           type: string
           nullable: true
           description: The prompt text
+    AiChatSummary:
+      type: object
+      description: Saved AI assistant chat
+      properties:
+        id:
+          type: integer
+          description: Chat ID
+        title:
+          type: string
+          description: Chat title (initially built from first prompt)
+        pinned:
+          type: boolean
+          description: True if chat is pinned (pinned chats are not deleted by retention policy)
+        incidentId:
+          type: integer
+          description: ID of incident the chat is bound to (0 if none)
+        created:
+          type: string
+          format: date-time
+          description: Chat creation time
+        lastUpdated:
+          type: string
+          format: date-time
+          description: Time of last completed request
+        contextUsage:
+          type: object
+          nullable: true
+          description: LLM context window usage after the most recent LLM call in this chat (null if unknown)
+          properties:
+            tokens:
+              type: integer
+              format: int64
+              description: Number of tokens occupied in context window
+            window:
+              type: integer
+              nullable: true
+              description: Context window size of the model in tokens (null if unknown)
+    AiChatDetails:
+      allOf:
+        - $ref: '#/components/schemas/AiChatSummary'
+        - type: object
+          properties:
+            messages:
+              type: array
+              description: User prompts and final assistant answers in conversation order
+              items:
+                type: object
+                properties:
+                  timestamp:
+                    type: string
+                    format: date-time
+                    description: Message time
+                  role:
+                    type: string
+                    enum: [user, assistant]
+                    description: Message author
+                  text:
+                    type: string
+                    description: Message text
     PendingQuestion:
       type: object
       description: Question raised by the AI assistant and awaiting an answer from the user

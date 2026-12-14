@@ -834,7 +834,7 @@ struct AIChatMessageInfo
 /**
  * Summary of saved chat
  */
-struct AIChatSummary
+struct NXCORE_EXPORTABLE AIChatSummary
 {
    uint32_t id;
    uint32_t incidentId;
@@ -845,6 +845,7 @@ struct AIChatSummary
    wchar_t title[256];
 
    void fillMessage(NXCPMessage *msg, uint32_t baseId) const;
+   json_t *toJson() const;
 };
 
 /**

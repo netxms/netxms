@@ -398,6 +398,148 @@ int H_AiChatDelete(Context *context)
 }
 
 /**
+ * Set error response for failed operation on saved chat and return HTTP status code
+ */
+static int SavedChatErrorResponse(Context *context, uint32_t rcc)
+{
+   switch(rcc)
+   {
+      case RCC_ACCESS_DENIED:
+         context->setErrorResponse("Access denied");
+         return 403;
+      case RCC_INVALID_CHAT_ID:
+         context->setErrorResponse("Chat not found");
+         return 404;
+      case RCC_INVALID_ARGUMENT:
+         context->setErrorResponse("Invalid chat title");
+         return 400;
+      default:
+         context->setErrorResponse("Database failure");
+         return 500;
+   }
+}
+
+/**
+ * Handler for GET /v1/ai/chat - list saved chats of current user
+ */
+int H_AiChats(Context *context)
+{
+   if (!context->checkSystemAccessRights(SYSTEM_ACCESS_USE_AI_ASSISTANT))
+      return 403;
+
+   std::vector<AIChatSummary> chats;
+   uint32_t rcc = GetAIAssistantChats(context->getUserId(), &chats);
+   if (rcc != RCC_SUCCESS)
+      return SavedChatErrorResponse(context, rcc);
+
+   json_t *output = json_array();
+   for(const AIChatSummary& c : chats)
+      json_array_append_new(output, c.toJson());
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
+ * Handler for GET /v1/ai/chat/:chat-id - get saved chat with its messages (prompts and final answers)
+ */
+int H_AiChatDetails(Context *context)
+{
+   if (!context->checkSystemAccessRights(SYSTEM_ACCESS_USE_AI_ASSISTANT))
+      return 403;
+
+   uint32_t chatId = context->getPlaceholderValueAsUInt32(_T("chat-id"));
+   if (chatId == 0)
+   {
+      context->setErrorResponse("Invalid chat ID");
+      return 400;
+   }
+
+   AIChatSummary summary;
+   std::vector<AIChatHistoryMessage> messages;
+   uint32_t rcc = GetAIAssistantChatHistory(chatId, context->getUserId(), &summary, &messages);
+   if (rcc != RCC_SUCCESS)
+      return SavedChatErrorResponse(context, rcc);
+
+   json_t *output = summary.toJson();
+   json_t *messageList = json_array();
+   for(const AIChatHistoryMessage& m : messages)
+   {
+      json_t *message = json_object();
+      json_object_set_new(message, "timestamp", json_time_string(m.timestamp));
+      json_object_set_new(message, "role", json_string(m.prompt ? "user" : "assistant"));
+      json_object_set_new(message, "text", json_string(m.text.c_str()));
+      json_array_append_new(messageList, message);
+   }
+   json_object_set_new(output, "messages", messageList);
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
+ * Handler for PATCH /v1/ai/chat/:chat-id - change title or pinned flag of saved chat
+ */
+int H_AiChatUpdate(Context *context)
+{
+   if (!context->checkSystemAccessRights(SYSTEM_ACCESS_USE_AI_ASSISTANT))
+      return 403;
+
+   uint32_t chatId = context->getPlaceholderValueAsUInt32(_T("chat-id"));
+   if (chatId == 0)
+   {
+      context->setErrorResponse("Invalid chat ID");
+      return 400;
+   }
+
+   json_t *request = context->getRequestDocument();
+   if (request == nullptr)
+   {
+      context->setErrorResponse("Request body is required");
+      return 400;
+   }
+
+   json_t *title = json_object_get(request, "title");
+   if ((title != nullptr) && !json_is_string(title))
+   {
+      context->setErrorResponse("Invalid chat title");
+      return 400;
+   }
+   json_t *pinned = json_object_get(request, "pinned");
+   if ((pinned != nullptr) && !json_is_boolean(pinned))
+   {
+      context->setErrorResponse("Invalid value of \"pinned\" field");
+      return 400;
+   }
+
+   uint32_t rcc = RCC_SUCCESS;
+   if (title != nullptr)
+   {
+      wchar_t *text = WideStringFromUTF8String(json_string_value(title));
+      TrimW(text);
+      rcc = RenameAIAssistantChat(chatId, context->getUserId(), text);
+      MemFree(text);
+   }
+   if ((rcc == RCC_SUCCESS) && (pinned != nullptr))
+      rcc = SetAIAssistantChatPinned(chatId, context->getUserId(), json_is_true(pinned));
+   if (rcc != RCC_SUCCESS)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("H_AiChatUpdate: failed to update chat %u (rcc=%u)"), chatId, rcc);
+      return SavedChatErrorResponse(context, rcc);
+   }
+
+   AIChatSummary summary;
+   rcc = GetAIAssistantChatHistory(chatId, context->getUserId(), &summary, nullptr);
+   if (rcc != RCC_SUCCESS)
+      return SavedChatErrorResponse(context, rcc);
+
+   json_t *output = summary.toJson();
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
  * Handler for GET /v1/ai/skills-and-tools - get all registered skills, tools, and unmatched stop list entries
  */
 int H_AiSkillsAndTools(Context *context)

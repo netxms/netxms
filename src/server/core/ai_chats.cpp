@@ -144,6 +144,22 @@ void AIChatSummary::fillMessage(NXCPMessage *msg, uint32_t baseId) const
 }
 
 /**
+ * Create JSON document with chat summary
+ */
+json_t *AIChatSummary::toJson() const
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "id", json_integer(id));
+   json_object_set_new(json, "title", json_string_w(title));
+   json_object_set_new(json, "pinned", json_boolean(pinned));
+   json_object_set_new(json, "incidentId", json_integer(incidentId));
+   json_object_set_new(json, "created", json_time_string(creationTime));
+   json_object_set_new(json, "lastUpdated", json_time_string(lastUpdateTime));
+   json_object_set_new(json, "contextUsage", contextUsage.toJson());
+   return json;
+}
+
+/**
  * Read chat summary from result of query "SELECT id,title,pinned,incident_id,creation_time,last_update_time,context_tokens,context_window FROM ai_chats"
  */
 static void ReadChatSummary(DB_RESULT hResult, int row, AIChatSummary *summary)
@@ -707,7 +723,8 @@ uint32_t NXCORE_EXPORTABLE GetAIAssistantChats(uint32_t userId, std::vector<AICh
 
 /**
  * Get summary and visible messages (prompts and final answers) of saved chat. Messages of request that
- * is still being processed are not included because chat is saved when request completes.
+ * is still being processed are not included because chat is saved when request completes. Only summary
+ * is read if messages is nullptr.
  */
 uint32_t NXCORE_EXPORTABLE GetAIAssistantChatHistory(uint32_t chatId, uint32_t userId, AIChatSummary *summary, std::vector<AIChatHistoryMessage> *messages)
 {
@@ -748,7 +765,7 @@ uint32_t NXCORE_EXPORTABLE GetAIAssistantChatHistory(uint32_t chatId, uint32_t u
    }
    DBFreeStatement(hStmt);
 
-   if (rcc == RCC_SUCCESS)
+   if ((rcc == RCC_SUCCESS) && (messages != nullptr))
    {
       hStmt = DBPrepare(hdb, L"SELECT message_time,message_kind,content FROM ai_chat_messages WHERE chat_id=? AND message_kind IN ('0','1') ORDER BY message_index");
       if (hStmt != nullptr)

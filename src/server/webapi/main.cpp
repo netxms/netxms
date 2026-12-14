@@ -60,8 +60,11 @@ int H_AiChatAnswerQuestion(Context *context);
 int H_AiChatClear(Context *context);
 int H_AiChatCreate(Context *context);
 int H_AiChatDelete(Context *context);
+int H_AiChatDetails(Context *context);
 int H_AiChatGetStatus(Context *context);
 int H_AiChatSendMessage(Context *context);
+int H_AiChatUpdate(Context *context);
+int H_AiChats(Context *context);
 int H_AiCharPollQuestion(Context *context);
 int H_AiDisabledItemCreate(Context *context);
 int H_AiDisabledItemDelete(Context *context);
@@ -474,6 +477,7 @@ static bool InitModule(Config *config)
       .POST(H_AgentTunnelBind)
       .build();
    RouteBuilder("v1/ai/chat")
+      .GET(H_AiChats)
       .POST(H_AiChatCreate)
       .build();
    RouteBuilder("v1/ai/chat/:chat-id/message")
@@ -492,6 +496,8 @@ static bool InitModule(Config *config)
       .POST(H_AiChatClear)
       .build();
    RouteBuilder("v1/ai/chat/:chat-id")
+      .GET(H_AiChatDetails)
+      .PATCH(H_AiChatUpdate)
       .DELETE(H_AiChatDelete)
       .build();
    RouteBuilder("v1/ai/disabled-items")

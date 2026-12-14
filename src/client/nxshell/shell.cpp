@@ -62,8 +62,10 @@ static const CommandDescription s_builtinCommands[] =
  */
 static const CommandDescription s_assistantCommands[] =
 {
-   { "clear", nullptr, "Clear chat history" },
-   { "incident", "[id]", "Set incident context (clears context if used without argument)" }
+   { "chats", nullptr, "List saved chats" },
+   { "incident", "[id]", "Set incident context (clears context if used without argument)" },
+   { "new", nullptr, "Start new chat" },
+   { "resume", "<id>", "Continue saved chat" }
 };
 
 /**
@@ -213,12 +215,6 @@ Shell::Shell(WebApiClient *client, ShellMode homeMode, bool terminalInput, bool 
 Shell::~Shell()
 {
    closeConsoleSession();
-   if (m_chatId != 0)
-   {
-      // User should not be asked to authenticate again just to delete the chat
-      m_client->setAuthenticator(nullptr);
-      m_client->deleteChat(m_chatId);
-   }
 }
 
 /**
@@ -298,10 +294,17 @@ bool Shell::executeCommand(const std::string& line)
    // Commands specific to current mode
    if (m_mode == ShellMode::AI)
    {
-      if (command == "clear")
-         return clearChat();
+      if (command == "chats")
+         return listChats();
       if (command == "incident")
          return setIncidentContext(arguments);
+      if (command == "new")
+      {
+         startNewChat();
+         return true;
+      }
+      if (command == "resume")
+         return resumeChat(arguments);
    }
 
    bool success;
@@ -595,7 +598,8 @@ json_t *Shell::createChatContext() const
  */
 bool Shell::sendChatMessage(const char *message)
 {
-   if ((m_chatId == 0) && !m_client->createChat(m_incidentId, (m_incidentId == 0) ? getCurrentObjectId() : 0, &m_chatId))
+   bool newChat = (m_chatId == 0);
+   if (newChat && !m_client->createChat(m_incidentId, (m_incidentId == 0) ? getCurrentObjectId() : 0, &m_chatId))
    {
       PrintError("%s", m_client->getErrorText());
       return false;
@@ -604,6 +608,15 @@ bool Shell::sendChatMessage(const char *message)
    json_t *context = createChatContext();
    ChatResponse response;
    bool success = m_client->sendMessage(m_chatId, message, context, &response, m_progressCallback);
+   if (!success && !newChat && (m_client->getHttpStatus() == 404))
+   {
+      // Chat was deleted (from another client or by retention policy)
+      ProgressIndicatorStop();
+      PrintWarning("chat [%u] does not exist anymore, starting new chat", m_chatId);
+      m_chatId = 0;
+      success = m_client->createChat(m_incidentId, (m_incidentId == 0) ? getCurrentObjectId() : 0, &m_chatId) &&
+                m_client->sendMessage(m_chatId, message, context, &response, m_progressCallback);
+   }
    json_decref(context);
 
    while(success && (response.question.id != 0))
@@ -671,17 +684,122 @@ bool Shell::setIncidentContext(const std::string& arguments)
 }
 
 /**
- * Clear AI assistant chat history
+ * List saved AI assistant chats
  */
-bool Shell::clearChat()
+bool Shell::listChats()
 {
-   if ((m_chatId != 0) && !m_client->clearChat(m_chatId))
+   std::vector<ChatInfo> chats;
+   if (!m_client->getChats(&chats))
    {
       PrintError("%s", m_client->getErrorText());
       return false;
    }
-   PrintSuccess("Chat history cleared");
+
+   if (chats.empty())
+   {
+      PrintStatus("No saved chats");
+      return true;
+   }
+
+   // Pinned chats first, then most recently updated (server returns chats ordered by update time)
+   std::stable_partition(chats.begin(), chats.end(), [] (const ChatInfo& c) { return c.pinned; });
+
+   std::string text;
+   for(const ChatInfo& c : chats)
+   {
+      char buffer[64];
+      snprintf(buffer, sizeof(buffer), "#%-6u", c.id);
+      text.append("  ");
+      AppendHighlightedText(&text, "36", buffer);
+
+#if HAVE_LOCALTIME_R
+      struct tm tmBuffer;
+      struct tm *ltm = localtime_r(&c.lastUpdated, &tmBuffer);
+#else
+      struct tm *ltm = localtime(&c.lastUpdated);
+#endif
+      strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M", ltm);
+      text.append(" ");
+      AppendHighlightedText(&text, "90", buffer);
+
+      text.append("  ").append(c.title);
+      if (c.pinned)
+         AppendHighlightedText(&text, "33", " [pinned]");
+      if (c.id == m_chatId)
+         AppendHighlightedText(&text, "32", " [current]");
+      text.append("\n");
+   }
+   WriteToTerminalUtf8(text.c_str());
    return true;
+}
+
+/**
+ * Maximum number of messages shown when chat is resumed
+ */
+#define RESUMED_CHAT_MESSAGES 10
+
+/**
+ * Continue saved AI assistant chat. Last messages of the chat are shown, and incident the chat
+ * is bound to becomes conversation context.
+ */
+bool Shell::resumeChat(const std::string& arguments)
+{
+   const char *text = arguments.c_str();
+   if (*text == '#')
+      text++;
+   char *eptr;
+   uint32_t chatId = strtoul(text, &eptr, 10);
+   if (arguments.empty() || (*eptr != 0) || (chatId == 0))
+   {
+      PrintError(arguments.empty() ? "usage: /resume <id>" : "invalid chat ID \"%s\"", arguments.c_str());
+      return false;
+   }
+
+   ChatInfo chat;
+   std::vector<ChatHistoryMessage> messages;
+   if (!m_client->getChat(chatId, &chat, &messages))
+   {
+      PrintError("%s", m_client->getErrorText());
+      return false;
+   }
+
+   m_chatId = chat.id;
+   m_incidentId = chat.incidentId;
+   if (m_incidentId != 0)
+      PrintSuccess("Resumed chat [%u] \"%s\" (incident [%u])", m_chatId, chat.title.c_str(), m_incidentId);
+   else
+      PrintSuccess("Resumed chat [%u] \"%s\"", m_chatId, chat.title.c_str());
+
+   size_t start = (messages.size() > RESUMED_CHAT_MESSAGES) ? messages.size() - RESUMED_CHAT_MESSAGES : 0;
+   if (start > 0)
+      PrintStatus("(%d earlier messages not shown)", static_cast<int>(start));
+   for(size_t i = start; i < messages.size(); i++)
+   {
+      if (messages[i].prompt)
+      {
+         std::string line("\n");
+         AppendHighlightedText(&line, "1", "> ");
+         AppendHighlightedText(&line, "1", messages[i].text.c_str());
+         line.append("\n");
+         WriteToTerminalUtf8(line.c_str());
+      }
+      else
+      {
+         RenderResponse(messages[i].text.c_str());
+      }
+   }
+
+   return true;
+}
+
+/**
+ * Start new AI assistant chat. Current chat stays saved on server and can be resumed later.
+ * New chat is created on server when first message is sent.
+ */
+void Shell::startNewChat()
+{
+   m_chatId = 0;
+   PrintSuccess("New chat started");
 }
 
 /**

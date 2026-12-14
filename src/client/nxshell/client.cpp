@@ -352,23 +352,60 @@ bool WebApiClient::createChat(uint32_t incidentId, uint32_t objectId, uint32_t *
 }
 
 /**
- * Clear chat history
+ * Load saved chat information from JSON document
  */
-bool WebApiClient::clearChat(uint32_t chatId)
+void ChatInfo::loadFromJson(json_t *json)
 {
-   char path[64];
-   snprintf(path, sizeof(path), "/v1/ai/chat/%u/clear", chatId);
-   return call("POST", path, nullptr, nullptr);
+   id = json_object_get_uint32(json, "id", 0);
+   incidentId = json_object_get_uint32(json, "incidentId", 0);
+   pinned = json_object_get_boolean(json, "pinned", false);
+   lastUpdated = json_object_get_time(json, "lastUpdated", 0);
+   title = json_object_get_string_utf8(json, "title", "");
 }
 
 /**
- * Delete chat session
+ * Get list of saved chats (most recently updated first)
  */
-bool WebApiClient::deleteChat(uint32_t chatId)
+bool WebApiClient::getChats(std::vector<ChatInfo> *chats)
+{
+   json_t *response;
+   if (!call("GET", "/v1/ai/chat", nullptr, &response))
+      return false;
+
+   chats->clear();
+   size_t index;
+   json_t *element;
+   json_array_foreach(response, index, element)
+   {
+      chats->emplace_back();
+      chats->back().loadFromJson(element);
+   }
+   json_decref(response);
+   return true;
+}
+
+/**
+ * Get saved chat with its messages
+ */
+bool WebApiClient::getChat(uint32_t chatId, ChatInfo *chat, std::vector<ChatHistoryMessage> *messages)
 {
    char path[64];
    snprintf(path, sizeof(path), "/v1/ai/chat/%u", chatId);
-   return call("DELETE", path, nullptr, nullptr);
+   json_t *response;
+   if (!call("GET", path, nullptr, &response))
+      return false;
+
+   chat->loadFromJson(response);
+   messages->clear();
+   size_t index;
+   json_t *element;
+   json_array_foreach(json_object_get(response, "messages"), index, element)
+   {
+      const char *role = json_object_get_string_utf8(element, "role", "");
+      messages->emplace_back(!strcmp(role, "user"), json_object_get_string_utf8(element, "text", ""));
+   }
+   json_decref(response);
+   return true;
 }
 
 /**

@@ -121,6 +121,42 @@ struct ChatResponse
 };
 
 /**
+ * Saved chat information
+ */
+struct ChatInfo
+{
+   uint32_t id;
+   uint32_t incidentId;
+   bool pinned;
+   time_t lastUpdated;
+   std::string title;
+
+   ChatInfo()
+   {
+      id = 0;
+      incidentId = 0;
+      pinned = false;
+      lastUpdated = 0;
+   }
+
+   void loadFromJson(json_t *json);
+};
+
+/**
+ * Message of saved chat (user prompt or final assistant answer)
+ */
+struct ChatHistoryMessage
+{
+   bool prompt;
+   std::string text;
+
+   ChatHistoryMessage(bool _prompt, const char *_text) : text(_text)
+   {
+      prompt = _prompt;
+   }
+};
+
+/**
  * Object information
  */
 struct ObjectInfo
@@ -207,8 +243,8 @@ public:
    bool checkSession();
 
    bool createChat(uint32_t incidentId, uint32_t objectId, uint32_t *chatId);
-   bool clearChat(uint32_t chatId);
-   bool deleteChat(uint32_t chatId);
+   bool getChats(std::vector<ChatInfo> *chats);
+   bool getChat(uint32_t chatId, ChatInfo *chat, std::vector<ChatHistoryMessage> *messages);
 
    bool sendMessage(uint32_t chatId, const char *message, json_t *context, ChatResponse *response,
          const std::function<void (const char*)>& progressCallback = nullptr);
@@ -276,7 +312,9 @@ private:
    // AI assistant
    json_t *createChatContext() const;
    bool setIncidentContext(const std::string& arguments);
-   bool clearChat();
+   bool listChats();
+   bool resumeChat(const std::string& arguments);
+   void startNewChat();
 
    // Server debug console
    bool openConsoleSession();

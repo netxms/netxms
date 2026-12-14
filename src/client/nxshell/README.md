@@ -111,9 +111,20 @@ netxms.local:/Infrastructure Services console> /exit
 netxms.local:/Infrastructure Services>
 ```
 
-AI assistant mode has two additional commands: `/clear` clears chat history, and
-`/incident <id>` sets an incident as conversation context (`/incident` without argument
-clears it).
+AI assistant mode has additional commands for chat management and conversation context:
+
+| Command | Description |
+|---------|-------------|
+| `/chats` | List saved chats (pinned first, then most recently updated) |
+| `/resume <id>` | Continue saved chat with full conversation context (last messages are shown) |
+| `/new` | Start new chat |
+| `/incident [id]` | Set incident as conversation context (`/incident` without argument clears it) |
+
+Chats are saved on the server after each response and stay available after the shell
+exits, so they can be continued later from nxshell or from the management console. Saved
+chats are visible only to their owner; unpinned chats are deleted by the server after the
+retention period (server configuration variable `AI.Chat.RetentionTime`). Resuming a chat
+bound to an incident makes that incident the conversation context.
 
 ## Current object
 
