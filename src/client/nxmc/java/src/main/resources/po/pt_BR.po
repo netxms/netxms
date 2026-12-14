@@ -28153,6 +28153,109 @@ msgstr ""
 "Para obter assistência, entre em contato com o administrador da rede ou com o proprietário do servidor NetXMS. \n"
 "\n"
 
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Last update"
+msgstr "Última atualização"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Open"
+msgstr "&Abrir"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Pin"
+msgstr "&Fixar"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "Un&pin"
+msgstr "Desa&fixar"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Reading list of AI assistant chats"
+msgstr "Lendo a lista de conversas do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot read list of AI assistant chats"
+msgstr "Não foi possível ler a lista de conversas do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Rename Chat"
+msgstr "Renomear conversa"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "New title"
+msgstr "Novo título"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Renaming AI assistant chat"
+msgstr "Renomeando conversa do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot rename AI assistant chat"
+msgstr "Não foi possível renomear a conversa do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Updating AI assistant chat"
+msgstr "Atualizando conversa do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot update AI assistant chat"
+msgstr "Não foi possível atualizar a conversa do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete chat \"{0}\"?"
+msgstr "Excluir a conversa \"{0}\"?"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete {0} selected chats?"
+msgstr "Excluir {0} conversas selecionadas?"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Delete Chats"
+msgstr "Excluir conversas"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Deleting AI assistant chats"
+msgstr "Excluindo conversas do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot delete AI assistant chat"
+msgstr "Não foi possível excluir a conversa do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "AI Assistant Chats"
+msgstr "Conversas do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "&New chat"
+msgstr "&Nova conversa"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "Show chat &history"
+msgstr "Mostrar &histórico de conversas"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Loading AI assistant chat"
+msgstr "Carregando conversa do assistente de IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Cannot load AI assistant chat"
+msgstr "Não foi possível carregar a conversa do assistente de IA"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "Chat history"
+msgstr "Histórico de conversas"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "New chat"
+msgstr "Nova conversa"
+
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "Usar ping ICMP no IP principal para determinar o status do nó"
 

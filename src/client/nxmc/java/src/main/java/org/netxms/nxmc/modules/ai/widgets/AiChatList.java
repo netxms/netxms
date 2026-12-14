@@ -86,7 +86,6 @@ public class AiChatList extends Composite implements SessionListener
    private NXCSession session = Registry.getSession();
    private View view;
    private long incidentId;
-   private boolean compact;
    private long currentChatId = 0;
    private Consumer<AiChatInfo> openHandler = null;
    private FilterText filterText;
@@ -112,7 +111,6 @@ public class AiChatList extends Composite implements SessionListener
       super(parent, style);
       this.view = view;
       this.incidentId = incidentId;
-      this.compact = compact;
 
       GridLayout layout = new GridLayout();
       layout.marginWidth = 0;

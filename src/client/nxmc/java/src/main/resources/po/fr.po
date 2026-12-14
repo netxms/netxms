@@ -28480,6 +28480,109 @@ msgstr ""
 "Pour obtenir de l'aide, contactez votre administrateur reseau ou le proprietaire du serveur NetXMS.\n"
 "\n"
 
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Last update"
+msgstr "Dernière mise à jour"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Open"
+msgstr "&Ouvrir"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Pin"
+msgstr "É&pingler"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "Un&pin"
+msgstr "Désé&pingler"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Reading list of AI assistant chats"
+msgstr "Lecture de la liste des conversations de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot read list of AI assistant chats"
+msgstr "Impossible de lire la liste des conversations de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Rename Chat"
+msgstr "Renommer la conversation"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "New title"
+msgstr "Nouveau titre"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Renaming AI assistant chat"
+msgstr "Renommage de la conversation de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot rename AI assistant chat"
+msgstr "Impossible de renommer la conversation de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Updating AI assistant chat"
+msgstr "Mise à jour de la conversation de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot update AI assistant chat"
+msgstr "Impossible de mettre à jour la conversation de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete chat \"{0}\"?"
+msgstr "Supprimer la conversation \"{0}\" ?"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete {0} selected chats?"
+msgstr "Supprimer {0} conversations sélectionnées ?"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Delete Chats"
+msgstr "Supprimer les conversations"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Deleting AI assistant chats"
+msgstr "Suppression des conversations de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot delete AI assistant chat"
+msgstr "Impossible de supprimer la conversation de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "AI Assistant Chats"
+msgstr "Conversations de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "&New chat"
+msgstr "&Nouvelle conversation"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "Show chat &history"
+msgstr "Afficher l'&historique des conversations"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Loading AI assistant chat"
+msgstr "Chargement de la conversation de l'assistant IA"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Cannot load AI assistant chat"
+msgstr "Impossible de charger la conversation de l'assistant IA"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "Chat history"
+msgstr "Historique des conversations"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "New chat"
+msgstr "Nouvelle conversation"
+
 #~ msgid "Select..."
 #~ msgstr "Selectionner..."
 

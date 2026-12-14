@@ -28161,6 +28161,109 @@ msgstr ""
 "如需协助，请联络您的网络管理员或 NetXMS 服务器的拥有者。\n"
 "\n"
 
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Last update"
+msgstr "上次更新"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Open"
+msgstr "打开(&O)"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Pin"
+msgstr "置顶(&P)"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "Un&pin"
+msgstr "取消置顶(&P)"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Reading list of AI assistant chats"
+msgstr "正在读取 AI 助理对话列表"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot read list of AI assistant chats"
+msgstr "无法读取 AI 助理对话列表"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Rename Chat"
+msgstr "重新命名对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "New title"
+msgstr "新标题"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Renaming AI assistant chat"
+msgstr "正在重新命名 AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot rename AI assistant chat"
+msgstr "无法重新命名 AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Updating AI assistant chat"
+msgstr "正在更新 AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot update AI assistant chat"
+msgstr "无法更新 AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete chat \"{0}\"?"
+msgstr "删除对话\"{0}\"？"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete {0} selected chats?"
+msgstr "删除所选的 {0} 个对话？"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Delete Chats"
+msgstr "删除对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Deleting AI assistant chats"
+msgstr "正在删除 AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot delete AI assistant chat"
+msgstr "无法删除 AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "AI Assistant Chats"
+msgstr "AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "&New chat"
+msgstr "新建对话(&N)"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "Show chat &history"
+msgstr "显示对话历史(&H)"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Loading AI assistant chat"
+msgstr "正在加载 AI 助理对话"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Cannot load AI assistant chat"
+msgstr "无法加载 AI 助理对话"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "Chat history"
+msgstr "对话历史"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "New chat"
+msgstr "新建对话"
+
 #~ msgid "Testing"
 #~ msgstr "测试中"
 

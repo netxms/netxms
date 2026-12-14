@@ -28481,6 +28481,109 @@ msgstr ""
 "Kontaktujte svého síťového administrátora, nebo vlastníka NetXMS serveru.\n"
 "\n"
 
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Last update"
+msgstr "Poslední aktualizace"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Open"
+msgstr "&Otevřít"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "&Pin"
+msgstr "&Připnout"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "Un&pin"
+msgstr "Ode&pnout"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Reading list of AI assistant chats"
+msgstr "Načítání seznamu chatů s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot read list of AI assistant chats"
+msgstr "Nelze načíst seznam chatů s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Rename Chat"
+msgstr "Přejmenovat chat"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "New title"
+msgstr "Nový název"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Renaming AI assistant chat"
+msgstr "Přejmenování chatu s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot rename AI assistant chat"
+msgstr "Nelze přejmenovat chat s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Updating AI assistant chat"
+msgstr "Aktualizace chatu s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot update AI assistant chat"
+msgstr "Nelze aktualizovat chat s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete chat \"{0}\"?"
+msgstr "Smazat chat \"{0}\"?"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+#, java-format
+msgid "Delete {0} selected chats?"
+msgstr "Smazat vybrané chaty ({0})?"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Delete Chats"
+msgstr "Smazat chaty"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Deleting AI assistant chats"
+msgstr "Mazání chatů s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiChatList.java
+msgid "Cannot delete AI assistant chat"
+msgstr "Nelze smazat chat s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiChatHistoryDialog.java
+msgid "AI Assistant Chats"
+msgstr "Chaty s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "&New chat"
+msgstr "&Nový chat"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/views/AiAssistantChatView.java
+msgid "Show chat &history"
+msgstr "Zobrazit &historii chatů"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Loading AI assistant chat"
+msgstr "Načítání chatu s AI asistentem"
+
+#: src/main/java/org/netxms/nxmc/modules/ai/widgets/AiAssistantChatWidget.java
+msgid "Cannot load AI assistant chat"
+msgstr "Nelze načíst chat s AI asistentem"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "Chat history"
+msgstr "Historie chatů"
+
+#: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
+#: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
+msgid "New chat"
+msgstr "Nový chat"
+
 #~ msgid "Select..."
 #~ msgstr "Select..."
 
