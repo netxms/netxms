@@ -1605,6 +1605,22 @@ uint32_t FindLocalMgmtNode()
 }
 
 /**
+ * Names of all existing database tables in lower case. Set only while LoadObjects() is running,
+ * and can be nullptr even then if list of tables cannot be retrieved.
+ */
+StringSet *g_objectLoadTableList = nullptr;
+
+/**
+ * Interval between object load progress messages (milliseconds)
+ */
+#define OBJECT_LOAD_PROGRESS_INTERVAL  30000
+
+/**
+ * Time of last object load progress message
+ */
+static int64_t s_lastLoadProgressReport = 0;
+
+/**
  * Template function for loading objects from database
  *
  * @param className    object class name
@@ -1631,6 +1647,13 @@ template<typename T> static void LoadObjectsFromTable(const TCHAR *className, DB
       int count = DBGetNumRows(hResult);
       for (int i = 0; i < count; i++)
       {
+         int64_t now = GetMonotonicClockTime();
+         if (now - s_lastLoadProgressReport >= OBJECT_LOAD_PROGRESS_INTERVAL)
+         {
+            nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_OBJECT_INIT, _T("Loading %s (%d of %d done)"), pluralName, i, count);
+            s_lastLoadProgressReport = now;
+         }
+
          uint32_t id = DBGetFieldULong(hResult, i, 0);
          auto object = make_shared<T>();
          if (object->loadFromDatabase(hdb, id, preparedStatements))
@@ -1812,6 +1835,21 @@ bool LoadObjects()
       }
    }
 
+   // Read list of tables once, so that data collection targets do not have to query database for each performance data table
+   StringList *tables = DBGetTableList(mainDB);
+   if (tables != nullptr)
+   {
+      g_objectLoadTableList = new StringSet();
+      g_objectLoadTableList->addAll(tables);
+      delete tables;
+   }
+   else
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_OBJECT_INIT, _T("Cannot get list of database tables, existence of performance data tables will be checked for each object"));
+   }
+
+   s_lastLoadProgressReport = GetMonotonicClockTime();
+
    DB_STATEMENT preparedStatements[LSI_MAX_VALUE];
    memset(preparedStatements, 0, sizeof(preparedStatements));
 
@@ -1976,6 +2014,8 @@ bool LoadObjects()
 
 	// Load custom object classes provided by modules
    CALL_ALL_MODULES(pfLoadObjects, ());
+
+   delete_and_null(g_objectLoadTableList);
 
    // Execute post-load hooks on objects
    nxlog_debug_tag(DEBUG_TAG_OBJECT_INIT, 2, _T("Executing post-load object hooks..."));
