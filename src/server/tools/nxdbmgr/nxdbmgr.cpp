@@ -673,7 +673,7 @@ stop_search:
                      _T("   -d          : Check collected data (may take very long time).\n")
                      _T("   -D          : Migrate only collected data.\n")
                      _T("   -e <table>  : Exclude specific table from export, import, or migration.\n")
-                     _T("   -E          : Fail check if fix required\n")
+                     _T("   -E          : Stop check at first error found (answer \"no\" to all fix confirmations).\n")
                      _T("   -f          : Force repair - do not ask for confirmation.\n")
                      _T("   -F <syntax> : Fallback database syntax to use if not set in metadata.\n")
 #ifdef _WIN32
@@ -1053,12 +1053,14 @@ stop_search:
       }
       else if (!strcmp(argv[optind], "check"))
       {
-         CheckDatabase();
+         if (!CheckDatabase())
+            exitCode = 1;
       }
       else if (!strcmp(argv[optind], "check-data-tables"))
       {
          g_checkDataTablesOnly = true;
-         CheckDatabase();
+         if (!CheckDatabase())
+            exitCode = 1;
       }
       else if (!strcmp(argv[optind], "convert"))
       {

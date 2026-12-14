@@ -40,19 +40,35 @@ static uint64_t s_failedQueriesAtStart = 0;
 static bool s_uncountedFailure = false;
 
 /**
- * Any failed query or table lookup since the check started aborts the check: no further stage starts
- * and the check transaction is rolled back. On PostgreSQL a failed statement poisons the transaction,
- * and elsewhere a stage that lost a query works on incomplete data, so a "no errors" result would be
- * false. The data tables stage runs outside the transaction (see CheckDatabase), so changes it has
- * already made stay.
+ * Any failed query or table lookup since the check started fails the check. On PostgreSQL a failed
+ * statement poisons the transaction, and elsewhere a stage that lost a query works on incomplete data,
+ * so a "no errors" result would be false.
  */
-static bool IsCheckAborted()
+static bool IsCheckFailed()
 {
    if (s_uncountedFailure)
       return true;
    LIBNXDB_PERF_COUNTERS counters;
    DBGetPerfCounters(&counters);
    return counters.failedQueries != s_failedQueriesAtStart;
+}
+
+/**
+ * In fail on fix mode (option -E) the check stops at first error found
+ */
+static bool IsCheckStopped()
+{
+   return IsDBMgrFailOnFixMode() && (g_dbCheckErrors > 0);
+}
+
+/**
+ * Check is aborted when it fails or stops: no further stage starts and the check transaction is rolled
+ * back. The data tables stage runs outside the transaction (see CheckDatabase), so changes it has
+ * already made stay.
+ */
+static bool IsCheckAborted()
+{
+   return IsCheckFailed() || IsCheckStopped();
 }
 
 /**
@@ -3183,9 +3199,15 @@ static bool RunTransactionalChecks()
       s_uncountedFailure = true;
 
    bool success = true;
-   if (IsCheckAborted())
+   if (IsCheckFailed())
    {
       WriteToTerminal(L"Error during check, rolling back changes...\n");
+      DBRollback(g_dbHandle);
+      success = false;
+   }
+   else if (IsCheckStopped())
+   {
+      WriteToTerminal(L"Check stopped at first error found\n");
       DBRollback(g_dbHandle);
       success = false;
    }
@@ -3230,9 +3252,9 @@ static bool RunTransactionalChecks()
 }
 
 /**
- * Check database for errors
+ * Check database for errors. Returns true if check was completed and database contains no unfixed errors.
  */
-void CheckDatabase()
+bool CheckDatabase()
 {
    if (g_checkDataTablesOnly)
 	   _tprintf(_T("Checking database (data tables only):\n"));
@@ -3243,7 +3265,7 @@ void CheckDatabase()
    if (!ValidateTimescaleDBExtension() && !g_ignoreErrors)
    {
       _tprintf(_T("Database check aborted\n"));
-      return;
+      return false;
    }
 
    // Get database format version
@@ -3252,7 +3274,7 @@ void CheckDatabase()
    {
       _tprintf(_T("Unable to determine database schema version\n"));
       _tprintf(_T("Database check aborted\n"));
-      return;
+      return false;
    }
    if ((major > DB_SCHEMA_VERSION_MAJOR) || ((major == DB_SCHEMA_VERSION_MAJOR) && (minor > DB_SCHEMA_VERSION_MINOR)))
    {
@@ -3260,20 +3282,20 @@ void CheckDatabase()
                    _T("You need to upgrade your server before using this database.\n"),
                 major, minor, DB_SCHEMA_VERSION_MAJOR, DB_SCHEMA_VERSION_MINOR);
        _tprintf(_T("Database check aborted\n"));
-       return;
+       return false;
    }
    if ((major < DB_SCHEMA_VERSION_MAJOR) || ((major == DB_SCHEMA_VERSION_MAJOR) && (minor < DB_SCHEMA_VERSION_MINOR)))
    {
       _tprintf(_T("Your database has format version %d.%d, this tool is compiled for version %d.%d.\nUse \"upgrade\" command to upgrade your database first.\n"),
                major, minor, DB_SCHEMA_VERSION_MAJOR, DB_SCHEMA_VERSION_MINOR);
       _tprintf(_T("Database check aborted\n"));
-      return;
+      return false;
    }
    if (!CheckModuleSchemaVersions())
    {
       _tprintf(_T("Database schema extensions version check failed\n"));
       _tprintf(_T("Database check aborted\n"));
-      return;
+      return false;
    }
 
    bool completed = false;
@@ -3291,9 +3313,13 @@ void CheckDatabase()
       if (g_checkDataTablesOnly || RunTransactionalChecks())
       {
          CheckDataTables();
-         if (IsCheckAborted())
+         if (IsCheckFailed())
          {
             WriteToTerminal(L"Error during data tables check\n");
+         }
+         else if (IsCheckStopped())
+         {
+            WriteToTerminal(L"Check stopped at first error found\n");
          }
          else if (g_dbCheckErrors == 0)
          {
@@ -3318,4 +3344,5 @@ void CheckDatabase()
    }
 
    _tprintf(_T("Database check %s\n"), completed ? _T("completed") : _T("aborted"));
+   return completed && (g_dbCheckFixes == g_dbCheckErrors);
 }
