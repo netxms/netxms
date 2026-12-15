@@ -571,6 +571,17 @@ struct LoginInfo;
 class NXCORE_EXPORTABLE ClientSession : public GenericClientSession, public TcpProxyCallback
 {
 private:
+   /**
+    * State of encryption setup. Setup can be done only once per session.
+    */
+   enum class EncryptionSetupState
+   {
+      NONE,             // Setup was not requested
+      WAITING_FOR_KEY,  // Session key requested from client
+      KEY_RECEIVED,     // Session key received, socket reading suspended until key is processed
+      COMPLETED         // Setup completed (successfully or not)
+   };
+
    SOCKET m_socket;
    BackgroundSocketPollerHandle *m_socketPoller;
    SocketMessageReceiver *m_messageReceiver;
@@ -599,9 +610,12 @@ private:
    uint32_t m_eppDeletedRuleCount;   // Number of deleted rules
    SynchronizedHashMap<uint32_t, ServerDownloadFileInfo> m_downloadFileMap;
    VolatileCounter m_refCount;
+   Mutex m_encryptionLock;          // Protects encryption context, encryption setup state, and received session key message
+   EncryptionSetupState m_encryptionSetupState;
    uint32_t m_encryptionRqId;
-   uint32_t m_encryptionResult;
+   NXCPMessage *m_sessionKeyMessage;
    Condition m_condEncryptionSetup;
+   bool m_socketReadSuspended;      // Accessed only by thread reading from socket (socket poller or encryption setup thread)
 	ClientSessionConsole *m_console;			// Server console context
 	StringList m_soundFileTypes;
 	SharedPointerIndex<AgentFileTransfer> m_agentFileTransfers;
@@ -633,8 +647,11 @@ private:
       std::pair<ClientSession*, IntegerArray<uint32_t>*> *context);
 
    bool readSocket();
+   void readSocketAndWait();
    MessageReceiverResult readMessage(bool allowSocketRead);
    void finalize();
+
+   shared_ptr<NXCPEncryptionContext> getEncryptionContext() const { return GetAttributeWithLock(m_encryptionContext, m_encryptionLock); }
 
    void processRequest(NXCPMessage *request);
    void processFileTransferMessage(NXCPMessage *msg);
@@ -1141,7 +1158,11 @@ public:
    bool isConsoleOpen() const { return (getFlags() & CSF_CONSOLE_OPEN) != 0; }
    bool isCompressionEnabled() const { return (getFlags() & CSF_COMPRESSION_ENABLED) != 0; }
    bool keepsOtherSessions() const { return (getFlags() & CSF_KEEP_OTHER_SESSIONS) != 0; }
-   int getCipher() const { return (m_encryptionContext == nullptr) ? -1 : m_encryptionContext->getCipher(); }
+   int getCipher() const
+   {
+      shared_ptr<NXCPEncryptionContext> ctx = getEncryptionContext();
+      return (ctx == nullptr) ? -1 : ctx->getCipher();
+   }
 	int getClientType() const { return m_clientType; }
    time_t getLoginTime() const { return m_loginTime; }
    bool isSubscribedTo(const wchar_t *channel) const;
