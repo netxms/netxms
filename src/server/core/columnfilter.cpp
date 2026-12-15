@@ -269,6 +269,7 @@ ColumnFilter::ColumnFilter(const NXCPMessage& msg, const wchar_t *column, uint32
 			}
 			break;
 		default:
+			m_varCount = 1;   // filter type field only
 			break;
 	}
 }

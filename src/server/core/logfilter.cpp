@@ -81,31 +81,64 @@ LogFilter::LogFilter(json_t *json, LogHandle *log)
 }
 
 /**
- * Create log filter object from NXCP message
+ * Maximum number of column filters or ordering columns in NXCP request (client sends at most one per log column)
+ */
+static const int MAX_LOG_FILTER_ELEMENTS = static_cast<int>(sizeof(NXCORE_LOG::columns) / sizeof(LOG_COLUMN));
+
+/**
+ * Create log filter object from NXCP message. Column names are validated against log definition,
+ * because they are inserted into generated SQL as is.
  */
 LogFilter::LogFilter(const NXCPMessage& msg, LogHandle *log)
 {
    m_valid = true;
 
-	m_numColumnFilters = msg.getFieldAsInt32(VID_NUM_FILTERS);
-	m_columnFilters = MemAllocArray<ColumnFilter*>(m_numColumnFilters);
-	uint32_t fieldId = VID_COLUMN_FILTERS_BASE;
-	for(int i = 0; i < m_numColumnFilters; i++)
-	{
-		TCHAR column[256];
-		msg.getFieldAsString(fieldId++, column, 256);
-		m_columnFilters[i] = new ColumnFilter(msg, column, fieldId, log);
-		fieldId += m_columnFilters[i]->getVariableCount();
-	}
+   m_numColumnFilters = msg.getFieldAsInt32(VID_NUM_FILTERS);
+   m_numOrderingColumns = msg.getFieldAsInt32(VID_NUM_ORDERING_COLUMNS);
+   if ((m_numColumnFilters < 0) || (m_numColumnFilters > MAX_LOG_FILTER_ELEMENTS) ||
+       (m_numOrderingColumns < 0) || (m_numOrderingColumns > MAX_LOG_FILTER_ELEMENTS))
+   {
+      nxlog_debug_tag(DEBUG_TAG_LOGS, 4, L"LogFilter: invalid number of filters (%d) or ordering columns (%d)", m_numColumnFilters, m_numOrderingColumns);
+      m_valid = false;
+      m_numColumnFilters = 0;
+      m_numOrderingColumns = 0;
+   }
 
-	m_numOrderingColumns = msg.getFieldAsInt32(VID_NUM_ORDERING_COLUMNS);
-	m_orderingColumns = MemAllocArray<OrderingColumn>(m_numOrderingColumns);
-	fieldId = VID_ORDERING_COLUMNS_BASE;
-	for(int i = 0; i < m_numOrderingColumns; i++)
-	{
-		msg.getFieldAsString(fieldId++, m_orderingColumns[i].name, MAX_COLUMN_NAME_LEN);
-		m_orderingColumns[i].descending = msg.getFieldAsUInt16(fieldId++) ? true : false;
-	}
+   m_columnFilters = MemAllocArray<ColumnFilter*>(m_numColumnFilters);
+   uint32_t fieldId = VID_COLUMN_FILTERS_BASE;
+   for(int i = 0; i < m_numColumnFilters; i++)
+   {
+      wchar_t column[256];
+      msg.getFieldAsString(fieldId++, column, 256);
+      const LOG_COLUMN *cd = log->getColumnDefinition(column);
+      if (cd == nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG_LOGS, 4, L"LogFilter: unknown filter column \"%s\"", column);
+         m_valid = false;
+         m_numColumnFilters = i;   // do not leave uninitialized elements behind
+         break;
+      }
+      m_columnFilters[i] = new ColumnFilter(msg, cd->name, fieldId, log);
+      fieldId += m_columnFilters[i]->getVariableCount();
+   }
+
+   m_orderingColumns = MemAllocArray<OrderingColumn>(m_numOrderingColumns);
+   fieldId = VID_ORDERING_COLUMNS_BASE;
+   for(int i = 0; i < m_numOrderingColumns; i++)
+   {
+      wchar_t column[MAX_COLUMN_NAME_LEN];
+      msg.getFieldAsString(fieldId++, column, MAX_COLUMN_NAME_LEN);
+      const LOG_COLUMN *cd = log->getColumnDefinition(column);
+      if (cd == nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG_LOGS, 4, L"LogFilter: unknown ordering column \"%s\"", column);
+         m_valid = false;
+         m_numOrderingColumns = i;
+         break;
+      }
+      wcslcpy(m_orderingColumns[i].name, cd->name, MAX_COLUMN_NAME_LEN);
+      m_orderingColumns[i].descending = msg.getFieldAsUInt16(fieldId++) ? true : false;
+   }
 }
 
 /**

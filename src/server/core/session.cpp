@@ -13668,9 +13668,18 @@ void ClientSession::queryServerLog(const NXCPMessage& request)
 	shared_ptr<LogHandle> log = AcquireLogHandleObject(this, handle);
 	if (log != nullptr)
 	{
-		int64_t rowCount;
-		response.setField(VID_RCC, log->query(new LogFilter(request, log.get()), &rowCount, getUserId()) ? RCC_SUCCESS : RCC_DB_FAILURE);
-		response.setField(VID_NUM_ROWS, rowCount);
+		auto filter = new LogFilter(request, log.get());
+		if (filter->isValid())
+		{
+		   int64_t rowCount = 0;
+		   response.setField(VID_RCC, log->query(filter, &rowCount, getUserId()) ? RCC_SUCCESS : RCC_DB_FAILURE);
+		   response.setField(VID_NUM_ROWS, rowCount);
+		}
+		else
+		{
+		   delete filter;
+		   response.setField(VID_RCC, RCC_INVALID_ARGUMENT);
+		}
 		log->release();
 	}
 	else
