@@ -59,5 +59,9 @@ LONG H_NetIfInfo(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_NetInterface64bitSupport(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_NetIfInfoSpeed(const TCHAR*, const TCHAR*, TCHAR*, AbstractCommSession*);
 LONG H_NetTCPConnections(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
+LONG H_NetIfDescription(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
+LONG H_NetIpNeighborsList(const TCHAR *, const TCHAR *, StringList *, AbstractCommSession *);
+LONG H_NetIpNeighborsTable(const TCHAR *, const TCHAR *, Table *, AbstractCommSession *);
+bool GetInterfaceSpeed(const char *ifName, uint64_t *speed, uint64_t *maxSpeed);
 
 #endif // __NET_H__

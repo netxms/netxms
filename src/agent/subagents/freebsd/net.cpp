@@ -204,23 +204,37 @@ LONG H_NetIfOperStatus(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstr
 }
 
 /**
- * Handler for Net.ArpCache list
+ * IP neighbor (ARP or NDP cache entry)
  */
-LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+struct IPNeighbor
 {
-   int mib[6] = { CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_LLINFO };
+   InetAddress ipAddress;
+   MacAddress macAddress;
+   uint32_t ifIndex;
+   bool local;    // entry for local interface address
+};
+
+/**
+ * Read IP neighbors for given address family from kernel link layer address table
+ */
+static bool ReadIPNeighbors(int family, ObjectArray<IPNeighbor> *neighbors)
+{
+   int mib[6] = { CTL_NET, PF_ROUTE, 0, family, NET_RT_FLAGS, RTF_LLINFO };
    size_t size;
    if (sysctl(mib, 6, nullptr, &size, nullptr, 0) != 0)
-      return SYSINFO_RC_ERROR;
+   {
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("ReadIPNeighbors: call to sysctl() failed (%s)"), _tcserror(errno));
+      return false;
+   }
 
    // Leave room for entries added between the sizing call and the actual read
    size += size / 8 + 1024;
    char *buffer = static_cast<char*>(MemAlloc(size));
    if (sysctl(mib, 6, buffer, &size, nullptr, 0) != 0)
    {
-      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("H_NetArpCache: call to sysctl() failed (%s)"), _tcserror(errno));
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("ReadIPNeighbors: call to sysctl() failed (%s)"), _tcserror(errno));
       MemFree(buffer);
-      return SYSINFO_RC_ERROR;
+      return false;
    }
 
    struct rt_msghdr *rtm;
@@ -230,22 +244,101 @@ LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, Abst
       if (rtm->rtm_msglen == 0)
          break;
 
-      auto sin = reinterpret_cast<struct sockaddr_in*>(rtm + 1);
-      auto sdl = reinterpret_cast<struct sockaddr_dl*>(reinterpret_cast<char*>(sin) + ROUNDUP(sin->sin_len));
+      auto sa = reinterpret_cast<struct sockaddr*>(rtm + 1);
+      auto sdl = reinterpret_cast<struct sockaddr_dl*>(reinterpret_cast<char*>(sa) + ROUNDUP(sa->sa_len));
       if (sdl->sdl_alen != 6)
-         continue;
+         continue;   // incomplete entry
 
       const BYTE *mac = reinterpret_cast<const BYTE*>(LLADDR(sdl));
       if (!memcmp(mac, "\xFF\xFF\xFF\xFF\xFF\xFF", 6))
          continue;   // broadcast
 
-      char macText[16], ipText[32];
-      TCHAR entry[128];
-      _sntprintf(entry, 128, _T("%hs %hs %d"), BinToStrA(mac, 6, macText), inet_ntop(AF_INET, &sin->sin_addr, ipText, sizeof(ipText)), sdl->sdl_index);
-      value->add(entry);
+      auto n = new IPNeighbor();
+      n->ipAddress = InetAddress::createFromSockaddr(sa);
+      n->macAddress = MacAddress(mac, 6);
+      n->ifIndex = sdl->sdl_index;
+      n->local = ((rtm->rtm_flags & RTF_PINNED) != 0);
+      neighbors->add(n);
    }
 
    MemFree(buffer);
+   return true;
+}
+
+/**
+ * Handler for Net.ArpCache list
+ */
+LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   ObjectArray<IPNeighbor> neighbors(64, 64, Ownership::True);
+   if (!ReadIPNeighbors(AF_INET, &neighbors))
+      return SYSINFO_RC_ERROR;
+
+   TCHAR entry[128], macText[32], ipText[64];
+   for(int i = 0; i < neighbors.size(); i++)
+   {
+      IPNeighbor *n = neighbors.get(i);
+      _sntprintf(entry, 128, _T("%s %s %u"), n->macAddress.toString(macText, MacAddressNotation::FLAT_STRING), n->ipAddress.toString(ipText), n->ifIndex);
+      value->add(entry);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Read IPv4 and IPv6 neighbors except entries for local addresses
+ */
+static bool ReadAllIPNeighbors(ObjectArray<IPNeighbor> *neighbors)
+{
+   if (!ReadIPNeighbors(AF_INET, neighbors))
+      return false;
+   ReadIPNeighbors(AF_INET6, neighbors);  // IPv6 may be not supported by kernel
+   for(int i = neighbors->size() - 1; i >= 0; i--)
+   {
+      if (neighbors->get(i)->local)
+         neighbors->remove(i);
+   }
+   return true;
+}
+
+/**
+ * Handler for Net.IP.Neighbors list
+ */
+LONG H_NetIpNeighborsList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   ObjectArray<IPNeighbor> neighbors(64, 64, Ownership::True);
+   if (!ReadAllIPNeighbors(&neighbors))
+      return SYSINFO_RC_ERROR;
+
+   TCHAR entry[128], macText[32], ipText[64];
+   for(int i = 0; i < neighbors.size(); i++)
+   {
+      IPNeighbor *n = neighbors.get(i);
+      _sntprintf(entry, 128, _T("%s %s %u"), n->macAddress.toString(macText, MacAddressNotation::FLAT_STRING), n->ipAddress.toString(ipText), n->ifIndex);
+      value->add(entry);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Net.IP.Neighbors table
+ */
+LONG H_NetIpNeighborsTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   ObjectArray<IPNeighbor> neighbors(64, 64, Ownership::True);
+   if (!ReadAllIPNeighbors(&neighbors))
+      return SYSINFO_RC_ERROR;
+
+   value->addColumn(_T("IP_ADDRESS"), DCI_DT_STRING, _T("IP Address"), true);
+   value->addColumn(_T("MAC_ADDRESS"), DCI_DT_STRING, _T("MAC Address"));
+   value->addColumn(_T("IF_INDEX"), DCI_DT_UINT, _T("Interface index"));
+   for(int i = 0; i < neighbors.size(); i++)
+   {
+      IPNeighbor *n = neighbors.get(i);
+      value->addRow();
+      value->set(0, n->ipAddress.toString());
+      value->set(1, n->macAddress.toString());
+      value->set(2, n->ifIndex);
+   }
    return SYSINFO_RC_SUCCESS;
 }
 
@@ -351,6 +444,88 @@ LONG H_NetRoutingTable(const TCHAR *param, const TCHAR *arg, StringList *value, 
 
    MemFree(rt);
    return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Get interface description set by administrator (with ifconfig descr). Returns false if description is not set.
+ */
+static bool GetInterfaceDescription(int sock, const char *ifName, char *buffer, size_t size)
+{
+   struct ifreq ifr;
+   memset(&ifr, 0, sizeof(ifr));
+   strlcpy(ifr.ifr_name, ifName, sizeof(ifr.ifr_name));
+   ifr.ifr_buffer.buffer = buffer;
+   ifr.ifr_buffer.length = size;
+   // Kernel sets buffer pointer to null when interface has no description
+   if ((ioctl(sock, SIOCGIFDESCR, &ifr) != 0) || (ifr.ifr_buffer.buffer == nullptr))
+      return false;
+   buffer[size - 1] = 0;
+   return buffer[0] != 0;
+}
+
+/**
+ * Convert media word to baud rate (0 if unknown)
+ */
+static uint64_t BaudrateFromMediaWord(int word)
+{
+   static struct ifmedia_baudrate baudrates[] = IFM_BAUDRATE_DESCRIPTIONS;
+   for(struct ifmedia_baudrate *b = baudrates; b->ifmb_word != 0; b++)
+   {
+      if (b->ifmb_word == (IFM_TYPE(word) | IFM_SUBTYPE(word)))
+         return b->ifmb_baudrate;
+   }
+   return 0;
+}
+
+/**
+ * Get current and maximum supported interface speed. Speed is taken from active media, or from interface
+ * data for interfaces without media information (for example lagg, which reports sum of its ports' speeds).
+ */
+bool GetInterfaceSpeed(const char *ifName, uint64_t *speed, uint64_t *maxSpeed)
+{
+   int sock = socket(AF_INET, SOCK_DGRAM, 0);
+   if (sock == -1)
+      return false;
+
+   *speed = 0;
+   *maxSpeed = 0;
+
+   struct ifmediareq ifmr;
+   memset(&ifmr, 0, sizeof(ifmr));
+   strlcpy(ifmr.ifm_name, ifName, sizeof(ifmr.ifm_name));
+   if (ioctl(sock, SIOCGIFMEDIA, &ifmr) == 0)
+   {
+      *speed = BaudrateFromMediaWord(ifmr.ifm_active);
+      if (ifmr.ifm_count > 0)
+      {
+         int *media = MemAllocArray<int>(ifmr.ifm_count);
+         ifmr.ifm_ulist = media;
+         if (ioctl(sock, SIOCGIFMEDIA, &ifmr) == 0)
+         {
+            for(int i = 0; i < ifmr.ifm_count; i++)
+            {
+               uint64_t s = BaudrateFromMediaWord(media[i]);
+               if (s > *maxSpeed)
+                  *maxSpeed = s;
+            }
+         }
+         MemFree(media);
+      }
+   }
+   close(sock);
+
+   if (*speed == 0)
+   {
+      int ifIndex = if_nametoindex(ifName);
+      struct ifmibdata ifData;
+      size_t len = sizeof(ifData);
+      int name[] = { CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, ifIndex, IFDATA_GENERAL };
+      if ((ifIndex != 0) && (sysctl(name, 6, &ifData, &len, nullptr, 0) == 0))
+         *speed = ifData.ifmd_data.ifi_baudrate;
+   }
+   if (*maxSpeed < *speed)
+      *maxSpeed = *speed;
+   return (*speed != 0) || (*maxSpeed != 0);
 }
 
 /**
@@ -672,17 +847,22 @@ LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCo
       value->addColumn(_T("MAC_ADDRESS"), DCI_DT_STRING, _T("MAC address"));
       value->addColumn(_T("IP_ADDRESSES"), DCI_DT_STRING, _T("IP addresses"));
       value->addColumn(_T("PEER_IP"), DCI_DT_STRING, _T("Peer IP addresses"));
+      value->addColumn(_T("SPEED"), DCI_DT_UINT64, _T("Speed"));
+      value->addColumn(_T("MAX_SPEED"), DCI_DT_UINT64, _T("Max speed"));
       value->addColumn(_T("AGGREGATE"), DCI_DT_UINT, _T("Aggregate interface index"));
 
       ResolveLinkAggregation(ifList, ifCount);
 
-      char macAddr[32], ipText[64];
+      int sock = socket(AF_INET, SOCK_DGRAM, 0);
+      char macAddr[32], ipText[64], description[256];
       for(int i = 0; i < ifCount; i++)
       {
          IFLIST *iface = &ifList[i];
          value->addRow();
          value->set(0, iface->index);
          value->set(1, iface->name);
+         if ((sock != -1) && GetInterfaceDescription(sock, iface->name, description, sizeof(description)))
+            value->set(2, description);
          value->set(3, iface->type);
          value->set(4, iface->mtu);
          value->set(5, BinToStrA(iface->mac, 6, macAddr));
@@ -711,8 +891,16 @@ LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCo
          value->set(6, ipList);
          if (havePeer)
             value->set(7, peerList);
-         value->set(8, iface->aggregate);
+         uint64_t speed, maxSpeed;
+         if (GetInterfaceSpeed(iface->name, &speed, &maxSpeed))
+         {
+            value->set(8, speed);
+            value->set(9, maxSpeed);
+         }
+         value->set(10, iface->aggregate);
       }
+      if (sock != -1)
+         close(sock);
    }
 
    for(int i = 0; i < ifCount; i++)
@@ -829,56 +1017,62 @@ LONG H_NetInterface64bitSupport(const TCHAR *param, const TCHAR *arg, TCHAR *val
 }
 
 /**
- * Handler for Net.Interface.Speed(*) parameter
+ * Get interface name from metric argument (interface name or index)
+ */
+static bool GetInterfaceNameFromArgument(const TCHAR *param, char *name)
+{
+   char buffer[256];
+   if (!AgentGetParameterArgA(param, 1, buffer, sizeof(buffer)) || (buffer[0] == 0))
+      return false;
+
+   char *eptr;
+   unsigned long index = strtoul(buffer, &eptr, 10);
+   if (*eptr == 0)
+      return if_indextoname(static_cast<unsigned int>(index), name) != nullptr;
+
+   strlcpy(name, buffer, IFNAMSIZ);
+   return true;
+}
+
+/**
+ * Handler for Net.Interface.Speed(*) and Net.Interface.MaxSpeed(*) parameters
  */
 LONG H_NetIfInfoSpeed(const TCHAR* param, const TCHAR* arg, TCHAR* value, AbstractCommSession* session)
 {
-   static ifmedia_baudrate baudrateDescriptions[] = IFM_BAUDRATE_DESCRIPTIONS;
-   LONG ret = SYSINFO_RC_ERROR;
-   char buffer[256];
-
-   if (!AgentGetParameterArgA(param, 1, buffer, 256))
+   char name[IFNAMSIZ];
+   if (!GetInterfaceNameFromArgument(param, name))
       return SYSINFO_RC_UNSUPPORTED;
 
-   // Check if we have interface name or index
-   char *p, name[IFNAMSIZ];
-   uint index = strtol(buffer, &p, 10);
-   if (*p == 0)
-   {
-      // Index passed as argument, convert to name
-      if (if_indextoname(index, name) == nullptr)
-         return SYSINFO_RC_ERROR;
-   }
-   else
-   {
-      // Name passed as argument
-      strlcpy(name, buffer, IFNAMSIZ);
-   }
+   uint64_t speed, maxSpeed;
+   if (!GetInterfaceSpeed(name, &speed, &maxSpeed))
+      return SYSINFO_RC_ERROR;
+   ret_uint64(value, (*arg == 'M') ? maxSpeed : speed);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Net.Interface.Description(*) parameter. Returns interface name if description is not set.
+ */
+LONG H_NetIfDescription(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   char name[IFNAMSIZ];
+   if (!GetInterfaceNameFromArgument(param, name))
+      return SYSINFO_RC_UNSUPPORTED;
 
    int sock = socket(AF_INET, SOCK_DGRAM, 0);
    if (sock == -1)
       return SYSINFO_RC_ERROR;
 
-   struct ifmediareq ifmr;
-   memset(&ifmr, 0, sizeof(ifmr));
-   strlcpy(ifmr.ifm_name, name, sizeof(ifmr.ifm_name));
-   if (ioctl(sock, SIOCGIFMEDIA, (caddr_t)&ifmr) >= 0)
-   {
-      ifmedia_baudrate* bdr = baudrateDescriptions;
-      while (bdr->ifmb_word != 0)
-      {
-         if (bdr->ifmb_word == (IFM_TYPE(ifmr.ifm_active) | IFM_SUBTYPE(ifmr.ifm_active)))
-         {
-            ret_uint64(value, bdr->ifmb_baudrate);
-            ret = SYSINFO_RC_SUCCESS;
-            break;
-         }
-         bdr++;
-      }
-   }
+   LONG rc = SYSINFO_RC_SUCCESS;
+   char description[256];
+   if (GetInterfaceDescription(sock, name, description, sizeof(description)))
+      ret_mbstring(value, description);
+   else if (if_nametoindex(name) != 0)
+      ret_mbstring(value, name);
+   else
+      rc = SYSINFO_RC_NO_SUCH_INSTANCE;
    close(sock);
-
-   return ret;
+   return rc;
 }
 
 /**

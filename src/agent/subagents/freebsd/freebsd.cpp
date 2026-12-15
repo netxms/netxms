@@ -23,6 +23,8 @@
 #include <netxms-version.h>
 #include "freebsd_subagent.h"
 
+#include <sys/reboot.h>
+
 #include "../../smbios/freebsd.cpp"
 
 /**
@@ -56,6 +58,39 @@ bool ReadSysctlCounter(const char *param, uint64_t *value)
    }
    *value = (size == sizeof(uint32_t)) ? buffer.u32 : buffer.u64;
    return true;
+}
+
+/**
+ * Shutdown/reboot thread
+ */
+static void RebootThread(const char *mode)
+{
+   AgentWriteLog(NXLOG_INFO, _T("Reboot thread started - system %s in 2 seconds"), (*mode == 'R') ? _T("restart") : _T("shutdown"));
+   ThreadSleep(2); // give time for sending response to server
+   sync();
+   reboot((*mode == 'R') ? RB_AUTOBOOT : RB_POWEROFF);
+}
+
+/**
+ * Handler for hard shutdown/restart actions
+ */
+static uint32_t H_HardShutdown(const shared_ptr<ActionExecutionContext>& context)
+{
+   ThreadCreate(RebootThread, (*context->getData<TCHAR>() == _T('R')) ? "R" : "S");
+   return ERR_SUCCESS;
+}
+
+/**
+ * Handler for soft shutdown/restart actions
+ */
+static uint32_t H_SoftShutdown(const shared_ptr<ActionExecutionContext>& context)
+{
+   ProcessExecutor executor((*context->getData<TCHAR>() == _T('R')) ? _T("['/sbin/shutdown','-r','now']") : _T("['/sbin/shutdown','-p','now']"));
+   if (!executor.execute())
+      return ERR_EXEC_FAILED;
+   if (!executor.waitForCompletion(10000))
+      return ERR_REQUEST_TIMEOUT;
+   return (executor.getExitCode() == 0) ? ERR_SUCCESS : ERR_EXEC_FAILED;
 }
 
 /**
@@ -104,6 +139,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("FileSystem.FreePerc(*)"),        H_DiskInfo, (const TCHAR *)DISK_FREE_PERC,         DCI_DT_FLOAT,	DCIDESC_FS_FREEPERC },
    { _T("FileSystem.FreeInodesPerc(*)"),  H_DiskInfo, (const TCHAR *)DISK_FREE_INODES_PERC,  DCI_DT_FLOAT,	DCIDESC_FS_FREEINODESPERC },
    { _T("FileSystem.Total(*)"),           H_DiskInfo, (const TCHAR *)DISK_TOTAL,             DCI_DT_UINT64,	DCIDESC_FS_TOTAL },
+   { _T("FileSystem.Type(*)"),            H_FileSystemType, nullptr,                         DCI_DT_STRING, DCIDESC_FS_TYPE },
    { _T("FileSystem.TotalInodes(*)"),     H_DiskInfo, (const TCHAR *)DISK_TOTAL_INODES,      DCI_DT_UINT64,	DCIDESC_FS_TOTALINODES },
    { _T("FileSystem.Used(*)"),            H_DiskInfo, (const TCHAR *)DISK_USED,              DCI_DT_UINT64,	DCIDESC_FS_USED },
    { _T("FileSystem.UsedInodes(*)"),      H_DiskInfo, (const TCHAR *)DISK_USED_INODES,       DCI_DT_UINT64,	DCIDESC_FS_USEDINODES },
@@ -159,15 +195,17 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("Net.Interface.AdminStatus(*)"), H_NetIfAdminStatus, nullptr, DCI_DT_INT, DCIDESC_NET_INTERFACE_ADMINSTATUS },
    { _T("Net.Interface.BytesIn(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_BYTES_IN, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_BYTESIN },
    { _T("Net.Interface.BytesOut(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_BYTES_OUT, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_BYTESOUT },
+   { _T("Net.Interface.Description(*)"), H_NetIfDescription, nullptr, DCI_DT_STRING, DCIDESC_NET_INTERFACE_DESCRIPTION },
    { _T("Net.Interface.InErrors(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_IN_ERRORS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_INERRORS },
    { _T("Net.Interface.Link(*)"), H_NetIfOperStatus, nullptr, DCI_DT_DEPRECATED, DCIDESC_DEPRECATED },
+   { _T("Net.Interface.MaxSpeed(*)"), H_NetIfInfoSpeed, _T("M"), DCI_DT_UINT64, DCIDESC_NET_INTERFACE_MAXSPEED },
    { _T("Net.Interface.OperStatus(*)"), H_NetIfOperStatus, NULL, DCI_DT_INT, DCIDESC_NET_INTERFACE_OPERSTATUS },
    { _T("Net.Interface.OutErrors(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_OUT_ERRORS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_OUTERRORS },
    { _T("Net.Interface.InDrops(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_IN_DROPS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_INDROPS },
    { _T("Net.Interface.OutDrops(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_OUT_DROPS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_OUTDROPS },
    { _T("Net.Interface.PacketsIn(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_PACKETS_IN, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSIN },
    { _T("Net.Interface.PacketsOut(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_PACKETS_OUT, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSOUT },
-   { _T("Net.Interface.Speed(*)"), H_NetIfInfoSpeed, nullptr, DCI_DT_UINT64, DCIDESC_NET_INTERFACE_SPEED },
+   { _T("Net.Interface.Speed(*)"), H_NetIfInfoSpeed, _T("S"), DCI_DT_UINT64, DCIDESC_NET_INTERFACE_SPEED },
 
    { _T("Net.Interface.BytesIn64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_BYTES_IN_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_BYTESIN },
    { _T("Net.Interface.BytesOut64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_BYTES_OUT_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_BYTESOUT },
@@ -186,11 +224,15 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("Process.Count(*)"), H_ProcessCount, _T("P"), DCI_DT_INT, DCIDESC_PROCESS_COUNT },
    { _T("Process.CountEx(*)"), H_ProcessCount, _T("E"), DCI_DT_INT, DCIDESC_PROCESS_COUNTEX },
    { _T("Process.CPUTime(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_CPUTIME, const TCHAR *), DCI_DT_COUNTER64, DCIDESC_PROCESS_CPUTIME },
+   { _T("Process.Handles(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_HANDLES, const TCHAR *), DCI_DT_INT, DCIDESC_PROCESS_HANDLES },
+   { _T("Process.KernelTime(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_KTIME, const TCHAR *), DCI_DT_COUNTER64, DCIDESC_PROCESS_KERNELTIME },
    { _T("Process.MemoryUsage(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_MEMPERC, const TCHAR *), DCI_DT_FLOAT, DCIDESC_PROCESS_MEMORYUSAGE },
+   { _T("Process.PageFaults(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_PAGEFAULTS, const TCHAR *), DCI_DT_COUNTER64, DCIDESC_PROCESS_PAGEFAULTS },
    { _T("Process.PrivateMemoryUsage(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_PRIVATE_MEMPERC, const TCHAR *), DCI_DT_FLOAT, DCIDESC_PROCESS_PRIVATEMEMORYUSAGE },
    { _T("Process.PrivateRSS(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_PRIVATE_RSS, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_PRIVATE_RSS },
    { _T("Process.RSS(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_RSS, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_WKSET },
    { _T("Process.Threads(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_THREADS, const TCHAR *), DCI_DT_INT, DCIDESC_PROCESS_THREADS },
+   { _T("Process.UserTime(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_UTIME, const TCHAR *), DCI_DT_COUNTER64, DCIDESC_PROCESS_USERTIME },
    { _T("Process.VMSize(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_VMSIZE, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_VMSIZE },
    { _T("Process.WkSet(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_RSS, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_WKSET },
 
@@ -198,12 +240,20 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.BIOS.Vendor"), SMBIOS_ParameterHandler, _T("Bv"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VENDOR },
    { _T("System.BIOS.Version"), SMBIOS_ParameterHandler, _T("BV"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VERSION },
 
+   { _T("System.ConnectedUsers"), H_ConnectedUsers, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_CONNECTEDUSERS },
+
+   { _T("System.CPU.CacheSize(*)"), H_CpuInfoEx, _T("S"), DCI_DT_INT, DCIDESC_SYSTEM_CPU_CACHE_SIZE },
+   { _T("System.CPU.CoreId(*)"), H_CpuInfoEx, _T("C"), DCI_DT_INT, DCIDESC_SYSTEM_CPU_CORE_ID },
 	{ _T("System.CPU.Count"), H_CpuInfo, _T("C"), DCI_DT_INT, DCIDESC_SYSTEM_CPU_COUNT },
+   { _T("System.CPU.CountOnline"), H_CpuCountOnline, nullptr, DCI_DT_UINT, DCIDESC_SYSTEM_CPU_COUNT_ONLINE },
 	{ _T("System.CPU.Frequency"), H_CpuInfo, _T("F"), DCI_DT_INT, DCIDESC_SYSTEM_CPU_FREQUENCY },
+   { _T("System.CPU.Frequency(*)"), H_CpuInfoEx, _T("F"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_FREQUENCY },
 	{ _T("System.CPU.LoadAvg"), H_CpuLoad, NULL, DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_LOADAVG },
 	{ _T("System.CPU.LoadAvg5"), H_CpuLoad, NULL, DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_LOADAVG5 },
 	{ _T("System.CPU.LoadAvg15"), H_CpuLoad, NULL, DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_LOADAVG15 },
 	{ _T("System.CPU.Model"), H_CpuInfo, _T("M"), DCI_DT_STRING, DCIDESC_SYSTEM_CPU_MODEL },
+   { _T("System.CPU.Model(*)"), H_CpuInfoEx, _T("M"), DCI_DT_STRING, DCIDESC_SYSTEM_CPU_MODEL },
+   { _T("System.CPU.PhysicalId(*)"), H_CpuInfoEx, _T("P"), DCI_DT_INT, DCIDESC_SYSTEM_CPU_PHYSICAL_ID },
 
    { _T("System.CPU.Interrupts"), H_CpuInterrupts, MAKE_CPU_USAGE_PARAM(INTERVAL_1MIN, CPU_INTERRUPTS), DCI_DT_UINT, DCIDESC_SYSTEM_CPU_INTERRUPTS },
    { _T("System.CPU.ContextSwitches"), H_CpuCswitch, MAKE_CPU_USAGE_PARAM(INTERVAL_1MIN, CPU_CONTEXT_SWITCHES), DCI_DT_UINT, DCIDESC_SYSTEM_CPU_CONTEXT_SWITCHES },
@@ -264,6 +314,14 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 	{ _T("System.CPU.Usage15.System(*)"),        H_CpuUsageEx,      MAKE_CPU_USAGE_PARAM(INTERVAL_15MIN, CPU_USAGE_SYSTEM),
 		DCI_DT_FLOAT,	DCIDESC_SYSTEM_CPU_USAGE15_SYSTEM_EX },
 
+	/* irq */
+   { _T("System.CPU.Usage.Irq"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_1MIN, CPU_USAGE_IRQ), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE_IRQ },
+   { _T("System.CPU.Usage5.Irq"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_5MIN, CPU_USAGE_IRQ), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE5_IRQ },
+   { _T("System.CPU.Usage15.Irq"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_15MIN, CPU_USAGE_IRQ), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE15_IRQ },
+   { _T("System.CPU.Usage.Irq(*)"), H_CpuUsageEx, MAKE_CPU_USAGE_PARAM(INTERVAL_1MIN, CPU_USAGE_IRQ), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE_IRQ_EX },
+   { _T("System.CPU.Usage5.Irq(*)"), H_CpuUsageEx, MAKE_CPU_USAGE_PARAM(INTERVAL_5MIN, CPU_USAGE_IRQ), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE5_IRQ_EX },
+   { _T("System.CPU.Usage15.Irq(*)"), H_CpuUsageEx, MAKE_CPU_USAGE_PARAM(INTERVAL_15MIN, CPU_USAGE_IRQ), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE15_IRQ_EX },
+
 	/* idle */
 	{ _T("System.CPU.Usage.Idle"),             H_CpuUsage,        MAKE_CPU_USAGE_PARAM(INTERVAL_1MIN, CPU_USAGE_IDLE),
 		DCI_DT_FLOAT,	DCIDESC_SYSTEM_CPU_USAGE_IDLE },
@@ -280,6 +338,8 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 
    { _T("System.CPU.VendorId"), H_CpuVendorId, NULL, DCI_DT_STRING, DCIDESC_SYSTEM_CPU_VENDORID },
 
+   { _T("System.HandleCount"), H_HandleCount, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_HANDLECOUNT },
+
    { _T("System.IO.BytesReadRate"), H_IOStatsTotal, (const TCHAR *)IOSTAT_NUM_RBYTES, DCI_DT_UINT64, DCIDESC_SYSTEM_IO_BYTEREADS },
    { _T("System.IO.BytesReadRate(*)"), H_IOStats, (const TCHAR *)IOSTAT_NUM_RBYTES, DCI_DT_UINT64, DCIDESC_SYSTEM_IO_BYTEREADS_EX },
    { _T("System.IO.BytesWriteRate"), H_IOStatsTotal, (const TCHAR *)IOSTAT_NUM_WBYTES, DCI_DT_UINT64, DCIDESC_SYSTEM_IO_BYTEWRITES },
@@ -290,13 +350,21 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.IO.DiskTime(*)"), H_IOStats, (const TCHAR *)IOSTAT_IO_TIME, DCI_DT_FLOAT, DCIDESC_SYSTEM_IO_DISKTIME_EX },
    { _T("System.IO.ReadRate"), H_IOStatsTotal, (const TCHAR *)IOSTAT_NUM_READS, DCI_DT_FLOAT, DCIDESC_SYSTEM_IO_READS },
    { _T("System.IO.ReadRate(*)"), H_IOStats, (const TCHAR *)IOSTAT_NUM_READS, DCI_DT_FLOAT, DCIDESC_SYSTEM_IO_READS_EX },
+   { _T("System.IO.ReadWaitTime"), H_IOStatsTotal, (const TCHAR *)IOSTAT_READ_WAIT_TIME, DCI_DT_UINT, DCIDESC_SYSTEM_IO_READWAITTIME },
+   { _T("System.IO.ReadWaitTime(*)"), H_IOStats, (const TCHAR *)IOSTAT_READ_WAIT_TIME, DCI_DT_UINT, DCIDESC_SYSTEM_IO_READWAITTIME_EX },
+   { _T("System.IO.WaitTime"), H_IOStatsTotal, (const TCHAR *)IOSTAT_WAIT_TIME, DCI_DT_UINT, DCIDESC_SYSTEM_IO_WAITTIME },
+   { _T("System.IO.WaitTime(*)"), H_IOStats, (const TCHAR *)IOSTAT_WAIT_TIME, DCI_DT_UINT, DCIDESC_SYSTEM_IO_WAITTIME_EX },
    { _T("System.IO.WriteRate"), H_IOStatsTotal, (const TCHAR *)IOSTAT_NUM_WRITES, DCI_DT_FLOAT, DCIDESC_SYSTEM_IO_WRITES },
    { _T("System.IO.WriteRate(*)"), H_IOStats, (const TCHAR *)IOSTAT_NUM_WRITES, DCI_DT_FLOAT, DCIDESC_SYSTEM_IO_WRITES_EX },
+   { _T("System.IO.WriteWaitTime"), H_IOStatsTotal, (const TCHAR *)IOSTAT_WRITE_WAIT_TIME, DCI_DT_UINT, DCIDESC_SYSTEM_IO_WRITEWAITTIME },
+   { _T("System.IO.WriteWaitTime(*)"), H_IOStats, (const TCHAR *)IOSTAT_WRITE_WAIT_TIME, DCI_DT_UINT, DCIDESC_SYSTEM_IO_WRITEWAITTIME_EX },
 
    { _T("System.IsVirtual"), H_IsVirtual, NULL, DCI_DT_INT, DCIDESC_SYSTEM_IS_VIRTUAL },
 
    { _T("System.Memory.Physical.Available"),  H_MemoryInfo, (const TCHAR *)PHYSICAL_AVAIL, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_AVAILABLE },
    { _T("System.Memory.Physical.AvailablePerc"), H_MemoryInfo, (const TCHAR *)PHYSICAL_AVAIL_PCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_AVAILABLE_PCT },
+   { _T("System.Memory.Physical.Buffers"), H_MemoryInfo, (const TCHAR *)PHYSICAL_BUFFERS, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_BUFFERS },
+   { _T("System.Memory.Physical.BuffersPerc"), H_MemoryInfo, (const TCHAR *)PHYSICAL_BUFFERS_PCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_BUFFERS_PCT },
    { _T("System.Memory.Physical.Cached"),  H_MemoryInfo, (const TCHAR *)PHYSICAL_CACHED, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_CACHED },
    { _T("System.Memory.Physical.CachedPerc"), H_MemoryInfo, (const TCHAR *)PHYSICAL_CACHED_PCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_CACHED_PCT },
 	{ _T("System.Memory.Physical.Free"),  H_MemoryInfo,      (const TCHAR *)PHYSICAL_FREE,		DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_PHYSICAL_FREE },
@@ -309,6 +377,8 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 	{ _T("System.Memory.Swap.Total"),     H_MemoryInfo,      (const TCHAR *)SWAP_TOTAL,	DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_SWAP_TOTAL },
 	{ _T("System.Memory.Swap.Used"),      H_MemoryInfo,      (const TCHAR *)SWAP_USED,		DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_SWAP_USED },
 	{ _T("System.Memory.Swap.UsedPerc"),      H_MemoryInfo,  (const TCHAR *)SWAP_USED_PCT,	DCI_DT_FLOAT,	DCIDESC_SYSTEM_MEMORY_SWAP_USED_PCT },
+   { _T("System.Memory.Virtual.Available"), H_MemoryInfo, (const TCHAR *)VIRTUAL_AVAIL, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_VIRTUAL_AVAILABLE },
+   { _T("System.Memory.Virtual.AvailablePerc"), H_MemoryInfo, (const TCHAR *)VIRTUAL_AVAIL_PCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_VIRTUAL_AVAILABLE_PCT },
 	{ _T("System.Memory.Virtual.Free"),   H_MemoryInfo,      (const TCHAR *)VIRTUAL_FREE,	DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_VIRTUAL_FREE },
 	{ _T("System.Memory.Virtual.FreePerc"), H_MemoryInfo,    (const TCHAR *)VIRTUAL_FREE_PCT,	DCI_DT_FLOAT,	DCIDESC_SYSTEM_MEMORY_VIRTUAL_FREE_PCT },
 	{ _T("System.Memory.Virtual.Total"),  H_MemoryInfo,      (const TCHAR *)VIRTUAL_TOTAL,	DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_VIRTUAL_TOTAL },
@@ -319,6 +389,8 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.OS.ProductName"), H_OSInfo, _T("N"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_PRODUCT_NAME },
    { _T("System.OS.ProductType"), H_OSInfo, _T("T"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_PRODUCT_TYPE },
    { _T("System.OS.Version"), H_OSInfo, _T("V"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_VERSION },
+
+   { _T("System.ServiceState(*)"), H_ServiceState, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_SERVICESTATE },
 
 	{ _T("System.ProcessCount"),          H_ProcessCount,    _T("S"),			DCI_DT_UINT,	DCIDESC_SYSTEM_PROCESSCOUNT },
 	{ _T("System.ThreadCount"),           H_ProcessCount,    _T("T"),			DCI_DT_UINT,	DCIDESC_SYSTEM_THREADCOUNT },
@@ -332,14 +404,20 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 static NETXMS_SUBAGENT_LIST m_lists[] =
 {
    { _T("FileSystem.MountPoints"),       H_MountPoints,     NULL, _T("List of file system mount points") },
+   { _T("Hardware.Batteries"),           SMBIOS_ListHandler, _T("B"), _T("List of hardware batteries") },
+   { _T("Hardware.MemoryDevices"),       SMBIOS_ListHandler, _T("M"), _T("List of memory devices") },
+   { _T("Hardware.Processors"),          SMBIOS_ListHandler, _T("P"), _T("List of processors") },
    { _T("Net.ArpCache"),                 H_NetArpCache,     NULL, _T("ARP cache") },
    { _T("System.IO.Devices"),            H_IODeviceList,    NULL, _T("List of I/O devices") },
    { _T("Net.InterfaceList"),            H_NetIfList,       NULL, _T("List of network interfaces") },
    { _T("Net.InterfaceNames"),           H_NetIfNames,      NULL, _T("List of network interface names") },
+   { _T("Net.IP.Neighbors"),             H_NetIpNeighborsList, nullptr, _T("List of IP neighbors") },
    { _T("Net.IP.RoutingTable"),          H_NetRoutingTable, NULL, _T("IP routing table") },
+   { _T("System.ActiveUserSessions"),    H_UserSessionList, nullptr, _T("List of active user sessions") },
    { _T("System.CPU.Instances"),          H_CpuInstanceList, NULL, _T("List of CPU instances") },
    { _T("System.Processes"),             H_ProcessList,     _T("2"), _T("List of processes (detailed)") },
    { _T("System.ProcessList"),           H_ProcessList,     _T("1"), _T("List of processes") },
+   { _T("System.Services"),              H_ServiceList,     nullptr, _T("List of system services") }
 };
 
 /**
@@ -347,9 +425,35 @@ static NETXMS_SUBAGENT_LIST m_lists[] =
  */
 static NETXMS_SUBAGENT_TABLE m_tables[] =
 {
+   { _T("FileSystem.Volumes"), H_FileSystems, nullptr, _T("MOUNTPOINT"), DCTDESC_FILESYSTEM_VOLUMES },
+   { _T("Hardware.Batteries"), SMBIOS_TableHandler, _T("B"), _T("HANDLE"), DCTDESC_HARDWARE_BATTERIES },
+   { _T("Hardware.MemoryDevices"), SMBIOS_TableHandler, _T("M"), _T("HANDLE"), DCTDESC_HARDWARE_MEMORY_DEVICES },
+   { _T("Hardware.NetworkAdapters"), H_NetworkAdaptersTable, nullptr, _T("INDEX"), DCTDESC_HARDWARE_NETWORK_ADAPTERS },
+   { _T("Hardware.Processors"), SMBIOS_TableHandler, _T("P"), _T("HANDLE"), DCTDESC_HARDWARE_PROCESSORS },
+   { _T("Hardware.StorageDevices"), H_StorageDeviceTable, nullptr, _T("NUMBER"), DCTDESC_HARDWARE_STORAGE_DEVICES },
    { _T("Net.Interfaces"), H_NetIfTable, NULL, _T("INDEX"), DCTDESC_NETWORK_INTERFACES },
+   { _T("Net.IP.Neighbors"), H_NetIpNeighborsTable, nullptr, _T("IP_ADDRESS"), DCTDESC_NET_IP_NEIGHBORS },
+   { _T("System.ActiveUserSessions"), H_UserSessionTable, nullptr, _T("ID"), DCTDESC_SYSTEM_ACTIVE_USER_SESSIONS },
    { _T("System.InstalledProducts"), H_InstalledProducts, NULL, _T("NAME"), DCTDESC_SYSTEM_INSTALLED_PRODUCTS },
-   { _T("System.Processes"), H_ProcessTable, NULL, _T("PID"), DCTDESC_SYSTEM_PROCESSES }
+   { _T("System.OpenFiles"), H_OpenFilesTable, nullptr, _T("PID,HANDLE"), DCTDESC_SYSTEM_OPEN_FILES },
+   { _T("System.Processes"), H_ProcessTable, NULL, _T("PID"), DCTDESC_SYSTEM_PROCESSES },
+   { _T("System.Services"), H_ServiceTable, nullptr, _T("NAME"), _T("rc.d services") }
+};
+
+/**
+ * Subagent's actions
+ */
+static NETXMS_SUBAGENT_ACTION m_actions[] =
+{
+   { _T("Service.Reload"), H_ServiceControl, _T("L"), _T("Reload service") },
+   { _T("Service.Restart"), H_ServiceControl, _T("R"), _T("Restart service") },
+   { _T("Service.Start"), H_ServiceControl, _T("S"), _T("Start service") },
+   { _T("Service.Stop"), H_ServiceControl, _T("T"), _T("Stop service") },
+   { _T("System.HardRestart"), H_HardShutdown, _T("R"), _T("Restart system (hard reset)") },
+   { _T("System.HardShutdown"), H_HardShutdown, _T("S"), _T("Shutdown system (hard shutdown/power off)") },
+   { _T("System.Restart"), H_SoftShutdown, _T("R"), _T("Restart system") },
+   { _T("System.Shutdown"), H_SoftShutdown, _T("S"), _T("Shutdown system") },
+   { _T("System.UninstallProduct"), H_UninstallProduct, nullptr, _T("Uninstall software package") }
 };
 
 /**
@@ -371,7 +475,8 @@ static NETXMS_SUBAGENT_INFO m_info =
 	m_lists,
 	sizeof(m_tables) / sizeof(NETXMS_SUBAGENT_TABLE),
         m_tables,
-	0, NULL,	// actions
+	sizeof(m_actions) / sizeof(NETXMS_SUBAGENT_ACTION),
+	m_actions,
 	0, NULL	// push parameters
 };
 

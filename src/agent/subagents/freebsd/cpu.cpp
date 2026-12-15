@@ -20,6 +20,11 @@
 
 #include "freebsd_subagent.h"
 #include <sys/resource.h>
+#include <sys/cpuset.h>
+
+#if HAVE_CPUID_H
+#include <cpuid.h>
+#endif
 
 #define CPU_USAGE_SLOTS       900 // 60 sec * 15 min => 900 sec
 
@@ -42,6 +47,98 @@ static long *s_prevTicks = nullptr; // Previous tick counters
 static float *s_usage[CPU_USAGE_SERIES];
 static int s_currentSlot = 0;
 static int s_sampleCount = 0;
+
+/**
+ * CPU topology (indexed by CPU ID, -1 if not known)
+ */
+static int *s_coreId = nullptr;
+static int *s_physicalId = nullptr;
+static int s_cacheSize = -1;  // Size of last level cache in KB
+
+#if HAVE_GET_CPUID
+
+/**
+ * Get size (in KB) of last level cache using deterministic cache parameters leaf (0x4 on Intel, 0x8000001D on AMD)
+ */
+static int GetLastLevelCacheSize(unsigned int leaf)
+{
+   int size = -1, level = 0;
+   for(unsigned int index = 0; index < 16; index++)
+   {
+      unsigned int eax, ebx, ecx, edx;
+      __cpuid_count(leaf, index, eax, ebx, ecx, edx);
+      unsigned int type = eax & 0x1F;
+      if (type == 0)
+         break;
+      if (type == 2)
+         continue;   // instruction cache
+      int currLevel = (eax >> 5) & 0x07;
+      if (currLevel >= level)
+      {
+         uint64_t bytes = static_cast<uint64_t>((ebx >> 22) + 1) * (((ebx >> 12) & 0x3FF) + 1) * ((ebx & 0xFFF) + 1) * (static_cast<uint64_t>(ecx) + 1);
+         size = static_cast<int>(bytes / 1024);
+         level = currLevel;
+      }
+   }
+   return size;
+}
+
+/**
+ * Read cache size and topology information for all CPUs. Calling thread is pinned to each CPU in turn
+ * to read its x2APIC ID, so this function should be called on a dedicated thread.
+ */
+static void ReadCpuTopology()
+{
+   unsigned int eax, ebx, ecx, edx;
+   unsigned int maxLeaf = __get_cpuid_max(0, nullptr);
+   unsigned int maxExtLeaf = __get_cpuid_max(0x80000000, nullptr);
+
+   __cpuid(0, eax, ebx, ecx, edx);
+   bool amd = (ebx == 0x68747541);  // "Auth" from "AuthenticAMD"
+   if (amd && (maxExtLeaf >= 0x8000001D))
+      s_cacheSize = GetLastLevelCacheSize(0x8000001D);
+   else if (!amd && (maxLeaf >= 4))
+      s_cacheSize = GetLastLevelCacheSize(4);
+
+   if (maxLeaf < 0x0B)
+      return;
+   __cpuid_count(0x0B, 0, eax, ebx, ecx, edx);
+   if (ebx == 0)
+      return;  // Extended topology enumeration is not supported
+
+   for(int cpu = 0; cpu < s_cpuCount; cpu++)
+   {
+      if (!s_cpuPresent[cpu])
+         continue;
+
+      cpuset_t mask;
+      CPU_ZERO(&mask);
+      CPU_SET(cpu, &mask);
+      if (cpuset_setaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof(mask), &mask) != 0)
+      {
+         nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("ReadCpuTopology: cannot bind thread to CPU %d (%s)"), cpu, _tcserror(errno));
+         continue;
+      }
+
+      // Walk topology levels: level type 1 is SMT, 2 is core; shift of the last level gives package ID
+      unsigned int smtShift = 0, packageShift = 0, apicId = 0;
+      for(unsigned int level = 0; level < 8; level++)
+      {
+         __cpuid_count(0x0B, level, eax, ebx, ecx, edx);
+         unsigned int type = (ecx >> 8) & 0xFF;
+         if (type == 0)
+            break;
+         if (type == 1)
+            smtShift = eax & 0x1F;
+         packageShift = eax & 0x1F;
+         apicId = edx;
+      }
+      s_coreId[cpu] = static_cast<int>((apicId >> smtShift) & ((1u << (packageShift - smtShift)) - 1));
+      s_physicalId[cpu] = static_cast<int>(apicId >> packageShift);
+   }
+}
+
+#endif /* HAVE_GET_CPUID */
 
 /**
  * Read per-CPU tick counters into s_ticks
@@ -166,6 +263,17 @@ void StartCpuUsageCollector()
       }
    }
 
+   s_coreId = MemAllocArrayNoInit<int>(s_cpuCount);
+   s_physicalId = MemAllocArrayNoInit<int>(s_cpuCount);
+   for(int i = 0; i < s_cpuCount; i++)
+   {
+      s_coreId[i] = -1;
+      s_physicalId[i] = -1;
+   }
+#if HAVE_GET_CPUID
+   ThreadJoin(ThreadCreateEx(ReadCpuTopology));
+#endif
+
    nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 3, _T("CPU usage collector started (%d CPU entries)"), s_cpuCount);
    s_collectorThread = ThreadCreateEx(CpuUsageCollector);
 }
@@ -181,6 +289,8 @@ void ShutdownCpuUsageCollector()
    MemFree(s_ticks);
    MemFree(s_prevTicks);
    MemFree(s_cpuPresent);
+   MemFree(s_coreId);
+   MemFree(s_physicalId);
    for(int i = 0; i < CPU_USAGE_SERIES; i++)
       MemFreeAndNull(s_usage[i]);
 }
@@ -302,6 +412,77 @@ LONG H_CpuInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommS
          return SYSINFO_RC_UNSUPPORTED;
    }
    return ret;
+}
+
+/**
+ * Handler for per-CPU information parameters
+ */
+LONG H_CpuInfoEx(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   if (s_cpuCount == 0)
+      return SYSINFO_RC_UNSUPPORTED;
+
+   char buffer[256];
+   if (!AgentGetParameterArgA(param, 1, buffer, 64))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   char *eptr;
+   long cpu = strtol(buffer, &eptr, 0);
+   if ((*eptr != 0) || (buffer[0] == 0))
+      return SYSINFO_RC_UNSUPPORTED;
+   if ((cpu < 0) || (cpu >= s_cpuCount) || !s_cpuPresent[cpu])
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
+
+   switch(*arg)
+   {
+      case 'C':   // Core ID
+         if (s_coreId[cpu] == -1)
+            return SYSINFO_RC_UNSUPPORTED;
+         ret_int(value, s_coreId[cpu]);
+         break;
+      case 'F':   // Frequency
+      {
+         // Current frequency is available only when cpufreq driver is attached, nominal frequency is reported otherwise
+         int freq;
+         snprintf(buffer, sizeof(buffer), "dev.cpu.%d.freq", static_cast<int>(cpu));
+         size_t size = sizeof(freq);
+         if ((sysctlbyname(buffer, &freq, &size, nullptr, 0) != 0) && (ExecSysctl("hw.clockrate", &freq, sizeof(freq)) != SYSINFO_RC_SUCCESS))
+            return SYSINFO_RC_ERROR;
+         _sntprintf(value, MAX_RESULT_LENGTH, _T("%d.000"), freq);
+         break;
+      }
+      case 'M':   // Model
+         if (ExecSysctl("hw.model", buffer, sizeof(buffer)) != SYSINFO_RC_SUCCESS)
+            return SYSINFO_RC_ERROR;
+         buffer[sizeof(buffer) - 1] = 0;
+         ret_mbstring(value, buffer);
+         break;
+      case 'P':   // Physical ID
+         if (s_physicalId[cpu] == -1)
+            return SYSINFO_RC_UNSUPPORTED;
+         ret_int(value, s_physicalId[cpu]);
+         break;
+      case 'S':   // Cache size
+         if (s_cacheSize == -1)
+            return SYSINFO_RC_UNSUPPORTED;
+         ret_int(value, s_cacheSize);
+         break;
+      default:
+         return SYSINFO_RC_UNSUPPORTED;
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.CPU.CountOnline parameter
+ */
+LONG H_CpuCountOnline(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   int count;
+   if (ExecSysctl("kern.smp.cpus", &count, sizeof(count)) != SYSINFO_RC_SUCCESS)
+      return SYSINFO_RC_ERROR;
+   ret_uint(value, static_cast<uint32_t>(count));
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**

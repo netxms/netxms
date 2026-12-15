@@ -60,9 +60,9 @@ static off_t ScanMemory()
 }
 
 /**
- * SMBIOS reader
+ * Read SMBIOS tables from physical memory (requires root access)
  */
-static BYTE *SMBIOS_Reader(size_t *size)
+static BYTE *ReadSMBIOSFromMemory(size_t *size)
 {
    off_t offset;
    char addrstr[KENV_MVALLEN + 1];
@@ -148,4 +148,130 @@ static BYTE *SMBIOS_Reader(size_t *size)
    
    *size = bytes;
    return bios;
+}
+
+/**
+ * Synthetic SMBIOS structure builder
+ */
+struct SMBIOSStructureBuilder
+{
+   BYTE fixed[32];
+   char strings[1024];
+   size_t stringsLength;
+   int stringCount;
+
+   SMBIOSStructureBuilder(BYTE type, BYTE length, uint16_t handle)
+   {
+      memset(fixed, 0, sizeof(fixed));
+      fixed[0] = type;
+      fixed[1] = length;
+      memcpy(&fixed[2], &handle, 2);
+      stringsLength = 0;
+      stringCount = 0;
+   }
+
+   /**
+    * Set string field at given offset from kernel environment variable (field is left empty if variable is not set)
+    */
+   void setString(int offset, const char *variable)
+   {
+      char value[KENV_MVALLEN + 1];
+      if ((kenv(KENV_GET, variable, value, sizeof(value)) <= 0) || (value[0] == 0))
+         return;
+      size_t len = strlen(value) + 1;
+      if (stringsLength + len >= sizeof(strings))
+         return;
+      memcpy(&strings[stringsLength], value, len);
+      stringsLength += len;
+      fixed[offset] = static_cast<BYTE>(++stringCount);
+   }
+
+   /**
+    * Write structure to buffer, returns number of bytes written
+    */
+   size_t write(BYTE *buffer) const
+   {
+      memcpy(buffer, fixed, fixed[1]);
+      size_t pos = fixed[1];
+      memcpy(&buffer[pos], strings, stringsLength);
+      pos += stringsLength;
+      if (stringCount == 0)
+         buffer[pos++] = 0;
+      buffer[pos++] = 0;
+      return pos;
+   }
+};
+
+/**
+ * Build SMBIOS tables (BIOS, system, and baseboard information) from values that loader places into kernel environment.
+ * Used when SMBIOS tables cannot be read from physical memory (when agent is not running as root).
+ */
+static BYTE *BuildSMBIOSFromKernelEnvironment(size_t *size)
+{
+   char value[KENV_MVALLEN + 1];
+   if (kenv(KENV_GET, "smbios.system.maker", value, sizeof(value)) <= 0)
+   {
+      nxlog_debug_tag(_T("smbios"), 3, _T("SMBIOS information is not available in kernel environment"));
+      return nullptr;
+   }
+
+   SMBIOSStructureBuilder bios(0, 0x12, 0);
+   bios.setString(0x04, "smbios.bios.vendor");
+   bios.setString(0x05, "smbios.bios.version");
+   bios.setString(0x08, "smbios.bios.reldate");
+
+   SMBIOSStructureBuilder system(1, 0x1B, 1);
+   system.setString(0x04, "smbios.system.maker");
+   system.setString(0x05, "smbios.system.product");
+   system.setString(0x06, "smbios.system.version");
+   system.setString(0x07, "smbios.system.serial");
+   system.setString(0x19, "smbios.system.sku");
+   system.setString(0x1A, "smbios.system.family");
+
+   // Raw UUID is stored with first three fields in little endian byte order since SMBIOS 2.6,
+   // loader formats it accordingly. Earlier versions store all fields in network byte order.
+   memset(&system.fixed[0x08], 0xFF, 16);
+   uuid_t uuid;
+   if ((kenv(KENV_GET, "smbios.system.uuid", value, sizeof(value)) > 0) && (_uuid_parseA(value, uuid) == 0))
+   {
+      memcpy(&system.fixed[0x08], uuid, 16);
+      int major = 0, minor = 0;
+      if (kenv(KENV_GET, "smbios.version", value, sizeof(value)) > 0)
+         sscanf(value, "%d.%d", &major, &minor);
+      if ((major > 2) || ((major == 2) && (minor >= 6)))
+      {
+         BYTE *u = &system.fixed[0x08];
+         std::swap(u[0], u[3]);
+         std::swap(u[1], u[2]);
+         std::swap(u[4], u[5]);
+         std::swap(u[6], u[7]);
+      }
+   }
+
+   SMBIOSStructureBuilder baseboard(2, 0x0F, 2);
+   baseboard.setString(0x04, "smbios.planar.maker");
+   baseboard.setString(0x05, "smbios.planar.product");
+   baseboard.setString(0x06, "smbios.planar.version");
+   baseboard.setString(0x07, "smbios.planar.serial");
+   baseboard.setString(0x08, "smbios.planar.tag");
+
+   SMBIOSStructureBuilder end(127, 4, 3);
+
+   BYTE *data = MemAllocArray<BYTE>(4096);
+   size_t pos = bios.write(data);
+   pos += system.write(&data[pos]);
+   pos += baseboard.write(&data[pos]);
+   pos += end.write(&data[pos]);
+   *size = pos;
+   nxlog_debug_tag(_T("smbios"), 5, _T("SMBIOS tables built from kernel environment"));
+   return data;
+}
+
+/**
+ * SMBIOS reader
+ */
+static BYTE *SMBIOS_Reader(size_t *size)
+{
+   BYTE *data = ReadSMBIOSFromMemory(size);
+   return (data != nullptr) ? data : BuildSMBIOSFromKernelEnvironment(size);
 }

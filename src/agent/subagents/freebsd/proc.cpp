@@ -21,6 +21,10 @@
 #undef _XOPEN_SOURCE
 
 #include "freebsd_subagent.h"
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 /**
  * Read list of all processes. Returned array should be released by caller with MemFree.
@@ -83,7 +87,7 @@ static char *ReadProcessCommandLine(pid_t pid)
 /**
  * Get name of user with given UID. Returns false if user name cannot be resolved.
  */
-static bool GetUserName(uid_t uid, char *buffer, size_t size)
+bool GetUserName(uid_t uid, char *buffer, size_t size)
 {
    struct passwd pwd, *result;
    char pwbuffer[1024];
@@ -212,6 +216,149 @@ static bool GetProcessPrivateRSS(pid_t pid, int64_t *privatePages)
 }
 
 /**
+ * Read open file descriptors of given process. Returned buffer contains variable size kinfo_file structures
+ * and should be released by caller with MemFree.
+ */
+static char *ReadProcessFileDescriptors(pid_t pid, size_t *size)
+{
+   int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, static_cast<int>(pid) };
+   *size = 0;
+   if (sysctl(mib, 4, nullptr, size, nullptr, 0) != 0)
+      return nullptr;
+
+   // Descriptors can be opened between the sizing call and the actual read
+   *size += *size / 4 + sizeof(struct kinfo_file) * 4;
+   char *buffer = static_cast<char*>(MemAlloc(*size));
+   if (sysctl(mib, 4, buffer, size, nullptr, 0) != 0)
+   {
+      MemFree(buffer);
+      return nullptr;
+   }
+   return buffer;
+}
+
+/**
+ * Get number of open file descriptors in given process. Returns -1 if information is not accessible
+ * (descriptors of processes owned by other users are only visible when agent runs as root).
+ */
+static int GetProcessHandleCount(pid_t pid)
+{
+   size_t size;
+   char *files = ReadProcessFileDescriptors(pid, &size);
+   if (files == nullptr)
+      return -1;
+
+   int count = 0;
+   for(char *curr = files, *limit = files + size; curr < limit;)
+   {
+      struct kinfo_file *kf = reinterpret_cast<struct kinfo_file*>(curr);
+      if (kf->kf_structsize == 0)
+         break;
+      if (kf->kf_fd >= 0)  // skip current/root/jail directory, text file, and controlling terminal
+         count++;
+      curr += kf->kf_structsize;
+   }
+   MemFree(files);
+   return count;
+}
+
+/**
+ * Format IP socket address as address:port. Returns false if address is not set.
+ */
+static bool FormatSocketAddress(const struct sockaddr_storage *sa, char *buffer, size_t size)
+{
+   char addr[INET6_ADDRSTRLEN];
+   if (sa->ss_family == AF_INET)
+   {
+      auto sin = reinterpret_cast<const struct sockaddr_in*>(sa);
+      inet_ntop(AF_INET, &sin->sin_addr, addr, sizeof(addr));
+      snprintf(buffer, size, "%s:%u", addr, ntohs(sin->sin_port));
+      return sin->sin_port != 0;
+   }
+   if (sa->ss_family == AF_INET6)
+   {
+      auto sin6 = reinterpret_cast<const struct sockaddr_in6*>(sa);
+      inet_ntop(AF_INET6, &sin6->sin6_addr, addr, sizeof(addr));
+      snprintf(buffer, size, "[%s]:%u", addr, ntohs(sin6->sin6_port));
+      return sin6->sin6_port != 0;
+   }
+   buffer[0] = 0;
+   return false;
+}
+
+/**
+ * Get name of open socket: protocol, local and remote address for IP sockets and path for UNIX domain sockets
+ */
+static const char *GetSocketName(const struct kinfo_file *kf, char *buffer, size_t size)
+{
+   switch(kf->kf_sock_domain)
+   {
+      case AF_INET:
+      case AF_INET6:
+      {
+         const char *protocol = (kf->kf_sock_protocol == IPPROTO_TCP) ? "tcp" : ((kf->kf_sock_protocol == IPPROTO_UDP) ? "udp" : "ip");
+         char local[64], peer[64];
+         FormatSocketAddress(&kf->kf_sa_local, local, sizeof(local));
+         if (FormatSocketAddress(&kf->kf_sa_peer, peer, sizeof(peer)))
+            snprintf(buffer, size, "socket:%s%s %s -> %s", protocol, (kf->kf_sock_domain == AF_INET6) ? "6" : "", local, peer);
+         else
+            snprintf(buffer, size, "socket:%s%s %s", protocol, (kf->kf_sock_domain == AF_INET6) ? "6" : "", local);
+         break;
+      }
+      case AF_UNIX:
+      {
+         auto local = reinterpret_cast<const struct sockaddr_un*>(&kf->kf_sa_local);
+         auto peer = reinterpret_cast<const struct sockaddr_un*>(&kf->kf_sa_peer);
+         const char *path = (local->sun_path[0] != 0) ? local->sun_path : peer->sun_path;
+         snprintf(buffer, size, "socket:unix %.*s", static_cast<int>(sizeof(local->sun_path)), path);
+         break;
+      }
+      default:
+         snprintf(buffer, size, "socket:%d", kf->kf_sock_domain);
+         break;
+   }
+   return buffer;
+}
+
+/**
+ * Get name of open file
+ */
+static const char *GetOpenFileName(const struct kinfo_file *kf, char *buffer, size_t size)
+{
+   if (kf->kf_type == KF_TYPE_SOCKET)
+      return GetSocketName(kf, buffer, size);
+
+   if (kf->kf_path[0] != 0)
+      return kf->kf_path;
+
+   switch(kf->kf_type)
+   {
+      case KF_TYPE_PIPE:
+         return "pipe";
+      case KF_TYPE_FIFO:
+         return "fifo";
+      case KF_TYPE_KQUEUE:
+         return "kqueue";
+      case KF_TYPE_MQUEUE:
+         return "mqueue";
+      case KF_TYPE_SHM:
+         return "shm";
+      case KF_TYPE_SEM:
+         return "sem";
+      case KF_TYPE_PTS:
+         return "pts";
+      case KF_TYPE_PROCDESC:
+         return "procdesc";
+      case KF_TYPE_DEV:
+         return "dev";
+      case KF_TYPE_EVENTFD:
+         return "eventfd";
+      default:
+         return "unknown";
+   }
+}
+
+/**
  * Get total memory size (in pages)
  */
 static uint64_t GetTotalMemorySize()
@@ -281,6 +428,20 @@ LONG H_ProcessInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
       {
          case PROCINFO_CPUTIME:
             currValue = p->ki_runtime / 1000; // microsec -> millisec
+            break;
+         case PROCINFO_HANDLES:
+            currValue = GetProcessHandleCount(p->ki_pid);
+            if (currValue < 0)
+               currValue = 0;
+            break;
+         case PROCINFO_KTIME:
+            currValue = static_cast<int64_t>(p->ki_rusage.ru_stime.tv_sec) * 1000 + p->ki_rusage.ru_stime.tv_usec / 1000;
+            break;
+         case PROCINFO_PAGEFAULTS:
+            currValue = static_cast<int64_t>(p->ki_rusage.ru_minflt) + static_cast<int64_t>(p->ki_rusage.ru_majflt);
+            break;
+         case PROCINFO_UTIME:
+            currValue = static_cast<int64_t>(p->ki_rusage.ru_utime.tv_sec) * 1000 + p->ki_rusage.ru_utime.tv_usec / 1000;
             break;
          case PROCINFO_MEMPERC:
             currValue = p->ki_rssize;
@@ -402,6 +563,9 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
       if (GetUserName(p->ki_ruid, userName, sizeof(userName)))
          value->set(2, userName);
       value->set(3, static_cast<uint32_t>(p->ki_numthreads));
+      int handles = GetProcessHandleCount(p->ki_pid);
+      if (handles >= 0)
+         value->set(4, static_cast<uint32_t>(handles));
       // tv_sec are seconds, tv_usec are microseconds => converting both to milliseconds
       value->set(5, static_cast<uint64_t>(p->ki_rusage.ru_stime.tv_sec) * 1000 + p->ki_rusage.ru_stime.tv_usec / 1000);
       value->set(6, static_cast<uint64_t>(p->ki_rusage.ru_utime.tv_sec) * 1000 + p->ki_rusage.ru_utime.tv_usec / 1000);
@@ -415,6 +579,62 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
          value->set(11, cmdLine);
          MemFree(cmdLine);
       }
+   }
+   MemFree(procs);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.HandleCount parameter
+ */
+LONG H_HandleCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   int count;
+   if (ExecSysctl("kern.openfiles", &count, sizeof(count)) != SYSINFO_RC_SUCCESS)
+      return SYSINFO_RC_ERROR;
+   ret_int(value, count);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.OpenFiles table. Descriptors of processes owned by other users are only visible when agent runs as root.
+ */
+LONG H_OpenFilesTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   int procCount;
+   struct kinfo_proc *procs = ReadProcessList(&procCount);
+   if (procs == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   value->addColumn(_T("PID"), DCI_DT_UINT, _T("PID"), true);
+   value->addColumn(_T("PROCNAME"), DCI_DT_STRING, _T("Process"));
+   value->addColumn(_T("HANDLE"), DCI_DT_UINT, _T("Handle"), true);
+   value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"));
+
+   for(int i = 0; i < procCount; i++)
+   {
+      size_t size;
+      char *files = ReadProcessFileDescriptors(procs[i].ki_pid, &size);
+      if (files == nullptr)
+         continue;
+
+      for(char *curr = files, *limit = files + size; curr < limit;)
+      {
+         struct kinfo_file *kf = reinterpret_cast<struct kinfo_file*>(curr);
+         if (kf->kf_structsize == 0)
+            break;
+         curr += kf->kf_structsize;
+         if (kf->kf_fd < 0)
+            continue;   // current/root/jail directory, text file, or controlling terminal
+
+         char nameBuffer[256];
+         value->addRow();
+         value->set(0, static_cast<uint32_t>(procs[i].ki_pid));
+         value->set(1, procs[i].ki_comm);
+         value->set(2, static_cast<uint32_t>(kf->kf_fd));
+         value->set(3, GetOpenFileName(kf, nameBuffer, sizeof(nameBuffer)));
+      }
+      MemFree(files);
    }
    MemFree(procs);
    return SYSINFO_RC_SUCCESS;

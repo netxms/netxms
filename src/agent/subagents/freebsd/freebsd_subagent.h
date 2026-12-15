@@ -44,6 +44,8 @@ enum
 {
    PHYSICAL_AVAIL,
    PHYSICAL_AVAIL_PCT,
+   PHYSICAL_BUFFERS,
+   PHYSICAL_BUFFERS_PCT,
    PHYSICAL_CACHED,
    PHYSICAL_CACHED_PCT,
    PHYSICAL_FREE,
@@ -56,6 +58,8 @@ enum
    SWAP_USED,
    SWAP_USED_PCT,
    SWAP_TOTAL,
+   VIRTUAL_AVAIL,
+   VIRTUAL_AVAIL_PCT,
    VIRTUAL_FREE,
    VIRTUAL_FREE_PCT,
    VIRTUAL_USED,
@@ -66,6 +70,7 @@ enum
 enum
 {
    PROCINFO_CPUTIME,
+   PROCINFO_HANDLES,
    PROCINFO_KTIME,
    PROCINFO_MEMPERC,
    PROCINFO_PAGEFAULTS,
@@ -121,11 +126,15 @@ enum
    IOSTAT_NUM_RBYTES,
    IOSTAT_NUM_WBYTES,
    IOSTAT_IO_TIME,
-   IOSTAT_QUEUE
+   IOSTAT_QUEUE,
+   IOSTAT_READ_WAIT_TIME,
+   IOSTAT_WRITE_WAIT_TIME,
+   IOSTAT_WAIT_TIME
 };
 
 int ExecSysctl(const char *param, void *buffer, size_t buffSize);
 bool ReadSysctlCounter(const char *param, uint64_t *value);
+bool GetUserName(uid_t uid, char *buffer, size_t size);
 void ReadCPUVendorId();
 void StartCpuUsageCollector();
 void ShutdownCpuUsageCollector();
@@ -140,6 +149,8 @@ LONG H_ProcessList(const TCHAR *, const TCHAR *, StringList *, AbstractCommSessi
 LONG H_Uptime(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_Uname(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_CpuInfo(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
+LONG H_CpuInfoEx(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
+LONG H_CpuCountOnline(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_CpuLoad(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_CpuUsage(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_CpuUsageEx(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
@@ -154,6 +165,18 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
 LONG H_ProcessCount(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_ProcessInfo(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *);
+LONG H_HandleCount(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
+LONG H_OpenFilesTable(const TCHAR *, const TCHAR *, Table *, AbstractCommSession *);
+LONG H_ConnectedUsers(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
+LONG H_UserSessionList(const TCHAR *, const TCHAR *, StringList *, AbstractCommSession *);
+LONG H_UserSessionTable(const TCHAR *, const TCHAR *, Table *, AbstractCommSession *);
+LONG H_ServiceList(const TCHAR *, const TCHAR *, StringList *, AbstractCommSession *);
+LONG H_ServiceTable(const TCHAR *, const TCHAR *, Table *, AbstractCommSession *);
+LONG H_ServiceState(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
+LONG H_NetworkAdaptersTable(const TCHAR *, const TCHAR *, Table *, AbstractCommSession *);
+LONG H_StorageDeviceTable(const TCHAR *, const TCHAR *, Table *, AbstractCommSession *);
+uint32_t H_ServiceControl(const shared_ptr<ActionExecutionContext>& context);
+uint32_t H_UninstallProduct(const shared_ptr<ActionExecutionContext>& context);
 LONG H_MemoryInfo(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_OSInfo(const TCHAR*, const TCHAR*, TCHAR*, AbstractCommSession*);
 LONG H_SourcePkgSupport(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);

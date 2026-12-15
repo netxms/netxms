@@ -27,12 +27,12 @@
 #define HISTORY_SIZE   60
 
 /**
- * Convert struct bintime to milliseconds
+ * Convert struct bintime to microseconds
  */
-static uint64_t BintimeToMs(const struct bintime &bt)
+static uint64_t BintimeToUs(const struct bintime &bt)
 {
-   return static_cast<uint64_t>(bt.sec) * 1000 +
-          static_cast<uint64_t>(static_cast<double>(bt.frac) * (1000.0 / 18446744073709551616.0));
+   return static_cast<uint64_t>(bt.sec) * 1000000 +
+          static_cast<uint64_t>(static_cast<double>(bt.frac) * (1000000.0 / 18446744073709551616.0));
 }
 
 /**
@@ -47,7 +47,9 @@ struct IO_STATS
    uint64_t currBytesWritten;
    uint64_t currReadOps;
    uint64_t currWriteOps;
-   uint64_t currBusyTime;   // milliseconds
+   uint64_t currBusyTime;   // microseconds
+   uint64_t currReadTime;   // microseconds spent on completed read operations
+   uint64_t currWriteTime;  // microseconds spent on completed write operations
 
    // history (per-second deltas)
    uint64_t histBytesRead[HISTORY_SIZE];
@@ -56,6 +58,8 @@ struct IO_STATS
    uint32_t histWriteOps[HISTORY_SIZE];
    uint32_t histIoTime[HISTORY_SIZE];
    uint32_t histQueue[HISTORY_SIZE];
+   uint64_t histReadTime[HISTORY_SIZE];
+   uint64_t histWriteTime[HISTORY_SIZE];
 };
 
 /**
@@ -70,8 +74,8 @@ static bool s_shutdown = false;
 /**
  * Process stats for a single device
  */
-static void ProcessDeviceStats(const char *name, uint64_t bytesRead, uint64_t bytesWritten,
-                               uint64_t readOps, uint64_t writeOps, uint64_t busyTimeMs, uint32_t queueDepth)
+static void ProcessDeviceStats(const char *name, uint64_t bytesRead, uint64_t bytesWritten, uint64_t readOps, uint64_t writeOps,
+         uint64_t busyTime, uint64_t readTime, uint64_t writeTime, uint32_t queueDepth)
 {
    int i;
    for (i = 1; i <= MAX_DEVICES; i++)
@@ -95,16 +99,20 @@ static void ProcessDeviceStats(const char *name, uint64_t bytesRead, uint64_t by
       s_data[i].histBytesWritten[s_currSlot] = bytesWritten - s_data[i].currBytesWritten;
       s_data[i].histReadOps[s_currSlot] = static_cast<uint32_t>(readOps - s_data[i].currReadOps);
       s_data[i].histWriteOps[s_currSlot] = static_cast<uint32_t>(writeOps - s_data[i].currWriteOps);
-      uint64_t busyDelta = busyTimeMs - s_data[i].currBusyTime;
+      uint64_t busyDelta = (busyTime - s_data[i].currBusyTime) / 1000;
       s_data[i].histIoTime[s_currSlot] = static_cast<uint32_t>((busyDelta <= 1000) ? busyDelta : 1000);
       s_data[i].histQueue[s_currSlot] = queueDepth;
+      s_data[i].histReadTime[s_currSlot] = readTime - s_data[i].currReadTime;
+      s_data[i].histWriteTime[s_currSlot] = writeTime - s_data[i].currWriteTime;
    }
 
    s_data[i].currBytesRead = bytesRead;
    s_data[i].currBytesWritten = bytesWritten;
    s_data[i].currReadOps = readOps;
    s_data[i].currWriteOps = writeOps;
-   s_data[i].currBusyTime = busyTimeMs;
+   s_data[i].currBusyTime = busyTime;
+   s_data[i].currReadTime = readTime;
+   s_data[i].currWriteTime = writeTime;
 }
 
 /**
@@ -112,7 +120,7 @@ static void ProcessDeviceStats(const char *name, uint64_t bytesRead, uint64_t by
  */
 static void CalculateTotals()
 {
-   uint64_t br = 0, bw = 0;
+   uint64_t br = 0, bw = 0, rt = 0, wt = 0;
    uint32_t r = 0, w = 0, q = 0;
 
    for (int i = 1; (i <= MAX_DEVICES) && (s_data[i].dev[0] != 0); i++)
@@ -122,6 +130,8 @@ static void CalculateTotals()
       r += s_data[i].histReadOps[s_currSlot];
       w += s_data[i].histWriteOps[s_currSlot];
       q += s_data[i].histQueue[s_currSlot];
+      rt += s_data[i].histReadTime[s_currSlot];
+      wt += s_data[i].histWriteTime[s_currSlot];
    }
 
    s_data[0].histBytesRead[s_currSlot] = br;
@@ -129,6 +139,8 @@ static void CalculateTotals()
    s_data[0].histReadOps[s_currSlot] = r;
    s_data[0].histWriteOps[s_currSlot] = w;
    s_data[0].histQueue[s_currSlot] = q;
+   s_data[0].histReadTime[s_currSlot] = rt;
+   s_data[0].histWriteTime[s_currSlot] = wt;
 }
 
 /**
@@ -167,7 +179,9 @@ static void IOStatCollector()
                ds->bytes[DEVSTAT_WRITE],
                ds->operations[DEVSTAT_READ],
                ds->operations[DEVSTAT_WRITE],
-               BintimeToMs(ds->busy_time),
+               BintimeToUs(ds->busy_time),
+               BintimeToUs(ds->duration[DEVSTAT_READ]),
+               BintimeToUs(ds->duration[DEVSTAT_WRITE]),
                ds->start_count - ds->end_count);
          }
          CalculateTotals();
@@ -225,6 +239,28 @@ static uint64_t CalculateAverage64(uint64_t *series)
 }
 
 /**
+ * Calculate average wait time (in milliseconds) per operation over history period
+ */
+static uint32_t CalculateWaitTime(const IO_STATS *data, int metric)
+{
+   uint64_t time = 0, ops = 0;
+   for (int i = 0; i < HISTORY_SIZE; i++)
+   {
+      if (metric != IOSTAT_WRITE_WAIT_TIME)
+      {
+         time += data->histReadTime[i];
+         ops += data->histReadOps[i];
+      }
+      if (metric != IOSTAT_READ_WAIT_TIME)
+      {
+         time += data->histWriteTime[i];
+         ops += data->histWriteOps[i];
+      }
+   }
+   return (ops > 0) ? static_cast<uint32_t>(time / ops / 1000) : 0;
+}
+
+/**
  * Handler for System.IO.* total parameters
  */
 LONG H_IOStatsTotal(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
@@ -248,6 +284,11 @@ LONG H_IOStatsTotal(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCo
          break;
       case IOSTAT_QUEUE:
          ret_double(value, CalculateAverage32(s_data[0].histQueue));
+         break;
+      case IOSTAT_READ_WAIT_TIME:
+      case IOSTAT_WRITE_WAIT_TIME:
+      case IOSTAT_WAIT_TIME:
+         ret_uint(value, CalculateWaitTime(&s_data[0], CAST_FROM_POINTER(arg, int)));
          break;
       case IOSTAT_IO_TIME:
       {
@@ -308,6 +349,11 @@ LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSes
          break;
       case IOSTAT_IO_TIME:
          ret_double(value, CalculateAverage32(s_data[i].histIoTime) / 10);
+         break;
+      case IOSTAT_READ_WAIT_TIME:
+      case IOSTAT_WRITE_WAIT_TIME:
+      case IOSTAT_WAIT_TIME:
+         ret_uint(value, CalculateWaitTime(&s_data[i], CAST_FROM_POINTER(arg, int)));
          break;
       default:
          rc = SYSINFO_RC_UNSUPPORTED;

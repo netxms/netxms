@@ -93,36 +93,126 @@ LONG H_DiskInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstrac
 }
 
 /**
- * Handler for FileSystem.MountPoints list
+ * Read list of mounted file systems. Returned array should be released by caller with MemFree.
+ * getmntinfo() is not used because it keeps result in static buffer shared between threads.
  */
-LONG H_MountPoints(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+static struct statfs *ReadFileSystemList(int *count)
 {
-   // getmntinfo() is not used because it keeps result in static buffer shared between threads
    for(int attempt = 0; attempt < 4; attempt++)
    {
-      int count = getfsstat(nullptr, 0, MNT_NOWAIT);
-      if (count < 0)
+      int expected = getfsstat(nullptr, 0, MNT_NOWAIT);
+      if (expected < 0)
          break;
 
       // Leave room for file systems mounted between the sizing call and the actual read
-      count += 4;
-      struct statfs *fs = MemAllocArrayNoInit<struct statfs>(count);
-      int actualCount = getfsstat(fs, sizeof(struct statfs) * count, MNT_NOWAIT);
-      if (actualCount < 0)
+      expected += 4;
+      struct statfs *fs = MemAllocArrayNoInit<struct statfs>(expected);
+      int actual = getfsstat(fs, sizeof(struct statfs) * expected, MNT_NOWAIT);
+      if (actual < 0)
       {
          MemFree(fs);
          break;
       }
-      if (actualCount < count)
+      if (actual < expected)
       {
-         for(int i = 0; i < actualCount; i++)
-            value->addMBString(fs[i].f_mntonname);
-         MemFree(fs);
-         return SYSINFO_RC_SUCCESS;
+         *count = actual;
+         return fs;
       }
       MemFree(fs);   // Buffer may be too small, retry
    }
 
-   nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 4, _T("H_MountPoints: call to getfsstat() failed (%s)"), _tcserror(errno));
-   return SYSINFO_RC_ERROR;
+   nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 4, _T("ReadFileSystemList: call to getfsstat() failed (%s)"), _tcserror(errno));
+   return nullptr;
+}
+
+/**
+ * Handler for FileSystem.MountPoints list
+ */
+LONG H_MountPoints(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   int count;
+   struct statfs *fs = ReadFileSystemList(&count);
+   if (fs == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   for(int i = 0; i < count; i++)
+      value->addMBString(fs[i].f_mntonname);
+   MemFree(fs);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for FileSystem.Volumes table
+ */
+LONG H_FileSystems(const TCHAR *cmd, const TCHAR *arg, Table *table, AbstractCommSession *session)
+{
+   int count;
+   struct statfs *fs = ReadFileSystemList(&count);
+   if (fs == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   table->addColumn(_T("MOUNTPOINT"), DCI_DT_STRING, _T("Mount Point"), true);
+   table->addColumn(_T("VOLUME"), DCI_DT_STRING, _T("Volume"));
+   table->addColumn(_T("LABEL"), DCI_DT_STRING, _T("Label"));
+   table->addColumn(_T("FSTYPE"), DCI_DT_STRING, _T("FS Type"));
+   table->addColumn(_T("SIZE.TOTAL"), DCI_DT_UINT64, _T("Total"));
+   table->addColumn(_T("SIZE.FREE"), DCI_DT_UINT64, _T("Free"));
+   table->addColumn(_T("SIZE.FREE.PCT"), DCI_DT_FLOAT, _T("Free %"));
+   table->addColumn(_T("SIZE.AVAIL"), DCI_DT_UINT64, _T("Available"));
+   table->addColumn(_T("SIZE.AVAIL.PCT"), DCI_DT_FLOAT, _T("Available %"));
+   table->addColumn(_T("SIZE.USED"), DCI_DT_UINT64, _T("Used"));
+   table->addColumn(_T("SIZE.USED.PCT"), DCI_DT_FLOAT, _T("Used %"));
+
+   for(int i = 0; i < count; i++)
+   {
+      const struct statfs *s = &fs[i];
+      table->addRow();
+      table->set(0, s->f_mntonname);
+      table->set(1, s->f_mntfromname);
+      table->set(3, s->f_fstypename);
+
+      // Statistics returned with MNT_NOWAIT can be stale for network file systems, but querying them may block
+      uint64_t totalBlocks = s->f_blocks;
+      uint64_t freeBlocks = s->f_bfree;
+      uint64_t availableBlocks = (s->f_bavail > 0) ? static_cast<uint64_t>(s->f_bavail) : 0;
+      uint64_t usedBlocks = totalBlocks - freeBlocks;
+      uint64_t blockSize = s->f_bsize;
+      table->set(4, totalBlocks * blockSize);
+      table->set(5, freeBlocks * blockSize);
+      table->set(6, (totalBlocks > 0) ? (freeBlocks * 100.0) / totalBlocks : 0.0);
+      table->set(7, availableBlocks * blockSize);
+      table->set(8, (totalBlocks > 0) ? (availableBlocks * 100.0) / totalBlocks : 0.0);
+      table->set(9, usedBlocks * blockSize);
+      table->set(10, (totalBlocks > 0) ? (usedBlocks * 100.0) / totalBlocks : 0.0);
+   }
+   MemFree(fs);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for FileSystem.Type parameter (argument can be either mount point or device)
+ */
+LONG H_FileSystemType(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   char path[MNAMELEN];
+   if (!AgentGetParameterArgA(cmd, 1, path, sizeof(path)) || (path[0] == 0))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   int count;
+   struct statfs *fs = ReadFileSystemList(&count);
+   if (fs == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   LONG rc = SYSINFO_RC_NO_SUCH_INSTANCE;
+   for(int i = 0; i < count; i++)
+   {
+      if (!strcmp(fs[i].f_mntonname, path) || !strcmp(fs[i].f_mntfromname, path))
+      {
+         ret_mbstring(value, fs[i].f_fstypename);
+         rc = SYSINFO_RC_SUCCESS;
+         break;
+      }
+   }
+   MemFree(fs);
+   return rc;
 }

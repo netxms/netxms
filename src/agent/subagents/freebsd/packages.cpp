@@ -28,7 +28,8 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
    if (access("/usr/sbin/pkg", X_OK) != 0)
       return SYSINFO_RC_UNSUPPORTED;
 
-   FILE *pipe = popen("/usr/sbin/pkg query '@@@ #%n:%q|%v||%t|%w|%c'", "r");
+   // Comment is the last field because it can contain separator character
+   FILE *pipe = popen("/usr/sbin/pkg query '@@@ #%n:%q|%v||%t|%w|%n|%c'", "r");
    if (pipe == nullptr)
       return SYSINFO_RC_ERROR;
 
@@ -38,6 +39,7 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
    value->addColumn(_T("DATE"), DCI_DT_INT64, _T("Install Date"));
    value->addColumn(_T("URL"), DCI_DT_STRING, _T("URL"));
    value->addColumn(_T("DESCRIPTION"), DCI_DT_STRING, _T("Description"));
+   value->addColumn(_T("UNINSTALL_KEY"), DCI_DT_STRING, _T("Uninstall key"));
 
    struct utsname un;
    const char *arch;
@@ -63,64 +65,82 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
       arch = ":i686:i586:i486:i386";
    }
 
-   while(1)
+   // Table column for each field of query output
+   static const int columns[] = { 0, 1, 2, 3, 4, 6, 5 };
+
+   while(true)
    {
       char line[1024];
-      if (fgets(line, 1024, pipe) == NULL)
+      if (fgets(line, 1024, pipe) == nullptr)
          break;
 
       if (memcmp(line, "@@@", 3))
          continue;
 
+      char *eol = strchr(line, '\n');
+      if (eol != nullptr)
+         *eol = 0;
+
       value->addRow();
       char *curr = strchr(&line[3], '#');
-      if (curr != NULL)
+      if (curr != nullptr)
          curr++;
       else
          curr = &line[3];
-		for(int i = 0; i < 6; i++)
-		{
-			char *ptr = strchr(curr, '|');
-			if (ptr != NULL)
-			{
-				*ptr = 0;
-			}
-			else
-			{
-				ptr = strchr(curr, '\n');
-				if (ptr != NULL)
-				{
-					*ptr = 0;
-					ptr = NULL;
-				}
-			}
+      for(int i = 0; (i < 7) && (curr != nullptr); i++)
+      {
+         char *next = (i < 6) ? strchr(curr, '|') : nullptr;
+         if (next != nullptr)
+            *next++ = 0;
 
-			// Remove architecture from package name if it is the same as
-			// OS architecture or package is architecture-independent
-			if (i == 0)
-			{
-			   char *s = strchr(curr, ':');
-			   if (s != NULL)
-			   {
+         // Remove architecture from package name if it is the same as
+         // OS architecture or package is architecture-independent
+         if (i == 0)
+         {
+            char *s = strchr(curr, ':');
+            if (s != nullptr)
+            {
                char *pa = strrchr(curr, ':');
-			      if (!strcmp(pa, ":*") || (strstr(arch, pa) != NULL))
-			         *s = 0;
-					else
+               if (!strcmp(pa, ":*") || (strstr(arch, pa) != nullptr))
+                  *s = 0;
+               else
                   memmove(s, pa, strlen(pa) + 1);
-			   }
-			}
+            }
+         }
 
-#ifdef UNICODE
-			value->setPreallocated(i, WideStringFromMBString(curr));
-#else
-			value->set(i, curr);
-#endif
-			if (ptr == NULL)
-				break;
-			curr = ptr + 1;
-		}
-	}
-	pclose(pipe);
+         value->set(columns[i], curr);
+         curr = next;
+      }
+   }
+   pclose(pipe);
 
-	return SYSINFO_RC_SUCCESS;
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.UninstallProduct action
+ */
+uint32_t H_UninstallProduct(const shared_ptr<ActionExecutionContext>& context)
+{
+   if (!context->hasArgs())
+      return ERR_BAD_ARGUMENTS;
+
+   const TCHAR *uninstallKey = context->getArg(0);
+   if ((uninstallKey == nullptr) || (uninstallKey[0] == 0) || (uninstallKey[0] == _T('-')) || (_tcschr(uninstallKey, _T('\'')) != nullptr))
+      return ERR_BAD_ARGUMENTS;
+
+   if (access("/usr/sbin/pkg", X_OK) != 0)
+      return ERR_FUNCTION_NOT_SUPPORTED;
+
+   StringBuffer command(_T("['/usr/sbin/pkg','delete','-y','"));
+   command.append(uninstallKey);
+   command.append(_T("']"));
+
+   nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 4, _T("Executing uninstall command \"%s\" for product key \"%s\""), command.cstr(), uninstallKey);
+   ProcessExecutor executor(command);
+   if (!executor.execute())
+      return ERR_EXEC_FAILED;
+   if (!executor.waitForCompletion(120000))
+      return ERR_REQUEST_TIMEOUT;
+   return (executor.getExitCode() == 0) ? ERR_SUCCESS : ERR_EXEC_FAILED;
 }

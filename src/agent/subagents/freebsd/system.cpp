@@ -19,6 +19,8 @@
 **/
 
 #include "freebsd_subagent.h"
+#include <sys/stat.h>
+#include <utmpx.h>
 
 /**
  * Handler for System.Uptime parameter
@@ -105,6 +107,35 @@ static bool ReadSwapInfo(uint64_t *total, uint64_t *used)
 }
 
 /**
+ * Read ZFS ARC size and minimal ARC size (both are 0 if ZFS is not in use)
+ */
+static void ReadArcSize(uint64_t *size, uint64_t *minSize)
+{
+   *size = 0;
+   *minSize = 0;
+   if (ReadSysctlCounter("kstat.zfs.misc.arcstats.size", size))
+      ReadSysctlCounter("kstat.zfs.misc.arcstats.c_min", minSize);
+}
+
+/**
+ * Get amount of available physical memory. ZFS ARC is wired kernel memory not reported by page queue
+ * counters. Part of it above minimal ARC size is released under memory pressure and is counted as available.
+ */
+static bool GetAvailableMemory(uint64_t freePages, uint64_t pageSize, uint64_t total, uint64_t *available)
+{
+   uint64_t inactivePages;
+   if (!ReadSysctlCounter("vm.stats.vm.v_inactive_count", &inactivePages))
+      return false;
+
+   uint64_t arcSize, arcMin;
+   ReadArcSize(&arcSize, &arcMin);
+   *available = (freePages + inactivePages) * pageSize + ((arcSize > arcMin) ? arcSize - arcMin : 0);
+   if (*available > total)
+      *available = total;
+   return true;
+}
+
+/**
  * Handler for System.Memory.* parameters
  */
 LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
@@ -122,33 +153,37 @@ LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCo
    {
       case PHYSICAL_AVAIL:
       case PHYSICAL_AVAIL_PCT:
-      case PHYSICAL_CACHED:
-      case PHYSICAL_CACHED_PCT:
       {
-         // ZFS ARC is wired kernel memory not reported by page queue counters. Part of it above
-         // minimal ARC size is released under memory pressure and is counted as available.
-         uint64_t arcSize = 0, arcMin = 0;
-         if (ReadSysctlCounter("kstat.zfs.misc.arcstats.size", &arcSize))
-            ReadSysctlCounter("kstat.zfs.misc.arcstats.c_min", &arcMin);
-         if ((type == PHYSICAL_CACHED) || (type == PHYSICAL_CACHED_PCT))
-         {
-            if (type == PHYSICAL_CACHED)
-               ret_uint64(value, arcSize);
-            else
-               ret_double(value, static_cast<double>(arcSize) * 100.0 / total, 2);
-            break;
-         }
-
-         uint64_t inactivePages;
-         if (!ReadSysctlCounter("vm.stats.vm.v_inactive_count", &inactivePages))
+         uint64_t available;
+         if (!GetAvailableMemory(freePages, pageSize, total, &available))
             return SYSINFO_RC_ERROR;
-         uint64_t available = (freePages + inactivePages) * pageSize + ((arcSize > arcMin) ? arcSize - arcMin : 0);
-         if (available > total)
-            available = total;
          if (type == PHYSICAL_AVAIL)
             ret_uint64(value, available);
          else
             ret_double(value, static_cast<double>(available) * 100.0 / total, 2);
+         break;
+      }
+      case PHYSICAL_BUFFERS:
+      case PHYSICAL_BUFFERS_PCT:
+      {
+         uint64_t buffers;
+         if (!ReadSysctlCounter("vfs.bufspace", &buffers))
+            return SYSINFO_RC_ERROR;
+         if (type == PHYSICAL_BUFFERS)
+            ret_uint64(value, buffers);
+         else
+            ret_double(value, static_cast<double>(buffers) * 100.0 / total, 2);
+         break;
+      }
+      case PHYSICAL_CACHED:
+      case PHYSICAL_CACHED_PCT:
+      {
+         uint64_t arcSize, arcMin;
+         ReadArcSize(&arcSize, &arcMin);
+         if (type == PHYSICAL_CACHED)
+            ret_uint64(value, arcSize);
+         else
+            ret_double(value, static_cast<double>(arcSize) * 100.0 / total, 2);
          break;
       }
       case PHYSICAL_FREE:
@@ -191,6 +226,18 @@ LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCo
             case SWAP_USED_PCT:
                ret_double(value, (swapTotal > 0) ? static_cast<double>(swapUsed) * 100.0 / swapTotal : 0.0, 2);
                break;
+            case VIRTUAL_AVAIL:
+            case VIRTUAL_AVAIL_PCT:
+            {
+               uint64_t available;
+               if (!GetAvailableMemory(freePages, pageSize, total, &available))
+                  return SYSINFO_RC_ERROR;
+               if (type == VIRTUAL_AVAIL)
+                  ret_uint64(value, available + swapFree);
+               else
+                  ret_double(value, static_cast<double>(available + swapFree) * 100.0 / (total + swapTotal), 2);
+               break;
+            }
             case VIRTUAL_FREE:
                ret_uint64(value, freeMem + swapFree);
                break;
@@ -269,5 +316,118 @@ LONG H_OSInfo(const TCHAR* cmd, const TCHAR* arg, TCHAR* value, AbstractCommSess
 
    ret_string(value, data);
 
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * User session information
+ */
+struct UserSessionInfo
+{
+   uint32_t id;   // utmpx ut_pid
+   char user[64];
+   char terminal[64];
+   char remoteHost[256];
+   time_t loginTime;
+};
+
+/**
+ * Read user sessions from utmpx database
+ */
+static void ReadUserSessions(StructArray<UserSessionInfo> *sessions)
+{
+   // utmpx functions use static state, so access is serialized
+   static Mutex utmpLock(MutexType::FAST);
+   LockGuard lockGuard(utmpLock);
+
+   setutxent();
+   struct utmpx *rec;
+   while((rec = getutxent()) != nullptr)
+   {
+      if (rec->ut_type != USER_PROCESS)
+         continue;
+
+      UserSessionInfo *info = sessions->addPlaceholder();
+      info->id = static_cast<uint32_t>(rec->ut_pid);
+      strlcpy(info->user, rec->ut_user, std::min(sizeof(info->user), sizeof(rec->ut_user) + 1));
+      strlcpy(info->terminal, rec->ut_line, std::min(sizeof(info->terminal), sizeof(rec->ut_line) + 1));
+      strlcpy(info->remoteHost, rec->ut_host, std::min(sizeof(info->remoteHost), sizeof(rec->ut_host) + 1));
+      info->loginTime = rec->ut_tv.tv_sec;
+   }
+   endutxent();
+}
+
+/**
+ * Handler for System.ConnectedUsers parameter
+ */
+LONG H_ConnectedUsers(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+   ret_int(value, sessions.size());
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.ActiveUserSessions list
+ */
+LONG H_UserSessionList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+   for(int i = 0; i < sessions.size(); i++)
+   {
+      const UserSessionInfo *s = sessions.get(i);
+      TCHAR buffer[1024];
+      _sntprintf(buffer, 1024, _T("\"%hs\" \"%hs\" \"%hs\""), s->user, s->terminal, s->remoteHost);
+      value->add(buffer);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.ActiveUserSessions table
+ */
+LONG H_UserSessionTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+
+   value->addColumn(_T("ID"), DCI_DT_UINT, _T("ID"), true);
+   value->addColumn(_T("USER_NAME"), DCI_DT_STRING, _T("User name"));
+   value->addColumn(_T("TERMINAL"), DCI_DT_STRING, _T("Terminal"));
+   value->addColumn(_T("STATE"), DCI_DT_STRING, _T("State"));
+   value->addColumn(_T("CLIENT_NAME"), DCI_DT_STRING, _T("Client name"));
+   value->addColumn(_T("CLIENT_ADDRESS"), DCI_DT_STRING, _T("Client address"));
+   value->addColumn(_T("CLIENT_DISPLAY"), DCI_DT_STRING, _T("Client display"));
+   value->addColumn(_T("CONNECT_TIMESTAMP"), DCI_DT_UINT64, _T("Connect time"));
+   value->addColumn(_T("LOGON_TIMESTAMP"), DCI_DT_UINT64, _T("Logon time"));
+   value->addColumn(_T("IDLE_TIME"), DCI_DT_UINT, _T("Idle for"));
+
+   for(int i = 0; i < sessions.size(); i++)
+   {
+      const UserSessionInfo *s = sessions.get(i);
+      value->addRow();
+      value->set(0, s->id);
+      value->set(1, s->user);
+      value->set(2, s->terminal);
+      value->set(3, _T("Active"));
+      value->set(4, s->remoteHost);
+
+      InetAddress addr = InetAddress::parse(s->remoteHost);
+      if (addr.isValid())
+         value->set(5, addr.toString());
+
+      value->set(8, static_cast<int64_t>(s->loginTime));
+
+      if (s->terminal[0] != 0)
+      {
+         char tty[128];
+         snprintf(tty, sizeof(tty), "/dev/%s", s->terminal);
+         struct stat st;
+         if (stat(tty, &st) == 0)
+            value->set(9, static_cast<int64_t>(time(nullptr) - st.st_atime));
+      }
+   }
    return SYSINFO_RC_SUCCESS;
 }
