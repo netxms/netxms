@@ -23322,6 +23322,7 @@ components:
         vulnerability:
           allOf:
             - $ref: '#/components/schemas/Vulnerability'
+          type: object
           nullable: true
           description: Vulnerability the finding is for; null for policy findings.
         evidence:
