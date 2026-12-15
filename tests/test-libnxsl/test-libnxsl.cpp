@@ -892,6 +892,86 @@ static void TestLibraryConcurrentAccess()
 }
 
 /**
+ * Number of threads in test of regular expressions used by multiple threads
+ */
+#define REGEXP_TEST_THREAD_COUNT 4
+
+/**
+ * Data for thread in test of regular expressions used by multiple threads
+ */
+struct RegexpTestData
+{
+   const NXSL_Program *program;
+   int32_t threadNumber;
+   std::atomic<int32_t> failures;
+};
+
+/**
+ * Thread that runs script with regular expressions, each time in new VM
+ */
+static void RegexpUserThread(RegexpTestData *data)
+{
+   for(int i = 0; i < 50; i++)
+   {
+      NXSL_VM *vm = new NXSL_VM(new NXSL_Environment());
+      NXSL_Value *argument = vm->createValue(data->threadNumber);
+      if (!vm->load(data->program) || !vm->run(1, &argument) || (vm->getResult() == nullptr) || (vm->getResult()->getValueAsInt32() != data->threadNumber * 10000 + 2340))
+         data->failures++;
+      delete vm;
+   }
+}
+
+/**
+ * Test regular expressions used by multiple threads (each thread keeps regular expressions it used in compiled form)
+ */
+static void TestRegexpInMultipleThreads()
+{
+   StartTest(_T("Regular expressions in multiple threads"));
+
+   // Number of different expressions used by each thread is above number of compiled expressions kept for reuse,
+   // and expressions of different threads differ in one character
+   static const char *source =
+      "t = $1;\n"
+      "n = t * 10000;\n"
+      "for(i = 0; i < 40; i++)\n"
+      "{\n"
+      "   s = \"thread\" .. t .. \" item\" .. i .. \" value \" .. (i * 3);\n"
+      "   if (s ~= (\"^thread\" .. t .. \" item\" .. i .. \" value ([0-9]+)$\"))\n"
+      "      n += $1;\n"
+      "   if (s ~= (\"^thread\" .. (t + 1) .. \" item\" .. i .. \" value ([0-9]+)$\"))\n"
+      "      n += 100000;\n"
+      "   if (s.toUpperCase() imatch \"^thread[0-9] item[0-9]+ value [0-9]+$\")\n"
+      "      n++;\n"
+      "   if (s.toUpperCase() match \"^thread[0-9] item[0-9]+ value [0-9]+$\")\n"
+      "      n += 100000;\n"
+      "}\n"
+      "return n - 40;\n";
+
+   NXSL_Environment env;
+   NXSL_CompilationDiagnostic diag;
+   NXSL_Program *program = NXSLCompile(source, &env, &diag);
+   AssertNotNull(program);
+
+   RegexpTestData data[REGEXP_TEST_THREAD_COUNT];
+   THREAD threads[REGEXP_TEST_THREAD_COUNT];
+   for(int i = 0; i < REGEXP_TEST_THREAD_COUNT; i++)
+   {
+      data[i].program = program;
+      data[i].threadNumber = i + 1;
+      data[i].failures = 0;
+      threads[i] = ThreadCreateEx(RegexpUserThread, &data[i]);
+   }
+   for(int i = 0; i < REGEXP_TEST_THREAD_COUNT; i++)
+   {
+      ThreadJoin(threads[i]);
+      AssertEquals(data[i].failures.load(), 0);
+   }
+
+   delete program;
+   EndTest();
+}
+
+/**
  * Number of variables in variable system test (should be well above number of variables
  * that variable system keeps within the object and searches sequentially)
  */
@@ -1358,6 +1438,7 @@ int main(int argc, char *argv[])
    TestImportedScript();
    TestLibrary();
    TestLibraryConcurrentAccess();
+   TestRegexpInMultipleThreads();
    TestVariableSystem();
    TestLocalVariables();
    TestGlobalVariablesAndConstants();

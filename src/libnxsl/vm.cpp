@@ -3605,16 +3605,133 @@ bool NXSL_VM::callMethod(const NXSL_Identifier& name, int stackItems, bool safe)
 #define MAX_REGEXP_CGROUPS    64
 
 /**
+ * Compile regular expression
+ */
+static inline PCRE *CompileRegexp(const TCHAR *pattern, bool ignoreCase)
+{
+   const char *eptr;
+   int eoffset;
+   return _pcre_compile_t(reinterpret_cast<const PCRE_TCHAR*>(pattern), ignoreCase ? PCRE_COMMON_FLAGS | PCRE_CASELESS : PCRE_COMMON_FLAGS, &eptr, &eoffset, nullptr);
+}
+
+/**
+ * Compiled regular expressions are kept for reuse only if compiler supports thread local objects with destructors
+ */
+#if HAVE_THREAD_LOCAL_SPECIFIER || defined(_WIN32)
+#define USE_REGEXP_CACHE   1
+#else
+#define USE_REGEXP_CACHE   0
+#endif
+
+#if USE_REGEXP_CACHE
+
+/**
+ * Number of buckets in cache of compiled regular expressions (should be power of 2). Each bucket holds two expressions.
+ */
+#define REGEXP_CACHE_BUCKETS  16
+
+/**
+ * Compiled regular expression kept for reuse
+ */
+struct CompiledRegexp
+{
+   PCRE *code;
+   TCHAR *pattern;
+   uint32_t length;  // Pattern length in characters
+   uint32_t hash;
+   bool ignoreCase;
+};
+
+/**
+ * Cache of compiled regular expressions. Each thread has own cache, so that script that is executed by the thread
+ * again and again (each time in new VM) does not compile its regular expressions on each run.
+ */
+class RegexpCache
+{
+private:
+   CompiledRegexp m_entries[REGEXP_CACHE_BUCKETS * 2];   // Most recently used expression is first in each bucket
+
+public:
+   RegexpCache()
+   {
+      memset(m_entries, 0, sizeof(m_entries));
+   }
+
+   ~RegexpCache()
+   {
+      for(int i = 0; i < REGEXP_CACHE_BUCKETS * 2; i++)
+      {
+         if (m_entries[i].code != nullptr)
+            _pcre_free_t(m_entries[i].code);
+         MemFree(m_entries[i].pattern);
+      }
+   }
+
+   PCRE *get(const TCHAR *pattern, uint32_t length, bool ignoreCase);
+};
+
+/**
+ * Get compiled form of given regular expression (null terminated string of given length). Returns null if expression
+ * cannot be compiled. Returned object is owned by cache and is valid until next call to this method.
+ */
+PCRE *RegexpCache::get(const TCHAR *pattern, uint32_t length, bool ignoreCase)
+{
+   // FNV-1a hash of pattern characters, with different initial value for case insensitive expression
+   uint32_t hash = ignoreCase ? 2166136261u : 2166136260u;
+   for(uint32_t i = 0; i < length; i++)
+      hash = (hash ^ static_cast<uint32_t>(pattern[i])) * 16777619u;
+
+   CompiledRegexp *bucket = &m_entries[(hash & (REGEXP_CACHE_BUCKETS - 1)) * 2];
+   for(int i = 0; i < 2; i++)
+   {
+      CompiledRegexp *e = &bucket[i];
+      if ((e->code != nullptr) && (e->hash == hash) && (e->length == length) && (e->ignoreCase == ignoreCase) && !memcmp(e->pattern, pattern, length * sizeof(TCHAR)))
+      {
+         if (i == 0)
+            return e->code;
+         std::swap(bucket[0], bucket[1]);
+         return bucket[0].code;
+      }
+   }
+
+   PCRE *code = CompileRegexp(pattern, ignoreCase);
+   if (code == nullptr)
+      return nullptr;
+
+   // Replace least recently used expression in the bucket
+   if (bucket[1].code != nullptr)
+      _pcre_free_t(bucket[1].code);
+   MemFree(bucket[1].pattern);
+   bucket[1] = bucket[0];
+   bucket[0].code = code;
+   bucket[0].pattern = MemCopyArray(pattern, length + 1);
+   bucket[0].length = length;
+   bucket[0].hash = hash;
+   bucket[0].ignoreCase = ignoreCase;
+   return code;
+}
+
+/**
+ * Cache of compiled regular expressions of current thread
+ */
+static thread_local RegexpCache s_regexpCache;
+
+#endif   /* USE_REGEXP_CACHE */
+
+/**
  * Match regular expression
  */
 NXSL_Value *NXSL_VM::matchRegexp(NXSL_Value *value, NXSL_Value *regexp, bool ignoreCase)
 {
    NXSL_Value *result;
 
-   const TCHAR *re = regexp->getValueAsCString();
-   const char *eptr;
-   int eoffset;
-	PCRE *preg = _pcre_compile_t(reinterpret_cast<const PCRE_TCHAR*>(re), ignoreCase ? PCRE_COMMON_FLAGS | PCRE_CASELESS : PCRE_COMMON_FLAGS, &eptr, &eoffset, nullptr);
+#if USE_REGEXP_CACHE
+   uint32_t regexpLength;
+   const TCHAR *re = regexp->getValueAsString(&regexpLength);
+   PCRE *preg = s_regexpCache.get(re, regexpLength, ignoreCase);
+#else
+   PCRE *preg = CompileRegexp(regexp->getValueAsCString(), ignoreCase);
+#endif
    if (preg != nullptr)
    {
       int pmatch[MAX_REGEXP_CGROUPS * 3];
@@ -3658,7 +3775,9 @@ NXSL_Value *NXSL_VM::matchRegexp(NXSL_Value *value, NXSL_Value *regexp, bool ign
       {
          result = createValue(false);  // No match
       }
+#if !USE_REGEXP_CACHE
       _pcre_free_t(preg);
+#endif
    }
    else
    {

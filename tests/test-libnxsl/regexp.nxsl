@@ -76,4 +76,108 @@ else
 
 assert((s imatch regexp)[2] == "S512");
 
+// Number of different expressions is well above number of compiled expressions kept for reuse
+for(pass = 0; pass < 3; pass++)
+{
+	for(i = 0; i < 200; i++)
+	{
+		regexp = "^item" .. i .. "-([0-9]+)-(.*)$";
+		s = "item" .. i .. "-" .. (i * 7) .. "-text" .. pass;
+		m = s match regexp;
+		assert(m.size == 3);
+		assert(m[1] == i * 7);
+		assert(m[2] == "text" .. pass);
+		assert($1 == i * 7);
+		assert($2 == "text" .. pass);
+		assert(!(("item" .. (i + 1) .. "-1-x") match regexp));
+		assert(!(s.toUpperCase() match regexp));
+		assert((s.toUpperCase() imatch regexp)[2] == "TEXT" .. pass);
+	}
+}
+
+// Expression is used again after many other expressions
+function matchFirst(s)
+{
+	return s match "^first-(a+)(b*)$";
+}
+
+assert(matchFirst("first-aaab")[1] == "aaa");
+n = 0;
+for(i = 0; i < 100; i++)
+{
+	if ("value 15" ~= ("^value (" .. i .. ")$"))
+	{
+		assert($1 == 15);
+		n++;
+	}
+	if (i % 10 == 0)
+		assert(matchFirst("first-abb")[2] == "bb");
+}
+assert(n == 1);
+assert(matchFirst("first-aaab")[2] == "b");
+assert(!matchFirst("first-b"));
+
+// Same expression as case sensitive and as case insensitive
+regexp = "^Case ([a-z]+)$";
+for(i = 0; i < 10; i++)
+{
+	assert(("Case abc" match regexp)[1] == "abc");
+	assert(!("CASE ABC" match regexp));
+	assert(("CASE ABC" imatch regexp)[1] == "ABC");
+	assert(!("Case ABC" match regexp));
+	assert(("case abc" imatch regexp)[1] == "abc");
+}
+
+// Expressions that differ only in length
+assert("abc" match "^abc");
+assert(!("ab" match "^abc"));
+assert("ab" match "^ab");
+assert("abc" match "^ab");
+assert("abc" match "^a");
+assert(!("ab" match "^abc"));
+
+// Empty expression and expression given as number
+for(i = 0; i < 3; i++)
+{
+	m = "any text" match "";
+	assert(m.size == 1);
+	assert(m[0] == "");
+	assert(("code 404 returned" match 404)[0] == "404");
+	assert(!("code 500 returned" match 404));
+}
+
+// Expression that cannot be compiled is an error on every use
+errors = 0;
+for(i = 0; i < 3; i++)
+{
+	try
+	{
+		m = "text" match "(unclosed";
+		assert(false);
+	}
+	catch
+	{
+		assert($errorcode == 18);
+		errors++;
+	}
+	assert("text" match "(closed|text)");
+}
+assert(errors == 3);
+
+// Long expression
+regexp = "^";
+s = "";
+for(i = 0; i < 300; i++)
+{
+	regexp ..= "(?:w" .. i .. ")";
+	s ..= "w" .. i;
+}
+regexp ..= "-(end)$";
+s ..= "-end";
+for(i = 0; i < 3; i++)
+{
+	assert((s match regexp)[1] == "end");
+	assert(!((s .. "x") match regexp));
+}
+
 return 0;
