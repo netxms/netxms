@@ -143,13 +143,15 @@ public class FileDownloadHelper
 
             if ((file != null) && (file.getFile() != null))
             {
-               logger.info("Registering download with ID " + file.getId());
-               DownloadServiceHandler.addDownload(file.getId(), localName, file.getFile(), "application/octet-stream");
+               // File ID from server is derived from node ID and file name, so download is registered under random ID
+               final String downloadId = UUID.randomUUID().toString();
+               logger.info("Registering download with ID " + downloadId + " for agent file " + file.getId());
+               DownloadServiceHandler.addDownload(downloadId, localName, file.getFile(), "application/octet-stream");
                runInUIThread(new Runnable() {
                   @Override
                   public void run()
                   {
-                     DownloadServiceHandler.startDownload(file.getId());
+                     DownloadServiceHandler.startDownload(downloadId);
                   }
                });
             }

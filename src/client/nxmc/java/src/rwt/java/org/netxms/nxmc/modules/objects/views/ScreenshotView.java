@@ -21,6 +21,7 @@ package org.netxms.nxmc.modules.objects.views;
 import java.io.ByteArrayInputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.UUID;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
@@ -371,7 +372,7 @@ public class ScreenshotView extends AdHocObjectView
     */
    private void saveImage()
    {
-      String id = Long.toString(System.currentTimeMillis());
+      String id = UUID.randomUUID().toString();
       DownloadServiceHandler.addDownload(id, getObjectName() + "-screenshot-" + new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".png", byteImage, "application/octet-stream");
       DownloadServiceHandler.startDownload(id);
    }
