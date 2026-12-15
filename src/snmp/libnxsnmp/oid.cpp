@@ -62,7 +62,7 @@ SNMP_ObjectId& SNMP_ObjectId::operator =(const SNMP_ObjectId &src)
    }
    else
    {
-      m_value = MemAllocArrayNoInit<uint32_t>(m_length);
+      m_value = MemCopyArray(src.m_value, m_length);
    }
    return *this;
 }
@@ -190,7 +190,6 @@ void SNMP_ObjectId::extend(const uint32_t *subId, size_t length)
    else
    {
       m_value = MemReallocArray(m_value, m_length + length);
-      memcpy(&m_value[m_length], subId, length * sizeof(uint32_t));
    }
    memcpy(&m_value[m_length], subId, length * sizeof(uint32_t));
    m_length += length;

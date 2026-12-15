@@ -856,6 +856,7 @@ bool SNMP_PDU::parse(const BYTE *rawData, size_t rawLength, SNMP_SecurityContext
 			}
 
 			pbCurrPos = decryptedPdu;
+			dwPacketLength = decryptedPduLength;
 		}
 
 		// Scoped PDU (wrong privacy key produces garbage that fails here, so for encrypted message any failure is a decryption error)
@@ -1073,11 +1074,12 @@ size_t SNMP_PDU::encode(SNMP_PDUBuffer *outBuffer, SNMP_SecurityContext *securit
 					memcpy(&iv[4], &engineTime, 4);
 					memcpy(&iv[8], m_salt, 8);
 
-					BYTE *encryptedPdu = static_cast<BYTE*>(SNMP_MemAlloc(bytes));
+					size_t encSize = bytes;
+					BYTE *encryptedPdu = static_cast<BYTE*>(SNMP_MemAlloc(encSize));
 					int num = 0;
-					AES_cfb128_encrypt(currPos, encryptedPdu, bytes, &key, iv, &num, AES_ENCRYPT);
-					bytes = BER_Encode(ASN_OCTET_STRING, encryptedPdu, bytes, currPos, bufferSize - packetSize);
-					SNMP_MemFree(encryptedPdu, bytes);
+					AES_cfb128_encrypt(currPos, encryptedPdu, encSize, &key, iv, &num, AES_ENCRYPT);
+					bytes = BER_Encode(ASN_OCTET_STRING, encryptedPdu, encSize, currPos, bufferSize - packetSize);
+					SNMP_MemFree(encryptedPdu, encSize);
 #else
 					bytes = 0;	// Error - no AES support
 					goto cleanup;

@@ -179,6 +179,46 @@ static void TestOidClass()
    copy.changeElement(7, 6);
    AssertEquals(copy.compare(s_oidSysLocation), OID_EQUAL);
    EndTest();
+
+   // OIDs longer than internal buffer (SNMP_OID_INTERNAL_BUFFER_SIZE sub-identifiers) are kept in heap
+   uint32_t longValue[40];
+   for(uint32_t i = 0; i < 40; i++)
+      longValue[i] = i + 100;
+   SNMP_ObjectId longOid(longValue, 40);
+
+   StartTest(_T("SNMP_ObjectId initializer list constructor (long OID)"));
+   SNMP_ObjectId initListLongOid({ 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119,
+                                   120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139 });
+   AssertEquals(initListLongOid.length(), 40);
+   AssertTrue(!memcmp(initListLongOid.value(), longValue, sizeof(longValue)));
+   EndTest();
+
+   StartTest(_T("SNMP_ObjectId::operator = (long OID)"));
+   SNMP_ObjectId target(s_oidSysLocation);
+   target = longOid;
+   AssertEquals(target.length(), 40);
+   AssertTrue(!memcmp(target.value(), longValue, sizeof(longValue)));
+   target = initListLongOid;   // heap to heap
+   AssertTrue(target.equals(longOid));
+   target = s_oidSysLocation;  // heap to internal buffer
+   AssertTrue(target.equals(s_oidSysLocation));
+   EndTest();
+
+   StartTest(_T("SNMP_ObjectId::extend (long OID)"));
+   target = longOid;
+   target.extend(ext, 2);
+   AssertEquals(target.length(), 42);
+   AssertTrue(target.startsWith(longOid));
+   AssertEquals(target.getElement(40), 6u);
+   AssertEquals(target.getLastElement(), 0u);
+   EndTest();
+
+   StartTest(_T("SNMP_Variable::operator = (long name)"));
+   SNMP_Variable longVar(longOid, ASN_INTEGER);
+   SNMP_Variable assignedVar(s_oidSysLocation);
+   assignedVar = longVar;
+   AssertTrue(assignedVar.getName().equals(longOid));
+   EndTest();
 }
 
 /**
@@ -708,6 +748,33 @@ static void TestPDUPrivacy(SNMP_EncryptionMethod method, const TCHAR *name)
       AssertEquals(pdu.getNumVariables(), pdu2.getNumVariables());
       for(int i = 0; i < pdu.getNumVariables(); i++)
          AssertTrue(pdu.getVariable(i)->getName().equals(pdu2.getVariable(i)->getName()));
+   }
+
+   // Scoped PDU sizes around the limit of stack allocation of encryption buffer (4096 bytes)
+   BYTE value[4200];
+   for(size_t i = 0; i < sizeof(value); i++)
+      value[i] = static_cast<BYTE>(i * 7 + 3);
+   for(size_t valueSize = 3960; valueSize <= 4120; valueSize++)
+   {
+      SNMP_SecurityContext securityContext("testuser", "authPassword123", "privPassword456", SNMP_AUTH_SHA1, method);
+      securityContext.setAuthoritativeEngine(engine);
+      securityContext.recalculateKeys();
+
+      SNMP_PDU pdu(SNMP_SET_REQUEST, SnmpNewRequestId(), SNMP_VERSION_3);
+      pdu.setContextEngineId(engineId, sizeof(engineId));
+      auto v = new SNMP_Variable({ 1, 3, 6, 1, 2, 1, 1, 6, 0 });
+      v->setValueFromByteArray(ASN_OCTET_STRING, value, valueSize);
+      pdu.bindVariable(v);
+
+      SNMP_PDUBuffer encodedPDU;
+      size_t size = pdu.encode(&encodedPDU, &securityContext);
+      AssertTrue(size > 0);
+
+      SNMP_PDU pdu2;
+      AssertTrue(pdu2.parse(encodedPDU, size, &securityContext, true));
+      AssertEquals(pdu2.getNumVariables(), 1);
+      AssertEquals(pdu2.getVariable(0)->getValueLength(), valueSize);
+      AssertTrue(!memcmp(pdu2.getVariable(0)->getValue(), value, valueSize));
    }
 
    EndTest();
