@@ -103,7 +103,7 @@ static uint32_t H_SoftShutdown(const shared_ptr<ActionExecutionContext>& context
  */
 static bool SubAgentInit(Config *config)
 {
-   ReadCPUVendorId();
+   ReadCPUIDInformation();
    SMBIOS_Parse(SMBIOS_Reader);
    ScanRAPLPowerZones();
    StartCpuUsageCollector();

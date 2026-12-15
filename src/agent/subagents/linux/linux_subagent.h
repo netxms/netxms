@@ -268,7 +268,7 @@ void ShutdownIoStatCollector();
 void InitDrbdCollector();
 void StopDrbdCollector();
 
-void ReadCPUVendorId();
+void ReadCPUIDInformation();
 
 uint64_t GetTotalMemorySize();
 
