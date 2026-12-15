@@ -240,7 +240,13 @@ bool SNMP_Variable::decodeContent(const BYTE *data, size_t dataLength, bool encl
          if (BER_DecodeContent(m_type, pbCurrPos, length, reinterpret_cast<BYTE*>(&oid)))
          {
             m_valueLength = oid.length * sizeof(uint32_t);
-            if (oid.value != oid.internalBuffer)
+            if (m_valueLength <= SNMP_VARBIND_INTERNAL_BUFFER_SIZE)
+            {
+               // Short OID is always decoded into internal buffer of SNMP_OID
+               m_value = m_valueBuffer;
+               memcpy(m_value, oid.value, m_valueLength);
+            }
+            else if (oid.value != oid.internalBuffer)
             {
                m_value = reinterpret_cast<BYTE*>(oid.value);
             }

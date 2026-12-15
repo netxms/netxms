@@ -476,6 +476,32 @@ static void TestVariableClass()
    AssertEquals(decoded->getValueAsInt(), -5);
    delete decoded;
    EndTest();
+
+   StartTest(_T("SNMP_Variable encode/decode of OID values"));
+   uint32_t oidValue[40];
+   for(uint32_t i = 0; i < 40; i++)
+      oidValue[i] = i + 100;
+   oidValue[0] = 1;
+   oidValue[1] = 3;
+   static const size_t oidValueLengths[] = { 2, 8, 9, 40 };   // Values up to 8 sub-identifiers fit into varbind's internal buffer
+   for(size_t length : oidValueLengths)
+   {
+      SNMP_ObjectId value(oidValue, length);
+      v16.setValueFromObjectId(ASN_OBJECT_ID, value);
+      decoded = EncodeDecodeVarbind(v16);
+      AssertEquals(decoded->getType(), static_cast<uint32_t>(ASN_OBJECT_ID));
+      AssertTrue(decoded->getValueAsObjectId().equals(value));
+      const BYTE *valuePtr = decoded->getValue();
+      bool inlineValue = (valuePtr >= reinterpret_cast<const BYTE*>(decoded)) && (valuePtr < reinterpret_cast<const BYTE*>(decoded + 1));
+      AssertTrue(inlineValue == (length * sizeof(uint32_t) <= SNMP_VARBIND_INTERNAL_BUFFER_SIZE));
+
+      SNMP_Variable copy(*decoded);
+      AssertTrue(copy.getValueAsObjectId().equals(value));
+      SNMP_Variable moved(std::move(*decoded));
+      AssertTrue(moved.getValueAsObjectId().equals(value));
+      delete decoded;
+   }
+   EndTest();
 }
 
 /**
