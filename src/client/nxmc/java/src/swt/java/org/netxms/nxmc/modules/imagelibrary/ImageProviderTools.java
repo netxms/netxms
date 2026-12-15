@@ -24,7 +24,6 @@ import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.ImageDataProvider;
 import org.eclipse.swt.graphics.Rectangle;
-import org.eclipse.swt.internal.DPIUtil;
 import org.eclipse.swt.widgets.Display;
 import org.netxms.ui.svg.SVGImage;
 import org.netxms.ui.svg.ScaleMode;
@@ -44,9 +43,7 @@ public class ImageProviderTools
    public static Image createResizedImage(Image originalImage, int requiredBaseSize)
    {
       ImageData imageData = originalImage.getImageData();
-      int zoom = DPIUtil.getDeviceZoom();
-      int requiredSize = requiredBaseSize * zoom / 100;
-      if ((imageData.width == requiredSize) && (imageData.height == requiredSize))
+      if ((imageData.width == requiredBaseSize) && (imageData.height == requiredBaseSize))
          return originalImage;
 
       if (imageData.width != imageData.height)
