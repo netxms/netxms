@@ -531,7 +531,7 @@ void AgentExtension::handleIncomingLine(const char *line, size_t length)
       size_t n = std::min(length, sizeof(snippet) - 1);
       memcpy(snippet, line, n);
       snippet[n] = 0;
-      nxlog_debug_tag(getDebugTag(), 7, _T("Extension(%s): <- %hs%s"),
+      nxlog_debug_tag(getDebugTag(), 7, _T("Extension(%s): <- %hs%hs"),
                m_config.name, snippet, (length > n) ? "..." : "");
    }
 

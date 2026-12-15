@@ -1231,6 +1231,7 @@ static wchar_t *ReplaceFormatSpecs(const wchar_t *oldFormat, wchar_t *localBuffe
                   if (hmod)
                   {
                      memmove(p - 1, p, wcslen(p - 1) * sizeof(TCHAR));
+                     p--;  // rest of the string is shifted one position left
                   }
                   else if (!lmod)   // %ls already has correct meaning, and combining "l" with "S" is undefined (musl libc rejects it)
                   {
@@ -1246,6 +1247,7 @@ static wchar_t *ReplaceFormatSpecs(const wchar_t *oldFormat, wchar_t *localBuffe
                   if (hmod)
                   {
                      memmove(p - 1, p, wcslen(p - 1) * sizeof(TCHAR));
+                     p--;  // rest of the string is shifted one position left
                   }
                   else if (!lmod)   // same as for %ls
                   {
