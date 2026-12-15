@@ -3,9 +3,15 @@
 # Part of NetXMS project
 #
 
+# Sources of the assessment module that read bundle members are compiled into the tool, so that
+# it checks what it writes with the code of the server. They are located through vpath so their
+# objects land in the tool's own object directory instead of the module's.
+vpath %.cpp $(TOPDIR)/src/server/assess
+
 TOOL = nxbundle
-SOURCES = nxbundle.cpp
-TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include
-TOOL_LIBS = -lnxsrv -lnetxms -lnxjansson $(SSL_LIBS)
+SOURCES = build.cpp csaf.cpp cve5.cpp enrich.cpp ingest.cpp nvd.cpp nxbundle.cpp productmap.cpp versions.cpp \
+	advisory.cpp config_dialects.cpp enrichment.cpp evaluator.cpp matching.cpp policy.cpp rules.cpp
+TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/src/server/assess
+TOOL_LIBS = -lnxsrv -lnxsnmp -lnetxms -lnxjansson $(PCRE_LIBS) $(SSL_LIBS)
 
 include $(TOPDIR)/build/tool-common.mk

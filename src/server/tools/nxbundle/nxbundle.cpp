@@ -20,17 +20,12 @@
 **
 **/
 
-#include <nms_common.h>
-#include <nms_util.h>
-#include <nxsrvapi.h>
-#include <nxbundle.h>
+#include "ingest.h"
 #include <nxstat.h>
 #include <netxms_getopt.h>
 #include <netxms-version.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
-#include <string>
-#include <vector>
 
 NETXMS_EXECUTABLE_HEADER(nxbundle)
 
@@ -42,12 +37,17 @@ static int PrintUsage()
    WriteToTerminal(
       L"Usage: nxbundle keygen <key file>\n"
       L"       nxbundle pubkey <key file>\n"
+      L"       nxbundle build [<options>] <bundle file>\n"
       L"       nxbundle pack [<options>] <directory> <bundle file>\n"
+      L"       nxbundle map\n"
       L"\n"
       L"Commands:\n"
       L"   keygen : Generate signing key and write it to new file (PEM format)\n"
       L"   pubkey : Show public key and key ID of signing key\n"
+      L"   build  : Create signed bundle from vulnerability data published by vendors and\n"
+      L"            public databases (run \"nxbundle build\" without arguments for options)\n"
       L"   pack   : Create signed bundle from *.jsonl files in given directory\n"
+      L"   map    : Show built-in map of product names to firmware platforms\n"
       L"\n"
       L"Options for \"pack\" command:\n"
       L"   -c <timestamp> : Creation time as YYYY-MM-DDThh:mm:ssZ (default is current time)\n"
@@ -56,7 +56,7 @@ static int PrintUsage()
       L"   -m <version>   : Minimal version of the server that can use the bundle\n"
       L"   -N <name>      : Name of policy pack\n"
       L"   -p <publisher> : Publisher name (mandatory)\n"
-      L"   -s <number>    : Sequence number of the bundle (mandatory)\n"
+      L"   -s <number>    : Sequence number of the bundle (default is creation time in seconds)\n"
       L"   -t <type>      : Bundle type: full (default), enrichment or policy-pack\n"
       L"   -V <version>   : Version of policy pack\n"
       L"\n");
@@ -66,7 +66,7 @@ static int PrintUsage()
 /**
  * Print public key and its ID
  */
-static void PrintPublicKey(const BYTE *publicKey)
+void PrintPublicKey(const BYTE *publicKey)
 {
    char encodedKey[64];
    base64_encode(reinterpret_cast<const char*>(publicKey), ED25519_KEY_SIZE, encodedKey, sizeof(encodedKey));
@@ -78,7 +78,7 @@ static void PrintPublicKey(const BYTE *publicKey)
 /**
  * Load signing key from PEM file
  */
-static bool LoadKey(const wchar_t *fileName, BYTE *privateKey, BYTE *publicKey)
+bool LoadSigningKey(const wchar_t *fileName, BYTE *privateKey, BYTE *publicKey)
 {
 #ifdef WITH_ED25519
    size_t size;
@@ -163,6 +163,45 @@ static int GenerateKey(const wchar_t *fileName)
 }
 
 /**
+ * Create signed bundle and read it back the way the server does it, so that a bundle the server would not
+ * accept is not left behind
+ */
+bool WriteBundle(const wchar_t *bundleFile, json_t *manifest, const BundleMemberContent *members, size_t memberCount,
+      const BYTE *privateKey, const BYTE *publicKey, const wchar_t *publisher)
+{
+   StringBuffer errorText;
+   bool success = CreateSignedBundle(bundleFile, manifest, members, memberCount, privateKey, publicKey, &errorText);
+   if (success)
+   {
+      SignedBundle bundle;
+      success = bundle.open(bundleFile) && bundle.verify(publicKey, publisher);
+      ByteStream content(0);
+      for(int i = 0; success && (i < bundle.getMembers().size()); i++)
+         success = bundle.readMember(bundle.getMembers().get(i)->name, &content);
+      if (success)
+      {
+         WriteToTerminalEx(L"Bundle written to %s (sequence number " INT64_FMT L")\n", bundleFile, bundle.getSequence());
+         for(int i = 0; i < bundle.getMembers().size(); i++)
+         {
+            const BundleMember *m = bundle.getMembers().get(i);
+            WriteToTerminalEx(L"   %-18hs " INT64_FMT L" records, " UINT64_FMT L" bytes\n", m->name, m->records, m->size);
+         }
+         PrintPublicKey(publicKey);
+      }
+      else
+      {
+         errorText.append(bundle.getErrorText());
+      }
+   }
+   if (!success)
+   {
+      _wremove(bundleFile);
+      WriteToTerminalEx(L"Cannot create bundle (%s)\n", errorText.cstr());
+   }
+   return success;
+}
+
+/**
  * Create signed bundle from files in given directory
  */
 static int Pack(int argc, char *argv[])
@@ -171,6 +210,7 @@ static int Pack(int argc, char *argv[])
    const char *created = nullptr, *keyFile = nullptr, *minServerVersion = nullptr, *publisher = nullptr;
    const char *packId = nullptr, *packName = nullptr, *packVersion = nullptr;
    int64_t sequence = 0;
+   bool sequenceGiven = false;
 
    int ch;
    while((ch = getopt(argc, argv, "c:I:k:m:N:p:s:t:V:")) != -1)
@@ -197,6 +237,7 @@ static int Pack(int argc, char *argv[])
             break;
          case 's':
             sequence = strtoll(optarg, nullptr, 10);
+            sequenceGiven = true;
             break;
          case 't':
             type = optarg;
@@ -210,6 +251,16 @@ static int Pack(int argc, char *argv[])
    }
    if ((argc - optind != 2) || (keyFile == nullptr) || (publisher == nullptr))
       return PrintUsage();
+
+   // Sequence number that is not given is taken from creation time, so that every next bundle has a higher one
+   time_t creationTime = time(nullptr);
+   if ((created != nullptr) && !ParseBundleTimestamp(created, &creationTime))
+   {
+      WriteToTerminal(L"Invalid creation time (expected format is YYYY-MM-DDThh:mm:ssZ)\n");
+      return 1;
+   }
+   if (!sequenceGiven)
+      sequence = static_cast<int64_t>(creationTime);
 
    wchar_t *wpublisher = WideStringFromMBStringSysLocale(publisher);
    bool validPublisher = IsValidBundlePublisher(wpublisher);
@@ -225,7 +276,7 @@ static int Pack(int argc, char *argv[])
 
    wchar_t *wkeyFile = WideStringFromMBStringSysLocale(keyFile);
    BYTE privateKey[ED25519_KEY_SIZE], publicKey[ED25519_KEY_SIZE];
-   bool keyLoaded = LoadKey(wkeyFile, privateKey, publicKey);
+   bool keyLoaded = LoadSigningKey(wkeyFile, privateKey, publicKey);
    MemFree(wkeyFile);
    if (!keyLoaded)
    {
@@ -284,7 +335,7 @@ static int Pack(int argc, char *argv[])
       json_object_set_new(manifest, "type", json_string(type));
       json_object_set_new(manifest, "publisher", json_string(publisher));
       json_object_set_new(manifest, "sequence", json_integer(sequence));
-      json_object_set_new(manifest, "created", json_string((created != nullptr) ? created : FormatISO8601Timestamp(time(nullptr)).c_str()));
+      json_object_set_new(manifest, "created", json_string(FormatISO8601Timestamp(creationTime).c_str()));
       if (minServerVersion != nullptr)
          json_object_set_new(manifest, "min_server_version", json_string(minServerVersion));
       if ((packId != nullptr) || (packName != nullptr) || (packVersion != nullptr))
@@ -299,38 +350,8 @@ static int Pack(int argc, char *argv[])
          json_object_set_new(manifest, "pack", pack);
       }
 
-      StringBuffer errorText;
-      success = CreateSignedBundle(bundleFile, manifest, members.data(), members.size(), privateKey, publicKey, &errorText);
+      success = WriteBundle(bundleFile, manifest, members.data(), members.size(), privateKey, publicKey, wpublisher);
       json_decref(manifest);
-
-      // Bundle is read back the way the server does it, so that a bundle the server would not accept is not left behind
-      if (success)
-      {
-         SignedBundle bundle;
-         success = bundle.open(bundleFile) && bundle.verify(publicKey, wpublisher);
-         ByteStream content(0);
-         for(int i = 0; success && (i < bundle.getMembers().size()); i++)
-            success = bundle.readMember(bundle.getMembers().get(i)->name, &content);
-         if (success)
-         {
-            WriteToTerminalEx(L"Bundle written to %s\n", bundleFile);
-            for(int i = 0; i < bundle.getMembers().size(); i++)
-            {
-               const BundleMember *m = bundle.getMembers().get(i);
-               WriteToTerminalEx(L"   %-18hs " INT64_FMT L" records, " UINT64_FMT L" bytes\n", m->name, m->records, m->size);
-            }
-            PrintPublicKey(publicKey);
-         }
-         else
-         {
-            errorText.append(bundle.getErrorText());
-         }
-      }
-      if (!success)
-      {
-         _wremove(bundleFile);
-         WriteToTerminalEx(L"Cannot create bundle (%s)\n", errorText.cstr());
-      }
    }
 
    for(BYTE *content : data)
@@ -354,6 +375,15 @@ int main(int argc, char *argv[])
    if (!strcmp(argv[1], "pack"))
       return Pack(argc - 1, &argv[1]);
 
+   if (!strcmp(argv[1], "build"))
+      return BuildBundle(argc - 1, &argv[1]);
+
+   if ((argc == 2) && !strcmp(argv[1], "map"))
+   {
+      fputs(GetBuiltInProductMap(), stdout);
+      return 0;
+   }
+
    if ((argc == 3) && !strcmp(argv[1], "keygen"))
    {
       wchar_t *fileName = WideStringFromMBStringSysLocale(argv[2]);
@@ -366,7 +396,7 @@ int main(int argc, char *argv[])
    {
       wchar_t *fileName = WideStringFromMBStringSysLocale(argv[2]);
       BYTE privateKey[ED25519_KEY_SIZE], publicKey[ED25519_KEY_SIZE];
-      bool success = LoadKey(fileName, privateKey, publicKey);
+      bool success = LoadSigningKey(fileName, privateKey, publicKey);
       MemFree(fileName);
       if (success)
          PrintPublicKey(publicKey);

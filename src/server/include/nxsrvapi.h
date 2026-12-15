@@ -1931,6 +1931,7 @@ struct FirmwarePlatform
 const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *id);
 const FirmwarePlatform LIBNXSRV_EXPORTABLE *GetFirmwarePlatforms(size_t *count);
 bool LIBNXSRV_EXPORTABLE ParseFirmwareVersionSchemeName(const wchar_t *name, FirmwareVersionScheme *scheme);
+const wchar_t LIBNXSRV_EXPORTABLE *FirmwareVersionSchemeName(FirmwareVersionScheme scheme);
 const wchar_t LIBNXSRV_EXPORTABLE *ConfigDialectName(ConfigDialect dialect);
 
 bool LIBNXSRV_EXPORTABLE IsValidFirmwareVersion(FirmwareVersionScheme scheme, const wchar_t *version);

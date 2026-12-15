@@ -452,6 +452,9 @@ BYTE *ByteStream::takeBuffer()
  */
 void ByteStream::write(const void *data, size_t size)
 {
+   if (size == 0)
+      return;   // Stream that was never written to has no buffer to pass to memcpy()
+
    if (m_pos + size > m_allocated)
    {
       m_allocated += std::max(size, m_allocationStep);

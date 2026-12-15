@@ -21,8 +21,9 @@ for building, running, reproducing a failure and the corpus rules.
 `data/` holds test vector files shared by several consumers (`vuln-schemes.json`: firmware version
 schemes, read by `test-libnxsrv`; `assess-conditions.json`, `assess-config-dialects.json`, `assess-advisories.json`,
 `assess-matching.json`, `assess-rules.json` and `assess-enrichment.json`: condition evaluator, configuration dialect
-parsers, advisory records, matching, advisory rules and enrichment of the assessment module, read by `test-assess`, which compiles the module's sources
-that do not need server core and takes the directory with these files as argument). They are installed to `$(pkgdatadir)/test-data`; a test binary reads
+parsers, advisory records, matching, advisory rules and enrichment of the assessment module; `assess-ingest.json`: conversion of CVE records,
+CSAF documents, NVD records, KEV and EPSS files into bundle members by `nxbundle`. The `assess-*` files are read by `test-assess`, which compiles the module's sources
+that do not need server core and the conversion sources of `nxbundle`, and takes the directory with these files as argument). They are installed to `$(pkgdatadir)/test-data`; a test binary reads
 them from there by default and takes an alternative path as its first argument, which is how the Windows
 runner passes the file from the source tree.
 

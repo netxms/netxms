@@ -171,6 +171,19 @@ bool LIBNXSRV_EXPORTABLE ParseFirmwareVersionSchemeName(const wchar_t *name, Fir
 }
 
 /**
+ * Get name of version scheme
+ */
+const wchar_t LIBNXSRV_EXPORTABLE *FirmwareVersionSchemeName(FirmwareVersionScheme scheme)
+{
+   for (size_t i = 0; i < sizeof(s_schemeNames) / sizeof(s_schemeNames[0]); i++)
+   {
+      if (s_schemeNames[i].scheme == scheme)
+         return s_schemeNames[i].name;
+   }
+   return L"unknown";
+}
+
+/**
  * Check if character is ASCII decimal digit (locale independent)
  */
 static inline bool IsDigit(wchar_t ch)

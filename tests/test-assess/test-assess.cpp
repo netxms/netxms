@@ -31,6 +31,7 @@
 #include <netxms-version.h>
 #include <evaluator.h>
 #include <advisory.h>
+#include <ingest.h>
 
 NETXMS_EXECUTABLE_HEADER(test-assess)
 
@@ -1465,6 +1466,536 @@ static void TestEnrichment(json_t *root)
 }
 
 /**
+ * Compare versions and ranges with what a vector expects ("versions" and "ranges" of given object)
+ */
+static bool CheckVersionSet(const IngestVersionSet& set, json_t *expect, StringBuffer *got)
+{
+   json_t *actual = json_object();
+   json_t *versions = json_array();
+   for(const std::string& v : set.versions)
+      json_array_append_new(versions, json_string(v.c_str()));
+   json_t *ranges = json_array();
+   for(const IngestRange& r : set.ranges)
+   {
+      json_t *range = json_object();
+      if (!r.introduced.empty())
+         json_object_set_new(range, "introduced", json_string(r.introduced.c_str()));
+      if (!r.fixed.empty())
+         json_object_set_new(range, "fixed", json_string(r.fixed.c_str()));
+      if (!r.lastAffected.empty())
+         json_object_set_new(range, "last_affected", json_string(r.lastAffected.c_str()));
+      json_array_append_new(ranges, range);
+   }
+   json_object_set_new(actual, "versions", versions);
+   json_object_set_new(actual, "ranges", ranges);
+
+   json_t *expectVersions = json_object_get(expect, "versions");
+   json_t *expectRanges = json_object_get(expect, "ranges");
+   bool match = ((expectVersions != nullptr) ? (json_equal(versions, expectVersions) != 0) : (json_array_size(versions) == 0)) &&
+                ((expectRanges != nullptr) ? (json_equal(ranges, expectRanges) != 0) : (json_array_size(ranges) == 0));
+   if (!match)
+   {
+      char *text = json_dumps(actual, JSON_COMPACT);
+      got->append(L"got ");
+      got->appendUtf8String(text);
+      MemFree(text);
+   }
+   json_decref(actual);
+   return match;
+}
+
+/**
+ * Compare list of strings with JSON array
+ */
+static bool CheckStringList(const std::vector<std::string>& list, json_t *expect)
+{
+   if (list.size() != json_array_size(expect))
+      return false;
+   for(size_t i = 0; i < list.size(); i++)
+   {
+      json_t *element = json_array_get(expect, i);
+      if (!json_is_string(element) || (list[i] != json_string_value(element)))
+         return false;
+   }
+   return true;
+}
+
+/**
+ * Get version scheme of a vector
+ */
+static FirmwareVersionScheme GetVectorScheme(json_t *vector)
+{
+   FirmwareVersionScheme scheme = FirmwareVersionScheme::EXACT;
+   AssertTrue(ParseFirmwareVersionSchemeName(String(json_object_get_string_utf8(vector, "scheme", ""), "utf8"), &scheme));
+   return scheme;
+}
+
+/**
+ * Test reading of versions as sources write them
+ */
+static void TestIngestVersions(json_t *root)
+{
+   size_t i;
+   json_t *vector;
+
+   StartTest(L"Ingest: version ranges");
+   json_t *vectors = json_object_get(root, "ranges");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      IngestVersionSet set;
+      std::vector<std::string> fixedIn;
+      std::string problem;
+      bool success = AddVersionRange(GetVectorScheme(vector), json_object_get_string_utf8(vector, "lower", ""), json_object_get_string_utf8(vector, "upper", ""),
+         json_object_get_boolean(vector, "inclusive", false), &set, &fixedIn, &problem);
+      json_t *expect = json_object_get(vector, "ranges");
+      if (json_is_null(expect))
+      {
+         if (success)
+            FailVector(L"Ranges", i, vector, L"statement that cannot be converted was accepted");
+         if (problem.empty() || !set.isEmpty() || !fixedIn.empty())
+            FailVector(L"Ranges", i, vector, L"no problem description, or something was added");
+         continue;
+      }
+      if (!success)
+         FailVector(L"Ranges", i, vector, String(problem.c_str(), "utf8"));
+      StringBuffer got;
+      if (!CheckVersionSet(set, vector, &got))
+         FailVector(L"Ranges", i, vector, got);
+      if (!CheckStringList(fixedIn, json_object_get(vector, "fixed_in")))
+         FailVector(L"Ranges", i, vector, L"wrong list of fixed versions");
+   }
+   EndTest();
+
+   StartTest(L"Ingest: versions as text");
+   vectors = json_object_get(root, "expressions");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      IngestVersionSet set;
+      std::string problem;
+      bool success = AddVersionExpression(GetVectorScheme(vector), json_object_get_string_utf8(vector, "text", ""), &set, &problem);
+      json_t *expect = json_object_get(vector, "expect");
+      if (json_is_null(expect))
+      {
+         if (success)
+            FailVector(L"Expressions", i, vector, L"statement that cannot be converted was accepted");
+         if (problem.empty() || !set.isEmpty())
+            FailVector(L"Expressions", i, vector, L"no problem description, or something was added");
+         continue;
+      }
+      if (!success)
+         FailVector(L"Expressions", i, vector, String(problem.c_str(), "utf8"));
+      StringBuffer got;
+      if (!CheckVersionSet(set, expect, &got))
+         FailVector(L"Expressions", i, vector, got);
+   }
+   EndTest();
+
+   StartTest(L"Ingest: version ranges of CSAF documents");
+   vectors = json_object_get(root, "vers");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      IngestVersionSet set;
+      std::vector<std::string> fixedIn;
+      std::string problem;
+      bool success = AddVersConstraints(GetVectorScheme(vector), json_object_get_string_utf8(vector, "text", ""), &set, &fixedIn, &problem);
+      json_t *expect = json_object_get(vector, "expect");
+      if (json_is_null(expect))
+      {
+         if (success)
+            FailVector(L"Vers", i, vector, L"statement that cannot be converted was accepted");
+         if (problem.empty() || !set.isEmpty() || !fixedIn.empty())
+            FailVector(L"Vers", i, vector, L"no problem description, or something was added");
+         continue;
+      }
+      if (!success)
+         FailVector(L"Vers", i, vector, String(problem.c_str(), "utf8"));
+      StringBuffer got;
+      if (!CheckVersionSet(set, expect, &got))
+         FailVector(L"Vers", i, vector, got);
+      if (!CheckStringList(fixedIn, json_object_get(vector, "fixed_in")))
+         FailVector(L"Vers", i, vector, L"wrong list of fixed versions");
+   }
+   EndTest();
+
+   StartTest(L"Ingest: helpers");
+   time_t t;
+   AssertTrue(ParseSourceTimestamp("2026-01-12T00:52:04.028Z", &t));
+   AssertTrue(FormatISO8601Timestamp(t) == "2026-01-12T00:52:04Z");
+   AssertTrue(ParseSourceTimestamp("2026-03-05T08:15:59+02:00", &t));
+   AssertTrue(FormatISO8601Timestamp(t) == "2026-03-05T06:15:59Z");
+   AssertTrue(ParseSourceTimestamp("2026-03-05T08:15:59-01:30", &t));
+   AssertTrue(FormatISO8601Timestamp(t) == "2026-03-05T09:45:59Z");
+   AssertTrue(ParseSourceTimestamp("2026-09-01T21:18:41.973", &t));
+   AssertTrue(FormatISO8601Timestamp(t) == "2026-09-01T21:18:41Z");
+   AssertTrue(ParseSourceTimestamp("2026-09-01T21:18", &t));
+   AssertTrue(FormatISO8601Timestamp(t) == "2026-09-01T21:18:00Z");
+   AssertTrue(ParseSourceTimestamp("2026-09-01", &t));
+   AssertTrue(FormatISO8601Timestamp(t) == "2026-09-01T00:00:00Z");
+   AssertFalse(ParseSourceTimestamp("", &t));
+   AssertFalse(ParseSourceTimestamp("01.09.2026", &t));
+   AssertFalse(ParseSourceTimestamp("2026-13-01", &t));
+   AssertFalse(ParseSourceTimestamp("2026-09-01T25:00:00Z", &t));
+   AssertFalse(ParseSourceTimestamp("2026-09-01 and later", &t));
+
+   AssertTrue(GetHardwareKey({ "SRX Series", "EX Series" }) == "ex-series+srx-series");
+   AssertTrue(GetHardwareKey({ "EX Series", "SRX Series", "srx  series" }) == "ex-series+srx-series");
+   AssertTrue(GetHardwareKey({ "MX Series with SPC3 (line card)" }) == "mx-series-with-spc3-line-card");
+   AssertTrue(GetHardwareKey({ }) == "");
+   std::string longKey = GetHardwareKey({ "PTX10001-36MR", "PTX10003 Series", "PTX10004", "PTX10008", "PTX10016" });
+   AssertEquals(static_cast<int>(longKey.length()), 11);
+   AssertTrue(longKey.compare(0, 3, "hw-") == 0);
+   AssertTrue(longKey == GetHardwareKey({ "PTX10016", "PTX10008", "PTX10004", "PTX10003 Series", "PTX10001-36MR" }));
+   AssertTrue(longKey != GetHardwareKey({ "PTX10016", "PTX10008", "PTX10004", "PTX10003 Series", "PTX10001-36MR", "PTX1000" }));
+
+   AssertTrue(IsVersionPlaceholder("0"));
+   AssertTrue(IsVersionPlaceholder(" N/A "));
+   AssertTrue(IsVersionPlaceholder(""));
+   AssertFalse(IsVersionPlaceholder("0.1"));
+   AssertFalse(IsVersionPlaceholder("00"));
+   EndTest();
+}
+
+/**
+ * Split JSON Lines text into parsed records; returns false if a line is not a JSON document
+ */
+static bool ParseJsonLines(const std::string& text, json_t *records)
+{
+   size_t start = 0;
+   while(start < text.length())
+   {
+      size_t end = text.find('\n', start);
+      if (end == std::string::npos)
+         end = text.length();
+      json_error_t error;
+      json_t *record = json_loadb(text.c_str() + start, end - start, JSON_REJECT_DUPLICATES, &error);
+      if (record == nullptr)
+         return false;
+      json_array_append_new(records, record);
+      start = end + 1;
+   }
+   return true;
+}
+
+/**
+ * Test product map and conversion of source documents into vulnerability records
+ */
+static void TestIngestSources(json_t *root)
+{
+   StartTest(L"Ingest: built-in product map");
+   ProductMap builtIn;
+   std::string error;
+   AssertTrue(builtIn.loadBuiltIn(&error));
+   AssertTrue(builtIn.getProductCount() > 0);
+
+   // Every platform of the registry is in the bundle, and the server takes all of them with their vendors
+   size_t platformCount;
+   GetFirmwarePlatforms(&platformCount);
+   std::string vendorRecords = builtIn.getVendorRecords();
+   std::string platformRecords = builtIn.getPlatformRecords();
+   ByteStream vendorContent(0), platformContent(0), noRecords(0);
+   SetContent(&vendorContent, vendorRecords.c_str());
+   SetContent(&platformContent, platformRecords.c_str());
+   AdvisoryImportReport mapReport;
+   AdvisoryDataset *mapDataset = BuildAdvisoryDataset(vendorContent, platformContent, noRecords, &mapReport);
+   AssertEquals(mapReport.platforms.total, static_cast<int32_t>(platformCount));
+   AssertEquals(mapReport.platforms.skipped, 0);
+   AssertEquals(mapReport.vendors.skipped, 0);
+   AssertEquals(mapReport.disabledPlatforms, 0);
+   AssertTrue(mapReport.vendors.total > 0);
+   AssertEquals(mapReport.messages.size(), 0);
+   AssertTrue(vendorRecords.find("\"cna\"") == std::string::npos);   // Element that is only for the tool
+   delete mapDataset;
+
+   bool ambiguous;
+   const ProductMapping *mapping = builtIn.findByName("Juniper Networks", "Junos OS", &ambiguous);
+   AssertNotNull(mapping);
+   AssertTrue(mapping->platform == "junos");
+   AssertTrue(mapping->scheme == FirmwareVersionScheme::JUNOS);
+   AssertNotNull(builtIn.findByName("JUNIPER NETWORKS, INC.", " junos os ", &ambiguous));
+   AssertTrue(builtIn.findByName("Juniper Networks", "Junos OS Evolved", &ambiguous)->platform == "junos-evo");
+   AssertNull(builtIn.findByName("Juniper Networks", "Junos Space", &ambiguous));
+   AssertFalse(ambiguous);
+   AssertNull(builtIn.findByName("Someone else", "Junos OS", &ambiguous));
+   AssertTrue(builtIn.findByName("Hewlett Packard Enterprise (HPE)", "HPE Integrated Lights-Out 5 (iLO 5)", &ambiguous)->platform == "ilo5");
+   AssertNull(builtIn.findByName("HPE", "iLO 5 and iLO 6", &ambiguous));
+   AssertTrue(ambiguous);
+   AssertTrue(builtIn.findByCpe("cpe:2.3:o:juniper:junos:21.4:r3-s5:*:*:*:*:*:*")->platform == "junos");
+   AssertTrue(builtIn.findByCpe("cpe:2.3:o:HPE:ArubaOS-CX:*:*:*:*:*:*:*:*")->platform == "aoscx");
+   AssertNull(builtIn.findByCpe("cpe:2.3:o:juniper:junos_space:21.4:*:*:*:*:*:*:*"));
+   AssertNull(builtIn.findByCpe("cpe:/o:juniper:junos:21.4"));
+   AssertNull(builtIn.findByCpe("cpe:2.3:o:juniper"));
+   AssertTrue(builtIn.isVendorCna("juniper", "Juniper"));
+   AssertFalse(builtIn.isVendorCna("mikrotik", "mitre"));
+   AssertFalse(builtIn.isVendorCna("nobody", "juniper"));
+
+   // Product names given for a platform replace names it had; other platforms keep theirs
+   json_error_t jsonError;
+   json_t *extra = json_loads("{\"products\":[{\"platform\":\"junos\",\"names\":[\"JunOS Classic\"]}]}", 0, &jsonError);
+   AssertNotNull(extra);
+   AssertTrue(builtIn.load(extra, &error));
+   json_decref(extra);
+   AssertNull(builtIn.findByName("Juniper Networks", "Junos OS", &ambiguous));
+   AssertTrue(builtIn.findByName("Juniper Networks", "junos classic", &ambiguous)->platform == "junos");
+   AssertNull(builtIn.findByCpe("cpe:2.3:o:juniper:junos:21.4:r3-s5:*:*:*:*:*:*"));
+   AssertNotNull(builtIn.findByName("Juniper Networks", "Junos OS Evolved", &ambiguous));
+
+   static const char *invalidMaps[] =
+   {
+      "[]",
+      "{\"vendors\":[{\"id\":\"acme\"}]}",
+      "{\"vendors\":[{\"id\":\"acme\",\"name\":\"Acme\",\"aliases\":[1]}]}",
+      "{\"platforms\":[{\"id\":\"acme-os\",\"vendor\":\"nobody\",\"scheme\":\"intdot\"}]}",
+      "{\"platforms\":[{\"id\":\"acme-os\",\"vendor\":\"\",\"scheme\":\"roman\"}]}",
+      "{\"products\":[{\"platform\":\"nothing\",\"names\":[\"x\"]}]}",
+      "{\"products\":[{\"platform\":\"junos\",\"names\":\"x\"}]}",
+      "{\"products\":[{\"platform\":\"junos\",\"names\":[\"x\"],\"hardware\":{\"MX\":[]}}]}",
+      nullptr
+   };
+   for(int n = 0; invalidMaps[n] != nullptr; n++)
+   {
+      ProductMap map;
+      AssertTrue(map.loadBuiltIn(&error));
+      json_t *invalid = json_loads(invalidMaps[n], 0, &jsonError);
+      AssertNotNull(invalid);
+      error.clear();
+      AssertFalse(map.load(invalid, &error));
+      AssertFalse(error.empty());
+      json_decref(invalid);
+   }
+   EndTest();
+
+   StartTest(L"Ingest: source documents");
+   size_t i;
+   json_t *vector;
+   json_t *vectors = json_object_get(root, "cases");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      ProductMap map;
+      AssertTrue(map.loadBuiltIn(&error));
+      json_t *extraMap = json_object_get(vector, "map");
+      if ((extraMap != nullptr) && !map.load(extraMap, &error))
+         FailVector(L"Cases", i, vector, String(error.c_str(), "utf8"));
+
+      // Order of sources is the order of the vector on the first pass and the opposite on the second: records should not depend on it
+      json_t *sources = json_object_get(vector, "sources");
+      std::string firstOutput;
+      for(int pass = 0; pass < 2; pass++)
+      {
+         IngestCollector collector;
+         for(size_t n = 0; n < json_array_size(sources); n++)
+         {
+            json_t *source = json_array_get(sources, (pass == 0) ? n : json_array_size(sources) - n - 1);
+            const char *type = json_object_get_string_utf8(source, "type", "");
+            json_t *document = json_object_get(source, "document");
+            if (!strcmp(type, "cve5"))
+               ImportCveRecord(document, map, &collector);
+            else if (!strcmp(type, "csaf"))
+               ImportCsafDocument(document, map, &collector);
+            else if (!strcmp(type, "nvd"))
+               ImportNvdRecords(document, map, &collector);
+            else
+               FailVector(L"Cases", i, vector, L"unknown source type");
+         }
+
+         std::string output = collector.getRecords();
+         if (pass == 0)
+            firstOutput = output;
+         else if (output != firstOutput)
+            FailVector(L"Cases", i, vector, L"records depend on the order of sources");
+
+         json_t *records = json_array();
+         if (!ParseJsonLines(output, records))
+            FailVector(L"Cases", i, vector, L"output is not JSON Lines");
+         json_t *expect = json_object_get(vector, "records");
+         if (json_array_size(records) != json_array_size(expect))
+         {
+            StringBuffer message;
+            message.appendFormattedString(L"%d records, expected %d: ", static_cast<int>(json_array_size(records)), static_cast<int>(json_array_size(expect)));
+            message.appendUtf8String(output.c_str());
+            FailVector(L"Cases", i, vector, message);
+         }
+         for(size_t n = 0; n < json_array_size(records); n++)
+         {
+            if (!json_equal(json_array_get(records, n), json_array_get(expect, n)))
+            {
+               char *text = json_dumps(json_array_get(records, n), JSON_COMPACT | JSON_SORT_KEYS);
+               StringBuffer message(L"got ");
+               message.appendUtf8String(text);
+               MemFree(text);
+               FailVector(L"Cases", i, vector, message);
+            }
+         }
+         json_decref(records);
+
+         int problems = collector.cve.problems + collector.csaf.problems + collector.nvd.problems;
+         if (problems != json_object_get_int32(vector, "problems", 0))
+         {
+            StringBuffer message;
+            message.appendFormattedString(L"%d statements not converted, expected %d", problems, json_object_get_int32(vector, "problems", 0));
+            for(const std::string& m : collector.getMessages())
+            {
+               message.append(L"; ");
+               message.appendUtf8String(m.c_str());
+            }
+            FailVector(L"Cases", i, vector, message);
+         }
+         if (static_cast<int>(collector.getMessages().size()) < problems)
+            FailVector(L"Cases", i, vector, L"statement that was not converted is not in the messages");
+         if (collector.cve.invalid + collector.csaf.invalid + collector.nvd.invalid != json_object_get_int32(vector, "invalid", 0))
+            FailVector(L"Cases", i, vector, L"wrong number of documents that are not of expected format");
+
+         // What the tool writes is what the server takes
+         std::string vendors = map.getVendorRecords();
+         std::string platforms = map.getPlatformRecords();
+         ByteStream vendorMember(0), platformMember(0), recordMember(0);
+         SetContent(&vendorMember, vendors.c_str());
+         SetContent(&platformMember, platforms.c_str());
+         SetContent(&recordMember, output.c_str());
+         AdvisoryImportReport report;
+         AdvisoryDataset *dataset = BuildAdvisoryDataset(vendorMember, platformMember, recordMember, &report);
+         if ((report.records.skipped != 0) || (report.platforms.skipped != 0) || (report.vendors.skipped != 0) || (report.messages.size() != 0) ||
+             (report.records.total != static_cast<int32_t>(json_array_size(expect))) || (report.unsupportedEntries != 0))
+         {
+            StringBuffer message(L"records are not accepted by the server: ");
+            message.append((report.messages.size() > 0) ? report.messages.get(0) : L"(no message)");
+            FailVector(L"Cases", i, vector, message);
+         }
+         delete dataset;
+      }
+   }
+   EndTest();
+
+   StartTest(L"Ingest: sources read again");
+   ProductMap map;
+   AssertTrue(map.loadBuiltIn(&error));
+   IngestCollector collector;
+   json_t *document = json_loads(
+      "{\"dataType\":\"CVE_RECORD\",\"cveMetadata\":{\"cveId\":\"CVE-1999-90100\",\"assignerShortName\":\"juniper\",\"state\":\"PUBLISHED\",\"dateUpdated\":\"2026-01-01T00:00:00Z\"},"
+      "\"containers\":{\"cna\":{\"title\":\"Old\",\"affected\":[{\"vendor\":\"Juniper Networks\",\"product\":\"Junos OS\",\"versions\":[{\"version\":\"0\",\"lessThan\":\"21.4R1\",\"status\":\"affected\"}]}]}}}",
+      0, &jsonError);
+   AssertNotNull(document);
+   ImportCveRecord(document, map, &collector);
+   json_object_set_new(json_object_get(json_object_get(document, "containers"), "cna"), "title", json_string("New"));
+   ImportCveRecord(document, map, &collector);
+   json_decref(document);
+   AssertEquals(collector.cve.documents, 2);
+   AssertEquals(static_cast<int>(collector.getRecordCount()), 1);
+   AssertTrue(collector.hasRecord("CVE-1999-90100"));
+   AssertFalse(collector.hasRecord("CVE-1999-90101"));
+   std::string output = collector.getRecords();
+   AssertTrue(output.find("\"title\":\"New\"") != std::string::npos);
+   AssertTrue(output.find("\"s2\"") == std::string::npos);
+   AssertTrue(output.find("\"rev\":29453760,") != std::string::npos);   // 2026-01-01T00:00:00Z in minutes
+
+   // Long texts are cut without breaking a character; the limit on messages is kept
+   IngestCollector limits;
+   std::string longTitle(248, 'a');
+   longTitle.append("\xD0\x9F\xD0\x9F\xD0\x9F");
+   IngestContribution c;
+   c.type = "cve5";
+   c.ref = "CVE-1999-90102";
+   c.title = longTitle;
+   ProductMapping junos = *map.findByName("Juniper Networks", "Junos OS", &ambiguous);
+   c.getEntry(&junos, std::string(), std::string(), false, IngestQuality::VENDOR_CNA)->affected.addRange("", "21.4R1", "");
+   limits.add("CVE-1999-90102", std::move(c));
+   output = limits.getRecords();
+   AssertTrue(output.find(std::string(248, 'a') + "\xD0\x9F...\"") != std::string::npos);
+   AssertTrue(output.find("\"rev\":1,") != std::string::npos);   // No source has time of change
+   json_t *parsed = json_array();
+   AssertTrue(ParseJsonLines(output, parsed));
+   AssertEquals(static_cast<int>(json_array_size(parsed)), 1);
+   json_decref(parsed);
+   for(int n = 0; n < 1200; n++)
+      limits.addMessage("message");
+   AssertEquals(static_cast<int>(limits.getMessages().size()), 1000);
+   AssertEquals(limits.getDroppedMessageCount(), 200);
+   EndTest();
+}
+
+/**
+ * Test conversion of enrichment sources
+ */
+static void TestIngestEnrichment(json_t *root)
+{
+   StartTest(L"Ingest: enrichment sources");
+   size_t i;
+   json_t *vector;
+   json_t *vectors = json_object_get(root, "enrichment");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      // Filter is a collector that has records with given IDs
+      ProductMap map;
+      std::string error;
+      AssertTrue(map.loadBuiltIn(&error));
+      bool ambiguous;
+      ProductMapping junos = *map.findByName("Juniper Networks", "Junos OS", &ambiguous);
+      IngestCollector filter;
+      json_t *filterIds = json_object_get(vector, "filter");
+      size_t n;
+      json_t *element;
+      json_array_foreach(filterIds, n, element)
+      {
+         IngestContribution c;
+         c.type = "cve5";
+         c.ref = json_string_value(element);
+         c.getEntry(&junos, std::string(), std::string(), false, IngestQuality::VENDOR_CNA)->affected.addRange("", "21.4R1", "");
+         filter.add(json_string_value(element), std::move(c));
+      }
+
+      EnrichmentCollector enrichment;
+      bool success = true;
+      int kevCount = 0, epssCount = 0;
+      json_t *kev = json_object_get(vector, "kev");
+      const char *epss = json_object_get_string_utf8(vector, "epss", nullptr);
+      if (kev != nullptr)
+         success = enrichment.addKevCatalog(kev, json_is_array(filterIds) ? &filter : nullptr, &kevCount, &error);
+      if (success && (epss != nullptr))
+         success = enrichment.addEpssScores(epss, strlen(epss), json_is_array(filterIds) ? &filter : nullptr, &epssCount, &error);
+
+      if (json_object_get_boolean(vector, "error", false))
+      {
+         if (success)
+            FailVector(L"Enrichment sources", i, vector, L"source that is not valid was accepted");
+         if (error.empty())
+            FailVector(L"Enrichment sources", i, vector, L"no error text");
+         continue;
+      }
+      if (!success)
+         FailVector(L"Enrichment sources", i, vector, String(error.c_str(), "utf8"));
+      if ((kevCount != json_object_get_int32(vector, "kev_count", 0)) || (epssCount != json_object_get_int32(vector, "epss_count", 0)))
+         FailVector(L"Enrichment sources", i, vector, L"wrong number of entries read");
+
+      std::string output = enrichment.getRecords();
+      json_t *records = json_array();
+      if (!ParseJsonLines(output, records))
+         FailVector(L"Enrichment sources", i, vector, L"output is not JSON Lines");
+      if (!json_equal(records, json_object_get(vector, "records")))
+      {
+         StringBuffer message(L"got ");
+         message.appendUtf8String(output.c_str());
+         FailVector(L"Enrichment sources", i, vector, message);
+      }
+      AssertEquals(static_cast<int>(enrichment.size()), static_cast<int>(json_array_size(records)));
+      json_decref(records);
+
+      // What the tool writes is what the server takes
+      ByteStream content(0);
+      SetContent(&content, output.c_str());
+      AdvisoryImportReport report;
+      EnrichmentData *data = BuildEnrichmentData(content, &report);
+      if ((report.enrichment.skipped != 0) || (report.enrichment.total != static_cast<int32_t>(enrichment.size())))
+         FailVector(L"Enrichment sources", i, vector, L"records are not accepted by the server");
+      delete data;
+   }
+   EndTest();
+}
+
+/**
  * Load vector file from given directory
  */
 static json_t *LoadVectors(const char *directory, const char *name)
@@ -1528,6 +2059,12 @@ int main(int argc, char *argv[])
 
    root = LoadVectors(directory, "assess-enrichment.json");
    TestEnrichment(root);
+   json_decref(root);
+
+   root = LoadVectors(directory, "assess-ingest.json");
+   TestIngestVersions(root);
+   TestIngestSources(root);
+   TestIngestEnrichment(root);
    json_decref(root);
    return 0;
 }

@@ -1,0 +1,3284 @@
+{
+ "description": "Conversion of vulnerability data published by vendors and public databases into records of assessment bundle (tool nxbundle). Section \"ranges\": version range given by its bounds as sources write them; \"expressions\": what sources write in place of a single version; \"vers\": version ranges of CSAF documents; \"cases\": source documents and vulnerability records they give. A vector without expected result (\"ranges\" and \"versions\" are null) is a statement that cannot be converted and has to be reported.",
+ "ranges": [
+  {
+   "scheme": "junos",
+   "lower": "0",
+   "upper": "20.4R3-S9",
+   "inclusive": false,
+   "ranges": [
+    {
+     "fixed": "20.4R3-S9"
+    }
+   ],
+   "fixed_in": [
+    "20.4R3-S9"
+   ],
+   "note": "placeholder as lower bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "unspecified",
+   "upper": "19.1R3-S10",
+   "inclusive": false,
+   "ranges": [
+    {
+     "fixed": "19.1R3-S10"
+    }
+   ],
+   "fixed_in": [
+    "19.1R3-S10"
+   ],
+   "note": "placeholder as lower bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "21.2",
+   "upper": "21.2R3-S7",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "21.2R1",
+     "fixed": "21.2R3-S7"
+    }
+   ],
+   "fixed_in": [
+    "21.2R3-S7"
+   ],
+   "note": "release line as lower bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "21.1",
+   "upper": "21.1*",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "21.1R1",
+     "fixed": "21.2R1"
+    }
+   ],
+   "fixed_in": [],
+   "note": "all versions of a release line"
+  },
+  {
+   "scheme": "junos",
+   "lower": "21.1",
+   "upper": "21.1*-EVO",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "21.1R1",
+     "fixed": "21.2R1"
+    }
+   ],
+   "fixed_in": [],
+   "note": "wildcard in front of the mark of Junos OS Evolved"
+  },
+  {
+   "scheme": "junos",
+   "lower": "21.1R1",
+   "upper": "21.*",
+   "inclusive": true,
+   "ranges": [
+    {
+     "introduced": "21.1R1",
+     "fixed": "22.1R1"
+    }
+   ],
+   "fixed_in": [],
+   "note": "all releases of a year"
+  },
+  {
+   "scheme": "junos",
+   "lower": "22.3",
+   "upper": "22.3R2-S2, 22.3R3-S1",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "22.3R1",
+     "fixed": "22.3R2-S2"
+    },
+    {
+     "introduced": "22.3R3",
+     "fixed": "22.3R3-S1"
+    }
+   ],
+   "fixed_in": [
+    "22.3R2-S2",
+    "22.3R3-S1"
+   ],
+   "note": "list of fixed releases"
+  },
+  {
+   "scheme": "junos",
+   "lower": "22.4",
+   "upper": "22.4R2-S1, 22.4R3",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "22.4R1",
+     "fixed": "22.4R2-S1"
+    }
+   ],
+   "fixed_in": [
+    "22.4R2-S1",
+    "22.4R3"
+   ],
+   "note": "release without service release in the list gives no range of its own"
+  },
+  {
+   "scheme": "junos",
+   "lower": "23,2",
+   "upper": "23.2R1-S1, 23.2R2",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "23.2R1",
+     "fixed": "23.2R1-S1"
+    }
+   ],
+   "fixed_in": [
+    "23.2R1-S1",
+    "23.2R2"
+   ],
+   "note": "lower bound that cannot be read is replaced by release line of the fixed release"
+  },
+  {
+   "scheme": "junos",
+   "lower": "21.4",
+   "upper": "21.4R3-S8-EVO",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "21.4R1",
+     "fixed": "21.4R3-S8"
+    }
+   ],
+   "fixed_in": [
+    "21.4R3-S8"
+   ],
+   "note": "mark of Junos OS Evolved is removed"
+  },
+  {
+   "scheme": "junos",
+   "lower": "21.4R3-S7-EVO",
+   "upper": "21.4R3-S9-EVO",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "21.4R3-S7",
+     "fixed": "21.4R3-S9"
+    }
+   ],
+   "fixed_in": [
+    "21.4R3-S9"
+   ],
+   "note": "version as lower bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "23.1R1-EVO",
+   "upper": "23.2R2-EVO",
+   "inclusive": true,
+   "ranges": [
+    {
+     "introduced": "23.1R1",
+     "last_affected": "23.2R2"
+    }
+   ],
+   "fixed_in": [],
+   "note": "upper bound included"
+  },
+  {
+   "scheme": "junos",
+   "lower": "21.4",
+   "upper": "*",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "21.4R1"
+    }
+   ],
+   "fixed_in": [],
+   "note": "no upper bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "0",
+   "upper": "21.4",
+   "inclusive": false,
+   "ranges": [
+    {
+     "fixed": "21.4R1"
+    }
+   ],
+   "fixed_in": [],
+   "note": "release line as excluded upper bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "0",
+   "upper": "21.4",
+   "inclusive": true,
+   "ranges": [
+    {
+     "fixed": "21.5R1"
+    }
+   ],
+   "fixed_in": [],
+   "note": "release line as included upper bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "23.2",
+   "upper": "23.2R1",
+   "inclusive": false,
+   "ranges": [],
+   "fixed_in": [
+    "23.2R1"
+   ],
+   "note": "nothing released between start of the line and its first release: no range, the fixed release is still listed, and it is not an error"
+  },
+  {
+   "scheme": "junos",
+   "lower": "22.3",
+   "upper": "22.2R3-S2",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "lower bound above upper bound"
+  },
+  {
+   "scheme": "junos",
+   "lower": "0",
+   "upper": "SigPack 3598",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "not a Junos version"
+  },
+  {
+   "scheme": "routeros",
+   "lower": "0",
+   "upper": "6.49.7",
+   "inclusive": false,
+   "ranges": [
+    {
+     "fixed": "6.49.7"
+    }
+   ],
+   "fixed_in": [
+    "6.49.7"
+   ]
+  },
+  {
+   "scheme": "routeros",
+   "lower": "0",
+   "upper": "6.48.6",
+   "inclusive": true,
+   "ranges": [
+    {
+     "last_affected": "6.48.6"
+    }
+   ],
+   "fixed_in": []
+  },
+  {
+   "scheme": "routeros",
+   "lower": "0",
+   "upper": "7.20.x",
+   "inclusive": true,
+   "ranges": [
+    {
+     "fixed": "7.21"
+    }
+   ],
+   "fixed_in": [],
+   "note": "all versions of a release line as upper bound"
+  },
+  {
+   "scheme": "routeros",
+   "lower": "0",
+   "upper": "7.15.3, 7.16.2",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "list of versions is read only for Junos"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "10.14.0000",
+   "upper": "<=10.14.1040",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "10.14.0000",
+     "last_affected": "10.14.1040"
+    }
+   ],
+   "fixed_in": [],
+   "note": "comparison operator written into the bound decides if it is included"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "10.3.0",
+   "upper": "<10.3.2",
+   "inclusive": true,
+   "ranges": [
+    {
+     "introduced": "10.3.0",
+     "fixed": "10.3.2"
+    }
+   ],
+   "fixed_in": [
+    "10.3.2"
+   ],
+   "note": "comparison operator written into the bound decides if it is included"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "ArubaOS 10.4.x.x",
+   "upper": "<=10.4.0.1",
+   "inclusive": true,
+   "ranges": [
+    {
+     "introduced": "10.4",
+     "last_affected": "10.4.0.1"
+    }
+   ],
+   "fixed_in": [],
+   "note": "release line in descriptive text"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "Version 10.10.0000: 10.10.1140 and below",
+   "upper": "<=10.10.1140",
+   "inclusive": true,
+   "ranges": [
+    {
+     "introduced": "10.10.0000",
+     "last_affected": "10.10.1140"
+    }
+   ],
+   "fixed_in": [],
+   "note": "version in descriptive text"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "ECOS 8.x.x.x",
+   "upper": "all",
+   "inclusive": true,
+   "ranges": [
+    {
+     "introduced": "8",
+     "fixed": "9"
+    }
+   ],
+   "fixed_in": [],
+   "note": "all versions of release line given as lower bound"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "N/A",
+   "upper": "4.1.3.83",
+   "inclusive": false,
+   "ranges": [
+    {
+     "fixed": "4.1.3.83"
+    }
+   ],
+   "fixed_in": [
+    "4.1.3.83"
+   ]
+  },
+  {
+   "scheme": "intdot",
+   "lower": "0",
+   "upper": "PT.02.19",
+   "inclusive": false,
+   "ranges": [
+    {
+     "fixed": "02.19"
+    }
+   ],
+   "fixed_in": [
+    "02.19"
+   ],
+   "note": "image prefix is removed"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "7.0",
+   "upper": "8.1",
+   "inclusive": true,
+   "ranges": [
+    {
+     "introduced": "7.0",
+     "last_affected": "8.1"
+    }
+   ],
+   "fixed_in": []
+  },
+  {
+   "scheme": "intdot",
+   "lower": "Integrated Lights-Out 5 (iLO 5)",
+   "upper": "2.78",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "number without a dot in descriptive text is not a version"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "Generation 2 firmware",
+   "upper": "3.50",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "number without a dot in descriptive text is not a version, also when it is below the upper bound"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "0",
+   "upper": "iLO 5 v2.98",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "text in place of upper bound"
+  },
+  {
+   "scheme": "intdot",
+   "lower": "5.0",
+   "upper": "2.78",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "lower bound above upper bound"
+  },
+  {
+   "scheme": "semver",
+   "lower": "1.2.0",
+   "upper": "1.4.0",
+   "inclusive": false,
+   "ranges": [
+    {
+     "introduced": "1.2.0",
+     "fixed": "1.4.0"
+    }
+   ],
+   "fixed_in": [
+    "1.4.0"
+   ]
+  },
+  {
+   "scheme": "exact",
+   "lower": "17.3.1",
+   "upper": "17.3.5",
+   "inclusive": false,
+   "ranges": null,
+   "fixed_in": null,
+   "note": "no ranges on a platform without order of versions"
+  }
+ ],
+ "expressions": [
+  {
+   "scheme": "junos",
+   "text": "22.3",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "22.3R1",
+      "fixed": "22.4R1"
+     }
+    ]
+   },
+   "note": "release line: all its versions"
+  },
+  {
+   "scheme": "junos",
+   "text": "22.2-EVO",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "22.2R1",
+      "fixed": "22.3R1"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "junos",
+   "text": "24.1R1",
+   "expect": {
+    "versions": [
+     "24.1R1"
+    ]
+   }
+  },
+  {
+   "scheme": "junos",
+   "text": "0",
+   "expect": {
+    "ranges": [
+     {}
+    ]
+   },
+   "note": "placeholder: all versions"
+  },
+  {
+   "scheme": "junos",
+   "text": "24.4.1",
+   "expect": null
+  },
+  {
+   "scheme": "junos",
+   "text": "SigPack 3598",
+   "expect": null
+  },
+  {
+   "scheme": "intdot",
+   "text": "AOS-CX 10.11.xxxx: 10.11.1010 and below",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "10.11",
+      "last_affected": "10.11.1010"
+     }
+    ]
+   },
+   "note": "label with release line"
+  },
+  {
+   "scheme": "intdot",
+   "text": "ArubaOS-Switch 16.11.xxxx: KB/WC/YA/YB/YC.16.11.0012 and below.",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "16.11",
+      "last_affected": "16.11.0012"
+     }
+    ]
+   },
+   "note": "list of image prefixes"
+  },
+  {
+   "scheme": "intdot",
+   "text": "ArubaOS-Switch 16.09.xxxx: All versions.",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "16.9",
+      "fixed": "16.10"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "ArubaOS-Switch 16.10.xxxx: KB/WC/YA/YB/YC - All versions. ",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "16.10",
+      "fixed": "16.11"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "ArubaOS-Switch 15.xx.xxxx: 15.16.0025 and below.",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "15",
+      "last_affected": "15.16.0025"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "7.12",
+   "expect": {
+    "versions": [
+     "7.12"
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "7.20.x",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "7.20",
+      "fixed": "7.21"
+     }
+    ]
+   },
+   "note": "release line with wildcard"
+  },
+  {
+   "scheme": "intdot",
+   "text": "n/a",
+   "expect": {
+    "ranges": [
+     {}
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "5.1.1 and earlier",
+   "expect": {
+    "ranges": [
+     {
+      "last_affected": "5.1.1"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "v2.87 or later",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "2.87"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "< 2.2.0",
+   "expect": {
+    "ranges": [
+     {
+      "fixed": "2.2.0"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "<= 4.5.0",
+   "expect": {
+    "ranges": [
+     {
+      "last_affected": "4.5.0"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "prior to 11.7",
+   "expect": {
+    "ranges": [
+     {
+      "fixed": "11.7"
+     }
+    ]
+   }
+  },
+  {
+   "scheme": "intdot",
+   "text": "HP-UX 11 prior to PHNE_44929",
+   "expect": null
+  },
+  {
+   "scheme": "intdot",
+   "text": "iLO 5 - v2.63 through versions prior to v3.00",
+   "expect": null
+  },
+  {
+   "scheme": "intdot",
+   "text": "System ROM v1.12, and HPE Integrated Lights-Out 6 (iLO 6) v1.05",
+   "expect": null
+  },
+  {
+   "scheme": "routeros",
+   "text": "6.49.7 Stable",
+   "expect": {
+    "versions": [
+     "6.49.7"
+    ]
+   },
+   "note": "release channel after the version"
+  },
+  {
+   "scheme": "routeros",
+   "text": "7.21beta2",
+   "expect": {
+    "versions": [
+     "7.21beta2"
+    ]
+   }
+  },
+  {
+   "scheme": "routeros",
+   "text": "7",
+   "expect": {
+    "versions": [
+     "7"
+    ]
+   },
+   "note": "single number is a version, not a release line"
+  },
+  {
+   "scheme": "exact",
+   "text": "17.9.4a",
+   "expect": {
+    "versions": [
+     "17.9.4a"
+    ]
+   }
+  },
+  {
+   "scheme": "exact",
+   "text": "15.2(4)E10",
+   "expect": {
+    "versions": [
+     "15.2(4)E10"
+    ]
+   }
+  },
+  {
+   "scheme": "exact",
+   "text": "n/a",
+   "expect": null,
+   "note": "all versions cannot be listed on a platform without order of versions"
+  },
+  {
+   "scheme": "exact",
+   "text": "< 2.2.0",
+   "expect": null
+  }
+ ],
+ "vers": [
+  {
+   "scheme": "intdot",
+   "text": "vers:intdot/>=3.1.0|<3.1.5",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "3.1.0",
+      "fixed": "3.1.5"
+     }
+    ]
+   },
+   "fixed_in": [
+    "3.1.5"
+   ]
+  },
+  {
+   "scheme": "intdot",
+   "text": "vers:all/*",
+   "expect": {
+    "ranges": [
+     {}
+    ]
+   },
+   "fixed_in": []
+  },
+  {
+   "scheme": "intdot",
+   "text": "vers:generic/<V2.4.8",
+   "expect": {
+    "ranges": [
+     {
+      "fixed": "2.4.8"
+     }
+    ]
+   },
+   "fixed_in": [
+    "2.4.8"
+   ]
+  },
+  {
+   "scheme": "intdot",
+   "text": "vers:intdot/>=4.0|<4.2|>=5.0|<=5.1",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "4.0",
+      "fixed": "4.2"
+     },
+     {
+      "introduced": "5.0",
+      "last_affected": "5.1"
+     }
+    ]
+   },
+   "fixed_in": [
+    "4.2"
+   ]
+  },
+  {
+   "scheme": "intdot",
+   "text": "vers:intdot/>=3.0",
+   "expect": {
+    "ranges": [
+     {
+      "introduced": "3.0"
+     }
+    ]
+   },
+   "fixed_in": []
+  },
+  {
+   "scheme": "intdot",
+   "text": "vers:intdot/1.2.3|1.2.5",
+   "expect": {
+    "versions": [
+     "1.2.3",
+     "1.2.5"
+    ]
+   },
+   "fixed_in": []
+  },
+  {
+   "scheme": "intdot",
+   "text": "< V3.1",
+   "expect": {
+    "ranges": [
+     {
+      "fixed": "3.1"
+     }
+    ]
+   },
+   "fixed_in": []
+  },
+  {
+   "scheme": "exact",
+   "text": "vers:generic/<1.2",
+   "expect": null,
+   "fixed_in": null
+  },
+  {
+   "scheme": "intdot",
+   "text": "vers:intdot/>=abc",
+   "expect": null,
+   "fixed_in": null
+  }
+ ],
+ "cases": [
+  {
+   "name": "CVE record of the vendor: release lines, list of fixed releases, hardware, required configuration",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90001",
+       "assignerShortName": "juniper",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "Junos OS: SRX Series and EX Series:  test vulnerability\nin J-Web",
+        "affected": [
+         {
+          "vendor": "Juniper Networks",
+          "product": "Junos OS",
+          "platforms": [
+           "SRX Series",
+           "EX Series"
+          ],
+          "defaultStatus": "unaffected",
+          "versions": [
+           {
+            "version": "0",
+            "lessThan": "20.4R3-S9",
+            "status": "affected",
+            "versionType": "semver"
+           },
+           {
+            "version": "21.2",
+            "lessThan": "21.2R3-S7",
+            "status": "affected",
+            "versionType": "semver"
+           },
+           {
+            "version": "22.4",
+            "lessThan": "22.4R2-S2, 22.4R3",
+            "status": "affected",
+            "versionType": "semver"
+           },
+           {
+            "version": "23.2",
+            "lessThan": "23.2R2",
+            "status": "unknown",
+            "versionType": "semver"
+           }
+          ]
+         }
+        ],
+        "configurations": [
+         {
+          "lang": "en",
+          "value": "The following minimal configuration must be present: [system services web-management http]"
+         }
+        ],
+        "metrics": [
+         {
+          "cvssV3_1": {
+           "version": "3.1",
+           "baseScore": 9.8,
+           "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+          },
+          "format": "CVSS"
+         }
+        ],
+        "problemTypes": [
+         {
+          "descriptions": [
+           {
+            "cweId": "CWE-787",
+            "description": "CWE-787 Out-of-bounds Write",
+            "lang": "en",
+            "type": "CWE"
+           }
+          ]
+         }
+        ],
+        "references": [
+         {
+          "url": "https://example.org/advisory/JSA00001",
+          "tags": [
+           "vendor-advisory"
+          ]
+         },
+         {
+          "url": "https://example.org/analysis",
+          "tags": [
+           "technical-description"
+          ]
+         },
+         {
+          "url": "https://example.org/other"
+         }
+        ],
+        "solutions": [
+         {
+          "lang": "en",
+          "value": "The following software releases have been updated to resolve this issue:\n20.4R3-S9, 21.2R3-S7 and later."
+         }
+        ],
+        "workarounds": [
+         {
+          "lang": "en",
+          "value": "Disable J-Web."
+         }
+        ]
+       },
+       "adp": [
+        {
+         "providerMetadata": {
+          "shortName": "CISA-ADP"
+         },
+         "metrics": [
+          {
+           "cvssV3_1": {
+            "version": "3.1",
+            "baseScore": 9.8,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+           }
+          },
+          {
+           "other": {
+            "type": "ssvc",
+            "content": {}
+           }
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "problems": 0,
+   "records": [
+    {
+     "id": "CVE-1999-90001",
+     "rev": 29499000,
+     "title": "Junos OS: SRX Series and EX Series: test vulnerability in J-Web",
+     "published": "2026-01-12T00:52:04Z",
+     "modified": "2026-02-01T10:00:30Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "cve5",
+       "ref": "CVE-1999-90001",
+       "assigner": "juniper",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90001"
+      }
+     ],
+     "cvss": [
+      {
+       "version": "3.1",
+       "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "score": 9.8,
+       "source": "cna"
+      },
+      {
+       "version": "3.1",
+       "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "score": 9.8,
+       "source": "adp"
+      }
+     ],
+     "cwe": [
+      "CWE-787"
+     ],
+     "references": [
+      {
+       "url": "https://example.org/advisory/JSA00001",
+       "type": "advisory"
+      },
+      {
+       "url": "https://example.org/analysis",
+       "type": "report"
+      },
+      {
+       "url": "https://example.org/other",
+       "type": "other"
+      }
+     ],
+     "remediation": {
+      "summary": "The following software releases have been updated to resolve this issue: 20.4R3-S9, 21.2R3-S7 and later.",
+      "has_workaround": true,
+      "links": []
+     },
+     "affects": [
+      {
+       "aid": "junos:ex-series+srx-series",
+       "platform": "junos",
+       "quality": "vendor-cna",
+       "source": "s1",
+       "conditional": true,
+       "models": [
+        {
+         "type": "product_name",
+         "pattern": "SRX*"
+        },
+        {
+         "type": "product_name",
+         "pattern": "vSRX*"
+        },
+        {
+         "type": "product_name",
+         "pattern": "EX*"
+        }
+       ],
+       "ranges": [
+        {
+         "fixed": "20.4R3-S9"
+        },
+        {
+         "introduced": "21.2R1",
+         "fixed": "21.2R3-S7"
+        },
+        {
+         "introduced": "22.4R1",
+         "fixed": "22.4R2-S2"
+        }
+       ],
+       "fixed_in": [
+        "20.4R3-S9",
+        "21.2R3-S7",
+        "22.4R2-S2",
+        "22.4R3"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CVE record of the vendor: two platforms, hardware that is not in the product map, versions that are not affected",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90002",
+       "assignerShortName": "juniper",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "descriptions": [
+         {
+          "lang": "de",
+          "value": "Nicht dieser Text."
+         },
+         {
+          "lang": "en",
+          "value": "An issue in the routing protocol daemon allows denial of service. This sentence is not part of the title."
+         }
+        ],
+        "affected": [
+         {
+          "vendor": "Juniper Networks, Inc.",
+          "product": "Junos OS",
+          "platforms": [
+           "MX Series with SPC3"
+          ],
+          "defaultStatus": "unaffected",
+          "versions": [
+           {
+            "version": "0",
+            "lessThan": "21.2R3-S8",
+            "status": "affected",
+            "versionType": "semver"
+           },
+           {
+            "version": "0",
+            "lessThan": "19.4R1",
+            "status": "unaffected",
+            "versionType": "semver"
+           }
+          ]
+         },
+         {
+          "vendor": "Juniper Networks",
+          "product": "Junos OS Evolved",
+          "defaultStatus": "unaffected",
+          "versions": [
+           {
+            "version": "21.4",
+            "lessThan": "21.4R3-S8-EVO",
+            "status": "affected",
+            "versionType": "semver"
+           },
+           {
+            "version": "0",
+            "lessThan": "21.4R1-EVO",
+            "status": "unaffected",
+            "versionType": "semver"
+           }
+          ]
+         },
+         {
+          "vendor": "Juniper Networks",
+          "product": "Junos Space",
+          "versions": [
+           {
+            "version": "0",
+            "lessThan": "23.1",
+            "status": "affected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "problems": 0,
+   "records": [
+    {
+     "id": "CVE-1999-90002",
+     "rev": 29499000,
+     "title": "An issue in the routing protocol daemon allows denial of service.",
+     "published": "2026-01-12T00:52:04Z",
+     "modified": "2026-02-01T10:00:30Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "cve5",
+       "ref": "CVE-1999-90002",
+       "assigner": "juniper",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90002"
+      }
+     ],
+     "affects": [
+      {
+       "aid": "junos-evo",
+       "platform": "junos-evo",
+       "quality": "vendor-cna",
+       "source": "s1",
+       "ranges": [
+        {
+         "introduced": "21.4R1",
+         "fixed": "21.4R3-S8"
+        }
+       ],
+       "fixed_in": [
+        "21.4R3-S8"
+       ]
+      },
+      {
+       "aid": "junos-evo:not-affected",
+       "platform": "junos-evo",
+       "quality": "vendor-cna",
+       "source": "s1",
+       "status": "not_affected",
+       "ranges": [
+        {
+         "fixed": "21.4R1"
+        }
+       ]
+      },
+      {
+       "aid": "junos:mx-series-with-spc3",
+       "platform": "junos",
+       "quality": "vendor-cna",
+       "source": "s1",
+       "conditional": true,
+       "ranges": [
+        {
+         "fixed": "21.2R3-S8"
+        }
+       ],
+       "fixed_in": [
+        "21.2R3-S8"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CVE record of a third party: architectures are not hardware, score from an additional container, single version that is not affected",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90003",
+       "assignerShortName": "VulnCheck",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-03-05T08:15:59+02:00"
+      },
+      "containers": {
+       "cna": {
+        "title": "RouterOS test privilege escalation",
+        "affected": [
+         {
+          "vendor": "MikroTik",
+          "product": "RouterOS",
+          "platforms": [
+           "x86",
+           "ARM"
+          ],
+          "defaultStatus": "unaffected",
+          "versions": [
+           {
+            "version": "0",
+            "lessThan": "6.49.7",
+            "status": "affected",
+            "versionType": "semver"
+           },
+           {
+            "version": "0",
+            "lessThanOrEqual": "6.48.6",
+            "status": "affected",
+            "versionType": "semver"
+           },
+           {
+            "version": "6.49.10",
+            "status": "unaffected"
+           }
+          ]
+         }
+        ],
+        "references": [
+         {
+          "url": "https://example.org/exploit",
+          "tags": [
+           "exploit"
+          ]
+         },
+         {
+          "url": "https://example.org/patch",
+          "tags": [
+           "patch",
+           "third-party-advisory"
+          ]
+         }
+        ]
+       },
+       "adp": [
+        {
+         "metrics": [
+          {
+           "cvssV4_0": {
+            "version": "4.0",
+            "baseScore": 9.3,
+            "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
+           }
+          }
+         ],
+         "problemTypes": [
+          {
+           "descriptions": [
+            {
+             "cweId": "CWE-269",
+             "lang": "en",
+             "type": "CWE"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "problems": 0,
+   "records": [
+    {
+     "id": "CVE-1999-90003",
+     "rev": 29544855,
+     "title": "RouterOS test privilege escalation",
+     "published": "2026-01-12T00:52:04Z",
+     "modified": "2026-03-05T06:15:59Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "cve5",
+       "ref": "CVE-1999-90003",
+       "assigner": "VulnCheck",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90003"
+      }
+     ],
+     "cvss": [
+      {
+       "version": "4.0",
+       "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N",
+       "score": 9.3,
+       "source": "adp"
+      }
+     ],
+     "cwe": [
+      "CWE-269"
+     ],
+     "references": [
+      {
+       "url": "https://example.org/exploit",
+       "type": "report"
+      },
+      {
+       "url": "https://example.org/patch",
+       "type": "fix"
+      }
+     ],
+     "affects": [
+      {
+       "aid": "routeros",
+       "platform": "routeros",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "ranges": [
+        {
+         "fixed": "6.49.7"
+        },
+        {
+         "last_affected": "6.48.6"
+        }
+       ],
+       "fixed_in": [
+        "6.49.7"
+       ]
+      },
+      {
+       "aid": "routeros:not-affected",
+       "platform": "routeros",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "status": "not_affected",
+       "versions": [
+        "6.49.10"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CVE record with versions as text; statement that cannot be read is left out and reported",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90004",
+       "assignerShortName": "hpe",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "descriptions": [
+         {
+          "lang": "en",
+          "value": "Stored cross-site scripting in the web management interface"
+         }
+        ],
+        "affected": [
+         {
+          "vendor": "Hewlett Packard Enterprise (HPE)",
+          "product": "ArubaOS-Switch",
+          "defaultStatus": "affected",
+          "versions": [
+           {
+            "status": "affected",
+            "version": "ArubaOS-Switch 16.11.xxxx: KB/WC/YA/YB/YC.16.11.0012 and below."
+           },
+           {
+            "status": "affected",
+            "version": "ArubaOS-Switch 16.09.xxxx: All versions."
+           },
+           {
+            "status": "affected",
+            "version": "See security bulletin"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "problems": 1,
+   "records": [
+    {
+     "id": "CVE-1999-90004",
+     "rev": 29499000,
+     "title": "Stored cross-site scripting in the web management interface",
+     "published": "2026-01-12T00:52:04Z",
+     "modified": "2026-02-01T10:00:30Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "cve5",
+       "ref": "CVE-1999-90004",
+       "assigner": "hpe",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90004"
+      }
+     ],
+     "affects": [
+      {
+       "aid": "aos-s",
+       "platform": "aos-s",
+       "quality": "vendor-cna",
+       "source": "s1",
+       "ranges": [
+        {
+         "introduced": "16.11",
+         "last_affected": "16.11.0012"
+        },
+        {
+         "introduced": "16.9",
+         "fixed": "16.10"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CVE record with list of versions on a platform without order of versions; product found by CPE name; products that are not known",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90005",
+       "assignerShortName": "cisco",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "descriptions": [
+         {
+          "lang": "en",
+          "value": "A vulnerability in the web UI"
+         }
+        ],
+        "affected": [
+         {
+          "vendor": "Cisco",
+          "product": "Cisco IOS XE Software",
+          "versions": [
+           {
+            "version": "17.9.4a",
+            "status": "affected"
+           },
+           {
+            "version": "17.6.5",
+            "status": "affected"
+           },
+           {
+            "version": "17.9.4a",
+            "status": "affected"
+           }
+          ]
+         },
+         {
+          "vendor": "Cisco",
+          "product": "Switching software",
+          "cpes": [
+           "cpe:2.3:o:cisco:nx-os:*:*:*:*:*:*:*:*"
+          ],
+          "versions": [
+           {
+            "version": "9.3(8)",
+            "status": "affected"
+           }
+          ]
+         },
+         {
+          "vendor": "Cisco",
+          "product": "Cisco Identity Services Engine Software",
+          "versions": [
+           {
+            "version": "3.1.0",
+            "status": "affected"
+           }
+          ]
+         },
+         {
+          "vendor": "Another vendor",
+          "product": "IOS",
+          "versions": [
+           {
+            "version": "15.2(4)E10",
+            "status": "affected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "problems": 0,
+   "records": [
+    {
+     "id": "CVE-1999-90005",
+     "rev": 29499000,
+     "title": "A vulnerability in the web UI",
+     "published": "2026-01-12T00:52:04Z",
+     "modified": "2026-02-01T10:00:30Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "cve5",
+       "ref": "CVE-1999-90005",
+       "assigner": "cisco",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90005"
+      }
+     ],
+     "affects": [
+      {
+       "aid": "ios-xe",
+       "platform": "ios-xe",
+       "quality": "vendor-cna",
+       "source": "s1",
+       "versions": [
+        "17.9.4a",
+        "17.6.5"
+       ]
+      },
+      {
+       "aid": "nx-os",
+       "platform": "nx-os",
+       "quality": "vendor-cna",
+       "source": "s1",
+       "versions": [
+        "9.3(8)"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CVE record: product affected by default, with versions that are not; changes of status within a range",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90006",
+       "assignerShortName": "mitre",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "Default status",
+        "affected": [
+         {
+          "vendor": "Mikrotik",
+          "product": "RouterOS",
+          "defaultStatus": "affected",
+          "versions": [
+           {
+            "version": "7.20.1",
+            "status": "unaffected"
+           },
+           {
+            "version": "7.21beta2",
+            "status": "unaffected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90007",
+       "assignerShortName": "mitre",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "Changes of status",
+        "affected": [
+         {
+          "vendor": "MikroTik",
+          "product": "RouterOS",
+          "defaultStatus": "unaffected",
+          "versions": [
+           {
+            "version": "7.0",
+            "lessThan": "7.20",
+            "status": "affected",
+            "versionType": "custom",
+            "changes": [
+             {
+              "at": "7.14.2",
+              "status": "unaffected"
+             },
+             {
+              "at": "7.15",
+              "status": "affected"
+             },
+             {
+              "at": "7.16.1",
+              "status": "unaffected"
+             }
+            ]
+           },
+           {
+            "version": "6.0",
+            "lessThan": "6.49.18",
+            "status": "affected",
+            "versionType": "custom",
+            "changes": [
+             {
+              "at": "6.40",
+              "status": "affected"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "problems": 0,
+   "records": [
+    {
+     "id": "CVE-1999-90006",
+     "rev": 29499000,
+     "title": "Default status",
+     "published": "2026-01-12T00:52:04Z",
+     "modified": "2026-02-01T10:00:30Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "cve5",
+       "ref": "CVE-1999-90006",
+       "assigner": "mitre",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90006"
+      }
+     ],
+     "affects": [
+      {
+       "aid": "routeros",
+       "platform": "routeros",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "ranges": [
+        {}
+       ]
+      },
+      {
+       "aid": "routeros:not-affected",
+       "platform": "routeros",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "status": "not_affected",
+       "versions": [
+        "7.20.1",
+        "7.21beta2"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "CVE-1999-90007",
+     "rev": 29499000,
+     "title": "Changes of status",
+     "published": "2026-01-12T00:52:04Z",
+     "modified": "2026-02-01T10:00:30Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "cve5",
+       "ref": "CVE-1999-90007",
+       "assigner": "mitre",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90007"
+      }
+     ],
+     "affects": [
+      {
+       "aid": "routeros",
+       "platform": "routeros",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "ranges": [
+        {
+         "introduced": "7.0",
+         "fixed": "7.14.2"
+        },
+        {
+         "introduced": "7.15",
+         "fixed": "7.16.1"
+        },
+        {
+         "introduced": "6.0",
+         "fixed": "6.49.18"
+        }
+       ],
+       "fixed_in": [
+        "7.14.2",
+        "7.16.1",
+        "6.49.18"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CVE records that give no vulnerability record: rejected, not a CVE record, no product of known platform, product that matches two platforms, no statement that can be read",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90008",
+       "assignerShortName": "juniper",
+       "state": "REJECTED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "rejectedReasons": [
+         {
+          "lang": "en",
+          "value": "Not used"
+         }
+        ],
+        "affected": [
+         {
+          "vendor": "Juniper Networks",
+          "product": "Junos OS",
+          "versions": [
+           {
+            "version": "0",
+            "lessThan": "21.4R1",
+            "status": "affected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD_DELTA",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90009"
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90010",
+       "assignerShortName": "hpe",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "t",
+        "affected": [
+         {
+          "vendor": "Hewlett Packard Enterprise (HPE)",
+          "product": "HPE OneView",
+          "versions": [
+           {
+            "version": "0",
+            "lessThan": "8.5",
+            "status": "affected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90011",
+       "assignerShortName": "hpe",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "t",
+        "affected": [
+         {
+          "vendor": "HPE",
+          "product": "HPE Integrated Lights-out 5 (iLO 5), HPE Integrated Lights-out 6 (iLO 6)",
+          "versions": [
+           {
+            "version": "iLO 5 - v2.63 through versions prior to v3.00",
+            "status": "affected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90012",
+       "assignerShortName": "hpe",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "t",
+        "affected": [
+         {
+          "vendor": "HPE",
+          "product": "Integrated Lights-Out 5",
+          "defaultStatus": "unaffected",
+          "versions": [
+           {
+            "version": "0",
+            "lessThan": "iLO 5 v2.98",
+            "status": "affected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "problems": 2,
+   "invalid": 1,
+   "records": []
+  },
+  {
+   "name": "Same vulnerability in a CSAF document of the vendor, in a CVE record and in NVD: for every platform, entries of the best source",
+   "sources": [
+    {
+     "type": "nvd",
+     "document": {
+      "format": "NVD_CVE",
+      "version": "2.0",
+      "vulnerabilities": [
+       {
+        "cve": {
+         "id": "CVE-1999-90020",
+         "vulnStatus": "Analyzed",
+         "published": "2026-01-11T10:15:09.123",
+         "lastModified": "2026-01-25T06:11:52.000",
+         "descriptions": [
+          {
+           "lang": "en",
+           "value": "Text of the database. Second sentence."
+          }
+         ],
+         "metrics": {
+          "cvssMetricV31": [
+           {
+            "source": "nvd@nist.gov",
+            "type": "Primary",
+            "cvssData": {
+             "version": "3.1",
+             "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+             "baseScore": 9.8
+            }
+           },
+           {
+            "source": "psirt@cisco.com",
+            "type": "Secondary",
+            "cvssData": {
+             "version": "3.1",
+             "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+             "baseScore": 10.0
+            }
+           }
+          ]
+         },
+         "weaknesses": [
+          {
+           "source": "nvd@nist.gov",
+           "type": "Primary",
+           "description": [
+            {
+             "lang": "en",
+             "value": "NVD-CWE-Other"
+            }
+           ]
+          },
+          {
+           "source": "x",
+           "type": "Secondary",
+           "description": [
+            {
+             "lang": "en",
+             "value": "CWE-420"
+            },
+            {
+             "lang": "en",
+             "value": "CWE-78"
+            }
+           ]
+          }
+         ],
+         "configurations": [
+          {
+           "nodes": [
+            {
+             "operator": "OR",
+             "negate": false,
+             "cpeMatch": [
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:cisco:ios_xe:17.9.4a:*:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:mikrotik:routeros:*:*:*:*:*:*:*:*",
+               "versionEndExcluding": "7.1"
+              },
+              {
+               "vulnerable": false,
+               "criteria": "cpe:2.3:o:juniper:junos:21.4:r1:*:*:*:*:*:*"
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "references": [
+          {
+           "url": "https://example.org/csaf/cisco-sa-test-1",
+           "source": "psirt@cisco.com",
+           "tags": [
+            "Vendor Advisory"
+           ]
+          },
+          {
+           "url": "https://example.org/nvd-only",
+           "tags": [
+            "Exploit"
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90020",
+       "assignerShortName": "cisco",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-10T16:00:00.000Z",
+       "dateUpdated": "2026-01-21T00:00:00.000Z"
+      },
+      "containers": {
+       "cna": {
+        "descriptions": [
+         {
+          "lang": "en",
+          "value": "Text of the CVE record."
+         }
+        ],
+        "affected": [
+         {
+          "vendor": "Cisco",
+          "product": "Cisco IOS XE Software",
+          "versions": [
+           {
+            "version": "17.9.4a",
+            "status": "affected"
+           },
+           {
+            "version": "17.9.3",
+            "status": "affected"
+           }
+          ]
+         },
+         {
+          "vendor": "Cisco",
+          "product": "Cisco NX-OS Software",
+          "versions": [
+           {
+            "version": "9.3(8)",
+            "status": "affected"
+           }
+          ]
+         }
+        ],
+        "metrics": [
+         {
+          "cvssV3_1": {
+           "version": "3.1",
+           "baseScore": 10,
+           "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
+          }
+         }
+        ],
+        "references": [
+         {
+          "url": "https://example.org/csaf/cisco-sa-test-1"
+         },
+         {
+          "url": "https://example.org/cve-only"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "csaf",
+     "document": {
+      "document": {
+       "category": "csaf_security_advisory",
+       "csaf_version": "2.0",
+       "title": "Vulnerabilities in web UI of Cisco IOS XE Software",
+       "publisher": {
+        "category": "vendor",
+        "name": "Cisco",
+        "namespace": "https://cisco.com"
+       },
+       "references": [
+        {
+         "category": "self",
+         "summary": "Advisory",
+         "url": "https://example.org/csaf/cisco-sa-test-1"
+        },
+        {
+         "category": "external",
+         "summary": "Blog",
+         "url": "https://example.org/blog"
+        }
+       ],
+       "tracking": {
+        "id": "cisco-sa-test-1",
+        "initial_release_date": "2026-01-10T15:00:00+00:00",
+        "current_release_date": "2026-01-20T15:44:28+00:00",
+        "status": "final",
+        "version": "1.2.0"
+       }
+      },
+      "product_tree": {
+       "branches": [
+        {
+         "category": "vendor",
+         "name": "Cisco",
+         "branches": [
+          {
+           "category": "product_family",
+           "name": "Cisco IOS XE Software",
+           "branches": [
+            {
+             "category": "product_version",
+             "name": "17.9",
+             "branches": [
+              {
+               "category": "service_pack",
+               "name": "17.9.4a",
+               "product": {
+                "name": "17.9.4a",
+                "product_id": "P1"
+               }
+              },
+              {
+               "category": "service_pack",
+               "name": "17.9.5",
+               "product": {
+                "name": "17.9.5",
+                "product_id": "P2"
+               }
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "category": "product_family",
+           "name": "Cisco Unknown Software",
+           "branches": [
+            {
+             "category": "product_version",
+             "name": "1.0",
+             "product": {
+              "name": "1.0",
+              "product_id": "P3"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      "vulnerabilities": [
+       {
+        "cve": "CVE-1999-90020",
+        "title": "Web UI privilege escalation",
+        "ids": [
+         {
+          "system_name": "Cisco Bug ID",
+          "text": "CSCxx00001"
+         }
+        ],
+        "cwe": {
+         "id": "CWE-420",
+         "name": "Unprotected Alternate Channel"
+        },
+        "product_status": {
+         "known_affected": [
+          "P1",
+          "P3"
+         ],
+         "fixed": [
+          "P2"
+         ]
+        },
+        "scores": [
+         {
+          "cvss_v3": {
+           "version": "3.1",
+           "baseScore": 10.0,
+           "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
+          },
+          "products": [
+           "P1"
+          ]
+         },
+         {
+          "cvss_v3": {
+           "version": "3.1",
+           "baseScore": 10.0,
+           "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
+          },
+          "products": [
+           "P3"
+          ]
+         }
+        ],
+        "remediations": [
+         {
+          "category": "vendor_fix",
+          "details": "Software updates are available.",
+          "product_ids": [
+           "P1"
+          ],
+          "url": "https://example.org/software"
+         },
+         {
+          "category": "workaround",
+          "details": "Disable the HTTP server.",
+          "product_ids": [
+           "P1"
+          ]
+         }
+        ]
+       },
+       {
+        "cve": "CVE-1999-90021",
+        "title": "Not about known platforms",
+        "product_status": {
+         "known_affected": [
+          "P3"
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "problems": 0,
+   "records": [
+    {
+     "id": "CVE-1999-90020",
+     "rev": 29488691,
+     "title": "Web UI privilege escalation",
+     "published": "2026-01-10T15:00:00Z",
+     "modified": "2026-01-25T06:11:52Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "csaf",
+       "ref": "cisco-sa-test-1",
+       "assigner": "Cisco",
+       "url": "https://example.org/csaf/cisco-sa-test-1"
+      },
+      {
+       "id": "s2",
+       "type": "cve5",
+       "ref": "CVE-1999-90020",
+       "assigner": "cisco",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90020"
+      },
+      {
+       "id": "s3",
+       "type": "nvd",
+       "ref": "CVE-1999-90020",
+       "url": "https://nvd.nist.gov/vuln/detail/CVE-1999-90020"
+      }
+     ],
+     "aliases": [
+      "cisco-sa-test-1",
+      "CSCxx00001"
+     ],
+     "cvss": [
+      {
+       "version": "3.1",
+       "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+       "score": 10.0,
+       "source": "vendor"
+      },
+      {
+       "version": "3.1",
+       "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+       "score": 10.0,
+       "source": "cna"
+      },
+      {
+       "version": "3.1",
+       "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "score": 9.8,
+       "source": "nvd"
+      }
+     ],
+     "cwe": [
+      "CWE-420",
+      "CWE-78"
+     ],
+     "references": [
+      {
+       "url": "https://example.org/csaf/cisco-sa-test-1",
+       "type": "advisory"
+      },
+      {
+       "url": "https://example.org/blog",
+       "type": "other"
+      },
+      {
+       "url": "https://example.org/cve-only",
+       "type": "other"
+      },
+      {
+       "url": "https://example.org/nvd-only",
+       "type": "report"
+      }
+     ],
+     "remediation": {
+      "summary": "Software updates are available.",
+      "has_workaround": true,
+      "links": [
+       "https://example.org/software"
+      ]
+     },
+     "affects": [
+      {
+       "aid": "ios-xe",
+       "platform": "ios-xe",
+       "quality": "vendor-csaf",
+       "source": "s1",
+       "versions": [
+        "17.9.4a"
+       ],
+       "fixed_in": [
+        "17.9.5"
+       ]
+      },
+      {
+       "aid": "nx-os",
+       "platform": "nx-os",
+       "quality": "vendor-cna",
+       "source": "s2",
+       "versions": [
+        "9.3(8)"
+       ]
+      },
+      {
+       "aid": "routeros",
+       "platform": "routeros",
+       "quality": "nvd",
+       "source": "s3",
+       "ranges": [
+        {
+         "fixed": "7.1"
+        }
+       ],
+       "fixed_in": [
+        "7.1"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CSAF document of a third party, platform from additional product map: version range, version that is not affected, product made by a relationship, product without version, vulnerabilities without CVE ID",
+   "map": {
+    "vendors": [
+     {
+      "id": "acme",
+      "name": "Acme",
+      "aliases": [
+       "Acme Corporation"
+      ],
+      "snmp_pen": [
+       99999
+      ],
+      "cna": [
+       "acme"
+      ]
+     }
+    ],
+    "platforms": [
+     {
+      "id": "acme-os",
+      "vendor": "acme",
+      "name": "Acme OS",
+      "scheme": "intdot"
+     }
+    ],
+    "products": [
+     {
+      "platform": "acme-os",
+      "names": [
+       "Acme OS*"
+      ],
+      "cpe": [
+       "acme:acme_os"
+      ]
+     }
+    ]
+   },
+   "sources": [
+    {
+     "type": "csaf",
+     "document": {
+      "document": {
+       "category": "csaf_vex",
+       "csaf_version": "2.0",
+       "title": "Acme advisory",
+       "publisher": {
+        "category": "coordinator",
+        "name": "Some CERT",
+        "namespace": "https://example.org"
+       },
+       "tracking": {
+        "id": "ACME-SA-1",
+        "initial_release_date": "2026-04-01T00:00:00.000Z",
+        "current_release_date": "2026-04-02T00:00:00.000Z"
+       }
+      },
+      "product_tree": {
+       "branches": [
+        {
+         "category": "vendor",
+         "name": "Acme Corporation",
+         "branches": [
+          {
+           "category": "product_name",
+           "name": "Acme OS for routers",
+           "branches": [
+            {
+             "category": "product_version_range",
+             "name": "vers:intdot/>=3.1.0|<3.1.5",
+             "product": {
+              "name": "Acme OS >= 3.1.0 < 3.1.5",
+              "product_id": "A"
+             }
+            },
+            {
+             "category": "product_version",
+             "name": "2.9.0",
+             "product": {
+              "name": "Acme OS 2.9.0",
+              "product_id": "B"
+             }
+            }
+           ]
+          },
+          {
+           "category": "product_name",
+           "name": "Router 100",
+           "product": {
+            "name": "Router 100",
+            "product_id": "HW"
+           }
+          }
+         ]
+        }
+       ],
+       "full_product_names": [
+        {
+         "name": "Acme OS (any version)",
+         "product_id": "C",
+         "product_identification_helper": {
+          "cpe": "cpe:2.3:o:acme:acme_os:*:*:*:*:*:*:*:*"
+         }
+        }
+       ],
+       "relationships": [
+        {
+         "category": "installed_on",
+         "product_reference": "A",
+         "relates_to_product_reference": "HW",
+         "full_product_name": {
+          "name": "Acme OS on Router 100",
+          "product_id": "A-on-HW"
+         }
+        }
+       ]
+      },
+      "vulnerabilities": [
+       {
+        "title": "First",
+        "product_status": {
+         "known_affected": [
+          "A-on-HW"
+         ],
+         "known_not_affected": [
+          "B"
+         ]
+        }
+       },
+       {
+        "product_status": {
+         "known_affected": [
+          "B",
+          "HW"
+         ],
+         "under_investigation": [
+          "A"
+         ]
+        }
+       },
+       {
+        "title": "Third",
+        "product_status": {
+         "last_affected": [
+          "C"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "type": "csaf",
+     "document": {
+      "document": {
+       "title": "No tracking"
+      }
+     }
+    }
+   ],
+   "problems": 0,
+   "invalid": 1,
+   "records": [
+    {
+     "id": "ACME-SA-1-1",
+     "rev": 29584800,
+     "title": "First",
+     "published": "2026-04-01T00:00:00Z",
+     "modified": "2026-04-02T00:00:00Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "csaf",
+       "ref": "ACME-SA-1",
+       "assigner": "Some CERT"
+      }
+     ],
+     "aliases": [
+      "ACME-SA-1"
+     ],
+     "affects": [
+      {
+       "aid": "acme-os",
+       "platform": "acme-os",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "ranges": [
+        {
+         "introduced": "3.1.0",
+         "fixed": "3.1.5"
+        }
+       ],
+       "fixed_in": [
+        "3.1.5"
+       ]
+      },
+      {
+       "aid": "acme-os:not-affected",
+       "platform": "acme-os",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "status": "not_affected",
+       "versions": [
+        "2.9.0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ACME-SA-1-2",
+     "rev": 29584800,
+     "title": "Acme advisory",
+     "published": "2026-04-01T00:00:00Z",
+     "modified": "2026-04-02T00:00:00Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "csaf",
+       "ref": "ACME-SA-1",
+       "assigner": "Some CERT"
+      }
+     ],
+     "aliases": [
+      "ACME-SA-1"
+     ],
+     "affects": [
+      {
+       "aid": "acme-os",
+       "platform": "acme-os",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "versions": [
+        "2.9.0"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ACME-SA-1-3",
+     "rev": 29584800,
+     "title": "Third",
+     "published": "2026-04-01T00:00:00Z",
+     "modified": "2026-04-02T00:00:00Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "csaf",
+       "ref": "ACME-SA-1",
+       "assigner": "Some CERT"
+      }
+     ],
+     "aliases": [
+      "ACME-SA-1"
+     ],
+     "affects": [
+      {
+       "aid": "acme-os",
+       "platform": "acme-os",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "ranges": [
+        {}
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "NVD records: versions and ranges of CPE names, hardware is not taken, platforms without order of versions are not taken",
+   "sources": [
+    {
+     "type": "nvd",
+     "document": {
+      "vulnerabilities": [
+       {
+        "cve": {
+         "id": "CVE-1999-90030",
+         "vulnStatus": "Modified",
+         "published": "2026-05-01T00:00:00.000",
+         "lastModified": "2026-05-02T00:00:00.000",
+         "descriptions": [
+          {
+           "lang": "es",
+           "value": "No."
+          },
+          {
+           "lang": "en",
+           "value": "Denial of service in the command line interface."
+          }
+         ],
+         "configurations": [
+          {
+           "operator": "AND",
+           "nodes": [
+            {
+             "operator": "OR",
+             "negate": false,
+             "cpeMatch": [
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:juniper:junos:21.4:r3-s5:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:juniper:junos:21.2:-:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:juniper:junos:20.4:*:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:hpe:arubaos-cx:*:*:*:*:*:*:*:*",
+               "versionEndIncluding": "10.10.1180"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:hpe:arubaos-cx:*:*:*:*:*:*:*:*",
+               "versionStartIncluding": "10.13.0000",
+               "versionEndIncluding": "10.13.1180"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:arubanetworks:aos-cx:*:*:*:*:*:*:*:*",
+               "versionStartExcluding": "10.14.0000",
+               "versionEndExcluding": "10.14.1070"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:hpe:arubaos-cx:10.18.0001:*:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:mikrotik:routeros:7.1:rc3:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:mikrotik:routeros:-:*:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:hp:integrated_lights-out_4_firmware:2.61b:*:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:cisco:ios:15.2\\(4\\)e10:*:*:*:*:*:*:*"
+              },
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:a:other:product:1.0:*:*:*:*:*:*:*"
+              }
+             ]
+            },
+            {
+             "operator": "OR",
+             "negate": false,
+             "cpeMatch": [
+              {
+               "vulnerable": false,
+               "criteria": "cpe:2.3:h:hpe:aruba_cx_10000-48y6c_\\(r8p13a\\):-:*:*:*:*:*:*:*"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "cve": {
+         "id": "CVE-1999-90031",
+         "vulnStatus": "Rejected",
+         "configurations": [
+          {
+           "nodes": [
+            {
+             "cpeMatch": [
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:o:juniper:junos:21.4:r1:*:*:*:*:*:*"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "cve": {
+         "id": "CVE-1999-90032",
+         "vulnStatus": "Analyzed",
+         "configurations": [
+          {
+           "nodes": [
+            {
+             "cpeMatch": [
+              {
+               "vulnerable": true,
+               "criteria": "cpe:2.3:a:other:product:1.0:*:*:*:*:*:*:*"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "other": {}
+       }
+      ]
+     }
+    },
+    {
+     "type": "nvd",
+     "document": {
+      "not": "NVD"
+     }
+    }
+   ],
+   "problems": 1,
+   "invalid": 2,
+   "records": [
+    {
+     "id": "CVE-1999-90030",
+     "rev": 29628000,
+     "title": "Denial of service in the command line interface.",
+     "published": "2026-05-01T00:00:00Z",
+     "modified": "2026-05-02T00:00:00Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "nvd",
+       "ref": "CVE-1999-90030",
+       "url": "https://nvd.nist.gov/vuln/detail/CVE-1999-90030"
+      }
+     ],
+     "affects": [
+      {
+       "aid": "aoscx",
+       "platform": "aoscx",
+       "quality": "nvd",
+       "source": "s1",
+       "ranges": [
+        {
+         "last_affected": "10.10.1180"
+        },
+        {
+         "introduced": "10.13.0000",
+         "last_affected": "10.13.1180"
+        },
+        {
+         "introduced": "10.14.0000",
+         "fixed": "10.14.1070"
+        }
+       ],
+       "versions": [
+        "10.18.0001"
+       ],
+       "fixed_in": [
+        "10.14.1070"
+       ]
+      },
+      {
+       "aid": "junos",
+       "platform": "junos",
+       "quality": "nvd",
+       "source": "s1",
+       "versions": [
+        "21.4R3-S5",
+        "21.2R1"
+       ],
+       "ranges": [
+        {
+         "introduced": "20.4R1",
+         "fixed": "20.5R1"
+        }
+       ]
+      },
+      {
+       "aid": "routeros",
+       "platform": "routeros",
+       "quality": "nvd",
+       "source": "s1",
+       "versions": [
+        "7.1rc3"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "CSAF document of a third party and CVE record of the vendor: source that is read first does not win over a source of better quality; platform that only the first source has is taken from it",
+   "sources": [
+    {
+     "type": "csaf",
+     "document": {
+      "document": {
+       "category": "csaf_security_advisory",
+       "csaf_version": "2.0",
+       "title": "Republished advisory",
+       "publisher": {
+        "category": "coordinator",
+        "name": "Some CERT",
+        "namespace": "https://example.org"
+       },
+       "tracking": {
+        "id": "CERT-2026-1",
+        "initial_release_date": "2026-06-01T00:00:00Z",
+        "current_release_date": "2026-06-01T00:00:00Z"
+       }
+      },
+      "product_tree": {
+       "branches": [
+        {
+         "category": "vendor",
+         "name": "Juniper Networks",
+         "branches": [
+          {
+           "category": "product_name",
+           "name": "Junos OS",
+           "branches": [
+            {
+             "category": "product_version_range",
+             "name": "vers:generic/<21.4R3",
+             "product": {
+              "name": "Junos OS < 21.4R3",
+              "product_id": "J"
+             }
+            }
+           ]
+          },
+          {
+           "category": "product_name",
+           "name": "Junos OS Evolved",
+           "branches": [
+            {
+             "category": "product_version_range",
+             "name": "vers:generic/<21.4R3-EVO",
+             "product": {
+              "name": "Junos OS Evolved < 21.4R3",
+              "product_id": "E"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      "vulnerabilities": [
+       {
+        "cve": "CVE-1999-90040",
+        "product_status": {
+         "known_affected": [
+          "J",
+          "E"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90040",
+       "assignerShortName": "juniper",
+       "state": "PUBLISHED",
+       "datePublished": "2026-06-02T00:00:00.000Z",
+       "dateUpdated": "2026-06-03T00:00:00.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "Title of the CVE record",
+        "affected": [
+         {
+          "vendor": "Juniper Networks",
+          "product": "Junos OS",
+          "defaultStatus": "unaffected",
+          "versions": [
+           {
+            "version": "21.4",
+            "lessThan": "21.4R3-S2",
+            "status": "affected"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "problems": 0,
+   "records": [
+    {
+     "id": "CVE-1999-90040",
+     "rev": 29674080,
+     "title": "Republished advisory",
+     "published": "2026-06-01T00:00:00Z",
+     "modified": "2026-06-03T00:00:00Z",
+     "sources": [
+      {
+       "id": "s1",
+       "type": "csaf",
+       "ref": "CERT-2026-1",
+       "assigner": "Some CERT"
+      },
+      {
+       "id": "s2",
+       "type": "cve5",
+       "ref": "CVE-1999-90040",
+       "assigner": "juniper",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90040"
+      }
+     ],
+     "aliases": [
+      "CERT-2026-1"
+     ],
+     "affects": [
+      {
+       "aid": "junos",
+       "platform": "junos",
+       "quality": "vendor-cna",
+       "source": "s2",
+       "ranges": [
+        {
+         "introduced": "21.4R1",
+         "fixed": "21.4R3-S2"
+        }
+       ],
+       "fixed_in": [
+        "21.4R3-S2"
+       ]
+      },
+      {
+       "aid": "junos-evo",
+       "platform": "junos-evo",
+       "quality": "third-party-cna",
+       "source": "s1",
+       "ranges": [
+        {
+         "fixed": "21.4R3"
+        }
+       ],
+       "fixed_in": [
+        "21.4R3"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "enrichment": [
+  {
+   "name": "All vulnerabilities of the sources",
+   "kev": {
+    "title": "Catalog",
+    "catalogVersion": "2026.12.11",
+    "count": 3,
+    "vulnerabilities": [
+     {
+      "cveID": "CVE-1999-90001",
+      "dateAdded": "2026-07-15",
+      "dueDate": "2026-08-05",
+      "knownRansomwareCampaignUse": "Known"
+     },
+     {
+      "cveID": "CVE-1999-90003",
+      "dateAdded": "2026-07-16",
+      "dueDate": "",
+      "knownRansomwareCampaignUse": "Unknown"
+     },
+     {
+      "cveID": "CVE-1999-99999",
+      "dateAdded": "2026-07-17",
+      "dueDate": "2026-08-07",
+      "knownRansomwareCampaignUse": "Unknown"
+     }
+    ]
+   },
+   "epss": "#model_version:v2026.06.15,score_date:2026-12-14T12:00:20Z\ncve,epss,percentile\nCVE-1999-90001,0.9412,0.998\r\nCVE-1999-90002,4e-05,0.0011\n\nCVE-1999-88888,0.5,0.5\n",
+   "filter": null,
+   "kev_count": 3,
+   "epss_count": 3,
+   "records": [
+    {
+     "id": "CVE-1999-88888",
+     "epss": {
+      "date": "2026-12-14",
+      "score": 0.5,
+      "percentile": 0.5
+     }
+    },
+    {
+     "id": "CVE-1999-90001",
+     "kev": {
+      "added": "2026-07-15",
+      "due": "2026-08-05",
+      "ransomware": true
+     },
+     "epss": {
+      "date": "2026-12-14",
+      "score": 0.9412,
+      "percentile": 0.998
+     }
+    },
+    {
+     "id": "CVE-1999-90002",
+     "epss": {
+      "date": "2026-12-14",
+      "score": 4e-05,
+      "percentile": 0.0011
+     }
+    },
+    {
+     "id": "CVE-1999-90003",
+     "kev": {
+      "added": "2026-07-16",
+      "ransomware": false
+     }
+    },
+    {
+     "id": "CVE-1999-99999",
+     "kev": {
+      "added": "2026-07-17",
+      "due": "2026-08-07",
+      "ransomware": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "Only vulnerabilities that have records",
+   "kev": {
+    "title": "Catalog",
+    "catalogVersion": "2026.12.11",
+    "count": 3,
+    "vulnerabilities": [
+     {
+      "cveID": "CVE-1999-90001",
+      "dateAdded": "2026-07-15",
+      "dueDate": "2026-08-05",
+      "knownRansomwareCampaignUse": "Known"
+     },
+     {
+      "cveID": "CVE-1999-90003",
+      "dateAdded": "2026-07-16",
+      "dueDate": "",
+      "knownRansomwareCampaignUse": "Unknown"
+     },
+     {
+      "cveID": "CVE-1999-99999",
+      "dateAdded": "2026-07-17",
+      "dueDate": "2026-08-07",
+      "knownRansomwareCampaignUse": "Unknown"
+     }
+    ]
+   },
+   "epss": "#model_version:v2026.06.15,score_date:2026-12-14T12:00:20Z\ncve,epss,percentile\nCVE-1999-90001,0.9412,0.998\r\nCVE-1999-90002,4e-05,0.0011\n\nCVE-1999-88888,0.5,0.5\n",
+   "filter": [
+    "CVE-1999-90002",
+    "CVE-1999-90003"
+   ],
+   "kev_count": 3,
+   "epss_count": 3,
+   "records": [
+    {
+     "id": "CVE-1999-90002",
+     "epss": {
+      "date": "2026-12-14",
+      "score": 4e-05,
+      "percentile": 0.0011
+     }
+    },
+    {
+     "id": "CVE-1999-90003",
+     "kev": {
+      "added": "2026-07-16",
+      "ransomware": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "Scores without date and percentile",
+   "epss": "cve,epss,percentile\nCVE-1999-90001,1\n",
+   "filter": null,
+   "epss_count": 1,
+   "records": [
+    {
+     "id": "CVE-1999-90001",
+     "epss": {
+      "score": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "Catalog entry without date",
+   "kev": {
+    "vulnerabilities": [
+     {
+      "cveID": "CVE-1999-90001",
+      "dateAdded": "15.07.2026"
+     }
+    ]
+   },
+   "filter": null,
+   "error": true
+  },
+  {
+   "name": "Catalog entry with text in place of vulnerability ID",
+   "kev": {
+    "vulnerabilities": [
+     {
+      "cveID": "CVE-1999-1\",\"x\":\"",
+      "dateAdded": "2026-07-15"
+     }
+    ]
+   },
+   "filter": null,
+   "error": true
+  },
+  {
+   "name": "Not a catalog",
+   "kev": {
+    "cves": []
+   },
+   "filter": null,
+   "error": true
+  },
+  {
+   "name": "Score that is not a number",
+   "epss": "cve,epss,percentile\nCVE-1999-90001,high,0.5\n",
+   "filter": null,
+   "error": true
+  },
+  {
+   "name": "Score above one",
+   "epss": "cve,epss,percentile\nCVE-1999-90001,1.5,0.5\n",
+   "filter": null,
+   "error": true
+  },
+  {
+   "name": "File without scores",
+   "epss": "#model_version:v1,score_date:2026-12-14T12:00:20Z\ncve,epss,percentile\n",
+   "filter": null,
+   "error": true
+  }
+ ]
+}

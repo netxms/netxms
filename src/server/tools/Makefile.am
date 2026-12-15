@@ -35,8 +35,11 @@ nxap_nxap_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I
 nxap_nxap_LDFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include @EXEC_LDFLAGS@
 nxap_nxap_LDADD = $(COMMON_LDADD)
 
-nxbundle_nxbundle_SOURCES = nxbundle/nxbundle.cpp
-nxbundle_nxbundle_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
+nxbundle_nxbundle_SOURCES = nxbundle/build.cpp nxbundle/csaf.cpp nxbundle/cve5.cpp nxbundle/enrich.cpp nxbundle/ingest.cpp nxbundle/nvd.cpp \
+	nxbundle/nxbundle.cpp nxbundle/productmap.cpp nxbundle/versions.cpp \
+	../assess/advisory.cpp ../assess/config_dialects.cpp ../assess/enrichment.cpp ../assess/evaluator.cpp ../assess/matching.cpp \
+	../assess/policy.cpp ../assess/rules.cpp
+nxbundle_nxbundle_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build -I@top_srcdir@/src/server/assess
 nxbundle_nxbundle_LDFLAGS = @EXEC_LDFLAGS@
 nxbundle_nxbundle_LDADD = $(COMMON_LDADD)
 if USE_INTERNAL_JANSSON
