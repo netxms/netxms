@@ -310,6 +310,17 @@ public:
 };
 
 /**
+ * State of encryption setup in client and mobile device sessions. Setup can be done only once per session.
+ */
+enum class EncryptionSetupState
+{
+   NONE,             // Setup was not requested
+   WAITING_FOR_KEY,  // Session key requested from client
+   KEY_RECEIVED,     // Session key received and being processed
+   COMPLETED         // Setup completed (successfully or not)
+};
+
+/**
  * Mobile device session
  */
 class NXCORE_EXPORTABLE MobileDeviceSession
@@ -326,6 +337,8 @@ private:
 	TCHAR m_hostName[256]; // IP address of name of conneced host in textual form
    TCHAR m_userName[MAX_SESSION_NAME];   // String in form login_name@host
    TCHAR m_clientInfo[96];  // Client app info string
+   Mutex m_encryptionLock;  // Protects encryption context and encryption setup state
+   EncryptionSetupState m_encryptionSetupState;
    uint32_t m_encryptionRqId;
    uint32_t m_encryptionResult;
    Condition m_condEncryptionSetup;
@@ -344,6 +357,8 @@ private:
    void updateDeviceStatus(NXCPMessage *request);
    void pushData(NXCPMessage *request);
 
+   shared_ptr<NXCPEncryptionContext> getEncryptionContext() const { return GetAttributeWithLock(m_encryptionContext, m_encryptionLock); }
+
 public:
    MobileDeviceSession(SOCKET hSocket, const InetAddress& addr);
    ~MobileDeviceSession();
@@ -359,7 +374,11 @@ public:
 	const TCHAR *getHostName() const { return m_hostName; }
    uint32_t getUserId() const { return m_userId; }
    bool isAuthenticated() const { return m_authenticated; }
-   int getCipher() const { return (m_encryptionContext == nullptr) ? -1 : m_encryptionContext->getCipher(); }
+   int getCipher() const
+   {
+      shared_ptr<NXCPEncryptionContext> ctx = getEncryptionContext();
+      return (ctx == nullptr) ? -1 : ctx->getCipher();
+   }
 };
 
 /**
@@ -571,17 +590,6 @@ struct LoginInfo;
 class NXCORE_EXPORTABLE ClientSession : public GenericClientSession, public TcpProxyCallback
 {
 private:
-   /**
-    * State of encryption setup. Setup can be done only once per session.
-    */
-   enum class EncryptionSetupState
-   {
-      NONE,             // Setup was not requested
-      WAITING_FOR_KEY,  // Session key requested from client
-      KEY_RECEIVED,     // Session key received, socket reading suspended until key is processed
-      COMPLETED         // Setup completed (successfully or not)
-   };
-
    SOCKET m_socket;
    BackgroundSocketPollerHandle *m_socketPoller;
    SocketMessageReceiver *m_messageReceiver;

@@ -46,7 +46,7 @@ void UnregisterMobileDeviceSession(int id);
 /**
  * Mobile device session class constructor
  */
-MobileDeviceSession::MobileDeviceSession(SOCKET hSocket, const InetAddress& addr) : m_condEncryptionSetup(false)
+MobileDeviceSession::MobileDeviceSession(SOCKET hSocket, const InetAddress& addr) : m_encryptionLock(MutexType::FAST), m_condEncryptionSetup(false)
 {
    m_socket = hSocket;
    m_id = -1;
@@ -56,6 +56,7 @@ MobileDeviceSession::MobileDeviceSession(SOCKET hSocket, const InetAddress& addr
 	_tcscpy(m_clientInfo, _T("n/a"));
    m_userId = INVALID_INDEX;
 	m_deviceObjectId = 0;
+   m_encryptionSetupState = EncryptionSetupState::NONE;
    m_encryptionRqId = 0;
    m_encryptionResult = 0;
    m_refCount = 0;
@@ -131,14 +132,33 @@ void MobileDeviceSession::readThread()
 
       TCHAR szBuffer[256];
       debugPrintf(6, _T("Received message %s"), NXCPMessageCodeName(msg->getCode(), szBuffer));
-      if ((msg->getCode() == CMD_SESSION_KEY) && (msg->getId() == m_encryptionRqId))
+      if (msg->getCode() == CMD_SESSION_KEY)
       {
-         NXCPEncryptionContext *encryptionContext = nullptr;
-         m_encryptionResult = SetupEncryptionContext(msg, &encryptionContext, nullptr, g_serverKey, NXCP_VERSION);
-         m_encryptionContext = shared_ptr<NXCPEncryptionContext>(encryptionContext);
-         receiver.setEncryptionContext(m_encryptionContext);
-         m_condEncryptionSetup.set();
-         m_encryptionRqId = 0;
+         // Session key is accepted only as response to key request sent by setupEncryption(). It is processed
+         // on this thread, so messages following it are read after encryption context is set.
+         m_encryptionLock.lock();
+         bool accepted = (m_encryptionSetupState == EncryptionSetupState::WAITING_FOR_KEY) && (msg->getId() == m_encryptionRqId);
+         if (accepted)
+            m_encryptionSetupState = EncryptionSetupState::KEY_RECEIVED;
+         m_encryptionLock.unlock();
+         if (accepted)
+         {
+            NXCPEncryptionContext *encryptionContext = nullptr;
+            m_encryptionResult = SetupEncryptionContext(msg, &encryptionContext, nullptr, g_serverKey, NXCP_VERSION);
+            if (encryptionContext != nullptr)
+            {
+               shared_ptr<NXCPEncryptionContext> ctx(encryptionContext);
+               m_encryptionLock.lock();
+               m_encryptionContext = ctx;
+               m_encryptionLock.unlock();
+               receiver.setEncryptionContext(ctx);
+            }
+            m_condEncryptionSetup.set();
+         }
+         else
+         {
+            debugPrintf(5, _T("Unexpected message CMD_SESSION_KEY ignored"));
+         }
          delete msg;
       }
       else if (msg->getCode() == CMD_KEEPALIVE)
@@ -252,9 +272,10 @@ void MobileDeviceSession::sendMessage(const NXCPMessage& msg)
    }
 
    bool success;
-   if (m_encryptionContext != nullptr)
+   shared_ptr<NXCPEncryptionContext> encryptionContext = getEncryptionContext();
+   if (encryptionContext != nullptr)
    {
-      NXCP_ENCRYPTED_MESSAGE *encryptedMsg = m_encryptionContext->encryptMessage(rawMsg);
+      NXCP_ENCRYPTED_MESSAGE *encryptedMsg = encryptionContext->encryptMessage(rawMsg);
       if (encryptedMsg != nullptr)
       {
          success = (SendEx(m_socket, (char *)encryptedMsg, ntohl(encryptedMsg->size), 0, &m_mutexSocketWrite) == (int)ntohl(encryptedMsg->size));
@@ -451,24 +472,42 @@ void MobileDeviceSession::login(const NXCPMessage& request)
  */
 void MobileDeviceSession::setupEncryption(NXCPMessage *request)
 {
-   NXCPMessage msg;
+   NXCPMessage msg(CMD_REQUEST_COMPLETED, request->getId());
 
-	m_encryptionRqId = request->getId();
-   m_encryptionResult = RCC_TIMEOUT;
+   m_encryptionLock.lock();
+   if (m_encryptionSetupState != EncryptionSetupState::NONE)
+   {
+      m_encryptionLock.unlock();
+      debugPrintf(4, _T("Repeated encryption setup request rejected"));
+      msg.setField(VID_RCC, RCC_OUT_OF_STATE_REQUEST);
+      sendMessage(msg);
+      return;
+   }
+   m_encryptionSetupState = EncryptionSetupState::WAITING_FOR_KEY;
+   m_encryptionRqId = request->getId();
+   m_encryptionLock.unlock();
 
    // Send request for session key
 	PrepareKeyRequestMsg(&msg, g_serverKey, request->getFieldAsUInt16(VID_USE_X509_KEY_FORMAT) != 0);
-	msg.setId(request->getId());
    sendMessage(msg);
    msg.deleteAllFields();
 
    // Wait for encryption setup
-   m_condEncryptionSetup.wait(30000);
+   bool completed = m_condEncryptionSetup.wait(30000);
+
+   m_encryptionLock.lock();
+   bool keyReceived = (m_encryptionSetupState == EncryptionSetupState::KEY_RECEIVED);
+   m_encryptionSetupState = EncryptionSetupState::COMPLETED;
+   m_encryptionLock.unlock();
+
+   // Key can be received just after timeout. Reading thread that has received it always sets condition
+   // after processing it, so waiting here is not limited.
+   if (keyReceived && !completed)
+      m_condEncryptionSetup.wait();
 
    // Send response
    msg.setCode(CMD_REQUEST_COMPLETED);
-	msg.setId(request->getId());
-   msg.setField(VID_RCC, m_encryptionResult);
+   msg.setField(VID_RCC, keyReceived ? m_encryptionResult : RCC_TIMEOUT);
    sendMessage(msg);
 }
 
