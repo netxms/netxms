@@ -164,13 +164,15 @@ public class MarkdownViewer extends Composite
          {
             Parser parser = Parser.builder().extensions(extensions).build();
             Node document = parser.parse(this.text);
-            HtmlRenderer renderer = HtmlRenderer.builder().extensions(extensions).build();
+            // Raw HTML in source is shown as text; URLs of links and images with schemes other than http, https, mailto and data are dropped
+            HtmlRenderer renderer = HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build();
             html = htmlHeader + renderer.render(document) + "</div></body></html>";
          }
          catch(Exception e)
          {
             logger.error("Exception in Markdown renderer", e);
-            html = htmlHeader + "<div class=\"notification notification-error\">Markdown rendering error</div><div>Original document source:</div><code>" + this.text.replace("\n", "<br/>") +
+            html = htmlHeader + "<div class=\"notification notification-error\">Markdown rendering error</div><div>Original document source:</div><code>" +
+                  this.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>") +
                   "</code></div></body></html>";
          }
          browser.setText(html);
