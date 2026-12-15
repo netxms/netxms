@@ -187,21 +187,13 @@ static void ImageLibraryDeleteCallback(ClientSession *pSession, void *context)
  */
 void ClientSession::socketPollerCallback(BackgroundSocketPollResult pollResult, SOCKET hSocket, ClientSession *session)
 {
-   if (!(session->getFlags() & CSF_TERMINATE_REQUESTED))
+   if (pollResult == BackgroundSocketPollResult::SUCCESS)
    {
-      if (pollResult == BackgroundSocketPollResult::SUCCESS)
-      {
-         if (session->readSocket() && !(session->getFlags() & CSF_TERMINATE_REQUESTED))
-         {
-            session->m_socketPoller->poller.poll(hSocket, 900000, socketPollerCallback, session);
-            return;
-         }
-      }
-      else
-      {
-         session->debugPrintf(5, _T("Socket poll error (%d)"), static_cast<int>(pollResult));
-      }
+      session->readSocketAndWait();
+      return;
    }
+   if (!(session->getFlags() & CSF_TERMINATE_REQUESTED))
+      session->debugPrintf(5, _T("Socket poll error (%d)"), static_cast<int>(pollResult));
    ThreadPoolExecute(g_clientThreadPool, terminate, session);
 }
 
@@ -218,7 +210,7 @@ void ClientSession::terminate(ClientSession *session)
 /**
  * Client session class constructor
  */
-ClientSession::ClientSession(SOCKET hSocket, const InetAddress& addr) : m_downloadFileMap(Ownership::True), m_condEncryptionSetup(false),
+ClientSession::ClientSession(SOCKET hSocket, const InetAddress& addr) : m_downloadFileMap(Ownership::True), m_encryptionLock(MutexType::FAST), m_condEncryptionSetup(false),
          m_subscriptions(true), m_subscriptionLock(MutexType::FAST), m_tcpProxyConnections(0, 16, Ownership::True),
          m_pendingObjectNotificationsLock(MutexType::FAST), m_scriptExecutorsLock(MutexType::FAST)
 {
@@ -244,8 +236,10 @@ ClientSession::ClientSession(SOCKET hSocket, const InetAddress& addr) : m_downlo
    m_eppChainId = 0;
    m_eppBaseVersion = 0;
    m_refCount = 0;
+   m_encryptionSetupState = EncryptionSetupState::NONE;
    m_encryptionRqId = 0;
-   m_encryptionResult = 0;
+   m_sessionKeyMessage = nullptr;
+   m_socketReadSuspended = false;
 	m_console = nullptr;
    m_loginTime = time(nullptr);
    m_soundFileTypes.add(_T("wav"));
@@ -278,6 +272,7 @@ ClientSession::~ClientSession() noexcept
    if (m_socketPoller != nullptr)
       InterlockedDecrement(&m_socketPoller->usageCount);
    delete m_messageReceiver;
+   delete m_sessionKeyMessage;
    if (m_socket != INVALID_SOCKET)
    {
       shutdown(m_socket, SHUT_RDWR);
@@ -433,9 +428,33 @@ static EnumerationCallbackResult CloseDataCollectionConfiguration(const uint32_t
 bool ClientSession::readSocket()
 {
    MessageReceiverResult result = readMessage(true);
-   while(result == MSGRECV_SUCCESS)
+   while((result == MSGRECV_SUCCESS) && !m_socketReadSuspended)
       result = readMessage(false);
-   return (result == MSGRECV_WANT_READ) || (result == MSGRECV_WANT_WRITE);
+   return (result == MSGRECV_SUCCESS) || (result == MSGRECV_WANT_READ) || (result == MSGRECV_WANT_WRITE);
+}
+
+/**
+ * Read available messages from socket and wait for more data, or terminate session on error. Called from socket
+ * poller callback, and from encryption setup thread when it resumes reading after processing session key.
+ */
+void ClientSession::readSocketAndWait()
+{
+   if (!(getFlags() & CSF_TERMINATE_REQUESTED) && readSocket())
+   {
+      if (m_socketReadSuspended)
+      {
+         // Session key received: encryption setup thread processes it on thread pool, sets encryption
+         // context for message receiver, and then continues reading from socket
+         m_condEncryptionSetup.set();
+         return;
+      }
+      if (!(getFlags() & CSF_TERMINATE_REQUESTED))
+      {
+         m_socketPoller->poller.poll(m_socket, 900000, socketPollerCallback, this);
+         return;
+      }
+   }
+   ThreadPoolExecute(g_clientThreadPool, terminate, this);
 }
 
 /**
@@ -554,16 +573,28 @@ MessageReceiverResult ClientSession::readMessage(bool allowSocketRead)
    }
    else
    {
-      if ((msg->getCode() == CMD_SESSION_KEY) && (msg->getId() == m_encryptionRqId))
+      if (msg->getCode() == CMD_SESSION_KEY)
       {
-         debugPrintf(6, L"Received message CMD_SESSION_KEY");
-         NXCPEncryptionContext *encryptionContext = nullptr;
-         m_encryptionResult = SetupEncryptionContext(msg, &encryptionContext, nullptr, g_serverKey, NXCP_VERSION);
-         m_encryptionContext = shared_ptr<NXCPEncryptionContext>(encryptionContext);
-         m_messageReceiver->setEncryptionContext(m_encryptionContext);
-         m_condEncryptionSetup.set();
-         m_encryptionRqId = 0;
-         delete msg;
+         // Session key is accepted only as response to key request sent by setupEncryption(). Reading from socket
+         // is suspended until key is processed, because messages following it can be encrypted with that key.
+         m_encryptionLock.lock();
+         bool accepted = (m_encryptionSetupState == EncryptionSetupState::WAITING_FOR_KEY) && (msg->getId() == m_encryptionRqId);
+         if (accepted)
+         {
+            m_sessionKeyMessage = msg;
+            m_encryptionSetupState = EncryptionSetupState::KEY_RECEIVED;
+            m_socketReadSuspended = true;
+         }
+         m_encryptionLock.unlock();
+         if (accepted)
+         {
+            debugPrintf(6, L"Received message CMD_SESSION_KEY");
+         }
+         else
+         {
+            debugPrintf(5, L"Unexpected message CMD_SESSION_KEY ignored");
+            delete msg;
+         }
       }
       else if (msg->getCode() == CMD_KEEPALIVE)
       {
@@ -1059,7 +1090,7 @@ void ClientSession::processRequest(NXCPMessage *request)
       return;
    }
 
-   if ((m_encryptionContext == nullptr) &&
+   if ((getEncryptionContext() == nullptr) &&
        (code != CMD_GET_SERVER_INFO) &&
        (code != CMD_REQUEST_ENCRYPTION) &&
        (code != CMD_GET_MY_CONFIG) &&
@@ -2405,9 +2436,10 @@ bool ClientSession::sendMessage(const NXCPMessage& msg)
    }
 
    bool result;
-   if (m_encryptionContext != nullptr)
+   shared_ptr<NXCPEncryptionContext> encryptionContext = getEncryptionContext();
+   if (encryptionContext != nullptr)
    {
-      NXCP_ENCRYPTED_MESSAGE *enMsg = m_encryptionContext->encryptMessage(rawMsg);
+      NXCP_ENCRYPTED_MESSAGE *enMsg = encryptionContext->encryptMessage(rawMsg);
       if (enMsg != nullptr)
       {
          result = (SendEx(m_socket, (char *)enMsg, ntohl(enMsg->size), 0, &m_mutexSocketWrite) == (int)ntohl(enMsg->size));
@@ -2454,9 +2486,10 @@ void ClientSession::sendRawMessage(NXCP_MESSAGE *msg)
    }
 
    bool result;
-   if (m_encryptionContext != nullptr)
+   shared_ptr<NXCPEncryptionContext> encryptionContext = getEncryptionContext();
+   if (encryptionContext != nullptr)
    {
-      NXCP_ENCRYPTED_MESSAGE *emsg = m_encryptionContext->encryptMessage(msg);
+      NXCP_ENCRYPTED_MESSAGE *emsg = encryptionContext->encryptMessage(msg);
       if (emsg != nullptr)
       {
          result = (SendEx(m_socket, (char *)emsg, ntohl(emsg->size), 0, &m_mutexSocketWrite) == (int)ntohl(emsg->size));
@@ -2505,7 +2538,7 @@ void ClientSession::postRawMessageAndDelete(NXCP_MESSAGE *msg)
  */
 bool ClientSession::sendFile(const TCHAR *file, uint32_t requestId, off64_t offset, bool allowCompression)
 {
-   return !isTerminated() ? SendFileOverNXCP(m_socket, requestId, file, m_encryptionContext.get(),
+   return !isTerminated() ? SendFileOverNXCP(m_socket, requestId, file, getEncryptionContext().get(),
             offset, nullptr, nullptr, &m_mutexSocketWrite, isCompressionEnabled() && allowCompression ? NXCP_STREAM_COMPRESSION_DEFLATE : NXCP_STREAM_COMPRESSION_NONE) : false;
 }
 
@@ -2514,7 +2547,7 @@ bool ClientSession::sendFile(const TCHAR *file, uint32_t requestId, off64_t offs
  */
 bool ClientSession::sendFile(std::istream &stream, uint32_t requestId, bool allowCompression)
 {
-   return !isTerminated() ? SendFileOverNXCP(m_socket, requestId, &stream, m_encryptionContext.get(),
+   return !isTerminated() ? SendFileOverNXCP(m_socket, requestId, &stream, getEncryptionContext().get(),
             0, nullptr, nullptr, &m_mutexSocketWrite, isCompressionEnabled() && allowCompression ? NXCP_STREAM_COMPRESSION_DEFLATE : NXCP_STREAM_COMPRESSION_NONE) : false;
 }
 
@@ -9868,23 +9901,72 @@ void ClientSession::changeObjectZone(const NXCPMessage& request)
  */
 void ClientSession::setupEncryption(const NXCPMessage& request)
 {
-	m_encryptionRqId = request.getId();
-   m_encryptionResult = RCC_TIMEOUT;
+   NXCPMessage msg(CMD_REQUEST_COMPLETED, request.getId());
+
+   m_encryptionLock.lock();
+   if (m_encryptionSetupState != EncryptionSetupState::NONE)
+   {
+      m_encryptionLock.unlock();
+      debugPrintf(4, L"Repeated encryption setup request rejected");
+      msg.setField(VID_RCC, RCC_OUT_OF_STATE_REQUEST);
+      sendMessage(msg);
+      return;
+   }
+   m_encryptionSetupState = EncryptionSetupState::WAITING_FOR_KEY;
+   m_encryptionRqId = request.getId();
+   m_encryptionLock.unlock();
 
    // Send request for session key
-   NXCPMessage msg;
 	PrepareKeyRequestMsg(&msg, g_serverKey, request.getFieldAsBoolean(VID_USE_X509_KEY_FORMAT));
-	msg.setId(request.getId());
    sendMessage(msg);
    msg.deleteAllFields();
 
-   // Wait for encryption setup
-   m_condEncryptionSetup.wait(30000);
+   // Wait for session key. Condition is set by socket reading code after it suspends reading.
+   bool handedOver = m_condEncryptionSetup.wait(30000);
+
+   m_encryptionLock.lock();
+   bool keyReceived = (m_encryptionSetupState == EncryptionSetupState::KEY_RECEIVED);
+   m_encryptionSetupState = EncryptionSetupState::COMPLETED;
+   NXCPMessage *keyMessage = m_sessionKeyMessage;
+   m_sessionKeyMessage = nullptr;
+   m_encryptionLock.unlock();
+
+   // Key can be received just after timeout. Socket reading code that has received it always sets condition
+   // right after it stops reading, so waiting here is not limited.
+   if (keyReceived && !handedOver)
+      m_condEncryptionSetup.wait();
+
+   uint32_t rcc;
+   if (keyReceived)
+   {
+      NXCPEncryptionContext *encryptionContext = nullptr;
+      rcc = SetupEncryptionContext(keyMessage, &encryptionContext, nullptr, g_serverKey, NXCP_VERSION);
+      if (encryptionContext != nullptr)
+      {
+         shared_ptr<NXCPEncryptionContext> ctx(encryptionContext);
+         m_encryptionLock.lock();
+         m_encryptionContext = ctx;
+         m_encryptionLock.unlock();
+         m_messageReceiver->setEncryptionContext(ctx);
+      }
+   }
+   else
+   {
+      rcc = RCC_TIMEOUT;
+   }
+   delete keyMessage;
 
    // Send final response
    msg.setCode(CMD_REQUEST_COMPLETED);
-   msg.setField(VID_RCC, m_encryptionResult);
+   msg.setField(VID_RCC, rcc);
    sendMessage(msg);
+
+   // Continue reading from socket suspended after receiving session key
+   if (keyReceived)
+   {
+      m_socketReadSuspended = false;
+      readSocketAndWait();
+   }
 }
 
 /**
@@ -12749,7 +12831,7 @@ void ClientSession::getServerFile(const NXCPMessage& request)
 		if (_taccess(fname, 0) == 0)
 		{
 			debugPrintf(5, _T("getServerFile: Sending file %s"), fname);
-			if (SendFileOverNXCP(m_socket, request.getId(), fname, m_encryptionContext.get(), 0, nullptr, nullptr, &m_mutexSocketWrite))
+			if (SendFileOverNXCP(m_socket, request.getId(), fname, getEncryptionContext().get(), 0, nullptr, nullptr, &m_mutexSocketWrite))
 			{
 				debugPrintf(5, _T("getServerFile: File %s was successfully sent"), fname);
 		      msg.setField(VID_RCC, RCC_SUCCESS);
@@ -12827,7 +12909,7 @@ void ClientSession::getPolicyFile(const NXCPMessage& request)
       return;
    }
 
-   if (SendFileOverNXCP(m_socket, request.getId(), fname, m_encryptionContext.get(), 0, nullptr, nullptr, &m_mutexSocketWrite))
+   if (SendFileOverNXCP(m_socket, request.getId(), fname, getEncryptionContext().get(), 0, nullptr, nullptr, &m_mutexSocketWrite))
    {
       debugPrintf(5, L"getPolicyFile: file %s sent successfully", fname);
       response.setField(VID_RCC, RCC_SUCCESS);
