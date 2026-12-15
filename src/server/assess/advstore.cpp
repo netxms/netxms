@@ -91,6 +91,8 @@ static void ActivateAdvisoryData(const shared_ptr<AdvisoryDataset>& dataset, con
 
    if (enrichment != previousEnrichment)
       UpdateAdvisoryPriorities(*dataset, *previousEnrichment, *enrichment);
+
+   NotifyClientSessions(NX_NOTIFY_ADVISORY_DATA_CHANGED, 0);
 }
 
 /**
@@ -450,8 +452,9 @@ bool GetLastImportedBundle(BundleType type, const wchar_t *packId, BundleImportR
 }
 
 /**
- * Get the bundle of given publisher (full or enrichment) that enrichment data was imported from last. Returns
- * false on database failure; ID in the record is 0 if there is no such bundle.
+ * Get the bundle (full or enrichment) that enrichment data was imported from last, among bundles of given
+ * publisher or among bundles of all publishers if publisher is not given. Returns false on database failure;
+ * ID in the record is 0 if there is no such bundle.
  */
 static bool FindLastEnrichmentSource(const wchar_t *publisher, BundleImportRecord *record)
 {
@@ -459,10 +462,13 @@ static bool FindLastEnrichmentSource(const wchar_t *publisher, BundleImportRecor
 
    bool success = false;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " HISTORY_COLUMNS L" FROM assess_bundles WHERE id=(SELECT max(id) FROM assess_bundles WHERE publisher=? AND enrichment='1')");
+   DB_STATEMENT hStmt = DBPrepare(hdb, (publisher != nullptr) ?
+      L"SELECT " HISTORY_COLUMNS L" FROM assess_bundles WHERE id=(SELECT max(id) FROM assess_bundles WHERE publisher=? AND enrichment='1')" :
+      L"SELECT " HISTORY_COLUMNS L" FROM assess_bundles WHERE id=(SELECT max(id) FROM assess_bundles WHERE enrichment='1')");
    if (hStmt != nullptr)
    {
-      DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, publisher, DB_BIND_STATIC);
+      if (publisher != nullptr)
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, publisher, DB_BIND_STATIC);
       DB_RESULT hResult = DBSelectPrepared(hStmt);
       if (hResult != nullptr)
       {
@@ -478,9 +484,54 @@ static bool FindLastEnrichmentSource(const wchar_t *publisher, BundleImportRecor
 }
 
 /**
+ * Get the bundle (full or enrichment) that enrichment data in use came from. Returns false on database
+ * failure; ID in the record is 0 if no enrichment data was imported.
+ */
+bool GetEnrichmentSourceBundle(BundleImportRecord *record)
+{
+   return FindLastEnrichmentSource(nullptr, record);
+}
+
+/**
+ * Get record of import history with its import report (JSON document, UTF-8). Returns false on database
+ * failure; ID in the record is 0 if there is no record with given ID.
+ */
+bool GetBundleImportRecord(uint32_t id, BundleImportRecord *record, std::string *report)
+{
+   memset(record, 0, sizeof(BundleImportRecord));
+
+   bool success = false;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " HISTORY_COLUMNS L",report FROM assess_bundles WHERE id=?");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, id);
+      DB_RESULT hResult = DBSelectPrepared(hStmt);
+      if (hResult != nullptr)
+      {
+         if (DBGetNumRows(hResult) > 0)
+         {
+            ReadHistoryRecord(hResult, 0, record);
+            char *text = DBGetFieldUTF8(hResult, 0, 14, nullptr, 0);
+            if (text != nullptr)
+            {
+               *report = text;
+               MemFree(text);
+            }
+         }
+         DBFreeResult(hResult);
+         success = true;
+      }
+      DBFreeStatement(hStmt);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
  * Add record to import history (within transaction started by caller, or as single statement)
  */
-static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_t userId, bool forced, const BundleImportOutcome& outcome)
+static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_t userId, bool forced, const BundleImportOutcome& outcome, uint32_t *recordId)
 {
    uint32_t id = 1;
    DB_RESULT hResult = DBSelect(hdb, L"SELECT max(id) FROM assess_bundles");
@@ -519,6 +570,8 @@ static bool SaveHistoryRecord(DB_HANDLE hdb, const SignedBundle& bundle, uint32_
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    json_decref(report);
+   if (success)
+      *recordId = id;
    return success;
 }
 
@@ -693,7 +746,7 @@ bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleIm
          success = ((content.dataset == nullptr) || (SaveAdvisoryDataset(hdb, *content.dataset) && SaveBundleRules(hdb, content.rules))) &&
             ((content.enrichment == nullptr) || SaveEnrichmentData(hdb, *content.enrichment));
       }
-      success = success && SaveHistoryRecord(hdb, bundle, userId, force, *outcome);
+      success = success && SaveHistoryRecord(hdb, bundle, userId, force, *outcome, &outcome->historyRecordId);
       if (success)
          success = DBCommit(hdb);
       else

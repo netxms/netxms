@@ -622,7 +622,20 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_MOVE_OBJECT"),
       _T("CMD_GET_AI_ASSISTANT_CHATS"),
       _T("CMD_GET_AI_ASSISTANT_CHAT_HISTORY"),
-      _T("CMD_UPDATE_AI_ASSISTANT_CHAT")
+      _T("CMD_UPDATE_AI_ASSISTANT_CHAT"),
+      _T("CMD_GET_VULNERABILITIES"),
+      _T("CMD_GET_VULNERABILITY_DETAILS"),
+      _T("CMD_GET_ADVISORY_RULES"),
+      _T("CMD_UPDATE_ADVISORY_RULE"),
+      _T("CMD_SET_ADVISORY_RULE_STATE"),
+      _T("CMD_DELETE_ADVISORY_RULE"),
+      _T("CMD_GET_ADVISORY_DATA_STATUS"),
+      _T("CMD_GET_ASSESSMENT_BUNDLES"),
+      _T("CMD_IMPORT_ASSESSMENT_BUNDLE"),
+      _T("CMD_GET_TRUSTED_BUNDLE_KEYS"),
+      _T("CMD_ADD_TRUSTED_BUNDLE_KEY"),
+      _T("CMD_SET_TRUSTED_BUNDLE_KEY_STATE"),
+      _T("CMD_DELETE_TRUSTED_BUNDLE_KEY")
    };
    static const TCHAR *reportingMessageNames[] =
    {
@@ -638,7 +651,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_RS_DEPLOY_REPORT_PACKAGE")
    };
 
-   if ((code >= CMD_LOGIN) && (code <= CMD_UPDATE_AI_ASSISTANT_CHAT))
+   if ((code >= CMD_LOGIN) && (code <= CMD_DELETE_TRUSTED_BUNDLE_KEY))
    {
       _tcscpy(buffer, messageNames[code - CMD_LOGIN]);
    }

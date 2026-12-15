@@ -1118,6 +1118,7 @@ public:
    void sendRawMessage(NXCP_MESSAGE *msg);
 	bool sendFile(const TCHAR *file, uint32_t requestId, off64_t offset, bool allowCompression = true);
 	bool sendFile(std::istream &stream, uint32_t requestId, bool allowCompression = true);
+   bool receiveFile(uint32_t requestId, const wchar_t *fileName, std::function<void (const wchar_t*, bool)> completionHandler);
 
    virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const override;
    virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const override;

@@ -269,6 +269,22 @@ const wchar_t NXCORE_EXPORTABLE *FindingStateName(FindingState state)
 }
 
 /**
+ * Get name of confidence that finding applies to the object
+ */
+const wchar_t NXCORE_EXPORTABLE *FindingConfidenceName(int32_t confidence)
+{
+   switch(confidence)
+   {
+      case 0:
+         return L"exact";
+      case 1:
+         return L"probable";
+      default:
+         return L"possible";
+   }
+}
+
+/**
  * Let all loaded modules adjust effective state of assessment finding. Each module gets state computed so far.
  */
 FindingState NXCORE_EXPORTABLE AdjustFindingState(const AssessmentFinding& finding, FindingState state)

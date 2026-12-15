@@ -87,18 +87,40 @@ struct AssessmentFinding
 
 /**
  * Assessment finding as it is presented to users and scripts: finding with its effective state, description of
- * its source and suppression (if finding source is marked as false positive for the object)
+ * its source and suppression (if finding source is marked as false positive for the object). Finding of a
+ * vulnerability advisory also has properties of the vulnerability and of the affects entry that applies.
  */
 struct FindingDetails
 {
    AssessmentFinding finding;
    FindingState state;
-   MutableString title;          // Title of finding source (policy title)
+   MutableString title;          // Title of finding source (policy title or title of vulnerability record)
    MutableString reason;         // Name of the reason why result is unknown (empty if there is no reason)
    bool suppressionDefined;      // Suppression can be defined for finding in any state
    uint32_t suppressionUserId;
    time_t suppressionTime;
    MutableString suppressionComments;
+   MutableString platform;       // Advisory: firmware platform of the affects entry
+   StringList fixedVersions;     // Advisory: versions with the fix, as given by the source of the entry
+   int32_t cvssScore;            // Advisory: highest CVSS score of the vulnerability multiplied by 10, -1 if there is no score
+   MutableString cvssVector;
+   bool knownExploited;          // Advisory: vulnerability is listed as known exploited
+   time_t knownExploitedDueDate; // Advisory: date remediation of known exploited vulnerability is due (0 if not set)
+   int32_t epssScore;            // Advisory: probability of exploitation multiplied by 100000, -1 if there is no score
+   int32_t epssPercentile;       // Advisory: multiplied by 100000, -1 if not set
+
+   FindingDetails()
+   {
+      state = FindingState::COMPLIANT;
+      suppressionDefined = false;
+      suppressionUserId = 0;
+      suppressionTime = 0;
+      cvssScore = -1;
+      knownExploited = false;
+      knownExploitedDueDate = 0;
+      epssScore = -1;
+      epssPercentile = -1;
+   }
 };
 
 FindingState NXCORE_EXPORTABLE AdjustFindingState(const AssessmentFinding& finding, FindingState state);
@@ -107,5 +129,6 @@ void NXCORE_EXPORTABLE GetObjectFindings(uint32_t objectId, ObjectArray<FindingD
 const wchar_t NXCORE_EXPORTABLE *FindingSourceTypeName(FindingSourceType type);
 const wchar_t NXCORE_EXPORTABLE *FindingResultName(FindingResult result);
 const wchar_t NXCORE_EXPORTABLE *FindingStateName(FindingState state);
+const wchar_t NXCORE_EXPORTABLE *FindingConfidenceName(int32_t confidence);
 
 #endif

@@ -595,6 +595,19 @@ public class NXCPCodes
    public static final int CMD_GET_AI_ASSISTANT_CHATS = 0x0241;
    public static final int CMD_GET_AI_ASSISTANT_CHAT_HISTORY = 0x0242;
    public static final int CMD_UPDATE_AI_ASSISTANT_CHAT = 0x0243;
+   public static final int CMD_GET_VULNERABILITIES = 0x0244;
+   public static final int CMD_GET_VULNERABILITY_DETAILS = 0x0245;
+   public static final int CMD_GET_ADVISORY_RULES = 0x0246;
+   public static final int CMD_UPDATE_ADVISORY_RULE = 0x0247;
+   public static final int CMD_SET_ADVISORY_RULE_STATE = 0x0248;
+   public static final int CMD_DELETE_ADVISORY_RULE = 0x0249;
+   public static final int CMD_GET_ADVISORY_DATA_STATUS = 0x024A;
+   public static final int CMD_GET_ASSESSMENT_BUNDLES = 0x024B;
+   public static final int CMD_IMPORT_ASSESSMENT_BUNDLE = 0x024C;
+   public static final int CMD_GET_TRUSTED_BUNDLE_KEYS = 0x024D;
+   public static final int CMD_ADD_TRUSTED_BUNDLE_KEY = 0x024E;
+   public static final int CMD_SET_TRUSTED_BUNDLE_KEY_STATE = 0x024F;
+   public static final int CMD_DELETE_TRUSTED_BUNDLE_KEY = 0x0250;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;
@@ -1701,6 +1714,19 @@ public class NXCPCodes
    public static final long VID_ICMP_JITTER = 1099;
    public static final long VID_SOURCE_KIND = 1100;
    public static final long VID_IS_PINNED = 1101;
+   public static final long VID_NUM_VULNERABILITIES = 1102;
+   public static final long VID_RULE_DEFINITION = 1103;
+   public static final long VID_PUBLISHER = 1104;
+   public static final long VID_KEY_ID = 1105;
+   public static final long VID_IS_VERIFIED = 1106;
+   public static final long VID_PUBLISHER_CHANGED = 1107;
+   public static final long VID_NUM_AFFECTS_ENTRIES = 1108;
+   public static final long VID_NUM_VENDORS = 1109;
+   public static final long VID_NUM_ACTIVE_RULES = 1110;
+   public static final long VID_NUM_ENRICHMENT_RECORDS = 1111;
+   public static final long VID_NUM_KNOWN_EXPLOITED = 1112;
+   public static final long VID_NUM_PLATFORMS = 1113;
+   public static final long VID_FORCE_IMPORT = 1114;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;
@@ -1803,6 +1829,8 @@ public class NXCPCodes
 	public static final long VID_USM_CRED_LIST_BASE = 0x10000000L;
 	public static final long VID_ELEMENT_LIST_BASE = 0x10000000L;
 	public static final long VID_ASSIGNMENT_LIST_BASE = 0x20000000L;
+   public static final long VID_VULNERABILITY_LIST_BASE = 0x20000000L;
+   public static final long VID_ADVISORY_PLATFORM_LIST_BASE = 0x20000000L;
 	public static final long VID_LINK_LIST_BASE = 0x40000000L;
 	public static final long VID_VLAN_LIST_BASE = 0x10000000L;
 	public static final long VID_NETWORK_PATH_BASE = 0x40000000L;

@@ -93,10 +93,19 @@ import org.netxms.client.ai.AiOperator;
 import org.netxms.client.ai.AiOperatorCheck;
 import org.netxms.client.ai.AiOperatorInstructionsHistoryRecord;
 import org.netxms.client.ai.AiQuestion;
+import org.netxms.client.assess.AdvisoryDataStatus;
+import org.netxms.client.assess.AdvisoryRule;
+import org.netxms.client.assess.AssessmentBundle;
 import org.netxms.client.assess.AssessmentFinding;
+import org.netxms.client.assess.BundleImportResult;
 import org.netxms.client.assess.CompliancePolicy;
+import org.netxms.client.assess.FindingSourceType;
 import org.netxms.client.assess.PolicyAssignment;
 import org.netxms.client.assess.PolicyDryRunResult;
+import org.netxms.client.assess.TrustedBundleKey;
+import org.netxms.client.assess.Vulnerability;
+import org.netxms.client.assess.VulnerabilityDetails;
+import org.netxms.client.assess.VulnerabilityExposure;
 import org.netxms.client.asset.AssetAttribute;
 import org.netxms.client.businessservices.BusinessServiceCheck;
 import org.netxms.client.businessservices.BusinessServiceTicket;
@@ -18406,11 +18415,20 @@ public class NXCSession
     */
    private static List<AssessmentFinding> readAssessmentFindings(NXCPMessage response)
    {
-      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
-      List<AssessmentFinding> findings = new ArrayList<>(count);
-      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_VULNERABILITIES);
+      Map<String, Vulnerability> vulnerabilities = new HashMap<>(count);
+      long fieldId = NXCPCodes.VID_VULNERABILITY_LIST_BASE;
       for(int i = 0; i < count; i++, fieldId += 0x20)
-         findings.add(new AssessmentFinding(response, fieldId));
+      {
+         Vulnerability v = new Vulnerability(response, fieldId);
+         vulnerabilities.put(v.getId(), v);
+      }
+
+      count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<AssessmentFinding> findings = new ArrayList<>(count);
+      fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x20)
+         findings.add(new AssessmentFinding(response, fieldId, vulnerabilities));
       return findings;
    }
 
@@ -18493,6 +18511,299 @@ public class NXCSession
    public void unsuppressAssessmentFinding(AssessmentFinding finding) throws IOException, NXCException
    {
       setFindingSuppression(finding, false, null);
+   }
+
+   /**
+    * Get findings of a vulnerability (one for every affects entry of its record that matches firmware of an object) for
+    * all objects current user has read access to.
+    *
+    * @param vulnerabilityId ID of vulnerability record
+    * @return list of findings
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<AssessmentFinding> getVulnerabilityFindings(String vulnerabilityId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_ASSESSMENT_FINDINGS);
+      msg.setFieldInt32(NXCPCodes.VID_SOURCE_TYPE, FindingSourceType.ADVISORY.getValue());
+      msg.setField(NXCPCodes.VID_SOURCE_ID, vulnerabilityId);
+      sendMessage(msg);
+      return readAssessmentFindings(waitForRCC(msg.getMessageId()));
+   }
+
+   /**
+    * Get vulnerabilities that have findings on objects current user has read access to, with number of such objects by
+    * state.
+    *
+    * @return list of vulnerabilities with exposure counts
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<VulnerabilityExposure> getVulnerabilityExposure() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_VULNERABILITIES);
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_VULNERABILITIES);
+      List<VulnerabilityExposure> vulnerabilities = new ArrayList<>(count);
+      long fieldId = NXCPCodes.VID_VULNERABILITY_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x20)
+         vulnerabilities.add(new VulnerabilityExposure(response, fieldId));
+      return vulnerabilities;
+   }
+
+   /**
+    * Get details of a vulnerability from advisory data in use: definition of vulnerability record, enrichment, and
+    * advisory rules that target the record. If there is no such record, exception with error code RCC.INVALID_ARGUMENT
+    * is thrown.
+    *
+    * @param vulnerabilityId ID of vulnerability record
+    * @return vulnerability details
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public VulnerabilityDetails getVulnerabilityDetails(String vulnerabilityId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_VULNERABILITY_DETAILS);
+      msg.setField(NXCPCodes.VID_SOURCE_ID, vulnerabilityId);
+      sendMessage(msg);
+      return new VulnerabilityDetails(waitForRCC(msg.getMessageId()));
+   }
+
+   /**
+    * Get all advisory rules (rules of advisory bundle and local rules) with their state.
+    *
+    * @return list of advisory rules
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<AdvisoryRule> getAdvisoryRules() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_ADVISORY_RULES);
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<AdvisoryRule> rules = new ArrayList<>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x10)
+         rules.add(new AdvisoryRule(response, fieldId));
+      return rules;
+   }
+
+   /**
+    * Create local advisory rule or replace local rule with the same ID (rule is identified by ID within its definition).
+    * Local rule with ID of a rule of advisory bundle is used in place of that rule. Affects entry the rule targets does
+    * not have to exist: such rule takes effect when the entry appears in advisory data. Requires "manage compliance
+    * policies" system access right. If server rejects the definition, exception with error code
+    * RCC.INVALID_ADVISORY_RULE is thrown, with problem description as additional information.
+    *
+    * @param definition rule definition (JSON document)
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void updateAdvisoryRule(String definition) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_UPDATE_ADVISORY_RULE);
+      msg.setField(NXCPCodes.VID_RULE_DEFINITION, definition);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Enable or disable advisory rule. For a rule of advisory bundle that has no local replacement, local copy with
+    * requested state is created; deleting that copy puts the rule of the bundle back in effect. Requires "manage
+    * compliance policies" system access right.
+    *
+    * @param ruleId rule ID
+    * @param enabled true to enable the rule, false to disable it
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void setAdvisoryRuleEnabled(String ruleId, boolean enabled) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_SET_ADVISORY_RULE_STATE);
+      msg.setField(NXCPCodes.VID_RULE_ID, ruleId);
+      msg.setField(NXCPCodes.VID_ENABLED, enabled);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Delete local advisory rule (or local copy of a bundle rule). Rule of advisory bundle with the same ID is in effect
+    * again. Requires "manage compliance policies" system access right.
+    *
+    * @param ruleId rule ID
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void deleteAdvisoryRule(String ruleId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_DELETE_ADVISORY_RULE);
+      msg.setField(NXCPCodes.VID_RULE_ID, ruleId);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Get status of advisory data in use: bundles the data came from, size of the data, and firmware platforms it covers.
+    *
+    * @return status of advisory data
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public AdvisoryDataStatus getAdvisoryDataStatus() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_ADVISORY_DATA_STATUS);
+      sendMessage(msg);
+      return new AdvisoryDataStatus(waitForRCC(msg.getMessageId()));
+   }
+
+   /**
+    * Get import history of assessment bundles, latest first. Records in the list have no import report. Requires
+    * "manage compliance policies" system access right.
+    *
+    * @return list of import history records
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<AssessmentBundle> getAssessmentBundles() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_ASSESSMENT_BUNDLES);
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<AssessmentBundle> bundles = new ArrayList<>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x20)
+         bundles.add(new AssessmentBundle(response, fieldId));
+      return bundles;
+   }
+
+   /**
+    * Get single record of import history of assessment bundles with its import report. Requires "manage compliance
+    * policies" system access right. If there is no such record, exception with error code RCC.INVALID_ARGUMENT is
+    * thrown.
+    *
+    * @param recordId ID of import history record
+    * @return import history record with import report
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public AssessmentBundle getAssessmentBundle(int recordId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_ASSESSMENT_BUNDLES);
+      msg.setFieldInt32(NXCPCodes.VID_RECORD_ID, recordId);
+      sendMessage(msg);
+      return new AssessmentBundle(waitForRCC(msg.getMessageId()), NXCPCodes.VID_ELEMENT_LIST_BASE);
+   }
+
+   /**
+    * Import assessment bundle (signed file with vulnerability advisories or their enrichment data). Bundle has to be
+    * signed with an enabled key from trust store. Full bundle replaces vulnerability records and rules of the bundle
+    * imported before; enrichment bundle replaces enrichment data. Bundle with sequence number that is not greater than
+    * that of the bundle of the same publisher and type imported last is rejected unless rollback protection is turned
+    * off for this import. A file that is not accepted or a bundle that is rejected is not reported by exception: check
+    * returned result. Requires "manage compliance policies" system access right.
+    *
+    * @param bundleFile bundle file
+    * @param force true to turn off rollback protection for this import
+    * @param listener progress listener for file transfer (can be null)
+    * @return import result
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public BundleImportResult importAssessmentBundle(File bundleFile, boolean force, ProgressListener listener) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_IMPORT_ASSESSMENT_BUNDLE);
+      msg.setField(NXCPCodes.VID_FORCE_IMPORT, force);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId()); // wait for initial confirmation
+
+      // Bundle is already compressed
+      sendFile(msg.getMessageId(), bundleFile, listener, false, 0);
+      waitForRCC(msg.getMessageId()); // wait for file transfer completion
+
+      // Import of large bundle can take long time: all records are validated, then stored in one transaction
+      return new BundleImportResult(waitForRCC(msg.getMessageId(), Math.max(commandTimeout, 900000)));
+   }
+
+   /**
+    * Get keys trusted for signatures of assessment bundles. Requires "manage compliance policies" system access right.
+    *
+    * @return list of trusted keys
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<TrustedBundleKey> getTrustedBundleKeys() throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_TRUSTED_BUNDLE_KEYS);
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<TrustedBundleKey> keys = new ArrayList<>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 0x10)
+         keys.add(new TrustedBundleKey(response, fieldId));
+      return keys;
+   }
+
+   /**
+    * Add key to trust store of assessment bundles. Publisher name consists of lowercase letters, digits and hyphens;
+    * a publisher can have several keys, a key belongs to one publisher. Requires "manage compliance policies" system
+    * access right. Exception is thrown with error code RCC.INVALID_PUBLIC_KEY if key is not a valid public key,
+    * RCC.KEY_ALREADY_EXISTS if the key is already in trust store, and RCC.INVALID_ARGUMENT if publisher name is not valid.
+    *
+    * @param publisher name of the publisher the key belongs to
+    * @param publicKey Ed25519 public key (32 bytes, base64 encoded)
+    * @return ID of added key
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public String addTrustedBundleKey(String publisher, String publicKey) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_ADD_TRUSTED_BUNDLE_KEY);
+      msg.setField(NXCPCodes.VID_PUBLISHER, publisher);
+      msg.setField(NXCPCodes.VID_PUBLIC_KEY, publicKey);
+      sendMessage(msg);
+      return waitForRCC(msg.getMessageId()).getFieldAsString(NXCPCodes.VID_KEY_ID);
+   }
+
+   /**
+    * Enable or disable key in trust store of assessment bundles. Bundles signed with disabled key are not accepted.
+    * Requires "manage compliance policies" system access right.
+    *
+    * @param keyId key ID
+    * @param enabled true to enable the key, false to disable it
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void setTrustedBundleKeyEnabled(String keyId, boolean enabled) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_SET_TRUSTED_BUNDLE_KEY_STATE);
+      msg.setField(NXCPCodes.VID_KEY_ID, keyId);
+      msg.setField(NXCPCodes.VID_ENABLED, enabled);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Delete key from trust store of assessment bundles. Data imported from bundles signed with the key stays in use.
+    * Requires "manage compliance policies" system access right.
+    *
+    * @param keyId key ID
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void deleteTrustedBundleKey(String keyId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_DELETE_TRUSTED_BUNDLE_KEY);
+      msg.setField(NXCPCodes.VID_KEY_ID, keyId);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
    }
 
    /**

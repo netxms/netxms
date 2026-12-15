@@ -784,6 +784,19 @@ __PACK_END__
 #define CMD_GET_AI_ASSISTANT_CHATS        0x0241
 #define CMD_GET_AI_ASSISTANT_CHAT_HISTORY 0x0242
 #define CMD_UPDATE_AI_ASSISTANT_CHAT      0x0243
+#define CMD_GET_VULNERABILITIES           0x0244
+#define CMD_GET_VULNERABILITY_DETAILS     0x0245
+#define CMD_GET_ADVISORY_RULES            0x0246
+#define CMD_UPDATE_ADVISORY_RULE          0x0247
+#define CMD_SET_ADVISORY_RULE_STATE       0x0248
+#define CMD_DELETE_ADVISORY_RULE          0x0249
+#define CMD_GET_ADVISORY_DATA_STATUS      0x024A
+#define CMD_GET_ASSESSMENT_BUNDLES        0x024B
+#define CMD_IMPORT_ASSESSMENT_BUNDLE      0x024C
+#define CMD_GET_TRUSTED_BUNDLE_KEYS       0x024D
+#define CMD_ADD_TRUSTED_BUNDLE_KEY        0x024E
+#define CMD_SET_TRUSTED_BUNDLE_KEY_STATE  0x024F
+#define CMD_DELETE_TRUSTED_BUNDLE_KEY     0x0250
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101
@@ -1898,6 +1911,19 @@ __PACK_END__
 #define VID_ICMP_JITTER             ((uint32_t)1099)
 #define VID_SOURCE_KIND             ((uint32_t)1100)
 #define VID_IS_PINNED               ((uint32_t)1101)
+#define VID_NUM_VULNERABILITIES     ((uint32_t)1102)
+#define VID_RULE_DEFINITION         ((uint32_t)1103)
+#define VID_PUBLISHER               ((uint32_t)1104)
+#define VID_KEY_ID                  ((uint32_t)1105)
+#define VID_IS_VERIFIED             ((uint32_t)1106)
+#define VID_PUBLISHER_CHANGED       ((uint32_t)1107)
+#define VID_NUM_AFFECTS_ENTRIES     ((uint32_t)1108)
+#define VID_NUM_VENDORS             ((uint32_t)1109)
+#define VID_NUM_ACTIVE_RULES        ((uint32_t)1110)
+#define VID_NUM_ENRICHMENT_RECORDS  ((uint32_t)1111)
+#define VID_NUM_KNOWN_EXPLOITED     ((uint32_t)1112)
+#define VID_NUM_PLATFORMS           ((uint32_t)1113)
+#define VID_FORCE_IMPORT            ((uint32_t)1114)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)
@@ -1922,6 +1948,12 @@ __PACK_END__
 
 // Policy assignment list base (used together with VID_ELEMENT_LIST_BASE in list of compliance policies)
 #define VID_ASSIGNMENT_LIST_BASE    ((uint32_t)0x20000000)
+
+// Vulnerability list base (used together with VID_ELEMENT_LIST_BASE in list of assessment findings and in vulnerability details)
+#define VID_VULNERABILITY_LIST_BASE ((uint32_t)0x20000000)
+
+// Firmware platform list base (used together with VID_ELEMENT_LIST_BASE in status of advisory data)
+#define VID_ADVISORY_PLATFORM_LIST_BASE ((uint32_t)0x20000000)
 
 // Map elements list base
 #define VID_ELEMENT_LIST_BASE       ((uint32_t)0x10000000)

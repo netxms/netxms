@@ -166,15 +166,17 @@ bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<Findin
 }
 
 /**
- * Load findings of a policy for all objects
+ * Load findings of a source (compliance policy or vulnerability record) for all objects
  */
-bool LoadPolicyFindings(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<AssessmentFinding> *findings)
+bool LoadSourceFindings(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<AssessmentFinding> *findings)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " FINDING_COLUMNS L" FROM assess_findings WHERE source_type='0' AND source_id=?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " FINDING_COLUMNS L" FROM assess_findings WHERE source_type=? AND source_id=?");
    if (hStmt == nullptr)
       return false;
 
-   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, policyId, DB_BIND_STATIC);
+   wchar_t typeText[2] = { static_cast<wchar_t>(L'0' + static_cast<int>(sourceType)), 0 };
+   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, typeText, DB_BIND_STATIC);
+   DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, sourceId, DB_BIND_STATIC);
    DB_RESULT hResult = DBSelectPrepared(hStmt);
    if (hResult != nullptr)
    {
@@ -186,15 +188,17 @@ bool LoadPolicyFindings(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<Asse
 }
 
 /**
- * Load suppressions of a policy defined for all objects
+ * Load suppressions of a source (compliance policy or vulnerability record) defined for all objects
  */
-bool LoadPolicySuppressions(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<FindingSuppression> *suppressions)
+bool LoadSourceSuppressions(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<FindingSuppression> *suppressions)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE source_type='0' AND source_id=?");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE source_type=? AND source_id=?");
    if (hStmt == nullptr)
       return false;
 
-   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, policyId, DB_BIND_STATIC);
+   wchar_t typeText[2] = { static_cast<wchar_t>(L'0' + static_cast<int>(sourceType)), 0 };
+   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, typeText, DB_BIND_STATIC);
+   DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, sourceId, DB_BIND_STATIC);
    DB_RESULT hResult = DBSelectPrepared(hStmt);
    if (hResult != nullptr)
    {
@@ -277,13 +281,95 @@ bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
 }
 
 /**
+ * Count objects with findings of every vulnerability record by the most significant effective state of
+ * those findings on the object (exposed, then possibly exposed, then suppressed, then not exposed). Only
+ * objects accessible by given user are counted. Record without findings on such objects has no entry.
+ */
+bool GetVulnerabilityExposure(uint32_t userId, StringObjectMap<VulnerabilityExposure> *exposure)
+{
+   ObjectArray<AssessmentFinding> findings(0, 1024, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 64, Ownership::True);
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, L"SELECT " FINDING_KEY_COLUMNS L" FROM assess_findings WHERE source_type='1' ORDER BY object_id");
+   bool success = (hResult != nullptr);
+   if (success)
+   {
+      ReadFindings(hResult, false, &findings);
+      DBFreeResult(hResult);
+
+      hResult = DBSelect(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE source_type='1' ORDER BY object_id");
+      success = (hResult != nullptr);
+      if (success)
+      {
+         ReadSuppressions(hResult, &suppressions);
+         DBFreeResult(hResult);
+      }
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   if (!success)
+      return false;
+
+   // IDs of vulnerability records are case sensitive
+   exposure->setIgnoreCase(false);
+
+   // Both lists are ordered by object, so suppressions of the object being processed are selected by moving position in
+   // suppression list. Findings of one record on one object are not adjacent: state of the record on the object being
+   // processed is kept in the entry of the record and is counted when another object comes.
+   ObjectArray<FindingSuppression> objectSuppressions(0, 8, Ownership::False);
+   uint32_t objectId = 0;
+   bool accessible = false;
+   int pos = 0;
+   for(int i = 0; i < findings.size(); i++)
+   {
+      const AssessmentFinding *f = findings.get(i);
+      if (f->objectId != objectId)
+      {
+         objectId = f->objectId;
+         shared_ptr<NetObj> object = FindObjectById(objectId);
+         accessible = (object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ);
+         objectSuppressions.clear();
+         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId < objectId))
+            pos++;
+         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId == objectId))
+            objectSuppressions.add(suppressions.get(pos++));
+      }
+      if (!accessible)
+         continue;
+
+      VulnerabilityExposure *e = exposure->get(f->sourceId);
+      if (e == nullptr)
+      {
+         e = new VulnerabilityExposure();
+         exposure->set(f->sourceId, e);
+      }
+      if (e->currentObjectId != objectId)
+      {
+         e->countCurrentObject();
+         e->currentObjectId = objectId;
+         e->currentState = FindingState::COMPLIANT;
+      }
+      FindingState state = GetEffectiveFindingState(*f, objectSuppressions);
+      if (VulnerabilityExposure::getStateRank(state) > VulnerabilityExposure::getStateRank(e->currentState))
+         e->currentState = state;
+   }
+   exposure->forEach(
+      [] (const wchar_t *id, VulnerabilityExposure *e) -> EnumerationCallbackResult
+      {
+         e->countCurrentObject();
+         return _CONTINUE;
+      });
+   return true;
+}
+
+/**
  * Add details (effective state, source title, suppression) for loaded findings. Suppressions should include all
  * suppressions defined for objects the findings belong to. Findings are copied, so both source arrays can be
  * destroyed after the call.
  */
 static void BuildFindingDetails(const ObjectArray<AssessmentFinding>& findings, const ObjectArray<FindingSuppression>& suppressions, ObjectArray<FindingDetails> *details)
 {
-   shared_ptr<AdvisoryDataset> dataset = GetAdvisoryDataset();
+   AdvisoryData advisoryData = GetAdvisoryData();
    for(int i = 0; i < findings.size(); i++)
    {
       const AssessmentFinding *f = findings.get(i);
@@ -297,14 +383,30 @@ static void BuildFindingDetails(const ObjectArray<AssessmentFinding>& findings, 
       }
       else
       {
-         const VulnRecord *record = dataset->findRecord(f->sourceId);
+         const VulnRecord *record = advisoryData.dataset->findRecord(f->sourceId);
          d->title = ((record != nullptr) && (*record->getTitle() != 0)) ? record->getTitle() : f->sourceId;
+         if (record != nullptr)
+         {
+            d->cvssScore = record->getCvssScore();
+            d->cvssVector = record->getCvssVector();
+         }
+         const AffectsEntry *entry = advisoryData.dataset->findEntry(f->sourceId, f->sourceSubId);
+         if (entry != nullptr)
+         {
+            d->platform = entry->platform;
+            d->fixedVersions.addAll(entry->fixedIn);
+         }
+         const VulnEnrichment *enrichment = advisoryData.enrichment->find(f->sourceId);
+         if (enrichment != nullptr)
+         {
+            d->knownExploited = enrichment->kev;
+            d->knownExploitedDueDate = enrichment->kev ? enrichment->kevDue : 0;
+            d->epssScore = enrichment->epssScore;
+            d->epssPercentile = enrichment->epssPercentile;
+         }
       }
       if (f->reason != 0)
          d->reason = String(AssessmentReasonName(static_cast<AssessmentReason>(f->reason)), "ASCII");
-      d->suppressionDefined = false;
-      d->suppressionUserId = 0;
-      d->suppressionTime = 0;
       for(int j = 0; j < suppressions.size(); j++)
       {
          const FindingSuppression *s = suppressions.get(j);
@@ -337,14 +439,14 @@ bool LoadObjectFindingDetails(uint32_t objectId, ObjectArray<FindingDetails> *de
 }
 
 /**
- * Load findings of a policy for all objects with details
+ * Load findings of a source (compliance policy or vulnerability record) for all objects with details
  */
-bool LoadPolicyFindingDetails(const wchar_t *policyId, ObjectArray<FindingDetails> *details)
+bool LoadSourceFindingDetails(FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<FindingDetails> *details)
 {
    ObjectArray<AssessmentFinding> findings(0, 256, Ownership::True);
    ObjectArray<FindingSuppression> suppressions(0, 16, Ownership::True);
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   bool success = LoadPolicyFindings(hdb, policyId, &findings) && LoadPolicySuppressions(hdb, policyId, &suppressions);
+   bool success = LoadSourceFindings(hdb, sourceType, sourceId, &findings) && LoadSourceSuppressions(hdb, sourceType, sourceId, &suppressions);
    DBConnectionPoolReleaseConnection(hdb);
    if (success)
       BuildFindingDetails(findings, suppressions, details);
@@ -376,6 +478,12 @@ DataCollectionError GetAssessmentTable(DataCollectionTarget *object, const wchar
    table->addColumn(L"FIRST_SEEN", DCI_DT_INT64, L"First seen");
    table->addColumn(L"LAST_CHANGED", DCI_DT_INT64, L"Last changed");
    table->addColumn(L"LAST_EVALUATED", DCI_DT_INT64, L"Last evaluated");
+   table->addColumn(L"CONFIDENCE", DCI_DT_STRING, L"Confidence");
+   table->addColumn(L"PRIORITY", DCI_DT_INT, L"Priority");
+   table->addColumn(L"PLATFORM", DCI_DT_STRING, L"Platform");
+   table->addColumn(L"CVSS_SCORE", DCI_DT_FLOAT, L"CVSS score");
+   table->addColumn(L"KNOWN_EXPLOITED", DCI_DT_INT, L"Known exploited");
+   table->addColumn(L"EPSS_SCORE", DCI_DT_FLOAT, L"EPSS score");
    for(int i = 0; i < details.size(); i++)
    {
       const FindingDetails *d = details.get(i);
@@ -392,6 +500,14 @@ DataCollectionError GetAssessmentTable(DataCollectionTarget *object, const wchar
       table->set(9, static_cast<int64_t>(d->finding.firstSeen));
       table->set(10, static_cast<int64_t>(d->finding.lastChanged));
       table->set(11, static_cast<int64_t>(d->finding.lastEvaluated));
+      table->set(12, FindingConfidenceName(d->finding.confidence));
+      table->set(13, d->finding.priority);
+      table->set(14, d->platform);
+      if (d->cvssScore >= 0)
+         table->set(15, d->cvssScore / 10.0, 1);
+      table->set(16, d->knownExploited ? 1 : 0);
+      if (d->epssScore >= 0)
+         table->set(17, static_cast<double>(d->epssScore) / EPSS_SCALE, 5);
    }
    *value = table;
    return DCE_SUCCESS;

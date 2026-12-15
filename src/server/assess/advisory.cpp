@@ -448,6 +448,11 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
    }
    entry->conditional = json_is_true(json_object_get(json, "conditional"));
 
+   json_array_foreach(json_object_get(json, "fixed_in"), i, element)
+   {
+      entry->fixedIn.addUTF8String(json_string_value(element));
+   }
+
    json_t *models = json_object_get(json, "models");
    if ((models != nullptr) && !json_is_array(models))
    {

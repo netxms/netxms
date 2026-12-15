@@ -114,6 +114,8 @@ tags:
     description: OpenTelemetry (OTLP) receiver data. Available only when the OTLP module is loaded.
   - name: Compliance
     description: Compliance policies and assessment findings (read-only). Available only when the ASSESS module is loaded.
+  - name: Vulnerabilities
+    description: Vulnerabilities from imported advisory data and their findings on objects (read-only). Available only when the ASSESS module is loaded.
 paths:
   /:
     get:
@@ -10591,13 +10593,15 @@ paths:
       summary: Get assessment findings of object
       description: >-
         List assessment findings of the given object: one entry for every compliance policy the object is in
-        scope of, with the computed result, the effective state (which takes suppression into account), the
-        evidence collected by the last evaluation and suppression details. Returns an empty array when the
-        object is not in scope of any policy. Provided by the ASSESS module; when the module is not loaded the
-        route does not exist and every request returns 404.
+        scope of and one for every affects entry of a vulnerability record that matches firmware of the object,
+        with the computed result, the effective state (which takes suppression into account), the evidence
+        collected by the last evaluation and suppression details. Returns an empty array when the object is not
+        in scope of any policy and no vulnerability record matches its firmware. Provided by the ASSESS module;
+        when the module is not loaded the route does not exist and every request returns 404.
       tags:
         - Objects
         - Compliance
+        - Vulnerabilities
       parameters:
         - name: object-id
           in: path
@@ -10713,6 +10717,134 @@ paths:
           description: Unauthorized
         '404':
           description: Policy does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/vulnerabilities:
+    get:
+      operationId: listVulnerabilities
+      summary: List vulnerabilities with findings
+      description: >-
+        List vulnerabilities from advisory data in use that have findings on objects the user has read access
+        to, with the number of such objects by state. A vulnerability without findings on such objects is not
+        listed. Provided by the ASSESS module; when the module is not loaded the route does not exist and every
+        request returns 404.
+      tags:
+        - Vulnerabilities
+      responses:
+        '200':
+          description: Vulnerabilities retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: '#/components/schemas/Vulnerability'
+                    - type: object
+                      properties:
+                        objects:
+                          type: object
+                          description: >-
+                            Number of objects with findings of the vulnerability. An object is counted once, by
+                            the most significant state of its findings of the vulnerability: exposed, then
+                            possibly exposed, then suppressed, then not exposed.
+                          properties:
+                            exposed:
+                              type: integer
+                              description: Objects with firmware the vulnerability applies to.
+                            possiblyExposed:
+                              type: integer
+                              description: Objects with affected firmware where it cannot be told if the vulnerability applies.
+                            suppressed:
+                              type: integer
+                              description: Objects where the vulnerability is marked as false positive.
+                            notExposed:
+                              type: integer
+                              description: Objects with affected firmware where the vulnerability does not apply (vulnerable feature is not in use).
+        '401':
+          description: Unauthorized
+        '404':
+          description: The ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/vulnerabilities/{vulnerability-id}:
+    get:
+      operationId: getVulnerability
+      summary: Get vulnerability
+      description: >-
+        Get a vulnerability from advisory data in use: summary, definition of the vulnerability record as it was
+        imported, and advisory rules that target its affects entries. Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: vulnerability-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: ID of vulnerability record (case sensitive)
+      responses:
+        '200':
+          description: Vulnerability retrieved successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Vulnerability'
+                  - type: object
+                    properties:
+                      definition:
+                        type: object
+                        description: >-
+                          Vulnerability record as it was imported: `id`, `rev`, `title`, `sources`, `cvss`,
+                          `affects` (affects entries with platform, versions, version ranges, model matchers and
+                          fixed versions) and optional `references`, `remediation`, `published`, `modified` and
+                          `withdrawn`.
+                      rules:
+                        type: array
+                        description: Advisory rules that target affects entries of the record, in any state.
+                        items:
+                          $ref: '#/components/schemas/AdvisoryRule'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Vulnerability record does not exist or the ASSESS module is not loaded
+      security:
+        - BearerAuth: []
+  /v1/vulnerabilities/{vulnerability-id}/findings:
+    get:
+      operationId: getVulnerabilityFindings
+      summary: Get findings of vulnerability
+      description: >-
+        List findings of the given vulnerability for all objects the user has read access to: one entry for
+        every affects entry of the vulnerability record that matches firmware of an object. Findings of other
+        objects are left out without notice. Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: vulnerability-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: ID of vulnerability record (case sensitive)
+      responses:
+        '200':
+          description: Findings retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssessmentFinding'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Vulnerability record does not exist or the ASSESS module is not loaded
         '500':
           description: Database failure
       security:
@@ -23118,7 +23250,9 @@ components:
                     description: Lane on a split (breakout) port; absent when the port is not split.
     AssessmentFinding:
       type: object
-      description: Result of checking an object against single compliance policy.
+      description: >-
+        Result of checking an object against single source: a compliance policy, or an affects entry of a
+        vulnerability record that matches firmware of the object.
       properties:
         id:
           type: integer
@@ -23132,17 +23266,17 @@ components:
           description: Index of object's component the finding is for; -1 for the object itself.
         sourceType:
           type: string
-          enum: [policy]
+          enum: [policy, advisory]
           description: Type of finding source.
         sourceId:
           type: string
-          description: ID of finding source (compliance policy ID).
+          description: ID of finding source (compliance policy ID, or ID of vulnerability record).
         sourceSubId:
           type: string
-          description: ID of element within finding source; empty when not used.
+          description: ID of element within finding source (ID of affects entry of vulnerability record); empty for policy.
         title:
           type: string
-          description: Title of the compliance policy.
+          description: Title of the compliance policy or of the vulnerability.
         state:
           type: string
           enum: [compliant, violation, not-assessable, suppressed]
@@ -23156,21 +23290,52 @@ components:
         reason:
           type: string
           nullable: true
-          enum: [no-firmware, version-not-comparable, attribute-not-available, no-backup, binary-backup, no-config-dialect, block-not-supported, script-error, script-no-result, script-timeout]
+          enum: [no-firmware, version-not-comparable, attribute-not-available, no-backup, binary-backup, no-config-dialect, block-not-supported, script-error, script-no-result, script-timeout, no-rule, rule-not-supported]
           description: Why the result is `unknown`; null otherwise.
         severity:
           type: string
           enum: [normal, warning, minor, major, critical]
-          description: Severity of the finding (severity of the policy or override set by policy assignment).
+          description: >-
+            Severity of the finding: severity of the policy or override set by policy assignment; for a
+            vulnerability, derived from its highest CVSS score (`minor` when it has no score).
+        confidence:
+          type: string
+          enum: [exact, probable, possible]
+          description: >-
+            Confidence that the finding applies to the object, from quality of advisory data, the way device
+            model was matched and results of advisory rules. Always `exact` for policy findings.
+        priority:
+          type: integer
+          description: >-
+            Sort key, higher is more urgent. Policy findings: 0 to 500, by severity. Vulnerability findings: 0 to
+            1000, from CVSS score, listing as known exploited and exploit prediction score, reduced for lower
+            confidence. Finding with result `pass` has priority 0.
+        platform:
+          type: string
+          nullable: true
+          description: Firmware platform of the affects entry; null for policy findings.
+        fixedVersions:
+          type: array
+          description: Versions with the fix as given by the source of the affects entry; empty for policy findings.
+          items:
+            type: string
+        vulnerability:
+          allOf:
+            - $ref: '#/components/schemas/Vulnerability'
+          nullable: true
+          description: Vulnerability the finding is for; null for policy findings.
         evidence:
           type: array
-          description: One entry for every leaf condition evaluated, with the data the condition was evaluated on and its result.
+          description: >-
+            One entry for every leaf condition evaluated, with the data the condition was evaluated on and its
+            result. For a vulnerability: the firmware version that matched and how device model was matched,
+            then one entry for every advisory rule of the affects entry followed by entries of its condition.
           items:
             type: object
         firstSeen:
           type: string
           format: date-time
-          description: Time when the finding was created (object got into scope of the policy).
+          description: Time when the finding was created (object got into scope of the policy, or its firmware was found to match).
         lastChanged:
           type: string
           format: date-time
@@ -23183,8 +23348,9 @@ components:
           type: object
           nullable: true
           description: >-
-            Set when the policy is marked as false positive for the object. Suppression can be defined for a
-            finding in any state; it changes the effective state only when the result is not `pass`.
+            Set when the policy or the vulnerability is marked as false positive for the object. Suppression
+            can be defined for a finding in any state; it changes the effective state only when the result is
+            not `pass`.
           properties:
             userId:
               type: integer
@@ -23196,6 +23362,133 @@ components:
             comments:
               type: string
               description: Reason given for suppression.
+    Vulnerability:
+      type: object
+      description: >-
+        Summary of a vulnerability record from advisory data in use, with its enrichment (listing in catalog
+        of known exploited vulnerabilities and exploit prediction score).
+      properties:
+        id:
+          type: string
+          description: ID of vulnerability record (CVE ID, or ID given by the publisher of advisory data).
+        known:
+          type: boolean
+          description: >-
+            False when the record is not in advisory data in use: a finding can refer to a record removed by
+            import of new data until its object is evaluated again. Only `id` and enrichment are set then.
+        title:
+          type: string
+          description: Title of the vulnerability; empty when not set.
+        revision:
+          type: integer
+          description: Revision of the vulnerability record.
+        cvssScore:
+          type: number
+          nullable: true
+          description: Highest CVSS score of the vulnerability (0 to 10); null when it has no score.
+        cvssVector:
+          type: string
+          nullable: true
+          description: CVSS vector the score was calculated from.
+        published:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time when the vulnerability was published.
+        modified:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time of the last modification of the vulnerability record.
+        withdrawn:
+          type: boolean
+          description: Record is withdrawn by its source; it is kept for reference and matches nothing.
+        platforms:
+          type: array
+          description: IDs of firmware platforms the vulnerability affects.
+          items:
+            type: string
+        knownExploited:
+          type: object
+          nullable: true
+          description: Listing in catalog of known exploited vulnerabilities; null when the vulnerability is not listed.
+          properties:
+            added:
+              type: string
+              format: date
+              nullable: true
+              description: Date of the listing.
+            due:
+              type: string
+              format: date
+              nullable: true
+              description: Date remediation is due.
+            ransomware:
+              type: boolean
+              description: Known to be used in ransomware campaigns.
+        epss:
+          type: object
+          nullable: true
+          description: Exploit prediction score (EPSS); null when the vulnerability has no score.
+          properties:
+            score:
+              type: number
+              description: Probability of exploitation in the next 30 days (0 to 1).
+            percentile:
+              type: number
+              nullable: true
+              description: Share of vulnerabilities with the same or lower score (0 to 1).
+            date:
+              type: string
+              format: date
+              nullable: true
+              description: Date of the score.
+    AdvisoryRule:
+      type: object
+      description: >-
+        Advisory rule: condition that tells if a vulnerability applies to an object that runs affected
+        firmware. Rule targets one affects entry of a vulnerability record. Rules come with advisory bundle or
+        are defined on the server (local rules); local rule replaces rule of the bundle with the same ID.
+      properties:
+        id:
+          type: string
+          description: Rule ID.
+        origin:
+          type: string
+          enum: [bundle, local, local-copy]
+          description: >-
+            Where the rule comes from: advisory bundle, definition made on the server, or copy of a bundle rule
+            made on the server to change its state.
+        revision:
+          type: integer
+          description: Revision of the rule.
+        vulnerabilityId:
+          type: string
+          description: ID of vulnerability record the rule targets.
+        affectsEntryId:
+          type: string
+          description: ID of affects entry the rule targets.
+        enabled:
+          type: boolean
+          description: Disabled rule is not used.
+        state:
+          type: string
+          enum: [active, disabled, replaced, no-target]
+          description: >-
+            State within the set of rules in use: used for evaluation, disabled, replaced by local rule with the
+            same ID, or targets an affects entry that does not exist in advisory data.
+        supported:
+          type: boolean
+          description: >-
+            False when the server cannot evaluate condition of the rule (made for newer server version, or a
+            bundle rule that uses a script); such rule gives result `unknown`.
+        conditionError:
+          type: string
+          nullable: true
+          description: Why the condition cannot be evaluated; null when it can.
+        definition:
+          type: object
+          description: Rule definition document (`rule_id`, `rev`, `vuln`, `aid`, `effect`, `condition`, optional `enabled` and `description`).
     CompliancePolicy:
       type: object
       description: Compliance policy with its assignments and number of findings by effective state.

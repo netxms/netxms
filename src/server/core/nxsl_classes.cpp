@@ -8673,9 +8673,33 @@ NXSL_Value *NXSL_FindingClass::getAttr(NXSL_Object *object, const NXSL_Identifie
    {
       value = vm->createValue(details->finding.componentIndex);
    }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("confidence"))
+   {
+      value = vm->createValue(FindingConfidenceName(details->finding.confidence));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("cvssScore"))
+   {
+      value = (details->cvssScore >= 0) ? vm->createValue(details->cvssScore / 10.0) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("cvssVector"))
+   {
+      value = !details->cvssVector.isEmpty() ? vm->createValue(details->cvssVector) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("epssPercentile"))
+   {
+      value = (details->epssPercentile >= 0) ? vm->createValue(details->epssPercentile / 100000.0) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("epssScore"))
+   {
+      value = (details->epssScore >= 0) ? vm->createValue(details->epssScore / 100000.0) : vm->createValue();
+   }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("evidence"))
    {
       value = vm->createValue(String(details->finding.evidence.c_str(), "utf8"));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("fixedVersions"))
+   {
+      value = vm->createValue(new NXSL_Array(vm, details->fixedVersions));
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("firstSeen"))
    {
@@ -8685,9 +8709,17 @@ NXSL_Value *NXSL_FindingClass::getAttr(NXSL_Object *object, const NXSL_Identifie
    {
       value = vm->createValue(details->finding.id);
    }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("isKnownExploited"))
+   {
+      value = vm->createValue(details->knownExploited);
+   }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("isSuppressed"))
    {
       value = vm->createValue(details->state == FindingState::SUPPRESSED);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("knownExploitedDueDate"))
+   {
+      value = (details->knownExploitedDueDate != 0) ? vm->createValue(static_cast<int64_t>(details->knownExploitedDueDate)) : vm->createValue();
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("lastChanged"))
    {
@@ -8700,6 +8732,14 @@ NXSL_Value *NXSL_FindingClass::getAttr(NXSL_Object *object, const NXSL_Identifie
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("objectId"))
    {
       value = vm->createValue(details->finding.objectId);
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("platform"))
+   {
+      value = !details->platform.isEmpty() ? vm->createValue(details->platform) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("priority"))
+   {
+      value = vm->createValue(details->finding.priority);
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("reason"))
    {

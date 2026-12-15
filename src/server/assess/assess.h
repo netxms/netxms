@@ -219,6 +219,64 @@ struct PolicyFindingCounts
 };
 
 /**
+ * Number of objects with findings of a vulnerability record, by the most significant effective state of those
+ * findings on the object
+ */
+struct VulnerabilityExposure
+{
+   int32_t exposed;           // Objects with at least one finding in state "violation"
+   int32_t possiblyExposed;   // Objects where it cannot be told if the vulnerability applies
+   int32_t suppressed;        // Objects where all exposures are suppressed
+   int32_t notExposed;        // Objects that run affected firmware, but the vulnerability does not apply
+   uint32_t currentObjectId;  // Used while counting: object being processed and state of the record on it
+   FindingState currentState;
+
+   VulnerabilityExposure()
+   {
+      exposed = possiblyExposed = suppressed = notExposed = 0;
+      currentObjectId = 0;
+      currentState = FindingState::COMPLIANT;
+   }
+
+   static int getStateRank(FindingState state)
+   {
+      switch(state)
+      {
+         case FindingState::VIOLATION:
+            return 3;
+         case FindingState::NOT_ASSESSABLE:
+            return 2;
+         case FindingState::SUPPRESSED:
+            return 1;
+         default:
+            return 0;
+      }
+   }
+
+   void countCurrentObject()
+   {
+      if (currentObjectId == 0)
+         return;
+      switch(currentState)
+      {
+         case FindingState::VIOLATION:
+            exposed++;
+            break;
+         case FindingState::NOT_ASSESSABLE:
+            possiblyExposed++;
+            break;
+         case FindingState::SUPPRESSED:
+            suppressed++;
+            break;
+         default:
+            notExposed++;
+            break;
+      }
+      currentObjectId = 0;
+   }
+};
+
+/**
  * How changes found by evaluation are reported
  */
 enum class EvaluationMode
@@ -246,11 +304,12 @@ void UpdateAdvisoryPriorities(const AdvisoryDataset& dataset, const EnrichmentDa
 bool EvaluateObjectForPolicy(const shared_ptr<NetObj>& object, const wchar_t *policyId, EvaluationSummary *summary);
 bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<AssessmentFinding> *findings);
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
-bool LoadPolicyFindings(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<AssessmentFinding> *findings);
-bool LoadPolicySuppressions(DB_HANDLE hdb, const wchar_t *policyId, ObjectArray<FindingSuppression> *suppressions);
+bool LoadSourceFindings(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<AssessmentFinding> *findings);
+bool LoadSourceSuppressions(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<FindingSuppression> *suppressions);
 bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts);
+bool GetVulnerabilityExposure(uint32_t userId, StringObjectMap<VulnerabilityExposure> *exposure);
 bool LoadObjectFindingDetails(uint32_t objectId, ObjectArray<FindingDetails> *details);
-bool LoadPolicyFindingDetails(const wchar_t *policyId, ObjectArray<FindingDetails> *details);
+bool LoadSourceFindingDetails(FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<FindingDetails> *details);
 bool DeleteSuppressionsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
 FindingState GetEffectiveFindingState(const AssessmentFinding& finding, const ObjectArray<FindingSuppression>& suppressions);
 bool SuppressFinding(uint32_t objectId, int32_t componentIndex, FindingSourceType sourceType, const wchar_t *sourceId, const wchar_t *sourceSubId, uint32_t userId, const wchar_t *comments);
@@ -374,6 +433,7 @@ struct BundleImportOutcome
    bool verified;             // Bundle is authentic; the fields below are set only for such bundle
    bool imported;
    bool publisherChanged;     // Imported bundle is from another publisher than the one imported before
+   uint32_t historyRecordId;  // ID of the record made in import history
    BundleEnrichmentState enrichment;
    BundleType type;
    wchar_t publisher[MAX_BUNDLE_PUBLISHER_LENGTH];
@@ -386,6 +446,7 @@ struct BundleImportOutcome
       verified = false;
       imported = false;
       publisherChanged = false;
+      historyRecordId = 0;
       enrichment = BundleEnrichmentState::NONE;
       type = BundleType::FULL;
       publisher[0] = 0;
@@ -401,6 +462,8 @@ PolicyOperationResult SetRuleEnabled(const wchar_t *id, bool enabled, uint32_t u
 PolicyOperationResult DeleteLocalRule(const wchar_t *id, uint32_t userId);
 bool GetBundleImportHistory(StructArray<BundleImportRecord> *history);
 bool GetLastImportedBundle(BundleType type, const wchar_t *packId, BundleImportRecord *record);
+bool GetEnrichmentSourceBundle(BundleImportRecord *record);
+bool GetBundleImportRecord(uint32_t id, BundleImportRecord *record, std::string *report);
 bool ImportBundle(const wchar_t *fileName, bool force, uint32_t userId, BundleImportOutcome *outcome);
 
 bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console);

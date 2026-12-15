@@ -18,12 +18,16 @@
  */
 package org.netxms.client.assess;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 import org.netxms.base.NXCPMessage;
 import org.netxms.client.constants.Severity;
 
 /**
- * Assessment finding: result of checking an object against single source (compliance policy)
+ * Assessment finding: result of checking an object against single source (compliance policy, or affects entry of
+ * a vulnerability record that matches firmware of the object)
  */
 public class AssessmentFinding
 {
@@ -45,14 +49,20 @@ public class AssessmentFinding
    private int suppressedBy;
    private Date suppressionTime;
    private String suppressionComments;
+   private FindingConfidence confidence;
+   private int priority;
+   private String platform;
+   private List<String> fixedVersions;
+   private Vulnerability vulnerability;
 
    /**
     * Create finding from NXCP message.
     *
     * @param msg NXCP message
     * @param baseId base field ID
+    * @param vulnerabilities vulnerabilities that advisory findings in the message refer to, by ID of vulnerability record
     */
-   public AssessmentFinding(NXCPMessage msg, long baseId)
+   public AssessmentFinding(NXCPMessage msg, long baseId, Map<String, Vulnerability> vulnerabilities)
    {
       id = msg.getFieldAsInt64(baseId);
       objectId = msg.getFieldAsInt64(baseId + 1);
@@ -72,6 +82,12 @@ public class AssessmentFinding
       suppressedBy = msg.getFieldAsInt32(baseId + 15);
       suppressionTime = suppressionDefined ? msg.getFieldAsDate(baseId + 16) : null;
       suppressionComments = msg.getFieldAsString(baseId + 17);
+      confidence = FindingConfidence.getByValue(msg.getFieldAsInt32(baseId + 18));
+      priority = msg.getFieldAsInt32(baseId + 19);
+      platform = msg.getFieldAsString(baseId + 20);
+      List<String> list = msg.getFieldAsStringList(baseId + 21);
+      fixedVersions = (list != null) ? new ArrayList<>(list) : new ArrayList<>(0);
+      vulnerability = (sourceType == FindingSourceType.ADVISORY) ? vulnerabilities.get(sourceId) : null;
    }
 
    /**
@@ -107,7 +123,7 @@ public class AssessmentFinding
    }
 
    /**
-    * @return ID of finding source (policy ID for compliance policy)
+    * @return ID of finding source (policy ID for compliance policy, ID of vulnerability record for advisory)
     */
    public String getSourceId()
    {
@@ -115,7 +131,7 @@ public class AssessmentFinding
    }
 
    /**
-    * @return ID of element within finding source (empty if not used)
+    * @return ID of element within finding source (ID of affects entry of vulnerability record for advisory, empty for policy)
     */
    public String getSourceSubId()
    {
@@ -219,5 +235,49 @@ public class AssessmentFinding
    public String getSuppressionComments()
    {
       return suppressionComments;
+   }
+
+   /**
+    * @return confidence that the finding applies to the object (always exact for policy findings)
+    */
+   public FindingConfidence getConfidence()
+   {
+      return confidence;
+   }
+
+   /**
+    * Get priority of the finding: sort key where higher value means more urgent finding. Policy findings have priority
+    * from 0 to 500 (by severity), advisory findings from 0 to 1000 (by CVSS score, listing as known exploited and exploit
+    * prediction score, reduced for lower confidence). Finding with result "pass" has priority 0.
+    *
+    * @return priority of the finding
+    */
+   public int getPriority()
+   {
+      return priority;
+   }
+
+   /**
+    * @return ID of firmware platform of the affects entry (empty for policy finding)
+    */
+   public String getPlatform()
+   {
+      return platform;
+   }
+
+   /**
+    * @return versions with the fix as given by the source of the affects entry (empty for policy finding)
+    */
+   public List<String> getFixedVersions()
+   {
+      return fixedVersions;
+   }
+
+   /**
+    * @return vulnerability the finding is for, or null for policy finding
+    */
+   public Vulnerability getVulnerability()
+   {
+      return vulnerability;
    }
 }

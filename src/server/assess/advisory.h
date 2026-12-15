@@ -154,6 +154,7 @@ struct AffectsEntry
    StringList versions;
    ObjectArray<VersionRange> ranges;
    ObjectArray<ModelMatcher> models;
+   StringList fixedIn;        // Fixed versions as given by the source (for display, not used for matching)
 
    AffectsEntry() : ranges(0, 4, Ownership::True), models(0, 4, Ownership::True)
    {
@@ -322,14 +323,14 @@ public:
 };
 
 /**
- * State of advisory rule within rule set
+ * State of advisory rule within rule set. Values are sent to clients, so existing codes cannot be changed.
  */
 enum class AdvisoryRuleState
 {
-   ACTIVE,        // Rule is used for evaluation of its affects entry
-   DISABLED,
-   REPLACED,      // Rule of the bundle is replaced by local rule with the same ID
-   NO_TARGET      // Affects entry the rule targets does not exist in advisory dataset
+   ACTIVE = 0,     // Rule is used for evaluation of its affects entry
+   DISABLED = 1,
+   REPLACED = 2,   // Rule of the bundle is replaced by local rule with the same ID
+   NO_TARGET = 3   // Affects entry the rule targets does not exist in advisory dataset
 };
 
 /**

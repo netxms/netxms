@@ -23,9 +23,113 @@
 #include "assess.h"
 
 /**
+ * Create JSON value for date kept as start of the day in UTC (null if date is not set)
+ */
+static json_t *AdvisoryDateToJson(time_t date)
+{
+   return (date != 0) ? json_string_t(FormatAdvisoryDate(date)) : json_null();
+}
+
+/**
+ * Create JSON object for vulnerability: summary of vulnerability record (only ID if record is not in the
+ * dataset in use) with its enrichment
+ */
+static json_t *VulnerabilityToJson(const wchar_t *id, const AdvisoryData& data)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "id", json_string_t(id));
+
+   const VulnRecord *record = data.dataset->findRecord(id);
+   json_object_set_new(json, "known", json_boolean(record != nullptr));
+   json_t *platforms = json_array();
+   if (record != nullptr)
+   {
+      json_object_set_new(json, "title", json_string_t(record->getTitle()));
+      json_object_set_new(json, "revision", json_integer(record->getRevision()));
+      json_object_set_new(json, "cvssScore", (record->getCvssScore() >= 0) ? json_real(record->getCvssScore() / 10.0) : json_null());
+      json_object_set_new(json, "cvssVector", (*record->getCvssVector() != 0) ? json_string_t(record->getCvssVector()) : json_null());
+      json_object_set_new(json, "published", json_time_string(record->getPublicationTime()));
+      json_object_set_new(json, "modified", json_time_string(record->getModificationTime()));
+      json_object_set_new(json, "withdrawn", json_boolean(record->isWithdrawn()));
+
+      StringList platformIds;
+      for(int i = 0; i < record->getAffects().size(); i++)
+      {
+         const AffectsEntry *entry = record->getAffects().get(i);
+         if (!entry->notAffected && !platformIds.contains(entry->platform))
+         {
+            platformIds.add(entry->platform);
+            json_array_append_new(platforms, json_string_t(entry->platform));
+         }
+      }
+   }
+   else
+   {
+      json_object_set_new(json, "title", json_string(""));
+      json_object_set_new(json, "revision", json_integer(0));
+      json_object_set_new(json, "cvssScore", json_null());
+      json_object_set_new(json, "cvssVector", json_null());
+      json_object_set_new(json, "published", json_null());
+      json_object_set_new(json, "modified", json_null());
+      json_object_set_new(json, "withdrawn", json_false());
+   }
+   json_object_set_new(json, "platforms", platforms);
+
+   const VulnEnrichment *enrichment = data.enrichment->find(id);
+   if ((enrichment != nullptr) && enrichment->kev)
+   {
+      json_t *kev = json_object();
+      json_object_set_new(kev, "added", AdvisoryDateToJson(enrichment->kevAdded));
+      json_object_set_new(kev, "due", AdvisoryDateToJson(enrichment->kevDue));
+      json_object_set_new(kev, "ransomware", json_boolean(enrichment->kevRansomware));
+      json_object_set_new(json, "knownExploited", kev);
+   }
+   else
+   {
+      json_object_set_new(json, "knownExploited", json_null());
+   }
+   if ((enrichment != nullptr) && (enrichment->epssScore >= 0))
+   {
+      json_t *epss = json_object();
+      json_object_set_new(epss, "score", json_real(static_cast<double>(enrichment->epssScore) / EPSS_SCALE));
+      json_object_set_new(epss, "percentile", (enrichment->epssPercentile >= 0) ? json_real(static_cast<double>(enrichment->epssPercentile) / EPSS_SCALE) : json_null());
+      json_object_set_new(epss, "date", AdvisoryDateToJson(enrichment->epssDate));
+      json_object_set_new(json, "epss", epss);
+   }
+   else
+   {
+      json_object_set_new(json, "epss", json_null());
+   }
+   return json;
+}
+
+/**
+ * Create JSON object for advisory rule
+ */
+static json_t *AdvisoryRuleToJson(const AdvisoryRuleSetMember& member)
+{
+   static const char *originNames[] = { "bundle", "local", "local-copy" };
+   static const char *stateNames[] = { "active", "disabled", "replaced", "no-target" };
+
+   const AdvisoryRule& rule = *member.rule;
+   json_t *json = json_object();
+   json_object_set_new(json, "id", json_string_t(rule.getId()));
+   json_object_set_new(json, "origin", json_string(originNames[static_cast<int>(rule.getOrigin())]));
+   json_object_set_new(json, "revision", json_integer(rule.getRevision()));
+   json_object_set_new(json, "vulnerabilityId", json_string_t(rule.getRecordId()));
+   json_object_set_new(json, "affectsEntryId", json_string_t(rule.getAid()));
+   json_object_set_new(json, "enabled", json_boolean(rule.isEnabled()));
+   json_object_set_new(json, "state", json_string(stateNames[static_cast<int>(member.state)]));
+   json_object_set_new(json, "supported", json_boolean(rule.isSupported()));
+   json_object_set_new(json, "conditionError", rule.isSupported() ? json_null() : json_string_t(rule.getConditionError()));
+   json_object_set(json, "definition", rule.getJson());
+   return json;
+}
+
+/**
  * Create JSON object for finding
  */
-static json_t *FindingToJson(const FindingDetails& d)
+static json_t *FindingToJson(const FindingDetails& d, const AdvisoryData& advisoryData)
 {
    json_t *json = json_object();
    json_object_set_new(json, "id", json_integer(d.finding.id));
@@ -39,6 +143,20 @@ static json_t *FindingToJson(const FindingDetails& d)
    json_object_set_new(json, "result", json_string_t(FindingResultName(d.finding.result)));
    json_object_set_new(json, "reason", d.reason.isEmpty() ? json_null() : json_string_t(d.reason));
    json_object_set_new(json, "severity", json_string(PolicySeverityName(d.finding.severity)));
+   json_object_set_new(json, "confidence", json_string_t(FindingConfidenceName(d.finding.confidence)));
+   json_object_set_new(json, "priority", json_integer(d.finding.priority));
+   if (d.finding.sourceType == FindingSourceType::ADVISORY)
+   {
+      json_object_set_new(json, "platform", !d.platform.isEmpty() ? json_string_t(d.platform) : json_null());
+      json_object_set_new(json, "fixedVersions", d.fixedVersions.toJson());
+      json_object_set_new(json, "vulnerability", VulnerabilityToJson(d.finding.sourceId, advisoryData));
+   }
+   else
+   {
+      json_object_set_new(json, "platform", json_null());
+      json_object_set_new(json, "fixedVersions", json_array());
+      json_object_set_new(json, "vulnerability", json_null());
+   }
 
    json_error_t error;
    json_t *evidence = json_loads(d.finding.evidence.c_str(), 0, &error);
@@ -121,12 +239,30 @@ static int H_ObjectFindings(Context *context)
    if (!LoadObjectFindingDetails(objectId, &details))
       return 500;
 
+   AdvisoryData advisoryData = GetAdvisoryData();
    json_t *output = json_array();
    for(int i = 0; i < details.size(); i++)
-      json_array_append_new(output, FindingToJson(*details.get(i)));
+      json_array_append_new(output, FindingToJson(*details.get(i), advisoryData));
    context->setResponseData(output);
    json_decref(output);
    return 200;
+}
+
+/**
+ * Create JSON array of findings, leaving out findings of objects that are not accessible by the user
+ */
+static json_t *AccessibleFindingsToJson(const ObjectArray<FindingDetails>& details, uint32_t userId)
+{
+   AdvisoryData advisoryData = GetAdvisoryData();
+   json_t *output = json_array();
+   for(int i = 0; i < details.size(); i++)
+   {
+      const FindingDetails *d = details.get(i);
+      shared_ptr<NetObj> object = FindObjectById(d->finding.objectId);
+      if ((object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ))
+         json_array_append_new(output, FindingToJson(*d, advisoryData));
+   }
+   return output;
 }
 
 /**
@@ -176,18 +312,84 @@ static int H_PolicyFindings(Context *context)
       return 404;
 
    ObjectArray<FindingDetails> details(0, 256, Ownership::True);
-   if (!LoadPolicyFindingDetails(policy->getId(), &details))
+   if (!LoadSourceFindingDetails(FindingSourceType::POLICY, policy->getId(), &details))
       return 500;
 
-   // Findings of objects that are not accessible by the user are left out
+   json_t *output = AccessibleFindingsToJson(details, context->getUserId());
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
+ * Handler for GET /v1/vulnerabilities
+ */
+static int H_Vulnerabilities(Context *context)
+{
+   StringObjectMap<VulnerabilityExposure> exposure(Ownership::True);
+   if (!GetVulnerabilityExposure(context->getUserId(), &exposure))
+      return 500;
+
+   AdvisoryData advisoryData = GetAdvisoryData();
    json_t *output = json_array();
-   for(int i = 0; i < details.size(); i++)
+   exposure.forEach(
+      [output, &advisoryData] (const wchar_t *id, VulnerabilityExposure *e) -> EnumerationCallbackResult
+      {
+         json_t *vulnerability = VulnerabilityToJson(id, advisoryData);
+         json_t *counts = json_object();
+         json_object_set_new(counts, "exposed", json_integer(e->exposed));
+         json_object_set_new(counts, "possiblyExposed", json_integer(e->possiblyExposed));
+         json_object_set_new(counts, "suppressed", json_integer(e->suppressed));
+         json_object_set_new(counts, "notExposed", json_integer(e->notExposed));
+         json_object_set_new(vulnerability, "objects", counts);
+         json_array_append_new(output, vulnerability);
+         return _CONTINUE;
+      });
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
+ * Handler for GET /v1/vulnerabilities/:vulnerability-id
+ */
+static int H_VulnerabilityDetails(Context *context)
+{
+   const wchar_t *id = context->getPlaceholderValue(L"vulnerability-id");
+   AdvisoryData advisoryData = GetAdvisoryData();
+   const VulnRecord *record = (id != nullptr) ? advisoryData.dataset->findRecord(id) : nullptr;
+   if (record == nullptr)
+      return 404;
+
+   json_t *output = VulnerabilityToJson(id, advisoryData);
+   json_object_set(output, "definition", record->getJson());
+   json_t *rules = json_array();
+   const ObjectArray<AdvisoryRuleSetMember>& members = advisoryData.rules->getMembers();
+   for(int i = 0; i < members.size(); i++)
    {
-      const FindingDetails *d = details.get(i);
-      shared_ptr<NetObj> object = FindObjectById(d->finding.objectId);
-      if ((object != nullptr) && object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ))
-         json_array_append_new(output, FindingToJson(*d));
+      if (!wcscmp(members.get(i)->rule->getRecordId(), id))
+         json_array_append_new(rules, AdvisoryRuleToJson(*members.get(i)));
    }
+   json_object_set_new(output, "rules", rules);
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
+ * Handler for GET /v1/vulnerabilities/:vulnerability-id/findings
+ */
+static int H_VulnerabilityFindings(Context *context)
+{
+   const wchar_t *id = context->getPlaceholderValue(L"vulnerability-id");
+   if ((id == nullptr) || (GetAdvisoryDataset()->findRecord(id) == nullptr))
+      return 404;
+
+   ObjectArray<FindingDetails> details(0, 256, Ownership::True);
+   if (!LoadSourceFindingDetails(FindingSourceType::ADVISORY, id, &details))
+      return 500;
+
+   json_t *output = AccessibleFindingsToJson(details, context->getUserId());
    context->setResponseData(output);
    json_decref(output);
    return 200;
@@ -212,5 +414,17 @@ void RegisterWebAPIRoutes()
 
    RouteBuilder("v1/compliance-policies/:policy-id/findings")
       .GET(H_PolicyFindings)
+      .build();
+
+   RouteBuilder("v1/vulnerabilities")
+      .GET(H_Vulnerabilities)
+      .build();
+
+   RouteBuilder("v1/vulnerabilities/:vulnerability-id")
+      .GET(H_VulnerabilityDetails)
+      .build();
+
+   RouteBuilder("v1/vulnerabilities/:vulnerability-id/findings")
+      .GET(H_VulnerabilityFindings)
       .build();
 }

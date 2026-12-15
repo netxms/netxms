@@ -680,6 +680,30 @@ void ClientSession::finalizeFileTransferToAgent(shared_ptr<AgentConnection> conn
 }
 
 /**
+ * Prepare for receiving a file that the client will send with ID of given request (to be called by handler
+ * of that request before it sends the response, so that the client starts sending the file only after that).
+ * File is written under given name. Completion handler is called with the file name when file is received
+ * (second argument is true) or when transfer has failed or was cancelled (second argument is false, file is
+ * already deleted); it is called by the thread that processes file transfer messages of this session.
+ * Returns false if file cannot be opened for writing.
+ */
+bool ClientSession::receiveFile(uint32_t requestId, const wchar_t *fileName, std::function<void (const wchar_t*, bool)> completionHandler)
+{
+   auto fileInfo = new ServerDownloadFileInfo(fileName,
+      [completionHandler] (const wchar_t *fileName, uint32_t uploadData, bool success) -> void
+      {
+         completionHandler(fileName, success);
+      });
+   if (!fileInfo->open())
+   {
+      delete fileInfo;
+      return false;
+   }
+   m_downloadFileMap.set(requestId, fileInfo);
+   return true;
+}
+
+/**
  * Process file transfer message
  */
 void ClientSession::processFileTransferMessage(NXCPMessage *msg)

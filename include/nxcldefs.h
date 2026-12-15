@@ -739,6 +739,7 @@ enum SessionState
 #define NX_NOTIFY_ASSESSMENT_FINDINGS_CHANGED 73
 #define NX_NOTIFY_AI_CHAT_CHANGED             74
 #define NX_NOTIFY_AI_CHAT_DELETED             75
+#define NX_NOTIFY_ADVISORY_DATA_CHANGED       76
 
 /**
  * Request completion codes
@@ -950,6 +951,8 @@ enum SessionState
 #define RCC_OBJECT_TOOL_DISABLED          ((uint32_t)204)
 #define RCC_ZONE_IN_USE                   ((uint32_t)205)
 #define RCC_INVALID_POLICY_DEFINITION     ((uint32_t)206)
+#define RCC_INVALID_ADVISORY_RULE         ((uint32_t)207)
+#define RCC_KEY_ALREADY_EXISTS            ((uint32_t)208)
 
 /**
  * Mask bits for NXCModifyEventTemplate()
