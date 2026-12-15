@@ -30,9 +30,14 @@
 static char s_cpuVendorId[16] = "UNKNOWN";
 
 /**
- * Read CPU vendor ID
+ * Hypervisor vendor signature (empty if not running under hypervisor)
  */
-void ReadCPUVendorId()
+static char s_hypervisorVendorId[16] = "";
+
+/**
+ * Read CPU vendor ID and hypervisor vendor signature
+ */
+void ReadCPUIDInformation()
 {
 #if HAVE_GET_CPUID
    unsigned int eax, ebx, ecx, edx;
@@ -42,6 +47,17 @@ void ReadCPUVendorId()
       memcpy(&s_cpuVendorId[4], &edx, 4);
       memcpy(&s_cpuVendorId[8], &ecx, 4);
       s_cpuVendorId[12] = 0;
+   }
+
+   // Hypervisor leaf is outside basic leaf range, so it cannot be read with __get_cpuid;
+   // it is only valid when "hypervisor present" bit is set
+   if ((__get_cpuid(1, &eax, &ebx, &ecx, &edx) == 1) && ((ecx & 0x80000000) != 0))
+   {
+      __cpuid(0x40000000, eax, ebx, ecx, edx);
+      memcpy(s_hypervisorVendorId, &ebx, 4);
+      memcpy(&s_hypervisorVendorId[4], &ecx, 4);
+      memcpy(&s_hypervisorVendorId[8], &edx, 4);
+      s_hypervisorVendorId[12] = 0;
    }
 #endif
 }
@@ -288,7 +304,7 @@ static bool GetVMwareVersionString(TCHAR *value)
  */
 static bool IsXEN()
 {
-   if (!strncmp(s_cpuVendorId, "XenVMM", 6))
+   if (!strncmp(s_hypervisorVendorId, "XenVMM", 6))
       return true;
 
    char type[32];
@@ -389,14 +405,14 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
    const char *prod = SMBIOS_GetHardwareProduct();
 
    if ((!strcmp(mf, "Microsoft Corporation") && !strcmp(prod, "Virtual Machine")) ||
-       !strcmp(s_cpuVendorId, "Microsoft Hv"))
+       !strcmp(s_hypervisorVendorId, "Microsoft Hv"))
    {
       ret_mbstring(value, "Hyper-V");
       return SYSINFO_RC_SUCCESS;
    }
 
    if ((!strcmp(mf, "Red Hat") && !strcmp(prod, "KVM")) ||
-       !strncmp(s_cpuVendorId, "KVM", 3))
+       !strncmp(s_hypervisorVendorId, "KVM", 3))
    {
       ret_mbstring(value, "KVM");
       return SYSINFO_RC_SUCCESS;
@@ -420,13 +436,13 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
       return SYSINFO_RC_SUCCESS;
    }
 
-   if (!strncmp(s_cpuVendorId, "bhyve", 5))
+   if (!strncmp(s_hypervisorVendorId, "bhyve", 5))
    {
       ret_mbstring(value, "bhyve");
       return SYSINFO_RC_SUCCESS;
    }
 
-   if (!strcmp(s_cpuVendorId, " lrpepyh vr"))
+   if (!strcmp(s_hypervisorVendorId, " lrpepyh  vr"))
    {
       ret_mbstring(value, "Parallels");
       return SYSINFO_RC_SUCCESS;
