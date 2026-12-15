@@ -23,8 +23,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
-import java.util.HashMap;
-import java.util.Map;
 import javax.imageio.ImageIO;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
@@ -36,6 +34,8 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.ScrolledComposite;
 import org.eclipse.swt.events.ControlAdapter;
 import org.eclipse.swt.events.ControlEvent;
+import org.eclipse.swt.events.FocusAdapter;
+import org.eclipse.swt.events.FocusEvent;
 import org.eclipse.swt.events.KeyEvent;
 import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.MouseEvent;
@@ -63,6 +63,7 @@ import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.dialogs.PasswordRequestDialog;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.objects.views.helpers.VncKeyboardState;
 import org.netxms.nxmc.modules.objecttools.TcpPortForwarder;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.tools.WidgetHelper;
@@ -81,51 +82,6 @@ public class RemoteControlView extends AdHocObjectView
 {
    private static final Logger logger = LoggerFactory.getLogger(RemoteControlView.class);
 
-   private static final Map<Integer, Integer> KEYMAP = new HashMap<>();
-   static
-   {
-      // SWT to VNC key mapping according to https://cgit.freedesktop.org/xorg/proto/x11proto/plain/keysymdef.h
-      KEYMAP.put(8, 0xff08);
-      KEYMAP.put(9, 0xff09);
-      KEYMAP.put(13, 0xff0d);
-      KEYMAP.put(27, 0xff1b);
-      KEYMAP.put(127, 0xffff);
-      KEYMAP.put(SWT.ALT, 0xffe9);
-      KEYMAP.put(SWT.ALT_GR, 0xffea);
-      KEYMAP.put(SWT.ARROW_DOWN, 0xff54);
-      KEYMAP.put(SWT.ARROW_LEFT, 0xff51);
-      KEYMAP.put(SWT.ARROW_RIGHT, 0xff53);
-      KEYMAP.put(SWT.ARROW_UP, 0xff52);
-      KEYMAP.put(SWT.CTRL, 0xffe3);
-      KEYMAP.put(SWT.END, 0xff57);
-      KEYMAP.put(SWT.F1, 0xffbe);
-      KEYMAP.put(SWT.F2, 0xffbf);
-      KEYMAP.put(SWT.F3, 0xffc0);
-      KEYMAP.put(SWT.F4, 0xffc1);
-      KEYMAP.put(SWT.F5, 0xffc2);
-      KEYMAP.put(SWT.F6, 0xffc3);
-      KEYMAP.put(SWT.F7, 0xffc4);
-      KEYMAP.put(SWT.F8, 0xffc5);
-      KEYMAP.put(SWT.F9, 0xffc6);
-      KEYMAP.put(SWT.F10, 0xffc7);
-      KEYMAP.put(SWT.F11, 0xffc8);
-      KEYMAP.put(SWT.F12, 0xffc9);
-      KEYMAP.put(SWT.F13, 0xffca);
-      KEYMAP.put(SWT.F14, 0xffcb);
-      KEYMAP.put(SWT.F15, 0xffcc);
-      KEYMAP.put(SWT.F16, 0xffcd);
-      KEYMAP.put(SWT.F17, 0xffce);
-      KEYMAP.put(SWT.F18, 0xffcf);
-      KEYMAP.put(SWT.F19, 0xffd0);
-      KEYMAP.put(SWT.F20, 0xffd1);
-      KEYMAP.put(SWT.HOME, 0xff50);
-      KEYMAP.put(SWT.INSERT, 0xff63);
-      KEYMAP.put(SWT.PAGE_DOWN, 0xff56);
-      KEYMAP.put(SWT.PAGE_UP, 0xff55);
-      KEYMAP.put(SWT.PAUSE, 0xff13);
-      KEYMAP.put(SWT.SHIFT, 0xffe1);
-   }
-
    private final I18n i18n = LocalizationHelper.getI18n(RemoteControlView.class);
 
    private Label status;
@@ -141,6 +97,7 @@ public class RemoteControlView extends AdHocObjectView
    private Action actionConnect;
    private Action actionDisconnect;
    private Action actionBlankScreen;
+   private final VncKeyboardState keyboard = new VncKeyboardState(VncKeyboardState.Platform.fromName(SWT.getPlatform()), this::sendKey);
 
    /**
     * Create VNC viewer
@@ -269,13 +226,21 @@ public class RemoteControlView extends AdHocObjectView
          @Override
          public void keyReleased(KeyEvent e)
          {
-            sendKeyUpdate(e.keyCode, false);
+            keyboard.keyReleased(e.keyCode, e.keyLocation);
          }
 
          @Override
          public void keyPressed(KeyEvent e)
          {
-            sendKeyUpdate(e.keyCode, true);
+            keyboard.keyPressed(e.keyCode, e.character, e.keyLocation);
+         }
+      });
+
+      canvas.addFocusListener(new FocusAdapter() {
+         @Override
+         public void focusLost(FocusEvent e)
+         {
+            keyboard.releaseAll();
          }
       });
 
@@ -300,6 +265,7 @@ public class RemoteControlView extends AdHocObjectView
          @Override
          public void run()
          {
+            keyboard.releaseAll();
             if (connection != null)
                connection.close();
             actionBlankScreen.setEnabled(false);
@@ -363,6 +329,8 @@ public class RemoteControlView extends AdHocObjectView
             VernacularClient client = getActiveClient();
             if (client == null)
                return;
+            // Cocoa buttons do not take focus from the canvas, so keys held there must be released here
+            keyboard.releaseAll();
             for(int i = 0; i < keys.length; i++)
                client.updateKey(keys[i], true);
             for(int i = keys.length - 1; i >= 0; i--)
@@ -523,6 +491,7 @@ public class RemoteControlView extends AdHocObjectView
          return;
 
       connection = null;
+      keyboard.reset();
       status.setText((c.getError() != null) ? i18n.tr("Connection failed") : i18n.tr("Disconnected"));
       canvas.setCursor(null);
       canvas.setVisible(false);
@@ -558,30 +527,16 @@ public class RemoteControlView extends AdHocObjectView
    }
 
    /**
-    * Send key update to remote machine.
+    * Send key event to remote machine.
     *
-    * @param keyCode SWT key code
+    * @param keysym X11 keysym
     * @param pressed true if key was pressed
     */
-   private void sendKeyUpdate(int keyCode, boolean pressed)
+   private void sendKey(int keysym, boolean pressed)
    {
       VernacularClient client = getActiveClient();
-      if (client == null)
-         return;
-
-      int vncKeyCode;
-      if ((keyCode >= 32) && (keyCode < 127))
-      {
-         vncKeyCode = keyCode;
-      }
-      else
-      {
-         Integer k = KEYMAP.get(keyCode);
-         if (k == null)
-            return; // Unsupported key
-         vncKeyCode = k;
-      }
-      client.updateKey(vncKeyCode, pressed);
+      if (client != null)
+         client.updateKey(keysym, pressed);
    }
 
    /**
@@ -633,6 +588,7 @@ public class RemoteControlView extends AdHocObjectView
    @Override
    public void dispose()
    {
+      keyboard.releaseAll();
       if (connection != null)
          connection.close();
       if (!canvas.isDisposed())
