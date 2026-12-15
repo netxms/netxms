@@ -156,7 +156,7 @@ bool LIBNXDBMGR_EXPORTABLE CreateConfigParam(const wchar_t *name, const wchar_t 
                     (const TCHAR *)DBPrepareString(g_dbHandle, value, 2000),
                     (const TCHAR *)DBPrepareString(g_dbHandle, value, 2000),
                     isVisible ? 1 : 0, needRestart ? 1 : 0,
-                    isPublic ? _T('Y') : _T('N'), dataType, (const TCHAR *)DBPrepareString(g_dbHandle, description, 255),
+                    isPublic ? _T('Y') : _T('N'), dataType, (const TCHAR *)DBPrepareString(g_dbHandle, description, 450),
                     (const TCHAR *)DBPrepareString(g_dbHandle, units, 36));
       else if ((major > 0) || (minor >= 454))
          _sntprintf(szQuery, 3024, _T("INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,is_public,data_type,description) VALUES (%s,%s,%s,%d,%d,'%c','%c',%s)"),
@@ -164,12 +164,12 @@ bool LIBNXDBMGR_EXPORTABLE CreateConfigParam(const wchar_t *name, const wchar_t 
                     (const TCHAR *)DBPrepareString(g_dbHandle, value, 2000),
                     (const TCHAR *)DBPrepareString(g_dbHandle, value, 2000),
                     isVisible ? 1 : 0, needRestart ? 1 : 0,
-                    isPublic ? _T('Y') : _T('N'), dataType, (const TCHAR *)DBPrepareString(g_dbHandle, description, 255));
+                    isPublic ? _T('Y') : _T('N'), dataType, (const TCHAR *)DBPrepareString(g_dbHandle, description, 450));
       else
          _sntprintf(szQuery, 3024, _T("INSERT INTO config (var_name,var_value,is_visible,need_server_restart,is_public,data_type,description) VALUES (%s,%s,%d,%d,'%c','%c',%s)"),
                     (const TCHAR *)DBPrepareString(g_dbHandle, name, 63),
                     (const TCHAR *)DBPrepareString(g_dbHandle, value, 2000), isVisible ? 1 : 0, needRestart ? 1 : 0,
-                    isPublic ? _T('Y') : _T('N'), dataType, (const TCHAR *)DBPrepareString(g_dbHandle, description, 255));
+                    isPublic ? _T('Y') : _T('N'), dataType, (const TCHAR *)DBPrepareString(g_dbHandle, description, 450));
       success = SQLQuery(szQuery);
    }
    else if (forceUpdate)
