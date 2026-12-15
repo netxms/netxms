@@ -5320,7 +5320,7 @@ void ClientSession::recalculateDCIValues(const NXCPMessage& request)
                         bool success = RecalculateDCIValues(static_cast<DataCollectionTarget*>(object.get()), dciWorkCopy, task);
                         delete dciWorkCopy;
                         return success;
-                     }, description);
+                     }, description, 0, m_userId, object->getId());
 
                   writeAuditLog(AUDIT_OBJECTS, true, object->getId(), _T("Data recalculation for DCI \"%s\" [%u] on object \"%s\" [%u] started"),
                            dci->getDescription().cstr(), dci->getId(), object->getName(), object->getId());
@@ -13580,13 +13580,27 @@ void ClientSession::stopScript(const NXCPMessage& request)
 }
 
 /**
+ * Check if user of this session can see given background task. Task is visible to its owner, to users with
+ * read access to related object, and to users with server configuration access right.
+ */
+bool GenericClientSession::checkBackgroundTaskAccess(const BackgroundTask& task) const
+{
+   if ((m_userId == 0) || (task.getOwnerId() == m_userId) || (m_systemAccessRights & SYSTEM_ACCESS_SERVER_CONFIG))
+      return true;
+   if (task.getRelatedObjectId() == 0)
+      return false;
+   shared_ptr<NetObj> object = FindObjectById(task.getRelatedObjectId());
+   return (object != nullptr) && object->checkAccessRights(m_userId, OBJECT_ACCESS_READ);
+}
+
+/**
  * Get state of background task
  */
 void ClientSession::getBackgroundTaskState(const NXCPMessage& request)
 {
    NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
    shared_ptr<BackgroundTask> task = GetBackgroundTask(request.getFieldAsUInt64(VID_TASK_ID));
-   if (task != nullptr)
+   if ((task != nullptr) && checkBackgroundTaskAccess(*task))
    {
       response.setField(VID_RCC, RCC_SUCCESS);
       response.setField(VID_STATE, static_cast<int16_t>(task->getState()));
@@ -19766,11 +19780,16 @@ void ClientSession::deleteUser2FABinding(const NXCPMessage& request)
    {
       TCHAR name[MAX_OBJECT_NAME];
       request.getFieldAsString(VID_2FA_RESPONSE, name, MAX_OBJECT_NAME);
-      uint32_t rcc = DeleteUser2FAMethodBinding(userId, name);
+      uint32_t rcc = DeleteUser2FAMethodBinding(userId, name, *this);
       if (rcc == RCC_SUCCESS)
       {
          TCHAR buffer[MAX_USER_NAME];
          writeAuditLog(AUDIT_SECURITY, true, 0, L"2FA method \"%s\" binding deleted for user \"%s\"", name, ResolveUserId(userId, buffer, true));
+      }
+      else if (rcc == RCC_ACCESS_DENIED)
+      {
+         TCHAR buffer[MAX_USER_NAME];
+         writeAuditLog(AUDIT_SECURITY, false, 0, L"Access denied on deleting last 2FA method binding \"%s\" for user \"%s\" (two-factor authentication is enforced)", name, ResolveUserId(userId, buffer, true));
       }
       response.setField(VID_RCC, rcc);
    }

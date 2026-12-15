@@ -508,6 +508,8 @@ struct AgentFileTransfer
    }
 };
 
+class BackgroundTask;
+
 /**
  * Interface for all kinds of client sessions that provides minimal information about logged in user as well as audit logging functionality
  */
@@ -543,6 +545,8 @@ public:
    {
       return (m_userId == 0) ? true : ((requiredAccess & m_systemAccessRights) == requiredAccess);
    }
+
+   bool checkBackgroundTaskAccess(const BackgroundTask& task) const;
 
    virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const = 0;
    virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const = 0;
@@ -2173,8 +2177,6 @@ struct DataExportInfo
    uint64_t sampleCount;
    uint64_t eventCount;
 };
-
-class BackgroundTask;
 
 void InitDataExport();
 void NXCORE_EXPORTABLE ResolveDataExportSelection(const DataExportRequest& request, uint32_t userId, std::vector<DataExportMetricInfo>& metrics, uint32_t *skipped);

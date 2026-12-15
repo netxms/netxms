@@ -94,9 +94,10 @@ static void TaskRegistryCleanup()
 /**
  * Create and start new background task
  */
-shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description, uint32_t retentionTime)
+shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description,
+         uint32_t retentionTime, uint32_t ownerId, uint32_t relatedObjectId)
 {
-   auto task = make_shared<BackgroundTask>(InterlockedIncrement64(&s_backgroundTaskId), f, description, retentionTime);
+   auto task = make_shared<BackgroundTask>(InterlockedIncrement64(&s_backgroundTaskId), f, description, retentionTime, ownerId, relatedObjectId);
    s_tasks.set(task->getId(), task);
    ThreadPoolExecute(p, task, &BackgroundTask::run);
    if (task->getId() == 1)
@@ -110,9 +111,10 @@ shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool 
 /**
  * Create and start new serialized background task
  */
-shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateSerializedBackgroundTask(ThreadPool *p, const TCHAR *key, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description)
+shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateSerializedBackgroundTask(ThreadPool *p, const TCHAR *key, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description,
+         uint32_t ownerId, uint32_t relatedObjectId)
 {
-   auto task = make_shared<BackgroundTask>(InterlockedIncrement64(&s_backgroundTaskId), f, description);
+   auto task = make_shared<BackgroundTask>(InterlockedIncrement64(&s_backgroundTaskId), f, description, 0, ownerId, relatedObjectId);
    s_tasks.set(task->getId(), task);
    ThreadPoolExecuteSerialized(p, key, task, &BackgroundTask::run);
    if (task->getId() == 1)

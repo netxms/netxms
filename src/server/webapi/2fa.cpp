@@ -320,7 +320,7 @@ int H_User2FABindingDelete(Context *context)
    if (methodName == nullptr)
       return 400;
 
-   uint32_t rcc = DeleteUser2FAMethodBinding(userId, methodName);
+   uint32_t rcc = DeleteUser2FAMethodBinding(userId, methodName, *context);
    if (rcc == RCC_SUCCESS)
    {
       context->writeAuditLog(AUDIT_SECURITY, true, 0, L"Two-factor authentication binding \"%s\" deleted for user %u", methodName, userId);
@@ -331,6 +331,12 @@ int H_User2FABindingDelete(Context *context)
       return 404;
    if (rcc == RCC_NO_SUCH_2FA_BINDING)
       return 404;
+   if (rcc == RCC_ACCESS_DENIED)
+   {
+      context->writeAuditLog(AUDIT_SECURITY, false, 0, L"Access denied on deleting last two-factor authentication binding \"%s\" for user %u", methodName, userId);
+      context->setErrorResponse("Last two-factor authentication binding cannot be deleted while two-factor authentication is enforced");
+      return 403;
+   }
 
    context->setErrorResponse("Internal error");
    return 500;

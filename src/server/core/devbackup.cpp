@@ -309,7 +309,7 @@ static shared_ptr<BackgroundTask> StartRestoreTask(const GenericClientSession& s
          bool success = RestoreDeviceConfig(node, config, size, sourceNodeId, sourceName.cstr(), backupId, userName.cstr(), task);
          MemFree(config);
          return success;
-      }, description);
+      }, description, session.getUserId(), node->getId());
 }
 
 /**

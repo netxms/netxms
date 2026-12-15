@@ -104,7 +104,7 @@ void ScheduledFileUpload(const shared_ptr<ScheduledTaskParameters>& parameters)
                bool success = job->run(task);
                delete job;
                return success;
-            }, job->createDescription());
+            }, job->createDescription(), 0, parameters->m_userId, object->getId());
       }
       else
       {
@@ -243,5 +243,5 @@ uint64_t StartFileUploadToAgent(const shared_ptr<Node>& node, const TCHAR *local
          bool success = job->run(task);
          delete job;
          return success;
-      }, job->createDescription())->getId();
+      }, job->createDescription(), 0, userId, node->getId())->getId();
 }

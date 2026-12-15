@@ -575,12 +575,12 @@ void DeletePatchPanelFromPhysicalLinks(uint32_t rackId, uint32_t patchPanelId)
 }
 
 /**
- * Check if there is access on object
+ * Check if user has Modify access on object at one end of physical link (end object that does not exist anymore does not restrict access)
  */
-static inline bool CheckAccess(uint32_t objId, uint32_t userId)
+static inline bool CheckModifyAccess(uint32_t objId, uint32_t userId)
 {
    shared_ptr<NetObj> object = FindObjectById(objId);
-   return (object != nullptr) ? object->checkAccessRights(userId, OBJECT_ACCESS_READ) : true;
+   return (object != nullptr) ? object->checkAccessRights(userId, OBJECT_ACCESS_MODIFY) : true;
 }
 
 /**
@@ -647,14 +647,14 @@ uint32_t AddPhysicalLink(const NXCPMessage& msg, uint32_t userId)
    shared_ptr<NetObj> leftObject = FindObjectById(link->getLeftObjectId());
    if (leftObject != nullptr)
    {
-      accessLeft = leftObject->checkAccessRights(userId, OBJECT_ACCESS_READ);
+      accessLeft = leftObject->checkAccessRights(userId, OBJECT_ACCESS_MODIFY);
    }
 
    bool accessRight = false;
    shared_ptr<NetObj> rightObject = FindObjectById(link->getRightObjectId());
    if (rightObject != nullptr)
    {
-      accessRight = rightObject->checkAccessRights(userId, OBJECT_ACCESS_READ);
+      accessRight = rightObject->checkAccessRights(userId, OBJECT_ACCESS_MODIFY);
    }
 
    if (!accessLeft || !accessRight)
@@ -665,7 +665,7 @@ uint32_t AddPhysicalLink(const NXCPMessage& msg, uint32_t userId)
       shared_ptr<PhysicalLink> oldLink = s_physicalLinks.get(link->getId());
       if (oldLink == nullptr)
          return RCC_INVALID_ARGUMENT;
-      if (!CheckAccess(oldLink->getLeftObjectId(), userId) || !CheckAccess(oldLink->getRightObjectId(), userId))
+      if (!CheckModifyAccess(oldLink->getLeftObjectId(), userId) || !CheckModifyAccess(oldLink->getRightObjectId(), userId))
          return RCC_ACCESS_DENIED;
    }
 
@@ -703,8 +703,8 @@ bool DeletePhysicalLink(uint32_t id, uint32_t userId)
    if (link == nullptr)
       return false;
 
-   bool accessLeft = CheckAccess(link->getLeftObjectId(), userId);
-   bool accessRight = CheckAccess(link->getRightObjectId(), userId);
+   bool accessLeft = CheckModifyAccess(link->getLeftObjectId(), userId);
+   bool accessRight = CheckModifyAccess(link->getRightObjectId(), userId);
    if (!accessLeft || !accessRight)
       return false;
 

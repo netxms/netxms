@@ -52,12 +52,17 @@ private:
    MutableString m_failureReason;
    Condition m_completionCondition;
    String m_description;
+   uint32_t m_ownerId;          // ID of user who started the task, 0 for system task
+   uint32_t m_relatedObjectId;  // ID of object task works on, 0 if none (meaning of the ID is defined by the application)
 
 public:
-   BackgroundTask(uint64_t id, const std::function<bool (BackgroundTask*)>& body, const TCHAR *description, uint32_t retentionTime = 0) : m_body(body), m_completionCondition(true), m_description(description)
+   BackgroundTask(uint64_t id, const std::function<bool (BackgroundTask*)>& body, const TCHAR *description, uint32_t retentionTime = 0, uint32_t ownerId = 0, uint32_t relatedObjectId = 0) :
+            m_body(body), m_completionCondition(true), m_description(description)
    {
       m_id = id;
       m_retentionTime = retentionTime;
+      m_ownerId = ownerId;
+      m_relatedObjectId = relatedObjectId;
       m_state = BackgroundTaskState::PENDING;
       m_progress = 0;
       m_completionTime = 0;
@@ -110,6 +115,22 @@ public:
       return m_retentionTime;
    }
 
+   /**
+    * Get ID of user who started this task (0 for system task)
+    */
+   uint32_t getOwnerId() const
+   {
+      return m_ownerId;
+   }
+
+   /**
+    * Get ID of object this task works on (0 if none)
+    */
+   uint32_t getRelatedObjectId() const
+   {
+      return m_relatedObjectId;
+   }
+
    bool isFailed() const
    {
       return m_state == BackgroundTaskState::FAILED;
@@ -142,14 +163,17 @@ public:
 
 /**
  * Create and start new background task. Completed task is kept in registry for given retention time (in seconds);
- * retention time of 0 means registry default (see SetBackgroundTaskRetentionTime).
+ * retention time of 0 means registry default (see SetBackgroundTaskRetentionTime). Owner is ID of user who started
+ * the task (0 for system task), related object is ID of object task works on (0 if none).
  */
-shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description = nullptr, uint32_t retentionTime = 0);
+shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateBackgroundTask(ThreadPool *p, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description = nullptr,
+         uint32_t retentionTime = 0, uint32_t ownerId = 0, uint32_t relatedObjectId = 0);
 
 /**
  * Create and start new serialized background task
  */
-shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateSerializedBackgroundTask(ThreadPool *p, const TCHAR *key, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description = nullptr);
+shared_ptr<BackgroundTask> LIBNETXMS_EXPORTABLE CreateSerializedBackgroundTask(ThreadPool *p, const TCHAR *key, const std::function<bool (BackgroundTask*)>& f, const TCHAR *description = nullptr,
+         uint32_t ownerId = 0, uint32_t relatedObjectId = 0);
 
 /**
  * Get background task from registry by ID

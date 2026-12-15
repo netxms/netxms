@@ -432,6 +432,7 @@ public:
    json_t *get2FABindingsAsJson() const;
    shared_ptr<Config> get2FAMethodBinding(const TCHAR* methodName) const { return m_2FABindings.getShared(methodName); }
    bool has2FAMethodBinding(const TCHAR* methodName) const { return m_2FABindings.contains(methodName); }
+   int get2FAMethodBindingCount() const { return m_2FABindings.size(); }
    uint32_t modify2FAMethodBinding(const TCHAR* methodName, const StringMap& configuration);
    uint32_t delete2FAMethodBinding(const TCHAR* methodName);
 
@@ -660,7 +661,8 @@ json_t NXCORE_EXPORTABLE *GetUser2FABindingsAsJson(uint32_t userId);
 shared_ptr<Config> GetUser2FAMethodBinding(int userId, const TCHAR *method);
 void FillUser2FAMethodBindingInfo(uint32_t userId, NXCPMessage *msg);
 uint32_t NXCORE_EXPORTABLE ModifyUser2FAMethodBinding(uint32_t userId, const wchar_t *methodName, const StringMap& configuration);
-uint32_t NXCORE_EXPORTABLE DeleteUser2FAMethodBinding(uint32_t userId, const wchar_t *methodName);
+class GenericClientSession;
+uint32_t NXCORE_EXPORTABLE DeleteUser2FAMethodBinding(uint32_t userId, const wchar_t *methodName, const GenericClientSession& requester);
 
 bool NXCORE_EXPORTABLE Is2FAEnforcedForUser(uint32_t userId);
 int NXCORE_EXPORTABLE Get2FAGraceLogins(uint32_t userId);

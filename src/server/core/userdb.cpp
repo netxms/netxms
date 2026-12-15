@@ -2142,16 +2142,24 @@ uint32_t NXCORE_EXPORTABLE ModifyUser2FAMethodBinding(uint32_t userId, const wch
 }
 
 /**
- * Delete 2FA method binding for specific user
+ * Delete 2FA method binding for specific user. When two-factor authentication is enforced for the user,
+ * user cannot delete own last binding (only user with "manage users" access right can do that).
  */
-uint32_t NXCORE_EXPORTABLE DeleteUser2FAMethodBinding(uint32_t userId, const wchar_t *methodName)
+uint32_t NXCORE_EXPORTABLE DeleteUser2FAMethodBinding(uint32_t userId, const wchar_t *methodName, const GenericClientSession& requester)
 {
+   // Checked before taking user database lock because Is2FAEnforcedForUser takes it as well
+   bool keepLastBinding = (requester.getUserId() == userId) && !requester.checkSystemAccessRights(SYSTEM_ACCESS_MANAGE_USERS) && Is2FAEnforcedForUser(userId);
+
    uint32_t rcc = RCC_INVALID_USER_ID;
    s_userDatabaseLock.writeLock();
    UserDatabaseObject *object = s_userDatabase.get(userId);
    if ((object != nullptr) && !object->isGroup())
    {
-      rcc = static_cast<User*>(object)->delete2FAMethodBinding(methodName);
+      User *user = static_cast<User*>(object);
+      if (keepLastBinding && user->has2FAMethodBinding(methodName) && (user->get2FAMethodBindingCount() == 1))
+         rcc = RCC_ACCESS_DENIED;
+      else
+         rcc = user->delete2FAMethodBinding(methodName);
    }
    s_userDatabaseLock.unlock();
    return rcc;

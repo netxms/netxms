@@ -35,7 +35,7 @@ int H_BackgroundTaskDetails(Context *context)
 {
    uint64_t taskId = wcstoull(context->getPlaceholderValue(_T("task-id")), nullptr, 10);
    shared_ptr<BackgroundTask> task = GetBackgroundTask(taskId);
-   if (task == nullptr)
+   if ((task == nullptr) || !context->checkBackgroundTaskAccess(*task))
       return 404;
 
    json_t *output = json_object();
