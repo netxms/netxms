@@ -133,6 +133,7 @@ public class PredefinedMapView extends AbstractNetworkMapView implements ImageUp
    private Map<Long, Boolean> readOnlyFlagsCache = new HashMap<>();
    private Set<NetworkMapElement> movedElementList = new HashSet<>();
    private Set<NetworkMapLink> changedLinkList = new HashSet<>();
+   private long changesMapId = 0; // map that movedElementList and changedLinkList belong to
    private MapObjectSyncer mapObjectSyncer = null;
    private int mapWidth;
    private int mapHeight;
@@ -1701,6 +1702,7 @@ public class PredefinedMapView extends AbstractNetworkMapView implements ImageUp
       synchronized(movedElementList)
       {
          movedElementList.add(element);
+         changesMapId = getMapObject().getObjectId();
          if (!saveSchedulted)
          {
             saveSchedulted = true;
@@ -1725,6 +1727,7 @@ public class PredefinedMapView extends AbstractNetworkMapView implements ImageUp
       synchronized(movedElementList)
       {
          changedLinkList.add(link);
+         changesMapId = getMapObject().getObjectId();
          if (!saveSchedulted)
          {
             saveSchedulted = true;
@@ -1763,11 +1766,13 @@ public class PredefinedMapView extends AbstractNetworkMapView implements ImageUp
       if (!saveSchedulted)
          return;
 
+      final long mapId;
       final Set<NetworkMapElement> elementListLocalCopy;
       final Set<NetworkMapLink> linkListLocalCopy;
       synchronized(movedElementList)
       {
          saveSchedulted = false;
+         mapId = changesMapId; // view may already show another map when called from contextChanged()
          elementListLocalCopy = movedElementList;
          movedElementList = new HashSet<NetworkMapElement>();
          linkListLocalCopy = changedLinkList;
@@ -1781,7 +1786,7 @@ public class PredefinedMapView extends AbstractNetworkMapView implements ImageUp
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
-            session.updateNetworkMapElementPosition(getMapObject().getObjectId(), elementListLocalCopy, linkListLocalCopy);
+            session.updateNetworkMapElementPosition(mapId, elementListLocalCopy, linkListLocalCopy);
          }
 
          @Override
