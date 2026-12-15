@@ -43,10 +43,20 @@ struct SNMP_SnapshotIndexEntry
 /**
  * Constructor
  */
-SNMP_Snapshot::SNMP_Snapshot() : m_values(0, 256, Ownership::True), m_pool(8192)
+SNMP_Snapshot::SNMP_Snapshot() : m_values(0, 256, Ownership::False), m_pool(8192)
 {
    m_index = nullptr;
    m_indexData = nullptr;
+}
+
+/**
+ * Destructor. Variables are allocated in memory pool, so only their destructors are called here.
+ */
+SNMP_Snapshot::~SNMP_Snapshot()
+{
+   for(int i = 0; i < m_values.size(); i++)
+      m_values.get(i)->~SNMP_Variable();
+   MemFree(m_indexData);
 }
 
 /**
@@ -102,7 +112,7 @@ SNMP_Snapshot *SNMP_Snapshot::create(SNMP_Transport *transport, const TCHAR *bas
       {
          if ((limit != 0) && (s->m_values.size() >= limit))
             return SNMP_ERR_SNAPSHOT_TOO_BIG;
-         s->m_values.add(new SNMP_Variable(std::move(*var)));
+         s->m_values.add(new(s->m_pool.allocate(sizeof(SNMP_Variable))) SNMP_Variable(std::move(*var)));
          return SNMP_ERR_SUCCESS;
       }, false, failOnShutdown);
 
@@ -125,7 +135,7 @@ SNMP_Snapshot *SNMP_Snapshot::create(SNMP_Transport *transport, const uint32_t *
       {
          if ((limit != 0) && (s->m_values.size() >= limit))
             return SNMP_ERR_SNAPSHOT_TOO_BIG;
-         s->m_values.add(new SNMP_Variable(std::move(*var)));
+         s->m_values.add(new(s->m_pool.allocate(sizeof(SNMP_Variable))) SNMP_Variable(std::move(*var)));
          return SNMP_ERR_SUCCESS;
       }, false, failOnShutdown);
 

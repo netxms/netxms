@@ -1248,10 +1248,7 @@ private:
 
 public:
    SNMP_Snapshot();
-   ~SNMP_Snapshot()
-   {
-      MemFree(m_indexData);
-   }
+   ~SNMP_Snapshot();
 
    static SNMP_Snapshot *create(SNMP_Transport *transport, const TCHAR *baseOid, size_t limit = 0, bool failOnShutdown = false);
    static SNMP_Snapshot *create(SNMP_Transport *transport, const uint32_t *baseOid, size_t oidLen, size_t limit = 0, bool failOnShutdown = false);

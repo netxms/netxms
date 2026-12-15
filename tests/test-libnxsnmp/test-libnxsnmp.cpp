@@ -1185,7 +1185,19 @@ private:
          if ((cr == OID_FOLLOWING) || (cr == OID_LONGER))
          {
             SNMP_Variable *v = new SNMP_Variable(next);
-            v->setValueFromUInt32(ASN_INTEGER, i);
+            if (m_stringValues)
+            {
+               // Longer than varbind's internal buffer, so value is kept in heap
+               char value[64];
+               memset(value, 'x', sizeof(value));
+               snprintf(value, sizeof(value), "row %u", i);
+               value[strlen(value)] = 'x';
+               v->setValueFromByteArray(ASN_OCTET_STRING, reinterpret_cast<BYTE*>(value), sizeof(value));
+            }
+            else
+            {
+               v->setValueFromUInt32(ASN_INTEGER, i);
+            }
             m_response->bindVariable(v);
             *position = next;
             return true;
@@ -1199,9 +1211,11 @@ public:
    int m_bulkRequests;
    int m_nextRequests;
    bool m_bulkEncodingValid;
+   bool m_stringValues;    // Octet string values of 64 bytes instead of integers
 
    WalkSimulatorTransport(uint32_t rows, BulkBehavior bulkBehavior, uint32_t maxBulkSize = 100)
    {
+      m_stringValues = false;
       m_rows = rows;
       m_bulkBehavior = bulkBehavior;
       m_maxBulkSize = maxBulkSize;
@@ -1423,6 +1437,20 @@ static void TestWalk()
 
    WalkSimulatorTransport t13(60, BulkBehavior::ANSWER);
    AssertNull(SNMP_Snapshot::create(&t13, { 1, 3, 6, 1, 2, 1, 2, 2, 1, 1 }, 30));
+
+   // Values that do not fit into varbind's internal buffer
+   WalkSimulatorTransport t14(200, BulkBehavior::ANSWER);
+   t14.m_stringValues = true;
+   snapshot = SNMP_Snapshot::create(&t14, { 1, 3, 6, 1, 2, 1, 2, 2, 1, 1 });
+   AssertNotNull(snapshot);
+   AssertEquals(snapshot->size(), 200);
+   const SNMP_Variable *v = snapshot->get({ 1, 3, 6, 1, 2, 1, 2, 2, 1, 1, 150 });
+   AssertNotNull(v);
+   AssertEquals(v->getValueLength(), static_cast<size_t>(64));
+   AssertTrue(!memcmp(v->getValue(), "row 150x", 8));
+   AssertTrue(snapshot->last()->getName().equals({ 1, 3, 6, 1, 2, 1, 2, 2, 1, 1, 200 }));
+   delete snapshot;
+
    EndTest();
 }
 
