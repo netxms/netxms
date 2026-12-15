@@ -573,14 +573,7 @@ public:
       if (m_length > 0)
       {
          m_value = (m_length <= SNMP_OID_INTERNAL_BUFFER_SIZE) ? m_internalBuffer : MemAllocArrayNoInit<uint32_t>(m_length);
-#if __cpp_lib_nonmember_container_access
-         memcpy(m_value, std::data(value), m_length * sizeof(uint32_t));
-#else
-         m_value = MemAllocArrayNoInit<uint32_t>(m_length);
-         uint32_t *p = m_value;
-         for(uint32_t n : value)
-            *p++ = n;
-#endif
+         memcpy(m_value, value.begin(), m_length * sizeof(uint32_t));
       }
       else
       {
@@ -630,11 +623,7 @@ public:
    int compare(const uint32_t *oid, size_t length) const;
    int compare(std::initializer_list<uint32_t> oid) const
    {
-#if __cpp_lib_nonmember_container_access
-      return compare(std::data(oid), oid.size());
-#else
-      return compare(SNMP_ObjectId(oid));
-#endif
+      return compare(oid.begin(), oid.size());
    }
    int compare(const SNMP_ObjectId& oid) const
    {
@@ -1243,11 +1232,7 @@ public:
    }
    static inline SNMP_Snapshot *create(SNMP_Transport *transport, std::initializer_list<uint32_t> baseOid, size_t limit = 0, bool failOnShutdown = false)
    {
-#if __cpp_lib_nonmember_container_access
-      return create(transport, std::data(baseOid), baseOid.size(), limit, failOnShutdown);
-#else
-      return create(transport, SNMP_ObjectId(baseOid), limit, failOnShutdown);
-#endif
+      return create(transport, baseOid.begin(), baseOid.size(), limit, failOnShutdown);
    }
 
    Iterator<SNMP_Variable> begin() { return m_values.begin(); }
@@ -1260,11 +1245,7 @@ public:
    }
    EnumerationCallbackResult walk(std::initializer_list<uint32_t> baseOid, EnumerationCallbackResult (*handler)(const SNMP_Variable *, const SNMP_Snapshot *, void *), void *context) const
    {
-#if __cpp_lib_nonmember_container_access
-      return walk(std::data(baseOid), baseOid.size(), handler, context);
-#else
-      return walk(SNMP_ObjectId(baseOid), handler, context);
-#endif
+      return walk(baseOid.begin(), baseOid.size(), handler, context);
    }
 
    EnumerationCallbackResult walk(const TCHAR *baseOid, std::function<EnumerationCallbackResult(const SNMP_Variable*)> callback) const;
@@ -1275,11 +1256,7 @@ public:
    }
    EnumerationCallbackResult walk(std::initializer_list<uint32_t> baseOid, std::function<EnumerationCallbackResult(const SNMP_Variable*)> callback) const
    {
-#if __cpp_lib_nonmember_container_access
-      return walk(std::data(baseOid), baseOid.size(), callback);
-#else
-      return walk(SNMP_ObjectId(baseOid), callback);
-#endif
+      return walk(baseOid.begin(), baseOid.size(), callback);
    }
 
    const SNMP_Variable *get(const TCHAR *oid) const;
@@ -1290,11 +1267,7 @@ public:
    }
    const SNMP_Variable *get(std::initializer_list<uint32_t> oid) const
    {
-#if __cpp_lib_nonmember_container_access
-      return get(std::data(oid), oid.size());
-#else
-      return get(SNMP_ObjectId(oid));
-#endif
+      return get(oid.begin(), oid.size());
    }
 
    const SNMP_Variable *getNext(const TCHAR *oid) const;
@@ -1305,11 +1278,7 @@ public:
    }
    const SNMP_Variable *getNext(std::initializer_list<uint32_t> oid) const
    {
-#if __cpp_lib_nonmember_container_access
-      return getNext(std::data(oid), oid.size());
-#else
-      return getNext(SNMP_ObjectId(oid));
-#endif
+      return getNext(oid.begin(), oid.size());
    }
 
    const SNMP_Variable *first() const { return m_values.get(0); }
@@ -1332,11 +1301,7 @@ public:
    }
    int32_t getAsInt32(std::initializer_list<uint32_t> oid) const
    {
-#if __cpp_lib_nonmember_container_access
-      return getAsInt32(std::data(oid), oid.size());
-#else
-      return getAsInt32(SNMP_ObjectId(oid));
-#endif
+      return getAsInt32(oid.begin(), oid.size());
    }
    uint32_t getAsUInt32(const TCHAR *oid) const
    {
@@ -1355,11 +1320,7 @@ public:
    }
    uint32_t getAsUInt32(std::initializer_list<uint32_t> oid) const
    {
-#if __cpp_lib_nonmember_container_access
-      return getAsUInt32(std::data(oid), oid.size());
-#else
-      return getAsUInt32(SNMP_ObjectId(oid));
-#endif
+      return getAsUInt32(oid.begin(), oid.size());
    }
    TCHAR *getAsString(const TCHAR *oid, TCHAR *buffer, size_t bufferSize) const
    {
@@ -1387,11 +1348,7 @@ public:
    }
    TCHAR *getAsString(std::initializer_list<uint32_t> oid, TCHAR *buffer, size_t bufferSize) const
    {
-#if __cpp_lib_nonmember_container_access
-      return getAsString(std::data(oid), oid.size(), buffer, bufferSize);
-#else
-      return getAsString(SNMP_ObjectId(oid), buffer, bufferSize);
-#endif
+      return getAsString(oid.begin(), oid.size(), buffer, bufferSize);
    }
 
    int size() const { return m_values.size(); }
@@ -1447,11 +1404,7 @@ uint32_t LIBNXSNMP_EXPORTABLE SnmpScanAddressRange(const InetAddress& from, cons
  */
 static inline uint32_t SnmpGet(SNMP_Version version, SNMP_Transport *transport, std::initializer_list<uint32_t> oid, void *value, size_t bufferSize, uint32_t flags)
 {
-#if __cpp_lib_nonmember_container_access
-   return SnmpGet(version, transport, nullptr, std::data(oid), oid.size(), value, bufferSize, flags);
-#else
-   return SnmpGet(version, transport, SNMP_ObjectId(oid), value, bufferSize, flags);
-#endif
+   return SnmpGet(version, transport, nullptr, oid.begin(), oid.size(), value, bufferSize, flags);
 }
 
 /**
@@ -1462,12 +1415,7 @@ static inline uint32_t SnmpGet(SNMP_Version version, SNMP_Transport *transport, 
 static inline uint32_t SnmpGetEx(SNMP_Transport *transport, std::initializer_list<uint32_t> oid,
       void *value, size_t bufferSize, uint32_t flags, uint32_t *dataLen = nullptr, const char *codepage = nullptr)
 {
-#if __cpp_lib_nonmember_container_access
-   return SnmpGetEx(transport, nullptr, std::data(oid), oid.size(), value, bufferSize, flags, dataLen, codepage);
-#else
-   SNMP_ObjectId oidObject(oid);
-   return SnmpGetEx(transport, nullptr, oidObject.value(), oidObject.length(), value, bufferSize, flags, dataLen, codepage);
-#endif
+   return SnmpGetEx(transport, nullptr, oid.begin(), oid.size(), value, bufferSize, flags, dataLen, codepage);
 }
 
 /**
@@ -1510,11 +1458,7 @@ static inline uint32_t SnmpWalk(SNMP_Transport *transport, const SNMP_ObjectId& 
  */
 static inline uint32_t SnmpWalk(SNMP_Transport *transport, std::initializer_list<uint32_t> rootOid, std::function<uint32_t (SNMP_Variable*)> handler, bool logErrors = false, bool failOnShutdown = false)
 {
-#if __cpp_lib_nonmember_container_access
-   return SnmpWalk(transport, std::data(rootOid), rootOid.size(), handler, logErrors, failOnShutdown);
-#else
-   return SnmpWalk(transport, SNMP_ObjectId(rootOid), handler, logErrors, failOnShutdown);
-#endif
+   return SnmpWalk(transport, rootOid.begin(), rootOid.size(), handler, logErrors, failOnShutdown);
 }
 
 /**
@@ -1591,11 +1535,7 @@ template <typename T> static inline uint32_t SnmpWalk(SNMP_Transport *transport,
 template <typename T> static inline uint32_t SnmpWalk(SNMP_Transport *transport, std::initializer_list<uint32_t> rootOid, T *object, uint32_t (T::*func)(SNMP_Variable*, SNMP_Transport*))
 {
    __SnmpWalk_WrapperData<T> data(object, func);
-#if __cpp_lib_nonmember_container_access
-   return SnmpWalk(transport, std::data(rootOid), rootOid.size(), __SnmpWalk_Wrapper<T>, &data);
-#else
-   return SnmpWalk(transport, SNMP_ObjectId(rootOid), __SnmpWalk_Wrapper<T>, &data);
-#endif
+   return SnmpWalk(transport, rootOid.begin(), rootOid.size(), __SnmpWalk_Wrapper<T>, &data);
 }
 
 /**
@@ -1611,11 +1551,7 @@ static inline int SnmpWalkCount(SNMP_Transport *transport, const SNMP_ObjectId& 
  */
 static inline int SnmpWalkCount(SNMP_Transport *transport, std::initializer_list<uint32_t> rootOid)
 {
-#if __cpp_lib_nonmember_container_access
-   return SnmpWalkCount(transport, std::data(rootOid), rootOid.size());
-#else
-   return SnmpWalkCount(transport, SNMP_ObjectId(rootOid));
-#endif
+   return SnmpWalkCount(transport, rootOid.begin(), rootOid.size());
 }
 
 #endif   /* __cplusplus */
