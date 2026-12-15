@@ -19,7 +19,6 @@
 package org.netxms.nxmc.modules.assess.views;
 
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +26,6 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
-import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.ITableLabelProvider;
@@ -36,7 +34,6 @@ import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.jface.viewers.ViewerComparator;
 import org.eclipse.jface.viewers.ViewerFilter;
-import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.graphics.Image;
@@ -46,28 +43,27 @@ import org.netxms.client.SessionListener;
 import org.netxms.client.SessionNotification;
 import org.netxms.client.assess.AssessmentFinding;
 import org.netxms.client.assess.CompliancePolicy;
+import org.netxms.client.assess.FindingSourceType;
 import org.netxms.client.assess.FindingState;
 import org.netxms.client.constants.UserAccessRights;
 import org.netxms.client.objects.AbstractNode;
 import org.netxms.client.objects.AbstractObject;
-import org.netxms.client.users.AbstractUserObject;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.helpers.TokenizedFilter;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.AbstractViewerFilter;
 import org.netxms.nxmc.base.widgets.JsonViewer;
 import org.netxms.nxmc.base.widgets.SortableTableViewer;
-import org.netxms.nxmc.localization.DateFormatFactory;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.assess.AssessmentLabels;
+import org.netxms.nxmc.modules.assess.FindingActions;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.resources.StatusDisplayInfo;
-import org.netxms.nxmc.tools.ViewerElementUpdater;
 import org.xnap.commons.i18n.I18n;
 
 /**
- * Assessment findings of an object: result of checking the object against every compliance policy it is in scope of
+ * Compliance of an object: findings of compliance policies the object is in scope of
  */
 public class AssessmentFindingsView extends ObjectView
 {
@@ -189,7 +185,7 @@ public class AssessmentFindingsView extends ObjectView
          @Override
          public void run()
          {
-            suppressFindings();
+            FindingActions.suppress(AssessmentFindingsView.this, getSelectedFindings(false));
          }
       };
 
@@ -197,7 +193,7 @@ public class AssessmentFindingsView extends ObjectView
          @Override
          public void run()
          {
-            unsuppressFindings();
+            FindingActions.unsuppress(AssessmentFindingsView.this, getSelectedFindings(true));
          }
       };
 
@@ -267,13 +263,7 @@ public class AssessmentFindingsView extends ObjectView
       if (!reason.isEmpty())
          sb.append("\n\n").append(i18n.tr("Cannot be assessed:")).append(' ').append(reason);
       if (f.isSuppressionDefined())
-      {
-         AbstractUserObject user = session.findUserDBObjectById(f.getSuppressedBy(), null);
-         sb.append("\n\n").append(String.format(i18n.tr("Suppressed as false positive by %s on %s"), (user != null) ? user.getName() : ("[" + f.getSuppressedBy() + "]"),
-               DateFormatFactory.getDateTimeFormat().format(f.getSuppressionTime())));
-         if (!f.getSuppressionComments().isEmpty())
-            sb.append('\n').append(f.getSuppressionComments());
-      }
+         sb.append("\n\n").append(AssessmentLabels.getSuppressionDescription(f));
       description.setText(sb.toString());
       evidence.setContent(f.getEvidence(), true);
    }
@@ -291,63 +281,6 @@ public class AssessmentFindingsView extends ObjectView
          if (((AssessmentFinding)o).isSuppressionDefined() == suppressionDefined)
             findings.add((AssessmentFinding)o);
       return findings;
-   }
-
-   /**
-    * Suppress selected findings
-    */
-   private void suppressFindings()
-   {
-      final List<AssessmentFinding> findings = getSelectedFindings(false);
-      if (findings.isEmpty())
-         return;
-
-      InputDialog dlg = new InputDialog(getWindow().getShell(), i18n.tr("Suppress Findings"),
-            i18n.tr("Selected findings will be treated as false positives until suppression is removed. Reason:"), "",
-            (text) -> text.trim().isEmpty() ? i18n.tr("Reason cannot be empty") : null);
-      if (dlg.open() != Window.OK)
-         return;
-
-      final String comments = dlg.getValue().trim();
-      new Job(i18n.tr("Suppressing assessment findings"), this) {
-         @Override
-         protected void run(IProgressMonitor monitor) throws Exception
-         {
-            for(AssessmentFinding f : findings)
-               session.suppressAssessmentFinding(f, comments);
-         }
-
-         @Override
-         protected String getErrorMessage()
-         {
-            return i18n.tr("Cannot suppress assessment finding");
-         }
-      }.start();
-   }
-
-   /**
-    * Remove suppression of selected findings
-    */
-   private void unsuppressFindings()
-   {
-      final List<AssessmentFinding> findings = getSelectedFindings(true);
-      if (findings.isEmpty())
-         return;
-
-      new Job(i18n.tr("Removing suppression of assessment findings"), this) {
-         @Override
-         protected void run(IProgressMonitor monitor) throws Exception
-         {
-            for(AssessmentFinding f : findings)
-               session.unsuppressAssessmentFinding(f);
-         }
-
-         @Override
-         protected String getErrorMessage()
-         {
-            return i18n.tr("Cannot remove suppression of assessment finding");
-         }
-      }.start();
    }
 
    /**
@@ -374,6 +307,7 @@ public class AssessmentFindingsView extends ObjectView
          protected void run(IProgressMonitor monitor) throws Exception
          {
             final List<AssessmentFinding> findings = session.getAssessmentFindings(objectId);
+            findings.removeIf((f) -> f.getSourceType() != FindingSourceType.POLICY);
             final Map<String, CompliancePolicy> policyMap = new HashMap<>();
             for(CompliancePolicy p : session.getCompliancePolicies())
                policyMap.put(p.getId(), p);
@@ -431,14 +365,6 @@ public class AssessmentFindingsView extends ObjectView
    }
 
    /**
-    * Format timestamp
-    */
-   private static String formatTime(Date date)
-   {
-      return ((date != null) && (date.getTime() != 0)) ? DateFormatFactory.getDateTimeFormat().format(date) : "";
-   }
-
-   /**
     * Label provider for finding list
     */
    private class FindingLabelProvider extends LabelProvider implements ITableLabelProvider
@@ -481,31 +407,13 @@ public class AssessmentFindingsView extends ObjectView
             case COL_DETAILS:
                return getDetails(f);
             case COL_LAST_CHANGED:
-               return formatTime(f.getLastChanged());
+               return AssessmentLabels.formatDateTime(f.getLastChanged());
             case COL_LAST_EVALUATED:
-               return formatTime(f.getLastEvaluated());
+               return AssessmentLabels.formatDateTime(f.getLastEvaluated());
             case COL_FIRST_SEEN:
-               return formatTime(f.getFirstSeen());
+               return AssessmentLabels.formatDateTime(f.getFirstSeen());
          }
          return null;
-      }
-   }
-
-   /**
-    * Order of finding states: what needs attention comes first
-    */
-   private static int stateOrder(FindingState state)
-   {
-      switch(state)
-      {
-         case VIOLATION:
-            return 0;
-         case NOT_ASSESSABLE:
-            return 1;
-         case SUPPRESSED:
-            return 2;
-         default:
-            return 3;
       }
    }
 
@@ -529,7 +437,7 @@ public class AssessmentFindingsView extends ObjectView
                result = getPolicyTitle(f1).compareToIgnoreCase(getPolicyTitle(f2));
                break;
             case COL_STATE:
-               result = stateOrder(f1.getState()) - stateOrder(f2.getState());
+               result = AssessmentLabels.getStateOrder(f1.getState()) - AssessmentLabels.getStateOrder(f2.getState());
                if (result == 0)
                   result = f2.getSeverity().getValue() - f1.getSeverity().getValue();
                if (result == 0)

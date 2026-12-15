@@ -91,6 +91,7 @@ import org.netxms.nxmc.modules.agentmanagement.views.AgentConfigurationEditor;
 import org.netxms.nxmc.modules.agentmanagement.views.AgentExplorer;
 import org.netxms.nxmc.modules.alarms.views.AlarmsView;
 import org.netxms.nxmc.modules.assess.views.AssessmentFindingsView;
+import org.netxms.nxmc.modules.assess.views.ObjectVulnerabilitiesView;
 import org.netxms.nxmc.modules.assetmanagement.CreateAssetFromObjectAction;
 import org.netxms.nxmc.modules.assetmanagement.LinkAssetToObjectAction;
 import org.netxms.nxmc.modules.assetmanagement.LinkObjectToAssetAction;
@@ -273,6 +274,7 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
       addMainView(new DhcpView());
       addMainView(new AssetSummaryView());
       addMainView(new AssessmentFindingsView());
+      addMainView(new ObjectVulnerabilitiesView());
       addMainView(new AssetView());
       addMainView(new BusinessServiceAvailabilityView());
       addMainView(new BusinessServiceChecksView());

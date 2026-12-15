@@ -161,7 +161,7 @@ public class JsonViewer extends Composite
             text = "{" + text + "}";
          try
          {
-            Gson gson = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
+            Gson gson = new GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create();
             JsonElement json = gson.fromJson(text, JsonElement.class);
             jsonText = gson.toJson(json);
          }

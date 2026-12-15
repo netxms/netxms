@@ -25,7 +25,6 @@ import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.custom.StackLayout;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.layout.GridData;
@@ -34,7 +33,6 @@ import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Spinner;
 import org.eclipse.swt.widgets.TabFolder;
@@ -44,7 +42,7 @@ import org.netxms.nxmc.base.widgets.JsonViewer;
 import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.assess.PolicyDefinitionModel;
-import org.netxms.nxmc.modules.assess.PolicyDefinitionModel.RuleType;
+import org.netxms.nxmc.modules.assess.widgets.ConditionEditor;
 import org.netxms.nxmc.resources.StatusDisplayInfo;
 import org.netxms.nxmc.tools.MessageDialogHelper;
 import org.netxms.nxmc.tools.WidgetHelper;
@@ -64,8 +62,6 @@ public class CompliancePolicyEditDialog extends Dialog
    private static final int TAB_BUILDER = 0;
    private static final int TAB_JSON = 1;
 
-   private static final RuleType[] RULE_TYPES = { RuleType.FIRMWARE, RuleType.CONFIG, RuleType.ATTRIBUTE, RuleType.CUSTOM };
-
    private final I18n i18n = LocalizationHelper.getI18n(CompliancePolicyEditDialog.class);
 
    private boolean create;
@@ -84,22 +80,7 @@ public class CompliancePolicyEditDialog extends Dialog
    private Button selectPlatforms;
    private LabeledText description;
    private LabeledText remediation;
-   private Combo ruleType;
-   private Composite ruleArea;
-   private StackLayout ruleLayout;
-   private Composite[] rulePanels = new Composite[RULE_TYPES.length];
-   private Combo firmwarePlatform;
-   private List<String> firmwarePlatformIds = new ArrayList<>();
-   private Combo firmwareOperation;
-   private LabeledText firmwareVersion;
-   private Combo configSource;
-   private Combo configRequirement;
-   private LabeledText configLine;
-   private LabeledText configBlock;
-   private LabeledText attributeName;
-   private Combo attributeOperation;
-   private LabeledText attributeValue;
-   private JsonViewer customCheck;
+   private ConditionEditor checkEditor;
    private JsonViewer jsonEditor;
    private Button checkEnabled;
 
@@ -261,34 +242,11 @@ public class CompliancePolicyEditDialog extends Dialog
       description = createText(builder, i18n.tr("Description"), 2, 60);
       remediation = createText(builder, i18n.tr("Remediation"), 2, 60);
 
-      GridData gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
+      checkEditor = new ConditionEditor(builder, SWT.NONE, registry, i18n.tr("Rule"), i18n.tr("Requirement"),
+            i18n.tr("Object without firmware on this platform cannot be assessed by version comparison. Restrict applicability of the policy to the platform to leave such objects out."));
+      GridData gd = new GridData(SWT.FILL, SWT.FILL, true, true);
       gd.horizontalSpan = 2;
-      ruleType = WidgetHelper.createLabeledCombo(builder, SWT.READ_ONLY, i18n.tr("Rule"), gd);
-      ruleType.add(i18n.tr("Firmware version"));
-      ruleType.add(i18n.tr("Line in device configuration"));
-      ruleType.add(i18n.tr("Object attribute"));
-      ruleType.add(i18n.tr("Custom condition (JSON)"));
-      ruleType.addSelectionListener(new SelectionAdapter() {
-         @Override
-         public void widgetSelected(SelectionEvent e)
-         {
-            showRulePanel();
-         }
-      });
-
-      ruleArea = new Composite(builder, SWT.NONE);
-      gd = new GridData(SWT.FILL, SWT.FILL, true, true);
-      gd.horizontalSpan = 2;
-      ruleArea.setLayoutData(gd);
-      ruleLayout = new StackLayout();
-      ruleArea.setLayout(ruleLayout);
-
-      rulePanels[0] = createFirmwarePanel(ruleArea);
-      rulePanels[1] = createConfigPanel(ruleArea);
-      rulePanels[2] = createAttributePanel(ruleArea);
-      customCheck = new JsonViewer(ruleArea, SWT.BORDER);
-      customCheck.setEditable(true);
-      rulePanels[3] = customCheck;
+      checkEditor.setLayoutData(gd);
 
       return builder;
    }
@@ -312,117 +270,6 @@ public class CompliancePolicyEditDialog extends Dialog
          gd.heightHint = height;
       text.setLayoutData(gd);
       return text;
-   }
-
-   /**
-    * Create panel with given number of equal columns
-    */
-   private static Composite createPanel(Composite parent, int columns)
-   {
-      Composite panel = new Composite(parent, SWT.NONE);
-      GridLayout layout = new GridLayout();
-      layout.numColumns = columns;
-      layout.makeColumnsEqualWidth = true;
-      layout.marginHeight = 0;
-      layout.marginWidth = 0;
-      layout.verticalSpacing = WidgetHelper.DIALOG_SPACING;
-      layout.horizontalSpacing = WidgetHelper.DIALOG_SPACING;
-      panel.setLayout(layout);
-      return panel;
-   }
-
-   /**
-    * Create panel for rule on firmware version
-    */
-   private Composite createFirmwarePanel(Composite parent)
-   {
-      Composite panel = createPanel(parent, 3);
-
-      firmwarePlatform = WidgetHelper.createLabeledCombo(panel, SWT.READ_ONLY, i18n.tr("Firmware platform"), new GridData(SWT.FILL, SWT.CENTER, true, false));
-
-      firmwareOperation = WidgetHelper.createLabeledCombo(panel, SWT.READ_ONLY, i18n.tr("Requirement"), new GridData(SWT.FILL, SWT.CENTER, true, false));
-      firmwareOperation.add(i18n.tr("Version is equal to"));
-      firmwareOperation.add(i18n.tr("Version is not equal to"));
-      firmwareOperation.add(i18n.tr("Version is lower than"));
-      firmwareOperation.add(i18n.tr("Version is lower than or equal to"));
-      firmwareOperation.add(i18n.tr("Version is higher than"));
-      firmwareOperation.add(i18n.tr("Version is higher than or equal to"));
-      firmwareOperation.add(i18n.tr("Firmware is installed"));
-      firmwareOperation.add(i18n.tr("Firmware is not installed"));
-      firmwareOperation.addSelectionListener(new SelectionAdapter() {
-         @Override
-         public void widgetSelected(SelectionEvent e)
-         {
-            updateOperandState();
-         }
-      });
-
-      firmwareVersion = createText(panel, i18n.tr("Version"), 1, 0);
-
-      Label hint = new Label(panel, SWT.WRAP);
-      hint.setText(i18n.tr("Object without firmware on this platform cannot be assessed by version comparison. Restrict applicability of the policy to the platform to leave such objects out."));
-      GridData gd = new GridData(SWT.FILL, SWT.TOP, true, false);
-      gd.horizontalSpan = 3;
-      gd.widthHint = 700;
-      hint.setLayoutData(gd);
-
-      return panel;
-   }
-
-   /**
-    * Create panel for rule on line in device configuration
-    */
-   private Composite createConfigPanel(Composite parent)
-   {
-      Composite panel = createPanel(parent, 2);
-
-      configSource = WidgetHelper.createLabeledCombo(panel, SWT.READ_ONLY, i18n.tr("Configuration"), new GridData(SWT.FILL, SWT.CENTER, true, false));
-      configSource.add(i18n.tr("Running configuration"));
-      configSource.add(i18n.tr("Startup configuration"));
-
-      configRequirement = WidgetHelper.createLabeledCombo(panel, SWT.READ_ONLY, i18n.tr("Requirement"), new GridData(SWT.FILL, SWT.CENTER, true, false));
-      configRequirement.add(i18n.tr("Matching line is present"));
-      configRequirement.add(i18n.tr("Matching line is absent"));
-
-      configLine = createText(panel, i18n.tr("Line (regular expression; lines are matched without leading and trailing spaces)"), 2, 0);
-      configBlock = createText(panel, i18n.tr("Only within block (optional; regular expression for block opening line, one per line from outermost block to innermost)"), 2, 70);
-
-      return panel;
-   }
-
-   /**
-    * Create panel for rule on object attribute
-    */
-   private Composite createAttributePanel(Composite parent)
-   {
-      Composite panel = createPanel(parent, 3);
-
-      attributeName = createText(panel, i18n.tr("Attribute"), 1, 0);
-
-      attributeOperation = WidgetHelper.createLabeledCombo(panel, SWT.READ_ONLY, i18n.tr("Requirement"), new GridData(SWT.FILL, SWT.CENTER, true, false));
-      attributeOperation.add(i18n.tr("Value is equal to"));
-      attributeOperation.add(i18n.tr("Value is not equal to"));
-      attributeOperation.add(i18n.tr("Value matches regular expression"));
-      attributeOperation.add(i18n.tr("Attribute is set"));
-      attributeOperation.add(i18n.tr("Attribute is not set"));
-      attributeOperation.addSelectionListener(new SelectionAdapter() {
-         @Override
-         public void widgetSelected(SelectionEvent e)
-         {
-            updateOperandState();
-         }
-      });
-
-      attributeValue = createText(panel, i18n.tr("Value"), 1, 0);
-
-      Label hint = new Label(panel, SWT.WRAP);
-      hint.setText(i18n.tr("Attributes: productCode, productName, snmpOID, capability:<name> (for example capability:isRouter), customAttribute:<name>."));
-      GridData gd = new GridData(SWT.FILL, SWT.TOP, true, false);
-      gd.horizontalSpan = 3;
-      gd.widthHint = 700;
-      hint.setLayoutData(gd);
-
-      return panel;
    }
 
    /**
@@ -466,47 +313,6 @@ public class CompliancePolicyEditDialog extends Dialog
    }
 
    /**
-    * Fill platform selector of firmware rule and select given platform. Platform that is not known to the server is
-    * shown as additional element, so that it is not lost when policy is saved.
-    *
-    * @param selected ID of selected platform (empty if platform is not selected yet)
-    */
-   private void fillFirmwarePlatformSelector(String selected)
-   {
-      firmwarePlatform.removeAll();
-      firmwarePlatformIds.clear();
-      for(FirmwarePlatform p : registry)
-      {
-         firmwarePlatform.add(p.getName() + " (" + p.getId() + ")");
-         firmwarePlatformIds.add(p.getId());
-      }
-      if (!selected.isEmpty() && !firmwarePlatformIds.contains(selected))
-      {
-         firmwarePlatform.add(selected);
-         firmwarePlatformIds.add(selected);
-      }
-      firmwarePlatform.select(firmwarePlatformIds.indexOf(selected));
-   }
-
-   /**
-    * Show panel of selected rule type
-    */
-   private void showRulePanel()
-   {
-      ruleLayout.topControl = rulePanels[Math.max(ruleType.getSelectionIndex(), 0)];
-      ruleArea.layout();
-   }
-
-   /**
-    * Enable operand fields only for operations that take an operand
-    */
-   private void updateOperandState()
-   {
-      firmwareVersion.setEnabled(!PolicyDefinitionModel.isUnaryOperation(PolicyDefinitionModel.FIRMWARE_OPERATIONS[Math.max(firmwareOperation.getSelectionIndex(), 0)]));
-      attributeValue.setEnabled(!PolicyDefinitionModel.isUnaryOperation(PolicyDefinitionModel.ATTRIBUTE_OPERATIONS[Math.max(attributeOperation.getSelectionIndex(), 0)]));
-   }
-
-   /**
     * Show model in rule builder
     */
    private void loadBuilder()
@@ -530,21 +336,7 @@ public class CompliancePolicyEditDialog extends Dialog
       description.setText(model.description);
       remediation.setText(model.remediation);
 
-      ruleType.select(Arrays.asList(RULE_TYPES).indexOf(model.ruleType));
-      fillFirmwarePlatformSelector(model.firmwarePlatform.trim());
-      firmwareOperation.select(Math.max(Arrays.asList(PolicyDefinitionModel.FIRMWARE_OPERATIONS).indexOf(model.firmwareOperation), 0));
-      firmwareVersion.setText(model.firmwareVersion);
-      configSource.select(model.configSource.equals("startup") ? 1 : 0);
-      configRequirement.select(model.configPresent ? 0 : 1);
-      configLine.setText(model.configLine);
-      configBlock.setText(model.configBlock);
-      attributeName.setText(model.attributeName);
-      attributeOperation.select(Math.max(Arrays.asList(PolicyDefinitionModel.ATTRIBUTE_OPERATIONS).indexOf(model.attributeOperation), 0));
-      attributeValue.setText(model.attributeValue);
-      customCheck.setContent(model.customCheck, false);
-
-      showRulePanel();
-      updateOperandState();
+      checkEditor.load(model.check);
    }
 
    /**
@@ -561,18 +353,7 @@ public class CompliancePolicyEditDialog extends Dialog
       model.description = description.getText();
       model.remediation = remediation.getText();
 
-      model.ruleType = RULE_TYPES[Math.max(ruleType.getSelectionIndex(), 0)];
-      model.firmwarePlatform = (firmwarePlatform.getSelectionIndex() != -1) ? firmwarePlatformIds.get(firmwarePlatform.getSelectionIndex()) : "";
-      model.firmwareOperation = PolicyDefinitionModel.FIRMWARE_OPERATIONS[Math.max(firmwareOperation.getSelectionIndex(), 0)];
-      model.firmwareVersion = firmwareVersion.getText();
-      model.configSource = (configSource.getSelectionIndex() == 1) ? "startup" : "running";
-      model.configPresent = (configRequirement.getSelectionIndex() != 1);
-      model.configLine = configLine.getText();
-      model.configBlock = configBlock.getText();
-      model.attributeName = attributeName.getText();
-      model.attributeOperation = PolicyDefinitionModel.ATTRIBUTE_OPERATIONS[Math.max(attributeOperation.getSelectionIndex(), 0)];
-      model.attributeValue = attributeValue.getText();
-      model.customCheck = customCheck.getContent();
+      checkEditor.save(model.check);
    }
 
    /**

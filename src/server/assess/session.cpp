@@ -76,11 +76,12 @@ static json_t *GetJsonField(const NXCPMessage& request, uint32_t fieldId, uint32
 }
 
 /**
- * Set JSON document as message field
+ * Set JSON document as message field. Real numbers are written with 15 significant digits, so that a number given
+ * as decimal fraction (CVSS score 9.8) is not shown to users with representation error (9.8000000000000007).
  */
 static void SetJsonField(NXCPMessage *msg, uint32_t fieldId, json_t *json)
 {
-   char *text = json_dumps(json, JSON_COMPACT);
+   char *text = json_dumps(json, JSON_COMPACT | JSON_REAL_PRECISION(15));
    msg->setFieldFromUtf8String(fieldId, text);
    MemFree(text);
 }
