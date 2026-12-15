@@ -3617,7 +3617,7 @@ static inline PCRE *CompileRegexp(const TCHAR *pattern, bool ignoreCase)
 /**
  * Compiled regular expressions are kept for reuse only if compiler supports thread local objects with destructors
  */
-#if HAVE_THREAD_LOCAL_SPECIFIER || defined(_WIN32)
+#if HAVE_THREAD_LOCAL_DESTRUCTORS || defined(_WIN32)
 #define USE_REGEXP_CACHE   1
 #else
 #define USE_REGEXP_CACHE   0

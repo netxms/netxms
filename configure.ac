@@ -2020,6 +2020,29 @@ AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
         AC_DEFINE(HAVE_THREAD_LOCAL_SPECIFIER,0,Define to 1 if thread_local storage specifier is available)
 ])
 
+# Destructors of thread local objects need run time support that is missing on some systems
+# (xlclang++ on AIX 7.1 references __pt_atexit_np, which libpthreads does not have)
+AC_MSG_CHECKING(whether thread_local objects can have destructors)
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+class TestObject
+{
+public:
+	int *value;
+	TestObject() { value = new int(0); }
+	~TestObject() { delete value; }
+};
+static thread_local TestObject s_object;
+]],[[
+	return *s_object.value;
+]])
+],[
+        AC_MSG_RESULT(yes)
+        AC_DEFINE(HAVE_THREAD_LOCAL_DESTRUCTORS,1,Define to 1 if thread_local objects can have destructors)
+],[
+        AC_MSG_RESULT(no)
+        AC_DEFINE(HAVE_THREAD_LOCAL_DESTRUCTORS,0,Define to 1 if thread_local objects can have destructors)
+])
+
 AC_LANG_POP([C++])
 
 
