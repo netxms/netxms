@@ -710,6 +710,8 @@ protected:
 
    void updateNumber();
    void updateString();
+   void setStringValue(const TCHAR *value, size_t length);
+   void takeStringValue(TCHAR *value);
 
    void invalidateString()
    {

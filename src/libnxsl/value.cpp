@@ -24,6 +24,82 @@
 #include "libnxsl.h"
 
 /**
+ * Maximum length of string value (length with terminator should fit into 32 bit length and capacity fields)
+ */
+static const size_t MAX_STRING_LENGTH = 0xFFFFFFFE;
+
+/**
+ * Limit length of string value to maximum supported length
+ */
+static inline size_t LimitStringLength(uint64_t length)
+{
+   if (length <= MAX_STRING_LENGTH)
+      return static_cast<size_t>(length);
+   nxlog_debug_tag(_T("nxsl"), 4, _T("String value of ") UINT64_FMT _T(" characters truncated to ") UINT64_FMT _T(" characters"),
+      length, static_cast<uint64_t>(MAX_STRING_LENGTH));
+   return MAX_STRING_LENGTH;
+}
+
+/**
+ * Calculate capacity of string buffer for requested number of characters (including terminator)
+ */
+static inline uint32_t StringBufferCapacity(uint64_t requested)
+{
+   return static_cast<uint32_t>(std::min(requested, static_cast<uint64_t>(MAX_STRING_LENGTH + 1)));
+}
+
+/**
+ * Set string value by copying given number of characters (string is truncated if it is longer than maximum
+ * supported length). If value is null, string of given length filled with zeroes is created. Existing heap
+ * buffer is not freed.
+ */
+void NXSL_Value::setStringValue(const TCHAR *value, size_t length)
+{
+   length = LimitStringLength(length);
+   m_length = static_cast<uint32_t>(length);
+   TCHAR *buffer;
+   if (length < NXSL_SHORT_STRING_LENGTH)
+   {
+      buffer = m_stringValue;
+      m_stringPtr = nullptr;
+      m_stringCapacity = 0;
+   }
+   else
+   {
+      buffer = MemAllocArrayNoInit<TCHAR>(length + 1);
+      m_stringPtr = buffer;
+      m_stringCapacity = m_length + 1;
+   }
+   if (value != nullptr)
+      memcpy(buffer, value, length * sizeof(TCHAR));
+   else
+      memset(buffer, 0, length * sizeof(TCHAR));
+   buffer[length] = 0;
+}
+
+/**
+ * Set string value by taking ownership of given dynamically allocated string (string is truncated if it is
+ * longer than maximum supported length). Existing heap buffer is not freed.
+ */
+void NXSL_Value::takeStringValue(TCHAR *value)
+{
+   size_t length = _tcslen(value);
+   if (length >= NXSL_SHORT_STRING_LENGTH)
+   {
+      length = LimitStringLength(length);
+      value[length] = 0;
+      m_length = static_cast<uint32_t>(length);
+      m_stringPtr = value;
+      m_stringCapacity = m_length + 1;
+   }
+   else
+   {
+      setStringValue(value, length);
+      MemFree(value);
+   }
+}
+
+/**
  * Create "null" value
  */
 NXSL_Value::NXSL_Value()
@@ -333,28 +409,17 @@ NXSL_Value::NXSL_Value(Timestamp value)
 NXSL_Value::NXSL_Value(const TCHAR *value)
 {
    m_dataType = NXSL_DT_STRING;
-	if (value != nullptr)
-	{
-		m_length = static_cast<uint32_t>(_tcslen(value));
-		if (m_length < NXSL_SHORT_STRING_LENGTH)
-		{
-		   _tcscpy(m_stringValue, value);
-		   m_stringPtr = nullptr;
-		   m_stringCapacity = 0;
-		}
-		else
-		{
-		   m_stringPtr = MemCopyString(value);
-		   m_stringCapacity = m_length + 1;
-		}
-	}
-	else
-	{
-		m_length = 0;
-		m_stringValue[0] = 0;
-		m_stringPtr = nullptr;
-		m_stringCapacity = 0;
-	}
+   if (value != nullptr)
+   {
+      setStringValue(value, _tcslen(value));
+   }
+   else
+   {
+      m_length = 0;
+      m_stringValue[0] = 0;
+      m_stringPtr = nullptr;
+      m_stringCapacity = 0;
+   }
 #ifdef UNICODE
 	m_mbString = nullptr;
 #endif
@@ -383,9 +448,7 @@ NXSL_Value::NXSL_Value(const char *value)
 	   }
 	   else
 	   {
-         m_stringPtr = WideStringFromUTF8String(value);
-         m_length = static_cast<uint32_t>(wcslen(m_stringPtr));
-         m_stringCapacity = m_length + 1;
+         takeStringValue(WideStringFromUTF8String(value));
 	   }
 	}
 	else
@@ -410,35 +473,7 @@ NXSL_Value::NXSL_Value(const char *value)
 NXSL_Value::NXSL_Value(const TCHAR *value, size_t len)
 {
    m_dataType = NXSL_DT_STRING;
-   m_length = static_cast<uint32_t>(len);
-   if (m_length < NXSL_SHORT_STRING_LENGTH)
-   {
-      if (value != nullptr)
-      {
-         memcpy(m_stringValue, value, len * sizeof(TCHAR));
-         m_stringValue[len] = 0;
-      }
-      else
-      {
-         memset(m_stringValue, 0, (len + 1) * sizeof(TCHAR));
-      }
-      m_stringPtr = nullptr;
-      m_stringCapacity = 0;
-   }
-   else
-   {
-      m_stringPtr = MemAllocString(len + 1);
-      m_stringCapacity = static_cast<uint32_t>(len + 1);
-      if (value != nullptr)
-      {
-         memcpy(m_stringPtr, value, len * sizeof(TCHAR));
-         m_stringPtr[len] = 0;
-      }
-      else
-      {
-         memset(m_stringPtr, 0, (len + 1) * sizeof(TCHAR));
-      }
-   }
+   setStringValue(value, len);
 #ifdef UNICODE
 	m_mbString = nullptr;
 #endif
@@ -582,18 +617,7 @@ void NXSL_Value::updateString()
       else
          m_value.hashMapHandle->getObject()->toString(&sb);
 
-      m_length = static_cast<uint32_t>(sb.length());
-      if (m_length < NXSL_SHORT_STRING_LENGTH)
-      {
-         _tcscpy(m_stringValue, sb.cstr());
-         m_stringPtr = nullptr;
-         m_stringCapacity = 0;
-      }
-      else
-      {
-         m_stringPtr = MemCopyString(sb.cstr());
-         m_stringCapacity = m_length + 1;
-      }
+      setStringValue(sb.cstr(), sb.length());
    }
    else if (m_dataType == NXSL_DT_GUID)
    {
@@ -640,18 +664,7 @@ void NXSL_Value::updateString()
             buffer[0] = 0;
             break;
       }
-      m_length = static_cast<uint32_t>(_tcslen(buffer));
-      if (m_length < NXSL_SHORT_STRING_LENGTH)
-      {
-         _tcscpy(m_stringValue, buffer);
-         m_stringPtr = nullptr;
-         m_stringCapacity = 0;
-      }
-      else
-      {
-         m_stringPtr = MemCopyString(buffer);
-         m_stringCapacity = m_length + 1;
-      }
+      setStringValue(buffer, _tcslen(buffer));
    }
    m_stringIsValid = TRUE;
 }
@@ -848,6 +861,8 @@ void NXSL_Value::concatenate(const TCHAR *pszString, UINT32 dwLen)
 	}
 #endif
 
+   dwLen = static_cast<uint32_t>(LimitStringLength(static_cast<uint64_t>(m_length) + dwLen) - m_length);
+
    uint32_t needed = m_length + dwLen + 1;  // including null terminator
 
    if (m_stringPtr == nullptr)
@@ -862,7 +877,7 @@ void NXSL_Value::concatenate(const TCHAR *pszString, UINT32 dwLen)
       else
       {
          // Promote to heap with slack for future appends
-         uint32_t cap = std::max(needed * 2, static_cast<uint32_t>(NXSL_SHORT_STRING_LENGTH * 2));
+         uint32_t cap = StringBufferCapacity(std::max(static_cast<uint64_t>(needed) * 2, static_cast<uint64_t>(NXSL_SHORT_STRING_LENGTH * 2)));
          m_stringPtr = MemAllocArrayNoInit<TCHAR>(cap);
          m_stringCapacity = cap;
          memcpy(m_stringPtr, m_stringValue, m_length * sizeof(TCHAR));
@@ -876,7 +891,7 @@ void NXSL_Value::concatenate(const TCHAR *pszString, UINT32 dwLen)
       // Already on heap
       if (needed > m_stringCapacity)
       {
-         uint32_t cap = std::max(needed, m_stringCapacity * 2);
+         uint32_t cap = std::max(needed, StringBufferCapacity(static_cast<uint64_t>(m_stringCapacity) * 2));
          m_stringPtr = MemReallocArray(m_stringPtr, cap);
          m_stringCapacity = cap;
       }
@@ -1685,19 +1700,7 @@ NXSL_Value *NXSL_Value::load(NXSL_ValueManager *vm, ByteStream &s)
          v->m_value.real = s.readDoubleB();
          break;
       case NXSL_DT_STRING:
-         v->m_stringPtr = s.readPStringW("UTF-8");
-         v->m_length = (UINT32)_tcslen(v->m_stringPtr);
-         if (v->m_length < NXSL_SHORT_STRING_LENGTH)
-         {
-            _tcscpy(v->m_stringValue, v->m_stringPtr);
-            MemFree(v->m_stringPtr);
-            v->m_stringPtr = nullptr;
-            v->m_stringCapacity = 0;
-         }
-         else
-         {
-            v->m_stringCapacity = v->m_length + 1;
-         }
+         v->takeStringValue(s.readPStringW("UTF-8"));
          v->m_stringIsValid = TRUE;
          v->updateNumber();
          break;
