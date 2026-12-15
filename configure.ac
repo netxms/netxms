@@ -3075,21 +3075,6 @@ fi
 
 
 #--------------------------------------------------------------------
-# FreeBSD specific checks
-#--------------------------------------------------------------------
-
-if test "x$PLATFORM" = "xFreeBSD"; then
-	AC_CHECK_HEADERS([net/iso88025.h])
-	AC_CHECK_DECLS([RTF_WASCLONED],[],[],[
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <net/route.h>
-	])
-	AC_CHECK_LIB(kvm, kvm_getswapinfo, [AC_DEFINE([HAVE_KVM_GETSWAPINFO], [1], [Define to 1 if libkvm has kvm_getswapinfo])], [], [])
-fi
-
-
-#--------------------------------------------------------------------
 # NetBSD specific checks
 #--------------------------------------------------------------------
 

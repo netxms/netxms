@@ -30,27 +30,32 @@
  */
 int ExecSysctl(const char *param, void *buffer, size_t buffSize)
 {
-   int ret = SYSINFO_RC_ERROR;
-   int mib[2];
-   size_t nSize = sizeof(mib);
+   if (sysctlbyname(param, buffer, &buffSize, nullptr, 0) == 0)
+      return SYSINFO_RC_SUCCESS;
+   nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctl(%hs) failed (%s)"), param, _tcserror(errno));
+   return SYSINFO_RC_ERROR;
+}
 
-   if (sysctlnametomib(param, mib, &nSize) == 0)
+/**
+ * Read unsigned integer counter via sysctl. Kernel exports counters either as 32 or 64 bit values
+ * (some of them switch to 32 bit output only when caller provides 32 bit buffer).
+ */
+bool ReadSysctlCounter(const char *param, uint64_t *value)
+{
+   union
    {
-      if (sysctl(mib, nSize, buffer, &buffSize, NULL, 0) == 0)
-      {
-         ret = SYSINFO_RC_SUCCESS;
-      }
-      else
-      {
-         nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctl(%hs) failed (%s)"), param, _tcserror(errno));
-      }
-   }
-   else
+      uint32_t u32;
+      uint64_t u64;
+   } buffer;
+   buffer.u64 = 0;
+   size_t size = sizeof(buffer);
+   if (sysctlbyname(param, &buffer, &size, nullptr, 0) != 0)
    {
-      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctlnametomib(%hs) failed (%s)"), param, _tcserror(errno));
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctl(%hs) failed (%s)"), param, _tcserror(errno));
+      return false;
    }
-
-   return ret;
+   *value = (size == sizeof(uint32_t)) ? buffer.u32 : buffer.u64;
+   return true;
 }
 
 /**
@@ -103,6 +108,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("FileSystem.Used(*)"),            H_DiskInfo, (const TCHAR *)DISK_USED,              DCI_DT_UINT64,	DCIDESC_FS_USED },
    { _T("FileSystem.UsedInodes(*)"),      H_DiskInfo, (const TCHAR *)DISK_USED_INODES,       DCI_DT_UINT64,	DCIDESC_FS_USEDINODES },
    { _T("FileSystem.UsedInodesPerc(*)"),  H_DiskInfo, (const TCHAR *)DISK_USED_INODES_PERC,  DCI_DT_FLOAT,	DCIDESC_FS_USEDINODESPERC },
+   { _T("FileSystem.UsedPerc(*)"),        H_DiskInfo, (const TCHAR *)DISK_USED_PERC,         DCI_DT_FLOAT,	DCIDESC_FS_USEDPERC },
 
    { _T("Hardware.Baseboard.Manufacturer"), SMBIOS_ParameterHandler, _T("bM"), DCI_DT_STRING, DCIDESC_HARDWARE_BASEBOARD_MANUFACTURER },
    { _T("Hardware.Baseboard.Product"), SMBIOS_ParameterHandler, _T("bP"), DCI_DT_STRING, DCIDESC_HARDWARE_BASEBOARD_PRODUCT },
@@ -163,7 +169,6 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("Net.Interface.PacketsOut(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_PACKETS_OUT, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSOUT },
    { _T("Net.Interface.Speed(*)"), H_NetIfInfoSpeed, nullptr, DCI_DT_UINT64, DCIDESC_NET_INTERFACE_SPEED },
 
-#if __FreeBSD__ >= 10
    { _T("Net.Interface.BytesIn64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_BYTES_IN_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_BYTESIN },
    { _T("Net.Interface.BytesOut64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_BYTES_OUT_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_BYTESOUT },
    { _T("Net.Interface.InErrors64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_IN_ERRORS_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_INERRORS },
@@ -172,7 +177,6 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("Net.Interface.PacketsOut64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_PACKETS_OUT_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_PACKETSOUT },
    { _T("Net.Interface.InDrops64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_IN_DROPS_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_INDROPS },
    { _T("Net.Interface.OutDrops64(*)"), H_NetIfInfo, (const TCHAR *)IF_INFO_OUT_DROPS_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_OUTDROPS },
-#endif
 
    { _T("Net.IP.Forwarding"), H_NetIpForwarding, (const TCHAR *)4, DCI_DT_INT, DCIDESC_NET_IP_FORWARDING },
    { _T("Net.IP.Stats.TCPConnections"), H_NetTCPConnections, _T("T"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS },
@@ -300,7 +304,6 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 	{ _T("System.Memory.Physical.Total"), H_MemoryInfo,      (const TCHAR *)PHYSICAL_TOTAL,		DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_PHYSICAL_TOTAL },
 	{ _T("System.Memory.Physical.Used"),  H_MemoryInfo,      (const TCHAR *)PHYSICAL_USED,		DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_PHYSICAL_USED },
 	{ _T("System.Memory.Physical.UsedPerc"), H_MemoryInfo,   (const TCHAR *)PHYSICAL_USED_PCT,	DCI_DT_FLOAT,	DCIDESC_SYSTEM_MEMORY_PHYSICAL_USED_PCT },
-#if HAVE_KVM_GETSWAPINFO
 	{ _T("System.Memory.Swap.Free"),      H_MemoryInfo,      (const TCHAR *)SWAP_FREE,		DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_SWAP_FREE },
 	{ _T("System.Memory.Swap.FreePerc"),  H_MemoryInfo,      (const TCHAR *)SWAP_FREE_PCT,	DCI_DT_FLOAT,	DCIDESC_SYSTEM_MEMORY_SWAP_FREE_PCT },
 	{ _T("System.Memory.Swap.Total"),     H_MemoryInfo,      (const TCHAR *)SWAP_TOTAL,	DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_SWAP_TOTAL },
@@ -311,7 +314,6 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 	{ _T("System.Memory.Virtual.Total"),  H_MemoryInfo,      (const TCHAR *)VIRTUAL_TOTAL,	DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_VIRTUAL_TOTAL },
 	{ _T("System.Memory.Virtual.Used"),   H_MemoryInfo,      (const TCHAR *)VIRTUAL_USED,	DCI_DT_UINT64,	DCIDESC_SYSTEM_MEMORY_VIRTUAL_USED },
 	{ _T("System.Memory.Virtual.UsedPerc"), H_MemoryInfo,    (const TCHAR *)VIRTUAL_USED_PCT,	DCI_DT_FLOAT,	DCIDESC_SYSTEM_MEMORY_VIRTUAL_USED_PCT },
-#endif
 
    { _T("System.OS.Build"), H_OSInfo, _T("B"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_BUILD },
    { _T("System.OS.ProductName"), H_OSInfo, _T("N"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_PRODUCT_NAME },

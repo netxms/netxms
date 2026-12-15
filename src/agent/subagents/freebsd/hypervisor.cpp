@@ -30,6 +30,11 @@
 static char s_cpuVendorId[16] = "UNKNOWN";
 
 /**
+ * Hypervisor vendor ID (empty if hypervisor is not detected)
+ */
+static char s_hypervisorVendorId[16] = "";
+
+/**
  * Read CPU vendor ID
  */
 void ReadCPUVendorId()
@@ -43,6 +48,17 @@ void ReadCPUVendorId()
       memcpy(&s_cpuVendorId[8], &ecx, 4);
       s_cpuVendorId[12] = 0;
    }
+
+   // Hypervisor vendor ID is reported in leaf 0x40000000 when "hypervisor present" bit is set.
+   // __get_cpuid cannot be used for that leaf because it validates leaf number against maximum basic leaf.
+   if ((__get_cpuid(1, &eax, &ebx, &ecx, &edx) == 1) && ((ecx & 0x80000000) != 0))
+   {
+      __cpuid(0x40000000, eax, ebx, ecx, edx);
+      memcpy(s_hypervisorVendorId, &ebx, 4);
+      memcpy(&s_hypervisorVendorId[4], &ecx, 4);
+      memcpy(&s_hypervisorVendorId[8], &edx, 4);
+      s_hypervisorVendorId[12] = 0;
+   }
 #endif
 }
 
@@ -51,7 +67,15 @@ void ReadCPUVendorId()
  */
 static VirtualizationType IsVirtual()
 {
-   // Check for hardware virtualization
+   int jailed;
+   if ((ExecSysctl("security.jail.jailed", &jailed, sizeof(jailed)) == SYSINFO_RC_SUCCESS) && (jailed != 0))
+      return VTYPE_CONTAINER;
+
+   // Kernel reports "none" when no hypervisor is detected and "generic" for unrecognized hypervisor
+   char vmGuest[64];
+   if (ExecSysctl("kern.vm_guest", vmGuest, sizeof(vmGuest)) == SYSINFO_RC_SUCCESS)
+      return strcmp(vmGuest, "none") ? VTYPE_FULL : VTYPE_NONE;
+
 #if HAVE_GET_CPUID
    unsigned int eax, ebx, ecx, edx;
    if (__get_cpuid(0x1, &eax, &ebx, &ecx, &edx) == 1)
@@ -67,7 +91,7 @@ static bool IsVMware(const char *vmGuest)
 {
    return !strcmp(vmGuest, "vmware") ||
           !strcmp(SMBIOS_GetHardwareProduct(), "VMware Virtual Platform") ||
-          !strncmp(s_cpuVendorId, "VMware", 6);
+          !strncmp(s_hypervisorVendorId, "VMware", 6);
 }
 
 /**
@@ -125,7 +149,7 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
    if (rc != SYSINFO_RC_SUCCESS)
       strcpy(vmGuest, "unknown");
 
-   if (!strcmp(vmGuest, "xen") || !strncmp(s_cpuVendorId, "XenVMM", 6))
+   if (!strcmp(vmGuest, "xen") || !strncmp(s_hypervisorVendorId, "XenVMM", 6))
    {
       ret_mbstring(value, "XEN");
       return SYSINFO_RC_SUCCESS;
@@ -142,14 +166,14 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
 
    if (!strcmp(vmGuest, "hv") || 
        (!strcmp(mf, "Microsoft Corporation") && !strcmp(prod, "Virtual Machine")) ||
-       !strcmp(s_cpuVendorId, "Microsoft Hv"))
+       !strcmp(s_hypervisorVendorId, "Microsoft Hv"))
    {
       ret_mbstring(value, "Hyper-V");
       return SYSINFO_RC_SUCCESS;
    }
 
    if ((!strcmp(mf, "Red Hat") && !strcmp(prod, "KVM")) ||
-       !strncmp(s_cpuVendorId, "KVM", 3) ||
+       !strncmp(s_hypervisorVendorId, "KVM", 3) ||
        !strcmp(vmGuest, "kvm"))
    {
       ret_mbstring(value, "KVM");
@@ -174,13 +198,13 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
       return SYSINFO_RC_SUCCESS;
    }
 
-   if (!strncmp(s_cpuVendorId, "bhyve", 5))
+   if (!strncmp(s_hypervisorVendorId, "bhyve", 5))
    {
       ret_mbstring(value, "bhyve");
       return SYSINFO_RC_SUCCESS;
    }
 
-   if (!strcmp(s_cpuVendorId, " lrpepyh vr"))
+   if (!strcmp(s_hypervisorVendorId, " lrpepyh  vr"))
    {
       ret_mbstring(value, "Parallels");
       return SYSINFO_RC_SUCCESS;

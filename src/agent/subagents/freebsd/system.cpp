@@ -74,164 +74,145 @@ LONG H_Uname(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCo
    return nRet;
 }
 
-LONG H_MemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
+/**
+ * Read swap totals (in pages)
+ */
+static bool ReadSwapInfo(uint64_t *total, uint64_t *used)
 {
-	int nRet = SYSINFO_RC_ERROR;
-	int nPageCount, nFreeCount, nCacheCount, nInactiveCount;
-	int64_t nSwapTotal, nSwapUsed;
-	int mib[4];
-	size_t nSize;
-	int i;
-	int nPageSize;
-	kvm_t *kd;
-	int type = CAST_FROM_POINTER(pArg, int);
-#if HAVE_KVM_GETSWAPINFO
-	struct kvm_swap swap[16];
-#endif
+   // Opening /dev/null as memory file gives a "live" handle that reads swap information via sysctl and does not require root access
+   char errmsg[_POSIX2_LINE_MAX];
+   kvm_t *kd = kvm_openfiles(nullptr, _PATH_DEVNULL, nullptr, O_RDONLY, errmsg);
+   if (kd == nullptr)
+   {
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("ReadSwapInfo: kvm_openfiles failed (%hs)"), errmsg);
+      return false;
+   }
 
-	nPageCount = nFreeCount = 0;
-	nSwapTotal = nSwapUsed = 0;
-
-#define DOIT(x, y) { \
-	nSize = sizeof(mib); \
-	if (sysctlnametomib(x, mib, &nSize) == 0) { \
-		size_t __nTmp = sizeof(y); \
-		if (sysctl(mib, nSize, &y, &__nTmp, NULL, 0) == 0) { \
-			nRet = SYSINFO_RC_SUCCESS; \
-		} else { \
-			nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctl(%hs) failed (%s)"), x, _tcserror(errno)); \
-		} \
-	} else { \
-		nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctlnametomib(%hs) failed (%s)"), x, _tcserror(errno)); \
-	} \
+   // Last returned element contains totals for all swap devices
+   struct kvm_swap swap[1];
+   bool success = (kvm_getswapinfo(kd, swap, 1, 0) >= 0);
+   if (success)
+   {
+      *total = swap[0].ksw_total;
+      *used = swap[0].ksw_used;
+   }
+   else
+   {
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("ReadSwapInfo: kvm_getswapinfo failed (%hs)"), kvm_geterr(kd));
+   }
+   kvm_close(kd);
+   return success;
 }
 
-	nPageSize = getpagesize();
+/**
+ * Handler for System.Memory.* parameters
+ */
+LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   uint64_t pageSize = static_cast<uint64_t>(getpagesize());
 
-	// Phisical memory
+   uint64_t totalPages, freePages;
+   if (!ReadSysctlCounter("vm.stats.vm.v_page_count", &totalPages) || !ReadSysctlCounter("vm.stats.vm.v_free_count", &freePages) || (totalPages == 0))
+      return SYSINFO_RC_ERROR;
+   uint64_t total = totalPages * pageSize;
+   uint64_t freeMem = freePages * pageSize;
 
-	DOIT("vm.stats.vm.v_page_count", nPageCount);
+   int type = CAST_FROM_POINTER(arg, int);
+   switch(type)
+   {
+      case PHYSICAL_AVAIL:
+      case PHYSICAL_AVAIL_PCT:
+      case PHYSICAL_CACHED:
+      case PHYSICAL_CACHED_PCT:
+      {
+         // ZFS ARC is wired kernel memory not reported by page queue counters. Part of it above
+         // minimal ARC size is released under memory pressure and is counted as available.
+         uint64_t arcSize = 0, arcMin = 0;
+         if (ReadSysctlCounter("kstat.zfs.misc.arcstats.size", &arcSize))
+            ReadSysctlCounter("kstat.zfs.misc.arcstats.c_min", &arcMin);
+         if ((type == PHYSICAL_CACHED) || (type == PHYSICAL_CACHED_PCT))
+         {
+            if (type == PHYSICAL_CACHED)
+               ret_uint64(value, arcSize);
+            else
+               ret_double(value, static_cast<double>(arcSize) * 100.0 / total, 2);
+            break;
+         }
 
-	if (nRet == SYSINFO_RC_SUCCESS)
-	{
-		nRet = SYSINFO_RC_ERROR;
-		DOIT("vm.stats.vm.v_free_count", nFreeCount);
-	}
-
-	if (nRet == SYSINFO_RC_SUCCESS)
-	{
-		nRet = SYSINFO_RC_ERROR;
-		DOIT("vm.stats.vm.v_cache_count", nCacheCount);
-	}
-
-	if (nRet == SYSINFO_RC_SUCCESS)
-	{
-		nRet = SYSINFO_RC_ERROR;
-		DOIT("vm.stats.vm.v_inactive_count", nInactiveCount);
-	}
-
-#undef DOIT
-
-	// Swap
-#if HAVE_KVM_GETSWAPINFO
-	kd = kvm_open(NULL, NULL, NULL, O_RDONLY, "kvm_open");
-	if (kd != NULL)
-	{
-		i = kvm_getswapinfo(kd, swap, 16, 0);
-		while (i > 0)
-		{
-			i--;
-			nSwapTotal += swap[i].ksw_total;
-			nSwapUsed += swap[i].ksw_used;
-		}
-		kvm_close(kd);
-	}
-	else
-	{
-		if ((type != PHYSICAL_FREE) &&
-		    (type != PHYSICAL_TOTAL) &&
-		    (type != PHYSICAL_USED))
-		nRet = SYSINFO_RC_ERROR;
-	}
-#endif
-
-	if (nRet == SYSINFO_RC_SUCCESS)
-	{
-		switch(type)
-		{
-			case PHYSICAL_AVAIL:
-				ret_uint64(pValue, ((int64_t)nFreeCount + (int64_t)nCacheCount + (int64_t)nInactiveCount) * nPageSize);
-				break;
-			case PHYSICAL_AVAIL_PCT:
-				ret_double(pValue, (((double)nFreeCount + (double)nCacheCount + (double)nInactiveCount) * 100.0 / nPageCount), 2);
-				break;
-			case PHYSICAL_CACHED:
-				ret_uint64(pValue, ((int64_t)nCacheCount) * nPageSize);
-				break;
-			case PHYSICAL_CACHED_PCT:
-				ret_double(pValue, (((double)nCacheCount * 100.0) / nPageCount), 2);
-				break;
-			case PHYSICAL_FREE:
-				ret_uint64(pValue, ((int64_t)nFreeCount) * nPageSize);
-				break;
-			case PHYSICAL_FREE_PCT:
-				ret_double(pValue, (((double)nFreeCount * 100.0) / nPageCount), 2);
-				break;
-			case PHYSICAL_TOTAL: // ph-total
-				ret_uint64(pValue, ((int64_t)nPageCount) * nPageSize);
-				break;
-			case PHYSICAL_USED: // ph-used
-				ret_uint64(pValue, ((int64_t)(nPageCount - nFreeCount)) * nPageSize);
-				break;
-			case PHYSICAL_USED_PCT: // ph-used %
-				ret_double(pValue, (((double)(nPageCount - nFreeCount) * 100.0) / nPageCount), 2);
-				break;
-			case SWAP_FREE: // sw-free
-				ret_uint64(pValue, (nSwapTotal - nSwapUsed) * nPageSize);
-				break;
-			case SWAP_FREE_PCT:
-				if (nSwapTotal > 0)
-					ret_double(pValue, ((((double)nSwapTotal - nSwapUsed) * 100.0) / nSwapTotal), 2);
-				else
-					ret_double(pValue, 100.0, 2);
-				break;
-			case SWAP_TOTAL: // sw-total
-				ret_uint64(pValue, nSwapTotal * nPageSize);
-				break;
-			case SWAP_USED: // sw-used
-				ret_uint64(pValue, nSwapUsed * nPageSize);
-				break;
-			case SWAP_USED_PCT:
-				if (nSwapTotal > 0)
-					ret_double(pValue, (((double)nSwapUsed * 100.0) / nSwapTotal), 2);
-				else
-					ret_double(pValue, 0.0, 2);
-				break;
-			case VIRTUAL_FREE: // vi-free
-				ret_uint64(pValue, ((nSwapTotal - nSwapUsed) * nPageSize) +
-						(((int64_t)nFreeCount) * nPageSize));
-				break;
-			case VIRTUAL_FREE_PCT:
-				ret_double(pValue, (((double)nFreeCount + (nSwapTotal - nSwapUsed) * 100.0) / (nPageCount + nSwapTotal)), 2);
-				break;
-			case VIRTUAL_TOTAL: // vi-total
-				ret_uint64(pValue, (nSwapTotal * nPageSize) +
-						(((int64_t)nPageCount) * nPageSize));
-				break;
-			case VIRTUAL_USED: // vi-used
-				ret_uint64(pValue, (nSwapUsed * nPageSize) +
-						(((int64_t)(nPageCount - nFreeCount)) * nPageSize));
-				break;
-			case VIRTUAL_USED_PCT:
-				ret_double(pValue, ((((double)(nPageCount - nFreeCount) + nSwapUsed) * 100.0) / (nPageCount + nSwapTotal)), 2);
-				break;
-			default: // error
-				nRet = SYSINFO_RC_ERROR;
-				break;
-		}
-	}
-
-	return nRet;
+         uint64_t inactivePages;
+         if (!ReadSysctlCounter("vm.stats.vm.v_inactive_count", &inactivePages))
+            return SYSINFO_RC_ERROR;
+         uint64_t available = (freePages + inactivePages) * pageSize + ((arcSize > arcMin) ? arcSize - arcMin : 0);
+         if (available > total)
+            available = total;
+         if (type == PHYSICAL_AVAIL)
+            ret_uint64(value, available);
+         else
+            ret_double(value, static_cast<double>(available) * 100.0 / total, 2);
+         break;
+      }
+      case PHYSICAL_FREE:
+         ret_uint64(value, freeMem);
+         break;
+      case PHYSICAL_FREE_PCT:
+         ret_double(value, static_cast<double>(freeMem) * 100.0 / total, 2);
+         break;
+      case PHYSICAL_TOTAL:
+         ret_uint64(value, total);
+         break;
+      case PHYSICAL_USED:
+         ret_uint64(value, total - freeMem);
+         break;
+      case PHYSICAL_USED_PCT:
+         ret_double(value, static_cast<double>(total - freeMem) * 100.0 / total, 2);
+         break;
+      default:
+      {
+         uint64_t swapTotalPages, swapUsedPages;
+         if (!ReadSwapInfo(&swapTotalPages, &swapUsedPages))
+            return SYSINFO_RC_ERROR;
+         uint64_t swapTotal = swapTotalPages * pageSize;
+         uint64_t swapUsed = swapUsedPages * pageSize;
+         uint64_t swapFree = (swapTotal > swapUsed) ? swapTotal - swapUsed : 0;
+         switch(type)
+         {
+            case SWAP_FREE:
+               ret_uint64(value, swapFree);
+               break;
+            case SWAP_FREE_PCT:
+               ret_double(value, (swapTotal > 0) ? static_cast<double>(swapFree) * 100.0 / swapTotal : 100.0, 2);
+               break;
+            case SWAP_TOTAL:
+               ret_uint64(value, swapTotal);
+               break;
+            case SWAP_USED:
+               ret_uint64(value, swapUsed);
+               break;
+            case SWAP_USED_PCT:
+               ret_double(value, (swapTotal > 0) ? static_cast<double>(swapUsed) * 100.0 / swapTotal : 0.0, 2);
+               break;
+            case VIRTUAL_FREE:
+               ret_uint64(value, freeMem + swapFree);
+               break;
+            case VIRTUAL_FREE_PCT:
+               ret_double(value, static_cast<double>(freeMem + swapFree) * 100.0 / (total + swapTotal), 2);
+               break;
+            case VIRTUAL_TOTAL:
+               ret_uint64(value, total + swapTotal);
+               break;
+            case VIRTUAL_USED:
+               ret_uint64(value, total - freeMem + swapUsed);
+               break;
+            case VIRTUAL_USED_PCT:
+               ret_double(value, static_cast<double>(total - freeMem + swapUsed) * 100.0 / (total + swapTotal), 2);
+               break;
+            default:
+               return SYSINFO_RC_UNSUPPORTED;
+         }
+         break;
+      }
+   }
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**

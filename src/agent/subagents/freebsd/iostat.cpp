@@ -136,6 +136,12 @@ static void CalculateTotals()
  */
 static void IOStatCollector()
 {
+   if (devstat_checkversion(nullptr) != 0)
+   {
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 1, _T("I/O stat collector cannot start (devstat version mismatch: %hs)"), devstat_errbuf);
+      return;
+   }
+
    nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 1, _T("I/O stat collector thread started"));
 
    struct statinfo stats;
@@ -152,6 +158,8 @@ static void IOStatCollector()
          for (int i = 0; i < stats.dinfo->numdevs; i++)
          {
             struct devstat *ds = &stats.dinfo->devices[i];
+            if (ds->device_type & DEVSTAT_TYPE_PASS)
+               continue;   // Pass-through devices (passN) duplicate statistics of underlying disks
             char name[64];
             snprintf(name, sizeof(name), "%s%d", ds->device_name, ds->unit_number);
             ProcessDeviceStats(name,
@@ -171,6 +179,7 @@ static void IOStatCollector()
       ThreadSleepMs(1000);
    }
 
+   free(stats.dinfo->mem_ptr);   // allocated by libdevstat
    MemFree(stats.dinfo);
    nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 1, _T("I/O stat collector thread stopped"));
 }
@@ -270,6 +279,8 @@ LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSes
    if (!AgentGetParameterArgA(cmd, 1, device, sizeof(device)))
       return SYSINFO_RC_UNSUPPORTED;
 
+   LockGuard lockGuard(s_dataLock);
+
    int i;
    for (i = 1; (i <= MAX_DEVICES) && (s_data[i].dev[0] != 0); i++)
       if (!strcmp(device, s_data[i].dev))
@@ -278,8 +289,6 @@ LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSes
       return SYSINFO_RC_NO_SUCH_INSTANCE;
 
    LONG rc = SYSINFO_RC_SUCCESS;
-
-   s_dataLock.lock();
    switch (CAST_FROM_POINTER(arg, int))
    {
       case IOSTAT_NUM_READS:
@@ -304,7 +313,6 @@ LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSes
          rc = SYSINFO_RC_UNSUPPORTED;
          break;
    }
-   s_dataLock.unlock();
    return rc;
 }
 

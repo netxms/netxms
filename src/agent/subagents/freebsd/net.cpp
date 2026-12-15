@@ -49,17 +49,7 @@
 #include <arpa/inet.h>
 #include <net/ethernet.h>
 #include <net/if_lagg.h>
-
-#if __FreeBSD__ >= 13
 #include <net/if_mib.h>
-#else
-#include <kvm.h>
-#include <nlist.h>
-#endif
-
-#if HAVE_NET_ISO88025_H
-#include <net/iso88025.h>
-#endif
 
 #include "freebsd_subagent.h"
 
@@ -69,7 +59,7 @@
 struct IFLIST
 {
    char *name;
-   struct ether_addr *mac;
+   BYTE mac[6];         // all zeroes if interface does not have 6 byte link level address
    InetAddress *addr;
    InetAddress *peer;   // point-to-point peer addresses, aligned by index with addr (invalid address when none)
    int addrCount;
@@ -80,37 +70,15 @@ struct IFLIST
 };
 
 /**
- * Handler for Net.IP.Forwarding parameter
+ * Handler for Net.IP.Forwarding and Net.IP6.Forwarding parameters
  */
 LONG H_NetIpForwarding(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-	int nVer = CAST_FROM_POINTER(arg, int);
-	int nRet = SYSINFO_RC_ERROR;
-	int mib[4];
-	size_t nSize = sizeof(mib), nValSize;
-	int nVal;
-
-	if (nVer == 6)
-	{
-		return ERR_NOT_IMPLEMENTED;
-	}
-
-	if (sysctlnametomib("net.inet.ip.forwarding", mib, &nSize) != 0)
-	{
-		return SYSINFO_RC_ERROR;
-	}
-
-	nValSize = sizeof(nVal);
-	if (sysctl(mib, nSize, &nVal, &nValSize, NULL, 0) == 0)
-	{
-		if (nVal == 0 || nVal == 1)
-		{
-			ret_int(value, nVal);
-			nRet = SYSINFO_RC_SUCCESS;
-		}
-	}
-
-	return nRet;
+   int forwarding;
+   if (ExecSysctl((CAST_FROM_POINTER(arg, int) == 6) ? "net.inet6.ip6.forwarding" : "net.inet.ip.forwarding", &forwarding, sizeof(forwarding)) != SYSINFO_RC_SUCCESS)
+      return SYSINFO_RC_ERROR;
+   ret_int(value, (forwarding != 0) ? 1 : 0);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -240,69 +208,45 @@ LONG H_NetIfOperStatus(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstr
  */
 LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
-	int nRet = SYSINFO_RC_ERROR;
-	int mib[6] = { CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_LLINFO };
-	size_t nNeeded;
-	char *pNext, *pBuff;
-	struct rt_msghdr *pRtm = NULL;
-	struct sockaddr_inarp *pSin;
-	struct sockaddr_dl *pSdl;
-	char *pLim;
+   int mib[6] = { CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_LLINFO };
+   size_t size;
+   if (sysctl(mib, 6, nullptr, &size, nullptr, 0) != 0)
+      return SYSINFO_RC_ERROR;
 
-	if (sysctl(mib, 6, NULL, &nNeeded, NULL, 0) != 0)
-	{
-		return SYSINFO_RC_ERROR;
-	}
-	if ((pBuff = (char *)malloc(nNeeded)) == NULL)
-	{
-		return SYSINFO_RC_ERROR;
-	}
-	if (sysctl(mib, 6, pBuff, &nNeeded, NULL, 0) != 0)
-	{
-		return SYSINFO_RC_ERROR;
-	}
+   // Leave room for entries added between the sizing call and the actual read
+   size += size / 8 + 1024;
+   char *buffer = static_cast<char*>(MemAlloc(size));
+   if (sysctl(mib, 6, buffer, &size, nullptr, 0) != 0)
+   {
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("H_NetArpCache: call to sysctl() failed (%s)"), _tcserror(errno));
+      MemFree(buffer);
+      return SYSINFO_RC_ERROR;
+   }
 
-	nRet = SYSINFO_RC_SUCCESS;
-	pLim = pBuff + nNeeded;
-	for (pNext = pBuff; pNext < pLim; pNext += pRtm->rtm_msglen)
-	{
-		char szBuff[256];
-		struct ether_addr *pEa;
+   struct rt_msghdr *rtm;
+   for(char *next = buffer, *limit = buffer + size; next < limit; next += rtm->rtm_msglen)
+   {
+      rtm = reinterpret_cast<struct rt_msghdr*>(next);
+      if (rtm->rtm_msglen == 0)
+         break;
 
-		pRtm = (struct rt_msghdr *)pNext;
-		pSin = (struct sockaddr_inarp *)(pRtm + 1);
+      auto sin = reinterpret_cast<struct sockaddr_in*>(rtm + 1);
+      auto sdl = reinterpret_cast<struct sockaddr_dl*>(reinterpret_cast<char*>(sin) + ROUNDUP(sin->sin_len));
+      if (sdl->sdl_alen != 6)
+         continue;
 
-		pSdl = (struct sockaddr_dl *)((char *)pSin + (pSin->sin_len > 0
-					?
-						(1 + ((pSin->sin_len - 1) | (sizeof(long) - 1)))
-					:
-						sizeof(long))
-				);
+      const BYTE *mac = reinterpret_cast<const BYTE*>(LLADDR(sdl));
+      if (!memcmp(mac, "\xFF\xFF\xFF\xFF\xFF\xFF", 6))
+         continue;   // broadcast
 
-		if (pSdl->sdl_alen != 6)
-		{
-			continue;
-		}
+      char macText[16], ipText[32];
+      TCHAR entry[128];
+      _sntprintf(entry, 128, _T("%hs %hs %d"), BinToStrA(mac, 6, macText), inet_ntop(AF_INET, &sin->sin_addr, ipText, sizeof(ipText)), sdl->sdl_index);
+      value->add(entry);
+   }
 
-		pEa = (struct ether_addr *)LLADDR(pSdl);
-
-		if (memcmp(pEa->octet, "\377\377\377\377\377\377", 6) == 0)
-		{
-			// broadcast
-			continue;
-		}
-
-		snprintf(szBuff, sizeof(szBuff),
-				"%02X%02X%02X%02X%02X%02X %s %d",
-				pEa->octet[0], pEa->octet[1],
-				pEa->octet[2], pEa->octet[3],
-				pEa->octet[4], pEa->octet[5],
-				inet_ntoa(pSin->sin_addr),
-				pSdl->sdl_index);
-		value->addMBString(szBuff);
-	}
-
-	return nRet;
+   MemFree(buffer);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -353,11 +297,7 @@ LONG H_NetRoutingTable(const TCHAR *param, const TCHAR *arg, StringList *value, 
          }
       }
 
-      if ((rti_info[RTAX_DST] != NULL)
-#if HAVE_DECL_RTF_WASCLONED
-          && !(rtm->rtm_flags & RTF_WASCLONED)
-#endif
-          )
+      if (rti_info[RTAX_DST] != nullptr)
       {
          char route[1024];
 
@@ -381,7 +321,7 @@ LONG H_NetRoutingTable(const TCHAR *param, const TCHAR *arg, StringList *value, 
             }
          }
 
-         if (rti_info[RTAX_GATEWAY]->sa_family != AF_INET)
+         if ((rti_info[RTAX_GATEWAY] == nullptr) || (rti_info[RTAX_GATEWAY]->sa_family != AF_INET))
          {
             strcat(route, "0.0.0.0 ");
          }
@@ -478,7 +418,7 @@ static void DumpInterfaceInfo(IFLIST *pList, int nIfCount, StringList *value)
       {
          snprintf(szOut, sizeof(szOut), "%d 0.0.0.0/0 %d(%d) %s %s",
                pList[i].index, pList[i].type, pList[i].mtu,
-               BinToStrA((BYTE *)pList[i].mac, 6, macAddr),
+               BinToStrA(pList[i].mac, 6, macAddr),
                pList[i].name);
          value->addMBString(szOut);
       }
@@ -489,7 +429,7 @@ static void DumpInterfaceInfo(IFLIST *pList, int nIfCount, StringList *value)
             snprintf(szOut, sizeof(szOut), "%d %s/%d %d(%d) %s %s",
                   pList[i].index, pList[i].addr[j].toStringA(ipAddrText),
                   pList[i].addr[j].getMaskBits(), pList[i].type, pList[i].mtu,
-                  BinToStrA((BYTE *)pList[i].mac, 6, macAddr),
+                  BinToStrA(pList[i].mac, 6, macAddr),
                   pList[i].name);
             value->addMBString(szOut);
          }
@@ -526,9 +466,11 @@ static LONG GetInterfaceList(StringList *value, bool namesOnly)
 
    LONG nRet = SYSINFO_RC_SUCCESS;
 
-   struct ifaddrs *pNext = pIfAddr;
-   while (pNext != nullptr)
+   for(struct ifaddrs *pNext = pIfAddr; pNext != nullptr; pNext = pNext->ifa_next)
    {
+      if (pNext->ifa_addr == nullptr)
+         continue;
+
       if (pName != pNext->ifa_name)
       {
          nIfCount++;
@@ -577,7 +519,8 @@ static LONG GetInterfaceList(StringList *value, bool namesOnly)
             break;
          case AF_LINK:
             struct sockaddr_dl *pSdl = (struct sockaddr_dl *)pNext->ifa_addr;
-            ifList[nIfCount - 1].mac = (struct ether_addr *)LLADDR(pSdl);
+            if (pSdl->sdl_alen == 6)
+               memcpy(ifList[nIfCount - 1].mac, LLADDR(pSdl), 6);
             ifList[nIfCount - 1].index = pSdl->sdl_index;
             ifList[nIfCount - 1].type = static_cast<struct if_data*>(pNext->ifa_data)->ifi_type;
             ifList[nIfCount - 1].mtu = static_cast<struct if_data*>(pNext->ifa_data)->ifi_mtu;
@@ -586,8 +529,6 @@ static LONG GetInterfaceList(StringList *value, bool namesOnly)
 
       if (nRet == SYSINFO_RC_ERROR)
          break;
-
-      pNext = pNext->ifa_next;
    }
 
    if (nRet == SYSINFO_RC_SUCCESS)
@@ -646,6 +587,9 @@ LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCo
 
    for(struct ifaddrs *p = ifAddrList; p != nullptr; p = p->ifa_next)
    {
+      if (p->ifa_addr == nullptr)
+         continue;
+
       if (name != p->ifa_name)
       {
          ifCount++;
@@ -706,7 +650,8 @@ LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCo
          case AF_LINK:
             {
                struct sockaddr_dl *sdl = reinterpret_cast<struct sockaddr_dl*>(p->ifa_addr);
-               iface->mac = reinterpret_cast<struct ether_addr*>(LLADDR(sdl));
+               if (sdl->sdl_alen == 6)
+                  memcpy(iface->mac, LLADDR(sdl), 6);
                iface->index = sdl->sdl_index;
                iface->type = static_cast<struct if_data*>(p->ifa_data)->ifi_type;
                iface->mtu = static_cast<struct if_data*>(p->ifa_data)->ifi_mtu;
@@ -740,7 +685,7 @@ LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCo
          value->set(1, iface->name);
          value->set(3, iface->type);
          value->set(4, iface->mtu);
-         value->set(5, BinToStrA(reinterpret_cast<BYTE*>(iface->mac), 6, macAddr));
+         value->set(5, BinToStrA(iface->mac, 6, macAddr));
 
          char ipList[1024] = "", peerList[1024] = "", tmp[80];
          bool havePeer = false;
@@ -780,10 +725,8 @@ LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCo
    return rc;
 }
 
-#if __FreeBSD__ >= 13
-
 /**
- * Handler for interface statistics parameters (retrieved via sysctl)
+ * Handler for interface statistics parameters
  */
 LONG H_NetIfInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
@@ -875,252 +818,14 @@ LONG H_NetIfInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCom
    return SYSINFO_RC_SUCCESS;
 }
 
-#else /* not __FreeBSD__ >= 13 */
-
-/**
- * KVM name list
- */
-struct nlist s_nl[] =
-{
-   { (char *)"_ifnet" },
-   { nullptr }
-};
-
-/**
- * KVM handle
- */
-static kvm_t *s_kvmd = nullptr;
-
-/**
- * KVM lock
- */
-static Mutex s_kvmLock;
-
-#if __FreeBSD__ >= 10
-
-/**
- * Read kernel counter
- */
-inline uint64_t ReadKernelCounter64(counter_u64_t cnt)
-{
-   uint64_t value;
-   if (kvm_read(s_kvmd, (u_long)cnt, &value, sizeof(uint64_t)) != sizeof(uint64_t))
-   {
-      nxlog_debug(7, _T("ReadKernelCounter64: kvm_read failed (%hs) at address %p"), kvm_geterr(s_kvmd), cnt);
-      return 0;
-   }
-   return value;
-}
-
-#endif
-
-/**
- * Handler for interface statistics parameters (retrieved via KVM)
- */
-LONG H_NetIfInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
-{
-	char ifName[256];
-	if (!AgentGetParameterArgA(param, 1, ifName, sizeof(ifName)))
-		return SYSINFO_RC_UNSUPPORTED;
-
-	if (ifName[0] == 0)
-		return SYSINFO_RC_UNSUPPORTED;
-
-	if ((ifName[0] >= '0') && (ifName[0] <= '9'))
-	{
-		int ifIndex = atoi(ifName);
-		if (if_indextoname(ifIndex, ifName) != ifName)
-		{
-			nxlog_debug(7, _T("H_NetIfInfo: cannot find interface name for index %d"), ifIndex);
-			return SYSINFO_RC_UNSUPPORTED;
-		}
-	}
-
-	s_kvmLock.lock();
-	if (s_kvmd == NULL)
-	{
-		char errmsg[_POSIX2_LINE_MAX];
-      s_kvmd = kvm_openfiles(NULL, "/dev/null", NULL, O_RDONLY, errmsg);
-      if (s_kvmd == NULL)
-		{
-			nxlog_debug(7, _T("H_NetIfInfo: kvm_openfiles failed (%hs)"), errmsg);
-			s_kvmLock.unlock();
-			return SYSINFO_RC_ERROR;
-		}
-		if (kvm_nlist(s_kvmd, s_nl) < 0)
-		{
-			nxlog_debug(7, _T("H_NetIfInfo: kvm_nlist failed (%hs)"), kvm_geterr(s_kvmd));
-			kvm_close(s_kvmd);
-			s_kvmd = NULL;
-			s_kvmLock.unlock();
-			return SYSINFO_RC_UNSUPPORTED;
-		}
-		if (s_nl[0].n_type == 0)
-		{
-			nxlog_debug(7, _T("H_NetIfInfo: symbol %hs not found in kernel symbol table"), s_nl[0].n_name);
-			kvm_close(s_kvmd);
-			s_kvmd = NULL;
-			s_kvmLock.unlock();
-			return SYSINFO_RC_UNSUPPORTED;
-		}
-	}
-
-	int rc = SYSINFO_RC_UNSUPPORTED;
-
-	u_long curr = s_nl[0].n_value;
-	struct ifnethead head;
-	if (kvm_read(s_kvmd, curr, &head, sizeof(head)) != sizeof(head))
-	{
-		nxlog_debug(7, _T("H_NetIfInfo: kvm_read failed (%hs)"), kvm_geterr(s_kvmd));
-		s_kvmLock.unlock();
-		return SYSINFO_RC_ERROR;
-	}
-#if __FreeBSD__ >= 12
-	curr = (u_long)STAILQ_FIRST(&head);
-#else
-	curr = (u_long)TAILQ_FIRST(&head);
-#endif
-	while(curr != 0)
-	{
-		struct ifnet ifnet;
-		if (kvm_read(s_kvmd, curr, &ifnet, sizeof(ifnet)) != sizeof(ifnet))
-		{
-			nxlog_debug(7, _T("H_NetIfInfo: kvm_read failed (%hs)"), kvm_geterr(s_kvmd));
-			rc = SYSINFO_RC_ERROR;
-			break;
-		}
-#if __FreeBSD__ >= 12
-		curr = (u_long)STAILQ_NEXT(&ifnet, if_link);
-#else
-		curr = (u_long)TAILQ_NEXT(&ifnet, if_link);
-#endif
-
-#if __FreeBSD__ >= 5
-		const char *currName = ifnet.if_xname;
-#else
-		char currName[IFNAMSIZ];
-		if (kvm_read(s_kvmd, ifnet.if_name, currName, sizeof(currName)) != sizeof(currName))
-		{
-			nxlog_debug(7, _T("H_NetIfInfo: kvm_read failed (%hs)"), kvm_geterr(s_kvmd));
-			rc = SYSINFO_RC_ERROR;
-			break;
-		}
-		currName[sizeof(currName) - 2] = 0;
-		size_t len = strlen(currName);
-		snprintf(&currName[len], sizeof(currName) - len, "%d", ifnet.if_unit);
-#endif
-		if (!strcmp(currName, ifName))
-		{
-			rc = SYSINFO_RC_SUCCESS;
-#if __FreeBSD__ >= 11
-			switch(CAST_FROM_POINTER(arg, int))
-			{
-				case IF_INFO_BYTES_IN:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IBYTES]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_BYTES_IN_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IBYTES]));
-					break;
-				case IF_INFO_BYTES_OUT:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OBYTES]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_BYTES_OUT_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OBYTES]));
-					break;
-				case IF_INFO_IN_ERRORS:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IERRORS]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_IN_ERRORS_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IERRORS]));
-					break;
-				case IF_INFO_OUT_ERRORS:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OERRORS]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_OUT_ERRORS_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OERRORS]));
-					break;
-				case IF_INFO_PACKETS_IN:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IPACKETS]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_PACKETS_IN_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IPACKETS]));
-					break;
-				case IF_INFO_PACKETS_OUT:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OPACKETS]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_PACKETS_OUT_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OPACKETS]));
-					break;
-				case IF_INFO_IN_DROPS:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IQDROPS]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_IN_DROPS_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_IQDROPS]));
-					break;
-				case IF_INFO_OUT_DROPS:
-					ret_uint(value, (UINT32)(ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OQDROPS]) & _ULL(0xFFFFFFFF)));
-					break;
-				case IF_INFO_OUT_DROPS_64:
-					ret_uint64(value, ReadKernelCounter64(ifnet.if_counters[IFCOUNTER_OQDROPS]));
-					break;
-				default:
-					rc = SYSINFO_RC_UNSUPPORTED;
-					break;
-			}
-#else
-			switch(CAST_FROM_POINTER(arg, int))
-			{
-				case IF_INFO_BYTES_IN:
-					ret_uint(value, ifnet.if_ibytes);
-					break;
-				case IF_INFO_BYTES_OUT:
-					ret_uint(value, ifnet.if_obytes);
-					break;
-				case IF_INFO_IN_ERRORS:
-					ret_uint(value, ifnet.if_ierrors);
-					break;
-				case IF_INFO_OUT_ERRORS:
-					ret_uint(value, ifnet.if_oerrors);
-					break;
-				case IF_INFO_PACKETS_IN:
-					ret_uint(value, ifnet.if_ipackets);
-					break;
-				case IF_INFO_PACKETS_OUT:
-					ret_uint(value, ifnet.if_opackets);
-					break;
-				case IF_INFO_IN_DROPS:
-					ret_uint(value, ifnet.if_iqdrops);
-					break;
-				case IF_INFO_OUT_DROPS:
-				case IF_INFO_IN_DROPS_64:
-				case IF_INFO_OUT_DROPS_64:
-					rc = SYSINFO_RC_UNSUPPORTED;  // Not available in older FreeBSD
-					break;
-				default:
-					rc = SYSINFO_RC_UNSUPPORTED;
-					break;
-			}
-#endif
-			break;
-		}
-	}
-	s_kvmLock.unlock();
-	return rc;
-}
-
-#endif /* __FreeBSD__ >= 13 */
 
 /**
  * Handler for Net.Interface.64BitCounters
  */
 LONG H_NetInterface64bitSupport(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-#if __FreeBSD__ >= 10
-	ret_int(value, 1);
-#else
-	ret_int(value, 0);
-#endif
-	return SYSINFO_RC_SUCCESS;
+   ret_int(value, 1);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**

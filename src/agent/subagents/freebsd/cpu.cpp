@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for FreeBSD
-** Copyright (C) 2004 - 2016 Raden Solutions
+** Copyright (C) 2004-2026 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -17,120 +17,117 @@
 ** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 **
 **/
+
 #include "freebsd_subagent.h"
+#include <sys/resource.h>
 
 #define CPU_USAGE_SLOTS       900 // 60 sec * 15 min => 900 sec
-// 64 + 1 for overal
-#define MAX_CPU               (64 + 1)
-
-static THREAD m_cpuUsageCollector = INVALID_THREAD_HANDLE;
-static Mutex m_cpuUsageMutex(MutexType::FAST);
-static bool volatile m_stopCollectorThread = false;
-static uint64_t m_user[MAX_CPU];
-static uint64_t m_nice[MAX_CPU];
-static uint64_t m_system[MAX_CPU];
-static uint64_t m_idle[MAX_CPU];
-static uint64_t m_cpuInterrupts;
-static float *m_cpuUsage;
-static float *m_cpuUsageUser;
-static float *m_cpuUsageNice;
-static float *m_cpuUsageSystem;
-static float *m_cpuUsageIdle;
-static int m_currentSlot = 0;
-static int m_cpuCount = 0;
 
 /**
- * CPU usage collector
+ * Number of collected usage series (overall, user, nice, system, idle, irq)
  */
-static void CpuUsageCollector()
-{
-   uint64_t buffer[1024];
-   size_t buffSize = sizeof(buffer);
+#define CPU_USAGE_SERIES      (CPU_USAGE_IRQ + 1)
 
-   if (ExecSysctl("kern.cp_times", buffer, buffSize) != SYSINFO_RC_SUCCESS)
+/**
+ * Collector data. Usage series hold (s_cpuCount + 1) * CPU_USAGE_SLOTS values: slot block 0 is the
+ * total for all CPUs, slot block N + 1 is CPU N.
+ */
+static THREAD s_collectorThread = INVALID_THREAD_HANDLE;
+static Condition s_stopCondition(true);
+static Mutex s_usageLock(MutexType::FAST);
+static int s_cpuCount = 0;          // Number of CPU entries reported by kern.cp_times (kern.smp.maxid + 1)
+static bool *s_cpuPresent = nullptr;
+static long *s_ticks = nullptr;     // Current tick counters (s_cpuCount * CPUSTATES)
+static long *s_prevTicks = nullptr; // Previous tick counters
+static float *s_usage[CPU_USAGE_SERIES];
+static int s_currentSlot = 0;
+static int s_sampleCount = 0;
+
+/**
+ * Read per-CPU tick counters into s_ticks
+ */
+static bool ReadCpuTicks()
+{
+   size_t size = sizeof(long) * CPUSTATES * s_cpuCount;
+   if (sysctlbyname("kern.cp_times", s_ticks, &size, nullptr, 0) != 0)
+   {
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctl(kern.cp_times) failed (%s)"), _tcserror(errno));
+      return false;
+   }
+   return true;
+}
+
+/**
+ * Store usage values for one slot block (total or single CPU)
+ */
+static void StoreUsage(int block, const uint64_t *delta)
+{
+   uint64_t total = 0;
+   for(int i = 0; i < CPUSTATES; i++)
+      total += delta[i];
+
+   float *slot[CPU_USAGE_SERIES];
+   for(int i = 0; i < CPU_USAGE_SERIES; i++)
+      slot[i] = s_usage[i] + block * CPU_USAGE_SLOTS + s_currentSlot;
+
+   if (total == 0)
+   {
+      for(int i = 0; i < CPU_USAGE_SERIES; i++)
+         *slot[i] = 0;
+      return;
+   }
+
+   double onePercent = static_cast<double>(total) / 100.0;
+   *slot[CPU_USAGE_OVERAL] = static_cast<float>(static_cast<double>(total - delta[CP_IDLE]) / onePercent);
+   *slot[CPU_USAGE_USER] = static_cast<float>(static_cast<double>(delta[CP_USER]) / onePercent);
+   *slot[CPU_USAGE_NICE] = static_cast<float>(static_cast<double>(delta[CP_NICE]) / onePercent);
+   *slot[CPU_USAGE_SYSTEM] = static_cast<float>(static_cast<double>(delta[CP_SYS]) / onePercent);
+   *slot[CPU_USAGE_IDLE] = static_cast<float>(static_cast<double>(delta[CP_IDLE]) / onePercent);
+   *slot[CPU_USAGE_IRQ] = static_cast<float>(static_cast<double>(delta[CP_INTR]) / onePercent);
+}
+
+/**
+ * Collect CPU usage sample
+ */
+static void CollectCpuUsage()
+{
+   if (!ReadCpuTicks())
       return;
 
-   m_cpuUsageMutex.lock();
-   if (m_currentSlot == CPU_USAGE_SLOTS)
+   LockGuard lockGuard(s_usageLock);
+
+   uint64_t totalDelta[CPUSTATES];
+   memset(totalDelta, 0, sizeof(totalDelta));
+   for(int cpu = 0; cpu < s_cpuCount; cpu++)
    {
-      m_currentSlot = 0;
+      uint64_t delta[CPUSTATES];
+      for(int i = 0; i < CPUSTATES; i++)
+      {
+         long curr = s_ticks[cpu * CPUSTATES + i];
+         long prev = s_prevTicks[cpu * CPUSTATES + i];
+         delta[i] = (curr > prev) ? static_cast<uint64_t>(curr - prev) : 0;
+         totalDelta[i] += delta[i];
+      }
+      StoreUsage(cpu + 1, delta);
    }
+   StoreUsage(0, totalDelta);
 
-   UINT64 user, nice, system, interrupts = 0, idle, n = 0;
-   // scan for all CPUs
-   for(int cpu = 0; cpu < m_cpuCount; cpu++)
-   {
-      user = buffer[n];
-      nice = buffer[n+1];
-      system = buffer[n+2];
-      interrupts += buffer[n+3];
-      idle = buffer[n+4];
+   memcpy(s_prevTicks, s_ticks, sizeof(long) * CPUSTATES * s_cpuCount);
 
-      UINT64 userDelta, niceDelta, systemDelta, idleDelta;
-
-#define DELTA(x, y) (((x) > (y)) ? ((x) - (y)) : 0)
-      userDelta = DELTA(user, m_user[cpu]);
-      niceDelta = DELTA(nice, m_nice[cpu]);
-      systemDelta = DELTA(system, m_system[cpu]);
-      idleDelta = DELTA(idle, m_idle[cpu]);
-#undef DELTA
-
-      UINT64 totalDelta = userDelta + niceDelta + systemDelta + idleDelta;
-      float onePercent = (float)totalDelta / 100.0; // 1% of total
-      if (onePercent == 0)
-      {
-         onePercent = 1; // Avoid division by zero; all deltas will also be 0, resulting in 0% usage
-      }
-
-      /* update detailed stats */
-#define UPDATE(delta, target) { \
-         if (delta > 0) { *(target + (cpu * CPU_USAGE_SLOTS) + m_currentSlot) = (float)delta / onePercent; \
-         } \
-         else { *(target + (cpu * CPU_USAGE_SLOTS) + m_currentSlot) = 0; } \
-      }
-
-      UPDATE(userDelta, m_cpuUsageUser);
-      UPDATE(niceDelta, m_cpuUsageNice);
-      UPDATE(systemDelta, m_cpuUsageSystem);
-      UPDATE(idleDelta, m_cpuUsageIdle);
-
-      /* update overal cpu usage */
-      if (totalDelta > 0)
-      {
-         *(m_cpuUsage + (cpu * CPU_USAGE_SLOTS) + m_currentSlot) = 100.0 - ((float)idleDelta / onePercent);
-      }
-      else
-      {
-         *(m_cpuUsage + (cpu * CPU_USAGE_SLOTS) + m_currentSlot) = 0;
-      }
-
-      m_user[cpu] = user;
-      m_nice[cpu] = nice;
-      m_system[cpu] = system;
-      m_idle[cpu] = idle;
-
-      n += 5;
-   }
-
-   m_cpuInterrupts = interrupts;
-
-   /* go to the next slot */
-   m_currentSlot++;
-   m_cpuUsageMutex.unlock();
+   s_currentSlot++;
+   if (s_currentSlot == CPU_USAGE_SLOTS)
+      s_currentSlot = 0;
+   if (s_sampleCount < CPU_USAGE_SLOTS)
+      s_sampleCount++;
 }
 
 /**
  * CPU usage collector thread
- *
  */
-static THREAD_RESULT THREAD_CALL CpuUsageCollectorThread(void *pArg)
+static void CpuUsageCollector()
 {
-   while(m_stopCollectorThread == false)
-   {
-      CpuUsageCollector();
-      ThreadSleepMs(1000); // sleep 1 second
-   }
-   return THREAD_OK;
+   while(!s_stopCondition.wait(1000))
+      CollectCpuUsage();
 }
 
 /**
@@ -138,41 +135,39 @@ static THREAD_RESULT THREAD_CALL CpuUsageCollectorThread(void *pArg)
  */
 void StartCpuUsageCollector()
 {
-   size_t size = sizeof(m_cpuCount);
-   if (ExecSysctl("hw.ncpu", &m_cpuCount, size) != SYSINFO_RC_SUCCESS)
-      return;
-
-#define SIZE sizeof(float) * CPU_USAGE_SLOTS * m_cpuCount
-#define ALLOCATE_AND_CLEAR(x) x = (float *)malloc(SIZE); memset(x, 0, SIZE);
-   ALLOCATE_AND_CLEAR(m_cpuUsage);
-   ALLOCATE_AND_CLEAR(m_cpuUsageUser);
-   ALLOCATE_AND_CLEAR(m_cpuUsageNice);
-   ALLOCATE_AND_CLEAR(m_cpuUsageSystem);
-   ALLOCATE_AND_CLEAR(m_cpuUsageIdle);
-#undef ALLOCATE_AND_CLEAR
-#undef SIZE
-   // get initial count of user/system/idle time
-   CpuUsageCollector();
-
-   sleep(1);
-
-   // fill first slot with u/s/i delta
-   CpuUsageCollector();
-
-   // fill all slots with current cpu usage
-#define FILL(x) memcpy(x + i, x, sizeof(float));
-   for (int i = 0; i < (CPU_USAGE_SLOTS * m_cpuCount) - 1; i++)
+   // kern.cp_times reports kern.smp.maxid + 1 entries, including absent CPUs (with all counters set to 0)
+   size_t size = 0;
+   if ((sysctlbyname("kern.cp_times", nullptr, &size, nullptr, 0) != 0) || (size < sizeof(long) * CPUSTATES))
    {
-         FILL(m_cpuUsage);
-         FILL(m_cpuUsageUser);
-         FILL(m_cpuUsageNice);
-         FILL(m_cpuUsageSystem);
-         FILL(m_cpuUsageIdle);
+      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 3, _T("Cannot determine number of CPUs (%s), CPU usage collector will not start"), _tcserror(errno));
+      return;
    }
-#undef FILL
+   s_cpuCount = static_cast<int>(size / (sizeof(long) * CPUSTATES));
 
-   // start collector
-   m_cpuUsageCollector = ThreadCreateEx(CpuUsageCollectorThread, 0, NULL);
+   s_ticks = MemAllocArray<long>(s_cpuCount * CPUSTATES);
+   s_prevTicks = MemAllocArray<long>(s_cpuCount * CPUSTATES);
+   s_cpuPresent = MemAllocArray<bool>(s_cpuCount);
+   for(int i = 0; i < CPU_USAGE_SERIES; i++)
+      s_usage[i] = MemAllocArray<float>((s_cpuCount + 1) * CPU_USAGE_SLOTS);
+
+   if (ReadCpuTicks())
+   {
+      memcpy(s_prevTicks, s_ticks, sizeof(long) * CPUSTATES * s_cpuCount);
+      for(int cpu = 0; cpu < s_cpuCount; cpu++)
+      {
+         for(int i = 0; i < CPUSTATES; i++)
+         {
+            if (s_ticks[cpu * CPUSTATES + i] != 0)
+            {
+               s_cpuPresent[cpu] = true;
+               break;
+            }
+         }
+      }
+   }
+
+   nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 3, _T("CPU usage collector started (%d CPU entries)"), s_cpuCount);
+   s_collectorThread = ThreadCreateEx(CpuUsageCollector);
 }
 
 /**
@@ -180,60 +175,60 @@ void StartCpuUsageCollector()
  */
 void ShutdownCpuUsageCollector()
 {
-   m_stopCollectorThread = true;
-   ThreadJoin(m_cpuUsageCollector);
+   s_stopCondition.set();
+   ThreadJoin(s_collectorThread);
 
-   MemFree(m_cpuUsage);
-   MemFree(m_cpuUsageUser);
-   MemFree(m_cpuUsageNice);
-   MemFree(m_cpuUsageSystem);
-   MemFree(m_cpuUsageIdle);
+   MemFree(s_ticks);
+   MemFree(s_prevTicks);
+   MemFree(s_cpuPresent);
+   for(int i = 0; i < CPU_USAGE_SERIES; i++)
+      MemFreeAndNull(s_usage[i]);
 }
 
-static void GetUsage(int source, int cpu, int count, TCHAR *value)
+/**
+ * Get average usage for given series and slot block over given number of last samples
+ */
+static LONG GetUsage(int source, int block, int count, TCHAR *value)
 {
-   float *table;
-   switch (source)
-   {
-      case CPU_USAGE_OVERAL:
-         table = m_cpuUsage;
-         break;
-      case CPU_USAGE_USER:
-         table = m_cpuUsageUser;
-         break;
-      case CPU_USAGE_NICE:
-         table = m_cpuUsageNice;
-         break;
-      case CPU_USAGE_SYSTEM:
-         table = m_cpuUsageSystem;
-         break;
-      case CPU_USAGE_IDLE:
-         table = m_cpuUsageIdle;
-         break;
-      default:
-         table = (float *)m_cpuUsage;
-   }
+   if ((source < 0) || (source >= CPU_USAGE_SERIES))
+      return SYSINFO_RC_UNSUPPORTED;
 
-   table += cpu * CPU_USAGE_SLOTS;
+   LockGuard lockGuard(s_usageLock);
+
+   if (s_sampleCount == 0)
+      return SYSINFO_RC_ERROR;
+   if (count > s_sampleCount)
+      count = s_sampleCount;
+
+   const float *table = s_usage[source] + block * CPU_USAGE_SLOTS;
+   int slot = s_currentSlot;
    double usage = 0;
-   m_cpuUsageMutex.lock();
-
-   float *p = table + m_currentSlot - 1;
-   for (int i = 0; i < count; i++)
+   for(int i = 0; i < count; i++)
    {
-      usage += *p;
-      if (p == table)
-      {
-         p += CPU_USAGE_SLOTS;
-      }
-      p--;
+      if (slot == 0)
+         slot = CPU_USAGE_SLOTS;
+      slot--;
+      usage += table[slot];
    }
 
-   m_cpuUsageMutex.unlock();
+   ret_double(value, usage / count);
+   return SYSINFO_RC_SUCCESS;
+}
 
-   usage /= count;
-
-   ret_double(value, usage);
+/**
+ * Get number of samples for averaging interval
+ */
+static int SampleCountFromInterval(int interval)
+{
+   switch(interval)
+   {
+      case INTERVAL_5MIN:
+         return 5 * 60;
+      case INTERVAL_15MIN:
+         return 15 * 60;
+      default:
+         return 60;
+   }
 }
 
 /**
@@ -241,22 +236,9 @@ static void GetUsage(int source, int cpu, int count, TCHAR *value)
  */
 LONG H_CpuUsage(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   int count;
-   switch(CPU_USAGE_PARAM_INTERVAL(arg))
-   {
-      case INTERVAL_5MIN:
-         count = 5 * 60;
-         break;
-      case INTERVAL_15MIN:
-         count = 15 * 60;
-         break;
-      default:
-         count = 60;
-         break;
-   }
-
-   GetUsage(CPU_USAGE_PARAM_SOURCE(arg), 0, count, value);
-   return SYSINFO_RC_SUCCESS;
+   if (s_cpuCount == 0)
+      return SYSINFO_RC_UNSUPPORTED;
+   return GetUsage(CPU_USAGE_PARAM_SOURCE(arg), 0, SampleCountFromInterval(CPU_USAGE_PARAM_INTERVAL(arg)), value);
 }
 
 /**
@@ -264,31 +246,21 @@ LONG H_CpuUsage(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
  */
 LONG H_CpuUsageEx(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
+   if (s_cpuCount == 0)
+      return SYSINFO_RC_UNSUPPORTED;
+
    TCHAR buffer[64];
    if (!AgentGetParameterArg(param, 1, buffer, 64))
       return SYSINFO_RC_UNSUPPORTED;
 
    TCHAR *eptr;
-   int cpu = _tcstoul(buffer, &eptr, 0);
-   if (*eptr != 0)
+   long cpu = _tcstol(buffer, &eptr, 0);
+   if ((*eptr != 0) || (buffer[0] == 0))
       return SYSINFO_RC_UNSUPPORTED;
+   if ((cpu < 0) || (cpu >= s_cpuCount) || !s_cpuPresent[cpu])
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
 
-   int count;
-   switch(CPU_USAGE_PARAM_INTERVAL(arg))
-   {
-      case INTERVAL_5MIN:
-         count = 5 * 60;
-         break;
-      case INTERVAL_15MIN:
-         count = 15 * 60;
-         break;
-      default:
-         count = 60;
-         break;
-   }
-
-   GetUsage(CPU_USAGE_PARAM_SOURCE(arg), cpu + 1, count, value);
-   return SYSINFO_RC_SUCCESS;
+   return GetUsage(CPU_USAGE_PARAM_SOURCE(arg), static_cast<int>(cpu) + 1, SampleCountFromInterval(CPU_USAGE_PARAM_INTERVAL(arg)), value);
 }
 
 /**
@@ -296,32 +268,39 @@ LONG H_CpuUsageEx(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCo
  */
 LONG H_CpuInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   size_t size;
    int ret;
    switch(*arg)
    {
       case 'C':   // CPU count
-         UINT32 count;
-         size = sizeof(count);
-         ret = ExecSysctl("hw.ncpu", &count, size);
-         ret_uint(value, count);
+      {
+         int count;
+         ret = ExecSysctl("hw.ncpu", &count, sizeof(count));
+         if (ret == SYSINFO_RC_SUCCESS)
+            ret_int(value, count);
          break;
+      }
       case 'F':   // Frequency
-         UINT32 freq;
-         size = sizeof(freq);
-         ret = ExecSysctl("hw.clockrate", &freq, size);
-         ret_uint(value, freq);
+      {
+         int freq;
+         ret = ExecSysctl("hw.clockrate", &freq, sizeof(freq));
+         if (ret == SYSINFO_RC_SUCCESS)
+            ret_int(value, freq);
          break;
+      }
       case 'M':   // Model
-         char buffer[MAX_NAME];
-         size = sizeof(buffer);
-         ret = ExecSysctl("hw.model", buffer, size);
-         ret_mbstring(value, buffer);
+      {
+         char buffer[256];
+         ret = ExecSysctl("hw.model", buffer, sizeof(buffer));
+         if (ret == SYSINFO_RC_SUCCESS)
+         {
+            buffer[sizeof(buffer) - 1] = 0;
+            ret_mbstring(value, buffer);
+         }
          break;
+      }
       default:
          return SYSINFO_RC_UNSUPPORTED;
    }
-
    return ret;
 }
 
@@ -331,20 +310,19 @@ LONG H_CpuInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommS
 LONG H_CpuLoad(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
    struct loadavg sysload;
-   size_t size = sizeof(loadavg);
-   if (ExecSysctl("vm.loadavg", &sysload, size) != SYSINFO_RC_SUCCESS)
+   if (ExecSysctl("vm.loadavg", &sysload, sizeof(sysload)) != SYSINFO_RC_SUCCESS)
       return SYSINFO_RC_ERROR;
 
    switch (pszParam[18])
    {
       case '1': // 15 min
-         ret_double(pValue, (float)sysload.ldavg[2] / sysload.fscale);
+         ret_double(pValue, static_cast<double>(sysload.ldavg[2]) / sysload.fscale);
          break;
       case '5': // 5 min
-         ret_double(pValue, (float)sysload.ldavg[1] / sysload.fscale);
+         ret_double(pValue, static_cast<double>(sysload.ldavg[1]) / sysload.fscale);
          break;
       default: // 1 min
-         ret_double(pValue, (float)sysload.ldavg[0] / sysload.fscale);
+         ret_double(pValue, static_cast<double>(sysload.ldavg[0]) / sysload.fscale);
          break;
    }
    return SYSINFO_RC_SUCCESS;
@@ -355,35 +333,34 @@ LONG H_CpuLoad(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstract
  */
 LONG H_CpuInstanceList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
-   for (int i = 0; i < m_cpuCount; i++)
+   for(int i = 0; i < s_cpuCount; i++)
    {
-      TCHAR buffer[32];
-      _sntprintf(buffer, 32, _T("%d"), i);
-      value->add(buffer);
+      if (s_cpuPresent[i])
+         value->add(i);
    }
    return SYSINFO_RC_SUCCESS;
 }
 
-/*
- * Handler for CPU Context Switch parameter
+/**
+ * Handler for System.CPU.ContextSwitches parameter
  */
 LONG H_CpuCswitch(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   UINT64 buffer;
-   size_t size = sizeof(buffer);
-
-   if (sysctlbyname("vm.stats.sys.v_swtch", &buffer, &size, NULL, 0) != 0)
+   uint64_t count;
+   if (!ReadSysctlCounter("vm.stats.sys.v_swtch", &count))
       return SYSINFO_RC_ERROR;
-
-   ret_uint(value, buffer);
+   ret_uint(value, static_cast<uint32_t>(count));
    return SYSINFO_RC_SUCCESS;
 }
 
-/*
- * Handler for CPU Interrupts parameter
+/**
+ * Handler for System.CPU.Interrupts parameter
  */
 LONG H_CpuInterrupts(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   ret_uint(value, m_cpuInterrupts);
+   uint64_t count;
+   if (!ReadSysctlCounter("vm.stats.sys.v_intr", &count))
+      return SYSINFO_RC_ERROR;
+   ret_uint(value, static_cast<uint32_t>(count));
    return SYSINFO_RC_SUCCESS;
 }

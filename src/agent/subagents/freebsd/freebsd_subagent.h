@@ -21,10 +21,6 @@
 #ifndef __FREEBSD_SUBAGENT_H__
 #define __FREEBSD_SUBAGENT_H__
 
-#if __FreeBSD__ < 8
-#define _SYS_LOCK_PROFILE_H_  /* prevent include of sys/lock_profile.h which can be C++ incompatible) */
-#endif
-
 #include <nms_common.h>
 #include <nms_agent.h>
 
@@ -33,11 +29,6 @@
 #include <sys/sysctl.h>
 #include <sys/utsname.h>
 #include <sys/param.h>
-
-#if __FreeBSD__ < 5
-#include <sys/proc.h>
-#endif
-
 #include <sys/user.h>
 #include <fcntl.h>
 #include <kvm.h>
@@ -96,6 +87,7 @@ enum
    CPU_USAGE_NICE,
    CPU_USAGE_SYSTEM,
    CPU_USAGE_IDLE,
+   CPU_USAGE_IRQ,
    CPU_INTERRUPTS,
    CPU_CONTEXT_SWITCHES,
 };
@@ -109,8 +101,6 @@ enum
 	INTERVAL_5MIN,
 	INTERVAL_15MIN,
 };
-
-#define MAX_NAME	         64
 
 #define MAKE_CPU_USAGE_PARAM(interval, source)	(const TCHAR *)((((DWORD)(interval)) << 16) | ((DWORD)(source)))
 #define CPU_USAGE_PARAM_INTERVAL(p)					((CAST_FROM_POINTER((p), DWORD)) >> 16)
@@ -135,6 +125,7 @@ enum
 };
 
 int ExecSysctl(const char *param, void *buffer, size_t buffSize);
+bool ReadSysctlCounter(const char *param, uint64_t *value);
 void ReadCPUVendorId();
 void StartCpuUsageCollector();
 void ShutdownCpuUsageCollector();
@@ -148,8 +139,6 @@ LONG H_IODeviceList(const TCHAR *, const TCHAR *, StringList *, AbstractCommSess
 LONG H_ProcessList(const TCHAR *, const TCHAR *, StringList *, AbstractCommSession *);
 LONG H_Uptime(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_Uname(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
-LONG H_Hostname(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
-LONG H_Hostname(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_CpuInfo(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_CpuLoad(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 LONG H_CpuUsage(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);

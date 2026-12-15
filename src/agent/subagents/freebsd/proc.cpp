@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for FreeBSD
-** Copyright (C) 2004-2024 Alex Kirhenshtein, Victor Kirhenshtein
+** Copyright (C) 2004-2026 Alex Kirhenshtein, Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -20,89 +20,113 @@
 
 #undef _XOPEN_SOURCE
 
-#if __FreeBSD__ < 8
-#define _SYS_LOCK_PROFILE_H_ /* prevent include of sys/lock_profile.h which can be C++ incompatible) */
-#endif
-
-#include <nms_agent.h>
-#include <nms_common.h>
-#include <nms_util.h>
-
-#include <sys/param.h>
-#include <sys/sysctl.h>
-#include <sys/time.h>
-#include <sys/types.h>
-#include <sys/utsname.h>
-
-#if __FreeBSD__ < 5
-#include <sys/proc.h>
-#endif
-
-#include <kvm.h>
-#include <sys/user.h>
-
 #include "freebsd_subagent.h"
 
-#ifndef KERN_PROC_PROC
-#define KERN_PROC_PROC KERN_PROC_ALL
-#endif
-
 /**
- * Maximum possible length of process name and user name
+ * Read list of all processes. Returned array should be released by caller with MemFree.
  */
-#define MAX_PROCESS_NAME_LEN (COMMLEN + 1)
-#define MAX_USER_NAME_LEN (LOGNAMELEN + 1)
-#define MAX_CMD_LINE_LEN ARG_MAX
-
-/**
- * Build process command line
- */
-static bool ReadProcCmdLine(const pid_t pid, char *buff)
+static struct kinfo_proc *ReadProcessList(int *count)
 {
-   bool result = false;
-   char fullFileName[MAX_PATH];
-   snprintf(fullFileName, MAX_PATH, "/proc/%i/cmdline", static_cast<int>(pid));
-   int hFile = _open(fullFileName, O_RDONLY);
-   if (hFile != -1)
+   int mib[3] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC };
+   for(int attempt = 0; attempt < 4; attempt++)
    {
-      result = _read(hFile, buff, MAX_CMD_LINE_LEN) > 0;
-      _close(hFile);
+      size_t size = 0;
+      if (sysctl(mib, 3, nullptr, &size, nullptr, 0) != 0)
+         break;
+
+      // Leave room for processes created between the sizing call and the actual read
+      size += size / 8 + sizeof(struct kinfo_proc) * 16;
+      auto procs = static_cast<struct kinfo_proc*>(MemAlloc(size));
+      if (sysctl(mib, 3, procs, &size, nullptr, 0) == 0)
+      {
+         *count = static_cast<int>(size / sizeof(struct kinfo_proc));
+         return procs;
+      }
+      MemFree(procs);
+      if (errno != ENOMEM)
+         break;
    }
-   return result;
+   nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("ReadProcessList: sysctl(KERN_PROC_PROC) failed (%s)"), _tcserror(errno));
+   return nullptr;
 }
 
 /**
- * Check if given process matches filter
+ * Read process command line (arguments separated by spaces). Returns nullptr if command line is not
+ * available (for example, for kernel processes). Returned string should be released by caller with MemFree.
  */
-static bool MatchProcess(struct kinfo_proc *p, bool extMatch, const char *nameFilter, const char *cmdLineFilter,
-                         const char *userNameFilter)
+static char *ReadProcessCommandLine(pid_t pid)
 {
-   if (extMatch)
-   {
-      // Proc name filter
-      if (nameFilter != nullptr && *nameFilter != 0)
-         if (!RegexpMatchA(p->ki_comm, nameFilter, false))
-            return false;
+   int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ARGS, static_cast<int>(pid) };
+   size_t size = 0;
+   if ((sysctl(mib, 4, nullptr, &size, nullptr, 0) != 0) || (size == 0))
+      return nullptr;
 
-      // User filter
-      if (userNameFilter != nullptr && *userNameFilter != 0)
-      {
-         if (!RegexpMatchA(p->ki_login, userNameFilter, false))
-            return false;
-      }
-      // Cmd line filter
-      if (cmdLineFilter != nullptr && *cmdLineFilter != 0)
-      {
-         char cmdLine[MAX_CMD_LINE_LEN];
-         if (!ReadProcCmdLine(p->ki_pid, cmdLine) || !RegexpMatchA(cmdLine, cmdLineFilter, true))
-            return false;
-      }
-      return true;
-   }
-   else
+   // Arguments can change between the sizing call and the actual read (setproctitle)
+   size += 256;
+   char *cmdLine = MemAllocArrayNoInit<char>(size + 1);
+   if ((sysctl(mib, 4, cmdLine, &size, nullptr, 0) != 0) || (size == 0))
    {
-      return strcasecmp(p->ki_comm, nameFilter) == 0;
+      MemFree(cmdLine);
+      return nullptr;
    }
+
+   // Arguments are separated by 0x00, last one is also terminated by 0x00
+   for(size_t i = 0; i < size - 1; i++)
+   {
+      if (cmdLine[i] == 0)
+         cmdLine[i] = ' ';
+   }
+   cmdLine[size] = 0;
+   return cmdLine;
+}
+
+/**
+ * Get name of user with given UID. Returns false if user name cannot be resolved.
+ */
+static bool GetUserName(uid_t uid, char *buffer, size_t size)
+{
+   struct passwd pwd, *result;
+   char pwbuffer[1024];
+   if ((getpwuid_r(uid, &pwd, pwbuffer, sizeof(pwbuffer), &result) != 0) || (result == nullptr))
+   {
+      buffer[0] = 0;
+      return false;
+   }
+   strlcpy(buffer, pwd.pw_name, size);
+   return true;
+}
+
+/**
+ * Check if given process matches filter. Process name is matched exactly when command line filter is not given
+ * (nullptr) and as regular expression otherwise. User filter is matched against name of process' real user.
+ */
+static bool MatchProcess(const struct kinfo_proc *p, const char *nameFilter, const char *cmdLineFilter, const char *userFilter)
+{
+   if ((nameFilter != nullptr) && (*nameFilter != 0))
+   {
+      bool match = (cmdLineFilter == nullptr) ? (strcmp(p->ki_comm, nameFilter) == 0) : RegexpMatchA(p->ki_comm, nameFilter, false);
+      if (!match)
+         return false;
+   }
+
+   if ((userFilter != nullptr) && (*userFilter != 0))
+   {
+      char userName[256];
+      GetUserName(p->ki_ruid, userName, sizeof(userName));
+      if (!RegexpMatchA(userName, userFilter, true))
+         return false;
+   }
+
+   if ((cmdLineFilter != nullptr) && (*cmdLineFilter != 0))
+   {
+      char *cmdLine = ReadProcessCommandLine(p->ki_pid);
+      bool match = RegexpMatchA(CHECK_NULL_EX_A(cmdLine), cmdLineFilter, true);
+      MemFree(cmdLine);
+      if (!match)
+         return false;
+   }
+
+   return true;
 }
 
 /**
@@ -110,11 +134,7 @@ static bool MatchProcess(struct kinfo_proc *p, bool extMatch, const char *nameFi
  */
 LONG H_ProcessCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   int ret = SYSINFO_RC_ERROR;
-   char name[128] = "", cmdLine[128] = "", userName[128] = "";
-   int procCount;
-   int result = -1;
-
+   char name[MAX_PATH] = "", cmdLine[MAX_PATH] = "", userName[256] = "";
    if ((*arg != 'S') && (*arg != 'T')) // Not System.ProcessCount nor System.ThreadCount
    {
       AgentGetParameterArgA(param, 1, name, sizeof(name));
@@ -124,46 +144,34 @@ LONG H_ProcessCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstract
          AgentGetParameterArgA(param, 3, userName, sizeof(userName));
       }
    }
-   kvm_t *kd = kvm_openfiles(nullptr, "/dev/null", nullptr, O_RDONLY, nullptr);
-   if (kd != nullptr)
+
+   int procCount;
+   struct kinfo_proc *procs = ReadProcessList(&procCount);
+   if (procs == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   int result = 0;
+   switch(*arg)
    {
-      kinfo_proc *kp = kvm_getprocs(kd, KERN_PROC_PROC, 0, &procCount);
-      if (kp != nullptr)
-      {
-         if (*arg != 'S') // Not System.ProcessCount
+      case 'S':   // System.ProcessCount
+         result = procCount;
+         break;
+      case 'T':   // System.ThreadCount
+         for(int i = 0; i < procCount; i++)
+            result += procs[i].ki_numthreads;
+         break;
+      default:    // Process.Count and Process.CountEx
+         for(int i = 0; i < procCount; i++)
          {
-            result = 0;
-            if (*arg == 'T') // System.ThreadCount
-            {
-               for (int i = 0; i < procCount; i++)
-               {
-                  result += kp[i].ki_numthreads;
-               }
-            }
-            else // Process.CountEx
-            {
-               for (int i = 0; i < procCount; i++)
-               {
-                  if (MatchProcess(&kp[i], *arg == 'E', name, cmdLine, userName))
-                  {
-                     result++;
-                  }
-               }
-            }
+            if (MatchProcess(&procs[i], name, (*arg == 'E') ? cmdLine : nullptr, (*arg == 'E') ? userName : nullptr))
+               result++;
          }
-         else
-         {
-            result = procCount;
-         }
-      }
-      if (result >= 0)
-      {
-         ret_int(value, result);
-         ret = SYSINFO_RC_SUCCESS;
-      }
-      kvm_close(kd);
+         break;
    }
-   return ret;
+   MemFree(procs);
+
+   ret_int(value, result);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -206,24 +214,10 @@ static bool GetProcessPrivateRSS(pid_t pid, int64_t *privatePages)
 /**
  * Get total memory size (in pages)
  */
-static int GetTotalMemorySize()
+static uint64_t GetTotalMemorySize()
 {
-   int pageCount = 0;
-   int mib[4];
-   size_t size = sizeof(mib);
-   if (sysctlnametomib("vm.stats.vm.v_page_count", mib, &size) == 0)
-   {
-      size_t vsize = sizeof(pageCount);
-      if (sysctl(mib, size, &pageCount, &vsize, nullptr, 0) != 0)
-      {
-         nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctl(\"vm.stats.vm.v_page_count\") failed (%s)"), _tcserror(errno));
-      }
-   }
-   else
-   {
-      nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 5, _T("sysctlnametomib(\"vm.stats.vm.v_page_count\") failed (%s)"), _tcserror(errno));
-   }
-   return pageCount;
+   uint64_t pageCount;
+   return ReadSysctlCounter("vm.stats.vm.v_page_count", &pageCount) ? pageCount : 0;
 }
 
 /**
@@ -231,15 +225,12 @@ static int GetTotalMemorySize()
  */
 LONG H_ProcessInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   int ret = SYSINFO_RC_ERROR;
-   char name[128] = "", cmdLine[128] = "", userName[128] = "", buffer[64] = "";
-   int procCount, matched;
-   int64_t currValue, result;
-   int i, type;
    static const char *typeList[] = { "min", "max", "avg", "sum", nullptr };
 
    // Get parameter type arguments
+   char buffer[64] = "";
    AgentGetParameterArgA(param, 2, buffer, sizeof(buffer));
+   int type;
    if (buffer[0] == 0) // Omited type
    {
       type = INFOTYPE_SUM;
@@ -253,155 +244,124 @@ LONG H_ProcessInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
          return SYSINFO_RC_UNSUPPORTED; // Unsupported type
    }
 
+   char name[MAX_PATH] = "", cmdLine[MAX_PATH] = "", userName[256] = "";
    AgentGetParameterArgA(param, 1, name, sizeof(name));
    AgentGetParameterArgA(param, 3, cmdLine, sizeof(cmdLine));
    AgentGetParameterArgA(param, 4, userName, sizeof(userName));
+   TrimA(cmdLine);
 
-   kvm_t *kd = kvm_openfiles(nullptr, "/dev/null", nullptr, O_RDONLY, nullptr);
-   if (kd != nullptr)
+   int attribute = CAST_FROM_POINTER(arg, int);
+   uint64_t totalMemory = 0;
+   if ((attribute == PROCINFO_MEMPERC) || (attribute == PROCINFO_PRIVATE_MEMPERC))
    {
-      kinfo_proc *kp = kvm_getprocs(kd, KERN_PROC_PROC, 0, &procCount);
-      if (kp != nullptr)
-      {
-         int totalMemory = 0;
-         result = 0;
-         matched = 0;
-         for (i = 0; i < procCount; i++)
-         {
-            if (MatchProcess(&kp[i], *cmdLine != 0, name, cmdLine, userName))
-            {
-               matched++;
-               switch (CAST_FROM_POINTER(arg, int))
-               {
-                  case PROCINFO_CPUTIME:
-                     currValue = kp[i].ki_runtime / 1000; // microsec -> millisec
-                     break;
-                  case PROCINFO_MEMPERC:
-                     if (totalMemory == 0)
-                     {
-                        totalMemory = GetTotalMemorySize();
-                        if (totalMemory == 0)
-                        {
-                           kvm_close(kd);
-                           return SYSINFO_RC_ERROR;      
-                        }
-                     }
-                     currValue = kp[i].ki_rssize * 10000 / totalMemory;
-                     break;
-                  case PROCINFO_PRIVATE_MEMPERC:
-                     // Accumulated as pages and converted to percentage after aggregation -
-                     // converting per process would truncate each process to whole hundredths
-                     // of a percent, rounding down to zero for small private working sets
-                     if (totalMemory == 0)
-                     {
-                        totalMemory = GetTotalMemorySize();
-                        if (totalMemory == 0)
-                        {
-                           kvm_close(kd);
-                           return SYSINFO_RC_ERROR;
-                        }
-                     }
-                     if (!GetProcessPrivateRSS(kp[i].ki_pid, &currValue))
-                        currValue = 0;
-                     break;
-                  case PROCINFO_PRIVATE_RSS:
-                     if (GetProcessPrivateRSS(kp[i].ki_pid, &currValue))
-                        currValue *= getpagesize();
-                     else
-                        currValue = 0;
-                     break;
-                  case PROCINFO_RSS:
-                     currValue = kp[i].ki_rssize * getpagesize();
-                     break;
-                  case PROCINFO_THREADS:
-                     currValue = kp[i].ki_numthreads;
-                     break;
-                  case PROCINFO_VMSIZE:
-                     currValue = kp[i].ki_size;
-                     break;
-               }
-
-               switch (type)
-               {
-                  case INFOTYPE_SUM:
-                  case INFOTYPE_AVG:
-                     result += currValue;
-                     break;
-                  case INFOTYPE_MIN:
-                     result = std::min(result, currValue);
-                     break;
-                  case INFOTYPE_MAX:
-                     result = std::max(result, currValue);
-                     break;
-               }
-            }
-         }
-      
-         if ((type == INFOTYPE_AVG) && (matched > 0))
-            result /= matched;
-
-         int attribute = CAST_FROM_POINTER(arg, int);
-         if (attribute == PROCINFO_PRIVATE_MEMPERC)
-            result = (totalMemory > 0) ? result * 10000 / totalMemory : 0;
-         if ((attribute == PROCINFO_MEMPERC) || (attribute == PROCINFO_PRIVATE_MEMPERC))
-         {
-            _sntprintf(value, MAX_RESULT_LENGTH, _T("%d.%02d"), static_cast<int>(result) / 100, static_cast<int>(result) % 100);
-         }
-         else
-         {
-            ret_int64(value, result);
-         }
-
-         ret = SYSINFO_RC_SUCCESS;
-      }
-      kvm_close(kd);
+      totalMemory = GetTotalMemorySize();
+      if (totalMemory == 0)
+         return SYSINFO_RC_ERROR;
    }
-   return ret;
+
+   int procCount;
+   struct kinfo_proc *procs = ReadProcessList(&procCount);
+   if (procs == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   int64_t pageSize = getpagesize();
+   int64_t result = 0;
+   int matched = 0;
+   for(int i = 0; i < procCount; i++)
+   {
+      struct kinfo_proc *p = &procs[i];
+      if (!MatchProcess(p, name, (cmdLine[0] != 0) ? cmdLine : nullptr, (userName[0] != 0) ? userName : nullptr))
+         continue;
+
+      // Memory usage percentages are accumulated as pages and converted to percentage after aggregation -
+      // converting per process would truncate each process to whole hundredths of a percent, rounding
+      // down to zero for processes with small working sets
+      int64_t currValue;
+      switch(attribute)
+      {
+         case PROCINFO_CPUTIME:
+            currValue = p->ki_runtime / 1000; // microsec -> millisec
+            break;
+         case PROCINFO_MEMPERC:
+            currValue = p->ki_rssize;
+            break;
+         case PROCINFO_PRIVATE_MEMPERC:
+            if (!GetProcessPrivateRSS(p->ki_pid, &currValue))
+               currValue = 0;
+            break;
+         case PROCINFO_PRIVATE_RSS:
+            if (GetProcessPrivateRSS(p->ki_pid, &currValue))
+               currValue *= pageSize;
+            else
+               currValue = 0;
+            break;
+         case PROCINFO_RSS:
+            currValue = static_cast<int64_t>(p->ki_rssize) * pageSize;
+            break;
+         case PROCINFO_THREADS:
+            currValue = p->ki_numthreads;
+            break;
+         case PROCINFO_VMSIZE:
+            currValue = p->ki_size;
+            break;
+         default:
+            currValue = 0;
+            break;
+      }
+
+      switch(type)
+      {
+         case INFOTYPE_SUM:
+         case INFOTYPE_AVG:
+            result += currValue;
+            break;
+         case INFOTYPE_MIN:
+            result = (matched == 0) ? currValue : std::min(result, currValue);
+            break;
+         case INFOTYPE_MAX:
+            result = std::max(result, currValue);
+            break;
+      }
+      matched++;
+   }
+   MemFree(procs);
+
+   if ((type == INFOTYPE_AVG) && (matched > 0))
+      result /= matched;
+
+   if ((attribute == PROCINFO_MEMPERC) || (attribute == PROCINFO_PRIVATE_MEMPERC))
+   {
+      result = result * 10000 / static_cast<int64_t>(totalMemory);
+      _sntprintf(value, MAX_RESULT_LENGTH, _T("%d.%02d"), static_cast<int>(result) / 100, static_cast<int>(result) % 100);
+   }
+   else
+   {
+      ret_int64(value, result);
+   }
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
- * Handler for System.ProcessList and System.Processes
+ * Handler for System.ProcessList and System.Processes lists
  */
 LONG H_ProcessList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
-   int ret = SYSINFO_RC_ERROR;
-   kvm_t *kd = kvm_openfiles(nullptr, "/dev/null", nullptr, O_RDONLY, nullptr);
-   if (kd != nullptr)
+   int procCount;
+   struct kinfo_proc *procs = ReadProcessList(&procCount);
+   if (procs == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   bool useCmdLine = (*arg == '2');
+   TCHAR buffer[2048];
+   for(int i = 0; i < procCount; i++)
    {
-      int procCount = -1;
-      kinfo_proc *kp = kvm_getprocs(kd, KERN_PROC_PROC, 0, &procCount);
-      if (kp != nullptr)
-      {
-         bool useCmdLine = (*arg == '2');
-         char buffer[MAX_CMD_LINE_LEN + 32];
-         for (int i = 0; i < procCount; i++)
-         {
-            if (useCmdLine)
-            {
-               char cmdLine[MAX_CMD_LINE_LEN];
-               if (ReadProcCmdLine(kp[i].ki_pid, cmdLine) && (cmdLine[0] != 0))
-               {
-                  snprintf(buffer, sizeof(buffer), "%d %s", kp[i].ki_pid, cmdLine);
-               }
-               else
-               {
-                  snprintf(buffer, sizeof(buffer), "%d %s", kp[i].ki_pid, kp[i].ki_comm);
-               }
-            }
-            else
-            {
-               snprintf(buffer, sizeof(buffer), "%d %s", kp[i].ki_pid, kp[i].ki_comm);
-            }
-            value->addMBString(buffer);
-         }
-      }
-      kvm_close(kd);
-      if (procCount >= 0)
-      {
-         ret = SYSINFO_RC_SUCCESS;
-      }
+      char *cmdLine = useCmdLine ? ReadProcessCommandLine(procs[i].ki_pid) : nullptr;
+      _sntprintf(buffer, 2048, _T("%d %hs"), procs[i].ki_pid, ((cmdLine != nullptr) && (*cmdLine != 0)) ? cmdLine : procs[i].ki_comm);
+      MemFree(cmdLine);
+      value->add(buffer);
    }
-   return ret;
+   MemFree(procs);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -409,6 +369,15 @@ LONG H_ProcessList(const TCHAR *param, const TCHAR *arg, StringList *value, Abst
  */
 LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session)
 {
+   uint64_t totalMemory = GetTotalMemorySize();
+   if (totalMemory == 0)
+      return SYSINFO_RC_ERROR;
+
+   int procCount;
+   struct kinfo_proc *procs = ReadProcessList(&procCount);
+   if (procs == nullptr)
+      return SYSINFO_RC_ERROR;
+
    value->addColumn(_T("PID"), DCI_DT_UINT, _T("PID"), true);
    value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"));
    value->addColumn(_T("USER"), DCI_DT_STRING, _T("User"));
@@ -422,43 +391,31 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
    value->addColumn(_T("PAGE_FAULTS"), DCI_DT_UINT64, _T("Page Faults"));
    value->addColumn(_T("CMDLINE"), DCI_DT_STRING, _T("Command Line"));
 
-   int totalMemory = GetTotalMemorySize();
-   if (totalMemory == 0)
-      return SYSINFO_RC_ERROR;
-
-   kvm_t *kd = kvm_openfiles(nullptr, "/dev/null", nullptr, O_RDONLY, nullptr);
-   if (kd == nullptr)
-      return SYSINFO_RC_ERROR;
-
-   int procCount;
-   kinfo_proc *procs = kvm_getprocs(kd, KERN_PROC_PROC, 0, &procCount);
-   if (procs != nullptr)
+   uint64_t pageSize = getpagesize();
+   for(int i = 0; i < procCount; i++)
    {
-      for (int i = 0; i < procCount; i++)
+      struct kinfo_proc *p = &procs[i];
+      value->addRow();
+      value->set(0, static_cast<uint32_t>(p->ki_pid));
+      value->set(1, p->ki_comm);
+      char userName[256];
+      if (GetUserName(p->ki_ruid, userName, sizeof(userName)))
+         value->set(2, userName);
+      value->set(3, static_cast<uint32_t>(p->ki_numthreads));
+      // tv_sec are seconds, tv_usec are microseconds => converting both to milliseconds
+      value->set(5, static_cast<uint64_t>(p->ki_rusage.ru_stime.tv_sec) * 1000 + p->ki_rusage.ru_stime.tv_usec / 1000);
+      value->set(6, static_cast<uint64_t>(p->ki_rusage.ru_utime.tv_sec) * 1000 + p->ki_rusage.ru_utime.tv_usec / 1000);
+      value->set(7, static_cast<uint64_t>(p->ki_size));
+      value->set(8, static_cast<uint64_t>(p->ki_rssize) * pageSize);
+      value->set(9, static_cast<double>(static_cast<uint64_t>(p->ki_rssize) * 10000 / totalMemory) / 100, 2);
+      value->set(10, static_cast<uint64_t>(p->ki_rusage.ru_minflt) + static_cast<uint64_t>(p->ki_rusage.ru_majflt));
+      char *cmdLine = ReadProcessCommandLine(p->ki_pid);
+      if (cmdLine != nullptr)
       {
-         value->addRow();
-         value->set(0, procs[i].ki_pid);
-#ifdef UNICODE
-         value->setPreallocated(1, WideStringFromMBString(procs[i].ki_comm));
-         value->setPreallocated(2, WideStringFromMBString(procs[i].ki_login));
-#else
-         value->set(1, procs[i].ki_comm);
-         value->set(2, procs[i].ki_login);
-#endif
-         value->set(3, procs[i].ki_numthreads);
-         // value->set(4, p->fd);
-         // tv_sec are seconds, tv_usec are microseconds => converting both to milliseconds
-         value->set(5, procs[i].ki_rusage.ru_stime.tv_sec * 1000 + procs[i].ki_rusage.ru_stime.tv_usec / 1000);
-         value->set(6, procs[i].ki_rusage.ru_utime.tv_sec * 1000 + procs[i].ki_rusage.ru_utime.tv_usec / 1000);
-         value->set(7, procs[i].ki_size);
-         value->set(8, procs[i].ki_rssize * 1024);
-         value->set(9, static_cast<double>(procs[i].ki_rssize * 10000 / totalMemory) / 100, 2);
-         value->set(10, procs[i].ki_rusage.ru_minflt + procs[i].ki_rusage.ru_majflt);
-         char cmdLine[MAX_CMD_LINE_LEN];
-         if (ReadProcCmdLine(procs[i].ki_pid, cmdLine))
-            value->set(11, cmdLine);
+         value->set(11, cmdLine);
+         MemFree(cmdLine);
       }
    }
-   kvm_close(kd);
-   return (procs != nullptr) ? SYSINFO_RC_SUCCESS : SYSINFO_RC_ERROR;
+   MemFree(procs);
+   return SYSINFO_RC_SUCCESS;
 }

@@ -18,13 +18,8 @@
 **
 **/
 
-#include <nms_common.h>
-#include <nms_agent.h>
-
-#include <sys/param.h>
+#include "freebsd_subagent.h"
 #include <sys/mount.h>
-
-#include "disk.h"
 
 LONG H_DiskInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
@@ -38,13 +33,17 @@ LONG H_DiskInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstrac
 	{
 		nRet = SYSINFO_RC_SUCCESS;
 
-		QWORD usedBlocks = (QWORD)(s.f_blocks - s.f_bfree);
-		QWORD totalBlocks = (QWORD)s.f_blocks;
-		QWORD blockSize = (QWORD)s.f_bsize;
-		QWORD freeBlocks = (QWORD)s.f_bfree;
-		QWORD availableBlocks = (QWORD)s.f_bavail;
-		
-		switch((long)pArg)
+		// Available block and free inode counts are signed and become negative when file system usage
+		// goes into space reserved for superuser
+		uint64_t usedBlocks = s.f_blocks - s.f_bfree;
+		uint64_t totalBlocks = s.f_blocks;
+		uint64_t blockSize = s.f_bsize;
+		uint64_t freeBlocks = s.f_bfree;
+		uint64_t availableBlocks = (s.f_bavail > 0) ? static_cast<uint64_t>(s.f_bavail) : 0;
+		uint64_t totalInodes = s.f_files;
+		uint64_t freeInodes = (s.f_ffree > 0) ? static_cast<uint64_t>(s.f_ffree) : 0;
+
+		switch(CAST_FROM_POINTER(pArg, int))
 		{
 			case DISK_TOTAL:
 				ret_uint64(pValue, totalBlocks * blockSize);
@@ -68,21 +67,21 @@ LONG H_DiskInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstrac
 				ret_double(pValue, (totalBlocks > 0) ? (freeBlocks * 100.0) / totalBlocks : 0);
 				break;
 			case DISK_TOTAL_INODES:
-				ret_uint64(pValue, s.f_files);
+				ret_uint64(pValue, totalInodes);
 				break;
 			case DISK_FREE_INODES:
 			case DISK_AVAIL_INODES:
-				ret_uint64(pValue, s.f_ffree);
+				ret_uint64(pValue, freeInodes);
 				break;
 			case DISK_FREE_INODES_PERC:
 			case DISK_AVAIL_INODES_PERC:
-				ret_double(pValue, (s.f_files > 0) ? s.f_ffree * 100.0 / s.f_files : 0);
+				ret_double(pValue, (totalInodes > 0) ? freeInodes * 100.0 / totalInodes : 0);
 				break;
 			case DISK_USED_INODES:
-				ret_uint64(pValue, s.f_files - s.f_ffree);
+				ret_uint64(pValue, totalInodes - freeInodes);
 				break;
 			case DISK_USED_INODES_PERC:
-				ret_double(pValue, (s.f_files > 0) ? (s.f_files - s.f_ffree) * 100.0 / s.f_files : 0);
+				ret_double(pValue, (totalInodes > 0) ? (totalInodes - freeInodes) * 100.0 / totalInodes : 0);
 				break;
 			default:
 				nRet = SYSINFO_RC_ERROR;
@@ -98,23 +97,32 @@ LONG H_DiskInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstrac
  */
 LONG H_MountPoints(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
-   struct statfs *mntbuf;
-   int mntsize;
-
-   if ((mntsize = getmntinfo(&mntbuf, MNT_NOWAIT)) == 0)
+   // getmntinfo() is not used because it keeps result in static buffer shared between threads
+   for(int attempt = 0; attempt < 4; attempt++)
    {
-      AgentWriteDebugLog(4, _T("FreeBSD: H_MountPoints: getmntinfo error"));
-      return SYSINFO_RC_ERROR;
+      int count = getfsstat(nullptr, 0, MNT_NOWAIT);
+      if (count < 0)
+         break;
+
+      // Leave room for file systems mounted between the sizing call and the actual read
+      count += 4;
+      struct statfs *fs = MemAllocArrayNoInit<struct statfs>(count);
+      int actualCount = getfsstat(fs, sizeof(struct statfs) * count, MNT_NOWAIT);
+      if (actualCount < 0)
+      {
+         MemFree(fs);
+         break;
+      }
+      if (actualCount < count)
+      {
+         for(int i = 0; i < actualCount; i++)
+            value->addMBString(fs[i].f_mntonname);
+         MemFree(fs);
+         return SYSINFO_RC_SUCCESS;
+      }
+      MemFree(fs);   // Buffer may be too small, retry
    }
 
-   for (int i = 0; i < mntsize; i++)
-   {
-#ifdef UNICODE
-      value->addPreallocated(WideStringFromMBString(mntbuf[i].f_mntonname));
-#else
-      value->add(mntbuf[i].f_mntonname);
-#endif
-   }
-
-   return SYSINFO_RC_SUCCESS;
+   nxlog_debug_tag(SUBAGENT_DEBUG_TAG, 4, _T("H_MountPoints: call to getfsstat() failed (%s)"), _tcserror(errno));
+   return SYSINFO_RC_ERROR;
 }
