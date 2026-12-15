@@ -1341,38 +1341,38 @@ class ScriptVMHandle;
 enum class ScriptVMFailureReason;
 
 /**
- * Script library
+ * Script library. All methods are thread safe. Scripts are shared between library and its users,
+ * so script that was removed from library stays valid for as long as it is in use.
  */
 class LIBNXSL_EXPORTABLE NXSL_Library
 {
 private:
-   ObjectArray<NXSL_LibraryScript> *m_scriptList;
-   Mutex m_mutex;
-   NXSL_LibraryScript *m_stdlib;  // Script that is loaded into every VM as module "stdlib" (first script with that name)
+   SharedObjectArray<NXSL_LibraryScript> m_scripts;
+   shared_ptr<NXSL_LibraryScript> m_stdlib;  // Script that is loaded into every VM as module "stdlib" (first script with that name)
+   RWLock m_lock;
 
+   int indexOf(const TCHAR *name) const;
+   int indexOf(uint32_t id) const;
    void deleteInternal(int index);
 
 public:
    NXSL_Library();
-   ~NXSL_Library();
 
-   void lock() { m_mutex.lock(); }
-   void unlock() { m_mutex.unlock(); }
-
-   bool addScript(NXSL_LibraryScript *script);
+   void addScript(const shared_ptr<NXSL_LibraryScript>& script);
+   void setScripts(const SharedObjectArray<NXSL_LibraryScript>& scripts);
    void deleteScript(const TCHAR *name);
    void deleteScript(uint32_t id);
-   NXSL_Program *findNxslProgram(const TCHAR *name);
-   NXSL_Program *getStdlib() const { return (m_stdlib != nullptr) ? m_stdlib->getProgram() : nullptr; }
-   NXSL_LibraryScript *findScript(uint32_t id);
-   NXSL_LibraryScript *findScript(const TCHAR *name);
-   StringList *getScriptDependencies(const TCHAR *name);
-   NXSL_VM *createVM(const TCHAR *name, NXSL_Environment *env);
-   ScriptVMHandle createVM(const TCHAR *name, std::function<NXSL_Environment *()> environmentCreator, std::function<ScriptVMFailureReason (NXSL_LibraryScript*)> scriptValidator);
+   shared_ptr<NXSL_Program> findNxslProgram(const TCHAR *name) const;
+   shared_ptr<NXSL_Program> getStdlib() const;
+   shared_ptr<NXSL_LibraryScript> findScript(uint32_t id) const;
+   shared_ptr<NXSL_LibraryScript> findScript(const TCHAR *name) const;
+   StringList *getScriptDependencies(const TCHAR *name) const;
+   NXSL_VM *createVM(const TCHAR *name, NXSL_Environment *env) const;
+   ScriptVMHandle createVM(const TCHAR *name, std::function<NXSL_Environment *()> environmentCreator, std::function<ScriptVMFailureReason (NXSL_LibraryScript*)> scriptValidator) const;
 
-   void forEach(std::function<void (const NXSL_LibraryScript*)> callback);
+   void forEach(std::function<void (const shared_ptr<NXSL_LibraryScript>&)> callback) const;
 
-   void fillMessage(NXCPMessage *msg);
+   void fillMessage(NXCPMessage *msg) const;
 };
 
 /**

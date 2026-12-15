@@ -473,11 +473,8 @@ static void ExecuteScriptFromConsole(ServerConsole *console, const wchar_t *scri
       return;
    }
 
-   bool libraryLocked = false;
-   bool destroyCompiledScript = false;
    bool compilationFailed = false;
-   NXSL_Library *scriptLibrary = nullptr;
-   NXSL_Program *compiledScript = nullptr;
+   shared_ptr<NXSL_Program> compiledScript;
 
    StringList tokens = String::split(locations, wcslen(locations), L",", true);
    for(int i = 0; (i < tokens.size()) && (compiledScript == nullptr) && !compilationFailed; i++)
@@ -488,18 +485,7 @@ static void ExecuteScriptFromConsole(ServerConsole *console, const wchar_t *scri
 
       if (!wcscmp(token, L"@library"))
       {
-         scriptLibrary = GetServerScriptLibrary();
-         scriptLibrary->lock();
-         compiledScript = scriptLibrary->findNxslProgram(scriptName);
-         if (compiledScript != nullptr)
-         {
-            libraryLocked = true;
-         }
-         else
-         {
-            scriptLibrary->unlock();
-            scriptLibrary = nullptr;
-         }
+         compiledScript = GetServerScriptLibrary()->findNxslProgram(scriptName);
          continue;
       }
 
@@ -523,14 +509,10 @@ static void ExecuteScriptFromConsole(ServerConsole *console, const wchar_t *scri
       NXSL_CompilationDiagnostic diag;
       NXSL_ServerEnv env;
       wchar_t *wscript = WideStringFromUTF8String(script);
-      compiledScript = NXSLCompile(wscript, &env, &diag);
+      compiledScript.reset(NXSLCompile(wscript, &env, &diag));
       MemFree(wscript);
       MemFree(script);
-      if (compiledScript != nullptr)
-      {
-         destroyCompiledScript = true;
-      }
-      else
+      if (compiledScript == nullptr)
       {
          ConsolePrintf(console, L"ERROR: Script compilation error: %s\n\n", diag.errorText.cstr());
          compilationFailed = true;
@@ -548,15 +530,9 @@ static void ExecuteScriptFromConsole(ServerConsole *console, const wchar_t *scri
    pEnv->setConsole(console);
 
    NXSL_VM *vm = new NXSL_VM(pEnv);
-   if (vm->load(compiledScript))
+   if (vm->load(compiledScript.get()))
    {
-      if (libraryLocked)
-      {
-         scriptLibrary->unlock();
-         libraryLocked = false;
-      }
-
-      StringList *cmdLine = ParseCommandLine(args);
+            StringList *cmdLine = ParseCommandLine(args);
       ObjectRefArray<NXSL_Value> argv(cmdLine->size());
       for(int i = 0; i < cmdLine->size(); i++)
          argv.add(vm->createValue(cmdLine->get(i)));
@@ -576,10 +552,6 @@ static void ExecuteScriptFromConsole(ServerConsole *console, const wchar_t *scri
       ConsolePrintf(console, L"ERROR: VM creation failed: %s\n\n", vm->getErrorText());
    }
    delete vm;
-   if (destroyCompiledScript)
-      delete compiledScript;
-   if (libraryLocked)
-      scriptLibrary->unlock();
 }
 
 /**

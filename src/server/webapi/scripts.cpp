@@ -33,15 +33,12 @@ int H_ScriptLibrary(Context *context)
 
    json_t *output = json_array();
 
-   NXSL_Library *library = GetServerScriptLibrary();
-   library->lock();
-   library->forEach([output](const NXSL_LibraryScript *script) {
+   GetServerScriptLibrary()->forEach([output](const shared_ptr<NXSL_LibraryScript>& script) {
       json_t *entry = json_object();
       json_object_set_new(entry, "id", json_integer(script->getId()));
       json_object_set_new(entry, "name", json_string_t(script->getName()));
       json_array_append_new(output, entry);
    });
-   library->unlock();
 
    context->setResponseData(output);
    json_decref(output);
@@ -60,20 +57,14 @@ int H_ScriptDetails(Context *context)
    if (scriptId == 0)
       return 400;
 
-   NXSL_Library *library = GetServerScriptLibrary();
-   library->lock();
-   NXSL_LibraryScript *script = library->findScript(scriptId);
+   shared_ptr<NXSL_LibraryScript> script = GetServerScriptLibrary()->findScript(scriptId);
    if (script == nullptr)
-   {
-      library->unlock();
       return 404;
-   }
 
    json_t *output = json_object();
    json_object_set_new(output, "id", json_integer(script->getId()));
    json_object_set_new(output, "name", json_string_t(script->getName()));
    json_object_set_new(output, "code", json_string_t(script->getSourceCode()));
-   library->unlock();
 
    context->setResponseData(output);
    json_decref(output);

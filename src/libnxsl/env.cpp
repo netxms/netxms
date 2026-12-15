@@ -489,26 +489,32 @@ bool NXSL_Environment::loadModule(NXSL_VM *vm, const NXSL_ModuleImport *importIn
       // Wildcard import
       if (importInfo->flags & MODULE_IMPORT_WILDCARD)
       {
-         success = true;
+         // Modules are loaded after all matching scripts are collected, because library cannot be accessed from within forEach
+         SharedObjectArray<NXSL_LibraryScript> scripts;
          m_library->forEach(
-            [vm, importInfo, &success] (const NXSL_LibraryScript *e) -> void
+            [importInfo, &scripts] (const shared_ptr<NXSL_LibraryScript>& script) -> void
             {
-               if (success && e->isValid() && MatchString(importInfo->name, e->getName(), false))
-               {
-                  NXSL_ModuleImport module;
-                  _tcslcpy(module.name, e->getName(), MAX_IDENTIFIER_LENGTH);
-                  module.lineNumber = importInfo->lineNumber;
-                  module.flags = importInfo->flags & ~MODULE_IMPORT_WILDCARD;
-                  success = vm->loadModule(e->getProgram(), &module);
-               }
+               if (script->isValid() && MatchString(importInfo->name, script->getName(), false))
+                  scripts.add(script);
             });
+
+         success = true;
+         for(int i = 0; (i < scripts.size()) && success; i++)
+         {
+            NXSL_LibraryScript *script = scripts.get(i);
+            NXSL_ModuleImport module;
+            _tcslcpy(module.name, script->getName(), MAX_IDENTIFIER_LENGTH);
+            module.lineNumber = importInfo->lineNumber;
+            module.flags = importInfo->flags & ~MODULE_IMPORT_WILDCARD;
+            success = vm->loadModule(script->getProgram(), &module);
+         }
       }
       else
       {
-         NXSL_Program *libraryModule = m_library->findNxslProgram(importInfo->name);
+         shared_ptr<NXSL_Program> libraryModule = m_library->findNxslProgram(importInfo->name);
          if (libraryModule != nullptr)
          {
-            success = vm->loadModule(libraryModule, importInfo);
+            success = vm->loadModule(libraryModule.get(), importInfo);
          }
       }
    }
@@ -544,11 +550,11 @@ void NXSL_Environment::loadStdlib(NXSL_VM *vm)
    if (m_library == nullptr)
       return;
 
-   NXSL_Program *stdlib = m_library->getStdlib();
+   shared_ptr<NXSL_Program> stdlib = m_library->getStdlib();
    if (stdlib != nullptr)
    {
       static const NXSL_ModuleImport importInfo = { NXSL_STDLIB_NAME, 0, MODULE_IMPORT_FULL };
-      vm->loadModule(stdlib, &importInfo);
+      vm->loadModule(stdlib.get(), &importInfo);
    }
 }
 

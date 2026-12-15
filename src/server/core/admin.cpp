@@ -43,23 +43,15 @@ extern Condition g_dbPasswordReady;
 static uint32_t ExecuteServerScript(const wchar_t *script, const StringList& args, ServerConsole *console, int32_t *result)
 {
    uint32_t rcc = RCC_SUCCESS;
-   bool libraryLocked = true;
-   bool destroyCompiledScript = false;
-   NXSL_Library *scriptLibrary = GetServerScriptLibrary();
-   scriptLibrary->lock();
-
-   NXSL_Program *compiledScript = scriptLibrary->findNxslProgram(script);
+   shared_ptr<NXSL_Program> compiledScript = GetServerScriptLibrary()->findNxslProgram(script);
    if (compiledScript == nullptr)
    {
-      scriptLibrary->unlock();
-      libraryLocked = false;
-      destroyCompiledScript = true;
       char *scriptSource;
       if ((scriptSource = LoadFileAsUTF8String(script)) != nullptr)
       {
          NXSL_CompilationDiagnostic diag;
          NXSL_ServerEnv env;
-         compiledScript = NXSLCompile(scriptSource, &env, &diag);
+         compiledScript.reset(NXSLCompile(scriptSource, &env, &diag));
          MemFree(scriptSource);
          if (compiledScript == nullptr)
          {
@@ -80,15 +72,9 @@ static uint32_t ExecuteServerScript(const wchar_t *script, const StringList& arg
       env->setConsole(console);
 
       NXSL_VM *vm = new NXSL_VM(env);
-      if (vm->load(compiledScript))
+      if (vm->load(compiledScript.get()))
       {
-         if (libraryLocked)
-         {
-            scriptLibrary->unlock();
-            libraryLocked = false;
-         }
-
-         NXSL_Value *argv[32];
+                  NXSL_Value *argv[32];
          int argc = 0;
          while((argc < 32) && (argc < args.size()))
          {
@@ -113,12 +99,7 @@ static uint32_t ExecuteServerScript(const wchar_t *script, const StringList& arg
          rcc = RCC_NXSL_COMPILATION_ERROR;
       }
       delete vm;
-      if (destroyCompiledScript)
-         delete compiledScript;
    }
-
-   if (libraryLocked)
-      scriptLibrary->unlock();
 
    return rcc;
 }

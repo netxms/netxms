@@ -3027,15 +3027,12 @@ void OnAIConfigurationChange(const wchar_t *name, const wchar_t *value)
  */
 bool InitAIAssistant()
 {
-   NXSL_Library *scriptLibrary = GetServerScriptLibrary();
-   scriptLibrary->lock();
-   scriptLibrary->forEach(
-      [] (const NXSL_LibraryScript *script) -> void
+   GetServerScriptLibrary()->forEach(
+      [] (const shared_ptr<NXSL_LibraryScript>& script) -> void
       {
          if (script->getMetadataEntryAsBoolean(L"ai_tool"))
-            RegisterAIToolScriptHandler(script, false);
+            RegisterAIToolScriptHandler(script.get(), false);
       });
-   scriptLibrary->unlock();
 
    LoadAIDisabledLists();
 

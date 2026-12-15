@@ -5,6 +5,7 @@
 #include <testtools.h>
 #include <netxms-version.h>
 #include <string>
+#include <atomic>
 
 static TCHAR *s_testScriptDirectory = nullptr;
 
@@ -468,7 +469,7 @@ static int32_t RunScriptWithLibrary(NXSL_Library *library, const char *source)
 static void AddLibraryScript(NXSL_Library *library, uint32_t id, const TCHAR *name, const TCHAR *source)
 {
    NXSL_Environment env;
-   auto script = new NXSL_LibraryScript(id, uuid::generate(), name, MemCopyString(source), &env);
+   auto script = make_shared<NXSL_LibraryScript>(id, uuid::generate(), name, MemCopyString(source), &env);
    AssertTrue(script->isValid());
    library->addScript(script);
 }
@@ -493,7 +494,7 @@ static void TestStdlib()
 
    StartTest(_T("Library script \"stdlib\" - replace"));
    library.deleteScript(2);
-   library.addScript(new NXSL_LibraryScript());   // Invalid entry with empty name should not be picked up
+   library.addScript(make_shared<NXSL_LibraryScript>());   // Invalid entry with empty name should not be picked up
    AddLibraryScript(&library, 3, _T("stdlib"), _T("function StdlibTestFunction(x) { return x * 3; }"));
    AssertEquals(RunScriptWithLibrary(&library, script), 63);
    EndTest();
@@ -552,6 +553,341 @@ static void TestImportedScript()
 
    StartTest(_T("Imported script - loop and conditional statement"));
    AssertEquals(RunScriptWithLibrary(&library, "import ImportTest;\na = 1; b = 2; c = a + b; d = c * 2;\nreturn ImportTest::countBelow(d);"), 6);
+   EndTest();
+}
+
+/**
+ * Create VM for library script and run it; returns integer result of the script (-1 on any failure)
+ */
+static int32_t RunLibraryScript(const NXSL_Library *library, const TCHAR *name)
+{
+   NXSL_Environment *env = new NXSL_Environment();
+   env->setLibrary(const_cast<NXSL_Library*>(library));
+
+   NXSL_VM *vm = library->createVM(name, env);
+   if (vm == nullptr)
+      return -1;
+
+   int32_t result = -1;
+   if (vm->run() && (vm->getResult() != nullptr) && vm->getResult()->isInteger())
+      result = vm->getResult()->getValueAsInt32();
+   delete vm;
+   return result;
+}
+
+/**
+ * Get number of scripts in library
+ */
+static int GetLibrarySize(const NXSL_Library *library)
+{
+   int count = 0;
+   library->forEach(
+      [&count] (const shared_ptr<NXSL_LibraryScript>& script) -> void
+      {
+         count++;
+      });
+   return count;
+}
+
+/**
+ * Test script library
+ */
+static void TestLibrary()
+{
+   NXSL_Library library;
+   NXSL_Environment compilationEnv;
+
+   StartTest(_T("Script library - find script"));
+   AddLibraryScript(&library, 1, _T("Lib::First"), _T("function first() { return 10; }\nreturn 1;"));
+   AddLibraryScript(&library, 2, _T("Lib::Second"), _T("import Lib::First;\nfunction second() { return first() + 5; }\nreturn second() + 2;"));
+   AddLibraryScript(&library, 3, _T("Other"), _T("import Lib::*;\nreturn first() + second();"));
+   AddLibraryScript(&library, 4, _T("Dependent"), _T("import Missing;\nreturn 4;"));
+   library.addScript(make_shared<NXSL_LibraryScript>(5, uuid::generate(), _T("Broken"), MemCopyString(_T("return 1 +;")), &compilationEnv));
+   AssertEquals(GetLibrarySize(&library), 5);
+
+   shared_ptr<NXSL_LibraryScript> second = library.findScript(_T("lib::second"));
+   AssertTrue(second != nullptr);
+   AssertEquals(second->getId(), 2u);
+   AssertTrue(library.findScript(2) == second);
+   AssertTrue(library.findScript(_T("Lib::Third")) == nullptr);
+   AssertTrue(library.findScript(6) == nullptr);
+
+   shared_ptr<NXSL_Program> first = library.findNxslProgram(_T("LIB::FIRST"));
+   AssertTrue(first != nullptr);
+   AssertTrue(first.get() == library.findScript(1)->getProgram());
+   AssertTrue(library.findNxslProgram(_T("Lib::Third")) == nullptr);
+   AssertTrue(library.findScript(_T("Broken")) != nullptr);
+   AssertTrue(library.findNxslProgram(_T("Broken")) == nullptr);
+   EndTest();
+
+   StartTest(_T("Script library - create VM"));
+   AssertEquals(RunLibraryScript(&library, _T("Lib::First")), 1);
+   AssertEquals(RunLibraryScript(&library, _T("Lib::Second")), 17);
+   AssertEquals(RunLibraryScript(&library, _T("Other")), 25);
+   AssertEquals(RunLibraryScript(&library, _T("Lib::Third")), -1);
+   AssertEquals(RunLibraryScript(&library, _T("Dependent")), -1);
+   AssertEquals(RunLibraryScript(&library, _T("Broken")), -1);
+   EndTest();
+
+   StartTest(_T("Script library - create VM with script validator"));
+   int environmentCount = 0;
+   auto environmentCreator =
+      [&library, &environmentCount] () -> NXSL_Environment*
+      {
+         environmentCount++;
+         NXSL_Environment *env = new NXSL_Environment();
+         env->setLibrary(&library);
+         return env;
+      };
+   uint32_t validatedScript = 0;
+   ScriptVMFailureReason validationResult = ScriptVMFailureReason::SUCCESS;
+   auto validator =
+      [&validatedScript, &validationResult] (NXSL_LibraryScript *script) -> ScriptVMFailureReason
+      {
+         validatedScript = script->getId();
+         return validationResult;
+      };
+
+   ScriptVMHandle vm = library.createVM(_T("Lib::Second"), environmentCreator, validator);
+   AssertTrue(vm.isValid());
+   AssertTrue(vm.failureReason() == ScriptVMFailureReason::SUCCESS);
+   AssertEquals(validatedScript, 2u);
+   AssertEquals(environmentCount, 1);
+   AssertTrue(vm->run());
+   AssertEquals(vm->getResult()->getValueAsInt32(), 17);
+   vm.destroy();
+
+   vm = library.createVM(_T("Lib::First"), environmentCreator, nullptr);
+   AssertTrue(vm.isValid());
+   AssertEquals(environmentCount, 2);
+   vm.destroy();
+
+   validationResult = ScriptVMFailureReason::SCRIPT_IS_EMPTY;
+   vm = library.createVM(_T("Lib::First"), environmentCreator, validator);
+   AssertFalse(vm.isValid());
+   AssertTrue(vm.failureReason() == ScriptVMFailureReason::SCRIPT_IS_EMPTY);
+   AssertEquals(validatedScript, 1u);
+   AssertEquals(environmentCount, 2);
+
+   validationResult = ScriptVMFailureReason::SUCCESS;
+   validatedScript = 0;
+   vm = library.createVM(_T("Lib::Third"), environmentCreator, validator);
+   AssertFalse(vm.isValid());
+   AssertTrue(vm.failureReason() == ScriptVMFailureReason::SCRIPT_NOT_FOUND);
+   vm = library.createVM(_T("Broken"), environmentCreator, validator);
+   AssertFalse(vm.isValid());
+   AssertTrue(vm.failureReason() == ScriptVMFailureReason::SCRIPT_VALIDATION_ERROR);
+   AssertEquals(validatedScript, 0u);
+   AssertEquals(environmentCount, 2);
+
+   vm = library.createVM(_T("Dependent"), environmentCreator, validator);
+   AssertFalse(vm.isValid());
+   AssertTrue(vm.failureReason() == ScriptVMFailureReason::SCRIPT_LOAD_ERROR);
+   AssertEquals(validatedScript, 4u);
+   EndTest();
+
+   StartTest(_T("Script library - script dependencies"));
+   StringList *dependencies = library.getScriptDependencies(_T("Lib::Second"));
+   AssertNotNull(dependencies);
+   AssertEquals(dependencies->size(), 1);
+   AssertTrue(!_tcscmp(dependencies->get(0), _T("Lib::First")));
+   delete dependencies;
+   dependencies = library.getScriptDependencies(_T("Lib::First"));
+   AssertNotNull(dependencies);
+   AssertEquals(dependencies->size(), 0);
+   delete dependencies;
+   AssertNull(library.getScriptDependencies(_T("Broken")));
+   AssertNull(library.getScriptDependencies(_T("Lib::Third")));
+   EndTest();
+
+   StartTest(_T("Script library - replace script"));
+   AddLibraryScript(&library, 1, _T("Lib::First"), _T("function first() { return 100; }\nreturn 3;"));
+   AssertEquals(GetLibrarySize(&library), 5);
+   AssertTrue(library.findNxslProgram(_T("Lib::First")) != first);
+   AssertEquals(RunLibraryScript(&library, _T("Lib::First")), 3);
+   AssertEquals(RunLibraryScript(&library, _T("Lib::Second")), 107);
+
+   // Script that was replaced is still valid for those who use it
+   NXSL_VM *oldVersion = new NXSL_VM(new NXSL_Environment());
+   AssertTrue(oldVersion->load(first.get()));
+   AssertTrue(oldVersion->run());
+   AssertEquals(oldVersion->getResult()->getValueAsInt32(), 1);
+   delete oldVersion;
+
+   // Script with same ID and different name
+   AddLibraryScript(&library, 2, _T("Renamed"), _T("return 22;"));
+   AssertEquals(GetLibrarySize(&library), 5);
+   AssertTrue(library.findScript(_T("Lib::Second")) == nullptr);
+   AssertTrue(library.findScript(2) != second);
+   AssertEquals(RunLibraryScript(&library, _T("Renamed")), 22);
+   AssertTrue(!_tcscmp(second->getName(), _T("Lib::Second")));
+   EndTest();
+
+   StartTest(_T("Script library - delete script"));
+   shared_ptr<NXSL_LibraryScript> other = library.findScript(3);
+   library.deleteScript(3);
+   library.deleteScript(_T("lib::FIRST"));
+   library.deleteScript(_T("Lib::Third"));
+   library.deleteScript(6);
+   AssertEquals(GetLibrarySize(&library), 3);
+   AssertTrue(library.findScript(3) == nullptr);
+   AssertTrue(library.findScript(_T("Lib::First")) == nullptr);
+   AssertEquals(RunLibraryScript(&library, _T("Other")), -1);
+   AssertEquals(RunLibraryScript(&library, _T("Renamed")), 22);
+   AssertTrue(!_tcscmp(other->getName(), _T("Other")));
+   AssertTrue(other->isValid());
+   EndTest();
+
+   StartTest(_T("Script library - replace all scripts"));
+   SharedObjectArray<NXSL_LibraryScript> scripts;
+   scripts.add(make_shared<NXSL_LibraryScript>(10, uuid::generate(), _T("New"), MemCopyString(_T("return StdlibTestFunction(4);")), &compilationEnv));
+   scripts.add(make_shared<NXSL_LibraryScript>(11, uuid::generate(), _T("stdlib"), MemCopyString(_T("function StdlibTestFunction(x) { return x * 5; }")), &compilationEnv));
+   library.setScripts(scripts);
+   AssertEquals(GetLibrarySize(&library), 2);
+   AssertTrue(library.findScript(_T("Renamed")) == nullptr);
+   AssertTrue(library.findScript(4) == nullptr);
+   AssertEquals(RunLibraryScript(&library, _T("New")), 20);
+   AssertEquals(RunScriptWithLibrary(&library, "return StdlibTestFunction(21);"), 105);
+
+   scripts.clear();
+   scripts.add(make_shared<NXSL_LibraryScript>(12, uuid::generate(), _T("Single"), MemCopyString(_T("return 12;")), &compilationEnv));
+   library.setScripts(scripts);
+   AssertEquals(GetLibrarySize(&library), 1);
+   AssertEquals(RunLibraryScript(&library, _T("Single")), 12);
+   AssertEquals(RunScriptWithLibrary(&library, "return StdlibTestFunction(21);"), -1);
+   EndTest();
+}
+
+/**
+ * Number of threads that use script library in concurrent access test
+ */
+#define LIBRARY_TEST_THREAD_COUNT 4
+
+/**
+ * Number of library changes in concurrent access test
+ */
+#define LIBRARY_TEST_CHANGE_COUNT 200
+
+/**
+ * Data for concurrent access test of script library
+ */
+struct LibraryTestData
+{
+   NXSL_Library library;
+   std::atomic<int32_t> stop;
+   std::atomic<int32_t> runs;
+   std::atomic<int32_t> failures;
+};
+
+/**
+ * Add next version of scripts used by concurrent access test of script library. Function "calculate" of every version
+ * of script "Test::Module" multiplies its argument by number between 1 and 9, as well as function "standard" of script "stdlib".
+ * Scripts have unused functions, so that it takes time to load them into VM.
+ */
+static void AddLibraryTestScripts(NXSL_Library *library, int version)
+{
+   NXSL_Environment env;
+   StringBuffer source;
+   for(int i = 0; i < 50; i++)
+      source.appendFormattedString(_T("function unused%d_%d(a, b) { c = a + b * %d; return (c > 100) ? \"large value %d\" : \"small value\"; }\n"), version, i, i, i);
+
+   StringBuffer module(source);
+   module.appendFormattedString(_T("function calculate(x) { return x * %d; }\n"), version % 9 + 1);
+   library->addScript(make_shared<NXSL_LibraryScript>(1, uuid::generate(), _T("Test::Module"), MemCopyString(module), &env));
+
+   StringBuffer main(source);
+   main.append(_T("import Test::Module;\nreturn calculate(2);\n"));
+   library->addScript(make_shared<NXSL_LibraryScript>(2, uuid::generate(), _T("Main"), MemCopyString(main), &env));
+
+   StringBuffer stdlib(source);
+   stdlib.appendFormattedString(_T("function standard(x) { return x * %d; }\n"), version % 9 + 1);
+   library->addScript(make_shared<NXSL_LibraryScript>(3, uuid::generate(), _T("stdlib"), MemCopyString(stdlib), &env));
+}
+
+/**
+ * Check result of script run by concurrent access test of script library: -1 if script that it needs was not in the library,
+ * otherwise given base value multiplied by number between 1 and 9
+ */
+static bool IsValidLibraryTestResult(int32_t result, int32_t base)
+{
+   return (result == -1) || ((result % base == 0) && (result / base >= 1) && (result / base <= 9));
+}
+
+/**
+ * Thread that uses script library while it is being changed
+ */
+static void LibraryUserThread(LibraryTestData *data)
+{
+   while(data->stop == 0)
+   {
+      bool success = IsValidLibraryTestResult(RunLibraryScript(&data->library, _T("Main")), 2);
+      success = IsValidLibraryTestResult(RunScriptWithLibrary(&data->library, "import Test::Module;\nreturn calculate(3);"), 3) && success;
+      success = IsValidLibraryTestResult(RunScriptWithLibrary(&data->library, "import Test::*;\nreturn calculate(5);"), 5) && success;
+      success = IsValidLibraryTestResult(RunScriptWithLibrary(&data->library, "return standard(7);"), 7) && success;
+
+      shared_ptr<NXSL_LibraryScript> script = data->library.findScript(2);
+      if ((script != nullptr) && (!script->isValid() || _tcscmp(script->getName(), _T("Main")) || (_tcsstr(script->getSourceCode(), _T("import Test::Module;")) == nullptr)))
+         success = false;
+
+      StringList *dependencies = data->library.getScriptDependencies(_T("Main"));
+      if (dependencies != nullptr)
+      {
+         if ((dependencies->size() != 1) || _tcscmp(dependencies->get(0), _T("Test::Module")))
+            success = false;
+         delete dependencies;
+      }
+
+      if (GetLibrarySize(&data->library) > 3)
+         success = false;
+
+      data->runs++;
+      if (!success)
+         data->failures++;
+   }
+}
+
+/**
+ * Test use of script library by multiple threads while scripts are replaced and deleted
+ */
+static void TestLibraryConcurrentAccess()
+{
+   StartTest(_T("Script library - concurrent access"));
+
+   LibraryTestData data;
+   data.stop = 0;
+   data.runs = 0;
+   data.failures = 0;
+   AddLibraryTestScripts(&data.library, 0);
+
+   THREAD threads[LIBRARY_TEST_THREAD_COUNT];
+   for(int i = 0; i < LIBRARY_TEST_THREAD_COUNT; i++)
+      threads[i] = ThreadCreateEx(LibraryUserThread, &data);
+
+   for(int i = 1; i <= LIBRARY_TEST_CHANGE_COUNT; i++)
+   {
+      AddLibraryTestScripts(&data.library, i);
+      if (i % 4 == 0)
+         data.library.deleteScript(i % 3 + 1);
+      if (i % 50 == 0)
+      {
+         SharedObjectArray<NXSL_LibraryScript> scripts;
+         data.library.setScripts(scripts);
+      }
+   }
+
+   // Let every thread use final version of the library
+   AddLibraryTestScripts(&data.library, 0);
+   int32_t runs = data.runs;
+   while(data.runs < runs + LIBRARY_TEST_THREAD_COUNT * 2)
+      ThreadSleepMs(10);
+
+   data.stop = 1;
+   for(int i = 0; i < LIBRARY_TEST_THREAD_COUNT; i++)
+      ThreadJoin(threads[i]);
+
+   AssertEquals(data.failures.load(), 0);
+   AssertEquals(RunLibraryScript(&data.library, _T("Main")), 2);
+   AssertEquals(RunScriptWithLibrary(&data.library, "return standard(7);"), 7);
    EndTest();
 }
 
@@ -1020,6 +1356,8 @@ int main(int argc, char *argv[])
    TestSwitchMemoryUsage();
    TestStdlib();
    TestImportedScript();
+   TestLibrary();
+   TestLibraryConcurrentAccess();
    TestVariableSystem();
    TestLocalVariables();
    TestGlobalVariablesAndConstants();

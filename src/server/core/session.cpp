@@ -10380,7 +10380,7 @@ void ClientSession::sendScript(const NXCPMessage& request)
    if (m_systemAccessRights & SYSTEM_ACCESS_MANAGE_SCRIPTS)
    {
       uint32_t id = request.getFieldAsUInt32(VID_SCRIPT_ID);
-      NXSL_LibraryScript *script = GetServerScriptLibrary()->findScript(id);
+      shared_ptr<NXSL_LibraryScript> script = GetServerScriptLibrary()->findScript(id);
       if (script != nullptr)
          script->fillMessage(&msg);
       else

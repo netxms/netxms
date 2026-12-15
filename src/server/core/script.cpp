@@ -178,6 +178,11 @@ void ResetScriptErrorEventCounter()
 static NXSL_Library s_scriptLibrary;
 
 /**
+ * Lock for changes in script library that should be consistent with list of AI tools provided by scripts
+ */
+static Mutex s_scriptLibraryUpdateLock(MutexType::FAST);
+
+/**
  * Get server's script library
  */
 NXSL_Library NXCORE_EXPORTABLE *GetServerScriptLibrary()
@@ -283,7 +288,7 @@ NXSL_Program NXCORE_EXPORTABLE *CompileServerScript(const TCHAR *source, const T
  */
 void LoadScripts()
 {
-   ObjectArray<NXSL_LibraryScript> scripts(64, 64, Ownership::False);
+   SharedObjectArray<NXSL_LibraryScript> scripts(64, 64);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    DB_RESULT hResult = DBSelect(hdb, _T("SELECT script_id,guid,script_name,script_code FROM script_library"));
@@ -298,7 +303,7 @@ void LoadScripts()
    for(int i = 0; i < numRows; i++)
    {
       TCHAR buffer[MAX_DB_STRING];
-      auto script = new NXSL_LibraryScript(DBGetFieldULong(hResult, i, 0), DBGetFieldGUID(hResult, i, 1),
+      auto script = make_shared<NXSL_LibraryScript>(DBGetFieldULong(hResult, i, 0), DBGetFieldGUID(hResult, i, 1),
                DBGetField(hResult, i, 2, buffer, MAX_DB_STRING), DBGetField(hResult, i, 3, nullptr, 0), &env);
       if (!script->isValid())
       {
@@ -311,18 +316,7 @@ void LoadScripts()
    DBFreeResult(hResult);
    DBConnectionPoolReleaseConnection(hdb);
 
-   s_scriptLibrary.lock();
-   IntegerArray<uint32_t> currentScripts;
-   s_scriptLibrary.forEach(
-      [&currentScripts] (const NXSL_LibraryScript *script) -> void
-      {
-         currentScripts.add(script->getId());
-      });
-   for(int i = 0; i < currentScripts.size(); i++)
-      s_scriptLibrary.deleteScript(currentScripts.get(i));
-   for(int i = 0; i < scripts.size(); i++)
-      s_scriptLibrary.addScript(scripts.get(i));
-   s_scriptLibrary.unlock();
+   s_scriptLibrary.setScripts(scripts);
 }
 
 /**
@@ -330,20 +324,18 @@ void LoadScripts()
  */
 void ValidateScripts()
 {
-   s_scriptLibrary.lock();
-   s_scriptLibrary.forEach([] (const NXSL_LibraryScript *script) {
+   s_scriptLibrary.forEach([] (const shared_ptr<NXSL_LibraryScript>& script) {
       if (!script->isValid())
          ReportScriptError(_T("ValidateScripts"), nullptr, 0, script->getError(), _T("%s"), script->getName());
    });
-   s_scriptLibrary.unlock();
 }
 
 /**
  * Load script name and code from database
  */
-static NXSL_LibraryScript *LoadScriptFromDatabase(uint32_t id)
+static shared_ptr<NXSL_LibraryScript> LoadScriptFromDatabase(uint32_t id)
 {
-   NXSL_LibraryScript *script = nullptr;
+   shared_ptr<NXSL_LibraryScript> script;
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
@@ -358,7 +350,7 @@ static NXSL_LibraryScript *LoadScriptFromDatabase(uint32_t id)
          {
             TCHAR name[MAX_DB_STRING];
             NXSL_ServerEnv env;
-            script = new NXSL_LibraryScript(DBGetFieldULong(hResult, 0, 0), DBGetFieldGUID(hResult, 0, 1),
+            script = make_shared<NXSL_LibraryScript>(DBGetFieldULong(hResult, 0, 0), DBGetFieldGUID(hResult, 0, 1),
                      DBGetField(hResult, 0, 2, name, MAX_DB_STRING), DBGetField(hResult, 0, 3, nullptr, 0), &env);
          }
          DBFreeResult(hResult);
@@ -375,7 +367,7 @@ static NXSL_LibraryScript *LoadScriptFromDatabase(uint32_t id)
  */
 void NXCORE_EXPORTABLE ReloadScript(uint32_t id)
 {
-   NXSL_LibraryScript *script = LoadScriptFromDatabase(id);
+   shared_ptr<NXSL_LibraryScript> script = LoadScriptFromDatabase(id);
    if (script == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG_BASE,  3, _T("ReloadScript: failed to load script with ID %d from database"), (int)id);
@@ -387,19 +379,17 @@ void NXCORE_EXPORTABLE ReloadScript(uint32_t id)
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_BASE, _T("Error compiling library script %s [%u] (%s)"), script->getName(), id, script->getError());
    }
 
-   s_scriptLibrary.lock();
-   NXSL_LibraryScript *s = s_scriptLibrary.findScript(id);
+   LockGuard lockGuard(s_scriptLibraryUpdateLock);
+   shared_ptr<NXSL_LibraryScript> s = s_scriptLibrary.findScript(id);
    if ((s != nullptr) && s->getMetadataEntryAsBoolean(L"ai_tool"))
    {
-      UnregisterAIToolScriptHandler(s);
+      UnregisterAIToolScriptHandler(s.get());
    }
-   s_scriptLibrary.deleteScript(id);
-   s_scriptLibrary.addScript(script);
+   s_scriptLibrary.addScript(script);   // Replaces script with same ID
    if (script->getMetadataEntryAsBoolean(L"ai_tool"))
    {
-      RegisterAIToolScriptHandler(script, true);
+      RegisterAIToolScriptHandler(script.get(), true);
    }
-   s_scriptLibrary.unlock();
 }
 
 /**
@@ -407,10 +397,7 @@ void NXCORE_EXPORTABLE ReloadScript(uint32_t id)
  */
 bool NXCORE_EXPORTABLE IsValidScriptId(uint32_t id)
 {
-   s_scriptLibrary.lock();
-   bool valid = (s_scriptLibrary.findScript(id) != nullptr);
-   s_scriptLibrary.unlock();
-   return valid;
+   return s_scriptLibrary.findScript(id) != nullptr;
 }
 
 /**
@@ -638,14 +625,13 @@ uint32_t NXCORE_EXPORTABLE DeleteScript(uint32_t scriptId)
       DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
       if (ExecuteQueryOnObject(hdb, scriptId, _T("DELETE FROM script_library WHERE script_id=?")))
       {
-         s_scriptLibrary.lock();
-         NXSL_LibraryScript *s = s_scriptLibrary.findScript(scriptId);
+         LockGuard lockGuard(s_scriptLibraryUpdateLock);
+         shared_ptr<NXSL_LibraryScript> s = s_scriptLibrary.findScript(scriptId);
          if ((s != nullptr) && s->getMetadataEntryAsBoolean(L"ai_tool"))
          {
-            UnregisterAIToolScriptHandler(s);
+            UnregisterAIToolScriptHandler(s.get());
          }
          s_scriptLibrary.deleteScript(scriptId);
-         s_scriptLibrary.unlock();
          rcc = RCC_SUCCESS;
       }
       else
@@ -666,7 +652,7 @@ uint32_t NXCORE_EXPORTABLE DeleteScript(uint32_t scriptId)
  */
 json_t *CreateScriptExportRecord(uint32_t id)
 {
-   NXSL_LibraryScript *script = LoadScriptFromDatabase(id);
+   shared_ptr<NXSL_LibraryScript> script = LoadScriptFromDatabase(id);
    if (script == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG_BASE, 3, _T("CreateScriptExportRecord: failed to load script with ID %u from database"), id);
@@ -678,8 +664,6 @@ json_t *CreateScriptExportRecord(uint32_t id)
    json_object_set_new(scriptObj, "guid", json_string_t(script->getGuid().toString()));
    json_object_set_new(scriptObj, "name", json_string_t(script->getName()));
    json_object_set_new(scriptObj, "code", json_string_t(script->getSourceCode()));
-
-   delete script;
    return scriptObj;
 }
 
