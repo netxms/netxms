@@ -756,7 +756,8 @@ public class AiAssistantChatWidget extends Composite implements SessionListener
       {
          Parser parser = Parser.builder().extensions(extensions).build();
          Node document = parser.parse(text);
-         HtmlRenderer renderer = HtmlRenderer.builder().extensions(extensions).build();
+         // Raw HTML in message is shown as text; URLs of links and images with schemes other than http, https, mailto and data are dropped
+         HtmlRenderer renderer = HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build();
          html = renderer.render(document);
       }
       catch(Exception e)

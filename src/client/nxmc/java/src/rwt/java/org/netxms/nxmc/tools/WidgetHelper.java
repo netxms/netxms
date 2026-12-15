@@ -1972,6 +1972,10 @@ public class WidgetHelper
 
    /**
     * Create browser widget and optionally set initial location. Returns null if browser cannot be created.
+    * Browser created without initial location renders documents passed to <code>setText()</code> inline: without it,
+    * RAP registers each document as application-wide static resource, which can be read without session and is never
+    * removed. Such browser must not be given location with <code>setUrl()</code> later, because inline browser takes
+    * location as document text.
     *
     * @param parent parent composite
     * @param style browser widget style
@@ -1985,6 +1989,8 @@ public class WidgetHelper
          Browser browser = new Browser(parent, style);
          if (url != null)
             browser.setUrl(url);
+         else
+            browser.setData(RWT.INLINE, Boolean.TRUE);
          return browser;
       }
       catch(Throwable t)
