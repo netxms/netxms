@@ -5683,17 +5683,33 @@ NXSL_METHOD_DEFINITION(Cluster, add)
       return NXSL_ERR_BAD_CLASS;
 
    shared_ptr<Cluster> thisObject = *static_cast<shared_ptr<Cluster>*>(object->getData());
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, thisObject.get()) ||
+       !vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, child.get()))
+   {
+      *result = vm->createValue(false);
+      return NXSL_ERR_SUCCESS;
+   }
 
-   bool success = thisObject->addNode(static_pointer_cast<Node>(child));
-   if (success)
-      vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Node %s [%u] added to cluster %s [%u] by script",
-         child->getName(), child->getId(), thisObject->getName(), thisObject->getId());
+   bool success;
+   shared_ptr<Cluster> currentCluster = static_cast<Node&>(*child).getCluster();
+   if (currentCluster == nullptr)
+   {
+      success = thisObject->addNode(static_pointer_cast<Node>(child));
+      if (success)
+         vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Node %s [%u] added to cluster %s [%u] by script",
+            child->getName(), child->getId(), thisObject->getName(), thisObject->getId());
+   }
+   else
+   {
+      // Node already in this cluster is success, node in another cluster is failure
+      success = (currentCluster->getId() == thisObject->getId());
+   }
    *result = vm->createValue(success);
-   return 0;
+   return NXSL_ERR_SUCCESS;
 }
 
 /**
- * Cluster::removeFrom(object)
+ * Cluster::remove(object)
  */
 NXSL_METHOD_DEFINITION(Cluster, remove)
 {
@@ -5709,13 +5725,21 @@ NXSL_METHOD_DEFINITION(Cluster, remove)
       return NXSL_ERR_BAD_CLASS;
 
    shared_ptr<Cluster> thisObject = *static_cast<shared_ptr<Cluster>*>(object->getData());
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, thisObject.get()) ||
+       !vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, child.get()) ||
+       !thisObject->isDirectChild(child->getId()))
+   {
+      *result = vm->createValue(false);
+      return NXSL_ERR_SUCCESS;
+   }
+
    NetObj::unlinkObjects(thisObject.get(), child.get());
    thisObject->removeNode(static_pointer_cast<Node>(child));
    vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Node %s [%u] removed from cluster %s [%u] by script",
       child->getName(), child->getId(), thisObject->getName(), thisObject->getId());
 
-   *result = vm->createValue();
-   return 0;
+   *result = vm->createValue(true);
+   return NXSL_ERR_SUCCESS;
 }
 
 /**
