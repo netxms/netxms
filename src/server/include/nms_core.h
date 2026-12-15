@@ -665,6 +665,7 @@ private:
       postMessage(msg);
    }
 
+   bool checkDelegatedDciAccess(const NetObj& object, uint32_t delegateObjectId, uint32_t dciId, uint64_t additionalRights = 0);
    bool getCollectedDataFromDB(const NXCPMessage& request, NXCPMessage *response, const DataCollectionTarget& object, int dciType, HistoricalDataType historicalDataType);
 
    void forwardToReportingServer(NXCPMessage *request);

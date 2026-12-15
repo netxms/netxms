@@ -876,7 +876,7 @@ void DataCollectionTarget::loadDCIListForCleanup(DB_HANDLE hdb)
 /**
  * Get last value of DCI (either table or single value)
  */
-uint32_t DataCollectionTarget::getDciLastValue(uint32_t dciId, NXCPMessage *msg)
+uint32_t DataCollectionTarget::getDciLastValue(uint32_t dciId, uint32_t userId, NXCPMessage *msg)
 {
    uint32_t rcc = RCC_INVALID_DCI_ID;
 
@@ -887,9 +887,16 @@ uint32_t DataCollectionTarget::getDciLastValue(uint32_t dciId, NXCPMessage *msg)
       DCObject *object = m_dcObjects.get(i);
       if (object->getId() == dciId)
       {
-         msg->setField(VID_DCOBJECT_TYPE, static_cast<int16_t>(object->getType()));
-         object->fillLastValueMessage(msg);
-         rcc = RCC_SUCCESS;
+         if (object->hasAccess(userId))
+         {
+            msg->setField(VID_DCOBJECT_TYPE, static_cast<int16_t>(object->getType()));
+            object->fillLastValueMessage(msg);
+            rcc = RCC_SUCCESS;
+         }
+         else
+         {
+            rcc = RCC_ACCESS_DENIED;
+         }
          break;
       }
    }
@@ -924,7 +931,7 @@ int DataCollectionTarget::getDciThresholdSeverity(uint32_t dciId)
 /**
  * Get last collected values of given table
  */
-uint32_t DataCollectionTarget::getTableLastValue(uint32_t dciId, NXCPMessage *msg)
+uint32_t DataCollectionTarget::getTableLastValue(uint32_t dciId, uint32_t userId, NXCPMessage *msg)
 {
    uint32_t rcc = RCC_INVALID_DCI_ID;
 
@@ -935,7 +942,11 @@ uint32_t DataCollectionTarget::getTableLastValue(uint32_t dciId, NXCPMessage *ms
 		DCObject *object = m_dcObjects.get(i);
 		if (object->getId() == dciId)
 		{
-		   if (object->getType() == DCO_TYPE_TABLE)
+		   if (!object->hasAccess(userId))
+		   {
+		      rcc = RCC_ACCESS_DENIED;
+		   }
+		   else if (object->getType() == DCO_TYPE_TABLE)
 		   {
 		      static_cast<DCTable*>(object)->fillLastValueMessage(msg);
 		      rcc = RCC_SUCCESS;

@@ -2308,9 +2308,9 @@ NXSL_Array *NetworkMap::getSeedObjectsForNXSL(NXSL_VM *vm) const
 }
 
 /**
- * Clone network map
+ * Clone network map and place clone under given parent object
  */
-void NetworkMap::clone(const TCHAR *name, const TCHAR *alias)
+void NetworkMap::clone(const wchar_t *name, const wchar_t *alias, const shared_ptr<NetObj>& parent)
 {
    lockProperties();
    shared_ptr<NetworkMap> clonedMap = make_shared<NetworkMap>(*this);
@@ -2319,9 +2319,8 @@ void NetworkMap::clone(const TCHAR *name, const TCHAR *alias)
    clonedMap->setName(name);
    clonedMap->setAlias(alias);
    NetObjInsert(clonedMap, true, false);
-   auto parentList = getParentList();
-   linkObjects(parentList.getShared(0), clonedMap);
-   parentList.get(0)->calculateCompoundStatus();
+   linkObjects(parent, clonedMap);
+   parent->calculateCompoundStatus();
    clonedMap->publish();
 }
 

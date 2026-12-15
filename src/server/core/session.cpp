@@ -61,6 +61,11 @@
 #define DEBUG_TAG _T("client.session")
 
 /**
+ * Maximum number of DCIs in a single DCI copy, last values or active thresholds request
+ */
+#define MAX_DCI_LIST_REQUEST_SIZE   65536
+
+/**
  * Client login information
  */
 struct LoginInfo
@@ -5575,8 +5580,14 @@ void ClientSession::copyDCI(const NXCPMessage& request)
       {
          bool doMove = request.getFieldAsBoolean(VID_MOVE_FLAG);
          // Check access rights
-         if ((sourceObject->checkAccessRights(m_userId, doMove ? (OBJECT_ACCESS_READ | OBJECT_ACCESS_MODIFY) : OBJECT_ACCESS_READ)) &&
-             (destinationObject->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY)))
+         uint32_t sourceAccess = OBJECT_ACCESS_READ | OBJECT_ACCESS_READ_DC_CONFIG;
+         if (doMove)
+            sourceAccess |= OBJECT_ACCESS_MODIFY;
+         if (request.getFieldAsUInt32(VID_NUM_ITEMS) > MAX_DCI_LIST_REQUEST_SIZE)
+         {
+            response.setField(VID_RCC, RCC_INVALID_ARGUMENT);
+         }
+         else if (sourceObject->checkAccessRights(m_userId, sourceAccess) && destinationObject->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY))
          {
             UINT32 i, *pdwItemList, dwNumItems;
             int iErrors = 0;
@@ -5704,6 +5715,19 @@ void ClientSession::bulkDCIUpdate(const NXCPMessage& request)
 }
 
 /**
+ * Check if user has access to given DCI of given object through delegate object (object that displays
+ * DCIs of other objects, like dashboard or network map). Delegate object must contain that DCI.
+ */
+bool ClientSession::checkDelegatedDciAccess(const NetObj& object, uint32_t delegateObjectId, uint32_t dciId, uint64_t additionalRights)
+{
+   shared_ptr<NetObj> delegateObject = FindObjectById(delegateObjectId);
+   return (delegateObject != nullptr) && delegateObject->isDelegate() &&
+          delegateObject->checkAccessRights(m_userId, OBJECT_ACCESS_READ) &&
+          object.checkAccessRights(m_userId, OBJECT_ACCESS_DELEGATED_READ | additionalRights) &&
+          delegateObject->getAsDelegate()->containsDci(dciId);
+}
+
+/**
  * Send list of thresholds for DCI
  */
 void ClientSession::sendDCIThresholds(const NXCPMessage& request)
@@ -5712,13 +5736,10 @@ void ClientSession::sendDCIThresholds(const NXCPMessage& request)
 
    // Get node id and check object class and access rights
    shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
-   shared_ptr<NetObj> delegateObject = FindObjectById(request.getFieldAsUInt32(VID_DELEGATE_OBJECT_ID));
    if (object != nullptr)
    {
       if (object->checkAccessRights(m_userId, OBJECT_ACCESS_READ | OBJECT_ACCESS_READ_DC_CONFIG) ||
-               (delegateObject != nullptr && delegateObject->isDelegate() &&
-               delegateObject->checkAccessRights(m_userId, OBJECT_ACCESS_READ) &&
-               object->checkAccessRights(m_userId, OBJECT_ACCESS_DELEGATED_READ | OBJECT_ACCESS_READ_DC_CONFIG)))
+          checkDelegatedDciAccess(*object, request.getFieldAsUInt32(VID_DELEGATE_OBJECT_ID), request.getFieldAsUInt32(VID_DCI_ID), OBJECT_ACCESS_READ_DC_CONFIG))
       {
 			if (object->isDataCollectionTarget())
 			{
@@ -6297,13 +6318,10 @@ void ClientSession::getCollectedData(const NXCPMessage& request)
 	bool success = false;
 
    shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
-   shared_ptr<NetObj> delegateObject = FindObjectById(request.getFieldAsUInt32(VID_DELEGATE_OBJECT_ID));
    if (object != nullptr)
    {
 		if (object->checkAccessRights(m_userId, OBJECT_ACCESS_READ) ||
-	            (delegateObject != nullptr && delegateObject->isDelegate() &&
-	            delegateObject->checkAccessRights(m_userId, OBJECT_ACCESS_READ) &&
-	            object->checkAccessRights(m_userId, OBJECT_ACCESS_DELEGATED_READ)))
+		    checkDelegatedDciAccess(*object, request.getFieldAsUInt32(VID_DELEGATE_OBJECT_ID), request.getFieldAsUInt32(VID_DCI_ID)))
 		{
 			if (object->isDataCollectionTarget())
 			{
@@ -6346,13 +6364,10 @@ void ClientSession::getTableCollectedData(const NXCPMessage& request)
 	bool success = false;
 
    shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
-   shared_ptr<NetObj> delegateObject = FindObjectById(request.getFieldAsUInt32(VID_DELEGATE_OBJECT_ID));
    if (object != nullptr)
    {
 		if (object->checkAccessRights(m_userId, OBJECT_ACCESS_READ) ||
-            (delegateObject != nullptr && delegateObject->isDelegate() &&
-            delegateObject->checkAccessRights(m_userId, OBJECT_ACCESS_READ) &&
-            object->checkAccessRights(m_userId, OBJECT_ACCESS_DELEGATED_READ)))
+		    checkDelegatedDciAccess(*object, request.getFieldAsUInt32(VID_DELEGATE_OBJECT_ID), request.getFieldAsUInt32(VID_DCI_ID)))
 		{
 			if (object->isDataCollectionTarget())
 			{
@@ -6432,11 +6447,6 @@ void ClientSession::getDataCollectionSummary(const NXCPMessage& request)
 }
 
 /**
- * Maximum number of DCIs in a single last values or active thresholds request
- */
-#define MAX_DCI_LIST_REQUEST_SIZE   65536
-
-/**
  * Send latest collected values for all DCIs from given list.
  * Inaccessible or missing DCIs are skipped; error is returned only for invalid list size.
  */
@@ -6457,14 +6467,10 @@ void ClientSession::getLastValuesByDciId(const NXCPMessage& request)
    for(int i = 0; i < size; i++, incomingIndex += 10)
    {
       shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(incomingIndex));
-
-      shared_ptr<NetObj> delegateObject = FindObjectById(request.getFieldAsUInt32(incomingIndex+2));
       if (object != nullptr)
       {
          if (object->checkAccessRights(m_userId, OBJECT_ACCESS_READ) ||
-                  (delegateObject != nullptr && delegateObject->isDelegate() && object->checkAccessRights(m_userId, OBJECT_ACCESS_DELEGATED_READ) &&
-                  delegateObject->checkAccessRights(m_userId, OBJECT_ACCESS_READ) &&
-                  delegateObject->getAsDelegate()->containsDci(request.getFieldAsUInt32(incomingIndex + 1))))
+             checkDelegatedDciAccess(*object, request.getFieldAsUInt32(incomingIndex + 2), request.getFieldAsUInt32(incomingIndex + 1)))
          {
             if (object->isDataCollectionTarget())
             {
@@ -6536,7 +6542,7 @@ void ClientSession::getTableLastValue(const NXCPMessage& request)
       {
          if (object->isDataCollectionTarget())
          {
-				response.setField(VID_RCC, static_cast<DataCollectionTarget&>(*object).getTableLastValue(request.getFieldAsUInt32(VID_DCI_ID), &response));
+				response.setField(VID_RCC, static_cast<DataCollectionTarget&>(*object).getTableLastValue(request.getFieldAsUInt32(VID_DCI_ID), m_userId, &response));
          }
          else
          {
@@ -6571,7 +6577,7 @@ void ClientSession::getLastValue(const NXCPMessage& request)
       {
          if (object->isDataCollectionTarget())
          {
-            response.setField(VID_RCC, static_cast<DataCollectionTarget&>(*object).getDciLastValue(request.getFieldAsUInt32(VID_DCI_ID), &response));
+            response.setField(VID_RCC, static_cast<DataCollectionTarget&>(*object).getDciLastValue(request.getFieldAsUInt32(VID_DCI_ID), m_userId, &response));
          }
          else
          {
@@ -11762,6 +11768,13 @@ void ClientSession::getSummaryTableScriptList(const NXCPMessage& request)
 void ClientSession::getScriptDependencies(const NXCPMessage& request)
 {
    NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+
+   if (!checkSystemAccessRights(SYSTEM_ACCESS_MANAGE_SCRIPTS))
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      sendMessage(response);
+      return;
+   }
 
    StringSet dependencies;
    uint32_t count = request.getFieldAsUInt32(VID_NUM_SCRIPTS);
@@ -18833,7 +18846,7 @@ void ClientSession::updatePhysicalLink(const NXCPMessage& request)
    }
    else
    {
-      msg.setField(VID_RCC, RCC_ENDPOINT_ALREADY_IN_USE);
+      msg.setField(VID_RCC, rcc);
    }
 
    sendMessage(&msg);
@@ -20577,11 +20590,18 @@ void ClientSession::cloneNetworkMap(const NXCPMessage& request)
    shared_ptr<NetObj> map = FindObjectById(request.getFieldAsUInt32(VID_MAP_ID), OBJECT_NETWORKMAP);
    if (map != nullptr)
    {
-      if (map->checkAccessRights(m_userId, OBJECT_ACCESS_READ))
+      // Clone is placed under first parent of source map
+      unique_ptr<SharedObjectArray<NetObj>> parents = map->getParents();
+      shared_ptr<NetObj> parent = !parents->isEmpty() ? parents->getShared(0) : shared_ptr<NetObj>();
+      if (parent == nullptr)
+      {
+         response.setField(VID_RCC, RCC_INVALID_OBJECT_ID);
+      }
+      else if (map->checkAccessRights(m_userId, OBJECT_ACCESS_READ) && parent->checkAccessRights(m_userId, OBJECT_ACCESS_CREATE))
       {
          SharedString name = request.getFieldAsSharedString(VID_NAME);
          SharedString alias = request.getFieldAsSharedString(VID_ALIAS);
-         static_cast<NetworkMap&>(*map).clone(name, alias);
+         static_cast<NetworkMap&>(*map).clone(name, alias, parent);
          writeAuditLog(AUDIT_OBJECTS, true, map->getId(), L"Network map cloned successfully");
          response.setField(VID_RCC, RCC_SUCCESS);
       }
@@ -22217,36 +22237,37 @@ void ClientSession::getSmclpProperties(const NXCPMessage& request)
    shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
    if (object != nullptr)
    {
-      StringSet metrics;
-      switch(object->getObjectClass())
+      if (object->checkAccessRights(m_userId, OBJECT_ACCESS_READ))
       {
-         case OBJECT_NODE:
-            response.setField(VID_RCC, RCC_SUCCESS);
-            static_cast<Node&>(*object).getSmclpMetrics(&metrics);
-            break;
-         case OBJECT_CLUSTER:
-         case OBJECT_TEMPLATE:
-            response.setField(VID_RCC, RCC_SUCCESS);
-            g_idxNodeById.forEach(
-               [&metrics] (NetObj *object)
-               {
-                  static_cast<Node&>(*object).getSmclpMetrics(&metrics);
-                  return _CONTINUE;
-               });
-            break;
-         case OBJECT_CHASSIS:
-            if (static_cast<Chassis&>(*object).getControllerId() != 0)
-            {
-               shared_ptr<NetObj> controller = FindObjectById(static_cast<Chassis&>(*object).getControllerId(), OBJECT_NODE);
-               if (controller != nullptr)
-                  static_cast<Node&>(*controller).getSmclpMetrics(&metrics);
-            }
-            break;
-         default:
-            response.setField(VID_RCC, RCC_INCOMPATIBLE_OPERATION);
-            break;
+         // Same source selection as for agent metric lists: templates and clusters get merged list from all nodes
+         StringSet metrics;
+         shared_ptr<Node> node;
+         switch(GetMetricListSource(*object, &node))
+         {
+            case MetricListSource::NODE:
+               response.setField(VID_RCC, RCC_SUCCESS);
+               if (node != nullptr)
+                  node->getSmclpMetrics(&metrics);
+               break;
+            case MetricListSource::ALL_NODES:
+               response.setField(VID_RCC, RCC_SUCCESS);
+               g_idxNodeById.forEach(
+                  [&metrics] (NetObj *object)
+                  {
+                     static_cast<Node*>(object)->getSmclpMetrics(&metrics);
+                     return _CONTINUE;
+                  });
+               break;
+            default:
+               response.setField(VID_RCC, RCC_INCOMPATIBLE_OPERATION);
+               break;
+         }
+         response.setField(VID_PROPERTIES, metrics);
       }
-      response.setField(VID_PROPERTIES, metrics);
+      else
+      {
+         response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      }
    }
    else
    {

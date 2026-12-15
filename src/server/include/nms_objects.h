@@ -3138,8 +3138,8 @@ public:
 
    uint32_t getPerfTabDCIList(NXCPMessage *msg, uint32_t userId);
    uint32_t getPerfTabDCIList(json_t *output, uint32_t userId);
-   uint32_t getTableLastValue(uint32_t dciId, NXCPMessage *msg);
-   uint32_t getDciLastValue(uint32_t dciId, NXCPMessage *msg);
+   uint32_t getTableLastValue(uint32_t dciId, uint32_t userId, NXCPMessage *msg);
+   uint32_t getDciLastValue(uint32_t dciId, uint32_t userId, NXCPMessage *msg);
    uint32_t getThresholdSummary(NXCPMessage *msg, uint32_t baseId, uint32_t userId);
    int getDciThresholdSeverity(uint32_t dciId);
    void getDciValuesSummary(SummaryTable *tableDefinition, Table *tableData, uint32_t userId);
@@ -5996,7 +5996,7 @@ public:
    NXSL_Array *getSeedObjectsForNXSL(NXSL_VM *vm) const;
 
    void updateContent();
-   void clone(const TCHAR *name, const TCHAR *alias);
+   void clone(const wchar_t *name, const wchar_t *alias, const shared_ptr<NetObj>& parent);
    void updateObjectLocation(const NXCPMessage& msg);
 
    void setBackgroundColor(uint32_t color) { m_backgroundColor = color; }
