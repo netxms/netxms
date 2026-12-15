@@ -3256,17 +3256,17 @@ void DCItem::addThreshold(Threshold *pThreshold)
 }
 
 /**
- * Test DCI's transformation script
- * If dcObjectInfo is not nullptr it will be destroyed by this method
+ * Test DCI's transformation script. Script is executed with given security context, which is destroyed by this method.
  */
 bool DCItem::testTransformation(DataCollectionTarget *object, const shared_ptr<DCObjectInfo>& dcObjectInfo,
-         const TCHAR *script, const TCHAR *value, TCHAR *buffer, size_t bufSize)
+         const TCHAR *script, const TCHAR *value, NXSL_SecurityContext *securityContext, TCHAR *buffer, size_t bufSize)
 {
 	bool success = false;
 	NXSL_CompilationDiagnostic diag;
 	NXSL_VM *vm = NXSLCompileAndCreateVM(script, new NXSL_ServerEnv, &diag);
    if (vm != nullptr)
    {
+      vm->setSecurityContext(securityContext);
       NXSL_Value *pValue = vm->createValue(value);
       vm->setGlobalVariable("$object", object->createNXSLObject(vm));
       if (object->getObjectClass() == OBJECT_NODE)
@@ -3309,6 +3309,7 @@ bool DCItem::testTransformation(DataCollectionTarget *object, const shared_ptr<D
    else
    {
       _tcslcpy(buffer, diag.errorText, bufSize);
+      delete securityContext;
    }
    delete vm;
 	return success;

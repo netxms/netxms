@@ -792,7 +792,7 @@ public:
 	DataCollectionError recalculateValue(ItemValue &value);
 
    static bool testTransformation(DataCollectionTarget *object, const shared_ptr<DCObjectInfo>& dcObjectInfo,
-            const TCHAR *script, const TCHAR *value, TCHAR *buffer, size_t bufSize);
+            const TCHAR *script, const TCHAR *value, NXSL_SecurityContext *securityContext, TCHAR *buffer, size_t bufSize);
 };
 
 /**
