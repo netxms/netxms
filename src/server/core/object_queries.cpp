@@ -514,6 +514,9 @@ unique_ptr<ObjectArray<ObjectQueryResult>> NXCORE_EXPORTABLE QueryObjects(const 
       return unique_ptr<ObjectArray<ObjectQueryResult>>();
    }
 
+   // Query script can come from client, so object and system functions are limited by access rights of requesting user
+   vm->setSecurityContext(new NXSL_UserSecurityContext(userId));
+
    // Return all metadata set at compile time
    if (metadata != nullptr)
       metadata->addAll(vm->getMetadata());

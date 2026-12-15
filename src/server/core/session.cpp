@@ -3728,6 +3728,19 @@ void ClientSession::queryObjectDetails(const NXCPMessage& request)
          sendMessage(outputMsg);
       };
 
+   // Context object is available to query script, so user should have read access to it
+   uint32_t contextObjectId = request.getFieldAsUInt32(VID_CONTEXT_OBJECT_ID);
+   if (contextObjectId != 0)
+   {
+      shared_ptr<NetObj> contextObject = FindObjectById(contextObjectId);
+      if ((contextObject == nullptr) || !contextObject->checkAccessRights(m_userId, OBJECT_ACCESS_READ))
+      {
+         response.setField(VID_RCC, (contextObject == nullptr) ? RCC_INVALID_OBJECT_ID : RCC_ACCESS_DENIED);
+         sendMessage(response);
+         return;
+      }
+   }
+
    wchar_t *query = request.getFieldAsString(VID_QUERY);
    StringList fields(request, VID_FIELD_LIST_BASE, VID_FIELDS);
    StringList orderBy(request, VID_ORDER_FIELD_LIST_BASE, VID_ORDER_FIELDS);
@@ -3736,7 +3749,7 @@ void ClientSession::queryObjectDetails(const NXCPMessage& request)
    StringMap metadata;
    unique_ptr<ObjectArray<ObjectQueryResult>> objects = QueryObjects(query, request.getFieldAsUInt32(VID_ROOT), m_userId,
       errorMessage, 1024, progressCallback, request.getFieldAsBoolean(VID_READ_ALL_FIELDS), &fields, &orderBy, &inputFields,
-      request.getFieldAsUInt32(VID_CONTEXT_OBJECT_ID), request.getFieldAsUInt32(VID_RECORD_LIMIT), &metadata, outputCallback);
+      contextObjectId, request.getFieldAsUInt32(VID_RECORD_LIMIT), &metadata, outputCallback);
 
    outputMsg.setEndOfSequence();
    sendMessage(outputMsg);
@@ -13072,7 +13085,8 @@ void ClientSession::testDCITransformation(const NXCPMessage& request)
 
 				   TCHAR value[256], result[256];
 					request.getFieldAsString(VID_VALUE, value, sizeof(value) / sizeof(TCHAR));
-               bool success = DCItem::testTransformation(static_cast<DataCollectionTarget*>(object.get()), dcObjectInfo, script, value, result, sizeof(result) / sizeof(TCHAR));
+               bool success = DCItem::testTransformation(static_cast<DataCollectionTarget*>(object.get()), dcObjectInfo, script, value,
+                     new NXSL_UserSecurityContext(this), result, sizeof(result) / sizeof(TCHAR));
 					MemFree(script);
 					msg.setField(VID_RCC, RCC_SUCCESS);
 					msg.setField(VID_EXECUTION_STATUS, success);
