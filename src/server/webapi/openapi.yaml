@@ -8932,6 +8932,13 @@ paths:
       description: |
         Retrieve historical data for a specific DCI (Data Collection Item).
 
+        For a table DCI, the history of one cell is returned: give the column name in `column`
+        and the row instance in `instance`. Samples in which the table has no row with that
+        instance or no such column are left out, so the series has a gap there. With
+        `historicalDataType=3` complete tables are returned instead and `column` and `instance`
+        are not needed. Table DCI history is always served from the raw tier; numeric columns
+        can be bucketed with `maxDataPoints`.
+
         The server can serve data from one of three storage tiers: raw samples, hourly
         aggregates, or daily aggregates. The `tier` query parameter selects which tier to
         read from (default `auto`, which picks the densest tier whose point count fits
@@ -8953,6 +8960,19 @@ paths:
           schema:
             type: integer
             description: DCI (Data Collection Item) ID
+        - name: column
+          in: query
+          schema:
+            type: string
+            description: Column name (table DCIs only; required unless `historicalDataType` is 3)
+        - name: instance
+          in: query
+          schema:
+            type: string
+            description: |
+              Row instance (table DCIs only; required unless `historicalDataType` is 3): value of the
+              instance column, values of several instance columns joined with `~~~`, or `#` followed
+              by the row number for tables without instance columns.
         - name: timeFrom
           in: query
           schema:
@@ -8984,7 +9004,11 @@ paths:
           schema:
             type: integer
             default: 0
-            description: Type of historical data (0=processed, 1=raw, 2=raw and processed, 3=full table)
+            enum: [0, 1, 2, 3]
+            description: |
+              Type of historical data: 0 = processed, 1 = raw, 2 = raw and processed (raw value
+              in `rawValue`), 3 = full table. Types 1 and 2 are available only for single-value
+              DCIs, type 3 only for table DCIs.
         - name: tier
           in: query
           schema:
@@ -9020,7 +9044,20 @@ paths:
                     description: DCI description
                   unitName:
                     type: string
-                    description: Unit name for the value
+                    description: |
+                      Unit name for the value. For a table DCI, unit of the column in the last
+                      collected table (empty if unknown).
+                  pollingInterval:
+                    type: integer
+                    description: |
+                      Effective polling interval of the DCI in seconds. 0 for DCIs without a
+                      polling interval (push, OTLP and computed DCIs). Line charts can break a line
+                      where samples are more than 4 polling intervals apart on the raw tier.
+                  storeChangesOnly:
+                    type: boolean
+                    description: |
+                      `true` if only changed values are stored, so samples are sparse by design
+                      and the distance between them does not indicate missing data.
                   tierServed:
                     type: string
                     enum: [raw, hourly, daily]
@@ -9050,8 +9087,15 @@ paths:
                         value:
                           type: string
                           description: |
-                            Raw data value (only when `tierServed=raw` and no
-                            `maxDataPoints` bucketing).
+                            Data value (only when `tierServed=raw` and no
+                            `maxDataPoints` bucketing; not for `historicalDataType=3`).
+                        rawValue:
+                          type: string
+                          description: Raw data value (only for `historicalDataType=2`).
+                        table:
+                          allOf:
+                            - $ref: '#/components/schemas/TableData'
+                          description: Collected table (only for `historicalDataType=3`).
                         avg:
                           type: number
                           description: |
@@ -9073,7 +9117,9 @@ paths:
                             Number of raw samples that contributed to the bucket. Only
                             populated when reading from a hourly/daily tier.
         '400':
-          description: Object is not data collection target or DCI type not supported
+          description: |
+            Object is not data collection target, DCI type not supported, invalid historical
+            data type for this DCI type, or `column` / `instance` missing for a table DCI
         '401':
           description: Unauthorized
         '403':

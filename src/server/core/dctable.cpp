@@ -1110,6 +1110,7 @@ int DCTable::getColumnDataType(const TCHAR *name) const
       if (!_tcsicmp(column->getName(), name))
       {
          dt = column->getDataType();
+         found = true;
          break;
       }
    }

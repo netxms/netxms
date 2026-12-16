@@ -21,6 +21,7 @@
 
 #include "webapi.h"
 #include <map>
+#include <cmath>
 
 /**
  * Parse `tier` query parameter — auto/raw/hourly/daily, case-insensitive. Numeric values
@@ -69,6 +70,117 @@ static const char* DciTierName(DciTier tier)
       default:              return "auto";
    }
 }
+/**
+ * Get cell of stored table sample as number. Returns false if cell is empty or not a finite number.
+ */
+static bool GetTableCellAsDouble(const Table& table, int row, int column, double *value)
+{
+   const wchar_t *s = table.getAsString(row, column);
+   if ((s == nullptr) || (*s == 0))
+      return false;
+   wchar_t *eptr;
+   *value = wcstod(s, &eptr);
+   return (*eptr == 0) && std::isfinite(*value);
+}
+
+/**
+ * Read history of one cell of table DCI (given column in row with given instance) from result of tdata select,
+ * ordered newest first. Samples without given instance or column are skipped, so that the series has a gap there.
+ * With bucketSizeMs > 0 numeric cell values are aggregated into buckets of that size, otherwise each sample is
+ * returned as stored.
+ */
+static void ReadTableCellHistory(DB_UNBUFFERED_RESULT hResult, json_t *values, const wchar_t *column, const wchar_t *instance, int64_t bucketSizeMs)
+{
+   int64_t bucketStart = 0;
+   double sum = 0, minValue = 0, maxValue = 0;
+   uint32_t count = 0;
+   auto flushBucket = [&] () -> void
+   {
+      json_t *dataPoint = json_object();
+      json_object_set_new(dataPoint, "timestamp", Timestamp::fromMilliseconds(bucketStart).asJson());
+      json_object_set_new(dataPoint, "avg", json_real(sum / count));
+      json_object_set_new(dataPoint, "min", json_real(minValue));
+      json_object_set_new(dataPoint, "max", json_real(maxValue));
+      json_array_append_new(values, dataPoint);
+   };
+
+   while(DBFetch(hResult))
+   {
+      char *packedTable = DBGetFieldUTF8(hResult, 1, nullptr, 0);
+      if (packedTable == nullptr)
+         continue;
+      Table *table = Table::createFromPackedXML(packedTable);
+      MemFree(packedTable);
+      if (table == nullptr)
+         continue;
+
+      int row = table->findRowByInstance(instance);
+      int col = table->getColumnIndex(column);
+      if ((row != -1) && (col != -1))
+      {
+         Timestamp timestamp = DBGetFieldTimestamp(hResult, 0);
+         if (bucketSizeMs > 0)
+         {
+            double value;
+            if (GetTableCellAsDouble(*table, row, col, &value))
+            {
+               int64_t sampleBucket = timestamp.asMilliseconds() / bucketSizeMs * bucketSizeMs;
+               if ((count > 0) && (sampleBucket != bucketStart))
+               {
+                  flushBucket();
+                  count = 0;
+               }
+               if (count == 0)
+               {
+                  bucketStart = sampleBucket;
+                  sum = minValue = maxValue = value;
+               }
+               else
+               {
+                  sum += value;
+                  minValue = std::min(minValue, value);
+                  maxValue = std::max(maxValue, value);
+               }
+               count++;
+            }
+         }
+         else
+         {
+            json_t *dataPoint = json_object();
+            json_object_set_new(dataPoint, "timestamp", timestamp.asJson());
+            json_object_set_new(dataPoint, "value", json_string_t(table->getAsString(row, col, L"")));
+            json_array_append_new(values, dataPoint);
+         }
+      }
+      delete table;
+   }
+
+   if (count > 0)
+      flushBucket();
+}
+
+/**
+ * Read full table history of table DCI from result of tdata select
+ */
+static void ReadFullTableHistory(DB_UNBUFFERED_RESULT hResult, json_t *values)
+{
+   while(DBFetch(hResult))
+   {
+      char *packedTable = DBGetFieldUTF8(hResult, 1, nullptr, 0);
+      if (packedTable == nullptr)
+         continue;
+      Table *table = Table::createFromPackedXML(packedTable);
+      MemFree(packedTable);
+      if (table == nullptr)
+         continue;
+
+      json_t *dataPoint = json_object();
+      json_object_set_new(dataPoint, "timestamp", DBGetFieldTimestamp(hResult, 0).asJson());
+      json_object_set_new(dataPoint, "table", TableToJson(*table));
+      json_array_append_new(values, dataPoint);
+      delete table;
+   }
+}
 
 /**
  * Handler for /v1/objects/:object-id/data-collection/:dci-id/history
@@ -103,13 +215,47 @@ int H_DataCollectionHistory(Context *context)
       return 404;
    }
 
-   if (dci->getType() != DCO_TYPE_ITEM)
+   int dciType = dci->getType();
+   if ((dciType != DCO_TYPE_ITEM) && (dciType != DCO_TYPE_TABLE))
    {
-      context->setErrorResponse("This endpoint can be used only for single-value DCIs");
+      context->setErrorResponse("This endpoint can be used only for single-value and table DCIs");
       return 400;
    }
 
-   HistoricalDataType historicalDataType = static_cast<HistoricalDataType>(context->getQueryParameterAsInt32("historicalDataType", HDT_PROCESSED));
+   int32_t historicalDataTypeCode = context->getQueryParameterAsInt32("historicalDataType", HDT_PROCESSED);
+   if ((historicalDataTypeCode < HDT_PROCESSED) || (historicalDataTypeCode > HDT_FULL_TABLE))
+   {
+      context->setErrorResponse("Invalid historical data type");
+      return 400;
+   }
+   HistoricalDataType historicalDataType = static_cast<HistoricalDataType>(historicalDataTypeCode);
+
+   const char *columnParameter = context->getQueryParameter("column");
+   const char *instanceParameter = context->getQueryParameter("instance");
+   if (dciType == DCO_TYPE_ITEM)
+   {
+      if (historicalDataType == HDT_FULL_TABLE)
+      {
+         context->setErrorResponse("Full table history is available only for table DCIs");
+         return 400;
+      }
+   }
+   else
+   {
+      if ((historicalDataType == HDT_RAW) || (historicalDataType == HDT_RAW_AND_PROCESSED))
+      {
+         context->setErrorResponse("Raw values are not available for table DCIs");
+         return 400;
+      }
+      if ((historicalDataType == HDT_PROCESSED) && ((columnParameter == nullptr) || (*columnParameter == 0) || (instanceParameter == nullptr)))
+      {
+         context->setErrorResponse("Parameters column and instance are required for table DCI history");
+         return 400;
+      }
+   }
+   String column(CHECK_NULL_EX_A(columnParameter), "utf8");
+   String instance(CHECK_NULL_EX_A(instanceParameter), "utf8");
+
    uint32_t maxRows = context->getQueryParameterAsUInt32("maxRows");
    uint32_t maxDataPoints = context->getQueryParameterAsUInt32("maxDataPoints");
    Timestamp timeFrom = Timestamp::fromTime(context->getQueryParameterAsTime("timeFrom"));
@@ -121,22 +267,48 @@ int H_DataCollectionHistory(Context *context)
       maxRows = MAX_DCI_DATA_RECORDS;
 
    // Tier dispatch: identical heuristic to the NXCP path so behavior matches the desktop client.
+   // Table DCIs are always served from the raw tier.
    int autoSelectThreshold = ConfigReadInt(L"DataCollection.Aggregation.MaxAutoSelectPoints", 5000);
-   DciTier resolvedTier = ResolveDciTier(requestedTier, *dci, DCO_TYPE_ITEM,
+   DciTier resolvedTier = ResolveDciTier(requestedTier, *dci, dciType,
             timeFrom.isNull() ? 0 : timeFrom.asMilliseconds(),
             timeTo.isNull() ? 0 : timeTo.asMilliseconds(),
             static_cast<DataCollectionTarget&>(*object).getRuntimeFlags(), autoSelectThreshold);
 
    // On-the-fly bucketing only applies to the raw path. Tier reads pull pre-rolled buckets.
-   bool isNumeric = (static_cast<DCItem&>(*dci).getTransformedDataType() != DCI_DT_STRING);
+   bool isNumeric;
+   if (dciType == DCO_TYPE_ITEM)
+      isNumeric = (static_cast<DCItem&>(*dci).getTransformedDataType() != DCI_DT_STRING);
+   else
+      isNumeric = (historicalDataType == HDT_PROCESSED) && (static_cast<DCTable&>(*dci).getColumnDataType(column) != DCI_DT_STRING);
    bool useAggregation = (resolvedTier == DCI_TIER_RAW) && (maxDataPoints > 0) && isNumeric &&
       !timeFrom.isNull() && !timeTo.isNull() &&
       (timeTo.asMilliseconds() > timeFrom.asMilliseconds());
 
+   // Table samples are bucketed while reading, so all samples in the time range are needed
+   if (useAggregation && (dciType == DCO_TYPE_TABLE))
+      maxRows = MAX_DCI_DATA_RECORDS;
+
+   Timestamp lastValueTimestamp = Timestamp::fromTime(0);
+   shared_ptr<Table> lastValue = (dciType == DCO_TYPE_TABLE) ? static_cast<DCTable&>(*dci).getLastValue(&lastValueTimestamp) : shared_ptr<Table>();
+
    json_t *response = json_object();
    json_object_set_new(response, "description", json_string_t(dci->getDescription()));
-   json_object_set_new(response, "unitName", json_string_t(static_cast<DCItem&>(*dci).getUnitName()));
+   if (dciType == DCO_TYPE_ITEM)
+   {
+      json_object_set_new(response, "unitName", json_string_t(static_cast<DCItem&>(*dci).getUnitName()));
+   }
+   else
+   {
+      int unitColumn = (lastValue != nullptr) ? lastValue->getColumnIndex(column) : -1;
+      json_object_set_new(response, "unitName", json_string_t((unitColumn != -1) ? lastValue->getColumnDefinition(unitColumn)->getUnitName() : L""));
+   }
    json_object_set_new(response, "tierServed", json_string(DciTierName(resolvedTier)));
+
+   // Interval for gap detection: push, OTLP and computed DCIs have no polling interval
+   int dataSource = dci->getDataSource();
+   json_object_set_new(response, "pollingInterval",
+      json_integer(((dataSource != DS_PUSH_AGENT) && (dataSource != DS_OTLP) && (dataSource != DS_COMPUTED)) ? dci->getEffectivePollingInterval() : 0));
+   json_object_set_new(response, "storeChangesOnly", json_boolean(dci->isStoreChangesOnly()));
 
    json_t *values = json_array();
    json_object_set_new(response, "values", values);
@@ -144,23 +316,43 @@ int H_DataCollectionHistory(Context *context)
    // If only last value requested, try to get it from cache first (raw path only)
    if ((resolvedTier == DCI_TIER_RAW) && !useAggregation && (maxRows == 1) && timeTo.isNull() && (historicalDataType == HDT_PROCESSED))
    {
-      ItemValue *v = static_cast<DCItem&>(*dci).getInternalLastValue();
-      if (v != nullptr)
+      if (dciType == DCO_TYPE_ITEM)
       {
-         json_t *dataPoint = json_object();
-         json_object_set_new(dataPoint, "timestamp", v->getTimeStamp().asJson());
-         json_object_set_new(dataPoint, "value", json_string_t(v->getString()));
-         json_array_append_new(values, dataPoint);
-         delete v;
+         ItemValue *v = static_cast<DCItem&>(*dci).getInternalLastValue();
+         if (v != nullptr)
+         {
+            json_t *dataPoint = json_object();
+            json_object_set_new(dataPoint, "timestamp", v->getTimeStamp().asJson());
+            json_object_set_new(dataPoint, "value", json_string_t(v->getString()));
+            json_array_append_new(values, dataPoint);
+            delete v;
 
-         context->setResponseData(response);
-         return 200;
+            context->setResponseData(response);
+            json_decref(response);
+            return 200;
+         }
+      }
+      else if (lastValue != nullptr)
+      {
+         int row = lastValue->findRowByInstance(instance);
+         int col = lastValue->getColumnIndex(column);
+         if ((row != -1) && (col != -1))
+         {
+            json_t *dataPoint = json_object();
+            json_object_set_new(dataPoint, "timestamp", lastValueTimestamp.asJson());
+            json_object_set_new(dataPoint, "value", json_string_t(lastValue->getAsString(row, col, L"")));
+            json_array_append_new(values, dataPoint);
+
+            context->setResponseData(response);
+            json_decref(response);
+            return 200;
+         }
       }
    }
 
    // Tier reads filter on bucket_start (idata_1h_<N>/idata_1d_<N> or unified TSDB views) which is
    // stored as a millisecond bigint on non-TSDB and timestamptz on TSDB. The raw path keeps the
-   // existing idata_timestamp predicates so on-the-fly bucketing and full-table reads still work.
+   // existing idata_timestamp/tdata_timestamp predicates so on-the-fly bucketing and full-table reads still work.
    wchar_t condition[256] = L"";
    if (resolvedTier != DCI_TIER_RAW)
    {
@@ -179,38 +371,33 @@ int H_DataCollectionHistory(Context *context)
             wcscat(condition, L" AND bucket_start<=?");
       }
    }
-   else if ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA))
-   {
-      if (!timeFrom.isNull())
-         wcscpy(condition, L" AND idata_timestamp>=ms_to_timestamptz(?)");
-      if (!timeTo.isNull())
-         wcscat(condition, L" AND idata_timestamp<=ms_to_timestamptz(?)");
-   }
    else
    {
+      const wchar_t *timestampColumn = (dciType == DCO_TYPE_TABLE) ? L"tdata_timestamp" : L"idata_timestamp";
+      const wchar_t *placeholder = ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA)) ? L"ms_to_timestamptz(?)" : L"?";
+      size_t len = 0;
       if (!timeFrom.isNull())
-         wcscpy(condition, L" AND idata_timestamp>=?");
+         len = _sntprintf(condition, 256, L" AND %s>=%s", timestampColumn, placeholder);
       if (!timeTo.isNull())
-         wcscat(condition, L" AND idata_timestamp<=?");
+         _sntprintf(&condition[len], 256 - len, L" AND %s<=%s", timestampColumn, placeholder);
    }
 
    bool success = false;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    DB_STATEMENT hStmt;
-   int64_t bucketSizeMs = 0;
+   int64_t bucketSizeMs = useAggregation ? CalculateAggregationBucketSize(timeFrom.asMilliseconds(), timeTo.asMilliseconds(), maxDataPoints) : 0;
    if (resolvedTier != DCI_TIER_RAW)
    {
       hStmt = PrepareTieredDataSelect(hdb, objectId, resolvedTier, aggFunction, maxRows, condition);
    }
-   else if (useAggregation)
+   else if (useAggregation && (dciType == DCO_TYPE_ITEM))
    {
-      bucketSizeMs = CalculateAggregationBucketSize(timeFrom.asMilliseconds(), timeTo.asMilliseconds(), maxDataPoints);
       hStmt = PrepareAggregatedDataSelect(hdb, objectId, dci->getStorageClass(), bucketSizeMs, condition);
    }
    else
    {
-      hStmt = PrepareDataSelect(hdb, objectId, DCO_TYPE_ITEM, dci->getStorageClass(), maxRows, historicalDataType, condition);
+      hStmt = PrepareDataSelect(hdb, objectId, dciType, dci->getStorageClass(), maxRows, historicalDataType, condition);
    }
 
    if (hStmt != nullptr)
@@ -225,6 +412,12 @@ int H_DataCollectionHistory(Context *context)
       DB_UNBUFFERED_RESULT hResult = DBSelectPreparedUnbuffered(hStmt);
       if (hResult != nullptr)
       {
+         if (useAggregation)
+         {
+            json_object_set_new(response, "aggregated", json_true());
+            json_object_set_new(response, "bucketSize", json_integer(bucketSizeMs));
+         }
+
          if (resolvedTier != DCI_TIER_RAW)
          {
             // Tier shape: bucket_start (ms), value(s), sample_count. Column index of sample_count
@@ -254,10 +447,15 @@ int H_DataCollectionHistory(Context *context)
                json_array_append_new(values, dataPoint);
             }
          }
+         else if (dciType == DCO_TYPE_TABLE)
+         {
+            if (historicalDataType == HDT_FULL_TABLE)
+               ReadFullTableHistory(hResult, values);
+            else
+               ReadTableCellHistory(hResult, values, column, instance, bucketSizeMs);
+         }
          else if (useAggregation)
          {
-            json_object_set_new(response, "aggregated", json_true());
-            json_object_set_new(response, "bucketSize", json_integer(bucketSizeMs));
             while(DBFetch(hResult))
             {
                json_t *dataPoint = json_object();
@@ -270,12 +468,14 @@ int H_DataCollectionHistory(Context *context)
          }
          else
          {
-            TCHAR textBuffer[MAX_DCI_STRING_VALUE];
+            wchar_t textBuffer[MAX_DCI_STRING_VALUE];
             while(DBFetch(hResult))
             {
                json_t *dataPoint = json_object();
                json_object_set_new(dataPoint, "timestamp", DBGetFieldTimestamp(hResult, 0).asJson());
                json_object_set_new(dataPoint, "value", json_string_t(DBGetField(hResult, 1, textBuffer, MAX_DCI_STRING_VALUE)));
+               if (historicalDataType == HDT_RAW_AND_PROCESSED)
+                  json_object_set_new(dataPoint, "rawValue", json_string_t(DBGetField(hResult, 2, textBuffer, MAX_DCI_STRING_VALUE)));
                json_array_append_new(values, dataPoint);
             }
          }
