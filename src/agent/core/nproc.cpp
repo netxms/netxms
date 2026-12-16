@@ -126,6 +126,22 @@ static ServerRegistration *FindServerRegistration(uint64_t serverId)
 }
 
 /**
+ * Find session for sending notifications to given server. Last registered session is used, because
+ * server may have replaced older one after connection loss not detected by agent yet.
+ */
+static shared_ptr<CommSession> FindNotificationSession(uint64_t serverId)
+{
+   LockGuard lockGuard(g_sessionLock);
+   for(int i = g_sessions.size() - 1; i >= 0; i--)
+   {
+      CommSession *session = g_sessions.get(i);
+      if ((session->getServerId() == serverId) && session->canAcceptTraps())
+         return g_sessions.getShared(i);
+   }
+   return shared_ptr<CommSession>();
+}
+
+/**
  * Save serialized notification message to local database for later synchronization.
  * Does not take ownership of rawMessage.
  */
@@ -230,27 +246,19 @@ static void MasterNotificationProcessor()
             continue;
          if (server->status == SyncStatus::ONLINE)
          {
-            g_sessionLock.lock();
-            for(int j = 0; j < g_sessions.size(); j++)
-            {
-               CommSession *session = g_sessions.get(j);
-               if ((session->getServerId() == server->serverId) && session->canAcceptTraps())
-               {
-                  // Traps not acknowledged on other session should be sent again before this one
-                  if (server->hasPendingTrapsFromOtherSession(session->getId()))
-                     break;
+            shared_ptr<CommSession> session = FindNotificationSession(server->serverId);
 
-                  sent = session->sendMessage(msg);
-                  if (sent && session->serverAcksTraps())
-                  {
-                     // Retain a copy until server acknowledges; flushed to database on disconnect if still unacknowledged
-                     server->addPendingTrap(session->getId(), new PendingTrap(trapId, 0, msg->serialize(true)));
-                     held = true;
-                  }
-                  break;
+            // Traps not acknowledged on other session should be sent again before this one
+            if ((session != nullptr) && !server->hasPendingTrapsFromOtherSession(session->getId()))
+            {
+               sent = session->sendMessage(msg);
+               if (sent && session->serverAcksTraps())
+               {
+                  // Retain a copy until server acknowledges; flushed to database on disconnect if still unacknowledged
+                  server->addPendingTrap(session->getId(), new PendingTrap(trapId, 0, msg->serialize(true)));
+                  held = true;
                }
             }
-            g_sessionLock.unlock();
          }
 
          // Backpressure safety valve: spill oldest unacknowledged trap to database if buffer grows too large
@@ -311,17 +319,27 @@ static void RetryNotificationSync(const shared_ptr<CommSession>& failedSession)
 }
 
 /**
- * Send next block of stored notifications to server. Server status is changed to ONLINE when there are
- * no more stored notifications. Returns true if there are more notifications to send.
+ * Result of sending block of stored notifications
  */
-static bool SendStoredNotifications(DB_HANDLE hdb, CommSession *session)
+enum class SyncResult
+{
+   COMPLETED,
+   MORE_RECORDS,
+   FAILED
+};
+
+/**
+ * Send next block of stored notifications to server. Server status is changed to ONLINE when there are
+ * no more stored notifications.
+ */
+static SyncResult SendStoredNotifications(DB_HANDLE hdb, CommSession *session)
 {
    // Lock is held until sent records are deleted, so SavePendingTraps() can safely reuse their IDs
    LockGuard lockGuard(s_serverSyncStatusLock);
 
    ServerRegistration *server = FindServerRegistration(session->getServerId());
    if (server == nullptr)
-      return false;
+      return SyncResult::FAILED;
 
    if (server->hasPendingTrapsFromOtherSession(session->getId()))
       SavePendingTraps(hdb, server);
@@ -350,8 +368,10 @@ static bool SendStoredNotifications(DB_HANDLE hdb, CommSession *session)
          if (msg != nullptr)
          {
             success = session->sendMessage(msg);
-            if (success && session->serverAcksTraps())
-               server->addPendingTrap(session->getId(), new PendingTrap(msg->getFieldAsUInt64(VID_TRAP_ID), recordId, msg->serialize(true)));
+            // Messages without trap ID (syslog records, SNMP traps) are not acknowledged by server
+            uint64_t trapId = msg->getFieldAsUInt64(VID_TRAP_ID);
+            if (success && session->serverAcksTraps() && (trapId != 0) && (server->pendingTraps.size() < MAX_PENDING_TRAPS))
+               server->addPendingTrap(session->getId(), new PendingTrap(trapId, recordId, msg->serialize(true)));
             delete msg;
 
             if (!success)
@@ -384,16 +404,16 @@ static bool SendStoredNotifications(DB_HANDLE hdb, CommSession *session)
          server->syncRetryScheduled = true;
          ThreadPoolScheduleRelative(g_commThreadPool, SYNC_RETRY_DELAY, RetryNotificationSync, session->self());
       }
-      return false;
+      return SyncResult::FAILED;
    }
 
    if (count == SYNC_DATA_SIZE)
-      return true;
+      return SyncResult::MORE_RECORDS;
 
    server->status = SyncStatus::ONLINE;
    if (server->pendingTraps.isEmpty())
       server->recordId = 1;
-   return false;
+   return SyncResult::COMPLETED;
 }
 
 /**
@@ -407,10 +427,14 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
 
    nxlog_debug_tag(DEBUG_TAG, 1, _T("Notification synchronization started"));
 
-   while(!IsShutdownInProgress() && SendStoredNotifications(hdb, session.get()))
+   SyncResult result = SyncResult::MORE_RECORDS;
+   while(!IsShutdownInProgress() && (result == SyncResult::MORE_RECORDS))
+   {
+      result = SendStoredNotifications(hdb, session.get());
       ThreadSleepMs(10);   // Let other threads acquire s_serverSyncStatusLock
+   }
 
-   if (!IsShutdownInProgress())
+   if (!IsShutdownInProgress() && (result == SyncResult::COMPLETED))
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("Vacuum local database"));
       DBQuery(hdb, _T("VACUUM"));
@@ -420,19 +444,11 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
 }
 
 /**
- * Session comparator for notification synchronization
- */
-static bool SessionComparator_Notifications(AbstractCommSession *session, void *serverId)
-{
-   return (session->getServerId() == *static_cast<uint64_t*>(serverId)) && session->canAcceptTraps();
-}
-
-/**
  * Start synchronization of stored notifications if server has connected session accepting traps
  */
 static void StartNotificationSync(uint64_t serverId)
 {
-   shared_ptr<CommSession> session = static_pointer_cast<CommSession>(FindServerSession(SessionComparator_Notifications, &serverId));
+   shared_ptr<CommSession> session = FindNotificationSession(serverId);
    if (session == nullptr)
       return;
 
@@ -553,6 +569,10 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session)
       return;
    }
 
+   // New traps are stored until synchronization is completed, so unacknowledged ones should be stored first
+   DB_HANDLE hdb = GetLocalDatabaseHandle();
+   if (hdb != nullptr)
+      SavePendingTraps(hdb, server);
    server->status = SyncStatus::SYNCHRONIZING;
 
    nxlog_debug_tag(DEBUG_TAG, 4, _T("RegisterSessionForNotifications: starting background sync for server ") UINT64X_FMT(_T("016")), session->getServerId());
