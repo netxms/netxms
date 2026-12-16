@@ -63,6 +63,7 @@ public class AuthenticationTokenList extends Composite
    private static final int COLUMN_DESCRIPTION = 1;
    private static final int COLUMN_CREATED = 2;
    private static final int COLUMN_EXPIRES = 3;
+   private static final int COLUMN_SCOPE = 4;
 
    private NXCSession session = Registry.getSession();
    private int userId;
@@ -90,8 +91,8 @@ public class AuthenticationTokenList extends Composite
       layout.marginHeight = 0;
       setLayout(layout);
 
-      final String[] columnNames = { i18n.tr("ID"), i18n.tr("Description"), i18n.tr("Created"), i18n.tr("Expires") };
-      final int[] columnWidths = { 80, 200, 150, 150 };
+      final String[] columnNames = { i18n.tr("ID"), i18n.tr("Description"), i18n.tr("Created"), i18n.tr("Expires"), i18n.tr("Scope") };
+      final int[] columnWidths = { 80, 200, 150, 150, 120 };
       viewer = new SortableTableViewer(this, columnNames, columnWidths, COLUMN_ID, SWT.UP, SWT.MULTI | SWT.FULL_SELECTION | SWT.BORDER);
       GridData gd = new GridData();
       gd.horizontalAlignment = SWT.FILL;
@@ -267,6 +268,8 @@ public class AuthenticationTokenList extends Composite
                return (token.getCreationTime() != null) ? DateFormatFactory.getDateTimeFormat().format(token.getCreationTime()) : "";
             case COLUMN_EXPIRES:
                return (token.getExpirationTime() != null) ? DateFormatFactory.getDateTimeFormat().format(token.getExpirationTime()) : "";
+            case COLUMN_SCOPE:
+               return token.getScope();
          }
          return "";
       }

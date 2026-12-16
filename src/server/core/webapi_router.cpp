@@ -97,9 +97,12 @@ void RouteBuilder::build()
       if (m_handlers[(int)Method::DELETE] != nullptr)
          methods.append(L"DELETE ");
       methods.trim();
-      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 4, L"Registering endpoint /%hs [%s]%s%s%hs", m_path, methods.cstr(),
-         m_auth ? L"" : L" (no auth)", (m_scope[0] != 0) ? L" (scope: " : L"", (m_scope[0] != 0) ? m_scope : "");
+      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 4, L"Registering endpoint /%hs [%s]%s%s%hs%s", m_path, methods.cstr(),
+         m_auth ? L"" : L" (no auth)", (m_scope[0] != 0) ? L" (scope: " : L"", m_scope, (m_scope[0] != 0) ? L")" : L"");
    }
+
+   if (m_scope[0] != 0)
+      RegisterAuthenticationTokenScope(m_scope);
 
    if (s_root == nullptr)
    {
@@ -326,12 +329,25 @@ Context *RouteRequest(MHD_Connection *connection, const char *path, const char *
       }
 
       time_t tokenExpiresAt = 0;
-      if (!ValidateAuthenticationToken(token, &userId, AUTH_TOKEN_VALIDITY_TIME, &tokenExpiresAt, &tokenMaxExpiresAt /* updates outer scope var */))
+      char tokenScope[MAX_TOKEN_SCOPE_LENGTH];
+      if (!ValidateAuthenticationToken(token, &userId, AUTH_TOKEN_VALIDITY_TIME, &tokenExpiresAt, &tokenMaxExpiresAt /* updates outer scope var */, tokenScope))
       {
          char masked[32];
          MaskToken(encodedToken, masked, sizeof(masked));
          nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, L"Authentication token \"%hs\" provided in request is invalid or expired", masked);
          *responseCode = 401;  // Unauthorized
+         return nullptr;
+      }
+
+      // Token restricted to a scope is accepted only by routes of that scope. Unrestricted token is accepted by
+      // every route, and access to the route is controlled by the rights of the user who owns the token.
+      if ((tokenScope[0] != 0) && strcmp(tokenScope, curr->scope))
+      {
+         char masked[32];
+         MaskToken(encodedToken, masked, sizeof(masked));
+         nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, L"Authentication token \"%hs\" provided in request is restricted to scope \"%hs\", route scope is \"%hs\"",
+            masked, tokenScope, curr->scope);
+         *responseCode = 403;  // Forbidden
          return nullptr;
       }
 

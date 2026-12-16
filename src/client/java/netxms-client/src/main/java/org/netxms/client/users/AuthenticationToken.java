@@ -34,6 +34,7 @@ public class AuthenticationToken
    private Date creationTime;
    private Date expirationTime;
    private boolean singleUse;
+   private String scope;
 
    /**
     * Create token information object from NXCP message.
@@ -51,6 +52,9 @@ public class AuthenticationToken
       creationTime = msg.getFieldAsDate(baseId + 5);
       expirationTime = msg.getFieldAsDate(baseId + 6);
       singleUse = msg.getFieldAsBoolean(baseId + 8);
+      scope = msg.getFieldAsString(baseId + 9);
+      if (scope == null)
+         scope = "";
    }
 
    /**
@@ -122,5 +126,26 @@ public class AuthenticationToken
    public boolean isSingleUse()
    {
       return singleUse;
+   }
+
+   /**
+    * Get web API scope this token is restricted to. Token restricted to a scope is accepted only by web API routes of that scope
+    * and cannot be used for client login.
+    *
+    * @return scope this token is restricted to, or empty string if token is not restricted
+    */
+   public String getScope()
+   {
+      return scope;
+   }
+
+   /**
+    * Check if this token is restricted to web API scope.
+    *
+    * @return true if this token is restricted to web API scope
+    */
+   public boolean isScoped()
+   {
+      return !scope.isEmpty();
    }
 }

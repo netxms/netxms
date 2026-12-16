@@ -18,7 +18,9 @@
  */
 package org.netxms.nxmc.modules.users.dialogs;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
@@ -35,6 +37,7 @@ import org.netxms.client.NXCSession;
 import org.netxms.client.users.AuthenticationToken;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.jobs.Job;
+import org.netxms.nxmc.base.widgets.LabeledCombo;
 import org.netxms.nxmc.base.widgets.LabeledDateTimeSelector;
 import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
@@ -63,7 +66,9 @@ public class IssueTokenDialog extends Dialog
    private int userId;
    private LabeledDateTimeSelector expirationTime;
    private LabeledText description;
+   private LabeledCombo scope;
    private LabeledText token;
+   private List<String> scopes = new ArrayList<>();
 
    /**
     * Dialog for issuing authentication tokens.
@@ -117,6 +122,13 @@ public class IssueTokenDialog extends Dialog
       gd.horizontalSpan = 2;
       description.setLayoutData(gd);
 
+      scope = new LabeledCombo(dialogArea, SWT.NONE, SWT.BORDER | SWT.READ_ONLY);
+      scope.setLabel(i18n.tr("Scope"));
+      scope.add(i18n.tr("Unrestricted"));
+      scope.select(0);
+      scope.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+      loadScopes();
+
       token = new LabeledText(dialogArea, SWT.NONE, SWT.BORDER | SWT.READ_ONLY);
       token.setLabel(i18n.tr("Issued token"));
       token.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
@@ -137,6 +149,35 @@ public class IssueTokenDialog extends Dialog
       });
 
       return dialogArea;
+   }
+
+   /**
+    * Load list of available scopes from server
+    */
+   private void loadScopes()
+   {
+      final NXCSession session = Registry.getSession();
+      new Job(i18n.tr("Loading authentication token scopes"), null) {
+         @Override
+         protected void run(IProgressMonitor monitor) throws Exception
+         {
+            final List<String> list = session.getAuthenticationTokenScopes();
+            list.sort(null);
+            runInUIThread(() -> {
+               if (scope.isDisposed())
+                  return;
+               scopes = list;
+               for(String s : list)
+                  scope.add(s);
+            });
+         }
+
+         @Override
+         protected String getErrorMessage()
+         {
+            return i18n.tr("Cannot load list of authentication token scopes");
+         }
+      }.start();
    }
 
    /**
@@ -171,13 +212,15 @@ public class IssueTokenDialog extends Dialog
       final NXCSession session = Registry.getSession();
       final String d = description.getText().trim();
       final int v = (int)validFor;
+      final int scopeIndex = scope.getSelectionIndex();
+      final String s = (scopeIndex > 0) ? scopes.get(scopeIndex - 1) : null;
       new Job(i18n.tr("Issuing authentication token"), null) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
             try
             {
-               final AuthenticationToken t = session.requestAuthenticationToken(true, v, d, userId);
+               final AuthenticationToken t = session.requestAuthenticationToken(true, v, d, userId, false, s);
                runInUIThread(() -> {
                   token.setText(t.getValue());
                   getButton(IDialogConstants.OK_ID).dispose();

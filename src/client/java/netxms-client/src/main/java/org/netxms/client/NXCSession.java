@@ -3044,12 +3044,41 @@ public class NXCSession
    public AuthenticationToken requestAuthenticationToken(boolean persistent, int validFor, String description, int userId,
          boolean singleUse) throws IOException, NXCException
    {
+      return requestAuthenticationToken(persistent, validFor, description, userId, singleUse, null);
+   }
+
+   /**
+    * Request new authentication token from server.
+    *
+    * @param persistent true to request persistent token
+    * @param validFor token validity time in seconds; must be greater than 0. For a persistent token the resulting expiration
+    *           time must not be later than 2038-01-19T03:14:07Z, because server stores it in a 32-bit database column.
+    * @param description optional token description (can be null); limited to 127 characters, because server stores a persistent
+    *           token in a fixed size database column and applies the same limit to all token types
+    * @param userId user ID to issue token for (0 to indicate currently logged in user)
+    * @param singleUse true to request single-use token, which is destroyed by the login it authenticates. Cannot be combined with
+    *           persistent token request or with scope.
+    * @param scope web API scope to restrict token to (null or empty string for unrestricted token). Token restricted to a scope is
+    *           accepted only by web API routes of that scope and cannot be used for client login. Available scopes can be
+    *           retrieved with {@link #getAuthenticationTokenScopes()}.
+    * @return issued authentication token, including its clear-text value
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (INVALID_ARGUMENT if validity time or
+    *            description is out of range, single-use token is requested together with persistent one or with scope, or scope
+    *            is unknown, INVALID_USER_ID if token cannot be issued for given user, NOT_IMPLEMENTED if single-use or scoped
+    *            token was requested from a server that does not support them)
+    */
+   public AuthenticationToken requestAuthenticationToken(boolean persistent, int validFor, String description, int userId,
+         boolean singleUse, String scope) throws IOException, NXCException
+   {
       NXCPMessage request = newMessage(NXCPCodes.CMD_REQUEST_AUTH_TOKEN);
       request.setField(NXCPCodes.VID_PERSISTENT, persistent);
       request.setFieldInt32(NXCPCodes.VID_VALIDITY_TIME, validFor);
       request.setFieldInt32(NXCPCodes.VID_USER_ID, userId);
       request.setField(NXCPCodes.VID_DESCRIPTION, description);
       request.setField(NXCPCodes.VID_SINGLE_USE, singleUse);
+      if ((scope != null) && !scope.isEmpty())
+         request.setField(NXCPCodes.VID_AUTH_TOKEN_SCOPE, scope);
       sendMessage(request);
       NXCPMessage response = waitForRCC(request.getMessageId());
       AuthenticationToken token = new AuthenticationToken(response, NXCPCodes.VID_ELEMENT_LIST_BASE);
@@ -3061,7 +3090,32 @@ public class NXCSession
          logger.warn("Server issued reusable token in response to single-use token request");
          throw new NXCException(RCC.NOT_IMPLEMENTED);
       }
+
+      // Server not supporting scopes ignores the request and issues an unrestricted token, which must not be handed out
+      // in place of a restricted one. Only persistent tokens have ID and can be revoked, others expire on their own.
+      if ((scope != null) && !scope.isEmpty() && !scope.equals(token.getScope()))
+      {
+         logger.warn("Server issued token without requested scope");
+         if (token.getId() != 0)
+            revokeAuthenticationToken(token.getId());
+         throw new NXCException(RCC.NOT_IMPLEMENTED);
+      }
       return token;
+   }
+
+   /**
+    * Get list of web API scopes authentication token can be restricted to.
+    *
+    * @return list of available scopes
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<String> getAuthenticationTokenScopes() throws IOException, NXCException
+   {
+      NXCPMessage request = newMessage(NXCPCodes.CMD_GET_AUTH_TOKEN_SCOPES);
+      sendMessage(request);
+      NXCPMessage response = waitForRCC(request.getMessageId());
+      return response.getStringListFromFields(NXCPCodes.VID_ELEMENT_LIST_BASE, NXCPCodes.VID_NUM_ELEMENTS);
    }
 
    /**

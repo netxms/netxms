@@ -24,6 +24,16 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.46 to 71.47
+ */
+static bool H_UpgradeFromV46()
+{
+   CHK_EXEC(SQLQuery(L"ALTER TABLE auth_tokens ADD scope varchar(31)"));
+   CHK_EXEC(SetMinorSchemaVersion(47));
+   return true;
+}
+
+/**
  * Upgrade from 71.45 to 71.46
  */
 static bool H_UpgradeFromV45()
@@ -1435,6 +1445,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 46, 71, 47, H_UpgradeFromV46 },
    { 45, 71, 46, H_UpgradeFromV45 },
    { 44, 71, 45, H_UpgradeFromV44 },
    { 43, 71, 44, H_UpgradeFromV43 },

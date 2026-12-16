@@ -426,6 +426,7 @@ int H_UserSetPassword(Context *context);
 int H_UserTokens(Context *context);
 int H_UserTokenCreate(Context *context);
 int H_UserTokenDelete(Context *context);
+int H_TokenScopes(Context *context);
 int H_UserVariable(Context *context);
 int H_UserVariableDelete(Context *context);
 int H_UserVariables(Context *context);
@@ -1406,6 +1407,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/users/:user-id/tokens/:token-id")
       .DELETE(H_UserTokenDelete)
+      .build();
+   RouteBuilder("v1/token-scopes")
+      .GET(H_TokenScopes)
       .build();
    RouteBuilder("v1/users/:user-id/variables")
       .GET(H_UserVariables)

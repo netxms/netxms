@@ -16694,7 +16694,8 @@ paths:
             Invalid user ID, missing/invalid validFor, singleUse requested together with
             persistent (single-use tokens are memory-only and require "persistent": false),
             a description longer than 127 characters, or a persistent token with an expiration
-            time beyond 2038-01-19T03:14:07Z (neither fits the database columns)
+            time beyond 2038-01-19T03:14:07Z (neither fits the database columns), scope that is
+            not declared by any route, or scope requested together with singleUse
         '401':
           description: Unauthorized
         '403':
@@ -16741,6 +16742,29 @@ paths:
           description: Access denied (not self and no MANAGE_USERS right)
         '404':
           description: Token not found for this user
+      security:
+        - BearerAuth: []
+      tags:
+        - Users
+  /v1/token-scopes:
+    get:
+      operationId: getTokenScopes
+      summary: List authentication token scopes
+      description: |
+        List scopes an authentication token can be restricted to. Each scope is declared by one or
+        more routes, usually of an integration module (for example "oxidized" for the Oxidized node
+        source). A token restricted to a scope is accepted only by routes of that scope.
+      responses:
+        '200':
+          description: List of scope names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '401':
+          description: Unauthorized
       security:
         - BearerAuth: []
       tags:
@@ -20009,6 +20033,14 @@ components:
         description:
           type: string
           description: Human-readable token description.
+        scope:
+          type: string
+          nullable: true
+          description: |
+            Scope the token is restricted to, or null for an unrestricted token. A restricted token
+            is accepted only by routes that declare the same scope (other routes answer 403) and
+            cannot be used for NXCP login. Access to a route is still subject to the rights of the
+            user the token was issued for.
         issuingTime:
           type: integer
           description: Token issuing time (UNIX timestamp, seconds).
@@ -20080,6 +20112,15 @@ components:
             Optional human-readable token description, limited to 127 characters; a longer value
             is rejected with 400. The limit is the width of the database column a persistent token
             is stored in, and is applied to all token types.
+        scope:
+          type: string
+          description: |
+            Optional scope to restrict the token to (see GET /v1/token-scopes). A restricted token is
+            accepted only by routes that declare the same scope and cannot be used for NXCP login,
+            which makes it suitable for integration accounts: for example, a token with scope
+            "oxidized" lets Oxidized read its node list and nothing else. Access to a route is still
+            subject to the rights of the user the token is issued for. An unknown scope is rejected
+            with 400, and scope cannot be combined with singleUse.
     EventProcessingPolicyChain:
       type: object
       description: A rule chain. Chain 0 is the main chain, the entry point of event processing. Event processing enters another chain when a rule lists the chain's ID in `chainCalls`; a "stop processing" rule inside the chain ends processing of the event, otherwise evaluation continues after the calling rule.

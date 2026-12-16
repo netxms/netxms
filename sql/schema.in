@@ -104,6 +104,7 @@ CREATE TABLE auth_tokens
   expiration_time integer not null,
   description varchar(127) null,
   token_data char(64) not null,
+  scope varchar(31) null,
   PRIMARY KEY(id)
 ) TABLE_TYPE;
 

@@ -44,6 +44,12 @@
 #define MAX_TOKEN_DESCRIPTION_LENGTH  128
 
 /**
+ * Size of authentication token scope buffer, including terminating null character.
+ * Matches width of auth_tokens.scope database column and scope of web API routes.
+ */
+#define MAX_TOKEN_SCOPE_LENGTH  32
+
+/**
  * Authentication token types
  */
 enum class AuthenticationTokenType
@@ -130,6 +136,7 @@ struct NXCORE_EXPORTABLE AuthenticationTokenDescriptor
    time_t maxExpirationTime;  // Absolute maximum expiration time (cannot be extended beyond this)
    VolatileCounter claimed;   // Atomic claim guard for single-use tokens, 0 until consumed
    String description;
+   char scope[MAX_TOKEN_SCOPE_LENGTH];  // Web API scope the token is restricted to (empty for unrestricted token)
 
    /**
     * Create new token
@@ -139,9 +146,11 @@ struct NXCORE_EXPORTABLE AuthenticationTokenDescriptor
     * @param _type Token type (ephemeral, persistent, service, or single-use)
     * @param _description Optional description
     * @param maxLifetime Maximum absolute lifetime in seconds (0 = no limit, only for non-persistent tokens)
+    * @param _scope Web API scope the token is restricted to (nullptr or empty string for unrestricted token)
     */
-   AuthenticationTokenDescriptor(uint32_t uid, uint32_t validFor, AuthenticationTokenType _type, const wchar_t *_description, uint32_t maxLifetime = 0) : description(_description)
+   AuthenticationTokenDescriptor(uint32_t uid, uint32_t validFor, AuthenticationTokenType _type, const wchar_t *_description, uint32_t maxLifetime, const char *_scope) : description(_description)
    {
+      strlcpy(scope, CHECK_NULL_EX_A(_scope), sizeof(scope));
       BYTE bytes[USER_AUTHENTICATION_TOKEN_LENGTH];
       GenerateRandomBytes(bytes, USER_AUTHENTICATION_TOKEN_LENGTH);
       token = UserAuthenticationToken(bytes);
@@ -180,6 +189,8 @@ struct NXCORE_EXPORTABLE AuthenticationTokenDescriptor
     */
    AuthenticationTokenDescriptor(DB_RESULT hResult, int row) : description(DBGetFieldAsString(hResult, row, 4))
    {
+      scope[0] = 0;  // not set by all drivers for NULL value
+      DBGetFieldUTF8(hResult, row, 6, scope, sizeof(scope));
       tokenId = DBGetFieldUInt32(hResult, row, 0);
       userId = DBGetFieldUInt32(hResult, row, 1);
       type = AuthenticationTokenType::PERSISTENT;
@@ -228,6 +239,7 @@ struct NXCORE_EXPORTABLE AuthenticationTokenDescriptor
       msg->setFieldFromTime(baseId + 6, expirationTime);
       msg->setField(baseId + 7, type == AuthenticationTokenType::SERVICE);
       msg->setField(baseId + 8, type == AuthenticationTokenType::SINGLE_USE);
+      msg->setFieldFromUtf8String(baseId + 9, scope);
    }
 
    /**
@@ -253,6 +265,7 @@ struct NXCORE_EXPORTABLE AuthenticationTokenDescriptor
       json_object_set_new(root, "service", json_boolean(type == AuthenticationTokenType::SERVICE));
       json_object_set_new(root, "singleUse", json_boolean(type == AuthenticationTokenType::SINGLE_USE));
       json_object_set_new(root, "description", json_string_t(description.cstr()));
+      json_object_set_new(root, "scope", (scope[0] != 0) ? json_string(scope) : json_null());
       json_object_set_new(root, "issuingTime", json_integer(static_cast<json_int_t>(issuingTime)));
       json_object_set_new(root, "expirationTime", json_integer(static_cast<json_int_t>(expirationTime)));
       return root;

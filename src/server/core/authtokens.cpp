@@ -95,13 +95,57 @@ UserAuthenticationToken UserAuthenticationToken::parseA(const char *s)
 static SynchronizedSharedHashMap<UserAuthenticationTokenHash, AuthenticationTokenDescriptor> s_tokens;
 
 /**
+ * Scopes declared by registered web API routes
+ */
+static StringSet s_scopes;
+static Mutex s_scopesLock;
+
+/**
+ * Register authentication token scope. Called for each web API route that has a scope.
+ */
+void RegisterAuthenticationTokenScope(const char *scope)
+{
+   LockGuard lockGuard(s_scopesLock);
+   s_scopes.addPreallocated(WideStringFromUTF8String(scope));
+}
+
+/**
+ * Check if given authentication token scope is declared by at least one registered web API route
+ */
+bool NXCORE_EXPORTABLE IsAuthenticationTokenScopeRegistered(const char *scope)
+{
+   wchar_t *s = WideStringFromUTF8String(scope);
+   s_scopesLock.lock();
+   bool registered = s_scopes.contains(s);
+   s_scopesLock.unlock();
+   MemFree(s);
+   return registered;
+}
+
+/**
+ * Get list of authentication token scopes declared by registered web API routes
+ */
+StringList NXCORE_EXPORTABLE GetAuthenticationTokenScopes()
+{
+   StringList scopes;
+   LockGuard lockGuard(s_scopesLock);
+   s_scopes.forEach(
+      [&scopes] (const wchar_t *scope) -> bool
+      {
+         scopes.add(scope);
+         return true;
+      });
+   return scopes;
+}
+
+/**
  * Load persistent tokens
  */
 void LoadAuthenticationTokens()
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
-   DB_RESULT hResult = DBSelect(hdb, _T("SELECT id,user_id,issuing_time,expiration_time,description,token_data FROM auth_tokens"));
+   DB_RESULT hResult = DBSelect(hdb, _T("SELECT id,user_id,issuing_time,expiration_time,description,token_data,scope FROM auth_tokens"));
    if (hResult != nullptr)
    {
       int count = DBGetNumRows(hResult);
@@ -142,10 +186,12 @@ const wchar_t NXCORE_EXPORTABLE *AuthenticationTokenTypeName(AuthenticationToken
  * @param type Token type (ephemeral, persistent, service, or single-use)
  * @param description Optional description
  * @param maxLifetime Maximum absolute lifetime in seconds (0 = use configured default for ephemeral, no limit for persistent)
+ * @param scope Web API scope the token is restricted to (nullptr or empty string for unrestricted token). Callers that take
+ *        scope from a request check it with IsAuthenticationTokenScopeRegistered() first.
  * @return descriptor of the issued token, or nullptr if the token cannot be issued (user ID refers to a group or to an
  *         unknown user, or a persistent token would be issued already expired). Callers must check the returned pointer.
  */
-shared_ptr<AuthenticationTokenDescriptor> NXCORE_EXPORTABLE IssueAuthenticationToken(uint32_t userId, uint32_t validFor, AuthenticationTokenType type, const wchar_t *description, uint32_t maxLifetime)
+shared_ptr<AuthenticationTokenDescriptor> NXCORE_EXPORTABLE IssueAuthenticationToken(uint32_t userId, uint32_t validFor, AuthenticationTokenType type, const wchar_t *description, uint32_t maxLifetime, const char *scope)
 {
    wchar_t userName[MAX_USER_NAME];
    if ((userId & GROUP_FLAG) || ResolveUserId(userId, userName) == nullptr)
@@ -161,7 +207,7 @@ shared_ptr<AuthenticationTokenDescriptor> NXCORE_EXPORTABLE IssueAuthenticationT
       effectiveMaxLifetime = GetAuthTokenMaxLifetime();
    }
 
-   auto descriptor = make_shared<AuthenticationTokenDescriptor>(userId, validFor, type, description, effectiveMaxLifetime);
+   auto descriptor = make_shared<AuthenticationTokenDescriptor>(userId, validFor, type, description, effectiveMaxLifetime, scope);
 
    // Expiration time of a persistent token is stored in 32-bit database column and is clamped to
    // MAX_PERSISTENT_TOKEN_EXPIRATION_TIME, so past that point any persistent token would be issued
@@ -187,7 +233,7 @@ shared_ptr<AuthenticationTokenDescriptor> NXCORE_EXPORTABLE IssueAuthenticationT
       nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("New persistent authentication token issued for user %s [%u]"), userName, userId);
 
       DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-      DB_STATEMENT hStmt = DBPrepare(hdb, _T("INSERT INTO auth_tokens (id,user_id,issuing_time,expiration_time,description,token_data) VALUES (?,?,?,?,?,?)"));
+      DB_STATEMENT hStmt = DBPrepare(hdb, _T("INSERT INTO auth_tokens (id,user_id,issuing_time,expiration_time,description,token_data,scope) VALUES (?,?,?,?,?,?,?)"));
       if (hStmt != nullptr)
       {
          TCHAR hashText[128];
@@ -197,6 +243,7 @@ shared_ptr<AuthenticationTokenDescriptor> NXCORE_EXPORTABLE IssueAuthenticationT
          DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(descriptor->expirationTime));
          DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, descriptor->description, DB_BIND_STATIC);
          DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, BinToStr(descriptor->hash, SHA256_DIGEST_SIZE, hashText), DB_BIND_STATIC);
+         DBBind(hStmt, 7, DB_SQLTYPE_VARCHAR, DB_CTYPE_UTF8_STRING, descriptor->scope, DB_BIND_STATIC);
          if (!DBExecute(hStmt))
          {
             nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Failed to save persistent authentication token [%u] for user [%u] to database"), descriptor->tokenId, descriptor->userId);
@@ -308,10 +355,12 @@ void NXCORE_EXPORTABLE RevokeAuthenticationTokensForUser(uint32_t userId)
  * @param validFor If non-zero, extend token expiration by this many seconds
  * @param expiresAt Output: token expiration time (for warning header calculation)
  * @param maxExpiresAt Output: maximum token expiration time (0 if no limit)
+ * @param scope Output: web API scope the token is restricted to (empty string for unrestricted token), buffer must be at
+ *        least MAX_TOKEN_SCOPE_LENGTH characters
  * @return true if token is valid
  */
 static bool ProcessAuthenticationToken(const UserAuthenticationToken& token, bool consuming, uint32_t *userId,
-   AuthenticationTokenType *tokenType, uint32_t validFor, time_t *expiresAt, time_t *maxExpiresAt)
+   AuthenticationTokenType *tokenType, uint32_t validFor, time_t *expiresAt, time_t *maxExpiresAt, char *scope)
 {
    UserAuthenticationTokenHash hash;
    CalculateSHA256Hash(token.value(), USER_AUTHENTICATION_TOKEN_LENGTH, hash);
@@ -339,6 +388,15 @@ static bool ProcessAuthenticationToken(const UserAuthenticationToken& token, boo
       nxlog_debug_tag(DEBUG_TAG, 4, _T("User authentication token [%u] \"%s\" has expired"), descriptor->tokenId, token.toMaskedString().cstr());
       if (descriptor->type == AuthenticationTokenType::PERSISTENT)
          DeleteAuthenticationTokenFromDB(descriptor->tokenId);
+      return false;
+   }
+
+   // Token restricted to web API scope does not authenticate client session login: such login would give
+   // full access with the rights of token owner instead of access to the routes of that scope
+   if (consuming && (descriptor->scope[0] != 0))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Authentication token [%u] \"%s\" restricted to web API scope \"%hs\" presented at client login",
+         descriptor->tokenId, token.toMaskedString().cstr(), descriptor->scope);
       return false;
    }
 
@@ -379,6 +437,8 @@ static bool ProcessAuthenticationToken(const UserAuthenticationToken& token, boo
       *expiresAt = descriptor->expirationTime;
    if (maxExpiresAt != nullptr)
       *maxExpiresAt = descriptor->maxExpirationTime;
+   if (scope != nullptr)
+      strlcpy(scope, descriptor->scope, MAX_TOKEN_SCOPE_LENGTH);
    return true;
 }
 
@@ -386,9 +446,9 @@ static bool ProcessAuthenticationToken(const UserAuthenticationToken& token, boo
  * Validate authentication token. Never consumes the token, and always rejects single-use tokens -
  * those can only be spent by ConsumeAuthenticationToken().
  */
-bool NXCORE_EXPORTABLE ValidateAuthenticationToken(const UserAuthenticationToken& token, uint32_t *userId, uint32_t validFor, time_t *expiresAt, time_t *maxExpiresAt)
+bool NXCORE_EXPORTABLE ValidateAuthenticationToken(const UserAuthenticationToken& token, uint32_t *userId, uint32_t validFor, time_t *expiresAt, time_t *maxExpiresAt, char *scope)
 {
-   return ProcessAuthenticationToken(token, false, userId, nullptr, validFor, expiresAt, maxExpiresAt);
+   return ProcessAuthenticationToken(token, false, userId, nullptr, validFor, expiresAt, maxExpiresAt, scope);
 }
 
 /**
@@ -400,7 +460,7 @@ bool NXCORE_EXPORTABLE ValidateAuthenticationToken(const UserAuthenticationToken
  */
 bool NXCORE_EXPORTABLE ConsumeAuthenticationToken(const UserAuthenticationToken& token, uint32_t *userId, AuthenticationTokenType *tokenType)
 {
-   return ProcessAuthenticationToken(token, true, userId, tokenType, 0, nullptr, nullptr);
+   return ProcessAuthenticationToken(token, true, userId, tokenType, 0, nullptr, nullptr, nullptr);
 }
 
 /**
@@ -476,18 +536,18 @@ json_t NXCORE_EXPORTABLE *AuthenticationTokensToJson(uint32_t userId)
  */
 void ShowAuthenticationTokens(ServerConsole *console)
 {
-   console->printf(L" %-10s | %-10s | %-12s | %-6s | %-24s | %s\n", L"ID", L"Type", L"Token", L"UID", L"User name", L"Expires at");
-   console->printf(L"------------+------------+--------------+--------+--------------------------+----------------------\n");
+   console->printf(L" %-10s | %-10s | %-12s | %-6s | %-24s | %-20s | %s\n", L"ID", L"Type", L"Token", L"UID", L"User name", L"Expires at", L"Scope");
+   console->printf(L"------------+------------+--------------+--------+--------------------------+----------------------+----------------\n");
    s_tokens.forEach(
       [console] (const UserAuthenticationTokenHash& key, const shared_ptr<AuthenticationTokenDescriptor>& descriptor) -> EnumerationCallbackResult
       {
          wchar_t userName[MAX_USER_NAME];
-         console->printf(L" %10u | %-10s | %-12s | %6u | %-24s | %s\n",
+         console->printf(L" %10u | %-10s | %-12s | %6u | %-24s | %-20s | %hs\n",
             descriptor->tokenId,
             AuthenticationTokenTypeName(descriptor->type),
             descriptor->maskedValueText(),
             descriptor->userId, ResolveUserId(descriptor->userId, userName, true),
-            FormatTimestamp(descriptor->expirationTime).cstr());
+            FormatTimestamp(descriptor->expirationTime).cstr(), descriptor->scope);
          return _CONTINUE;
       });
 }

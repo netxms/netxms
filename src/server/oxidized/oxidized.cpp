@@ -333,7 +333,7 @@ static bool OxidizedInitializeModule(Config *config)
 
    RouteBuilder("oxidized/nodes")
       .GET(H_OxidizedNodes)
-      .scope("oxydized")
+      .scope("oxidized")
       .build();
 
    nxlog_debug_tag(DEBUG_TAG, 2, L"Oxidized integration module version " NETXMS_VERSION_STRING L" initialized");

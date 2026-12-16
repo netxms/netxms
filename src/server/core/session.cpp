@@ -1204,6 +1204,9 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_GET_AUTH_TOKENS:
          getAuthTokens(*request);
          break;
+      case CMD_GET_AUTH_TOKEN_SCOPES:
+         getAuthTokenScopes(*request);
+         break;
       case CMD_REVOKE_AUTH_TOKEN:
          revokeAuthToken(*request);
          break;
@@ -3286,6 +3289,8 @@ void ClientSession::issueAuthToken(const NXCPMessage& request)
       bool singleUse = request.getFieldAsBoolean(VID_SINGLE_USE);
       uint32_t validityTime = request.getFieldAsUInt32(VID_VALIDITY_TIME);
       wchar_t *description = request.getFieldAsString(VID_DESCRIPTION);
+      char scope[MAX_TOKEN_SCOPE_LENGTH];
+      request.getFieldAsUtf8String(VID_AUTH_TOKEN_SCOPE, scope, sizeof(scope));
 
       uint32_t rcc;
       if (persistent && singleUse)
@@ -3315,12 +3320,23 @@ void ClientSession::issueAuthToken(const NXCPMessage& request)
          debugPrintf(4, L"issueAuthToken: rejected request for user [%u] (description is longer than %d characters)", userId, MAX_TOKEN_DESCRIPTION_LENGTH - 1);
          rcc = RCC_INVALID_ARGUMENT;
       }
+      else if ((scope[0] != 0) && singleUse)
+      {
+         // Single-use token is spent by client login, which does not accept tokens restricted to a scope
+         debugPrintf(4, L"issueAuthToken: rejected request for user [%u] (single-use token cannot be restricted to a scope)", userId);
+         rcc = RCC_INVALID_ARGUMENT;
+      }
+      else if ((scope[0] != 0) && !IsAuthenticationTokenScopeRegistered(scope))
+      {
+         debugPrintf(4, L"issueAuthToken: rejected request for user [%u] (unknown scope \"%hs\")", userId, scope);
+         rcc = RCC_INVALID_ARGUMENT;
+      }
       else
       {
          AuthenticationTokenType type = persistent ? AuthenticationTokenType::PERSISTENT :
             (singleUse ? AuthenticationTokenType::SINGLE_USE :
                (((userId == m_userId) && keepsOtherSessions()) ? AuthenticationTokenType::SERVICE : AuthenticationTokenType::EPHEMERAL));
-         shared_ptr<AuthenticationTokenDescriptor> token = IssueAuthenticationToken(userId, validityTime, type, CHECK_NULL_EX(description), 0);
+         shared_ptr<AuthenticationTokenDescriptor> token = IssueAuthenticationToken(userId, validityTime, type, CHECK_NULL_EX(description), 0, scope);
          if (token != nullptr)
          {
             // Clear-text value is returned here and nowhere else, and is dropped from the
@@ -3338,12 +3354,13 @@ void ClientSession::issueAuthToken(const NXCPMessage& request)
             if (userId != m_userId)
             {
                TCHAR buffer[MAX_USER_NAME];
-               writeAuditLog(AUDIT_SECURITY, true, 0, L"Issued %s authentication token for user %s [%u] (description: %s)",
-                  tokenTypeName, ResolveUserId(userId, buffer, true), userId, CHECK_NULL_EX(description));
+               writeAuditLog(AUDIT_SECURITY, true, 0, L"Issued %s authentication token for user %s [%u] (description: %s, scope: %hs)",
+                  tokenTypeName, ResolveUserId(userId, buffer, true), userId, CHECK_NULL_EX(description), (scope[0] != 0) ? scope : "none");
             }
-            else if (persistent || singleUse)
+            else if (persistent || singleUse || (scope[0] != 0))
             {
-               writeAuditLog(AUDIT_SECURITY, true, 0, L"Issued %s authentication token for itself (description: %s)", tokenTypeName, CHECK_NULL_EX(description));
+               writeAuditLog(AUDIT_SECURITY, true, 0, L"Issued %s authentication token for itself (description: %s, scope: %hs)",
+                  tokenTypeName, CHECK_NULL_EX(description), (scope[0] != 0) ? scope : "none");
             }
          }
          else
@@ -3405,6 +3422,17 @@ void ClientSession::getAuthTokens(const NXCPMessage& request)
       writeAuditLog(AUDIT_SECURITY, false, 0, _T("Access denied on reading list of authentication tokens for user %s [%u]"), ResolveUserId(userId, buffer, true), userId);
       response.setField(VID_RCC, RCC_ACCESS_DENIED);
    }
+   sendMessage(response);
+}
+
+/**
+ * Get list of scopes authentication token can be restricted to
+ */
+void ClientSession::getAuthTokenScopes(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   GetAuthenticationTokenScopes().fillMessage(&response, VID_ELEMENT_LIST_BASE, VID_NUM_ELEMENTS);
+   response.setField(VID_RCC, RCC_SUCCESS);
    sendMessage(response);
 }
 

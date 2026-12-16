@@ -686,6 +686,7 @@ private:
    void issueAuthToken(const NXCPMessage& request);
    void revokeAuthToken(const NXCPMessage& request);
    void getAuthTokens(const NXCPMessage& request);
+   void getAuthTokenScopes(const NXCPMessage& request);
 
    unique_ptr<SharedObjectArray<DCObject>> resolveDCOsByRegex(uint32_t objectId, const TCHAR *objectNameRegex, const TCHAR *dciRegex, bool searchByName);
 

@@ -369,7 +369,7 @@ int H_UserTokens(Context *context)
 /**
  * Handler for POST /v1/users/:user-id/tokens
  * Issues a new authentication token for the user. Body:
- * { "validFor": <seconds>, "persistent": bool, "singleUse": bool, "description": "..." }.
+ * { "validFor": <seconds>, "persistent": bool, "singleUse": bool, "description": "...", "scope": "..." }.
  * The clear-text token value is returned in this response and, while the token is
  * still held in memory, in subsequent listings.
  */
@@ -428,9 +428,27 @@ int H_UserTokenCreate(Context *context)
       return 400;
    }
 
+   const char *scope = json_object_get_string_utf8(request, "scope", "");
+   if (*scope != 0)
+   {
+      if (singleUse)
+      {
+         // Single-use token is spent by client login, which does not accept tokens restricted to a scope
+         MemFree(description);
+         context->setErrorResponse("Field \"scope\" cannot be set for single-use token");
+         return 400;
+      }
+      if ((strlen(scope) >= MAX_TOKEN_SCOPE_LENGTH) || !IsAuthenticationTokenScopeRegistered(scope))
+      {
+         MemFree(description);
+         context->setErrorResponse("Field \"scope\" does not contain a known scope");
+         return 400;
+      }
+   }
+
    AuthenticationTokenType type = persistent ? AuthenticationTokenType::PERSISTENT :
       (singleUse ? AuthenticationTokenType::SINGLE_USE : AuthenticationTokenType::EPHEMERAL);
-   shared_ptr<AuthenticationTokenDescriptor> token = IssueAuthenticationToken(userId, validFor, type, description, 0);
+   shared_ptr<AuthenticationTokenDescriptor> token = IssueAuthenticationToken(userId, validFor, type, description, 0, scope);
    MemFree(description);
    if (token == nullptr)
    {
@@ -438,8 +456,8 @@ int H_UserTokenCreate(Context *context)
       return 404;
    }
 
-   context->writeAuditLog(AUDIT_SECURITY, true, 0, L"Issued %s authentication token [%u] for user [%u]",
-      AuthenticationTokenTypeName(type), token->tokenId, userId);
+   context->writeAuditLog(AUDIT_SECURITY, true, 0, L"Issued %s authentication token [%u] for user [%u] (scope: %hs)",
+      AuthenticationTokenTypeName(type), token->tokenId, userId, (*scope != 0) ? scope : "none");
 
    // Clear-text value is returned here and nowhere else, and is dropped from the
    // descriptor as soon as it is copied into the response document
@@ -448,6 +466,21 @@ int H_UserTokenCreate(Context *context)
    context->setResponseData(output);
    json_decref(output);
    return 201;
+}
+
+/**
+ * Handler for GET /v1/token-scopes
+ * Returns list of scopes authentication token can be restricted to (declared by registered routes).
+ */
+int H_TokenScopes(Context *context)
+{
+   json_t *output = json_array();
+   StringList scopes = GetAuthenticationTokenScopes();
+   for(int i = 0; i < scopes.size(); i++)
+      json_array_append_new(output, json_string_w(scopes.get(i)));
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
 }
 
 /**

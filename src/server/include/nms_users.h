@@ -634,17 +634,20 @@ const wchar_t NXCORE_EXPORTABLE *AuthenticationTokenTypeName(AuthenticationToken
  * Issue authentication token. Returns nullptr if token cannot be issued for given user.
  */
 shared_ptr<AuthenticationTokenDescriptor> NXCORE_EXPORTABLE IssueAuthenticationToken(uint32_t userId, uint32_t validFor,
-   AuthenticationTokenType type = AuthenticationTokenType::EPHEMERAL, const wchar_t *description = nullptr, uint32_t maxLifetime = 0);
+   AuthenticationTokenType type = AuthenticationTokenType::EPHEMERAL, const wchar_t *description = nullptr, uint32_t maxLifetime = 0,
+   const char *scope = nullptr);
 void NXCORE_EXPORTABLE RevokeAuthenticationToken(const UserAuthenticationToken& token);
 uint32_t NXCORE_EXPORTABLE RevokeAuthenticationToken(uint32_t tokenId, uint32_t userId = 0);
 void NXCORE_EXPORTABLE RevokeAuthenticationTokensForUser(uint32_t userId);
 
 /**
  * Validate authentication token. Never consumes the token, and always rejects single-use tokens -
- * those can only be spent by ConsumeAuthenticationToken().
+ * those can only be spent by ConsumeAuthenticationToken(). If scope is not null, web API scope the
+ * token is restricted to is copied there (empty string for unrestricted token); buffer must be at
+ * least MAX_TOKEN_SCOPE_LENGTH characters.
  */
 bool NXCORE_EXPORTABLE ValidateAuthenticationToken(const UserAuthenticationToken& token, uint32_t *userId,
-   uint32_t validFor = 0, time_t *expiresAt = nullptr, time_t *maxExpiresAt = nullptr);
+   uint32_t validFor = 0, time_t *expiresAt = nullptr, time_t *maxExpiresAt = nullptr, char *scope = nullptr);
 
 /**
  * Validate authentication token and consume it if it is single-use. This is the single designated spend
@@ -654,6 +657,9 @@ bool NXCORE_EXPORTABLE ValidateAuthenticationToken(const UserAuthenticationToken
 bool NXCORE_EXPORTABLE ConsumeAuthenticationToken(const UserAuthenticationToken& token, uint32_t *userId,
    AuthenticationTokenType *tokenType = nullptr);
 void AuthenticationTokensToMessage(uint32_t userId, NXCPMessage *msg);
+void RegisterAuthenticationTokenScope(const char *scope);
+bool NXCORE_EXPORTABLE IsAuthenticationTokenScopeRegistered(const char *scope);
+StringList NXCORE_EXPORTABLE GetAuthenticationTokenScopes();
 json_t NXCORE_EXPORTABLE *AuthenticationTokensToJson(uint32_t userId);
 
 unique_ptr<StringList> NXCORE_EXPORTABLE GetUserConfigured2FAMethods(uint32_t userId);
