@@ -32,11 +32,6 @@
 extern ThreadPool *g_dataCollectorThreadPool;
 
 /**
- * Names of all existing database tables (set only while LoadObjects() is running)
- */
-extern StringSet *g_objectLoadTableList;
-
-/**
  * Data collector worker
  */
 void DataCollector(const shared_ptr<DCObject>& dcObject);
@@ -55,6 +50,11 @@ void LockIDataWrites();
  * Unlock IDATA writes
  */
 void UnlockIDataWrites();
+
+/**
+ * Check for table existence
+ */
+bool IsDatabaseTableExist(const wchar_t *tableName);
 
 /**
  * Default constructor
@@ -320,14 +320,11 @@ bool DataCollectionTarget::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATE
    }
    DBFreeResult(hResult);
 
-   // Database handle passed to this method may point to cache database, so separate connection
-   // is needed for checking existence of performance data tables if list of tables is not available
-   DB_HANDLE hdb2 = (g_objectLoadTableList == nullptr) ? DBConnectionPoolAcquireConnection() : nullptr;
-   auto isTableExist = [hdb2, id] (const wchar_t *prefix) -> bool
+   auto isTableExist = [id] (const wchar_t *prefix) -> bool
    {
       wchar_t tableName[64];
       nx_swprintf(tableName, 64, L"%s_%u", prefix, id);
-      return (hdb2 != nullptr) ? (DBIsTableExist(hdb2, tableName) == DBIsTableExist_Found) : g_objectLoadTableList->contains(tableName);
+      return IsDatabaseTableExist(tableName);
    };
 
    if (isTableExist(L"idata_v5"))
@@ -351,8 +348,6 @@ bool DataCollectionTarget::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATE
          m_runtimeFlags |= ODF_HAS_IDATA_1D_TABLE;
    }
 
-   if (hdb2 != nullptr)
-      DBConnectionPoolReleaseConnection(hdb2);
    return true;
 }
 

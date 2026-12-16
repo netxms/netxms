@@ -1605,12 +1605,6 @@ uint32_t FindLocalMgmtNode()
 }
 
 /**
- * Names of all existing database tables in lower case. Set only while LoadObjects() is running,
- * and can be nullptr even then if list of tables cannot be retrieved.
- */
-StringSet *g_objectLoadTableList = nullptr;
-
-/**
  * Interval between object load progress messages (milliseconds)
  */
 #define OBJECT_LOAD_PROGRESS_INTERVAL  30000
@@ -1696,6 +1690,27 @@ void ExpandCommentMacrosTask(const shared_ptr<ScheduledTaskParameters> &paramete
          return _CONTINUE;
       });
    nxlog_debug_tag(_T("obj.comments"), 5, _T("Objects comments macros update complete"));
+}
+
+/**
+ * Names of all existing database tables in lower case. Set only while LoadObjects() is running,
+ * and can be nullptr even then if list of tables cannot be retrieved.
+ */
+static StringSet *s_startupTableNames = nullptr;
+
+/**
+ * Check for table existence. Table name must be in lower case. Uses list of tables read at the start of
+ * object load if available, otherwise queries main database (caller's handle may point to cache database
+ * during object load, so separate connection is used).
+ */
+bool IsDatabaseTableExist(const wchar_t *tableName)
+{
+   if (s_startupTableNames != nullptr)
+      return s_startupTableNames->contains(tableName);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool exists = (DBIsTableExist(hdb, tableName) == DBIsTableExist_Found);
+   DBConnectionPoolReleaseConnection(hdb);
+   return exists;
 }
 
 /**
@@ -1839,8 +1854,8 @@ bool LoadObjects()
    StringList *tables = DBGetTableList(mainDB);
    if (tables != nullptr)
    {
-      g_objectLoadTableList = new StringSet();
-      g_objectLoadTableList->addAll(tables);
+      s_startupTableNames = new StringSet();
+      s_startupTableNames->addAll(tables);
       delete tables;
    }
    else
@@ -2015,7 +2030,7 @@ bool LoadObjects()
 	// Load custom object classes provided by modules
    CALL_ALL_MODULES(pfLoadObjects, ());
 
-   delete_and_null(g_objectLoadTableList);
+   delete_and_null(s_startupTableNames);
 
    // Execute post-load hooks on objects
    nxlog_debug_tag(DEBUG_TAG_OBJECT_INIT, 2, _T("Executing post-load object hooks..."));
