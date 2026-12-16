@@ -126,20 +126,51 @@ static char *ReadProcCmdLine(pid_t pid)
 }
 
 /**
- * Reads process user name.
+ * Get user name by user ID
  */
-static bool ReadProcUser(uid_t uid, char *userName)
+bool GetUserNameById(uid_t uid, char *userName, size_t size)
 {
    passwd resultbuf;
-   char buffer[512];
-   passwd *userInfo;
-   getpwuid_r(uid, &resultbuf, buffer, sizeof(buffer), &userInfo);
-   if (userInfo != nullptr)
+   char buffer[1024];
+   passwd *userInfo = nullptr;
+   if ((getpwuid_r(uid, &resultbuf, buffer, sizeof(buffer), &userInfo) != 0) || (userInfo == nullptr))
+      return false;
+   strlcpy(userName, userInfo->pw_name, size);
+   return true;
+}
+
+/**
+ * Count virtual memory regions of process (entries in /proc/<pid>/map)
+ */
+static uint32_t CountProcessMemoryRegions(pid_t pid)
+{
+   char path[MAX_PATH];
+   snprintf(path, MAX_PATH, "/proc/%d/map", static_cast<int>(pid));
+   int fd = _open(path, O_RDONLY);
+   if (fd == -1)
+      return 0;
+
+   uint32_t count = 0;
+   prmap_t map[64];
+   bool done = false;
+   while(!done)
    {
-      strlcpy(userName, userInfo->pw_name, MAX_USER_NAME_LEN);
-      return true;
+      ssize_t bytes = _read(fd, map, sizeof(map));
+      if (bytes <= 0)
+         break;
+      int entries = static_cast<int>(bytes / sizeof(prmap_t));
+      for(int i = 0; i < entries; i++)
+      {
+         if (map[i].pr_size == 0)  // terminating entry
+         {
+            done = true;
+            break;
+         }
+         count++;
+      }
    }
-   return false;
+   _close(fd);
+   return count;
 }
 
 /**
@@ -284,7 +315,7 @@ static bool MatchProcess(PROCENTRY *proc, const char *processNameFilter, const c
    if (userNameFilter != nullptr && *userNameFilter != 0)
    {
       char userName[MAX_USER_NAME_LEN];
-      if (!ReadProcUser(proc->pi_uid, userName) || !RegexpMatchA(userName, userNameFilter, true))
+      if (!GetUserNameById(proc->pi_uid, userName, sizeof(userName)) || !RegexpMatchA(userName, userNameFilter, true))
          return false;
    }
    // Cmd line filter
@@ -428,6 +459,12 @@ LONG H_ProcessInfo(const TCHAR *metric, const TCHAR *arg, TCHAR *value, Abstract
             case PROCINFO_PF:
                currValue = pList[i].pi_majflt + pList[i].pi_minflt;
                break;
+            case PROCINFO_PRIVATE_RSS:
+               currValue = pList[i].pi_drss * getpagesize();
+               break;
+            case PROCINFO_VMREGIONS:
+               currValue = CountProcessMemoryRegions(pList[i].pi_pid);
+               break;
             case PROCINFO_RSS:
                currValue = (pList[i].pi_drss + pList[i].pi_trss) * getpagesize();
                break;
@@ -522,13 +559,13 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
          value->setPreallocated(1, WideStringFromMBString(procs[i].pi_comm));
 
          char userName[MAX_USER_NAME_LEN];
-         if (!ReadProcUser(procs[i].pi_uid, userName))
+         if (!GetUserNameById(procs[i].pi_uid, userName, sizeof(userName)))
             *userName = 0;
          value->setPreallocated(2, WideStringFromMBString(userName));
 #else
          value->set(1, procs[i].pi_comm);
          char userName[MAX_USER_NAME_LEN];
-         if (!ReadProcUser(procs[i].pi_uid, userName))
+         if (!GetUserNameById(procs[i].pi_uid, userName, sizeof(userName)))
             *userName = 0;
          value->set(2, userName);
 #endif

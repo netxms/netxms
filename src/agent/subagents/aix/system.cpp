@@ -26,6 +26,7 @@
 #include <sys/ipc.h>
 #include <sys/msg.h>
 #include <utmp.h>
+#include <utmpx.h>
 
 /**
  * Handler for System.Uname parameter
@@ -180,6 +181,19 @@ LONG H_VirtualMemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value,
 			case MEMINFO_VIRTUAL_TOTAL:
 				ret_uint64(value, memStats.virt_total * 4096);
 				break;
+         case MEMINFO_VIRTUAL_AVAILABLE:
+         case MEMINFO_VIRTUAL_AVAILABLE_PERC:
+         {
+            struct vminfo vmi;
+            if (vmgetinfo(&vmi, VMINFO, sizeof(struct vminfo)) != 0)
+               return SYSINFO_RC_ERROR;
+            uint64_t available = vmi.memavailable + memStats.pgsp_free * 4096;
+            if (CAST_FROM_POINTER(pArg, int) == MEMINFO_VIRTUAL_AVAILABLE)
+               ret_uint64(value, available);
+            else
+               ret_double(value, (memStats.virt_total > 0) ? static_cast<double>(available) * 100.0 / (static_cast<double>(memStats.virt_total) * 4096) : 0, 2);
+            break;
+         }
          default:
             return SYSINFO_RC_UNSUPPORTED;
 		}
@@ -387,4 +401,195 @@ LONG H_OSServicePack(const TCHAR* cmd, const TCHAR* arg, TCHAR* value, AbstractC
    }
    ret_utf8string(value, s_osLevel);
    return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.IsVirtual parameter. AIX always runs in a logical partition under PowerVM hypervisor
+ * on current POWER systems.
+ */
+LONG H_IsVirtual(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   perfstat_partition_total_t lparstats;
+   if (perfstat_partition_total(nullptr, &lparstats, sizeof(perfstat_partition_total_t), 1) != 1)
+      return SYSINFO_RC_ERROR;
+   ret_int(value, lparstats.type.b.lpar_enabled ? VTYPE_FULL : VTYPE_NONE);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Hypervisor.Type parameter
+ */
+LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   perfstat_partition_total_t lparstats;
+   if (perfstat_partition_total(nullptr, &lparstats, sizeof(perfstat_partition_total_t), 1) != 1)
+      return SYSINFO_RC_ERROR;
+   if (!lparstats.type.b.lpar_enabled)
+      return SYSINFO_RC_UNSUPPORTED;
+   ret_string(value, _T("PowerVM"));
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Hypervisor.Version parameter (system firmware level)
+ */
+LONG H_HypervisorVersion(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   char buffer[MAX_RESULT_LENGTH];
+   if (!ODMReadSysDeviceAttribute("fwversion", buffer, sizeof(buffer)))
+      return SYSINFO_RC_UNSUPPORTED;
+   ret_mbstring(value, !strncmp(buffer, "IBM,", 4) ? &buffer[4] : buffer);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * User session information
+ */
+struct UserSessionInfo
+{
+   uint32_t id;   // utmpx ut_pid
+   char user[64];
+   char terminal[64];
+   char remoteHost[256];
+   time_t loginTime;
+};
+
+/**
+ * Read user sessions from utmpx database
+ */
+static void ReadUserSessions(StructArray<UserSessionInfo> *sessions)
+{
+   // utmpx functions use static state, so access is serialized
+   static Mutex utmpLock(MutexType::FAST);
+   LockGuard lockGuard(utmpLock);
+
+   setutxent();
+   struct utmpx *rec;
+   while((rec = getutxent()) != nullptr)
+   {
+      if (rec->ut_type != USER_PROCESS)
+         continue;
+
+      UserSessionInfo *info = sessions->addPlaceholder();
+      info->id = static_cast<uint32_t>(rec->ut_pid);
+      strlcpy(info->user, rec->ut_user, std::min(sizeof(info->user), sizeof(rec->ut_user) + 1));
+      strlcpy(info->terminal, rec->ut_line, std::min(sizeof(info->terminal), sizeof(rec->ut_line) + 1));
+      strlcpy(info->remoteHost, rec->ut_host, std::min(sizeof(info->remoteHost), sizeof(rec->ut_host) + 1));
+      info->loginTime = rec->ut_tv.tv_sec;
+   }
+   endutxent();
+}
+
+/**
+ * Handler for System.ConnectedUsers parameter
+ */
+LONG H_ConnectedUsers(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+   ret_int(value, sessions.size());
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.ActiveUserSessions list
+ */
+LONG H_UserSessionList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+   for(int i = 0; i < sessions.size(); i++)
+   {
+      const UserSessionInfo *s = sessions.get(i);
+      TCHAR buffer[1024];
+      _sntprintf(buffer, 1024, _T("\"%hs\" \"%hs\" \"%hs\""), s->user, s->terminal, s->remoteHost);
+      value->add(buffer);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.ActiveUserSessions table
+ */
+LONG H_UserSessionTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+
+   value->addColumn(_T("ID"), DCI_DT_UINT, _T("ID"), true);
+   value->addColumn(_T("USER_NAME"), DCI_DT_STRING, _T("User name"));
+   value->addColumn(_T("TERMINAL"), DCI_DT_STRING, _T("Terminal"));
+   value->addColumn(_T("STATE"), DCI_DT_STRING, _T("State"));
+   value->addColumn(_T("CLIENT_NAME"), DCI_DT_STRING, _T("Client name"));
+   value->addColumn(_T("CLIENT_ADDRESS"), DCI_DT_STRING, _T("Client address"));
+   value->addColumn(_T("CLIENT_DISPLAY"), DCI_DT_STRING, _T("Client display"));
+   value->addColumn(_T("CONNECT_TIMESTAMP"), DCI_DT_UINT64, _T("Connect time"));
+   value->addColumn(_T("LOGON_TIMESTAMP"), DCI_DT_UINT64, _T("Logon time"));
+   value->addColumn(_T("IDLE_TIME"), DCI_DT_UINT, _T("Idle for"));
+
+   for(int i = 0; i < sessions.size(); i++)
+   {
+      const UserSessionInfo *s = sessions.get(i);
+      value->addRow();
+      value->set(0, s->id);
+      value->set(1, s->user);
+      value->set(2, s->terminal);
+      value->set(3, _T("Active"));
+      value->set(4, s->remoteHost);
+
+      InetAddress addr = InetAddress::parse(s->remoteHost);
+      if (addr.isValid())
+         value->set(5, addr.toString());
+
+      value->set(8, static_cast<int64_t>(s->loginTime));
+
+      if (s->terminal[0] != 0)
+      {
+         char tty[128];
+         snprintf(tty, sizeof(tty), "/dev/%s", s->terminal);
+         struct stat st;
+         if (stat(tty, &st) == 0)
+            value->set(9, static_cast<int64_t>(time(nullptr) - st.st_atime));
+      }
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Shutdown/restart thread. Command is executed after short delay to allow sending response to server.
+ */
+static void ShutdownThread(const TCHAR *command)
+{
+   nxlog_write_tag(NXLOG_INFO, AIX_DEBUG_TAG, _T("Executing system shutdown command \"%s\" in 2 seconds"), command);
+   ThreadSleep(2);
+   if (!ProcessExecutor::execute(command))
+      nxlog_write_tag(NXLOG_ERROR, AIX_DEBUG_TAG, _T("Cannot execute system shutdown command \"%s\""), command);
+}
+
+/**
+ * Handler for System.Restart, System.Shutdown, System.HardRestart, and System.HardShutdown actions.
+ * Hard variants (reboot -q, halt -q) do not stop running processes and do not run shutdown scripts.
+ */
+uint32_t H_SystemShutdown(const shared_ptr<ActionExecutionContext>& context)
+{
+   const TCHAR *command;
+   switch(*context->getData<TCHAR>())
+   {
+      case 'R':
+         command = _T("/usr/sbin/shutdown -Fr");
+         break;
+      case 'S':
+         command = _T("/usr/sbin/shutdown -F");
+         break;
+      case 'r':
+         command = _T("/usr/sbin/reboot -q");
+         break;
+      case 's':
+         command = _T("/usr/sbin/halt -q");
+         break;
+      default:
+         return ERR_BAD_ARGUMENTS;
+   }
+   ThreadCreate(ShutdownThread, command);
+   return ERR_SUCCESS;
 }

@@ -56,6 +56,11 @@ static perfstat_cpu_t *s_cpuStats;
 static int s_currentSlot = 0;
 static int s_maxCPU = 0;
 
+static uint64_t s_lastContextSwitches = 0;
+static uint64_t s_lastInterrupts = 0;
+static uint32_t s_contextSwitches = 0;   // per second
+static uint32_t s_interrupts = 0;        // per second
+
 /**
  * Calculate counter delta. Counter going backwards (CPU reconfiguration) gives 0.
  */
@@ -126,6 +131,15 @@ static void CpuUsageCollector()
    if (perfstat_cpu_total(nullptr, &cpuTotals, sizeof(perfstat_cpu_total_t), 1) == 1)
    {
       UpdateCpuUsage(0, cpuTotals.user, cpuTotals.sys, cpuTotals.idle, cpuTotals.wait);
+
+      uint64_t interrupts = cpuTotals.devintrs + cpuTotals.softintrs + cpuTotals.decrintrs;
+      if (s_lastContextSwitches != 0)
+      {
+         s_contextSwitches = static_cast<uint32_t>(CounterDelta(cpuTotals.pswitch, s_lastContextSwitches));
+         s_interrupts = static_cast<uint32_t>(CounterDelta(interrupts, s_lastInterrupts));
+      }
+      s_lastContextSwitches = cpuTotals.pswitch;
+      s_lastInterrupts = interrupts;
 
       perfstat_id_t firstcpu;
       strcpy(firstcpu.name, FIRST_CPU);
@@ -467,5 +481,65 @@ LONG H_CpuCount(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstrac
    if (perfstat_cpu_total(nullptr, &cpuTotals, sizeof(perfstat_cpu_total_t), 1) != 1)
       return SYSINFO_RC_ERROR;
    ret_uint(pValue, cpuTotals.ncpus);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.CPU.CountOnline and System.CPU.CountOffline parameters
+ */
+LONG H_CpuCountOnlineOffline(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   perfstat_cpu_total_t cpuTotals;
+   if (perfstat_cpu_total(nullptr, &cpuTotals, sizeof(perfstat_cpu_total_t), 1) != 1)
+      return SYSINFO_RC_ERROR;
+   if (*arg == _T('N'))   // online
+      ret_uint(value, cpuTotals.ncpus);
+   else
+      ret_uint(value, (cpuTotals.ncpus_cfg > cpuTotals.ncpus) ? cpuTotals.ncpus_cfg - cpuTotals.ncpus : 0);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.CPU.ContextSwitches and System.CPU.Interrupts parameters (per second)
+ */
+LONG H_CpuEventRate(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   LockGuard lockGuard(s_cpuUsageMutex);
+   ret_uint(value, (*arg == _T('C')) ? s_contextSwitches : s_interrupts);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.CPU.Model(*) and System.CPU.Frequency(*) parameters. All logical CPUs share same processor type and speed.
+ */
+LONG H_CpuInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   TCHAR buffer[64], *eptr;
+   if (!AgentGetParameterArg(param, 1, buffer, 64))
+      return SYSINFO_RC_UNSUPPORTED;
+   int cpu = _tcstol(buffer, &eptr, 0);
+   if ((*eptr != 0) || (cpu < 0))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   {
+      LockGuard lockGuard(s_cpuUsageMutex);
+      if ((cpu >= s_maxCPU) || !s_cpuOnline[cpu])
+         return SYSINFO_RC_NO_SUCH_INSTANCE;
+   }
+
+   perfstat_cpu_total_t cpuTotals;
+   if (perfstat_cpu_total(nullptr, &cpuTotals, sizeof(perfstat_cpu_total_t), 1) != 1)
+      return SYSINFO_RC_ERROR;
+
+   if (*arg == _T('F'))
+   {
+      // Frequency in MHz
+      uint64_t khz = cpuTotals.processorHZ / 1000;
+      _sntprintf(value, MAX_RESULT_LENGTH, _T("%u.%03u"), static_cast<uint32_t>(khz / 1000), static_cast<uint32_t>(khz % 1000));
+   }
+   else
+   {
+      ret_mbstring(value, cpuTotals.description);
+   }
    return SYSINFO_RC_SUCCESS;
 }

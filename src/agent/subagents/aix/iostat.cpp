@@ -294,6 +294,26 @@ static uint32_t CalculateAverageTime(const uint64_t *opcount, const uint64_t *ti
 }
 
 /**
+ * Calculate average wait time for reads or writes in milliseconds: average service time of operations of
+ * given type plus average queue time (queue time is not tracked separately for reads and writes)
+ */
+static uint32_t CalculateAverageWaitTime(const uint64_t *opcount, const uint64_t *serviceTime, const uint64_t *transfers, const uint64_t *queueTime)
+{
+   uint64_t ops = 0, svcTime = 0, xfers = 0, qTime = 0;
+   for(int i = 0; i < SAMPLE_COUNT; i++)
+   {
+      ops += opcount[i];
+      svcTime += serviceTime[i];
+      xfers += transfers[i];
+      qTime += queueTime[i];
+   }
+   if (ops == 0)
+      return 0;
+   uint64_t ns = svcTime / ops + ((xfers > 0) ? qTime / xfers : 0);
+   return static_cast<uint32_t>(ns / 1000000);
+}
+
+/**
  * Get disk busy percentage
  */
 static double GetDiskBusyPercentage(const DiskInfo *dev)
@@ -329,6 +349,12 @@ static LONG GetIOStatValue(const DiskInfo *dev, int metric, TCHAR *value)
          break;
       case IOSTAT_WAIT_TIME:
          ret_uint(value, CalculateAverageTime(dev->transfers, dev->queueTime, dev->readServiceTime, dev->writeServiceTime));
+         break;
+      case IOSTAT_READ_WAIT_TIME:
+         ret_uint(value, CalculateAverageWaitTime(dev->reads, dev->readServiceTime, dev->transfers, dev->queueTime));
+         break;
+      case IOSTAT_WRITE_WAIT_TIME:
+         ret_uint(value, CalculateAverageWaitTime(dev->writes, dev->writeServiceTime, dev->transfers, dev->queueTime));
          break;
       default:
          return SYSINFO_RC_UNSUPPORTED;
@@ -380,4 +406,19 @@ LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSes
       return SYSINFO_RC_SUCCESS;
    }
    return GetIOStatValue(dev, metric, value);
+}
+
+/**
+ * Handler for System.IO.Devices list
+ */
+LONG H_IODevices(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   LockGuard lockGuard(s_dataLock);
+   for(int i = 0; i < s_devices.size(); i++)
+   {
+      DiskInfo *d = s_devices.get(i);
+      if (d->present)
+         value->addMBString(d->name);
+   }
+   return SYSINFO_RC_SUCCESS;
 }

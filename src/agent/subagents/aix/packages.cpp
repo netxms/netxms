@@ -35,9 +35,10 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
    value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"), true);
    value->addColumn(_T("VERSION"), DCI_DT_STRING, _T("Version"), true);
    value->addColumn(_T("VENDOR"), DCI_DT_STRING, _T("Vendor"));
-   value->addColumn(_T("DATE"), DCI_DT_STRING, _T("Install Date"));
+   value->addColumn(_T("DATE"), DCI_DT_INT64, _T("Install Date"));
    value->addColumn(_T("URL"), DCI_DT_STRING, _T("URL"));
    value->addColumn(_T("DESCRIPTION"), DCI_DT_STRING, _T("Description"));
+   value->addColumn(_T("UNINSTALL_KEY"), DCI_DT_STRING, _T("Uninstall key"));
 
    const char *data[8];
    while(true)
@@ -84,12 +85,62 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
          value->addRow();
 
          // use name if product type is "RPM" and fileset name otherwise
-         value->set(0, *(data[6]) == 'R' ? data[0] : data[1]);
+         bool rpm = (*(data[6]) == 'R');
+         value->set(0, rpm ? data[0] : data[1]);
          value->set(1, data[2]);
          value->set(5, data[7]);
+
+         // uninstall key is "rpm:<full package name>" or "installp:<fileset>"
+         char key[256];
+         snprintf(key, sizeof(key), "%s:%s", rpm ? "rpm" : "installp", data[1]);
+         value->set(6, key);
       }
    }
    pclose(pipe);
 
    return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.UninstallProduct action. Argument is uninstall key from System.InstalledProducts table.
+ */
+uint32_t H_UninstallProduct(const shared_ptr<ActionExecutionContext>& context)
+{
+   if (!context->hasArgs())
+      return ERR_BAD_ARGUMENTS;
+
+   const TCHAR *uninstallKey = context->getArg(0);
+   if (uninstallKey == nullptr)
+      return ERR_BAD_ARGUMENTS;
+
+   const TCHAR *name;
+   StringBuffer command;
+   if (!_tcsncmp(uninstallKey, _T("rpm:"), 4))
+   {
+      name = &uninstallKey[4];
+      command.append(_T("['/usr/bin/rpm','-e','"));
+   }
+   else if (!_tcsncmp(uninstallKey, _T("installp:"), 9))
+   {
+      name = &uninstallKey[9];
+      command.append(_T("['/usr/sbin/installp','-u','"));
+   }
+   else
+   {
+      return ERR_BAD_ARGUMENTS;
+   }
+
+   if ((name[0] == 0) || (name[0] == _T('-')) || (_tcschr(name, _T('\'')) != nullptr))
+      return ERR_BAD_ARGUMENTS;
+
+   command.append(name);
+   command.append(_T("']"));
+
+   nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("Executing uninstall command \"%s\" for product key \"%s\""), command.cstr(), uninstallKey);
+   ProcessExecutor executor(command);
+   if (!executor.execute())
+      return ERR_EXEC_FAILED;
+   if (!executor.waitForCompletion(600000))
+      return ERR_REQUEST_TIMEOUT;
+   return (executor.getExitCode() == 0) ? ERR_SUCCESS : ERR_EXEC_FAILED;
 }
