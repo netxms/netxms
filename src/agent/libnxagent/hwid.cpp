@@ -84,15 +84,45 @@ static bool GetUniqueMachineId(char *buffer)
 #elif defined(_AIX)
 
 /**
+ * ODM access lock. ODM sessions are process wide and not thread safe.
+ */
+static Mutex s_odmLock(MutexType::NORMAL);
+static bool s_odmInitialized = false;
+
+/**
+ * Lock ODM access. ODM is initialized on first lock.
+ */
+void LIBNXAGENT_EXPORTABLE ODMLock()
+{
+   s_odmLock.lock();
+   if (!s_odmInitialized)
+   {
+      if (odm_initialize() == 0)
+         s_odmInitialized = true;
+      else
+         nxlog_debug_tag(_T("odm"), 3, _T("odm_initialize() failed (odmerrno=%d)"), odmerrno);
+   }
+}
+
+/**
+ * Unlock ODM access
+ */
+void LIBNXAGENT_EXPORTABLE ODMUnlock()
+{
+   s_odmLock.unlock();
+}
+
+/**
  * Read attribute from sys0 device using ODM
  */
-static bool ReadAttributeFromSysDevice(const char *attribute, char *buffer, size_t size)
+bool LIBNXAGENT_EXPORTABLE ODMReadSysDeviceAttribute(const char *attribute, char *buffer, size_t size)
 {
    char query[256];
    snprintf(query, 256, "name='sys0' and attribute='%s'", attribute);
 
    bool success = false;
    struct CuAt object;
+   ODMLock();
    long rc = CAST_FROM_POINTER(odm_get_obj(CuAt_CLASS, query, &object, ODM_FIRST), long);
    while((rc != 0) && (rc != -1))
    {
@@ -105,6 +135,7 @@ static bool ReadAttributeFromSysDevice(const char *attribute, char *buffer, size
       }
       rc = CAST_FROM_POINTER(odm_get_obj(CuAt_CLASS, query, &object, ODM_NEXT), long);
    }
+   ODMUnlock();
    return success;
 }
 
@@ -113,7 +144,7 @@ static bool ReadAttributeFromSysDevice(const char *attribute, char *buffer, size
  */
 bool LIBNXAGENT_EXPORTABLE GetHardwareSerialNumber(char *buffer, size_t size)
 {
-   if (!ReadAttributeFromSysDevice("systemid", buffer, size))
+   if (!ODMReadSysDeviceAttribute("systemid", buffer, size))
       return false;
    if (!strncmp(buffer, "IBM,02", 6))
       memmove(buffer, &buffer[6], strlen(&buffer[6]) + 1);
@@ -125,7 +156,7 @@ bool LIBNXAGENT_EXPORTABLE GetHardwareSerialNumber(char *buffer, size_t size)
  */
 static bool GetHardwareProduct(char *buffer)
 {
-   return ReadAttributeFromSysDevice("modelname", buffer, INTERNAL_BUFFER_SIZE);
+   return ODMReadSysDeviceAttribute("modelname", buffer, INTERNAL_BUFFER_SIZE);
 }
 
 /**

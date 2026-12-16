@@ -25,29 +25,7 @@
 #include <sys/vminfo.h>
 #include <sys/ipc.h>
 #include <sys/msg.h>
-#include <nlist.h>
 #include <utmp.h>
-#include <sys/cfgodm.h>
-#include <odmi.h>
-
-/**
- * Hander for System.CPU.Count parameter
- */
-LONG H_CPUCount(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value, AbstractCommSession *session)
-{
-   LONG rc;
-   struct vario v;
-   if (sys_parm(SYSP_GET, SYSP_V_NCPUS_CFG, &v) == 0)
-   {
-      ret_int(value, v.v.v_ncpus_cfg.value);
-      rc = SYSINFO_RC_SUCCESS;
-   }
-   else
-   {
-      rc = SYSINFO_RC_ERROR;
-   }
-   return rc;
-}
 
 /**
  * Handler for System.Uname parameter
@@ -92,26 +70,6 @@ LONG H_Uptime(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value, AbstractCo
 }
 
 /**
- * Handler for System.Hostname parameter
- */
-LONG H_Hostname(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value, AbstractCommSession *session)
-{
-	LONG nRet;
-	struct utsname un;
-
-	if (uname(&un) == 0)
-	{
-		ret_mbstring(value, un.nodename);
-		nRet = SYSINFO_RC_SUCCESS;
-	}
-	else
-	{
-		nRet = SYSINFO_RC_ERROR;
-	}
-	return nRet;
-}
-
-/**
  * Handler for System.Memory.Physical.xxx parameters
  */
 LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
@@ -136,10 +94,10 @@ LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCo
             ret_double(value, (double)vmi.numperm * 100.0 / vmi.memsizepgs, 2);
             break;
          case MEMINFO_PHYSICAL_CLIENT:
-            ret_uint64(value, vmi.numperm * getpagesize());
+            ret_uint64(value, vmi.numclient * getpagesize());
             break;
          case MEMINFO_PHYSICAL_CLIENT_PERC:
-            ret_double(value, (double)vmi.numperm * 100.0 / vmi.memsizepgs, 2);
+            ret_double(value, (double)vmi.numclient * 100.0 / vmi.memsizepgs, 2);
             break;
          case MEMINFO_PHYSICAL_COMP:
             ret_uint64(value, (vmi.memsizepgs - vmi.numfrb - vmi.numperm) * getpagesize());
@@ -162,6 +120,8 @@ LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCo
          case MEMINFO_PHYSICAL_TOTAL:
             ret_uint64(value, vmi.memsizepgs * getpagesize());
             break;
+         default:
+            return SYSINFO_RC_UNSUPPORTED;
       }
       rc = SYSINFO_RC_SUCCESS;
    }
@@ -180,7 +140,7 @@ LONG H_VirtualMemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value,
    perfstat_memory_total_t memStats;
    LONG nRet;
 
-	if (perfstat_memory_total(NULL, &memStats, sizeof(perfstat_memory_total_t), 1) == 1)
+	if (perfstat_memory_total(nullptr, &memStats, sizeof(perfstat_memory_total_t), 1) == 1)
 	{
 		switch(CAST_FROM_POINTER(pArg, int))
 		{
@@ -194,7 +154,7 @@ LONG H_VirtualMemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value,
 				ret_uint64(value, (memStats.pgsp_total - memStats.pgsp_free) * 4096);
 				break;
 			case MEMINFO_SWAP_USED_PERC:
-				ret_double(value, ((double)memStats.pgsp_total - memStats.pgsp_free) * 100.0 / memStats.pgsp_total);
+				ret_double(value, ((double)memStats.pgsp_total - memStats.pgsp_free) * 100.0 / memStats.pgsp_total, 2);
 				break;
 			case MEMINFO_SWAP_TOTAL:
 				ret_uint64(value, memStats.pgsp_total * 4096);
@@ -220,6 +180,8 @@ LONG H_VirtualMemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value,
 			case MEMINFO_VIRTUAL_TOTAL:
 				ret_uint64(value, memStats.virt_total * 4096);
 				break;
+         default:
+            return SYSINFO_RC_UNSUPPORTED;
 		}
 		nRet = SYSINFO_RC_SUCCESS;
 	}
@@ -231,23 +193,13 @@ LONG H_VirtualMemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *value,
 }
 
 /**
- * Read from /dev/kmem
- */
-static bool kread(int kmem, off_t offset, void *buffer, size_t buflen)
-{
-   if (lseek(kmem, offset, SEEK_SET) != -1)
-      return (read(kmem, buffer, buflen) == buflen);
-   return false;
-}
-
-/**
  * Handler for System.LoadAvg parameters
  */
 LONG H_LoadAvg(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
    LONG rc;
    perfstat_cpu_total_t info;
-   if (perfstat_cpu_total(NULL, &info, sizeof(perfstat_cpu_total_t), 1) == 1)
+   if (perfstat_cpu_total(nullptr, &info, sizeof(perfstat_cpu_total_t), 1) == 1)
    {
       ret_double(value, (double)info.loadavg[*arg - '0'] / (double)(1 << SBITS));
       rc = SYSINFO_RC_SUCCESS;
@@ -318,37 +270,12 @@ LONG H_SysMsgQueue(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
 }
 
 /**
- * Read attribute from sys0 device using ODM
- */
-static bool ReadAttributeFromSysDevice(const char *attribute, char *buffer)
-{
-   char query[256];
-   snprintf(query, 256, "name='sys0' and attribute='%s'", attribute);
-
-   bool success = false;
-   struct CuAt object;
-   long rc = CAST_FROM_POINTER(odm_get_obj(CuAt_CLASS, query, &object, ODM_FIRST), long);
-   while((rc != 0) && (rc != -1))
-   {
-      // Sanity check - some versions of AIX return all attributes despite filter in odm_get_obj
-      if (!strcmp(attribute, object.attribute))
-      {
-         strlcpy(buffer, object.value, MAX_RESULT_LENGTH);
-         success = true;
-         break;
-      }
-      rc = CAST_FROM_POINTER(odm_get_obj(CuAt_CLASS, query, &object, ODM_NEXT), long);
-   }
-   return success;
-}
-
-/**
  * Handler for Hardware.System.Manufacturer
  */
 LONG H_HardwareManufacturer(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
    char buffer[MAX_RESULT_LENGTH];
-   if (!ReadAttributeFromSysDevice("modelname", buffer))
+   if (!ODMReadSysDeviceAttribute("modelname", buffer, sizeof(buffer)))
       return SYSINFO_RC_ERROR;
    char *s = strchr(buffer, ',');
    if (s == nullptr)
@@ -364,7 +291,7 @@ LONG H_HardwareManufacturer(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, Ab
 LONG H_HardwareProduct(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
    char buffer[MAX_RESULT_LENGTH];
-   if (!ReadAttributeFromSysDevice("modelname", buffer))
+   if (!ODMReadSysDeviceAttribute("modelname", buffer, sizeof(buffer)))
       return SYSINFO_RC_ERROR;
    char *s = strchr(buffer, ',');
    if (s != nullptr)
@@ -421,23 +348,43 @@ LONG H_OSInfo(const TCHAR* cmd, const TCHAR* arg, TCHAR* value, AbstractCommSess
 }
 
 /**
+ * Cached output of "oslevel -s" (command takes several seconds)
+ */
+static Mutex s_osLevelLock(MutexType::FAST);
+static char s_osLevel[64] = "";
+static time_t s_osLevelTimestamp = 0;
+
+/**
  * Handler for System.OS.ServicePack parameter
  */
 LONG H_OSServicePack(const TCHAR* cmd, const TCHAR* arg, TCHAR* value, AbstractCommSession* session)
 {
+   LockGuard lockGuard(s_osLevelLock);
 
-   LineOutputProcessExecutor pe(_T("oslevel -s"));
-   if (!pe.execute())
+   time_t now = time(nullptr);
+   if ((s_osLevel[0] == 0) || (now - s_osLevelTimestamp > 3600))
    {
-      nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("Failed to execute oslevel command"));
-      return SYSINFO_RC_ERROR;
+      LineOutputProcessExecutor pe(_T("/usr/bin/oslevel -s"));
+      if (!pe.execute())
+      {
+         nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("H_OSServicePack: failed to execute oslevel command"));
+         return SYSINFO_RC_ERROR;
+      }
+      if (!pe.waitForCompletion(30000))
+      {
+         nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("H_OSServicePack: oslevel command timed out"));
+         return SYSINFO_RC_ERROR;
+      }
+      const TCHAR *line = pe.getData().get(0);
+      if ((pe.getExitCode() != 0) || (line == nullptr) || (*line == 0))
+      {
+         nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("H_OSServicePack: oslevel command failed (exit code %u)"), pe.getExitCode());
+         return SYSINFO_RC_ERROR;
+      }
+      size_t bytes = tchar_to_utf8(line, -1, s_osLevel, sizeof(s_osLevel) - 1);
+      s_osLevel[bytes] = 0;
+      s_osLevelTimestamp = now;
    }
-   if (!pe.waitForCompletion(10000))
-   {
-      nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("Failed to execute oslevel: command timed out"));
-      return SYSINFO_RC_ERROR;
-   }
-   ret_string(value, pe.getData().get(0));
-
+   ret_utf8string(value, s_osLevel);
    return SYSINFO_RC_SUCCESS;
 }

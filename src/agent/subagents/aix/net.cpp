@@ -64,8 +64,7 @@ static Mutex s_ifaceDataLock;
 void ClearNetworkData()
 {
    s_ifaceDataLock.lock();
-   free(s_ifaceData);
-   s_ifaceData = 0;
+   MemFreeAndNull(s_ifaceData);
    s_ifaceDataSize = 0;
    s_ifaceDataTimestamp = 0;
    s_ifaceDataLock.unlock();
@@ -93,10 +92,12 @@ static bool GetInterfaceData()
 
    perfstat_id_t firstIface;
    strcpy(firstIface.name, FIRST_NETINTERFACE);
-   bool success = perfstat_netinterface(&firstIface, s_ifaceData, sizeof(perfstat_netinterface_t), ifCount) > 0;
-   if (success)
-      s_ifaceDataTimestamp = time(nullptr);
-   return success;
+   int count = perfstat_netinterface(&firstIface, s_ifaceData, sizeof(perfstat_netinterface_t), ifCount);
+   if (count <= 0)
+      return false;
+   s_ifaceDataSize = count;   // interfaces could be removed between calls
+   s_ifaceDataTimestamp = time(nullptr);
+   return true;
 }
 
 /**
@@ -117,7 +118,7 @@ LONG H_NetInterfaceInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abst
       if (if_indextoname(ifIndex, ifName) == nullptr)
       {
          nxlog_debug_tag(AIX_DEBUG_TAG, 7, _T("Unable to resolve interface index %u"), ifIndex);
-         return SYSINFO_RC_ERROR;
+         return SYSINFO_RC_NO_SUCH_INSTANCE;
       }
    }
 
@@ -149,7 +150,7 @@ LONG H_NetInterfaceInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abst
 					ret_int(value, s_ifaceData[i].mtu);
 					break;
 				case IF_INFO_SPEED:
-					ret_uint(value, s_ifaceData[i].bitrate);
+					ret_uint64(value, s_ifaceData[i].bitrate);
 					break;
 				case IF_INFO_BYTES_IN:
 					ret_uint(value, s_ifaceData[i].ibytes);
@@ -182,7 +183,7 @@ LONG H_NetInterfaceInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abst
 		}
 		else
 		{
-			nRet = SYSINFO_RC_UNSUPPORTED;
+			nRet = SYSINFO_RC_NO_SUCH_INSTANCE;
 		}
 	}
 
@@ -223,7 +224,7 @@ static void GetNDDInfo(char *pszDevice, BYTE *pMacAddr, DWORD *pdwType)
 LONG H_NetInterfaceNames(const TCHAR *pszParam, const TCHAR *pArg, StringList *value, AbstractCommSession *session)
 {
    int sock = socket(AF_INET, SOCK_DGRAM, 0);
-   if (sock <= 0)
+   if (sock < 0)
       return SYSINFO_RC_ERROR;
 
    LONG nRet;
@@ -239,7 +240,7 @@ retry_ifconf:
    if (ioctl(sock, SIOCGIFCONF, &ifc) == 0)
 #endif
    {
-      if (ifc.ifc_len == nrecs * sizeof(struct ifconf))
+      if (ifc.ifc_len >= nrecs * sizeof(struct ifreq))
       {
          // Assume overlolad, so increase buffer and retry
          MemFree(ifc.ifc_buf);
@@ -279,7 +280,7 @@ retry_ifconf:
 LONG H_NetInterfaceList(const TCHAR *pszParam, const TCHAR *pArg, StringList *value, AbstractCommSession *session)
 {
    int sock = socket(AF_INET, SOCK_DGRAM, 0);
-   if (sock <= 0)
+   if (sock < 0)
       return SYSINFO_RC_ERROR;
 
    LONG nRet;
@@ -295,7 +296,7 @@ retry_ifconf:
    if (ioctl(sock, SIOCGIFCONF, &ifc) == 0)
 #endif
    {
-      if (ifc.ifc_len == nrecs * sizeof(struct ifconf))
+      if (ifc.ifc_len >= nrecs * sizeof(struct ifreq))
       {
          // Assume overlolad, so increase buffer and retry
          MemFree(ifc.ifc_buf);
@@ -385,7 +386,7 @@ LONG H_NetInterfaceStatus(const TCHAR *param, const TCHAR *arg, TCHAR *value, Ab
       if (if_indextoname(ifIndex, ifName) == nullptr)
       {
          nxlog_debug_tag(AIX_DEBUG_TAG, 7, _T("Unable to resolve interface index %u"), ifIndex);
-         return SYSINFO_RC_ERROR;
+         return SYSINFO_RC_NO_SUCH_INSTANCE;
       }
    }
 
@@ -453,9 +454,11 @@ LONG H_NetRoutingTable(const TCHAR *param, const TCHAR *arg, StringList *value, 
    }
 
    struct rt_msghdr *rtm, *prtm = nullptr;
-   for (char *next = rt; next < rt + reqSize; next += rtm->rtm_msglen)
+   for (char *next = rt; next + sizeof(struct rt_msghdr) <= rt + reqSize; next += rtm->rtm_msglen)
    {
       rtm = (struct rt_msghdr *)next;
+      if (rtm->rtm_msglen == 0)
+         break;
       if ((prtm != nullptr) && (prtm->rtm_msglen == rtm->rtm_msglen) && !memcmp(prtm, rtm, rtm->rtm_msglen))
          continue;
 
@@ -499,7 +502,7 @@ LONG H_NetRoutingTable(const TCHAR *param, const TCHAR *arg, StringList *value, 
             sprintf(route, "%s/%d ", inet_ntoa(sa2sin(rti_info[RTAX_DST])->sin_addr), BitsInMask(mask));
          }
 
-         if (rti_info[RTAX_GATEWAY]->sa_family != AF_INET)
+         if ((rti_info[RTAX_GATEWAY] == nullptr) || (rti_info[RTAX_GATEWAY]->sa_family != AF_INET))
          {
             strcat(route, "0.0.0.0 ");
          }
@@ -550,95 +553,50 @@ enum
 };
 
 /**
- * Parse TCP state name to MIB-II state code
+ * TCP state names (option values and netstat output)
  */
-static int TCPStateFromName(const TCHAR *name)
+static struct
 {
-   static struct { const TCHAR *name; int code; } stateMap[] =
+   const char *name;
+   int code;
+} s_tcpStateNames[] =
+{
+   { "ESTABLISHED", TCP_STATE_ESTABLISHED },
+   { "SYN_SENT", TCP_STATE_SYN_SENT },
+   { "SYN_RECV", TCP_STATE_SYN_RECEIVED },
+   { "SYN_RCVD", TCP_STATE_SYN_RECEIVED },
+   { "FIN_WAIT1", TCP_STATE_FIN_WAIT1 },
+   { "FIN_WAIT_1", TCP_STATE_FIN_WAIT1 },
+   { "FIN_WAIT2", TCP_STATE_FIN_WAIT2 },
+   { "FIN_WAIT_2", TCP_STATE_FIN_WAIT2 },
+   { "TIME_WAIT", TCP_STATE_TIME_WAIT },
+   { "CLOSE", TCP_STATE_CLOSED },
+   { "CLOSED", TCP_STATE_CLOSED },
+   { "CLOSE_WAIT", TCP_STATE_CLOSE_WAIT },
+   { "LAST_ACK", TCP_STATE_LAST_ACK },
+   { "LISTEN", TCP_STATE_LISTEN },
+   { "CLOSING", TCP_STATE_CLOSING },
+   { nullptr, 0 }
+};
+
+/**
+ * Get MIB-II TCP state code from state name
+ */
+static int TCPStateFromName(const char *name)
+{
+   for (int i = 0; s_tcpStateNames[i].name != nullptr; i++)
    {
-      { _T("ESTABLISHED"), TCP_STATE_ESTABLISHED },
-      { _T("SYN_SENT"), TCP_STATE_SYN_SENT },
-      { _T("SYN_RECV"), TCP_STATE_SYN_RECEIVED },
-      { _T("FIN_WAIT1"), TCP_STATE_FIN_WAIT1 },
-      { _T("FIN_WAIT2"), TCP_STATE_FIN_WAIT2 },
-      { _T("TIME_WAIT"), TCP_STATE_TIME_WAIT },
-      { _T("CLOSE"), TCP_STATE_CLOSED },
-      { _T("CLOSE_WAIT"), TCP_STATE_CLOSE_WAIT },
-      { _T("LAST_ACK"), TCP_STATE_LAST_ACK },
-      { _T("LISTEN"), TCP_STATE_LISTEN },
-      { _T("CLOSING"), TCP_STATE_CLOSING },
-      { nullptr, 0 }
-   };
-   for (int i = 0; stateMap[i].name != nullptr; i++)
-   {
-      if (!_tcsicmp(name, stateMap[i].name))
-         return stateMap[i].code;
+      if (!stricmp(name, s_tcpStateNames[i].name))
+         return s_tcpStateNames[i].code;
    }
    return -1;
 }
 
 /**
- * Handler for Net.IP.Stats.TCPConnections and Net.IP.Stats.TCPConnections(*)
- * Uses netstat command to count TCP connections by state on AIX
+ * Handler for Net.IP.Stats.TCPConnections and Net.IP.Stats.TCPConnections(*).
+ * Counts TCP sockets listed by "netstat -an". Protocol column is "tcp" or "tcp4"
+ * for IPv4 sockets and "tcp6" for IPv6 sockets.
  */
-/**
- * Parse netstat output line and return state code, or -1 if not a TCP line
- */
-static int ParseNetstatTCPState(const char *line)
-{
-   char state[32];
-   if (sscanf(line, " tcp%*[46] %*d %*d %*s %*s %31s", state) != 1)
-      return -1;
-
-   if (!strcasecmp(state, "ESTABLISHED"))
-      return TCP_STATE_ESTABLISHED;
-   if (!strcasecmp(state, "SYN_SENT"))
-      return TCP_STATE_SYN_SENT;
-   if (!strcasecmp(state, "SYN_RCVD") || !strcasecmp(state, "SYN_RECV"))
-      return TCP_STATE_SYN_RECEIVED;
-   if (!strcasecmp(state, "FIN_WAIT_1") || !strcasecmp(state, "FIN_WAIT1"))
-      return TCP_STATE_FIN_WAIT1;
-   if (!strcasecmp(state, "FIN_WAIT_2") || !strcasecmp(state, "FIN_WAIT2"))
-      return TCP_STATE_FIN_WAIT2;
-   if (!strcasecmp(state, "TIME_WAIT"))
-      return TCP_STATE_TIME_WAIT;
-   if (!strcasecmp(state, "CLOSED") || !strcasecmp(state, "CLOSE"))
-      return TCP_STATE_CLOSED;
-   if (!strcasecmp(state, "CLOSE_WAIT"))
-      return TCP_STATE_CLOSE_WAIT;
-   if (!strcasecmp(state, "LAST_ACK"))
-      return TCP_STATE_LAST_ACK;
-   if (!strcasecmp(state, "LISTEN"))
-      return TCP_STATE_LISTEN;
-   if (!strcasecmp(state, "CLOSING"))
-      return TCP_STATE_CLOSING;
-   return -1;
-}
-
-/**
- * Count TCP connections from netstat output for given address family
- */
-static int CountTCPConnectionsFromNetstat(const char *family, int targetState)
-{
-   char cmd[128];
-   snprintf(cmd, sizeof(cmd), "/usr/bin/netstat -an -f %s -p tcp 2>/dev/null", family);
-
-   FILE *hFile = popen(cmd, "r");
-   if (hFile == nullptr)
-      return 0;
-
-   int count = 0;
-   char line[256];
-   while (fgets(line, sizeof(line), hFile) != nullptr)
-   {
-      int lineState = ParseNetstatTCPState(line);
-      if (lineState != -1 && (targetState == -1 || lineState == targetState))
-         count++;
-   }
-   pclose(hFile);
-   return count;
-}
-
 LONG H_NetTCPConnections(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
    int targetState = -1;
@@ -653,7 +611,10 @@ LONG H_NetTCPConnections(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abs
       const TCHAR *state = options.get(_T("state"));
       if (state != nullptr)
       {
-         targetState = TCPStateFromName(state);
+         char stateA[32];
+         size_t bytes = tchar_to_utf8(state, -1, stateA, sizeof(stateA) - 1);
+         stateA[bytes] = 0;
+         targetState = TCPStateFromName(stateA);
          if (targetState == -1)
             return SYSINFO_RC_UNSUPPORTED;
       }
@@ -667,11 +628,46 @@ LONG H_NetTCPConnections(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abs
       }
    }
 
+   FILE *pipe = popen("/usr/bin/netstat -an 2>/dev/null", "r");
+   if (pipe == nullptr)
+   {
+      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("H_NetTCPConnections: cannot execute netstat (%s)"), _tcserror(errno));
+      return SYSINFO_RC_ERROR;
+   }
+
    int count = 0;
-   if (ipVersion != 6)
-      count += CountTCPConnectionsFromNetstat("inet", targetState);
-   if (ipVersion != 4)
-      count += CountTCPConnectionsFromNetstat("inet6", targetState);
+   bool tcpSectionSeen = false;
+   char line[512];
+   while (fgets(line, sizeof(line), pipe) != nullptr)
+   {
+      char proto[16], state[32];
+      if (sscanf(line, "%15s %*s %*s %*s %*s %31s", proto, state) != 2)
+         continue;
+      if (strncmp(proto, "tcp", 3))
+         continue;
+
+      int version;
+      if (proto[3] == 0 || !strcmp(&proto[3], "4"))
+         version = 4;
+      else if (!strcmp(&proto[3], "6"))
+         version = 6;
+      else
+         continue;
+      tcpSectionSeen = true;
+
+      if ((ipVersion != 0) && (version != ipVersion))
+         continue;
+
+      int lineState = TCPStateFromName(state);
+      if ((lineState != -1) && ((targetState == -1) || (lineState == targetState)))
+         count++;
+   }
+   int exitCode = pclose(pipe);
+   if (!tcpSectionSeen && (exitCode != 0))
+   {
+      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("H_NetTCPConnections: netstat failed (exit code %d)"), exitCode);
+      return SYSINFO_RC_ERROR;
+   }
 
    ret_int(value, count);
    return SYSINFO_RC_SUCCESS;

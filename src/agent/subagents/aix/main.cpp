@@ -35,7 +35,6 @@ LONG H_FileSystems(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCom
 LONG H_HardwareMachineId(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *);
 LONG H_HardwareManufacturer(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *);
 LONG H_HardwareProduct(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *);
-LONG H_Hostname(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_IOStatsTotal(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
@@ -73,11 +72,6 @@ LONG H_Uptime(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSe
 LONG H_VirtualMemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 
 /**
- * Shutdown flag
- */
-BOOL g_bShutdown = FALSE;
-
-/**
  * Detect support for source packages
  */
 static LONG H_SourcePkg(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
@@ -101,7 +95,6 @@ static bool SubAgentInit(Config *config)
  */
 static void SubAgentShutdown()
 {
-	g_bShutdown = TRUE;
 	ShutdownCpuUsageCollector();
 	ShutdownIOStatCollector();
 	ClearLvmData();
@@ -160,6 +153,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("LVM.VolumeGroup.PhysicalVolumes(*)"), H_LvmVolumeGroupInfo, (TCHAR *)LVM_VG_PVOL_TOTAL, DCI_DT_UINT, DCIDESC_LVM_VG_PVOL_TOTAL },
    { _T("LVM.VolumeGroup.ResyncPartitions(*)"), H_LvmVolumeGroupInfo, (TCHAR *)LVM_VG_RESYNC, DCI_DT_UINT64, DCIDESC_LVM_VG_RESYNC_PART },
    { _T("LVM.VolumeGroup.StalePartitions(*)"), H_LvmVolumeGroupInfo, (TCHAR *)LVM_VG_STALE, DCI_DT_UINT64, DCIDESC_LVM_VG_STALE_PART },
+   { _T("LVM.VolumeGroup.Status(*)"), H_LvmVolumeGroupInfo, (TCHAR *)LVM_VG_STATUS, DCI_DT_STRING, DCIDESC_LVM_VG_STATUS },
    { _T("LVM.VolumeGroup.Total(*)"), H_LvmVolumeGroupInfo, (TCHAR *)LVM_VG_TOTAL, DCI_DT_UINT64, DCIDESC_LVM_VG_TOTAL },
    { _T("LVM.VolumeGroup.Used(*)"), H_LvmVolumeGroupInfo, (TCHAR *)LVM_VG_USED, DCI_DT_UINT64, DCIDESC_LVM_VG_USED },
    { _T("LVM.VolumeGroup.UsedPerc(*)"), H_LvmVolumeGroupInfo, (TCHAR *)LVM_VG_USED_PERC, DCI_DT_FLOAT, DCIDESC_LVM_VG_USEDPERC },
@@ -177,7 +171,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("Net.Interface.OutDrops(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_OUT_DROPS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_OUTDROPS },
    { _T("Net.Interface.PacketsIn(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_PACKETS_IN, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSIN },
    { _T("Net.Interface.PacketsOut(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_PACKETS_OUT, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSOUT },
-   { _T("Net.Interface.Speed(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_SPEED, DCI_DT_INT, DCIDESC_NET_INTERFACE_SPEED },
+   { _T("Net.Interface.Speed(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_SPEED, DCI_DT_UINT64, DCIDESC_NET_INTERFACE_SPEED },
    { _T("Net.IP.Stats.TCPConnections"), H_NetTCPConnections, _T("T"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS },
    { _T("Net.IP.Stats.TCPConnections(*)"), H_NetTCPConnections, _T("O"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS_F },
 
@@ -253,7 +247,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.CPU.PhysicalAverage5.System"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_5MIN, CPU_PA_SYSTEM), DCI_DT_FLOAT,
          _T("Average Physical CPU utilization (system) for last 5 minutes") },
    { _T("System.CPU.PhysicalAverage15.System"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_15MIN, CPU_PA_SYSTEM), DCI_DT_FLOAT,
-         _T("Average Physical CPU utilization (syste) for last 15 minutes") },
+         _T("Average Physical CPU utilization (system) for last 15 minutes") },
    { _T("System.CPU.PhysicalAverage.Idle"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_1MIN, CPU_PA_IDLE), DCI_DT_FLOAT,
          _T("Average Physical CPU utilization (idle) for last minute") },
    { _T("System.CPU.PhysicalAverage5.Idle"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_5MIN, CPU_PA_IDLE), DCI_DT_FLOAT,
@@ -266,8 +260,6 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
          _T("Average Physical CPU utilization (iowait) for last 5 minutes") },
    { _T("System.CPU.PhysicalAverage15.IoWait"), H_CpuUsage, MAKE_CPU_USAGE_PARAM(INTERVAL_15MIN, CPU_PA_IOWAIT), DCI_DT_FLOAT,
          _T("Average Physical CPU utilization (iowait) for last 15 minutes") },
-
-   { _T("System.Hostname"), H_Hostname, nullptr, DCI_DT_STRING, DCIDESC_SYSTEM_HOSTNAME },
 
 	{ _T("System.IO.BytesReadRate"), H_IOStatsTotal, (const TCHAR *)IOSTAT_NUM_RBYTES, DCI_DT_UINT64, DCIDESC_SYSTEM_IO_BYTEREADS },
 	{ _T("System.IO.BytesReadRate(*)"), H_IOStats, (const TCHAR *)IOSTAT_NUM_RBYTES, DCI_DT_UINT64, DCIDESC_SYSTEM_IO_BYTEREADS_EX },

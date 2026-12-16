@@ -65,6 +65,14 @@ static bool ParseUniqueId(const char *text, struct unique_id *uid)
 
 
 /**
+ * Calculate percentage
+ */
+static inline double Percentage(uint64_t value, uint64_t total)
+{
+   return (total > 0) ? static_cast<double>(value) * 100.0 / static_cast<double>(total) : 0;
+}
+
+/**
  * Physical volume information
  */
 class PhysicalVolume
@@ -206,14 +214,22 @@ private:
    UINT64 m_ppFree;
    UINT64 m_bytesTotal;
    UINT64 m_bytesFree;
+   bool m_online;
    ObjectArray<LogicalVolume> *m_logicalVolumes;
    ObjectArray<PhysicalVolume> *m_physicalVolumes;
 
    VolumeGroup(const char *name, struct unique_id *id)
    {
       strlcpy(m_name, name, LVM_NAMESIZ);
-      m_name[LVM_NAMESIZ - 1] = 0;
       memcpy(&m_id, id, sizeof(struct unique_id));
+      m_online = false;
+      m_ppSize = 0;
+      m_ppTotal = 0;
+      m_ppResync = 0;
+      m_ppStale = 0;
+      m_ppFree = 0;
+      m_bytesTotal = 0;
+      m_bytesFree = 0;
       m_logicalVolumes = new ObjectArray<LogicalVolume>(16, 16, Ownership::True);
       m_physicalVolumes = new ObjectArray<PhysicalVolume>(16, 16, Ownership::True);
    }
@@ -226,6 +242,8 @@ public:
    }
    
    const char *getName() { return m_name; }
+   bool isOnline() { return m_online; }
+   const TCHAR *getStatusText() { return m_online ? _T("online") : _T("offline"); }
    UINT64 getPhyPartTotal() { return m_ppTotal; }
    UINT64 getPhyPartFree() { return m_ppFree; }
    UINT64 getPhyPartUsed() { return m_ppTotal - m_ppFree; }
@@ -254,18 +272,25 @@ VolumeGroup *VolumeGroup::create(const char *name, const char *id)
    if (!ParseUniqueId(id, &uid))
    {
       nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("VolumeGroup::create: cannot parse ID '%hs'"), id);
-      return NULL;
+      return nullptr;
    }
    
    struct queryvg *vgdata;
-   int rc = lvm_queryvg(&uid, &vgdata, NULL);
+   int rc = lvm_queryvg(&uid, &vgdata, nullptr);
+   if (rc == LVM_OFFLINE)
+   {
+      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("VolumeGroup::create: VG %hs (%hs) is not varied on"), name, id);
+      return new VolumeGroup(name, &uid);
+   }
    if (rc != 0)
    {
-      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("VolumeGroup::create: lvm_queryvg failed for VG %hs (%hs)"), name, id);
-      return NULL;
+      // Other errors, for example insufficient privileges
+      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("VolumeGroup::create: lvm_queryvg failed for VG %hs (%hs), rc=%d"), name, id, rc);
+      return nullptr;
    }
-   
+
    VolumeGroup *vg = new VolumeGroup(name, &uid);
+   vg->m_online = true;
    vg->m_ppSize = _ULL(1) << vgdata->ppsize;
    vg->m_ppFree = vgdata->freespace;
    vg->m_bytesFree = vg->m_ppFree * vg->m_ppSize;
@@ -277,7 +302,7 @@ VolumeGroup *VolumeGroup::create(const char *name, const char *id)
    for(int i = 0; i < (int)vgdata->num_pvs; i++)
    {
       struct querypv *pv;
-      rc = lvm_querypv(&uid, &vgdata->pvs[i].pv_id, &pv, NULL);
+      rc = lvm_querypv(&uid, &vgdata->pvs[i].pv_id, &pv, nullptr);
       if (rc != 0)
       {
          nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("VolumeGroup::create: lvm_querypv failed for VG %hs (%hs) PV %d"), name, id, i);
@@ -299,7 +324,7 @@ VolumeGroup *VolumeGroup::create(const char *name, const char *id)
    for(int i = 0; i < (int)vgdata->num_lvs; i++)
    {
       struct querylv *lv;
-      rc = lvm_querylv(&vgdata->lvs[i].lv_id, &lv, NULL);
+      rc = lvm_querylv(&vgdata->lvs[i].lv_id, &lv, nullptr);
       if (rc != 0)
       {
          nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("VolumeGroup::create: lvm_querylv failed for VG %hs (%hs) LV %hs"), name, id, vgdata->lvs[i].lvname);
@@ -323,7 +348,7 @@ failure:
    free(vgdata->lvs);
    free(vgdata);
    delete vg;
-   return NULL;
+   return nullptr;
 }
 
 /**
@@ -337,7 +362,7 @@ LogicalVolume *VolumeGroup::getLogicalVolume(const char *name)
       if (!strcmp(lv->getName(), name))
          return lv;
    }
-   return NULL;
+   return nullptr;
 }
 
 /**
@@ -351,7 +376,7 @@ PhysicalVolume *VolumeGroup::getPhysicalVolume(const char *name)
       if (!strcmp(pv->getName(), name))
          return pv;
    }
-   return NULL;
+   return nullptr;
 }
 
 /**
@@ -374,6 +399,7 @@ int VolumeGroup::getActivePhysicalVolumes()
 static ObjectArray<VolumeGroup> *ReadVolumeGroups()
 {
    ObjectArray<VolumeGroup> *vgs = new ObjectArray<VolumeGroup>(16, 16, Ownership::True);
+   ODMLock();
    struct CuAt object;
    char query[] = "attribute='vgserial_id'";
    long rc = CAST_FROM_POINTER(odm_get_obj(CuAt_CLASS, query, &object, ODM_FIRST), long);
@@ -383,11 +409,12 @@ static ObjectArray<VolumeGroup> *ReadVolumeGroups()
       if (!strcmp(object.attribute, "vgserial_id"))
       {
          VolumeGroup *vg = VolumeGroup::create(object.name, object.value);
-         if (vg != NULL)
+         if (vg != nullptr)
             vgs->add(vg);
       }
       rc = CAST_FROM_POINTER(odm_get_obj(CuAt_CLASS, query, &object, ODM_NEXT), long);
    }
+   ODMUnlock();
    return vgs;
 }
 
@@ -395,7 +422,7 @@ static ObjectArray<VolumeGroup> *ReadVolumeGroups()
  * LVM data cache
  */
 static Mutex s_lvmAccessLock;
-static ObjectArray<VolumeGroup> *s_volumeGroups = NULL;
+static ObjectArray<VolumeGroup> *s_volumeGroups = nullptr;
 static time_t s_timestamp = 0;
 
 /**
@@ -404,8 +431,8 @@ static time_t s_timestamp = 0;
 static ObjectArray<VolumeGroup> *AcquireLvmData()
 {
    s_lvmAccessLock.lock();
-   time_t now = time(NULL);
-   if ((now - s_timestamp > 60) || (s_volumeGroups == NULL))
+   time_t now = time(nullptr);
+   if ((now - s_timestamp > 60) || (s_volumeGroups == nullptr))
    {
       delete s_volumeGroups;
       s_volumeGroups = ReadVolumeGroups();
@@ -445,7 +472,7 @@ VolumeGroup *AcquireVolumeGroup(const char *name)
          return vg;
    }
    ReleaseLvmData();
-   return NULL;
+   return nullptr;
 }
 
 /**
@@ -455,7 +482,11 @@ LONG H_LvmVolumeGroups(const TCHAR *param, const TCHAR *arg, StringList *value, 
 {
    ObjectArray<VolumeGroup> *vgs = AcquireLvmData();
    for(int i = 0; i < vgs->size(); i++)
-      value->addMBString(vgs->get(i)->getName());
+   {
+      VolumeGroup *vg = vgs->get(i);
+      if (vg->isOnline())
+         value->addMBString(vg->getName());
+   }
    ReleaseLvmData();
    return SYSINFO_RC_SUCCESS;
 }
@@ -474,10 +505,10 @@ LONG H_LvmVolumeGroupsTable(const TCHAR *param, const TCHAR *arg, Table *value, 
    value->addColumn(_T("PARTITIONS"), DCI_DT_UINT64, _T("Partitions"));
    value->addColumn(_T("USED"), DCI_DT_UINT64, _T("Used"));
    value->addColumn(_T("USED_PP"), DCI_DT_UINT64, _T("Used partitions"));
-   value->addColumn(_T("USED_PCT"), DCI_DT_UINT64, _T("Used %"));
+   value->addColumn(_T("USED_PCT"), DCI_DT_FLOAT, _T("Used %"));
    value->addColumn(_T("FREE"), DCI_DT_UINT64, _T("Free"));
    value->addColumn(_T("FREE_PP"), DCI_DT_UINT64, _T("Free partitions"));
-   value->addColumn(_T("FREE_PCT"), DCI_DT_UINT64, _T("Free %"));
+   value->addColumn(_T("FREE_PCT"), DCI_DT_FLOAT, _T("Free %"));
    value->addColumn(_T("STALE_PP"), DCI_DT_UINT64, _T("Stale PP"));
    value->addColumn(_T("RESYNC_PP"), DCI_DT_UINT64, _T("Resync PP"));
    
@@ -491,7 +522,7 @@ LONG H_LvmVolumeGroupsTable(const TCHAR *param, const TCHAR *arg, Table *value, 
 #else
       value->set(0, vg->getName());
 #endif
-      value->set(1, _T("online"));
+      value->set(1, vg->getStatusText());
       value->set(2, vg->getLogicalVolumes()->size());
       value->set(3, vg->getPhysicalVolumes()->size());
       value->set(4, vg->getActivePhysicalVolumes());
@@ -499,10 +530,10 @@ LONG H_LvmVolumeGroupsTable(const TCHAR *param, const TCHAR *arg, Table *value, 
       value->set(6, vg->getPhyPartTotal());
       value->set(7, vg->getBytesUsed());
       value->set(8, vg->getPhyPartUsed());
-      value->set(9, vg->getPhyPartUsed() * 100.0 / vg->getPhyPartTotal());
+      value->set(9, Percentage(vg->getPhyPartUsed(), vg->getPhyPartTotal()));
       value->set(10, vg->getBytesFree());
       value->set(11, vg->getPhyPartFree());
-      value->set(12, vg->getPhyPartFree() * 100.0 / vg->getPhyPartTotal());
+      value->set(12, Percentage(vg->getPhyPartFree(), vg->getPhyPartTotal()));
       value->set(13, vg->getPhyPartStale());
       value->set(14, vg->getPhyPartResync());
    }
@@ -520,9 +551,22 @@ LONG H_LvmVolumeGroupInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Ab
       return SYSINFO_RC_UNSUPPORTED;
       
    VolumeGroup *vg = AcquireVolumeGroup(vgName);
-   if (vg == NULL)
+   if (vg == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
-      
+
+   if (CAST_FROM_POINTER(arg, int) == LVM_VG_STATUS)
+   {
+      ret_string(value, vg->getStatusText());
+      ReleaseLvmData();
+      return SYSINFO_RC_SUCCESS;
+   }
+
+   if (!vg->isOnline())
+   {
+      ReleaseLvmData();
+      return SYSINFO_RC_ERROR;
+   }
+
    LONG rc = SYSINFO_RC_SUCCESS;
    switch(CAST_FROM_POINTER(arg, int))
    {
@@ -530,7 +574,7 @@ LONG H_LvmVolumeGroupInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Ab
          ret_uint64(value, vg->getBytesFree());
          break;
       case LVM_VG_FREE_PERC:
-         ret_double(value, vg->getPhyPartFree() * 100.0 / vg->getPhyPartTotal());
+         ret_double(value, Percentage(vg->getPhyPartFree(), vg->getPhyPartTotal()));
          break;
       case LVM_VG_LVOL_TOTAL:
          ret_int(value, vg->getLogicalVolumes()->size());
@@ -554,7 +598,7 @@ LONG H_LvmVolumeGroupInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Ab
          ret_uint64(value, vg->getBytesUsed());
          break;
       case LVM_VG_USED_PERC:
-         ret_double(value, vg->getPhyPartUsed() * 100.0 / vg->getPhyPartTotal());
+         ret_double(value, Percentage(vg->getPhyPartUsed(), vg->getPhyPartTotal()));
          break;
       default:
          rc = SYSINFO_RC_UNSUPPORTED;
@@ -574,7 +618,7 @@ LONG H_LvmLogicalVolumes(const TCHAR *param, const TCHAR *arg, StringList *value
       return SYSINFO_RC_UNSUPPORTED;
       
    VolumeGroup *vg = AcquireVolumeGroup(vgName);
-   if (vg == NULL)
+   if (vg == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
       
    ObjectArray<LogicalVolume> *lvs = vg->getLogicalVolumes();      
@@ -619,7 +663,7 @@ LONG H_LvmLogicalVolumesTable(const TCHAR *param, const TCHAR *arg, Table *value
       return SYSINFO_RC_UNSUPPORTED;
       
    VolumeGroup *vg = AcquireVolumeGroup(vgName);
-   if (vg == NULL)
+   if (vg == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
       
    value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"), true);
@@ -659,11 +703,11 @@ LONG H_LvmLogicalVolumeInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, 
    if (lvName[0] == 0)
    {
       char *s = strchr(vgName, '/');
-      if (s != NULL)
+      if (s != nullptr)
       {
          *s = 0;
          s++;
-         strcpy(lvName, s);
+         strlcpy(lvName, s, sizeof(lvName));
       }
       else
       {
@@ -672,11 +716,11 @@ LONG H_LvmLogicalVolumeInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, 
    }
       
    VolumeGroup *vg = AcquireVolumeGroup(vgName);
-   if (vg == NULL)
+   if (vg == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
       
    LogicalVolume *lv = vg->getLogicalVolume(lvName);
-   if (lv == NULL)
+   if (lv == nullptr)
    {
       ReleaseLvmData();
       return SYSINFO_RC_NO_SUCH_INSTANCE;
@@ -709,7 +753,7 @@ LONG H_LvmPhysicalVolumes(const TCHAR *param, const TCHAR *arg, StringList *valu
       return SYSINFO_RC_UNSUPPORTED;
       
    VolumeGroup *vg = AcquireVolumeGroup(vgName);
-   if (vg == NULL)
+   if (vg == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
       
    ObjectArray<PhysicalVolume> *pvs = vg->getPhysicalVolumes();  
@@ -754,7 +798,7 @@ LONG H_LvmPhysicalVolumesTable(const TCHAR *param, const TCHAR *arg, Table *valu
       return SYSINFO_RC_UNSUPPORTED;
       
    VolumeGroup *vg = AcquireVolumeGroup(vgName);
-   if (vg == NULL)
+   if (vg == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
       
    value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"), true);
@@ -763,10 +807,10 @@ LONG H_LvmPhysicalVolumesTable(const TCHAR *param, const TCHAR *arg, Table *valu
    value->addColumn(_T("PARTITIONS"), DCI_DT_UINT64, _T("Partitions"));
    value->addColumn(_T("USED"), DCI_DT_UINT64, _T("Used"));
    value->addColumn(_T("USED_PP"), DCI_DT_UINT64, _T("Used partitions"));
-   value->addColumn(_T("USED_PCT"), DCI_DT_UINT64, _T("Used %"));
+   value->addColumn(_T("USED_PCT"), DCI_DT_FLOAT, _T("Used %"));
    value->addColumn(_T("FREE"), DCI_DT_UINT64, _T("Free"));
    value->addColumn(_T("FREE_PP"), DCI_DT_UINT64, _T("Free partitions"));
-   value->addColumn(_T("FREE_PCT"), DCI_DT_UINT64, _T("Free %"));
+   value->addColumn(_T("FREE_PCT"), DCI_DT_FLOAT, _T("Free %"));
    value->addColumn(_T("STALE_PP"), DCI_DT_UINT64, _T("Stale PP"));
    value->addColumn(_T("RESYNC_PP"), DCI_DT_UINT64, _T("Resync PP"));
       
@@ -786,10 +830,10 @@ LONG H_LvmPhysicalVolumesTable(const TCHAR *param, const TCHAR *arg, Table *valu
       value->set(3, pv->getPhyPartTotal());
       value->set(4, pv->getBytesUsed());
       value->set(5, pv->getPhyPartUsed());
-      value->set(6, pv->getPhyPartUsed() * 100.0 / vg->getPhyPartTotal());
+      value->set(6, Percentage(pv->getPhyPartUsed(), pv->getPhyPartTotal()));
       value->set(7, pv->getBytesFree());
       value->set(8, pv->getPhyPartFree());
-      value->set(9, pv->getPhyPartFree() * 100.0 / vg->getPhyPartTotal());
+      value->set(9, Percentage(pv->getPhyPartFree(), pv->getPhyPartTotal()));
       value->set(10, pv->getPhyPartStale());
       value->set(11, pv->getPhyPartResync());
    }
@@ -812,11 +856,11 @@ LONG H_LvmPhysicalVolumeInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value,
    if (pvName[0] == 0)
    {
       char *s = strchr(vgName, '/');
-      if (s != NULL)
+      if (s != nullptr)
       {
          *s = 0;
          s++;
-         strcpy(pvName, s);
+         strlcpy(pvName, s, sizeof(pvName));
       }
       else
       {
@@ -825,11 +869,11 @@ LONG H_LvmPhysicalVolumeInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value,
    }
       
    VolumeGroup *vg = AcquireVolumeGroup(vgName);
-   if (vg == NULL)
+   if (vg == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
       
    PhysicalVolume *pv = vg->getPhysicalVolume(pvName);
-   if (pv == NULL)
+   if (pv == nullptr)
    {
       ReleaseLvmData();
       return SYSINFO_RC_NO_SUCH_INSTANCE;
@@ -842,7 +886,7 @@ LONG H_LvmPhysicalVolumeInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value,
          ret_uint64(value, pv->getBytesFree());
          break;
       case LVM_PV_FREE_PERC:
-         ret_double(value, pv->getPhyPartFree() * 100.0 / pv->getPhyPartTotal());
+         ret_double(value, Percentage(pv->getPhyPartFree(), pv->getPhyPartTotal()));
          break;
       case LVM_PV_RESYNC:
          ret_uint64(value, pv->getPhyPartResync());
@@ -860,7 +904,7 @@ LONG H_LvmPhysicalVolumeInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value,
          ret_uint64(value, pv->getBytesUsed());
          break;
       case LVM_PV_USED_PERC:
-         ret_double(value, pv->getPhyPartUsed() * 100.0 / pv->getPhyPartTotal());
+         ret_double(value, Percentage(pv->getPhyPartUsed(), pv->getPhyPartTotal()));
          break;
       default:
          rc = SYSINFO_RC_UNSUPPORTED;

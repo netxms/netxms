@@ -28,7 +28,7 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
    if (access("/usr/bin/lslpp", X_OK) != 0)
       return SYSINFO_RC_UNSUPPORTED;
 
-   FILE *pipe = popen("/usr/bin/lslpp -Lqc", "r");
+   FILE *pipe = popen("/usr/bin/lslpp -Lqc 2>/dev/null", "r");
    if (pipe == nullptr)
       return SYSINFO_RC_ERROR;
 
@@ -42,35 +42,44 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
    const char *data[8];
    while(true)
    {
-      char line[1024];
-      if (fgets(line, 1024, pipe) == NULL)
+      char line[4096];
+      if (fgets(line, sizeof(line), pipe) == nullptr)
          break;
+
+      if (strchr(line, '\n') == nullptr)
+      {
+         // Line is too long - skip it entirely
+         int ch;
+         while(((ch = fgetc(pipe)) != EOF) && (ch != '\n'))
+            ;
+         continue;
+      }
 
       memset(data, 0, sizeof(data));
       char *curr = line;
       for(int i = 0; i < 8; i++)
       {
          char *ptr = strchr(curr, ':');
-         if (ptr != NULL)
+         if (ptr != nullptr)
          {
             *ptr = 0;
          }
          else
          {
             ptr = strchr(curr, '\n');
-            if (ptr != NULL)
+            if (ptr != nullptr)
             {
                *ptr = 0;
-               ptr = NULL;
+               ptr = nullptr;
             }
          }
          data[i] = curr;
-         if (ptr == NULL)
+         if (ptr == nullptr)
             break;
          curr = ptr + 1;
       }
 
-      if ((data[7] != NULL) && (*(data[0]) != 0))
+      if ((data[7] != nullptr) && (*(data[0]) != 0))
       {
          value->addRow();
 

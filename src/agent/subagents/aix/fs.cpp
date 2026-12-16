@@ -30,12 +30,15 @@ LONG H_FileSystemInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, A
    if (!AgentGetParameterArgA(pszParam, 1, fsname, sizeof(fsname)))
       return SYSINFO_RC_UNSUPPORTED;
 
-   int nRet = SYSINFO_RC_ERROR;
+   if (fsname[0] == 0)
+      return SYSINFO_RC_UNSUPPORTED;
+
    struct statvfs s;
-   if ((fsname[0] != 0) && statvfs(fsname, &s) == 0)
+   if (statvfs(fsname, &s) != 0)
+      return ((errno == ENOENT) || (errno == ENOTDIR)) ? SYSINFO_RC_NO_SUCH_INSTANCE : SYSINFO_RC_ERROR;
+
+   int nRet = SYSINFO_RC_SUCCESS;
    {
-      nRet = SYSINFO_RC_SUCCESS;
-		
       uint64_t usedBlocks = (s.f_blocks == (fsblkcnt_t)(-1)) ? _ULL(0) : (uint64_t)(s.f_blocks - s.f_bfree);
       uint64_t totalBlocks = (s.f_blocks == (fsblkcnt_t)(-1)) ? _ULL(0) : (uint64_t)s.f_blocks;
       uint64_t blockSize = (uint64_t)s.f_frsize;
@@ -90,7 +93,7 @@ LONG H_FileSystemInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, A
             ret_mbstring(pValue, s.f_basetype);
             break;
          default:
-            nRet = SYSINFO_RC_ERROR;
+            nRet = SYSINFO_RC_UNSUPPORTED;
             break;
       }
    }
@@ -102,27 +105,30 @@ LONG H_FileSystemInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, A
  * Get current mount points
  *
  * @param count pointer to buffer where number of mount points will be stored
- * @return pointer to list of vmount structures or NULL on error
+ * @return pointer to list of vmount structures or nullptr on error
  */
 static struct vmount *GetMountPoints(int *count)
 {
    int size = 8192;
-   char *buffer = (char *)MemAlloc(size);
-   while(size <= 65536)
+   char *buffer = static_cast<char*>(MemAlloc(size));
+   for(int attempt = 0; attempt < 4; attempt++)
    {
       int rc = mntctl(MCTL_QUERY, size, buffer);
-
       if (rc < 0)
          break;
 
       if (rc > 0)
       {
          *count = rc;
-         return (struct vmount *)buffer;
+         return reinterpret_cast<struct vmount*>(buffer);
       }
 
-      size += 8192;
-      buffer = (char *)MemRealloc(buffer, size);
+      // Buffer too small, first word contains required size
+      int requiredSize;
+      memcpy(&requiredSize, buffer, sizeof(int));
+      size = std::max(requiredSize, size) + 4096;   // allow for new mounts between calls
+      MemFree(buffer);
+      buffer = static_cast<char*>(MemAlloc(size));
    }
    MemFree(buffer);
    return nullptr;
@@ -137,7 +143,7 @@ LONG H_FileSystems(const TCHAR *cmd, const TCHAR *arg, Table *table, AbstractCom
 
    int count;
    struct vmount *mountPoints = GetMountPoints(&count);
-   if (mountPoints != NULL)
+   if (mountPoints != nullptr)
    {
       table->addColumn(_T("MOUNTPOINT"), DCI_DT_STRING);
       table->addColumn(_T("VOLUME"), DCI_DT_STRING);
@@ -273,7 +279,7 @@ LONG H_MountPoints(const TCHAR *cmd, const TCHAR *arg, StringList *value, Abstra
 
 	int count;
 	struct vmount *mountPoints = GetMountPoints(&count);
-	if (mountPoints != NULL)
+	if (mountPoints != nullptr)
 	{
 	   struct vmount *curr = mountPoints;
 	   for(int i = 0; i < count; i++)
@@ -285,7 +291,7 @@ LONG H_MountPoints(const TCHAR *cmd, const TCHAR *arg, StringList *value, Abstra
 #endif
 	      curr = (struct vmount *)((char *)curr + curr->vmt_length);
 	   }
-	   free(mountPoints);
+	   MemFree(mountPoints);
 	}
 	else
 	{

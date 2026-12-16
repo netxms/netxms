@@ -62,7 +62,7 @@ extern "C" int getprocs(struct procsinfo *, int, struct fdsinfo *, int, pid_t *,
  */
 #define MAX_PROCESS_NAME_LEN (MAXCOMLEN + 1)
 #define MAX_USER_NAME_LEN 256
-#define MAX_CMD_LINE_LEN PRARGSZ
+#define MAX_CMD_LINE_LEN 8192
 
 /**
  * Reads process psinfo file from /proc
@@ -85,18 +85,44 @@ static bool ReadProcInfo(const char *fileName, pid_t pid, T *buff)
 }
 
 /**
- * Reads initial characters of arg list (cmd line) of process.
- * Buffer must be MAX_CMD_LINE_LEN bytes long.
+ * Read process command line (arguments separated by spaces). Returned string must be freed by caller.
+ * Returns nullptr if command line cannot be read.
  */
-static bool ReadProcCmdLine(pid_t pid, char *buff)
+static char *ReadProcCmdLine(pid_t pid)
 {
+   char *buffer = MemAllocStringA(MAX_CMD_LINE_LEN);
+   PROCENTRY pe;
+   memset(&pe, 0, sizeof(pe));
+   pe.pi_pid = pid;
+   if (getargs(&pe, sizeof(PROCENTRY), buffer, MAX_CMD_LINE_LEN - 1) == 0)
+   {
+      // Arguments are separated by single 0 and terminated by two 0 bytes
+      buffer[MAX_CMD_LINE_LEN - 1] = 0;
+      for(int i = 0; i < MAX_CMD_LINE_LEN - 2; i++)
+      {
+         if (buffer[i] == 0)
+         {
+            if (buffer[i + 1] == 0)
+               break;
+            buffer[i] = ' ';
+         }
+      }
+      if (buffer[0] != 0)
+         return buffer;
+   }
+
+   // Fallback to initial characters of argument list
    psinfo pi;
    if (ReadProcInfo<psinfo>("psinfo", pid, &pi))
    {
-      strcpy(buff, pi.pr_psargs);
-      return true;
+      size_t len = std::min(strnlen(pi.pr_psargs, PRARGSZ), static_cast<size_t>(MAX_CMD_LINE_LEN - 1));
+      memcpy(buffer, pi.pr_psargs, len);
+      buffer[len] = 0;
+      return buffer;
    }
-   return false;
+
+   MemFree(buffer);
+   return nullptr;
 }
 
 /**
@@ -150,7 +176,7 @@ retry_getprocs:
    {
       if (nprocs == nrecs)
       {
-         free(pBuffer);
+         MemFree(pBuffer);
          nrecs += 1024;
          goto retry_getprocs;
       }
@@ -178,15 +204,16 @@ LONG H_ProcessList(const TCHAR *metric, const TCHAR *arg, StringList *value, Abs
    {
       if (useCmdLine)
       {
-         char cmdLine[MAX_CMD_LINE_LEN + 16];
-         IntegerToString(plist[i].pi_pid, cmdLine);
-         size_t pos = strlen(cmdLine);
-         cmdLine[pos++] = ' ';
-         if (!ReadProcCmdLine(plist[i].pi_pid, &cmdLine[pos]) || (cmdLine[pos] == 0))
-         {
-            strcpy(&cmdLine[pos], plist[i].pi_comm);
-         }
-         value->addMBString(cmdLine);
+         char *cmdLine = ReadProcCmdLine(plist[i].pi_pid);
+         StringBuffer sb;
+         sb.append(static_cast<int64_t>(plist[i].pi_pid));
+         sb.append(_T(' '));
+         if ((cmdLine != nullptr) && (*cmdLine != 0))
+            sb.appendMBString(cmdLine);
+         else
+            sb.appendMBString(plist[i].pi_comm);
+         MemFree(cmdLine);
+         value->add(sb);
       }
       else
       {
@@ -207,7 +234,7 @@ LONG H_SysProcessCount(const TCHAR *metric, const TCHAR *pArg, TCHAR *pValue, Ab
    int nprocs;
    pid_t index = 0;
 
-   nprocs = GETPROCS(NULL, 0, NULL, 0, &index, 65535);
+   nprocs = GETPROCS(nullptr, 0, nullptr, 0, &index, 65535);
    if (nprocs == -1)
       return SYSINFO_RC_ERROR;
 
@@ -223,14 +250,14 @@ LONG H_SysThreadCount(const TCHAR *metric, const TCHAR *pArg, TCHAR *pValue, Abs
    LONG nRet;
    int nProcCount;
    PROCENTRY *pList = GetProcessList(&nProcCount);
-   if (pList != NULL)
+   if (pList != nullptr)
    {
       int nThreadCount = 0;
       for (int i = 0; i < nProcCount; i++)
       {
          nThreadCount += pList[i].pi_thcount;
       }
-      free(pList);
+      MemFree(pList);
       ret_uint(pValue, nThreadCount);
       nRet = SYSINFO_RC_SUCCESS;
    }
@@ -263,8 +290,10 @@ static bool MatchProcess(PROCENTRY *proc, const char *processNameFilter, const c
    // Cmd line filter
    if (cmdLineFilter != nullptr && *cmdLineFilter != 0)
    {
-      char cmdLine[MAX_CMD_LINE_LEN];
-      if (!ReadProcCmdLine(proc->pi_pid, cmdLine) || !RegexpMatchA(cmdLine, cmdLineFilter, true))
+      char *cmdLine = ReadProcCmdLine(proc->pi_pid);
+      bool match = (cmdLine != nullptr) && RegexpMatchA(cmdLine, cmdLineFilter, true);
+      MemFree(cmdLine);
+      if (!match)
          return false;
    }
    return true;
@@ -520,7 +549,7 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
             value->set(6, 0);
          }
 
-         value->set(7, static_cast<uint32_t>(procs[i].pi_dvm * 1024));
+         value->set(7, static_cast<uint64_t>(procs[i].pi_size) * getpagesize());
 
          psinfo pi;
          if (ReadProcInfo<psinfo>("psinfo", procs[i].pi_pid, &pi))
@@ -534,11 +563,18 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
             value->set(9, _T("0.00"));
          }
 
-         value->set(10, static_cast<uint32_t>(procs[i].pi_majflt + procs[i].pi_minflt));
+         value->set(10, static_cast<uint64_t>(procs[i].pi_majflt + procs[i].pi_minflt));
 
-         char cmdLine[MAX_CMD_LINE_LEN];
-         if (ReadProcCmdLine(procs[i].pi_pid, cmdLine))
+         char *cmdLine = ReadProcCmdLine(procs[i].pi_pid);
+         if (cmdLine != nullptr)
+         {
+#ifdef UNICODE
+            value->setPreallocated(11, WideStringFromMBString(cmdLine));
+#else
             value->set(11, cmdLine);
+#endif
+            MemFree(cmdLine);
+         }
       }
       MemFree(procs);
    }

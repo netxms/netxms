@@ -150,9 +150,7 @@ enum
 {
 	PROCINFO_CPUTIME,
    PROCINFO_HANDLES,
-	PROCINFO_IO_READ_B,
 	PROCINFO_IO_READ_OP,
-	PROCINFO_IO_WRITE_B,
 	PROCINFO_IO_WRITE_OP,
 	PROCINFO_KTIME,
 	PROCINFO_MEMPERC,
@@ -198,15 +196,6 @@ enum
 	IF_INFO_OUT_DROPS
 };
 
-/**
- * Process list entry structure
- */
-typedef struct t_ProcEnt
-{
-	unsigned int nPid;
-	char szProcName[128];
-} PROC_ENT;
-
 // Functions
 void StartCpuUsageCollector();
 void ShutdownCpuUsageCollector();
@@ -219,8 +208,5 @@ void ClearLvmData();
 void ClearNetworkData();
 
 LONG H_NetTCPConnections(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
-
-// Global variables
-extern BOOL g_bShutdown;
 
 #endif

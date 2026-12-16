@@ -1565,6 +1565,12 @@ bool LIBNXAGENT_EXPORTABLE GetSystemHardwareId(BYTE *hwid);
 bool LIBNXAGENT_EXPORTABLE GetHardwareSerialNumber(char *buffer, size_t size);
 bool LIBNXAGENT_EXPORTABLE GetUniqueSystemId(BYTE *sysid);
 
+#ifdef _AIX
+void LIBNXAGENT_EXPORTABLE ODMLock();
+void LIBNXAGENT_EXPORTABLE ODMUnlock();
+bool LIBNXAGENT_EXPORTABLE ODMReadSysDeviceAttribute(const char *attribute, char *buffer, size_t size);
+#endif
+
 #ifdef _WIN32
 ObjectArray<ProcessInformation> LIBNXAGENT_EXPORTABLE *GetProcessListForUserSession(DWORD sessionId);
 bool LIBNXAGENT_EXPORTABLE CheckProcessPresenseInSession(DWORD sessionId, const TCHAR *processName);

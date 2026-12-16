@@ -1,7 +1,7 @@
 /* 
 ** NetXMS subagent for AIX
 ** Copyright (C) 2006 Alex Kirhenshtein
-** Copyright (C) 2011 Victor Kirhenshtein
+** Copyright (C) 2011-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -20,108 +20,190 @@
 */
 
 #include "aix_subagent.h"
+#include <sys/systemcfg.h>
 
-#define MAX_DEVICES		256
 #define SAMPLE_COUNT    60
 
 /**
- * Disk information structure
+ * Disk information
  */
-struct DISK_INFO
+struct DiskInfo
 {
-	char name[IDENTIFIER_LENGTH];
-	int queueLen[SAMPLE_COUNT];
-	QWORD transfers[SAMPLE_COUNT];
-	QWORD reads[SAMPLE_COUNT];
-	QWORD writes[SAMPLE_COUNT];
-	QWORD bytesRead[SAMPLE_COUNT];
-	QWORD bytesWritten[SAMPLE_COUNT];
-	QWORD waitTime[SAMPLE_COUNT];
-	QWORD ioTime[SAMPLE_COUNT];
-	perfstat_disk_t last;
+   char name[IDENTIFIER_LENGTH];
+   bool present;
+   uint32_t lastSample;
+   int queueLen[SAMPLE_COUNT];
+   uint64_t transfers[SAMPLE_COUNT];
+   uint64_t reads[SAMPLE_COUNT];
+   uint64_t writes[SAMPLE_COUNT];
+   uint64_t bytesRead[SAMPLE_COUNT];
+   uint64_t bytesWritten[SAMPLE_COUNT];
+   uint64_t queueTime[SAMPLE_COUNT];      // nanoseconds
+   uint64_t readServiceTime[SAMPLE_COUNT];   // nanoseconds
+   uint64_t writeServiceTime[SAMPLE_COUNT];  // nanoseconds
+   uint64_t ioTime[SAMPLE_COUNT];         // clock ticks
+   perfstat_disk_t last;
+
+   void clearSlot(int slot)
+   {
+      queueLen[slot] = 0;
+      transfers[slot] = 0;
+      reads[slot] = 0;
+      writes[slot] = 0;
+      bytesRead[slot] = 0;
+      bytesWritten[slot] = 0;
+      queueTime[slot] = 0;
+      readServiceTime[slot] = 0;
+      writeServiceTime[slot] = 0;
+      ioTime[slot] = 0;
+   }
 };
 
-
-//
-// Static data
-//
-
-static DISK_INFO s_total;
-static DISK_INFO s_devices[MAX_DEVICES];
+/**
+ * Static data
+ */
+static DiskInfo s_total;
+static ObjectArray<DiskInfo> s_devices(64, 64, Ownership::True);
 static int s_currSlot = 0;
+static uint32_t s_sampleId = 0;
 static THREAD s_collectorThread = INVALID_THREAD_HANDLE;
 static Mutex s_dataLock(MutexType::FAST);
 static Condition s_condShutdown(true);
+static double s_timeBaseToNanoseconds = 1;
+static long s_clockTicksPerSecond = 100;
+
+/**
+ * Calculate counter delta. Counter going backwards (device reset) gives 0.
+ */
+static inline uint64_t CounterDelta(uint64_t curr, uint64_t last)
+{
+   return (curr >= last) ? curr - last : 0;
+}
+
+/**
+ * Convert time base delta to nanoseconds
+ */
+static inline uint64_t TimeBaseDelta(uint64_t curr, uint64_t last)
+{
+   return static_cast<uint64_t>(static_cast<double>(CounterDelta(curr, last)) * s_timeBaseToNanoseconds);
+}
 
 /**
  * Calculate total values
  */
 static void CalculateTotals()
 {
-	s_total.queueLen[s_currSlot] = 0;
-	s_total.transfers[s_currSlot] = 0;
-	s_total.reads[s_currSlot] = 0;
-	s_total.writes[s_currSlot] = 0;
-	s_total.bytesRead[s_currSlot] = 0;
-	s_total.bytesWritten[s_currSlot] = 0;
-	s_total.waitTime[s_currSlot] = 0;
+   s_total.clearSlot(s_currSlot);
+   for(int i = 0; i < s_devices.size(); i++)
+   {
+      DiskInfo *d = s_devices.get(i);
+      s_total.queueLen[s_currSlot] += d->queueLen[s_currSlot];
+      s_total.transfers[s_currSlot] += d->transfers[s_currSlot];
+      s_total.reads[s_currSlot] += d->reads[s_currSlot];
+      s_total.writes[s_currSlot] += d->writes[s_currSlot];
+      s_total.bytesRead[s_currSlot] += d->bytesRead[s_currSlot];
+      s_total.bytesWritten[s_currSlot] += d->bytesWritten[s_currSlot];
+      s_total.queueTime[s_currSlot] += d->queueTime[s_currSlot];
+      s_total.readServiceTime[s_currSlot] += d->readServiceTime[s_currSlot];
+      s_total.writeServiceTime[s_currSlot] += d->writeServiceTime[s_currSlot];
+   }
+}
 
-	for(int i = 0; i < MAX_DEVICES; i++)
-	{
-		if (s_devices[i].name[0] == 0)
-			break;
-
-		s_total.queueLen[s_currSlot] += s_devices[i].queueLen[s_currSlot];
-		s_total.transfers[s_currSlot] += s_devices[i].transfers[s_currSlot];
-		s_total.reads[s_currSlot] += s_devices[i].reads[s_currSlot];
-		s_total.writes[s_currSlot] += s_devices[i].writes[s_currSlot];
-		s_total.bytesRead[s_currSlot] += s_devices[i].bytesRead[s_currSlot];
-		s_total.bytesWritten[s_currSlot] += s_devices[i].bytesWritten[s_currSlot];
-		s_total.waitTime[s_currSlot] += s_devices[i].waitTime[s_currSlot];
-	}
+/**
+ * Find device by name. Index hint is checked first because perfstat returns disks in stable order.
+ */
+static DiskInfo *FindDevice(const char *name, int hint)
+{
+   if ((hint >= 0) && (hint < s_devices.size()) && !strcmp(s_devices.get(hint)->name, name))
+      return s_devices.get(hint);
+   for(int i = 0; i < s_devices.size(); i++)
+   {
+      DiskInfo *d = s_devices.get(i);
+      if (!strcmp(d->name, name))
+         return d;
+   }
+   return nullptr;
 }
 
 /**
  * Process stats for single disk
  */
-static void ProcessDiskStats(perfstat_disk_t *di)
+static void ProcessDiskStats(perfstat_disk_t *di, int index)
 {
-	DISK_INFO *dev;
-	int i;
+   DiskInfo *dev = FindDevice(di->name, index);
+   if (dev == nullptr)
+   {
+      dev = new DiskInfo();
+      strlcpy(dev->name, di->name, IDENTIFIER_LENGTH);
+      s_devices.add(dev);
+      nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("Device %hs on adapter %hs added to I/O stat collection"), dev->name, di->adapter);
+   }
 
-	for(i = 0; i < MAX_DEVICES; i++)
-	{
-		if (!strcmp(di->name, s_devices[i].name))
-		{
-			dev = &s_devices[i];
-			break;
-		}
-		if (s_devices[i].name[0] == 0)
-		{
-			// End of device list, take new slot
-			dev = &s_devices[i];
-			strcpy(dev->name, di->name);
-			memcpy(&dev->last, di, sizeof(perfstat_disk_t));
-			nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("Device %hs on adapter %hs added to I/O stat collection"), dev->name, di->adapter);
-			return;  // No prev data for new device, ignore this sample
-		}
-	}
+   dev->lastSample = s_sampleId;
+   if (!dev->present)
+   {
+      // New or reappeared device - no previous data, ignore this sample
+      dev->present = true;
+      dev->clearSlot(s_currSlot);
+      memcpy(&dev->last, di, sizeof(perfstat_disk_t));
+      return;
+   }
 
-	if (i == MAX_DEVICES)
-		return;	// New device and no more free slots
+   dev->queueLen[s_currSlot] = static_cast<int>(di->qdepth);
+   dev->transfers[s_currSlot] = CounterDelta(di->xfers, dev->last.xfers);
+   dev->reads[s_currSlot] = CounterDelta(di->__rxfers, dev->last.__rxfers);
+   dev->writes[s_currSlot] = CounterDelta(di->xfers - di->__rxfers, dev->last.xfers - dev->last.__rxfers);
+   dev->bytesRead[s_currSlot] = CounterDelta(di->rblks, dev->last.rblks) * di->bsize;
+   dev->bytesWritten[s_currSlot] = CounterDelta(di->wblks, dev->last.wblks) * di->bsize;
+   dev->queueTime[s_currSlot] = TimeBaseDelta(di->wq_time, dev->last.wq_time);
+   dev->readServiceTime[s_currSlot] = TimeBaseDelta(di->rserv, dev->last.rserv);
+   dev->writeServiceTime[s_currSlot] = TimeBaseDelta(di->wserv, dev->last.wserv);
+   dev->ioTime[s_currSlot] = CounterDelta(di->time, dev->last.time);
 
-	dev->queueLen[s_currSlot] = di->qdepth;
-	dev->transfers[s_currSlot] = di->xfers - dev->last.xfers;
-	dev->reads[s_currSlot] = di->__rxfers - dev->last.__rxfers;
-	dev->writes[s_currSlot] = (di->xfers - di->__rxfers) - (dev->last.xfers - dev->last.__rxfers);
-	dev->bytesRead[s_currSlot] = (di->rblks - dev->last.rblks) * di->bsize;
-	dev->bytesWritten[s_currSlot] = (di->wblks - dev->last.wblks) * di->bsize;
-	dev->waitTime[s_currSlot] = (di->wq_time - dev->last.wq_time) / 1000;
-	// NOTE: I'm not 100% sure that wq_time is measured in microseconds,
-	// but it looks like that and I was unable to find any additional info
-	dev->ioTime[s_currSlot] = di->time - dev->last.time;
+   memcpy(&dev->last, di, sizeof(perfstat_disk_t));
+}
 
-	memcpy(&dev->last, di, sizeof(perfstat_disk_t));
+/**
+ * Collect one sample. Returns false if data cannot be read.
+ */
+static bool CollectSample()
+{
+   int diskCount = perfstat_disk(nullptr, nullptr, sizeof(perfstat_disk_t), 0);
+   if (diskCount < 0)
+   {
+      nxlog_debug_tag(AIX_DEBUG_TAG, 6, _T("Call to perfstat_disk failed (%s)"), _tcserror(errno));
+      return false;
+   }
+
+   perfstat_disk_t *data = MemAllocArrayNoInit<perfstat_disk_t>(diskCount + 1);
+   perfstat_id_t firstdisk;
+   strcpy(firstdisk.name, FIRST_DISK);
+   diskCount = perfstat_disk(&firstdisk, data, sizeof(perfstat_disk_t), diskCount);
+   if (diskCount < 0)
+   {
+      nxlog_debug_tag(AIX_DEBUG_TAG, 6, _T("Call to perfstat_disk failed (%s)"), _tcserror(errno));
+      MemFree(data);
+      return false;
+   }
+
+   for(int i = 0; i < s_devices.size(); i++)
+      s_devices.get(i)->clearSlot(s_currSlot);
+
+   s_sampleId++;
+   for(int i = 0; i < diskCount; i++)
+      ProcessDiskStats(&data[i], i);
+   MemFree(data);
+
+   for(int i = 0; i < s_devices.size(); i++)
+   {
+      DiskInfo *dev = s_devices.get(i);
+      if (dev->present && (dev->lastSample != s_sampleId))
+      {
+         nxlog_debug_tag(AIX_DEBUG_TAG, 4, _T("Device %hs is no longer reported by perfstat"), dev->name);
+         dev->present = false;
+      }
+   }
+   return true;
 }
 
 /**
@@ -129,34 +211,21 @@ static void ProcessDiskStats(perfstat_disk_t *di)
  */
 static void IOStatCollector()
 {
-	nxlog_debug_tag(AIX_DEBUG_TAG, 1, _T("I/O stat collector thread started"));
+   nxlog_debug_tag(AIX_DEBUG_TAG, 1, _T("I/O stat collector thread started"));
 
-	while(!s_condShutdown.wait(1000))
-	{
-		s_dataLock.lock();
+   while(!s_condShutdown.wait(1000))
+   {
+      LockGuard lockGuard(s_dataLock);
+      if (CollectSample())
+      {
+         CalculateTotals();
+         s_currSlot++;
+         if (s_currSlot == SAMPLE_COUNT)
+            s_currSlot = 0;
+      }
+   }
 
-		perfstat_id_t firstdisk;
-		strcpy(firstdisk.name, FIRST_DISK);
-
-		int diskCount = perfstat_disk(NULL, NULL, sizeof(perfstat_disk_t), 0);
-		if (diskCount > 0)
-		{
-			perfstat_disk_t *data = (perfstat_disk_t *)malloc(sizeof(perfstat_disk_t) * diskCount);
-			if (perfstat_disk(&firstdisk, data, sizeof(perfstat_disk_t), diskCount) == diskCount)
-			{
-				for(int i = 0; i < diskCount; i++)
-					ProcessDiskStats(&data[i]);
-			}
-			free(data);
-		}
-		CalculateTotals();
-		s_currSlot++;
-		if (s_currSlot == SAMPLE_COUNT)
-			s_currSlot = 0;
-		s_dataLock.unlock();
-	}
-
-	nxlog_debug_tag(AIX_DEBUG_TAG, 1, _T("I/O stat collector thread stopped"));
+   nxlog_debug_tag(AIX_DEBUG_TAG, 1, _T("I/O stat collector thread stopped"));
 }
 
 /**
@@ -165,7 +234,11 @@ static void IOStatCollector()
 void StartIOStatCollector()
 {
    memset(&s_total, 0, sizeof(s_total));
-   memset(s_devices, 0, sizeof(s_devices));
+   if ((_system_configuration.Xint != 0) && (_system_configuration.Xfrac != 0))
+      s_timeBaseToNanoseconds = static_cast<double>(_system_configuration.Xint) / static_cast<double>(_system_configuration.Xfrac);
+   s_clockTicksPerSecond = sysconf(_SC_CLK_TCK);
+   if (s_clockTicksPerSecond <= 0)
+      s_clockTicksPerSecond = 100;
    s_collectorThread = ThreadCreateEx(IOStatCollector);
 }
 
@@ -176,46 +249,91 @@ void ShutdownIOStatCollector()
 {
    s_condShutdown.set();
    ThreadJoin(s_collectorThread);
+   s_devices.clear();
 }
 
 /**
  * Calculate average value for 32bit series
  */
-static double CalculateAverage32(int *series)
+static double CalculateAverage(const int *series)
 {
-	double sum = 0;
-	for(int i = 0; i < SAMPLE_COUNT; i++)
-		sum += series[i];
-	return sum / (double)SAMPLE_COUNT;
+   double sum = 0;
+   for(int i = 0; i < SAMPLE_COUNT; i++)
+      sum += series[i];
+   return sum / SAMPLE_COUNT;
 }
 
 /**
  * Calculate average value for 64bit series
  */
-static QWORD CalculateAverage64(QWORD *series)
+static double CalculateAverage(const uint64_t *series)
 {
-	QWORD sum = 0;
-	for(int i = 0; i < SAMPLE_COUNT; i++)
-		sum += series[i];
-	return sum / SAMPLE_COUNT;
+   double sum = 0;
+   for(int i = 0; i < SAMPLE_COUNT; i++)
+      sum += static_cast<double>(series[i]);
+   return sum / SAMPLE_COUNT;
 }
 
-
-//
-// Calculate average wait time
-//
-
-static DWORD CalculateAverageTime(QWORD *opcount, QWORD *times)
+/**
+ * Calculate average time per operation in milliseconds
+ */
+static uint32_t CalculateAverageTime(const uint64_t *opcount, const uint64_t *times, const uint64_t *times2 = nullptr, const uint64_t *times3 = nullptr)
 {
-	QWORD totalOps = 0;
-	QWORD totalTime = 0;
+   uint64_t totalOps = 0;
+   uint64_t totalTime = 0;
+   for(int i = 0; i < SAMPLE_COUNT; i++)
+   {
+      totalOps += opcount[i];
+      totalTime += times[i];
+      if (times2 != nullptr)
+         totalTime += times2[i];
+      if (times3 != nullptr)
+         totalTime += times3[i];
+   }
+   return (totalOps == 0) ? 0 : static_cast<uint32_t>(totalTime / totalOps / 1000000);
+}
 
-	for(int i = 0; i < SAMPLE_COUNT; i++)
-	{
-		totalOps += opcount[i];
-		totalTime += times[i];
-	}
-	return totalOps == 0 ? 0 : (DWORD)(totalTime / totalOps);
+/**
+ * Get disk busy percentage
+ */
+static double GetDiskBusyPercentage(const DiskInfo *dev)
+{
+   double v = CalculateAverage(dev->ioTime) * 100.0 / s_clockTicksPerSecond;
+   return (v > 100.0) ? 100.0 : v;
+}
+
+/**
+ * Get I/O stat value
+ */
+static LONG GetIOStatValue(const DiskInfo *dev, int metric, TCHAR *value)
+{
+   switch(metric)
+   {
+      case IOSTAT_NUM_READS:
+         ret_double(value, CalculateAverage(dev->reads));
+         break;
+      case IOSTAT_NUM_WRITES:
+         ret_double(value, CalculateAverage(dev->writes));
+         break;
+      case IOSTAT_NUM_XFERS:
+         ret_double(value, CalculateAverage(dev->transfers));
+         break;
+      case IOSTAT_QUEUE:
+         ret_double(value, CalculateAverage(dev->queueLen));
+         break;
+      case IOSTAT_NUM_RBYTES:
+         ret_uint64(value, static_cast<uint64_t>(CalculateAverage(dev->bytesRead)));
+         break;
+      case IOSTAT_NUM_WBYTES:
+         ret_uint64(value, static_cast<uint64_t>(CalculateAverage(dev->bytesWritten)));
+         break;
+      case IOSTAT_WAIT_TIME:
+         ret_uint(value, CalculateAverageTime(dev->transfers, dev->queueTime, dev->readServiceTime, dev->writeServiceTime));
+         break;
+      default:
+         return SYSINFO_RC_UNSUPPORTED;
+   }
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -223,51 +341,22 @@ static DWORD CalculateAverageTime(QWORD *opcount, QWORD *times)
  */
 LONG H_IOStatsTotal(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-	LONG rc = SYSINFO_RC_SUCCESS;
-
-	s_dataLock.lock();
-	switch(CAST_FROM_POINTER(arg, int))
-	{
-		case IOSTAT_NUM_READS:
-			ret_double(value, CalculateAverage64(s_total.reads));
-			break;
-		case IOSTAT_NUM_WRITES:
-			ret_double(value, CalculateAverage64(s_total.writes));
-			break;
-		case IOSTAT_NUM_XFERS:
-			ret_double(value, CalculateAverage64(s_total.transfers));
-			break;
-		case IOSTAT_QUEUE:
-			ret_double(value, CalculateAverage32(s_total.queueLen));
-			break;
-		case IOSTAT_NUM_RBYTES:
-			ret_uint64(value, CalculateAverage64(s_total.bytesRead));
-			break;
-		case IOSTAT_NUM_WBYTES:
-			ret_uint64(value, CalculateAverage64(s_total.bytesWritten));
-			break;
-		case IOSTAT_WAIT_TIME:
-			ret_uint(value, CalculateAverageTime(s_total.transfers, s_total.waitTime));
-			break;
-		case IOSTAT_IO_TIME:
-		{
-			// Report maximum disk utilization across all devices
-			double maxValue = 0;
-			for(int i = 0; (i < MAX_DEVICES) && (s_devices[i].name[0] != 0); i++)
-			{
-				double v = static_cast<double>(CalculateAverage64(s_devices[i].ioTime)) / 10;
-				if (v > maxValue)
-					maxValue = v;
-			}
-			ret_double(value, maxValue);
-			break;
-		}
-		default:
-			rc = SYSINFO_RC_UNSUPPORTED;
-			break;
-	}
-	s_dataLock.unlock();
-	return rc;
+   LockGuard lockGuard(s_dataLock);
+   int metric = CAST_FROM_POINTER(arg, int);
+   if (metric == IOSTAT_IO_TIME)
+   {
+      // Report maximum disk utilization across all devices
+      double maxValue = 0;
+      for(int i = 0; i < s_devices.size(); i++)
+      {
+         double v = GetDiskBusyPercentage(s_devices.get(i));
+         if (v > maxValue)
+            maxValue = v;
+      }
+      ret_double(value, maxValue);
+      return SYSINFO_RC_SUCCESS;
+   }
+   return GetIOStatValue(&s_total, metric, value);
 }
 
 /**
@@ -275,53 +364,20 @@ LONG H_IOStatsTotal(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCo
  */
 LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-	char device[MAX_PATH];
-	LONG rc = SYSINFO_RC_SUCCESS;
-	int i;
+   char device[MAX_PATH];
+   if (!AgentGetParameterArgA(cmd, 1, device, MAX_PATH))
+      return SYSINFO_RC_UNSUPPORTED;
 
-	if (!AgentGetParameterArgA(cmd, 1, device, MAX_PATH))
-		return SYSINFO_RC_UNSUPPORTED;
+   LockGuard lockGuard(s_dataLock);
+   const DiskInfo *dev = FindDevice(device, -1);
+   if ((dev == nullptr) || !dev->present)
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
 
-	// find device
-	for(i = 0; (i < MAX_DEVICES) && (s_devices[i].name[0] != 0); i++)
-		if (!strcmp(device, s_devices[i].name))
-			break;
-	if ((i == MAX_DEVICES) || (s_devices[i].name[0] == 0))
-		return SYSINFO_RC_UNSUPPORTED;	// unknown device
-
-	s_dataLock.lock();
-	switch(CAST_FROM_POINTER(arg, int))
-	{
-		case IOSTAT_NUM_READS:
-			ret_double(value, CalculateAverage64(s_devices[i].reads));
-			break;
-		case IOSTAT_NUM_WRITES:
-			ret_double(value, CalculateAverage64(s_devices[i].writes));
-			break;
-		case IOSTAT_NUM_XFERS:
-			ret_double(value, CalculateAverage64(s_devices[i].transfers));
-			break;
-		case IOSTAT_QUEUE:
-			ret_double(value, CalculateAverage32(s_devices[i].queueLen));
-			break;
-		case IOSTAT_NUM_RBYTES:
-			ret_uint64(value, CalculateAverage64(s_devices[i].bytesRead));
-			break;
-		case IOSTAT_NUM_WBYTES:
-			ret_uint64(value, CalculateAverage64(s_devices[i].bytesWritten));
-			break;
-		case IOSTAT_WAIT_TIME:
-			ret_uint(value, CalculateAverageTime(s_devices[i].transfers, s_devices[i].waitTime));
-			break;
-		case IOSTAT_IO_TIME:
-			// di->time is assumed to be in milliseconds; average ms per second / 10 = percentage
-			ret_double(value, static_cast<double>(CalculateAverage64(s_devices[i].ioTime)) / 10);
-			break;
-		default:
-			rc = SYSINFO_RC_UNSUPPORTED;
-			break;
-	}
-	s_dataLock.unlock();
-	return rc;
+   int metric = CAST_FROM_POINTER(arg, int);
+   if (metric == IOSTAT_IO_TIME)
+   {
+      ret_double(value, GetDiskBusyPercentage(dev));
+      return SYSINFO_RC_SUCCESS;
+   }
+   return GetIOStatValue(dev, metric, value);
 }
-
