@@ -359,11 +359,71 @@ static void ResolveObjects(const ObjectArray<MP_MODULE>& moduleList, MP_MODULE *
 }
 
 /**
+ * Convert text from MIB source file (system code page) to UTF-8. Conversion goes through wide string so that
+ * invalid sequences are replaced and compiled MIB file always contains valid UTF-8.
+ */
+static char *MIBTextToUTF8(const char *text)
+{
+   if (text == nullptr)
+      return nullptr;
+   wchar_t *wtext = WideStringFromMBString(text);
+   char *utf8text = UTF8StringFromWideString(wtext);
+   MemFree(wtext);
+   return utf8text;
+}
+
+/**
+ * Text attributes of parsed MIB object converted to UTF-8
+ */
+struct MIBObjectText
+{
+   char *name;
+   char *description;
+   char *textualConvention;
+   char *displayHint;
+   char *enumValues;
+   char *index;
+
+   MIBObjectText(MP_OBJECT *object)
+   {
+      name = MIBTextToUTF8(object->pszName);
+      description = MIBTextToUTF8(object->pszDescription);
+      textualConvention = MIBTextToUTF8(object->pszTextualConvention);
+      displayHint = MIBTextToUTF8(object->displayHint);
+      enumValues = MIBTextToUTF8(object->enumValues);
+      if (object->index != nullptr)
+      {
+         StringBuffer indexBuffer;
+         for(int n = 0; n < object->index->size(); n++)
+         {
+            if (n > 0)
+               indexBuffer.append(_T(", "));
+            indexBuffer.appendUtf8String(static_cast<char*>(object->index->get(n)));
+         }
+         index = indexBuffer.getUTF8String();
+      }
+      else
+      {
+         index = nullptr;
+      }
+   }
+
+   ~MIBObjectText()
+   {
+      MemFree(name);
+      MemFree(description);
+      MemFree(textualConvention);
+      MemFree(displayHint);
+      MemFree(enumValues);
+      MemFree(index);
+   }
+};
+
+/**
  * Build MIB tree from object list
  */
 static void BuildMIBTree(SNMP_MIBObject *root, MP_MODULE *module)
 {
-   StringBuffer indexBuffer;
    for(int i = 0; i < module->pObjectList->size(); i++)
    {
       MP_OBJECT *pObject = module->pObjectList->get(i);
@@ -378,101 +438,27 @@ static void BuildMIBTree(SNMP_MIBObject *root, MP_MODULE *module)
             if (pNewObj == nullptr)
             {
                if (j == iLen - 1)
-					{
-                  if (pObject->index != nullptr)
-                  {
-                     indexBuffer.clear();
-                     for(int n = 0; n < pObject->index->size(); n++)
-                     {
-                        if (n > 0)
-                           indexBuffer.append(_T(", "));
-                        indexBuffer.appendUtf8String(static_cast<char*>(pObject->index->get(n)));
-                     }
-                  }
-#ifdef UNICODE
-                  WCHAR *wname = WideStringFromMBString(pObject->pszName);
-                  WCHAR *wdescr = WideStringFromMBString(pObject->pszDescription);
-                  WCHAR *wtc = WideStringFromMBString(pObject->pszTextualConvention);
-                  WCHAR *wdh = WideStringFromMBString(pObject->displayHint);
-                  WCHAR *wev = WideStringFromMBString(pObject->enumValues);
-                  pNewObj = new SNMP_MIBObject(pSubId->dwValue, wname,
-                                               pObject->iSyntax,
-                                               pObject->iStatus,
-                                               pObject->iAccess,
-                                               wdescr, wtc, wdh,
-                                               (pObject->index != nullptr) ? indexBuffer.cstr() : nullptr,
-                                               wev);
-                  MemFree(wname);
-                  MemFree(wdescr);
-                  MemFree(wtc);
-                  MemFree(wdh);
-                  MemFree(wev);
-#else
-                  pNewObj = new SNMP_MIBObject(pSubId->dwValue, pObject->pszName,
-                                               pObject->iSyntax,
-                                               pObject->iStatus,
-                                               pObject->iAccess,
-                                               pObject->pszDescription,
-                                               pObject->pszTextualConvention,
-                                               pObject->displayHint,
-                                               (pObject->index != nullptr) ? indexBuffer.cstr() : nullptr,
-                                               pObject->enumValues);
-#endif
-					}
+               {
+                  MIBObjectText text(pObject);
+                  pNewObj = new SNMP_MIBObject(pSubId->dwValue, text.name, pObject->iSyntax, pObject->iStatus, pObject->iAccess,
+                        text.description, text.textualConvention, text.displayHint, text.index, text.enumValues);
+               }
                else
-					{
-#ifdef UNICODE
-						WCHAR *wname = WideStringFromMBString(pSubId->pszName);
-                  pNewObj = new SNMP_MIBObject(pSubId->dwValue, wname);
-						MemFree(wname);
-#else
-                  pNewObj = new SNMP_MIBObject(pSubId->dwValue, pSubId->pszName);
-#endif
-					}
+               {
+                  char *name = MIBTextToUTF8(pSubId->pszName);
+                  pNewObj = new SNMP_MIBObject(pSubId->dwValue, name);
+                  MemFree(name);
+               }
                pCurrObj->addChild(pNewObj);
             }
-            else
+            else if (j == iLen - 1)
             {
-               if (j == iLen - 1)
-               {
-                  // Last OID in chain, update object information
-                  if (pObject->index != nullptr)
-                  {
-                     indexBuffer.clear();
-                     for(int n = 0; n < pObject->index->size(); n++)
-                     {
-                        if (n > 0)
-                           indexBuffer.append(_T(", "));
-                        indexBuffer.appendUtf8String(static_cast<char*>(pObject->index->get(n)));
-                     }
-                  }
-#ifdef UNICODE
-                  WCHAR *wdescr = WideStringFromMBString(pObject->pszDescription);
-                  WCHAR *wtc = WideStringFromMBString(pObject->pszTextualConvention);
-                  WCHAR *wdh = WideStringFromMBString(pObject->displayHint);
-                  WCHAR *wev = WideStringFromMBString(pObject->enumValues);
-                  pNewObj->setInfo(pObject->iSyntax, pObject->iStatus, pObject->iAccess,
-                     wdescr, wtc, wdh, (pObject->index != nullptr) ? indexBuffer.cstr() : nullptr, wev);
-                  MemFree(wdescr);
-                  MemFree(wtc);
-                  MemFree(wdh);
-                  MemFree(wev);
-#else
-                  pNewObj->setInfo(pObject->iSyntax, pObject->iStatus, pObject->iAccess,
-                     pObject->pszDescription, pObject->pszTextualConvention, pObject->displayHint,
-                     (pObject->index != nullptr) ? indexBuffer.cstr() : nullptr, pObject->enumValues);
-#endif
-                  if (pNewObj->getName() == nullptr)
-						{
-#ifdef UNICODE
-							WCHAR *wname = WideStringFromMBString(pObject->pszName);
-                     pNewObj->setName(wname);
-							MemFree(wname);
-#else
-                     pNewObj->setName(pObject->pszName);
-#endif
-						}
-               }
+               // Last OID in chain, update object information
+               MIBObjectText text(pObject);
+               pNewObj->setInfo(pObject->iSyntax, pObject->iStatus, pObject->iAccess,
+                     text.description, text.textualConvention, text.displayHint, text.index, text.enumValues);
+               if (pNewObj->getName() == nullptr)
+                  pNewObj->setName(text.name);
             }
             pCurrObj = pNewObj;
          }

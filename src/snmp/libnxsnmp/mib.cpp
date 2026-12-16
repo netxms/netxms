@@ -1,7 +1,7 @@
 /* 
 ** NetXMS - Network Management System
 ** SNMP support library
-** Copyright (C) 2003-2024 Victor Kirhenshtein
+** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU Lesser General Public License as published by
@@ -22,6 +22,7 @@
 **/
 
 #include "libnxsnmp.h"
+#include <algorithm>
 
 /**
  * Default constructor for SNMP_MIBObject
@@ -31,9 +32,9 @@ SNMP_MIBObject::SNMP_MIBObject()
    initialize();
 
    m_dwOID = 0;
-   m_pszName = nullptr;
-   m_pszDescription = nullptr;
-   m_pszTextualConvention = nullptr;
+   m_name = nullptr;
+   m_description = nullptr;
+   m_textualConvention = nullptr;
    m_displayHint = nullptr;
    m_enumValues = nullptr;
    m_index = nullptr;
@@ -45,19 +46,19 @@ SNMP_MIBObject::SNMP_MIBObject()
 /**
  * Construct object with all data
  */
-SNMP_MIBObject::SNMP_MIBObject(uint32_t oid, const TCHAR *name, int type, int status, int access,
-      const TCHAR *description, const TCHAR *textualConvention, const TCHAR *displayHint, const TCHAR *index,
-      const TCHAR *enumValues)
+SNMP_MIBObject::SNMP_MIBObject(uint32_t oid, const char *name, int type, int status, int access,
+      const char *description, const char *textualConvention, const char *displayHint, const char *index,
+      const char *enumValues)
 {
    initialize();
 
    m_dwOID = oid;
-   m_pszName = MemCopyString(name);
-   m_pszDescription = MemCopyString(description);
-   m_pszTextualConvention = MemCopyString(textualConvention);
-   m_displayHint = MemCopyString(displayHint);
-   m_enumValues = MemCopyString(enumValues);
-   m_index = MemCopyString(index);
+   m_name = MemCopyStringA(name);
+   m_description = MemCopyStringA(description);
+   m_textualConvention = MemCopyStringA(textualConvention);
+   m_displayHint = MemCopyStringA(displayHint);
+   m_enumValues = MemCopyStringA(enumValues);
+   m_index = MemCopyStringA(index);
    m_iStatus = status;
    m_iAccess = access;
    m_iType = type;
@@ -66,14 +67,14 @@ SNMP_MIBObject::SNMP_MIBObject(uint32_t oid, const TCHAR *name, int type, int st
 /**
  * Construct object with only ID and name
  */
-SNMP_MIBObject::SNMP_MIBObject(uint32_t oid, const TCHAR *name)
+SNMP_MIBObject::SNMP_MIBObject(uint32_t oid, const char *name)
 {
    initialize();
 
    m_dwOID = oid;
-   m_pszName = MemCopyString(name);
-   m_pszDescription = nullptr;
-   m_pszTextualConvention = nullptr;
+   m_name = MemCopyStringA(name);
+   m_description = nullptr;
+   m_textualConvention = nullptr;
    m_displayHint = nullptr;
    m_enumValues = nullptr;
    m_index = nullptr;
@@ -105,9 +106,9 @@ SNMP_MIBObject::~SNMP_MIBObject()
       pNext = pCurr->getNext();
       delete pCurr;
    }
-   MemFree(m_pszName);
-   MemFree(m_pszDescription);
-   MemFree(m_pszTextualConvention);
+   MemFree(m_name);
+   MemFree(m_description);
+   MemFree(m_textualConvention);
    MemFree(m_displayHint);
    MemFree(m_enumValues);
    MemFree(m_index);
@@ -144,25 +145,62 @@ SNMP_MIBObject *SNMP_MIBObject::findChildByID(uint32_t oid)
 }
 
 /**
+ * Sort children of this object and all its descendants by name (case-insensitive),
+ * then by object ID for children with same or no name
+ */
+void SNMP_MIBObject::sortChildren()
+{
+   if (m_pFirst == nullptr)
+      return;
+
+   Buffer<SNMP_MIBObject*, 256> children;
+   size_t count = 0;
+   for(SNMP_MIBObject *curr = m_pFirst; curr != nullptr; curr = curr->m_pNext)
+      count++;
+   children.reserve(count);
+   count = 0;
+   for(SNMP_MIBObject *curr = m_pFirst; curr != nullptr; curr = curr->m_pNext)
+   {
+      children[count++] = curr;
+      curr->sortChildren();
+   }
+
+   std::sort(children.buffer(), children.buffer() + count,
+      [] (const SNMP_MIBObject *a, const SNMP_MIBObject *b) -> bool
+      {
+         int rc = stricmp(CHECK_NULL_EX_A(a->m_name), CHECK_NULL_EX_A(b->m_name));
+         return (rc != 0) ? (rc < 0) : (a->m_dwOID < b->m_dwOID);
+      });
+
+   m_pFirst = children[0];
+   m_pLast = children[count - 1];
+   for(size_t i = 0; i < count; i++)
+   {
+      children[i]->m_pPrev = (i > 0) ? children[i - 1] : nullptr;
+      children[i]->m_pNext = (i < count - 1) ? children[i + 1] : nullptr;
+   }
+}
+
+/**
  * Set information
  */
-void SNMP_MIBObject::setInfo(int type, int status, int access, const TCHAR *description,
-      const TCHAR *textualConvention, const TCHAR *displayHint, const TCHAR *index,
-      const TCHAR *enumValues)
+void SNMP_MIBObject::setInfo(int type, int status, int access, const char *description,
+      const char *textualConvention, const char *displayHint, const char *index,
+      const char *enumValues)
 {
-   MemFree(m_pszDescription);
-   MemFree(m_pszTextualConvention);
+   MemFree(m_description);
+   MemFree(m_textualConvention);
    MemFree(m_displayHint);
    MemFree(m_enumValues);
    MemFree(m_index);
    m_iType = type;
    m_iStatus = status;
    m_iAccess = access;
-   m_pszDescription = MemCopyString(description);
-   m_pszTextualConvention = MemCopyString(textualConvention);
-   m_displayHint = MemCopyString(displayHint);
-   m_enumValues = MemCopyString(enumValues);
-   m_index = MemCopyString(index);
+   m_description = MemCopyStringA(description);
+   m_textualConvention = MemCopyStringA(textualConvention);
+   m_displayHint = MemCopyStringA(displayHint);
+   m_enumValues = MemCopyStringA(enumValues);
+   m_index = MemCopyStringA(index);
 }
 
 /**
@@ -170,35 +208,24 @@ void SNMP_MIBObject::setInfo(int type, int status, int access, const TCHAR *desc
  */
 void SNMP_MIBObject::print(int nIndent) const
 {
-   if ((nIndent == 0) && (m_pszName == nullptr) && (m_dwOID == 0))
+   if ((nIndent == 0) && (m_name == nullptr) && (m_dwOID == 0))
       _tprintf(_T("[root]\n"));
    else
-      _tprintf(_T("%*s%s(%d)\n"), nIndent, _T(""), m_pszName, m_dwOID);
+      _tprintf(_T("%*s%hs(%u)\n"), nIndent, _T(""), CHECK_NULL_EX_A(m_name), m_dwOID);
 
    for(SNMP_MIBObject *curr = m_pFirst; curr != nullptr; curr = curr->getNext())
       curr->print(nIndent + 2);
 }
 
 /**
- * Write string to file
+ * Write UTF-8 string to file
  */
-static void WriteStringToFile(ZFile *file, const TCHAR *str)
+static void WriteStringToFile(ZFile *file, const char *str)
 {
-#ifdef UNICODE
-   size_t len = wchar_utf8len(str, wcslen(str));
-#else
    size_t len = strlen(str);
-#endif
    uint16_t nlen = htons(static_cast<uint16_t>(len));
    file->write(&nlen, 2);
-#ifdef UNICODE
-   char *utf8str = MemAllocStringA(len + 1);
-	wchar_to_utf8(str, -1, utf8str, len + 1);
-   file->write(utf8str, len);
-   MemFree(utf8str);
-#else
    file->write(str, len);
-#endif
 }
 
 /**
@@ -212,7 +239,7 @@ void SNMP_MIBObject::writeToFile(ZFile *file, uint32_t flags)
 
    // Object name
    file->writeByte(MIB_TAG_NAME);
-   WriteStringToFile(file, CHECK_NULL_EX(m_pszName));
+   WriteStringToFile(file, CHECK_NULL_EX_A(m_name));
    file->writeByte(MIB_TAG_NAME | MIB_END_OF_TAG);
 
    // Object ID
@@ -256,13 +283,13 @@ void SNMP_MIBObject::writeToFile(ZFile *file, uint32_t flags)
    if (!(flags & SMT_SKIP_DESCRIPTIONS))
    {
       file->writeByte(MIB_TAG_DESCRIPTION);
-      WriteStringToFile(file, CHECK_NULL_EX(m_pszDescription));
+      WriteStringToFile(file, CHECK_NULL_EX_A(m_description));
       file->writeByte(MIB_TAG_DESCRIPTION | MIB_END_OF_TAG);
 
-      if (m_pszTextualConvention != nullptr)
+      if (m_textualConvention != nullptr)
       {
          file->writeByte(MIB_TAG_TEXTUAL_CONVENTION);
-         WriteStringToFile(file, m_pszTextualConvention);
+         WriteStringToFile(file, m_textualConvention);
          file->writeByte(MIB_TAG_TEXTUAL_CONVENTION | MIB_END_OF_TAG);
       }
 
@@ -319,36 +346,20 @@ uint32_t LIBNXSNMP_EXPORTABLE SnmpSaveMIBTree(const TCHAR *fileName, SNMP_MIBObj
 }
 
 /**
- * Read string from file
+ * Read UTF-8 string from file
  */
-static TCHAR *ReadStringFromFile(ZFile *file)
+static char *ReadStringFromFile(ZFile *file)
 {
-   TCHAR *pszStr;
-   uint16_t wLen;
-#ifdef UNICODE
-   char *pszBuffer;
-#endif
+   uint16_t len;
+   file->read(&len, 2);
+   len = ntohs(len);
+   if (len == 0)
+      return nullptr;
 
-   file->read(&wLen, 2);
-   wLen = ntohs(wLen);
-   if (wLen > 0)
-   {
-      pszStr = MemAllocString(wLen + 1);
-#ifdef UNICODE
-      pszBuffer = MemAllocStringA(wLen + 1);
-      file->read(pszBuffer, wLen);
-      utf8_to_wchar(pszBuffer, wLen, pszStr, wLen + 1);
-      MemFree(pszBuffer);
-#else
-      file->read(pszStr, wLen);
-#endif
-      pszStr[wLen] = 0;
-   }
-   else
-   {
-      pszStr = nullptr;
-   }
-   return pszStr;
+   char *str = MemAllocStringA(len + 1);
+   file->read(str, len);
+   str[len] = 0;
+   return str;
 }
 
 /**
@@ -386,18 +397,18 @@ bool SNMP_MIBObject::readFromFile(ZFile *file)
             CHECK_NEXT_TAG(MIB_TAG_UINT32_OID | MIB_END_OF_TAG);
             break;
          case MIB_TAG_NAME:
-            MemFree(m_pszName);
-            m_pszName = ReadStringFromFile(file);
+            MemFree(m_name);
+            m_name = ReadStringFromFile(file);
             CHECK_NEXT_TAG(MIB_TAG_NAME | MIB_END_OF_TAG);
             break;
          case MIB_TAG_DESCRIPTION:
-            MemFree(m_pszDescription);
-            m_pszDescription = ReadStringFromFile(file);
+            MemFree(m_description);
+            m_description = ReadStringFromFile(file);
             CHECK_NEXT_TAG(MIB_TAG_DESCRIPTION | MIB_END_OF_TAG);
             break;
 			case MIB_TAG_TEXTUAL_CONVENTION:
-				MemFree(m_pszTextualConvention);
-            m_pszTextualConvention = ReadStringFromFile(file);
+				MemFree(m_textualConvention);
+            m_textualConvention = ReadStringFromFile(file);
             CHECK_NEXT_TAG(MIB_TAG_TEXTUAL_CONVENTION | MIB_END_OF_TAG);
             break;
          case MIB_TAG_INDEX:
@@ -467,7 +478,11 @@ uint32_t LIBNXSNMP_EXPORTABLE SnmpLoadMIBTree(const TCHAR *pszFile, SNMP_MIBObje
             if (pZFile->readByte() == MIB_TAG_OBJECT)
             {
                *ppRoot = new SNMP_MIBObject;
-               if (!(*ppRoot)->readFromFile(pZFile))
+               if ((*ppRoot)->readFromFile(pZFile))
+               {
+                  (*ppRoot)->sortChildren();
+               }
+               else
                {
                   delete *ppRoot;
                   rc = SNMP_ERR_BAD_FILE_DATA;

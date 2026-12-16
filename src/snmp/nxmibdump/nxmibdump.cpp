@@ -179,24 +179,21 @@ static void PrintMIBObject(SNMP_MIBObject *obj)
    TCHAR oidStr[1024];
    BuildFullOID(obj, oidStr, 1024);
 
-   _tprintf(_T("Object: %s\n"), obj->getName() ? obj->getName() : _T("(unnamed)"));
+   _tprintf(_T("Object: %hs\n"), (obj->getName() != nullptr) ? obj->getName() : "(unnamed)");
    _tprintf(_T("  OID: %s\n"), oidStr);
    _tprintf(_T("  Type: %s (%d)\n"), GetTypeName(obj->getType()), obj->getType());
    _tprintf(_T("  Access: %s (%d)\n"), GetAccessName(obj->getAccess()), obj->getAccess());
    _tprintf(_T("  Status: %s (%d)\n"), GetStatusName(obj->getStatus()), obj->getStatus());
-   _tprintf(_T("  Textual Convention: %s\n"),
-            obj->getTextualConvention() ? obj->getTextualConvention() : _T("(none)"));
-   _tprintf(_T("  Display Hint: %s\n"),
-            obj->getDisplayHint() ? obj->getDisplayHint() : _T("(none)"));
-   _tprintf(_T("  Enum Values: %s\n"),
-            obj->getEnumValues() ? obj->getEnumValues() : _T("(none)"));
-   _tprintf(_T("  Index: %s\n"),
-            obj->getIndex() ? obj->getIndex() : _T("(none)"));
+   _tprintf(_T("  Textual Convention: %hs\n"), (obj->getTextualConvention() != nullptr) ? obj->getTextualConvention() : "(none)");
+   _tprintf(_T("  Display Hint: %hs\n"), (obj->getDisplayHint() != nullptr) ? obj->getDisplayHint() : "(none)");
+   _tprintf(_T("  Enum Values: %hs\n"), (obj->getEnumValues() != nullptr) ? obj->getEnumValues() : "(none)");
+   _tprintf(_T("  Index: %hs\n"), (obj->getIndex() != nullptr) ? obj->getIndex() : "(none)");
 
    if (obj->getDescription() != nullptr)
    {
-      _tprintf(_T("  Description: %.200s%s\n"), obj->getDescription(),
-               _tcslen(obj->getDescription()) > 200 ? _T("...") : _T(""));
+      TCHAR *description = TStringFromUTF8String(obj->getDescription());
+      _tprintf(_T("  Description: %.200s%s\n"), description, (_tcslen(description) > 200) ? _T("...") : _T(""));
+      MemFree(description);
    }
    else
    {
@@ -207,9 +204,9 @@ static void PrintMIBObject(SNMP_MIBObject *obj)
 /**
  * Find object by name (recursive search)
  */
-static SNMP_MIBObject *FindObjectByName(SNMP_MIBObject *root, const TCHAR *name)
+static SNMP_MIBObject *FindObjectByName(SNMP_MIBObject *root, const char *name)
 {
-   if (root->getName() != nullptr && !_tcsicmp(root->getName(), name))
+   if ((root->getName() != nullptr) && !stricmp(root->getName(), name))
       return root;
 
    for (SNMP_MIBObject *child = root->getFirstChild(); child != nullptr; child = child->getNext())
@@ -308,7 +305,7 @@ int main(int argc, char *argv[])
       // If not found as OID, try as name
       if (obj == nullptr)
       {
-         obj = FindObjectByName(root, oidArg);
+         obj = FindObjectByName(root, argv[optind + 1]);
       }
 
       if (obj != nullptr)

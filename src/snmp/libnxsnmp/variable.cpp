@@ -676,7 +676,7 @@ TCHAR *SNMP_Variable::getValueAsPrintableString(TCHAR *buffer, size_t bufferSize
  * Get value formatted according to display hint (RFC 2579 section 3.1)
  * Falls back to getValueAsPrintableString() if hint is null/empty, variable is not an octet string, or hint is malformed
  */
-TCHAR *SNMP_Variable::getValueWithDisplayHint(const TCHAR *hint, TCHAR *buffer, size_t bufferSize) const
+TCHAR *SNMP_Variable::getValueWithDisplayHint(const char *hint, TCHAR *buffer, size_t bufferSize) const
 {
    if ((buffer == nullptr) || (bufferSize == 0))
       return nullptr;
@@ -692,8 +692,8 @@ TCHAR *SNMP_Variable::getValueWithDisplayHint(const TCHAR *hint, TCHAR *buffer, 
    StringBuffer result;
    TCHAR pendingChar = 0;
    size_t valuePos = 0;
-   const TCHAR *hintPos = hint;
-   const TCHAR *lastSpec = nullptr;
+   const char *hintPos = hint;
+   const char *lastSpec = nullptr;
    while(valuePos < m_valueLength)
    {
       if (*hintPos == 0)
@@ -702,35 +702,44 @@ TCHAR *SNMP_Variable::getValueWithDisplayHint(const TCHAR *hint, TCHAR *buffer, 
             break;
          hintPos = lastSpec;
       }
-      const TCHAR *specStart = hintPos;
+      const char *specStart = hintPos;
 
-      bool repeatIndicator = (*hintPos == _T('*'));
+      bool repeatIndicator = (*hintPos == '*');
       if (repeatIndicator)
          hintPos++;
 
       // Octet length is mandatory; a specification without it (e.g. "x" on an OCTET STRING) is malformed
-      if (!_istdigit(*hintPos))
+      if (!isdigit(static_cast<unsigned char>(*hintPos)))
          return getValueAsPrintableString(buffer, bufferSize, &convertToHex);
       size_t octetLength = 0;
-      while(_istdigit(*hintPos))
+      while(isdigit(static_cast<unsigned char>(*hintPos)))
       {
-         octetLength = octetLength * 10 + (*hintPos - _T('0'));
+         octetLength = octetLength * 10 + (*hintPos - '0');
          hintPos++;
       }
 
-      TCHAR formatChar = *hintPos;
-      if ((formatChar != _T('x')) && (formatChar != _T('d')) && (formatChar != _T('o')) && (formatChar != _T('a')) && (formatChar != _T('t')))
+      char formatChar = *hintPos;
+      if ((formatChar != 'x') && (formatChar != 'd') && (formatChar != 'o') && (formatChar != 'a') && (formatChar != 't'))
          return getValueAsPrintableString(buffer, bufferSize, &convertToHex);   // malformed hint
       hintPos++;
 
-      // Digit or '*' after format character starts next specification (e.g. "1a1d:1d"), so it cannot be a separator
+      // Digit or '*' after format character starts next specification (e.g. "1a1d:1d"), so it cannot be a separator.
+      // Separator and repeat terminator are single ASCII characters; a non-ASCII byte makes hint malformed.
       TCHAR separator = 0;
-      if ((*hintPos != 0) && !_istdigit(*hintPos) && (*hintPos != _T('*')))
-         separator = *hintPos++;
+      if ((*hintPos != 0) && !isdigit(static_cast<unsigned char>(*hintPos)) && (*hintPos != '*'))
+      {
+         if ((*hintPos & 0x80) != 0)
+            return getValueAsPrintableString(buffer, bufferSize, &convertToHex);
+         separator = static_cast<TCHAR>(*hintPos++);
+      }
 
       TCHAR terminator = 0;
-      if (repeatIndicator && (separator != 0) && (*hintPos != 0) && !_istdigit(*hintPos) && (*hintPos != _T('*')))
-         terminator = *hintPos++;
+      if (repeatIndicator && (separator != 0) && (*hintPos != 0) && !isdigit(static_cast<unsigned char>(*hintPos)) && (*hintPos != '*'))
+      {
+         if ((*hintPos & 0x80) != 0)
+            return getValueAsPrintableString(buffer, bufferSize, &convertToHex);
+         terminator = static_cast<TCHAR>(*hintPos++);
+      }
 
       // Re-applying a specification that consumes no octets would never terminate
       if ((specStart == lastSpec) && (octetLength == 0) && !repeatIndicator)
@@ -755,21 +764,21 @@ TCHAR *SNMP_Variable::getValueWithDisplayHint(const TCHAR *hint, TCHAR *buffer, 
 
          switch(formatChar)
          {
-            case _T('x'):
+            case 'x':
                for(size_t i = 0; i < count; i++)
                {
                   result.append(static_cast<TCHAR>(bin2hex(octets[i] >> 4)));
                   result.append(static_cast<TCHAR>(bin2hex(octets[i] & 0x0F)));
                }
                break;
-            case _T('d'):
-            case _T('o'):
+            case 'd':
+            case 'o':
                {
                   // Octets form single unsigned number in network byte order; fields wider than 8 octets lose high-order octets
                   uint64_t n = 0;
                   for(size_t i = 0; i < count; i++)
                      n = (n << 8) | octets[i];
-                  if (formatChar == _T('d'))
+                  if (formatChar == 'd')
                   {
                      result.append(n);
                   }
@@ -787,7 +796,7 @@ TCHAR *SNMP_Variable::getValueWithDisplayHint(const TCHAR *hint, TCHAR *buffer, 
                   }
                }
                break;
-            case _T('a'):
+            case 'a':
                {
 #ifdef UNICODE
                   Buffer<WCHAR, 256> text(count + 1);
@@ -806,7 +815,7 @@ TCHAR *SNMP_Variable::getValueWithDisplayHint(const TCHAR *hint, TCHAR *buffer, 
 #endif
                }
                break;
-            case _T('t'):
+            case 't':
                result.appendUtf8String(reinterpret_cast<const char*>(octets), count);
                break;
          }

@@ -402,7 +402,7 @@ struct LIBNXSNMP_EXPORTABLE SNMP_Codepage
 };
 
 /**
- * MIB tree node
+ * MIB tree node. All text attributes are UTF-8.
  */
 class LIBNXSNMP_EXPORTABLE SNMP_MIBObject
 {
@@ -414,12 +414,12 @@ private:
    SNMP_MIBObject *m_pLast;     // Last child
 
    uint32_t m_dwOID;
-   TCHAR *m_pszName;
-   TCHAR *m_pszDescription;
-   TCHAR *m_pszTextualConvention;
-   TCHAR *m_displayHint;
-   TCHAR *m_enumValues;
-   TCHAR *m_index;
+   char *m_name;
+   char *m_description;
+   char *m_textualConvention;
+   char *m_displayHint;
+   char *m_enumValues;
+   char *m_index;
    int m_iType;
    int m_iStatus;
    int m_iAccess;
@@ -428,19 +428,20 @@ private:
 
 public:
    SNMP_MIBObject();
-   SNMP_MIBObject(uint32_t oid, const TCHAR *name);
-   SNMP_MIBObject(uint32_t oid, const TCHAR *name, int type, int status, int access,
-                  const TCHAR *description, const TCHAR *textualConvention,
-                  const TCHAR *displayHint, const TCHAR *index,
-                  const TCHAR *enumValues = nullptr);
+   SNMP_MIBObject(uint32_t oid, const char *name);
+   SNMP_MIBObject(uint32_t oid, const char *name, int type, int status, int access,
+                  const char *description, const char *textualConvention,
+                  const char *displayHint, const char *index,
+                  const char *enumValues = nullptr);
    ~SNMP_MIBObject();
 
    void setParent(SNMP_MIBObject *pObject) { m_pParent = pObject; }
    void addChild(SNMP_MIBObject *pObject);
-   void setInfo(int type, int status, int access, const TCHAR *description,
-                const TCHAR *textualConvention, const TCHAR *displayHint, const TCHAR *index,
-                const TCHAR *enumValues = nullptr);
-   void setName(const TCHAR *name) { MemFree(m_pszName); m_pszName = MemCopyString(name); }
+   void setInfo(int type, int status, int access, const char *description,
+                const char *textualConvention, const char *displayHint, const char *index,
+                const char *enumValues = nullptr);
+   void setName(const char *name) { MemFree(m_name); m_name = MemCopyStringA(name); }
+   void sortChildren();
 
    SNMP_MIBObject *getParent() { return m_pParent; }
    SNMP_MIBObject *getNext() { return m_pNext; }
@@ -449,12 +450,12 @@ public:
    SNMP_MIBObject *getLastChild() { return m_pLast; }
 
    uint32_t getObjectId() const { return m_dwOID; }
-   const TCHAR *getName() const { return m_pszName; }
-   const TCHAR *getDescription() const { return m_pszDescription; }
-   const TCHAR *getTextualConvention() const { return m_pszTextualConvention; }
-   const TCHAR *getDisplayHint() const { return m_displayHint; }
-   const TCHAR *getEnumValues() const { return m_enumValues; }
-   const TCHAR *getIndex() const { return m_index; }
+   const char *getName() const { return m_name; }
+   const char *getDescription() const { return m_description; }
+   const char *getTextualConvention() const { return m_textualConvention; }
+   const char *getDisplayHint() const { return m_displayHint; }
+   const char *getEnumValues() const { return m_enumValues; }
+   const char *getIndex() const { return m_index; }
    int getType() const { return m_iType; }
    int getStatus() const { return m_iStatus; }
    int getAccess() const { return m_iAccess; }
@@ -796,7 +797,7 @@ public:
    double getValueAsDouble() const;
    TCHAR *getValueAsString(TCHAR *buffer, size_t bufferSize, const char *codepage = nullptr) const;
    TCHAR *getValueAsPrintableString(TCHAR *buffer, size_t bufferSize, bool *convertToHex, const char *codepage = nullptr) const;
-   TCHAR *getValueWithDisplayHint(const TCHAR *hint, TCHAR *buffer, size_t bufferSize) const;
+   TCHAR *getValueWithDisplayHint(const char *hint, TCHAR *buffer, size_t bufferSize) const;
    SNMP_ObjectId getValueAsObjectId() const;
    MacAddress getValueAsMACAddr() const;
    TCHAR *getValueAsIPAddr(TCHAR *buffer) const;

@@ -507,7 +507,7 @@ static void TestVariableClass()
 /**
  * Format octet string value with given display hint
  */
-static const TCHAR *FormatWithHint(const TCHAR *hint, const BYTE *value, size_t size, TCHAR *buffer, size_t bufferSize)
+static const TCHAR *FormatWithHint(const char *hint, const BYTE *value, size_t size, TCHAR *buffer, size_t bufferSize)
 {
    SNMP_Variable v(s_oidSysDescription);
    v.setValueFromByteArray(ASN_OCTET_STRING, value, size);
@@ -523,62 +523,62 @@ static void TestDisplayHint()
 
    StartTest(_T("Display hint - DateAndTime (8 octets)"));
    static const BYTE dateAndTime8[] = { 0x07, 0xEA, 0x09, 0x17, 0x0F, 0x37, 0x34, 0x00 };
-   AssertEquals(FormatWithHint(_T("2d-1d-1d,1d:1d:1d.1d,1a1d:1d"), dateAndTime8, sizeof(dateAndTime8), buffer, 1024), _T("2026-9-23,15:55:52.0"));
+   AssertEquals(FormatWithHint("2d-1d-1d,1d:1d:1d.1d,1a1d:1d", dateAndTime8, sizeof(dateAndTime8), buffer, 1024), _T("2026-9-23,15:55:52.0"));
    EndTest();
 
    StartTest(_T("Display hint - DateAndTime (11 octets)"));
    static const BYTE dateAndTime11[] = { 0x07, 0xEA, 0x09, 0x17, 0x0F, 0x37, 0x34, 0x00, 0x2B, 0x02, 0x00 };
-   AssertEquals(FormatWithHint(_T("2d-1d-1d,1d:1d:1d.1d,1a1d:1d"), dateAndTime11, sizeof(dateAndTime11), buffer, 1024), _T("2026-9-23,15:55:52.0,+2:0"));
+   AssertEquals(FormatWithHint("2d-1d-1d,1d:1d:1d.1d,1a1d:1d", dateAndTime11, sizeof(dateAndTime11), buffer, 1024), _T("2026-9-23,15:55:52.0,+2:0"));
    EndTest();
 
    StartTest(_T("Display hint - MAC address (1x:)"));
    static const BYTE macAddr[] = { 0x00, 0x1B, 0x21, 0x3C, 0x4D, 0x5E };
-   AssertEquals(FormatWithHint(_T("1x:"), macAddr, sizeof(macAddr), buffer, 1024), _T("00:1B:21:3C:4D:5E"));
+   AssertEquals(FormatWithHint("1x:", macAddr, sizeof(macAddr), buffer, 1024), _T("00:1B:21:3C:4D:5E"));
    EndTest();
 
    StartTest(_T("Display hint - IPv6 address (2x:)"));
    static const BYTE ipv6Addr[] = { 0x20, 0x01, 0x0D, 0xB8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01 };
-   AssertEquals(FormatWithHint(_T("2x:"), ipv6Addr, sizeof(ipv6Addr), buffer, 1024), _T("2001:0DB8:0000:0000:0000:0000:0000:0001"));
+   AssertEquals(FormatWithHint("2x:", ipv6Addr, sizeof(ipv6Addr), buffer, 1024), _T("2001:0DB8:0000:0000:0000:0000:0000:0001"));
    EndTest();
 
    StartTest(_T("Display hint - IPv4 address with port (1d.1d.1d.1d:2d)"));
    static const BYTE ipv4Port[] = { 192, 168, 1, 10, 0x00, 0xA1 };
-   AssertEquals(FormatWithHint(_T("1d.1d.1d.1d:2d"), ipv4Port, sizeof(ipv4Port), buffer, 1024), _T("192.168.1.10:161"));
+   AssertEquals(FormatWithHint("1d.1d.1d.1d:2d", ipv4Port, sizeof(ipv4Port), buffer, 1024), _T("192.168.1.10:161"));
    EndTest();
 
    StartTest(_T("Display hint - excess specifications ignored"));
-   AssertEquals(FormatWithHint(_T("1d.1d.1d.1d:2d"), ipv4Port, 4, buffer, 1024), _T("192.168.1.10"));
+   AssertEquals(FormatWithHint("1d.1d.1d.1d:2d", ipv4Port, 4, buffer, 1024), _T("192.168.1.10"));
    EndTest();
 
    StartTest(_T("Display hint - multi-octet decimal (4d)"));
    static const BYTE uint32Value[] = { 0x00, 0x01, 0x00, 0x00 };
-   AssertEquals(FormatWithHint(_T("4d"), uint32Value, sizeof(uint32Value), buffer, 1024), _T("65536"));
+   AssertEquals(FormatWithHint("4d", uint32Value, sizeof(uint32Value), buffer, 1024), _T("65536"));
    EndTest();
 
    StartTest(_T("Display hint - octal (2o)"));
    static const BYTE octalValue[] = { 0x01, 0x00 };
-   AssertEquals(FormatWithHint(_T("2o"), octalValue, sizeof(octalValue), buffer, 1024), _T("400"));
+   AssertEquals(FormatWithHint("2o", octalValue, sizeof(octalValue), buffer, 1024), _T("400"));
    EndTest();
 
    StartTest(_T("Display hint - trailing separator suppressed"));
    static const BYTE threeOctets[] = { 1, 2, 3 };
-   AssertEquals(FormatWithHint(_T("1d."), threeOctets, sizeof(threeOctets), buffer, 1024), _T("1.2.3"));
+   AssertEquals(FormatWithHint("1d.", threeOctets, sizeof(threeOctets), buffer, 1024), _T("1.2.3"));
    EndTest();
 
    StartTest(_T("Display hint - repeat indicator with terminator"));
    static const BYTE repeat2[] = { 0x02, 0xAA, 0xBB, 0xCC, 0xDD };
-   AssertEquals(FormatWithHint(_T("*1x:/1x:"), repeat2, sizeof(repeat2), buffer, 1024), _T("AA:BB/CC:DD"));
+   AssertEquals(FormatWithHint("*1x:/1x:", repeat2, sizeof(repeat2), buffer, 1024), _T("AA:BB/CC:DD"));
    static const BYTE repeat0[] = { 0x00, 0xCC, 0xDD };
-   AssertEquals(FormatWithHint(_T("*1x:/1x:"), repeat0, sizeof(repeat0), buffer, 1024), _T("/CC:DD"));
+   AssertEquals(FormatWithHint("*1x:/1x:", repeat0, sizeof(repeat0), buffer, 1024), _T("/CC:DD"));
    static const BYTE repeatShort[] = { 0x02, 0xAA };
-   AssertEquals(FormatWithHint(_T("*1x:/1x:"), repeatShort, sizeof(repeatShort), buffer, 1024), _T("AA"));
+   AssertEquals(FormatWithHint("*1x:/1x:", repeatShort, sizeof(repeatShort), buffer, 1024), _T("AA"));
    EndTest();
 
    StartTest(_T("Display hint - ASCII (255a) longer than specification"));
    BYTE longText[300];
    memset(longText, 'A', sizeof(longText));
    longText[299] = 'Z';
-   FormatWithHint(_T("255a"), longText, sizeof(longText), buffer, 1024);
+   FormatWithHint("255a", longText, sizeof(longText), buffer, 1024);
    AssertEquals(_tcslen(buffer), 300);
    AssertEquals(buffer[0], _T('A'));
    AssertEquals(buffer[299], _T('Z'));
@@ -586,31 +586,113 @@ static void TestDisplayHint()
 
    StartTest(_T("Display hint - ASCII control characters"));
    static const BYTE controlText[] = { 'a', 0x01, 'b' };
-   AssertEquals(FormatWithHint(_T("255a"), controlText, sizeof(controlText), buffer, 1024), _T("a.b"));
+   AssertEquals(FormatWithHint("255a", controlText, sizeof(controlText), buffer, 1024), _T("a.b"));
    EndTest();
 
    StartTest(_T("Display hint - UTF-8 (255t)"));
    static const BYTE utf8Text[] = { 'Z', 0xC3, 0xBC, 'r', 'i', 'c', 'h' };
-   AssertEquals(FormatWithHint(_T("255t"), utf8Text, sizeof(utf8Text), buffer, 1024), _T("Z\u00FCrich"));
+   AssertEquals(FormatWithHint("255t", utf8Text, sizeof(utf8Text), buffer, 1024), _T("Z\u00FCrich"));
    EndTest();
 
    StartTest(_T("Display hint - malformed hint falls back to printable string"));
    static const BYTE plainText[] = { 'a', 'b', 'c' };
-   AssertEquals(FormatWithHint(_T("1q"), plainText, sizeof(plainText), buffer, 1024), _T("abc"));
+   AssertEquals(FormatWithHint("1q", plainText, sizeof(plainText), buffer, 1024), _T("abc"));
    EndTest();
 
    StartTest(_T("Display hint - missing octet length falls back to printable string"));
    static const BYTE fcPortId[] = { 0x01, 0x0A, 0xFF };
-   AssertEquals(FormatWithHint(_T("x"), fcPortId, sizeof(fcPortId), buffer, 1024), _T("01 0A FF "));
-   AssertEquals(FormatWithHint(_T("*x"), fcPortId, sizeof(fcPortId), buffer, 1024), _T("01 0A FF "));
-   AssertEquals(FormatWithHint(_T("1x:x"), fcPortId, sizeof(fcPortId), buffer, 1024), _T("01 0A FF "));
+   AssertEquals(FormatWithHint("x", fcPortId, sizeof(fcPortId), buffer, 1024), _T("01 0A FF "));
+   AssertEquals(FormatWithHint("*x", fcPortId, sizeof(fcPortId), buffer, 1024), _T("01 0A FF "));
+   AssertEquals(FormatWithHint("1x:x", fcPortId, sizeof(fcPortId), buffer, 1024), _T("01 0A FF "));
    EndTest();
 
    StartTest(_T("Display hint - not applied to non-octet-string value"));
    SNMP_Variable intVar(s_oidSysDescription);
    intVar.setValueFromUInt32(ASN_INTEGER, 42);
-   AssertEquals(intVar.getValueWithDisplayHint(_T("2x:"), buffer, 1024), _T("42"));
+   AssertEquals(intVar.getValueWithDisplayHint("2x:", buffer, 1024), _T("42"));
    EndTest();
+
+   StartTest(_T("Display hint - non-ASCII separator falls back to printable string"));
+   AssertEquals(FormatWithHint("1d\xC2\xB7", threeOctets, sizeof(threeOctets), buffer, 1024), _T("01 02 03 "));
+   EndTest();
+}
+
+/**
+ * Test MIB tree save, load and sorting of loaded tree
+ */
+static void TestMIBTree()
+{
+   TCHAR fileName[MAX_PATH];
+#ifdef _WIN32
+   TCHAR tempDir[MAX_PATH];
+   GetTempPath(MAX_PATH, tempDir);
+   _sntprintf(fileName, MAX_PATH, _T("%snxtest-%u.mib"), tempDir, static_cast<unsigned int>(GetCurrentProcessId()));
+#else
+   _sntprintf(fileName, MAX_PATH, _T("/tmp/nxtest-%u.mib"), static_cast<unsigned int>(getpid()));
+#endif
+
+   static const uint32_t flags[] = { 0, SMT_COMPRESS_DATA };
+   for(int f = 0; f < 2; f++)
+   {
+      StartTest((flags[f] & SMT_COMPRESS_DATA) ? _T("MIB tree - save and load (compressed)") : _T("MIB tree - save and load"));
+
+      SNMP_MIBObject *root = new SNMP_MIBObject();
+      SNMP_MIBObject *zeta = new SNMP_MIBObject(5, "zeta", MIB_TYPE_OBJID, MIB_STATUS_CURRENT, MIB_ACCESS_NOACCESS,
+            "Z\xC3\xBCrich", nullptr, nullptr, nullptr);
+      root->addChild(zeta);
+      root->addChild(new SNMP_MIBObject(3, "alpha"));
+      root->addChild(new SNMP_MIBObject(9, "beta", MIB_TYPE_OCTETSTR, MIB_STATUS_CURRENT, MIB_ACCESS_READONLY,
+            "Text", "DisplayString", "255a", "ifIndex", "up(1),down(2)"));
+      root->addChild(new SNMP_MIBObject(7, nullptr));
+      root->addChild(new SNMP_MIBObject(2, "Alpha"));
+      zeta->addChild(new SNMP_MIBObject(2, "b"));
+      zeta->addChild(new SNMP_MIBObject(1, "a"));
+
+      AssertEquals(SnmpSaveMIBTree(fileName, root, flags[f]), static_cast<uint32_t>(SNMP_ERR_SUCCESS));
+      delete root;
+
+      root = nullptr;
+      AssertEquals(SnmpLoadMIBTree(fileName, &root), static_cast<uint32_t>(SNMP_ERR_SUCCESS));
+      AssertNotNull(root);
+      AssertNull(root->getName());
+
+      // Children sorted by name ignoring case, then by object ID; unnamed object first
+      static const uint32_t expectedOrder[] = { 7, 2, 3, 9, 5 };
+      int count = 0;
+      for(SNMP_MIBObject *o = root->getFirstChild(); o != nullptr; o = o->getNext(), count++)
+      {
+         if (count < 5)
+            AssertEquals(o->getObjectId(), expectedOrder[count]);
+         AssertTrue(o->getParent() == root);
+         AssertTrue((o->getPrev() == nullptr) == (count == 0));
+      }
+      AssertEquals(count, 5);
+      AssertEquals(root->getLastChild()->getObjectId(), 5u);
+      AssertEquals(root->getLastChild()->getPrev()->getObjectId(), 9u);
+
+      SNMP_MIBObject *o = root->findChildByID(5);
+      AssertNotNull(o);
+      AssertEquals(o->getDescription(), "Z\xC3\xBCrich");
+      AssertEquals(o->getFirstChild()->getName(), "a");
+      AssertEquals(o->getLastChild()->getName(), "b");
+
+      o = root->findChildByID(9);
+      AssertNotNull(o);
+      AssertEquals(o->getName(), "beta");
+      AssertEquals(o->getDescription(), "Text");
+      AssertEquals(o->getTextualConvention(), "DisplayString");
+      AssertEquals(o->getDisplayHint(), "255a");
+      AssertEquals(o->getIndex(), "ifIndex");
+      AssertEquals(o->getEnumValues(), "up(1),down(2)");
+      AssertEquals(o->getType(), MIB_TYPE_OCTETSTR);
+      AssertEquals(o->getAccess(), MIB_ACCESS_READONLY);
+
+      AssertNull(root->findChildByID(7)->getName());
+
+      delete root;
+      _tremove(fileName);
+      EndTest();
+   }
 }
 
 /**
@@ -1813,6 +1895,7 @@ int main(int argc, char *argv[])
    TestOidClass();
    TestVariableClass();
    TestDisplayHint();
+   TestMIBTree();
    TestSecurityContext();
    TestPDUEncoding();
    TestV1TrapEncoding();

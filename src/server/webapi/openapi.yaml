@@ -14601,6 +14601,48 @@ paths:
         - BearerAuth: []
       tags:
         - SNMP MIB
+  /v1/snmp-mib/search:
+    get:
+      operationId: searchMib
+      summary: Search MIB tree
+      description: |
+        Search the server's compiled SNMP MIB tree for objects whose name or description contains the given text
+        (case-insensitive), or whose dotted OID contains it. Matches are returned in tree order, so a client can step
+        through them in the order the tree is displayed. The synthetic root is never matched.
+      parameters:
+        - name: text
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Text to search for.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1000
+          description: Maximum number of matches to return.
+      responses:
+        '200':
+          description: Search completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MibSearchResult'
+        '400':
+          description: Search text is missing or limit is out of range
+        '401':
+          description: Unauthorized
+        '503':
+          description: MIB tree is not loaded
+      security:
+        - BearerAuth: []
+      tags:
+        - SNMP MIB
   /v1/snmp-mib/{oid}:
     get:
       operationId: getMibNode
@@ -18634,7 +18676,7 @@ components:
           description: Full dotted OID of the parent node. Null for the synthetic root.
         children:
           type: array
-          description: Immediate child nodes (one level deep).
+          description: Immediate child nodes (one level deep), sorted by name (case-insensitive), then by sub-identifier; unnamed nodes come first.
           items:
             $ref: '#/components/schemas/MibNodeChild'
     MibNodeChild:
@@ -18654,6 +18696,31 @@ components:
         hasChildren:
           type: boolean
           description: True if this child has further descendants.
+    MibSearchResult:
+      type: object
+      description: Result of MIB tree search.
+      properties:
+        matches:
+          type: array
+          description: Matching MIB objects in tree order (pre-order walk, children in the same order as listed by `/v1/snmp-mib/{oid}`). At most `limit` entries.
+          items:
+            $ref: '#/components/schemas/MibSearchMatch'
+        total:
+          type: integer
+          description: Total number of matching objects, including those not returned because of the limit.
+        truncated:
+          type: boolean
+          description: True if more objects match than returned in `matches`.
+    MibSearchMatch:
+      type: object
+      properties:
+        oid:
+          type: string
+          description: Full dotted OID of the matching object, without leading dot.
+        name:
+          type: string
+          nullable: true
+          description: Symbolic name of the matching object, if defined.
     ObjectCategory:
       type: object
       properties:

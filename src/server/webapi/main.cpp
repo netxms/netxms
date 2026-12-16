@@ -361,6 +361,7 @@ int H_ServerConsoleSessionCreate(Context *context);
 int H_ServerInfo(Context *context);
 int H_Status(Context *context);
 int H_GetMibNode(Context *context);
+int H_SearchMib(Context *context);
 int H_EventPost(Context *context);
 int H_EventProcessingPolicyChain(Context *context);
 int H_EventProcessingPolicyChainCallers(Context *context);
@@ -1300,6 +1301,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/snmp-mib")
       .GET(H_GetMibNode)
+      .build();
+   RouteBuilder("v1/snmp-mib/search")
+      .GET(H_SearchMib)
       .build();
    RouteBuilder("v1/snmp-mib/:oid")
       .GET(H_GetMibNode)

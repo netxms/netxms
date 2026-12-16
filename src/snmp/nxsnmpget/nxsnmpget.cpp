@@ -117,11 +117,11 @@ static void FormatOIDName(const SNMP_ObjectId& oid, TCHAR *buffer, size_t buffer
             _sntprintf(part, 32, _T(".%u"), oid.value()[i]);
             _tcslcat(suffix, part, 256);
          }
-         _sntprintf(buffer, bufferSize, _T("%s%s"), mibObj->getName(), suffix);
+         _sntprintf(buffer, bufferSize, _T("%hs%s"), mibObj->getName(), suffix);
       }
       else
       {
-         _tcslcpy(buffer, mibObj->getName(), bufferSize);
+         _sntprintf(buffer, bufferSize, _T("%hs"), mibObj->getName());
       }
    }
    else

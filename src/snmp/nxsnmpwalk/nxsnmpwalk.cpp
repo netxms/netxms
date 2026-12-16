@@ -119,11 +119,11 @@ static void FormatOIDName(const SNMP_ObjectId& oid, TCHAR *buffer, size_t buffer
             _sntprintf(part, 32, _T(".%u"), oid.value()[i]);
             _tcslcat(suffix, part, 256);
          }
-         _sntprintf(buffer, bufferSize, _T("%s%s"), mibObj->getName(), suffix);
+         _sntprintf(buffer, bufferSize, _T("%hs%s"), mibObj->getName(), suffix);
       }
       else
       {
-         _tcslcpy(buffer, mibObj->getName(), bufferSize);
+         _sntprintf(buffer, bufferSize, _T("%hs"), mibObj->getName());
       }
    }
    else
@@ -168,8 +168,11 @@ static uint32_t WalkCallback(SNMP_Variable *var)
          if (mibObj != nullptr && mibObj->getDisplayHint() != nullptr)
          {
             var->getValueWithDisplayHint(mibObj->getDisplayHint(), buffer, 1024);
-            const TCHAR *tc = mibObj->getTextualConvention();
-            _tprintf(_T("%s [%s]: %s\n"), oidName, ((tc != nullptr) && (tc[0] != 0)) ? tc : SnmpDataTypeName(var->getType(), typeName, 256), buffer);
+            const char *tc = mibObj->getTextualConvention();
+            if ((tc != nullptr) && (tc[0] != 0))
+               _tprintf(_T("%s [%hs]: %s\n"), oidName, tc, buffer);
+            else
+               _tprintf(_T("%s [%s]: %s\n"), oidName, SnmpDataTypeName(var->getType(), typeName, 256), buffer);
             usedHint = true;
          }
       }
