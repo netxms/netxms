@@ -2358,10 +2358,13 @@ uint32_t AgentConnection::startUpgrade(const TCHAR *pkgName, uint32_t transferId
 }
 
 /**
- * Send package installation command
+ * Send package installation command. Exit code of failed installer is returned in exitCode (0 if installer did not run to
+ * completion or agent does not report it).
  */
-uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgType, const TCHAR *command)
+uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgType, const TCHAR *command, uint32_t *exitCode)
 {
+   *exitCode = 0;
+
    if (!m_isConnected)
       return ERR_NOT_CONNECTED;
 
@@ -2375,7 +2378,17 @@ uint32_t AgentConnection::installPackage(const TCHAR *pkgName, const TCHAR *pkgT
    uint32_t rcc;
    if (sendMessage(&request))
    {
-      rcc = waitForRCC(request.getId(), m_commandTimeout);
+      NXCPMessage *response = waitForMessage(CMD_REQUEST_COMPLETED, request.getId(), m_commandTimeout);
+      if (response != nullptr)
+      {
+         rcc = response->getFieldAsUInt32(VID_RCC);
+         *exitCode = response->getFieldAsUInt32(VID_EXECUTION_RESULT);
+         delete response;
+      }
+      else
+      {
+         rcc = ERR_REQUEST_TIMEOUT;
+      }
    }
    else
    {
