@@ -16754,20 +16754,30 @@ void ClientSession::updatePolicy(const NXCPMessage& request)
    {
       if (templateObject->checkAccessRights(m_userId, OBJECT_ACCESS_MANAGE_POLICIES))
       {
-         uuid guid = static_cast<Template&>(*templateObject).updatePolicyFromMessage(request);
-         if(!guid.isNull())
+         json_t *oldValue = nullptr, *newValue = nullptr;
+         uuid guid = static_cast<Template&>(*templateObject).updatePolicyFromMessage(request, &oldValue, &newValue);
+         if (!guid.isNull())
          {
             response.setField(VID_GUID, guid);
             response.setField(VID_RCC, RCC_SUCCESS);
+            writeAuditLogWithValues(AUDIT_OBJECTS, true, templateObject->getId(), oldValue, newValue, L"Agent policy %s [%s] %s template %s",
+                  json_object_get_string(newValue, "name", L"").cstr(), guid.toString().cstr(), (oldValue == nullptr) ? L"created in" : L"modified in", templateObject->getName());
          }
          else
          {
             response.setField(VID_RCC, RCC_NO_SUCH_POLICY);
          }
+         json_decref(oldValue);
+         json_decref(newValue);
       }
       else
       {
          response.setField(VID_RCC, RCC_ACCESS_DENIED);
+         if (request.isFieldExist(VID_GUID))
+            writeAuditLog(AUDIT_OBJECTS, false, templateObject->getId(), L"Access denied on modifying agent policy [%s] in template %s",
+                  request.getFieldAsGUID(VID_GUID).toString().cstr(), templateObject->getName());
+         else
+            writeAuditLog(AUDIT_OBJECTS, false, templateObject->getId(), L"Access denied on creating agent policy in template %s", templateObject->getName());
       }
    }
    else
@@ -16788,16 +16798,27 @@ void ClientSession::deletePolicy(const NXCPMessage& request)
    shared_ptr<NetObj> templateObject = FindObjectById(request.getFieldAsUInt32(VID_TEMPLATE_ID), OBJECT_TEMPLATE);
    if(templateObject != nullptr)
    {
+      uuid guid = request.getFieldAsGUID(VID_GUID);
       if (templateObject->checkAccessRights(m_userId, OBJECT_ACCESS_MANAGE_POLICIES))
       {
-         if (static_cast<Template&>(*templateObject).removePolicy(request.getFieldAsGUID(VID_GUID)))
+         json_t *oldValue = nullptr;
+         if (static_cast<Template&>(*templateObject).removePolicy(guid, &oldValue))
+         {
             response.setField(VID_RCC, RCC_SUCCESS);
+            writeAuditLogWithValues(AUDIT_OBJECTS, true, templateObject->getId(), oldValue, nullptr, L"Agent policy %s [%s] deleted from template %s",
+                  json_object_get_string(oldValue, "name", L"").cstr(), guid.toString().cstr(), templateObject->getName());
+         }
          else
+         {
             response.setField(VID_RCC, RCC_NO_SUCH_POLICY);
+         }
+         json_decref(oldValue);
       }
       else
       {
          response.setField(VID_RCC, RCC_ACCESS_DENIED);
+         writeAuditLog(AUDIT_OBJECTS, false, templateObject->getId(), L"Access denied on deleting agent policy [%s] from template %s",
+               guid.toString().cstr(), templateObject->getName());
       }
    }
    else
