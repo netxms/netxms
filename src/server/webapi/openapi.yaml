@@ -44,6 +44,8 @@ tags:
     description: Server action management
   - name: Server
     description: Server information and status
+  - name: Server Files
+    description: Server file store
   - name: Server Console
     description: Server debug console
   - name: AI Chat
@@ -386,6 +388,172 @@ paths:
         - BearerAuth: []
       tags:
         - Server
+  /v1/server-files:
+    get:
+      operationId: listServerFiles
+      summary: List files in server file store
+      description: Requires the READ_SERVER_FILES system access right.
+      responses:
+        '200':
+          description: List of files
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServerFile'
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have READ_SERVER_FILES access right
+        '500':
+          description: File store directory cannot be read
+      security:
+        - BearerAuth: []
+      tags:
+        - Server Files
+  /v1/server-files/{file-name}:
+    parameters:
+      - name: file-name
+        in: path
+        required: true
+        description: File name. Must not contain path separators and must not be "." or "..".
+        schema:
+          type: string
+    get:
+      operationId: downloadServerFile
+      summary: Download file from server file store
+      description: Requires the READ_SERVER_FILES system access right.
+      responses:
+        '200':
+          description: File content
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Invalid file name
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have READ_SERVER_FILES access right
+        '404':
+          description: File does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Server Files
+    put:
+      operationId: uploadServerFile
+      summary: Upload file to server file store
+      description: >-
+        Create a file or replace content of an existing file. Request body size is limited to 10 MB.
+        Requires the MANAGE_SERVER_FILES system access right.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Existing file replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerFile'
+        '201':
+          description: File created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerFile'
+        '400':
+          description: Invalid file name
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_SERVER_FILES access right
+        '413':
+          description: File is larger than 10 MB
+        '415':
+          description: Content type is not application/octet-stream
+        '500':
+          description: File cannot be saved
+      security:
+        - BearerAuth: []
+      tags:
+        - Server Files
+    delete:
+      operationId: deleteServerFile
+      summary: Delete file from server file store
+      description: Requires the MANAGE_SERVER_FILES system access right.
+      responses:
+        '204':
+          description: File deleted
+        '400':
+          description: Invalid file name
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_SERVER_FILES access right
+        '404':
+          description: File does not exist
+        '500':
+          description: File cannot be deleted
+      security:
+        - BearerAuth: []
+      tags:
+        - Server Files
+  /v1/server-files/{file-name}/rename:
+    parameters:
+      - name: file-name
+        in: path
+        required: true
+        description: Current file name
+        schema:
+          type: string
+    post:
+      operationId: renameServerFile
+      summary: Rename file in server file store
+      description: Requires the MANAGE_SERVER_FILES system access right.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - newName
+              properties:
+                newName:
+                  type: string
+                  description: New file name. Must not contain path separators and must not be "." or "..".
+      responses:
+        '200':
+          description: File renamed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerFile'
+        '400':
+          description: Invalid current or new file name
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_SERVER_FILES access right
+        '404':
+          description: File does not exist
+        '409':
+          description: File with new name already exists
+        '500':
+          description: File cannot be renamed
+      security:
+        - BearerAuth: []
+      tags:
+        - Server Files
   /v1/server-console/execute:
     post:
       operationId: executeServerConsoleCommand
@@ -6641,6 +6809,298 @@ paths:
                     type: integer
                   agentErrorText:
                     type: string
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+  /v1/objects/{object-id}/agent-policies:
+    parameters:
+      - name: object-id
+        in: path
+        required: true
+        description: Template object ID
+        schema:
+          type: integer
+    get:
+      operationId: listAgentPolicies
+      summary: List agent policies of template
+      description: >-
+        Return all agent policies defined in the template, including their content. Requires the
+        MANAGE_POLICIES object access right on the template.
+      responses:
+        '200':
+          description: List of agent policies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentPolicy'
+        '400':
+          description: Object is not a template
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: Object with given ID does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+    post:
+      operationId: createAgentPolicy
+      summary: Create agent policy in template
+      description: >-
+        Create a new agent policy in the template. Deployment to the nodes the template is applied
+        to starts immediately. For a FileDelivery policy, upload the content of each file
+        referenced by the policy with PUT /v1/objects/{object-id}/agent-policies/{policy-guid}/files/{file-guid}
+        after creating the policy. Requires the MANAGE_POLICIES object access right on the template.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentPolicyCreate'
+      responses:
+        '201':
+          description: Policy created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentPolicy'
+        '400':
+          description: Object is not a template, or missing or invalid field
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: Object with given ID does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+  /v1/objects/{object-id}/agent-policies/deploy:
+    parameters:
+      - name: object-id
+        in: path
+        required: true
+        description: Template object ID
+        schema:
+          type: integer
+    post:
+      operationId: deployAgentPolicies
+      summary: Deploy agent policies of template
+      description: >-
+        Start deployment of the template's agent policies to all nodes the template is applied to,
+        including nodes of clusters the template is applied to. Without "force" only policies that
+        changed since the last deployment to a node are sent; with "force" every policy is
+        reinstalled on every node. Deployment runs in background. Requires the MANAGE_POLICIES
+        object access right on the template.
+      parameters:
+        - name: force
+          in: query
+          required: false
+          description: Reinstall all policies even if the agent already has the current version
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '202':
+          description: Deployment started
+        '400':
+          description: Object is not a template
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: Object with given ID does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+  /v1/objects/{object-id}/agent-policies/{policy-guid}:
+    parameters:
+      - name: object-id
+        in: path
+        required: true
+        description: Template object ID
+        schema:
+          type: integer
+      - name: policy-guid
+        in: path
+        required: true
+        description: Policy GUID
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getAgentPolicy
+      summary: Get agent policy
+      description: Requires the MANAGE_POLICIES object access right on the template.
+      responses:
+        '200':
+          description: Agent policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentPolicy'
+        '400':
+          description: Object is not a template or invalid policy GUID
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: Object or policy does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+    put:
+      operationId: updateAgentPolicy
+      summary: Update agent policy
+      description: >-
+        Update name, content or macro expansion flag of the policy. Only fields present in the
+        request are changed. Policy type cannot be changed; "type" may be sent only with the current
+        value. Every update increments the policy version, and deployment to the nodes the template
+        is applied to starts immediately. When content of a FileDelivery policy is replaced, stored
+        files that the new content no longer references are deleted from the server. Requires the
+        MANAGE_POLICIES object access right on the template.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentPolicyUpdate'
+      responses:
+        '200':
+          description: Policy updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentPolicy'
+        '400':
+          description: Object is not a template, invalid policy GUID, invalid field, or attempt to change policy type
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: Object or policy does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+    delete:
+      operationId: deleteAgentPolicy
+      summary: Delete agent policy
+      description: >-
+        Delete the policy from the template and start its removal from the nodes the template is
+        applied to. Files of a FileDelivery policy are deleted from the server. Requires the
+        MANAGE_POLICIES object access right on the template.
+      responses:
+        '204':
+          description: Policy deleted
+        '400':
+          description: Object is not a template or invalid policy GUID
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: Object or policy does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+  /v1/objects/{object-id}/agent-policies/{policy-guid}/files/{file-guid}:
+    parameters:
+      - name: object-id
+        in: path
+        required: true
+        description: Template object ID
+        schema:
+          type: integer
+      - name: policy-guid
+        in: path
+        required: true
+        description: GUID of FileDelivery policy
+        schema:
+          type: string
+          format: uuid
+      - name: file-guid
+        in: path
+        required: true
+        description: >-
+          File GUID, as given by the "guid" element of the file entry in the policy content. The
+          file must be referenced by the current policy content.
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: downloadAgentPolicyFile
+      summary: Download file of FileDelivery policy
+      description: Requires the MANAGE_POLICIES object access right on the template.
+      responses:
+        '200':
+          description: File content
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Object is not a template, or invalid policy or file GUID
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: >-
+            Object does not exist, policy does not exist or is not a FileDelivery policy, file is
+            not referenced by policy content, or file content was not uploaded yet
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+    put:
+      operationId: uploadAgentPolicyFile
+      summary: Upload file of FileDelivery policy
+      description: >-
+        Store the content of a file referenced by the policy, replacing previous content. Policy
+        content must reference the file before it is uploaded: create or update the policy first.
+        Deployment to the nodes the template is applied to starts immediately; agents receive only
+        files whose content differs from the copy they have. Request body size is limited to 10 MB.
+        Requires the MANAGE_POLICIES object access right on the template.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: File stored
+        '400':
+          description: Object is not a template, or invalid policy or file GUID
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have MANAGE_POLICIES access right on the template
+        '404':
+          description: >-
+            Object does not exist, policy does not exist or is not a FileDelivery policy, or file
+            is not referenced by policy content
+        '413':
+          description: File is larger than 10 MB
+        '415':
+          description: Content type is not application/octet-stream
+        '500':
+          description: File cannot be saved
       security:
         - BearerAuth: []
       tags:
@@ -16778,6 +17238,76 @@ paths:
         - Two-Factor Authentication
 components:
   schemas:
+    AgentPolicyType:
+      type: string
+      description: >-
+        Policy type: AgentConfig (agent configuration file), FileDelivery (files delivered to the
+        node), LogParserConfig (log parser configuration), SupportApplicationConfig (configuration
+        of the user support application)
+      enum:
+        - AgentConfig
+        - FileDelivery
+        - LogParserConfig
+        - SupportApplicationConfig
+    AgentPolicy:
+      type: object
+      properties:
+        guid:
+          type: string
+          format: uuid
+          description: Policy GUID
+        name:
+          type: string
+          description: Policy name
+        type:
+          $ref: '#/components/schemas/AgentPolicyType'
+        version:
+          type: integer
+          description: Policy version, incremented on every change
+        expandMacros:
+          type: boolean
+          description: Expand macros in policy content for each node before deployment
+        lastModified:
+          type: string
+          format: date-time
+          description: Time of last modification
+        content:
+          type: string
+          description: >-
+            Policy content. For a FileDelivery policy it is an XML document describing the
+            directory tree; each file entry has a "guid" element identifying the stored file.
+    AgentPolicyCreate:
+      type: object
+      required:
+        - name
+        - type
+      properties:
+        name:
+          type: string
+          description: Policy name
+        type:
+          $ref: '#/components/schemas/AgentPolicyType'
+        content:
+          type: string
+          description: Policy content
+        expandMacros:
+          type: boolean
+          default: false
+          description: Expand macros in policy content for each node before deployment
+    AgentPolicyUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Policy name
+        type:
+          $ref: '#/components/schemas/AgentPolicyType'
+        content:
+          type: string
+          description: Policy content
+        expandMacros:
+          type: boolean
+          description: Expand macros in policy content for each node before deployment
     AgentTunnel:
       type: object
       properties:
@@ -25296,6 +25826,20 @@ components:
         notificationChannelName:
           type: string
           description: Notification channel name
+    ServerFile:
+      type: object
+      properties:
+        name:
+          type: string
+          description: File name
+        size:
+          type: integer
+          format: int64
+          description: File size in bytes
+        modificationTime:
+          type: string
+          format: date-time
+          description: Time of last modification
     ServerConfigVariable:
       type: object
       description: Server configuration variable

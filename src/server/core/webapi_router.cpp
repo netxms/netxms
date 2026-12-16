@@ -40,6 +40,7 @@ struct Route
    bool acceptJson;
    bool acceptProtobuf;
    bool acceptImage;
+   bool acceptBinary;
    char scope[32];
 };
 
@@ -114,6 +115,7 @@ void RouteBuilder::build()
       s_root->acceptJson = m_acceptJson;
       s_root->acceptProtobuf = m_acceptProtobuf;
       s_root->acceptImage = m_acceptImage;
+      s_root->acceptBinary = m_acceptBinary;
       strlcpy(s_root->scope, m_scope, sizeof(s_root->scope));
       return;
    }
@@ -169,6 +171,7 @@ void RouteBuilder::build()
    r->acceptJson = m_acceptJson;
    r->acceptProtobuf = m_acceptProtobuf;
    r->acceptImage = m_acceptImage;
+   r->acceptBinary = m_acceptBinary;
    strlcpy(r->scope, m_scope, sizeof(r->scope));
 }
 
@@ -271,6 +274,10 @@ Context *RouteRequest(MHD_Connection *connection, const char *path, const char *
       {
          validContentType = (contentType != nullptr) &&
             (!strcmp(contentType, "image/svg+xml") || !strcmp(contentType, "image/png") || !strcmp(contentType, "image/jpeg"));
+      }
+      if (!validContentType && curr->acceptBinary)
+      {
+         validContentType = (contentType != nullptr) && !strcmp(contentType, "application/octet-stream");
       }
       if (!validContentType)
       {

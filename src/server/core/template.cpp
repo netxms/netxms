@@ -635,12 +635,11 @@ json_t *Template::toJson(uint32_t flags)
 
    lockProperties();
    json_object_set_new(root, "exclusionGroup", json_string_t(m_exclusionGroup));
-   for (int i = 0; i < m_policyList.size(); i++)
-   {
-      GenericAgentPolicy *object = m_policyList.get(i);
-      json_object_set_new(root, "agentPolicy", object->toJson());
-   }
    unlockProperties();
+
+   // Policy content may contain secrets (for example, agent configuration)
+   if (flags & OBJECT_JSON_SENSITIVE_DATA)
+      json_object_set_new(root, "agentPolicies", getPolicyListAsJson());
 
    return root;
 }
@@ -864,6 +863,95 @@ uuid Template::updatePolicyFromMessage(const NXCPMessage& request)
       NotifyClientsOnPolicyUpdate(msg, *this);
    }
    return guid;
+}
+
+/**
+ * Get all policies as JSON array
+ */
+json_t *Template::getPolicyListAsJson() const
+{
+   json_t *policies = json_array();
+   lockProperties();
+   for (int i = 0; i < m_policyList.size(); i++)
+      json_array_append_new(policies, m_policyList.get(i)->toJson());
+   unlockProperties();
+   return policies;
+}
+
+/**
+ * Get policy with given GUID as JSON object. Returns nullptr if there is no such policy.
+ */
+json_t *Template::getPolicyAsJson(const uuid& guid) const
+{
+   json_t *policy = nullptr;
+   lockProperties();
+   for (int i = 0; i < m_policyList.size(); i++)
+   {
+      if (m_policyList.get(i)->getGuid().equals(guid))
+      {
+         policy = m_policyList.get(i)->toJson();
+         break;
+      }
+   }
+   unlockProperties();
+   return policy;
+}
+
+/**
+ * Create new policy from JSON document. Document must contain policy name and type. Returns GUID of new policy.
+ */
+uuid Template::createPolicyFromJSON(json_t *data)
+{
+   GenericAgentPolicy *policy = CreatePolicy(json_object_get_string(data, "name", L""), json_object_get_string(data, "type", L""), m_id);
+   policy->modifyFromJSON(data);
+   uuid guid = policy->getGuid();
+
+   NXCPMessage msg(CMD_UPDATE_AGENT_POLICY, 0);
+   lockProperties();
+   m_policyList.add(policy);
+   policy->fillUpdateMessage(&msg);
+   updateVersion();
+   setModified(MODIFY_POLICY, false);
+   unlockProperties();
+
+   msg.setField(VID_TEMPLATE_ID, m_id);
+   NotifyClientsOnPolicyUpdate(msg, *this);
+   return guid;
+}
+
+/**
+ * Update existing policy from JSON document. Returns false if there is no policy with given GUID.
+ */
+bool Template::updatePolicyFromJSON(const uuid& guid, json_t *data)
+{
+   NXCPMessage msg(CMD_UPDATE_AGENT_POLICY, 0);
+   bool found = false;
+
+   lockProperties();
+   for (int i = 0; i < m_policyList.size(); i++)
+   {
+      GenericAgentPolicy *policy = m_policyList.get(i);
+      if (policy->getGuid().equals(guid))
+      {
+         policy->modifyFromJSON(data);
+         policy->fillUpdateMessage(&msg);
+         found = true;
+         break;
+      }
+   }
+   if (found)
+   {
+      updateVersion();
+      setModified(MODIFY_POLICY, false);
+   }
+   unlockProperties();
+
+   if (found)
+   {
+      msg.setField(VID_TEMPLATE_ID, m_id);
+      NotifyClientsOnPolicyUpdate(msg, *this);
+   }
+   return found;
 }
 
 /**

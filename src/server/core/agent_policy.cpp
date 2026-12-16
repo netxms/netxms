@@ -28,6 +28,18 @@
 #define DEBUG_TAG _T("agent.policy")
 
 /**
+ * Check if given policy type is one of the types supported by agent
+ */
+bool NXCORE_EXPORTABLE IsKnownAgentPolicyType(const wchar_t *type)
+{
+   static const wchar_t *knownTypes[] = { L"AgentConfig", L"FileDelivery", L"LogParserConfig", L"SupportApplicationConfig" };
+   for(const wchar_t *t : knownTypes)
+      if (!wcscmp(type, t))
+         return true;
+   return false;
+}
+
+/**
  * Constructor for user-initiated object creation
  */
 GenericAgentPolicy::GenericAgentPolicy(const uuid& guid, const TCHAR *type, uint32_t ownerId) : m_contentLock(MutexType::FAST)
@@ -181,6 +193,26 @@ uint32_t GenericAgentPolicy::modifyFromMessage(const NXCPMessage& msg)
 }
 
 /**
+ * Modify policy from JSON document. Only fields present in the document are changed.
+ */
+void GenericAgentPolicy::modifyFromJSON(json_t *data)
+{
+   LockGuard lockGuard(m_contentLock);
+   json_object_update_string(data, "name", m_name, MAX_OBJECT_NAME);
+   json_t *content = json_object_get(data, "content");
+   if (json_is_string(content))
+   {
+      MemFree(m_content);
+      m_content = MemCopyStringA(json_string_value(content));
+   }
+   uint32_t setFlags = 0, mask = 0;
+   json_object_update_flag(data, "expandMacros", EXPAND_MACRO, &setFlags, &mask);
+   m_flags = (m_flags & ~mask) | setFlags;
+   m_version++;
+   m_lastModified = time(nullptr);
+}
+
+/**
  * Create deployment message
  */
 bool GenericAgentPolicy::createDeploymentMessage(NXCPMessage *msg, char *content, bool newTypeFormatSupported)
@@ -305,18 +337,21 @@ json_t *GenericAgentPolicy::toJson() const
    json_object_set_new(root, "guid", json_string_t(m_guid.toString()));
    json_object_set_new(root, "name", json_string_t(m_name));
    json_object_set_new(root, "type", json_string_t(m_type));
-   json_object_set_new(root, "flags", json_integer(m_flags));
-   json_object_set_new(root, "lastModified", json_integer(static_cast<int64_t>(m_lastModified)));
+   json_object_set_new(root, "version", json_integer(m_version));
+   json_object_set_new(root, "expandMacros", json_boolean((m_flags & EXPAND_MACRO) != 0));
+   json_object_set_new(root, "lastModified", json_time_string(m_lastModified));
    json_object_set_new(root, "content", json_string(CHECK_NULL_EX_A(m_content)));
    return root;
 }
 
 /**
  * Create configuration export record. Problems that prevent export of policy parts are added to errors.
+ * Raw flags are included as well because older servers read only "flags" on import.
  */
 json_t *GenericAgentPolicy::createExportRecord(StringList *errors) const
 {
    json_t *root = toJson();
+   json_object_set_new(root, "flags", json_integer(m_flags));
    exportAdditionalData(root, errors);
    return root;
 }
@@ -348,8 +383,12 @@ void GenericAgentPolicy::updateFromImport(json_t *data, ImportContext *context)
    String type = json_object_get_string(data, "type", _T("Unknown"));
    _tcslcpy(m_type, type, MAX_POLICY_TYPE_LEN);
    m_flags = json_object_get_uint32(data, "flags", 0);
-   int64_t lastMod = json_object_get_int64(data, "lastModified", 0);
-   m_lastModified = (lastMod != 0) ? static_cast<time_t>(lastMod) : time(nullptr);
+   if (json_object_get_boolean(data, "expandMacros", (m_flags & EXPAND_MACRO) != 0))
+      m_flags |= EXPAND_MACRO;
+   else
+      m_flags &= ~EXPAND_MACRO;
+   time_t lastModified = json_object_get_time(data, "lastModified", 0);
+   m_lastModified = (lastModified != 0) ? lastModified : time(nullptr);
    MemFree(m_content);
    m_content = MemCopyStringA(json_object_get_string_utf8(data, "content", ""));
    importAdditionalData(data, context);
@@ -848,6 +887,51 @@ uint32_t FileDeliveryPolicy::modifyFromMessage(const NXCPMessage& request)
 }
 
 /**
+ * Modify file delivery policy from JSON document. Stored files that are no longer referenced by
+ * the new content are deleted.
+ */
+void FileDeliveryPolicy::modifyFromJSON(json_t *data)
+{
+   if (!json_is_string(json_object_get(data, "content")))
+   {
+      GenericAgentPolicy::modifyFromJSON(data);
+      return;
+   }
+
+   m_contentLock.lock();
+   unique_ptr<ObjectArray<FileInfo>> oldFiles = GetFilesFromConfig(m_content, false);
+   m_contentLock.unlock();
+
+   GenericAgentPolicy::modifyFromJSON(data);
+
+   m_contentLock.lock();
+   unique_ptr<ObjectArray<FileInfo>> newFiles = GetFilesFromConfig(m_content, false);
+   m_contentLock.unlock();
+
+   for(int i = 0; i < oldFiles->size(); i++)
+   {
+      const uuid& guid = oldFiles->get(i)->guid;
+      bool referenced = false;
+      for(int j = 0; j < newFiles->size(); j++)
+      {
+         if (newFiles->get(j)->guid.equals(guid))
+         {
+            referenced = true;
+            break;
+         }
+      }
+      if (referenced)
+         continue;
+
+      StringBuffer fileName = g_netxmsdDataDir;
+      fileName.append(DDIR_FILES FS_PATH_SEPARATOR L"FileDelivery-");
+      fileName.append(guid.toString());
+      nxlog_debug_tag(DEBUG_TAG, 4, L"FileDeliveryPolicy::modifyFromJSON(%s): deleting file %s that is no longer referenced", m_name, fileName.cstr());
+      _wremove(fileName);
+   }
+}
+
+/**
  * File delivery policy destructor
  * deletes all files on policy deletion
  */
@@ -857,7 +941,7 @@ bool FileDeliveryPolicy::deleteFromDatabase(DB_HANDLE hdb)
    for (int i = 0; i < files->size(); i++)
    {
       String guid = files->get(i)->guid.toString();
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("FileDeliveryPolicy::modifyFromMessage(): copy file %s and update guid"), guid.cstr());
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("FileDeliveryPolicy::deleteFromDatabase(): deleting file %s"), guid.cstr());
 
       StringBuffer sourceFile = g_netxmsdDataDir;
       sourceFile.append(DDIR_FILES FS_PATH_SEPARATOR _T("FileDelivery-"));

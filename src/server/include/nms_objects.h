@@ -2367,6 +2367,8 @@ struct AgentPolicyRemovalData
 
 void RemoveAgentPolicy(const shared_ptr<AgentPolicyRemovalData>& data);
 
+bool NXCORE_EXPORTABLE IsKnownAgentPolicyType(const wchar_t *type);
+
 /**
  * Generic agent policy object
  */
@@ -2407,6 +2409,7 @@ public:
    virtual void fillMessage(NXCPMessage *msg, uint32_t baseId) const;
    virtual void fillUpdateMessage(NXCPMessage *msg) const;
    virtual uint32_t modifyFromMessage(const NXCPMessage& request);
+   virtual void modifyFromJSON(json_t *data);
 
    virtual void updateFromImport(const ConfigEntry *config, ImportContext *context);
    virtual void updateFromImport(json_t *data, ImportContext *context);
@@ -2436,6 +2439,7 @@ public:
    virtual ~FileDeliveryPolicy() { }
 
    virtual uint32_t modifyFromMessage(const NXCPMessage& request) override;
+   virtual void modifyFromJSON(json_t *data) override;
    virtual bool deleteFromDatabase(DB_HANDLE hdb) override;
 
    virtual void deploy(shared_ptr<AgentPolicyDeploymentData> data) override;
@@ -2519,6 +2523,10 @@ public:
    bool fillPolicyDetailsMessage(NXCPMessage *msg, const uuid& guid) const;
    uint32_t resolvePolicyFile(const uuid& policyGuid, const uuid& fileGuid, wchar_t *outName, size_t outNameSize) const;
    uuid updatePolicyFromMessage(const NXCPMessage& request);
+   json_t *getPolicyListAsJson() const;
+   json_t *getPolicyAsJson(const uuid& guid) const;
+   uuid createPolicyFromJSON(json_t *data);
+   bool updatePolicyFromJSON(const uuid& guid, json_t *data);
    bool removePolicy(const uuid& guid);
    void applyPolicyChanges();
    void forceApplyPolicyChanges();

@@ -122,6 +122,7 @@ private:
    bool m_acceptJson;
    bool m_acceptProtobuf;
    bool m_acceptImage;
+   bool m_acceptBinary;
    char m_scope[32];
    RouteHandler m_handlers[5];
    MHD_UpgradeHandler m_upgradeHandler;
@@ -135,6 +136,7 @@ public:
       m_acceptJson = true;
       m_acceptProtobuf = false;
       m_acceptImage = false;
+      m_acceptBinary = false;
       m_scope[0] = 0;
       memset(m_handlers, 0, sizeof(m_handlers));
    }
@@ -211,6 +213,15 @@ public:
    RouteBuilder& acceptImage()
    {
       m_acceptImage = true;
+      return *this;
+   }
+
+   /**
+    * Accept raw binary request body with content type application/octet-stream
+    */
+   RouteBuilder& acceptBinary()
+   {
+      m_acceptBinary = true;
       return *this;
    }
 

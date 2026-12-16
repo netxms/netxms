@@ -54,6 +54,14 @@ int H_2FAMethodDelete(Context *context);
 int H_2FAMethodDetails(Context *context);
 int H_2FAMethods(Context *context);
 int H_2FAMethodUpdate(Context *context);
+int H_AgentPolicies(Context *context);
+int H_AgentPolicyCreate(Context *context);
+int H_AgentPolicyDelete(Context *context);
+int H_AgentPolicyDeploy(Context *context);
+int H_AgentPolicyDetails(Context *context);
+int H_AgentPolicyFileDownload(Context *context);
+int H_AgentPolicyFileUpload(Context *context);
+int H_AgentPolicyUpdate(Context *context);
 int H_AgentTunnelBind(Context *context);
 int H_AgentTunnels(Context *context);
 int H_AiChatAnswerQuestion(Context *context);
@@ -344,6 +352,11 @@ int H_ServerConfigVariableUpdate(Context *context);
 int H_ServerConfigVariableDelete(Context *context);
 int H_ServerConfigVariableReset(Context *context);
 int H_ServerConsoleExecute(Context *context);
+int H_ServerFileDelete(Context *context);
+int H_ServerFileDownload(Context *context);
+int H_ServerFileRename(Context *context);
+int H_ServerFiles(Context *context);
+int H_ServerFileUpload(Context *context);
 int H_ServerConsoleSessionCreate(Context *context);
 int H_ServerInfo(Context *context);
 int H_Status(Context *context);
@@ -1052,6 +1065,24 @@ static bool InitModule(Config *config)
    RouteBuilder("v1/objects/:object-id/agent-log")
       .GET(H_ObjectAgentLog)
       .build();
+   RouteBuilder("v1/objects/:object-id/agent-policies")
+      .GET(H_AgentPolicies)
+      .POST(H_AgentPolicyCreate)
+      .build();
+   RouteBuilder("v1/objects/:object-id/agent-policies/deploy")
+      .POST(H_AgentPolicyDeploy)
+      .build();
+   RouteBuilder("v1/objects/:object-id/agent-policies/:policy-guid")
+      .GET(H_AgentPolicyDetails)
+      .PUT(H_AgentPolicyUpdate)
+      .DELETE(H_AgentPolicyDelete)
+      .build();
+   RouteBuilder("v1/objects/:object-id/agent-policies/:policy-guid/files/:file-guid")
+      .GET(H_AgentPolicyFileDownload)
+      .PUT(H_AgentPolicyFileUpload)
+      .acceptBinary()
+      .acceptJson(false)
+      .build();
    RouteBuilder("v1/objects/:object-id/data-collection/available-metrics/agent")
       .GET(H_AvailableAgentMetrics)
       .build();
@@ -1296,6 +1327,19 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/server-config")
       .GET(H_ServerConfigVariables)
+      .build();
+   RouteBuilder("v1/server-files")
+      .GET(H_ServerFiles)
+      .build();
+   RouteBuilder("v1/server-files/:file-name")
+      .GET(H_ServerFileDownload)
+      .PUT(H_ServerFileUpload)
+      .DELETE(H_ServerFileDelete)
+      .acceptBinary()
+      .acceptJson(false)
+      .build();
+   RouteBuilder("v1/server-files/:file-name/rename")
+      .POST(H_ServerFileRename)
       .build();
    RouteBuilder("v1/server-config/:name")
       .GET(H_ServerConfigVariableDetails)
