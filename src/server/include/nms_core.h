@@ -2347,6 +2347,7 @@ bool VNCCheckCommSettings(uint32_t proxyNodeId, const InetAddress& addr, int32_t
 void InitLocalNetInfo();
 
 bool NXCORE_EXPORTABLE SanitizeSVGFile(const TCHAR *fileName);
+const wchar_t NXCORE_EXPORTABLE *SniffImageMimeType(const BYTE *data, size_t size);
 
 shared_ptr<ArpCache> GetLocalArpCache();
 InterfaceList *GetLocalInterfaceList();

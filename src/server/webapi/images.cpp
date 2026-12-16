@@ -220,9 +220,38 @@ static BYTE *SanitizeSVGPayload(const wchar_t *guidText, const void *data, size_
 }
 
 /**
+ * Get MIME type of image in request body: value of Content-Type header, or type detected from image data
+ * when content type is application/octet-stream. Returns false if image format cannot be detected.
+ */
+static bool GetRequestImageMimeType(Context *context, wchar_t *mimeType, size_t size)
+{
+   const char *contentType = context->getRequestHeader("Content-Type");
+   if ((contentType == nullptr) || (*contentType == 0))
+   {
+      wcslcpy(mimeType, L"image/unknown", size);
+      return true;
+   }
+   if (strcmp(contentType, "application/octet-stream"))
+   {
+      utf8_to_wchar(contentType, -1, mimeType, size);
+      mimeType[size - 1] = 0;
+      return true;
+   }
+   const wchar_t *detectedType = SniffImageMimeType(reinterpret_cast<const BYTE*>(context->getRequestData()), context->getRequestDataSize());
+   if (detectedType == nullptr)
+   {
+      context->setErrorResponse("Unrecognized image format");
+      return false;
+   }
+   wcslcpy(mimeType, detectedType, size);
+   return true;
+}
+
+/**
  * Handler for POST /v1/image-library
  * Creates a new image library entry. The request body is the raw image bytes,
- * Content-Type header becomes the stored MIME type. Image name is passed via
+ * Content-Type header becomes the stored MIME type (detected from image data
+ * for application/octet-stream). Image name is passed via
  * "name" query parameter (required); "category" query parameter is optional
  * (defaults to "Default").
  */
@@ -244,18 +273,17 @@ int H_ImageLibraryCreate(Context *context)
       return 400;
    }
 
-   const char *mimeTypeUtf8 = context->getRequestHeader("Content-Type");
-   if ((mimeTypeUtf8 == nullptr) || (*mimeTypeUtf8 == 0))
-      mimeTypeUtf8 = "image/unknown";
+   wchar_t mimeType[MAX_DB_STRING];
+   if (!GetRequestImageMimeType(context, mimeType, MAX_DB_STRING))
+      return 400;
 
    const char *categoryUtf8 = context->getQueryParameter("category");
    if ((categoryUtf8 == nullptr) || (*categoryUtf8 == 0))
       categoryUtf8 = "Default";
 
-   wchar_t name[MAX_OBJECT_NAME], category[MAX_OBJECT_NAME], mimeType[MAX_DB_STRING];
+   wchar_t name[MAX_OBJECT_NAME], category[MAX_OBJECT_NAME];
    utf8_to_wchar(nameUtf8, -1, name, MAX_OBJECT_NAME);
    utf8_to_wchar(categoryUtf8, -1, category, MAX_OBJECT_NAME);
-   utf8_to_wchar(mimeTypeUtf8, -1, mimeType, MAX_DB_STRING);
 
    uuid guid = uuid::generate();
    wchar_t guidText[64];
@@ -312,7 +340,8 @@ int H_ImageLibraryCreate(Context *context)
 /**
  * Handler for PUT /v1/image-library/:guid
  * Updates an existing image. If the request body is non-empty the binary data
- * (and MIME type derived from Content-Type) are replaced. "name" and "category"
+ * (and MIME type derived from Content-Type or detected from image data for
+ * application/octet-stream) are replaced. "name" and "category"
  * query parameters optionally update metadata. Protected images cannot be
  * modified.
  */
@@ -369,11 +398,10 @@ int H_ImageLibraryUpdate(Context *context)
       utf8_to_wchar(newCategoryUtf8, -1, category, MAX_OBJECT_NAME);
 
    bool hasBody = context->hasRequestData();
-   if (hasBody)
+   if (hasBody && (context->getRequestHeader("Content-Type") != nullptr) && !GetRequestImageMimeType(context, mimeType, MAX_DB_STRING))
    {
-      const char *newMimeUtf8 = context->getRequestHeader("Content-Type");
-      if ((newMimeUtf8 != nullptr) && (*newMimeUtf8 != 0))
-         utf8_to_wchar(newMimeUtf8, -1, mimeType, MAX_DB_STRING);
+      DBConnectionPoolReleaseConnection(hdb);
+      return 400;
    }
 
    const void *imageBytes = nullptr;

@@ -160,9 +160,10 @@ static StringMap *BuildMaskedInputFields(const StringMap *real, const StringList
 }
 
 /**
- * Sniff image MIME type from leading magic bytes
+ * Detect image MIME type from leading magic bytes. Data starting with "<" (after optional UTF-8 BOM and
+ * white space) is reported as SVG. Returns nullptr if format is not recognized.
  */
-static const wchar_t *SniffImageMimeType(const BYTE *data, size_t size)
+const wchar_t NXCORE_EXPORTABLE *SniffImageMimeType(const BYTE *data, size_t size)
 {
    if ((size >= 8) && (memcmp(data, "\x89PNG\r\n\x1a\n", 8) == 0))
       return L"image/png";
@@ -172,9 +173,13 @@ static const wchar_t *SniffImageMimeType(const BYTE *data, size_t size)
       return L"image/jpeg";
    if ((size >= 2) && (memcmp(data, "BM", 2) == 0))
       return L"image/bmp";
-   if ((size >= 1) && (data[0] == '<'))
+
+   size_t pos = ((size >= 3) && (memcmp(data, "\xef\xbb\xbf", 3) == 0)) ? 3 : 0;
+   while ((pos < size) && ((data[pos] == ' ') || (data[pos] == '\t') || (data[pos] == '\r') || (data[pos] == '\n')))
+      pos++;
+   if ((pos < size) && (data[pos] == '<'))
       return L"image/svg+xml";
-   return L"image/png";
+   return nullptr;
 }
 
 /**
@@ -250,7 +255,8 @@ static const wchar_t *ResolveIconMimeType(const char *mimeTypeUtf8, const BYTE *
       outBuf[outSize - 1] = 0;
       return outBuf;
    }
-   return SniffImageMimeType(binData, binSize);
+   const wchar_t *mimeType = SniffImageMimeType(binData, binSize);
+   return (mimeType != nullptr) ? mimeType : L"image/png";
 }
 
 /**
