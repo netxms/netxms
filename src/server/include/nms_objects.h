@@ -2522,12 +2522,12 @@ public:
    void fillPolicyListMessage(NXCPMessage *pMsg) const;
    bool fillPolicyDetailsMessage(NXCPMessage *msg, const uuid& guid) const;
    uint32_t resolvePolicyFile(const uuid& policyGuid, const uuid& fileGuid, wchar_t *outName, size_t outNameSize) const;
-   uuid updatePolicyFromMessage(const NXCPMessage& request);
+   uuid updatePolicyFromMessage(const NXCPMessage& request, json_t **oldValue, json_t **newValue);
    json_t *getPolicyListAsJson() const;
    json_t *getPolicyAsJson(const uuid& guid) const;
    uuid createPolicyFromJSON(json_t *data);
    bool updatePolicyFromJSON(const uuid& guid, json_t *data);
-   bool removePolicy(const uuid& guid);
+   bool removePolicy(const uuid& guid, json_t **oldValue);
    void applyPolicyChanges();
    void forceApplyPolicyChanges();
    void checkPolicyDeployment(const shared_ptr<Node>& node, AgentPolicyInfo *ap);

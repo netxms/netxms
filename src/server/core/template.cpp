@@ -807,7 +807,7 @@ void Template::fillPolicyListMessage(NXCPMessage *msg) const
 /**
  * Update policy if GUID is provided and create policy if GUID is nullptr
  */
-uuid Template::updatePolicyFromMessage(const NXCPMessage& request)
+uuid Template::updatePolicyFromMessage(const NXCPMessage& request, json_t **oldValue, json_t **newValue)
 {
    NXCPMessage msg(CMD_UPDATE_AGENT_POLICY, 0);
    bool updated = false;
@@ -829,7 +829,9 @@ uuid Template::updatePolicyFromMessage(const NXCPMessage& request)
       }
       if (policy != nullptr)
       {
+         *oldValue = policy->toJson();
          policy->modifyFromMessage(request);
+         *newValue = policy->toJson();
          policy->fillUpdateMessage(&msg);
          updated = true;
       }
@@ -843,6 +845,7 @@ uuid Template::updatePolicyFromMessage(const NXCPMessage& request)
       TCHAR name[MAX_DB_STRING], policyType[32];
       GenericAgentPolicy *curr = CreatePolicy(request.getFieldAsString(VID_NAME, name, MAX_DB_STRING), request.getFieldAsString(VID_POLICY_TYPE, policyType, 32), m_id);
       curr->modifyFromMessage(request);
+      *newValue = curr->toJson();
       m_policyList.add(curr);
       curr->fillUpdateMessage(&msg);
       guid = curr->getGuid();
@@ -957,7 +960,7 @@ bool Template::updatePolicyFromJSON(const uuid& guid, json_t *data)
 /**
  * Remove policy by uuid
  */
-bool Template::removePolicy(const uuid& guid)
+bool Template::removePolicy(const uuid& guid, json_t **oldValue)
 {
    bool success = false;
    shared_ptr<GenericAgentPolicy> policy;
@@ -968,6 +971,7 @@ bool Template::removePolicy(const uuid& guid)
       if (m_policyList.get(i)->getGuid().equals(guid))
       {
          policy = m_policyList.getShared(i);
+         *oldValue = policy->toJson();
          m_deletedPolicyList.add(policy);
          m_policyList.remove(i);
          break;

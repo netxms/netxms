@@ -135,7 +135,12 @@ int H_AgentPolicyCreate(Context *context)
    int httpCode;
    shared_ptr<Template> templateObject = LoadTemplate(context, &httpCode);
    if (templateObject == nullptr)
+   {
+      shared_ptr<NetObj> object = (httpCode == 403) ? FindObjectById(context->getPlaceholderValueAsUInt32(L"object-id")) : shared_ptr<NetObj>();
+      if (object != nullptr)
+         context->writeAuditLog(AUDIT_OBJECTS, false, object->getId(), L"Access denied on creating agent policy in template %s", object->getName());
       return httpCode;
+   }
 
    json_t *request = context->getRequestDocument();
    if (!ValidatePolicyDocument(context, request, true))
@@ -148,7 +153,7 @@ int H_AgentPolicyCreate(Context *context)
    if (output == nullptr)
       return 404;  // Deleted concurrently
 
-   context->writeAuditLog(AUDIT_OBJECTS, true, templateObject->getId(), L"Agent policy %s [%s] created in template %s",
+   context->writeAuditLogWithValues(AUDIT_OBJECTS, true, templateObject->getId(), nullptr, output, L"Agent policy %s [%s] created in template %s",
       json_object_get_string(output, "name", L"").cstr(), guid.toString().cstr(), templateObject->getName());
 
    context->setResponseData(output);
@@ -190,7 +195,13 @@ int H_AgentPolicyUpdate(Context *context)
    int httpCode;
    shared_ptr<Template> templateObject = LoadTemplate(context, &httpCode);
    if (templateObject == nullptr)
+   {
+      shared_ptr<NetObj> object = (httpCode == 403) ? FindObjectById(context->getPlaceholderValueAsUInt32(L"object-id")) : shared_ptr<NetObj>();
+      if (object != nullptr)
+         context->writeAuditLog(AUDIT_OBJECTS, false, object->getId(), L"Access denied on modifying agent policy [%s] in template %s",
+            GetGuidPlaceholder(context, L"policy-guid").toString().cstr(), object->getName());
       return httpCode;
+   }
 
    uuid guid = GetGuidPlaceholder(context, L"policy-guid");
    if (guid.isNull())
@@ -246,7 +257,13 @@ int H_AgentPolicyDelete(Context *context)
    int httpCode;
    shared_ptr<Template> templateObject = LoadTemplate(context, &httpCode);
    if (templateObject == nullptr)
+   {
+      shared_ptr<NetObj> object = (httpCode == 403) ? FindObjectById(context->getPlaceholderValueAsUInt32(L"object-id")) : shared_ptr<NetObj>();
+      if (object != nullptr)
+         context->writeAuditLog(AUDIT_OBJECTS, false, object->getId(), L"Access denied on deleting agent policy [%s] from template %s",
+            GetGuidPlaceholder(context, L"policy-guid").toString().cstr(), object->getName());
       return httpCode;
+   }
 
    uuid guid = GetGuidPlaceholder(context, L"policy-guid");
    if (guid.isNull())
@@ -255,17 +272,13 @@ int H_AgentPolicyDelete(Context *context)
       return 400;
    }
 
-   json_t *policy = templateObject->getPolicyAsJson(guid);
-   if (policy == nullptr)
-      return 404;
-   String name = json_object_get_string(policy, "name", L"");
-   json_decref(policy);
-
-   if (!templateObject->removePolicy(guid))
+   json_t *oldValue = nullptr;
+   if (!templateObject->removePolicy(guid, &oldValue))
       return 404;
 
-   context->writeAuditLog(AUDIT_OBJECTS, true, templateObject->getId(), L"Agent policy %s [%s] deleted from template %s",
-      name.cstr(), guid.toString().cstr(), templateObject->getName());
+   context->writeAuditLogWithValues(AUDIT_OBJECTS, true, templateObject->getId(), oldValue, nullptr, L"Agent policy %s [%s] deleted from template %s",
+      json_object_get_string(oldValue, "name", L"").cstr(), guid.toString().cstr(), templateObject->getName());
+   json_decref(oldValue);
    return 204;
 }
 
