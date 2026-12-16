@@ -5708,6 +5708,8 @@ msgstr ""
 #: src/main/java/org/netxms/nxmc/modules/logwatch/widgets/LogParserRuleEditor.java:456
 #: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiMemoryEntryEditDialog.java:120
 #: src/main/java/org/netxms/nxmc/modules/ai/views/AiMemoryManager.java:91
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+#: src/main/java/org/netxms/nxmc/modules/users/widgets/AuthenticationTokenList.java
 msgid "Scope"
 msgstr ""
 
@@ -28133,4 +28135,16 @@ msgstr ""
 #: src/rwt/java/org/netxms/nxmc/base/windows/MainWindow.java
 #: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
 msgid "New chat"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Unrestricted"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Loading authentication token scopes"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Cannot load list of authentication token scopes"
 msgstr ""

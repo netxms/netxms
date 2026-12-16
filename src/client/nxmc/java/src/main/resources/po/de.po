@@ -5723,8 +5723,10 @@ msgstr "Dienst"
 #: src/main/java/org/netxms/nxmc/modules/logwatch/widgets/LogParserRuleEditor.java:456
 #: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiMemoryEntryEditDialog.java:120
 #: src/main/java/org/netxms/nxmc/modules/ai/views/AiMemoryManager.java:91
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+#: src/main/java/org/netxms/nxmc/modules/users/widgets/AuthenticationTokenList.java
 msgid "Scope"
-msgstr ""
+msgstr "Bereich"
 
 #: src/main/java/org/netxms/nxmc/modules/logviewer/dialogs/OpenTelemetryLogRecordDetailsDialog.java:230
 msgid "Event time"
@@ -28245,6 +28247,18 @@ msgstr "Chat-Verlauf"
 #: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
 msgid "New chat"
 msgstr "Neuer Chat"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Unrestricted"
+msgstr "Uneingeschränkt"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Loading authentication token scopes"
+msgstr "Bereiche der Authentifizierungstoken werden geladen"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Cannot load list of authentication token scopes"
+msgstr "Liste der Bereiche der Authentifizierungstoken kann nicht geladen werden"
 
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "ICMP-Ping auf primäre IP-Adresse verwenden, um Knotenstatus zu ermitteln"

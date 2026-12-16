@@ -5727,6 +5727,8 @@ msgstr "服務"
 #: src/main/java/org/netxms/nxmc/modules/logwatch/widgets/LogParserRuleEditor.java:456
 #: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiMemoryEntryEditDialog.java:120
 #: src/main/java/org/netxms/nxmc/modules/ai/views/AiMemoryManager.java:91
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+#: src/main/java/org/netxms/nxmc/modules/users/widgets/AuthenticationTokenList.java
 msgid "Scope"
 msgstr "範圍"
 
@@ -28259,6 +28261,18 @@ msgstr "對話歷史"
 #: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
 msgid "New chat"
 msgstr "新增對話"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Unrestricted"
+msgstr "不受限制"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Loading authentication token scopes"
+msgstr "正在載入驗證權杖範圍"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Cannot load list of authentication token scopes"
+msgstr "無法載入驗證權杖範圍清單"
 
 #~ msgid "EED - Renewable energy (REN)"
 #~ msgstr "EED - 再生能源 (REN)"

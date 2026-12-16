@@ -5727,6 +5727,8 @@ msgstr "服务"
 #: src/main/java/org/netxms/nxmc/modules/logwatch/widgets/LogParserRuleEditor.java:456
 #: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiMemoryEntryEditDialog.java:120
 #: src/main/java/org/netxms/nxmc/modules/ai/views/AiMemoryManager.java:91
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+#: src/main/java/org/netxms/nxmc/modules/users/widgets/AuthenticationTokenList.java
 msgid "Scope"
 msgstr "范围"
 
@@ -28263,6 +28265,18 @@ msgstr "对话历史"
 #: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
 msgid "New chat"
 msgstr "新建对话"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Unrestricted"
+msgstr "不受限制"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Loading authentication token scopes"
+msgstr "正在加载验证令牌范围"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Cannot load list of authentication token scopes"
+msgstr "无法加载验证令牌范围列表"
 
 #~ msgid "Testing"
 #~ msgstr "测试中"

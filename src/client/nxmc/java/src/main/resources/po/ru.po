@@ -5805,8 +5805,10 @@ msgstr ""
 #: src/main/java/org/netxms/nxmc/modules/logwatch/widgets/LogParserRuleEditor.java:456
 #: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiMemoryEntryEditDialog.java:120
 #: src/main/java/org/netxms/nxmc/modules/ai/views/AiMemoryManager.java:91
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+#: src/main/java/org/netxms/nxmc/modules/users/widgets/AuthenticationTokenList.java
 msgid "Scope"
-msgstr ""
+msgstr "Область"
 
 #: src/main/java/org/netxms/nxmc/modules/logviewer/dialogs/OpenTelemetryLogRecordDetailsDialog.java:230
 msgid "Event time"
@@ -28583,6 +28585,18 @@ msgstr "История чатов"
 #: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
 msgid "New chat"
 msgstr "Новый чат"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Unrestricted"
+msgstr "Без ограничений"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Loading authentication token scopes"
+msgstr "Загрузка областей действия токенов аутентификации"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Cannot load list of authentication token scopes"
+msgstr "Не удалось загрузить список областей действия токенов аутентификации"
 
 #~ msgid "Select..."
 #~ msgstr "Выбрать..."

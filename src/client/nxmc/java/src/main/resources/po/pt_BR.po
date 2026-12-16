@@ -5723,8 +5723,10 @@ msgstr "Serviço"
 #: src/main/java/org/netxms/nxmc/modules/logwatch/widgets/LogParserRuleEditor.java:456
 #: src/main/java/org/netxms/nxmc/modules/ai/dialogs/AiMemoryEntryEditDialog.java:120
 #: src/main/java/org/netxms/nxmc/modules/ai/views/AiMemoryManager.java:91
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+#: src/main/java/org/netxms/nxmc/modules/users/widgets/AuthenticationTokenList.java
 msgid "Scope"
-msgstr ""
+msgstr "Escopo"
 
 #: src/main/java/org/netxms/nxmc/modules/logviewer/dialogs/OpenTelemetryLogRecordDetailsDialog.java:230
 msgid "Event time"
@@ -28255,6 +28257,18 @@ msgstr "Histórico de conversas"
 #: src/swt/java/org/netxms/nxmc/base/windows/MainWindow.java
 msgid "New chat"
 msgstr "Nova conversa"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Unrestricted"
+msgstr "Irrestrito"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Loading authentication token scopes"
+msgstr "Carregando escopos de tokens de autenticação"
+
+#: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
+msgid "Cannot load list of authentication token scopes"
+msgstr "Não foi possível carregar a lista de escopos de tokens de autenticação"
 
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "Usar ping ICMP no IP principal para determinar o status do nó"
