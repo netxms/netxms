@@ -316,14 +316,16 @@ bool LIBNETXMS_EXPORTABLE InitCryptoLib(uint32_t enabledCiphers)
 #endif
 
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   OPENSSL_init_crypto(
+   uint64_t initFlags =
       OPENSSL_INIT_LOAD_CRYPTO_STRINGS |
       OPENSSL_INIT_ADD_ALL_CIPHERS |
       OPENSSL_INIT_ADD_ALL_DIGESTS |
       OPENSSL_INIT_NO_LOAD_CONFIG |
-      OPENSSL_INIT_ASYNC |
-      OPENSSL_INIT_ENGINE_DYNAMIC,
-      NULL);
+      OPENSSL_INIT_ASYNC;
+#ifdef OPENSSL_INIT_ENGINE_DYNAMIC
+   initFlags |= OPENSSL_INIT_ENGINE_DYNAMIC;   // engines were removed in OpenSSL 4.0
+#endif
+   OPENSSL_init_crypto(initFlags, nullptr);
 #endif
 
    RAND_seed(random, 8192);

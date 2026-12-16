@@ -1398,13 +1398,15 @@ X509_REQ *OutboundTunnel::createCertificateRequest(const char *country, const ch
    if (req != nullptr)
    {
       X509_REQ_set_version(req, 0);
-      X509_NAME *subject = X509_REQ_get_subject_name(req);
+      X509_NAME *subject = X509_NAME_new();
       if (subject != nullptr)
       {
          if (country != nullptr)
             X509_NAME_add_entry_by_txt(subject, "C", MBSTRING_UTF8, (const BYTE *)country, -1, -1, 0);
          X509_NAME_add_entry_by_txt(subject, "O", MBSTRING_UTF8, (const BYTE *)((org != NULL) ? org : "netxms.org"), -1, -1, 0);
          X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_UTF8, (const BYTE *)cn, -1, -1, 0);
+         X509_REQ_set_subject_name(req, subject);
+         X509_NAME_free(subject);
 
          EVP_PKEY *ekey = EVP_PKEY_from_RSA_KEY(key);
          if (ekey != nullptr)
@@ -1432,7 +1434,7 @@ X509_REQ *OutboundTunnel::createCertificateRequest(const char *country, const ch
       }
       else
       {
-         debugPrintf(4, _T("call to X509_REQ_get_subject_name() failed"));
+         debugPrintf(4, _T("call to X509_NAME_new() failed"));
          X509_REQ_free(req);
          req = nullptr;
       }
@@ -1970,11 +1972,15 @@ static bool GenerateListenerCertificate(X509 **pcert, EVP_PKEY **pkey)
 
       char cn[64];
       g_agentId.toStringA(cn);
-      X509_NAME *subject = X509_get_subject_name(cert);
-      if ((X509_NAME_add_entry_by_txt(subject, "O", MBSTRING_UTF8, (const BYTE *)"netxms.org", -1, -1, 0) != 0) &&
+      X509_NAME *subject = X509_NAME_new();
+      bool attributesSet = (subject != nullptr) &&
+          (X509_NAME_add_entry_by_txt(subject, "O", MBSTRING_UTF8, (const BYTE *)"netxms.org", -1, -1, 0) != 0) &&
           (X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_UTF8, (const BYTE *)cn, -1, -1, 0) != 0) &&
+          (X509_set_subject_name(cert, subject) != 0) &&
           (X509_set_issuer_name(cert, subject) != 0) &&
-          (X509_set_pubkey(cert, key) != 0))
+          (X509_set_pubkey(cert, key) != 0);
+      X509_NAME_free(subject);
+      if (attributesSet)
       {
          if (X509_sign(cert, key, EVP_sha256()) > 0)
          {

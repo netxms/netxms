@@ -215,7 +215,7 @@ static const ASN1_OCTET_STRING *GetExtensionValue(const X509 *cert, const char *
    if (index == -1)
       return nullptr;
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_EXTENSION *ext = X509_get_ext(cert, index);
+   X509_EXTENSION *ext = const_cast<X509_EXTENSION*>(X509_get_ext(cert, index));
 #else
    X509_EXTENSION *ext = X509_get_ext(const_cast<X509*>(cert), index);
 #endif
@@ -272,7 +272,7 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
       return nullptr;
    }
 
-   X509_NAME *requestSubject = X509_REQ_get_subject_name(request);
+   X509_NAME *requestSubject = const_cast<X509_NAME*>(X509_REQ_get_subject_name(request));
    if (requestSubject == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: cannot get subject from certificate request"));
@@ -361,7 +361,7 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
       return nullptr;
    }
 
-   X509_NAME *issuerName = X509_get_subject_name(s_internalCACertificate);
+   X509_NAME *issuerName = const_cast<X509_NAME*>(X509_get_subject_name(s_internalCACertificate));
    if (issuerName == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: cannot get CA subject name"));
@@ -1205,7 +1205,7 @@ static bool GenerateSelfSignedCertificate(X509 **cert, EVP_PKEY **key, bool isCA
    M_ASN1_INTEGER_free(serial);
 #endif
 
-   X509_NAME *name = X509_get_subject_name(x509);
+   X509_NAME *name = X509_NAME_new();
    TCHAR hostname[256];
    GetLocalHostName(hostname, 256, false);
 #ifdef UNICODE
@@ -1218,7 +1218,9 @@ static bool GenerateSelfSignedCertificate(X509 **cert, EVP_PKEY **key, bool isCA
    if (isCA)
       X509_NAME_add_entry_by_txt(name, "OU", MBSTRING_UTF8, (const BYTE *)"Auto-generated CA", -1, -1, 0);
    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_UTF8, (const BYTE *)hostnameA, -1, -1, 0);
+   X509_set_subject_name(x509, name);
    X509_set_issuer_name(x509, name);
+   X509_NAME_free(name);
 
    X509_set_pubkey(x509, pkey);
    X509_gmtime_adj(X509_getm_notBefore(x509), 0);

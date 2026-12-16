@@ -56,11 +56,11 @@ static bool GetX509NameField(X509_NAME *name, int nid, TCHAR *buffer, size_t siz
    if (idx == -1)
       return false;
 
-   X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, idx);
+   X509_NAME_ENTRY *entry = const_cast<X509_NAME_ENTRY*>(X509_NAME_get_entry(name, idx));
    if (entry == nullptr)
       return false;
 
-   ASN1_STRING *data = X509_NAME_ENTRY_get_data(entry);
+   ASN1_STRING *data = const_cast<ASN1_STRING*>(X509_NAME_ENTRY_get_data(entry));
    if (data == nullptr)
       return false;
 
@@ -82,7 +82,7 @@ static bool GetX509NameField(X509_NAME *name, int nid, TCHAR *buffer, size_t siz
 bool LIBNETXMS_EXPORTABLE GetCertificateSubjectField(const X509 *cert, int nid, TCHAR *buffer, size_t size)
 {
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_NAME *subject = X509_get_subject_name(cert);
+   X509_NAME *subject = const_cast<X509_NAME*>(X509_get_subject_name(cert));
 #else
    X509_NAME *subject = X509_get_subject_name(const_cast<X509*>(cert));
 #endif
@@ -114,16 +114,16 @@ static String X509NameToString(X509_NAME *name)
    int count = X509_NAME_entry_count(name);
    for(int i = 0; i < count; i++)
    {
-      X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, i);
+      X509_NAME_ENTRY *entry = const_cast<X509_NAME_ENTRY*>(X509_NAME_get_entry(name, i));
 
       if (!text.isEmpty())
          text.append(_T(','));
 
-      ASN1_OBJECT *o = X509_NAME_ENTRY_get_object(entry);
+      ASN1_OBJECT *o = const_cast<ASN1_OBJECT*>(X509_NAME_ENTRY_get_object(entry));
       text.appendUtf8String(OBJ_nid2sn(OBJ_obj2nid(o)));
       text.append(_T('='));
 
-      ASN1_STRING *data = X509_NAME_ENTRY_get_data(entry);
+      ASN1_STRING *data = const_cast<ASN1_STRING*>(X509_NAME_ENTRY_get_data(entry));
       if (data == nullptr)
          continue;
 
@@ -141,7 +141,7 @@ static String X509NameToString(X509_NAME *name)
 String LIBNETXMS_EXPORTABLE GetCertificateSubjectString(const X509 *cert)
 {
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_NAME *subject = X509_get_subject_name(cert);
+   X509_NAME *subject = const_cast<X509_NAME*>(X509_get_subject_name(cert));
 #else
    X509_NAME *subject = X509_get_subject_name(const_cast<X509*>(cert));
 #endif
@@ -154,7 +154,7 @@ String LIBNETXMS_EXPORTABLE GetCertificateSubjectString(const X509 *cert)
 String LIBNETXMS_EXPORTABLE GetCertificateIssuerString(const X509 *cert)
 {
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_NAME *issuer = X509_get_issuer_name(cert);
+   X509_NAME *issuer = const_cast<X509_NAME*>(X509_get_issuer_name(cert));
 #else
    X509_NAME *issuer = X509_get_issuer_name(const_cast<X509*>(cert));
 #endif
@@ -287,13 +287,13 @@ String LIBNETXMS_EXPORTABLE GetCertificateTemplateId(const X509 *cert)
    if (index == -1)
       return String();
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_EXTENSION *ext = X509_get_ext(cert, index);
+   X509_EXTENSION *ext = const_cast<X509_EXTENSION*>(X509_get_ext(cert, index));
 #else
    X509_EXTENSION *ext = X509_get_ext(const_cast<X509*>(cert), index);
 #endif
    if (ext == nullptr)
       return String();
-   ASN1_STRING *value = X509_EXTENSION_get_data(ext);
+   ASN1_STRING *value = const_cast<ASN1_STRING*>(X509_EXTENSION_get_data(ext));
    if (value == nullptr)
       return String();
    const unsigned char *bytes = ASN1_STRING_get0_data(value);
