@@ -37,7 +37,7 @@ uint32_t RemoveUserAgentNotification(uint64_t serverId, NXCPMessage *request);
 uint32_t UpdateUserAgentNotifications(uint64_t serverId, NXCPMessage *request);
 void RegisterSessionForNotifications(const shared_ptr<CommSession>& session);
 void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId);
-void FlushPendingNotifications(uint64_t serverId);
+void FlushPendingNotifications(uint64_t serverId, uint32_t sessionId);
 void SetLocalSystemTime(int64_t newTime);
 uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout, uint32_t *exitCode);
 void NotifyExtSubagentsOnComponentToken(const AgentComponentToken *token);
@@ -524,10 +524,10 @@ void CommSession::readThread()
 
    debugPrintf(4, _T("Session with %s closed"), m_serverAddr.toString().cstr());
 
-   // Persist traps that were sent to this server but not yet acknowledged, so they are
-   // resynchronized (and deduplicated server-side) after reconnect instead of being lost.
+   // Persist traps that were sent to this server but not yet acknowledged, so they are sent again
+   // over another session (and deduplicated server-side) instead of being lost.
    if (m_acceptTraps && m_serverAcksTraps)
-      FlushPendingNotifications(m_serverId);
+      FlushPendingNotifications(m_serverId, m_id);
 
    UnregisterSession(m_id);
    m_channel->close();

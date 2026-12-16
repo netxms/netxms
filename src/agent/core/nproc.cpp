@@ -24,8 +24,13 @@
 
 #define DEBUG_TAG _T("notifications")
 #define ONE_DAY (60 * 60 * 24)
-#define SYNC_DATA_SIZE        1000
-#define SYNC_DATA_SIZE_TEXT   _T("1000")
+#define SYNC_DATA_SIZE        100
+#define SYNC_DATA_SIZE_TEXT   _T("100")
+
+/**
+ * Delay before next synchronization attempt after failure (milliseconds)
+ */
+#define SYNC_RETRY_DELAY      10000
 
 /**
  * Maximum number of unacknowledged traps held in memory per server before oldest
@@ -60,9 +65,10 @@ enum class SyncStatus
 struct PendingTrap
 {
    uint64_t trapId;
+   uint32_t recordId;    // ID of local database record this trap was read from, 0 if it was not stored
    NXCP_MESSAGE *data;   // serialized message, owned
 
-   PendingTrap(uint64_t id, NXCP_MESSAGE *serializedData) : trapId(id), data(serializedData) { }
+   PendingTrap(uint64_t id, uint32_t dbRecordId, NXCP_MESSAGE *serializedData) : trapId(id), recordId(dbRecordId), data(serializedData) { }
    ~PendingTrap() { MemFree(data); }
 };
 
@@ -74,13 +80,28 @@ struct ServerRegistration
    uint64_t serverId;
    uint32_t recordId;
    SyncStatus status;
-   ObjectArray<PendingTrap> pendingTraps;   // unacknowledged traps, ordered by ascending trap ID
+   bool syncRetryScheduled;
+   uint32_t pendingTrapsSessionId;          // ID of session used for sending pending traps
+   ObjectArray<PendingTrap> pendingTraps;   // unacknowledged traps in the order they were sent
 
    ServerRegistration() : pendingTraps(64, 64, Ownership::True)
    {
       serverId = 0;
       recordId = 1;
       status = SyncStatus::ONLINE;
+      syncRetryScheduled = false;
+      pendingTrapsSessionId = 0;
+   }
+
+   void addPendingTrap(uint32_t sessionId, PendingTrap *trap)
+   {
+      pendingTrapsSessionId = sessionId;
+      pendingTraps.add(trap);
+   }
+
+   bool hasPendingTrapsFromOtherSession(uint32_t sessionId) const
+   {
+      return !pendingTraps.isEmpty() && (pendingTrapsSessionId != sessionId);
    }
 };
 
@@ -89,6 +110,20 @@ struct ServerRegistration
  */
 static ObjectArray<ServerRegistration> s_serverSyncStatus(16, 16, Ownership::True);
 static Mutex s_serverSyncStatusLock;
+
+/**
+ * Find server registration by server ID. Should be called with s_serverSyncStatusLock held.
+ */
+static ServerRegistration *FindServerRegistration(uint64_t serverId)
+{
+   for(int i = 0; i < s_serverSyncStatus.size(); i++)
+   {
+      ServerRegistration *server = s_serverSyncStatus.get(i);
+      if (server->serverId == serverId)
+         return server;
+   }
+   return nullptr;
+}
 
 /**
  * Save serialized notification message to local database for later synchronization.
@@ -116,6 +151,26 @@ static bool SaveNotificationToDatabase(DB_HANDLE hdb, uint64_t serverId, uint32_
       MemFree(base64Encoded);
    }
    return success;
+}
+
+/**
+ * Move unacknowledged traps to local database. Traps read from database are saved with their original
+ * record IDs, so they stay ahead of records not sent yet (server does not accept trap with ID lower
+ * than already received). Should be called with s_serverSyncStatusLock held.
+ */
+static void SavePendingTraps(DB_HANDLE hdb, ServerRegistration *server)
+{
+   int count = server->pendingTraps.size();
+   if (count == 0)
+      return;
+
+   for(int i = 0; i < count; i++)
+   {
+      PendingTrap *trap = server->pendingTraps.get(i);
+      SaveNotificationToDatabase(hdb, server->serverId, (trap->recordId != 0) ? trap->recordId : server->recordId++, trap->data);
+   }
+   server->pendingTraps.clear();
+   nxlog_debug_tag(DEBUG_TAG, 4, _T("SavePendingTraps: %d unacknowledged trap(s) persisted for server ") UINT64X_FMT(_T("016")), count, server->serverId);
 }
 
 /**
@@ -181,11 +236,15 @@ static void MasterNotificationProcessor()
                CommSession *session = g_sessions.get(j);
                if ((session->getServerId() == server->serverId) && session->canAcceptTraps())
                {
+                  // Traps not acknowledged on other session should be sent again before this one
+                  if (server->hasPendingTrapsFromOtherSession(session->getId()))
+                     break;
+
                   sent = session->sendMessage(msg);
                   if (sent && session->serverAcksTraps())
                   {
                      // Retain a copy until server acknowledges; flushed to database on disconnect if still unacknowledged
-                     server->pendingTraps.add(new PendingTrap(trapId, msg->serialize(true)));
+                     server->addPendingTrap(session->getId(), new PendingTrap(trapId, 0, msg->serialize(true)));
                      held = true;
                   }
                   break;
@@ -199,7 +258,10 @@ static void MasterNotificationProcessor()
          {
             DB_HANDLE hdb = GetLocalDatabaseHandle();
             if (hdb != nullptr)
-               SaveNotificationToDatabase(hdb, server->serverId, server->recordId++, server->pendingTraps.get(0)->data);
+            {
+               PendingTrap *trap = server->pendingTraps.get(0);
+               SaveNotificationToDatabase(hdb, server->serverId, (trap->recordId != 0) ? trap->recordId : server->recordId++, trap->data);
+            }
             server->pendingTraps.remove(0);
             nxlog_debug_tag(DEBUG_TAG, 5, _T("NotificationProcessor: pending trap buffer overflow for server ") UINT64X_FMT(_T("016")) _T(", oldest trap spilled to database"), server->serverId);
          }
@@ -209,14 +271,15 @@ static void MasterNotificationProcessor()
             DB_HANDLE hdb = GetLocalDatabaseHandle();
             if (hdb != nullptr)
             {
+               if (server->status == SyncStatus::ONLINE)
+               {
+                  SavePendingTraps(hdb, server);
+                  server->status = SyncStatus::SYNCHRONIZING;
+                  StartNotificationSync(server->serverId);
+               }
                NXCP_MESSAGE *rawMessage = msg->serialize(true);
                if (SaveNotificationToDatabase(hdb, server->serverId, server->recordId++, rawMessage))
-               {
-                  if (server->status == SyncStatus::ONLINE)
-                     StartNotificationSync(server->serverId);
-                  server->status = SyncStatus::SYNCHRONIZING;
                   nxlog_debug_tag(DEBUG_TAG, 6, _T("NotificationSender: Notification message saved to database"));
-               }
                MemFree(rawMessage);
             }
          }
@@ -233,28 +296,45 @@ static void MasterNotificationProcessor()
 }
 
 /**
- * Synchronize stored notifications with server
+ * Retry synchronization of stored notifications after failure
  */
-static void NotificationSync(const shared_ptr<CommSession>& session)
+static void RetryNotificationSync(const shared_ptr<CommSession>& failedSession)
 {
-   DB_HANDLE hdb = GetLocalDatabaseHandle();
-   if (hdb == nullptr)
+   LockGuard lockGuard(s_serverSyncStatusLock);
+   ServerRegistration *server = FindServerRegistration(failedSession->getServerId());
+   if (server == nullptr)
       return;
 
-   nxlog_debug_tag(DEBUG_TAG, 1, _T("Notification synchronization started"));
+   server->syncRetryScheduled = false;
+   if (server->status == SyncStatus::SYNCHRONIZING)
+      StartNotificationSync(server->serverId);
+}
+
+/**
+ * Send next block of stored notifications to server. Server status is changed to ONLINE when there are
+ * no more stored notifications. Returns true if there are more notifications to send.
+ */
+static bool SendStoredNotifications(DB_HANDLE hdb, CommSession *session)
+{
+   // Lock is held until sent records are deleted, so SavePendingTraps() can safely reuse their IDs
+   LockGuard lockGuard(s_serverSyncStatusLock);
+
+   ServerRegistration *server = FindServerRegistration(session->getServerId());
+   if (server == nullptr)
+      return false;
+
+   if (server->hasPendingTrapsFromOtherSession(session->getId()))
+      SavePendingTraps(hdb, server);
+
    TCHAR query[256];
-   bool locked = false;
-   bool success = true;
+   _sntprintf(query, 256, _T("SELECT serialized_data,id FROM notification_data WHERE server_id=") UINT64_FMT _T(" ORDER BY id LIMIT ") SYNC_DATA_SIZE_TEXT, server->serverId);
+   DB_RESULT result = DBSelect(hdb, query);
+   bool success = (result != nullptr);
    int count = 0;
-   while (!IsShutdownInProgress())
+   if (success)
    {
       uint32_t lastId = 0;
       bool processed = false; // true if at least one record was sent or dropped as invalid
-      _sntprintf(query, 256, _T("SELECT serialized_data,id FROM notification_data WHERE server_id=") UINT64_FMT _T(" ORDER BY id LIMIT ") SYNC_DATA_SIZE_TEXT, session->getServerId());
-      DB_RESULT result = DBSelect(hdb, query);
-      if (result == nullptr)
-         break;
-
       count = DBGetNumRows(result);
       for(int i = 0; i < count; i++)
       {
@@ -264,63 +344,71 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
          base64_decode_alloc(base64Msg, strlen(base64Msg), &rawMsg, &outlen);
          MemFree(base64Msg);
 
+         uint32_t recordId = DBGetFieldULong(result, i, 1);
          NXCPMessage *msg = NXCPMessage::deserialize(reinterpret_cast<NXCP_MESSAGE*>(rawMsg));
          MemFree(rawMsg);
-         if (msg == nullptr)
+         if (msg != nullptr)
+         {
+            success = session->sendMessage(msg);
+            if (success && session->serverAcksTraps())
+               server->addPendingTrap(session->getId(), new PendingTrap(msg->getFieldAsUInt64(VID_TRAP_ID), recordId, msg->serialize(true)));
+            delete msg;
+
+            if (!success)
+               break;
+         }
+         else
          {
             // Record cannot be sent, delete it together with sent ones
             nxlog_debug_tag(DEBUG_TAG, 1, _T("NotificationSync: failed to deserialize message"));
-            lastId = DBGetFieldULong(result, i, 1);
-            processed = true;
-            continue;
          }
 
-         success = session->sendMessage(msg);
-         delete msg;
-
-         if (!success)
-            break;
-
-         lastId = DBGetFieldULong(result, i, 1);
+         lastId = recordId;
          processed = true;
       }
       DBFreeResult(result);
 
       if (processed)
       {
-         nxlog_debug_tag(DEBUG_TAG, 7, _T("NotificationSync: Delete records with ID below %u for server ") UINT64X_FMT(_T("016")), lastId, session->getServerId());
-         _sntprintf(query, 256, _T("DELETE FROM notification_data WHERE server_id=") UINT64_FMT _T(" AND id <=%d"), session->getServerId(), lastId);
+         nxlog_debug_tag(DEBUG_TAG, 7, _T("NotificationSync: Delete records with ID below %u for server ") UINT64X_FMT(_T("016")), lastId, server->serverId);
+         _sntprintf(query, 256, _T("DELETE FROM notification_data WHERE server_id=") UINT64_FMT _T(" AND id <=%u"), server->serverId, lastId);
          DBQuery(hdb, query);
       }
-
-      if ((count < SYNC_DATA_SIZE) && !locked)
-      {
-         locked = true;
-         s_serverSyncStatusLock.lock();
-         continue;
-      }
-
-      if (!success || (count < SYNC_DATA_SIZE))
-      {
-         break;
-      }
    }
 
-   if (success && (count < SYNC_DATA_SIZE) && !IsShutdownInProgress())
+   if (!success)
    {
-      for(int i = 0; i < s_serverSyncStatus.size(); i++)
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("NotificationSync: synchronization with server ") UINT64X_FMT(_T("016")) _T(" failed"), server->serverId);
+      if (!server->syncRetryScheduled)
       {
-         ServerRegistration *server = s_serverSyncStatus.get(i);
-         if (session->getServerId() == server->serverId)
-         {
-            server->status = SyncStatus::ONLINE;
-            server->recordId = 1;
-         }
+         server->syncRetryScheduled = true;
+         ThreadPoolScheduleRelative(g_commThreadPool, SYNC_RETRY_DELAY, RetryNotificationSync, session->self());
       }
+      return false;
    }
 
-   if (locked)
-      s_serverSyncStatusLock.unlock();
+   if (count == SYNC_DATA_SIZE)
+      return true;
+
+   server->status = SyncStatus::ONLINE;
+   if (server->pendingTraps.isEmpty())
+      server->recordId = 1;
+   return false;
+}
+
+/**
+ * Synchronize stored notifications with server
+ */
+static void NotificationSync(const shared_ptr<CommSession>& session)
+{
+   DB_HANDLE hdb = GetLocalDatabaseHandle();
+   if (hdb == nullptr)
+      return;
+
+   nxlog_debug_tag(DEBUG_TAG, 1, _T("Notification synchronization started"));
+
+   while(!IsShutdownInProgress() && SendStoredNotifications(hdb, session.get()))
+      ThreadSleepMs(10);   // Let other threads acquire s_serverSyncStatusLock
 
    if (!IsShutdownInProgress())
    {
@@ -332,23 +420,19 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
 }
 
 /**
+ * Session comparator for notification synchronization
+ */
+static bool SessionComparator_Notifications(AbstractCommSession *session, void *serverId)
+{
+   return (session->getServerId() == *static_cast<uint64_t*>(serverId)) && session->canAcceptTraps();
+}
+
+/**
  * Start synchronization of stored notifications if server has connected session accepting traps
  */
 static void StartNotificationSync(uint64_t serverId)
 {
-   shared_ptr<CommSession> session;
-   g_sessionLock.lock();
-   for(int i = 0; i < g_sessions.size(); i++)
-   {
-      CommSession *s = g_sessions.get(i);
-      if ((s->getServerId() == serverId) && s->canAcceptTraps())
-      {
-         session = g_sessions.getShared(i);
-         break;
-      }
-   }
-   g_sessionLock.unlock();
-
+   shared_ptr<CommSession> session = static_pointer_cast<CommSession>(FindServerSession(SessionComparator_Notifications, &serverId));
    if (session == nullptr)
       return;
 
@@ -458,100 +542,87 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session)
    time_t now = time(nullptr);
    UpdateServerRegistration(session->getServerId(), now);
 
-   s_serverSyncStatusLock.lock();
-   int i;
-   for(i = 0; i < s_serverSyncStatus.size(); i++)
-      if (s_serverSyncStatus.get(i)->serverId == session->getServerId())
-      {
-         s_serverSyncStatus.get(i)->status = SyncStatus::SYNCHRONIZING;
-         break;
-      }
-   if (i == s_serverSyncStatus.size()) // New server
+   LockGuard lockGuard(s_serverSyncStatusLock);
+   ServerRegistration *server = FindServerRegistration(session->getServerId());
+   if (server == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("RegisterSessionForNotifications: registering new server ") UINT64X_FMT(_T("016")), session->getServerId());
-      auto s = new ServerRegistration();
-      s->serverId = session->getServerId();
-      s->recordId = 1;
-      s->status = SyncStatus::ONLINE;
-      s_serverSyncStatus.add(s);
+      server = new ServerRegistration();
+      server->serverId = session->getServerId();
+      s_serverSyncStatus.add(server);
+      return;
    }
-   else
-   {
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("RegisterSessionForNotifications: starting background sync for server ") UINT64X_FMT(_T("016")), session->getServerId());
-      TCHAR key[64];
-      _sntprintf(key, 64, _T("NSync-") UINT64X_FMT(_T("016")), session->getServerId());
-      ThreadPoolExecuteSerialized(g_commThreadPool, key, NotificationSync, session);
-   }
-   s_serverSyncStatusLock.unlock();
+
+   server->status = SyncStatus::SYNCHRONIZING;
+
+   nxlog_debug_tag(DEBUG_TAG, 4, _T("RegisterSessionForNotifications: starting background sync for server ") UINT64X_FMT(_T("016")), session->getServerId());
+   TCHAR key[64];
+   _sntprintf(key, 64, _T("NSync-") UINT64X_FMT(_T("016")), session->getServerId());
+   ThreadPoolExecuteSerialized(g_commThreadPool, key, NotificationSync, session);
 }
 
 /**
- * Process cumulative trap acknowledgement from server. Releases all pending traps with
- * ID lower than or equal to the high water mark reported by the server. Upper 32 bits of
- * trap ID identify agent process run, so acknowledgement only covers traps from the same run.
- * Pending messages without trap ID (syslog records, SNMP traps) are released by any acknowledgement.
+ * Process cumulative trap acknowledgement from server. Releases last pending trap covered by
+ * high water mark reported by the server and all traps sent before it. Upper 32 bits of trap ID
+ * identify agent process run, so high water mark is compared only with traps from the same run.
+ * Messages without trap ID (syslog records, SNMP traps) at the head of the list are released by any
+ * acknowledgement.
  */
 void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId)
 {
    if (highWaterMarkId == 0)
       return;
 
-   s_serverSyncStatusLock.lock();
-   for(int i = 0; i < s_serverSyncStatus.size(); i++)
-   {
-      ServerRegistration *server = s_serverSyncStatus.get(i);
-      if (server->serverId != serverId)
-         continue;
+   LockGuard lockGuard(s_serverSyncStatusLock);
+   ServerRegistration *server = FindServerRegistration(serverId);
+   if (server == nullptr)
+      return;
 
-      int removed = 0;
-      while(!server->pendingTraps.isEmpty())
+   int count = 0;
+   for(int i = 0; i < server->pendingTraps.size(); i++)
+   {
+      uint64_t trapId = server->pendingTraps.get(i)->trapId;
+      if (trapId == 0)
       {
-         uint64_t trapId = server->pendingTraps.get(0)->trapId;
-         if ((trapId != 0) && (((trapId >> 32) != (highWaterMarkId >> 32)) || (trapId > highWaterMarkId)))
-            break;
-         server->pendingTraps.remove(0);   // owned entry is destroyed, releasing serialized message
-         removed++;
+         if (count == i)
+            count++;
       }
-      if (removed > 0)
-         nxlog_debug_tag(DEBUG_TAG, 7, _T("ProcessTrapAcknowledgement: released %d acknowledged trap(s) for server ") UINT64X_FMT(_T("016")) _T(" (high water mark ") UINT64_FMT _T(")"), removed, serverId, highWaterMarkId);
-      break;
+      else if ((trapId >> 32) == (highWaterMarkId >> 32))
+      {
+         if (trapId > highWaterMarkId)
+            break;
+         count = i + 1;
+      }
    }
-   s_serverSyncStatusLock.unlock();
+
+   for(int i = 0; i < count; i++)
+      server->pendingTraps.remove(0);   // owned entry is destroyed, releasing serialized message
+   if (count > 0)
+      nxlog_debug_tag(DEBUG_TAG, 7, _T("ProcessTrapAcknowledgement: released %d acknowledged trap(s) for server ") UINT64X_FMT(_T("016")) _T(" (high water mark ") UINT64_FMT _T(")"), count, serverId, highWaterMarkId);
 }
 
 /**
  * Persist traps that were delivered to a server but not yet acknowledged. Called when the
- * session is closing so that unacknowledged traps are resynchronized after reconnect
- * (server-side deduplication drops any that were actually processed).
+ * session is closing. Unacknowledged traps are sent again over another connected session of the
+ * same server, or after reconnect (server-side deduplication drops any that were actually processed).
  */
-void FlushPendingNotifications(uint64_t serverId)
+void FlushPendingNotifications(uint64_t serverId, uint32_t sessionId)
 {
    DB_HANDLE hdb = GetLocalDatabaseHandle();
+   if (hdb == nullptr)
+      return;
 
-   s_serverSyncStatusLock.lock();
-   for(int i = 0; i < s_serverSyncStatus.size(); i++)
+   LockGuard lockGuard(s_serverSyncStatusLock);
+   ServerRegistration *server = FindServerRegistration(serverId);
+   if ((server == nullptr) || server->pendingTraps.isEmpty() || (server->pendingTrapsSessionId != sessionId))
+      return;
+
+   SavePendingTraps(hdb, server);
+   if (server->status == SyncStatus::ONLINE)
    {
-      ServerRegistration *server = s_serverSyncStatus.get(i);
-      if (server->serverId != serverId)
-         continue;
-
-      int count = server->pendingTraps.size();
-      if (count > 0)
-      {
-         if (hdb != nullptr)
-         {
-            for(int j = 0; j < count; j++)
-               SaveNotificationToDatabase(hdb, serverId, server->recordId++, server->pendingTraps.get(j)->data);
-            if (server->status == SyncStatus::ONLINE)
-               StartNotificationSync(serverId);
-            server->status = SyncStatus::SYNCHRONIZING;
-         }
-         server->pendingTraps.clear();
-         nxlog_debug_tag(DEBUG_TAG, 4, _T("FlushPendingNotifications: %d unacknowledged trap(s) persisted for server ") UINT64X_FMT(_T("016")), count, serverId);
-      }
-      break;
+      server->status = SyncStatus::SYNCHRONIZING;
+      StartNotificationSync(serverId);
    }
-   s_serverSyncStatusLock.unlock();
 }
 
 /**
