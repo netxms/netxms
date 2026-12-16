@@ -213,6 +213,110 @@ int H_TopologyInternal(Context *context)
 }
 
 /**
+ * Find node for network path request and check user's access to it
+ */
+static shared_ptr<Node> LoadNetworkPathEndpoint(Context *context, uint32_t nodeId, int *httpCode)
+{
+   shared_ptr<NetObj> object = FindObjectById(nodeId);
+   if (object == nullptr)
+   {
+      *httpCode = 404;
+      return shared_ptr<Node>();
+   }
+
+   if (!object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ))
+   {
+      *httpCode = 403;
+      return shared_ptr<Node>();
+   }
+
+   if (object->getObjectClass() != OBJECT_NODE)
+   {
+      context->setErrorResponse("Object is not a node");
+      *httpCode = 400;
+      return shared_ptr<Node>();
+   }
+
+   return static_pointer_cast<Node>(object);
+}
+
+/**
+ * Common implementation for network path requests. Destination node is given in the path,
+ * source node in query parameter "source" (management server node if omitted).
+ */
+static int NetworkPathRequest(Context *context, shared_ptr<NetworkPath> (*traceFunction)(const shared_ptr<Node>&, const shared_ptr<Node>&))
+{
+   uint32_t destinationId = context->getPlaceholderValueAsUInt32(_T("object-id"));
+   if (destinationId == 0)
+      return 400;
+
+   uint32_t sourceId;
+   if (context->getQueryParameter("source") != nullptr)
+   {
+      sourceId = context->getQueryParameterAsUInt32("source", 0);
+      if (sourceId == 0)
+      {
+         context->setErrorResponse("Invalid source object ID");
+         return 400;
+      }
+   }
+   else
+   {
+      sourceId = g_dwMgmtNode;
+      if (sourceId == 0)
+      {
+         context->setErrorResponse("Management server node is not available");
+         return 404;
+      }
+   }
+
+   int httpCode;
+   shared_ptr<Node> destination = LoadNetworkPathEndpoint(context, destinationId, &httpCode);
+   if (destination == nullptr)
+      return httpCode;
+
+   shared_ptr<Node> source = LoadNetworkPathEndpoint(context, sourceId, &httpCode);
+   if (source == nullptr)
+      return httpCode;
+
+   shared_ptr<NetworkPath> path = traceFunction(source, destination);
+   if (path == nullptr)
+   {
+      context->setErrorResponse("Unable to trace network path");
+      return 500;
+   }
+
+   json_t *output = path->toJson(context->getUserId());
+   json_t *sourceRef = json_object();
+   json_object_set_new(sourceRef, "id", json_integer(source->getId()));
+   json_object_set_new(sourceRef, "name", json_string_t(source->getName()));
+   json_object_set_new(output, "source", sourceRef);
+   json_t *destinationRef = json_object();
+   json_object_set_new(destinationRef, "id", json_integer(destination->getId()));
+   json_object_set_new(destinationRef, "name", json_string_t(destination->getName()));
+   json_object_set_new(output, "destination", destinationRef);
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/network-path/ip
+ */
+int H_NetworkPathIP(Context *context)
+{
+   return NetworkPathRequest(context, TraceRoute);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/network-path/l2
+ */
+int H_NetworkPathL2(Context *context)
+{
+   return NetworkPathRequest(context, TraceL2Path);
+}
+
+/**
  * Resolve NIC vendor from OUI database. Returns JSON null if unknown.
  */
 static json_t *VendorToJson(const MacAddress& macAddr)

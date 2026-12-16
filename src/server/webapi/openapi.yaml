@@ -10796,6 +10796,90 @@ paths:
           description: Object or check not found.
       security:
         - BearerAuth: []
+  /v1/objects/{object-id}/network-path/ip:
+    get:
+      operationId: getNetworkPathIP
+      summary: Trace IP route between two nodes
+      description: >-
+        Trace IP route between two nodes using routing tables collected by the server. Destination node is given in the path, source node in query parameter "source"; the management
+        server node is used as source when the parameter is omitted. The caller needs read access to both nodes.
+        Hop objects the caller has no read access to are reported with ID 0 and null names.
+      tags:
+        - Objects
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Destination node object ID
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: Source node object ID. Management server node if omitted.
+      responses:
+        '200':
+          description: Network path traced successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPath'
+        '400':
+          description: Invalid object ID, or source or destination object is not a node
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have read access to source or destination node
+        '404':
+          description: Source or destination object does not exist, or management server node is not available
+        '500':
+          description: Unable to trace network path
+      security:
+        - BearerAuth: []
+  /v1/objects/{object-id}/network-path/l2:
+    get:
+      operationId: getNetworkPathL2
+      summary: Trace L2 path between two nodes
+      description: >-
+        Trace layer 2 (switch-level) path between two nodes using switch forwarding databases collected by the server. Destination node is given in the path, source node in query parameter "source"; the management
+        server node is used as source when the parameter is omitted. The caller needs read access to both nodes.
+        Hop objects the caller has no read access to are reported with ID 0 and null names.
+      tags:
+        - Objects
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Destination node object ID
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: Source node object ID. Management server node if omitted.
+      responses:
+        '200':
+          description: Network path traced successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPath'
+        '400':
+          description: Invalid object ID, or source or destination object is not a node
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have read access to source or destination node
+        '404':
+          description: Source or destination object does not exist, or management server node is not available
+        '500':
+          description: Unable to trace network path
+      security:
+        - BearerAuth: []
   /v1/objects/{object-id}/arp-cache:
     get:
       operationId: getArpCache
@@ -24178,6 +24262,77 @@ components:
         flags:
           type: integer
           description: Link flags
+    NetworkPath:
+      type: object
+      description: Network path between two nodes
+      properties:
+        source:
+          $ref: '#/components/schemas/NetworkPathEndpoint'
+        destination:
+          $ref: '#/components/schemas/NetworkPathEndpoint'
+        sourceAddress:
+          $ref: '#/components/schemas/InetAddress'
+        isComplete:
+          type: boolean
+          description: True if the path reaches the destination node
+        hops:
+          type: array
+          description: Path hops from source to destination. Last hop has type DESTINATION when the path is complete.
+          items:
+            $ref: '#/components/schemas/NetworkPathHop'
+    NetworkPathEndpoint:
+      type: object
+      description: Source or destination node of network path
+      properties:
+        id:
+          type: integer
+          description: Node object ID
+        name:
+          type: string
+          description: Node name
+    NetworkPathHop:
+      type: object
+      description: >-
+        Single hop of network path. Fields present depend on hop type: ROUTE has nextHop, route, ifIndex and
+        interfaceName; L2_LINK has ifIndex and interfaceName; PROXY has proxyNodeId and proxyNodeName; VPN has
+        vpnConnectorId and vpnConnectorName; DESTINATION has no additional fields.
+      properties:
+        type:
+          type: string
+          enum: [ROUTE, VPN, PROXY, DESTINATION, L2_LINK]
+          description: Hop type
+        objectId:
+          type: integer
+          description: ID of the node at this hop (0 if the caller has no read access to it)
+        objectName:
+          type: string
+          nullable: true
+          description: Name of the node at this hop (null if the caller has no read access to it)
+        nextHop:
+          $ref: '#/components/schemas/InetAddress'
+        route:
+          $ref: '#/components/schemas/InetAddress'
+        ifIndex:
+          type: integer
+          description: Index of outgoing interface (0 if unknown)
+        interfaceName:
+          type: string
+          nullable: true
+          description: Name of outgoing interface (null if the caller has no read access to the hop node)
+        proxyNodeId:
+          type: integer
+          description: ID of proxy node (0 if the caller has no read access to it)
+        proxyNodeName:
+          type: string
+          nullable: true
+          description: Name of proxy node (null if the caller has no read access to it)
+        vpnConnectorId:
+          type: integer
+          description: ID of VPN connector (0 if the caller has no read access to it)
+        vpnConnectorName:
+          type: string
+          nullable: true
+          description: Name of VPN connector (null if the caller has no read access to it)
     ArpCache:
       type: object
       description: ARP cache of a node

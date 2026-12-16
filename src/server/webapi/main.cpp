@@ -399,6 +399,8 @@ int H_SummaryTableDelete(Context *context);
 int H_GrafanaSummaryTablesList(Context *context);
 int H_TakeScreenshot(Context *context);
 int H_TcpProxyCreate(Context *context);
+int H_NetworkPathIP(Context *context);
+int H_NetworkPathL2(Context *context);
 int H_TopologyL2(Context *context);
 int H_TopologyIP(Context *context);
 int H_TopologyOSPF(Context *context);
@@ -1192,6 +1194,12 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/objects/:object-id/topology/ospf")
       .GET(H_TopologyOSPF)
+      .build();
+   RouteBuilder("v1/objects/:object-id/network-path/ip")
+      .GET(H_NetworkPathIP)
+      .build();
+   RouteBuilder("v1/objects/:object-id/network-path/l2")
+      .GET(H_NetworkPathL2)
       .build();
    RouteBuilder("v1/objects/:object-id/arp-cache")
       .GET(H_ArpCache)

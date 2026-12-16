@@ -125,7 +125,7 @@ public:
    NetworkPathElement *getHopInfo(int index) const { return m_path.get(index); }
 
    void fillMessage(NXCPMessage *msg) const;
-   json_t *toJson() const;
+   json_t *toJson(uint32_t userId) const;
    void print(ServerConsole *console, int padding) const;
 };
 

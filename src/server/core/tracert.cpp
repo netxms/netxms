@@ -1,6 +1,6 @@
 /* 
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2025 Victor Kirhenshtein
+** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -85,9 +85,26 @@ void NetworkPath::fillMessage(NXCPMessage *msg) const
 }
 
 /**
- * Convert network path to JSON object
+ * Add ID and name of object referenced by network path hop. Objects not accessible by given user are reported as ID 0 with null name.
  */
-json_t *NetworkPath::toJson() const
+static void SetHopObjectReference(json_t *hop, const char *idField, const char *nameField, const shared_ptr<NetObj>& object, uint32_t userId)
+{
+   if ((object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ))
+   {
+      json_object_set_new(hop, idField, json_integer(object->getId()));
+      json_object_set_new(hop, nameField, json_string_t(object->getName()));
+   }
+   else
+   {
+      json_object_set_new(hop, idField, json_integer(0));
+      json_object_set_new(hop, nameField, json_null());
+   }
+}
+
+/**
+ * Convert network path to JSON object. Names of objects not accessible by given user are not included.
+ */
+json_t *NetworkPath::toJson(uint32_t userId) const
 {
    json_t *path = json_object();
    json_t *hops = json_array();
@@ -95,43 +112,39 @@ json_t *NetworkPath::toJson() const
    {
       const NetworkPathElement *e = m_path.get(i);
       json_t *jsonHop = json_object();
-      json_object_set_new(jsonHop, "objectId", json_integer(e->object->getId()));
-      json_object_set_new(jsonHop, "objectName", json_string_t(e->object->getName()));
+      SetHopObjectReference(jsonHop, "objectId", "objectName", e->object, userId);
+      bool accessible = e->object->checkAccessRights(userId, OBJECT_ACCESS_READ);
       switch(e->type)
       {
          case NetworkPathElementType::PROXY:
             json_object_set_new(jsonHop, "type", json_string("PROXY"));
-            json_object_set_new(jsonHop, "proxyNodeId", json_integer(e->ifIndex));
-            json_object_set_new(jsonHop, "proxyNodeName", json_string_t(GetObjectName(e->ifIndex, L"unknown")));
+            SetHopObjectReference(jsonHop, "proxyNodeId", "proxyNodeName", FindObjectById(e->ifIndex), userId);
             break;
          case NetworkPathElementType::VPN:
             json_object_set_new(jsonHop, "type", json_string("VPN"));
-            json_object_set_new(jsonHop, "vpnConnectorId", json_integer(e->ifIndex));
-            json_object_set_new(jsonHop, "vpnConnectorName", json_string_t(GetObjectName(e->ifIndex, L"unknown")));
+            SetHopObjectReference(jsonHop, "vpnConnectorId", "vpnConnectorName", FindObjectById(e->ifIndex), userId);
             break;
          case NetworkPathElementType::ROUTE:
             json_object_set_new(jsonHop, "type", json_string("ROUTE"));
-            if (e->ifIndex != 0)
-            {
-               json_object_set_new(jsonHop, "ifIndex", json_integer(e->ifIndex));
-            }
             json_object_set_new(jsonHop, "nextHop", e->nextHop.toJson());
             json_object_set_new(jsonHop, "route", e->route.toJson());
+            json_object_set_new(jsonHop, "ifIndex", json_integer(e->ifIndex));
+            json_object_set_new(jsonHop, "interfaceName", accessible ? json_string_t(e->name) : json_null());
             break;
          case NetworkPathElementType::DESTINATION:
             json_object_set_new(jsonHop, "type", json_string("DESTINATION"));
             break;
          case NetworkPathElementType::L2_LINK:
             json_object_set_new(jsonHop, "type", json_string("L2_LINK"));
-            if (e->ifIndex != 0)
-               json_object_set_new(jsonHop, "ifIndex", json_integer(e->ifIndex));
+            json_object_set_new(jsonHop, "ifIndex", json_integer(e->ifIndex));
+            json_object_set_new(jsonHop, "interfaceName", accessible ? json_string_t(e->name) : json_null());
             break;
       }
-      json_object_set_new(jsonHop, "name", json_string_t(e->name));
       json_array_append_new(hops, jsonHop);
    }
-   json_object_set_new(path, "hops", hops);
+   json_object_set_new(path, "sourceAddress", m_sourceAddress.toJson());
    json_object_set_new(path, "isComplete", json_boolean(m_complete));
+   json_object_set_new(path, "hops", hops);
    return path;
 }
 
