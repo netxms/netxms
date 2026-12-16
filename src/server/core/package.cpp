@@ -615,6 +615,29 @@ static bool UpgradeAgent(PackageDeploymentJob *job, Node *node, AgentConnectionE
 }
 
 /**
+ * Get text description for error code returned by Windows Update Standalone Installer (wusa.exe).
+ * Returns nullptr if error code is not known.
+ */
+static const wchar_t *WindowsUpdateErrorToText(uint32_t code)
+{
+   switch(code)
+   {
+      case 0x80070005:  // E_ACCESSDENIED
+         return L"access denied";
+      case 0x80070422:  // ERROR_SERVICE_DISABLED
+         return L"Windows Update service is disabled";
+      case 0x80096010:  // TRUST_E_BAD_DIGEST
+         return L"package signature is invalid, package file may be damaged";
+      case 0x80240017:  // WU_E_NOT_APPLICABLE
+         return L"update is not applicable to this system: wrong OS version or architecture, or update is superseded";
+      case 0x8024001E:  // WU_E_SERVICE_STOP
+         return L"Windows Update service or system is shutting down";
+      default:
+         return nullptr;
+   }
+}
+
+/**
  * Package deployment worker
  */
 void PackageDeploymentJob::execute()
@@ -779,7 +802,8 @@ void PackageDeploymentJob::execute()
       if (maxWaitTime < 30)
          maxWaitTime = 30;
       agentConn->setCommandTimeout(maxWaitTime * 1000);
-      rcc = agentConn->installPackage(m_packageFile, m_packageType, (m_command.charAt(0) == '@') ? node->expandText(m_command.cstr() + 1) : m_command);
+      uint32_t exitCode;
+      rcc = agentConn->installPackage(m_packageFile, m_packageType, (m_command.charAt(0) == '@') ? node->expandText(m_command.cstr() + 1) : m_command, &exitCode);
       if (rcc == ERR_SUCCESS)
       {
          success = true;
@@ -787,9 +811,25 @@ void PackageDeploymentJob::execute()
       else
       {
          success = false;
-         const wchar_t *errorMessage = AgentErrorCodeToText(rcc);
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("PackageDeploymentJob::execute(): installation of package \"%s\" [%u] failed on node \"%s\" [%u] (%s)"),
-            m_packageFile.cstr(), m_packageId, node->getName(), node->getId(), errorMessage);
+         StringBuffer errorMessage;
+         if (exitCode != 0)
+         {
+            // Large exit codes are usually Windows error codes or HRESULTs, which are easier to recognize in hex
+            errorMessage.appendFormattedString((exitCode > 0xFFFF) ? L"Installer failed with exit code 0x%08X" : L"Installer failed with exit code %u", exitCode);
+            const wchar_t *description = !wcsicmp(m_packageType, L"msu") ? WindowsUpdateErrorToText(exitCode) : nullptr;
+            if (description != nullptr)
+            {
+               errorMessage.append(L" (");
+               errorMessage.append(description);
+               errorMessage.append(L')');
+            }
+         }
+         else
+         {
+            errorMessage.append(AgentErrorCodeToText(rcc));
+         }
+         nxlog_debug_tag(DEBUG_TAG, 5, L"PackageDeploymentJob::execute(): installation of package \"%s\" [%u] failed on node \"%s\" [%u] (%s)",
+            m_packageFile.cstr(), m_packageId, node->getName(), node->getId(), errorMessage.cstr());
          markAsFailed(errorMessage, false);
       }
    }
