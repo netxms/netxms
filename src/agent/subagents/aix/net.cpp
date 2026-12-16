@@ -24,7 +24,8 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <net/if.h>
-#include <sys/ndd.h>
+#include <net/if_dl.h>
+#include <netinet/in6_var.h>
 #include <sys/kinfo.h>
 
 #define sa2sin(x) ((struct sockaddr_in *)x)
@@ -39,15 +40,24 @@ extern "C" int getkerninfo(int, void *, void *, void *);
 #endif
 
 /**
- * Internal interface info structure
+ * Interface information
  */
-struct IF_INFO
+struct InterfaceInfo
 {
-   char name[IFNAMSIZ];
-   BYTE mac[6];
-   uint32_t ip;
-   uint32_t netmask;
-   uint32_t iftype;
+   char name[IFNAMSIZ + 1];
+   uint32_t index;
+   uint32_t type;
+   uint32_t mtu;
+   MacAddress macAddr;
+   ObjectArray<InetAddress> addrList;
+
+   InterfaceInfo(const char *_name) : macAddr(MacAddress::ZERO), addrList(4, 4, Ownership::True)
+   {
+      strlcpy(name, _name, sizeof(name));
+      index = 0;
+      type = 1;   // other
+      mtu = 0;
+   }
 };
 
 /**
@@ -176,6 +186,30 @@ LONG H_NetInterfaceInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abst
 				case IF_INFO_OUT_DROPS:
 					ret_uint(value, s_ifaceData[i].xmitdrops);
 					break;
+            case IF_INFO_BYTES_IN_64:
+               ret_uint64(value, s_ifaceData[i].ibytes);
+               break;
+            case IF_INFO_BYTES_OUT_64:
+               ret_uint64(value, s_ifaceData[i].obytes);
+               break;
+            case IF_INFO_PACKETS_IN_64:
+               ret_uint64(value, s_ifaceData[i].ipackets);
+               break;
+            case IF_INFO_PACKETS_OUT_64:
+               ret_uint64(value, s_ifaceData[i].opackets);
+               break;
+            case IF_INFO_IN_ERRORS_64:
+               ret_uint64(value, s_ifaceData[i].ierrors);
+               break;
+            case IF_INFO_OUT_ERRORS_64:
+               ret_uint64(value, s_ifaceData[i].oerrors);
+               break;
+            case IF_INFO_IN_DROPS_64:
+               ret_uint64(value, s_ifaceData[i].if_iqdrops);
+               break;
+            case IF_INFO_OUT_DROPS_64:
+               ret_uint64(value, s_ifaceData[i].xmitdrops);
+               break;
 				default:
 					nRet = SYSINFO_RC_UNSUPPORTED;
 					break;
@@ -192,30 +226,123 @@ LONG H_NetInterfaceInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abst
 }
 
 /**
- * Get MAC address and type for interface via getkerninfo()
+ * Get list of interfaces with their addresses. SIOCGIFCONF returns variable length records - link level
+ * address (AF_LINK), IPv4 and IPv6 addresses for each interface.
  */
-static void GetNDDInfo(char *pszDevice, BYTE *pMacAddr, DWORD *pdwType)
+static ObjectArray<InterfaceInfo> *GetInterfaces()
 {
-   int size = getkerninfo(KINFO_NDD, 0, 0, 0);
-   if (size <= 0)
-      return;  // getkerninfo() error
-
-   struct kinfo_ndd *nddp = (struct kinfo_ndd *)MemAlloc(size);
-   if (getkerninfo(KINFO_NDD, nddp, &size, 0) >= 0)
+   int sock = socket(AF_INET, SOCK_DGRAM, 0);
+   if (sock < 0)
    {
-      int nrec = size / sizeof(struct kinfo_ndd);
-      for(int i = 0; i < nrec; i++)
+      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("GetInterfaces: cannot create socket (%s)"), _tcserror(errno));
+      return nullptr;
+   }
+
+   int size = 0;
+   if ((ioctl(sock, SIOCGSIZIFCONF, &size) != 0) || (size <= 0))
+      size = 65536;
+   size += 4096;  // allow for interfaces added between calls
+
+   struct ifconf ifc;
+   ifc.ifc_len = size;
+   ifc.ifc_buf = static_cast<caddr_t>(MemAlloc(size));
+   if (ioctl(sock, SIOCGIFCONF, &ifc) != 0)
+   {
+      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("GetInterfaces: SIOCGIFCONF failed (%s)"), _tcserror(errno));
+      MemFree(ifc.ifc_buf);
+      close(sock);
+      return nullptr;
+   }
+
+   int sock6 = socket(AF_INET6, SOCK_DGRAM, 0);
+   auto ifList = new ObjectArray<InterfaceInfo>(16, 16, Ownership::True);
+   char *curr = ifc.ifc_buf;
+   char *end = curr + ifc.ifc_len;
+   while(curr + IFNAMSIZ + sizeof(struct sockaddr) <= end)
+   {
+      struct ifreq *ifr = reinterpret_cast<struct ifreq*>(curr);
+      struct sockaddr *sa = &ifr->ifr_addr;
+      curr += IFNAMSIZ + std::max(static_cast<size_t>(sa->sa_len), sizeof(struct sockaddr));
+
+      char name[IFNAMSIZ + 1];
+      memcpy(name, ifr->ifr_name, IFNAMSIZ);
+      name[IFNAMSIZ] = 0;
+
+      InterfaceInfo *iface = nullptr;
+      for(int i = 0; i < ifList->size(); i++)
       {
-         if (!strcmp(pszDevice, nddp[i].ndd_name) ||
-             !strcmp(pszDevice, nddp[i].ndd_alias))
+         if (!strcmp(ifList->get(i)->name, name))
          {
-            memcpy(pMacAddr, nddp[i].ndd_addr, 6);
-            *pdwType = nddp[i].ndd_type;
+            iface = ifList->get(i);
             break;
          }
       }
+      if (iface == nullptr)
+      {
+         iface = new InterfaceInfo(name);
+         ifList->add(iface);
+
+         struct ifreq rq;
+         memset(&rq, 0, sizeof(rq));
+         strlcpy(rq.ifr_name, name, IFNAMSIZ);
+         if (ioctl(sock, SIOCGIFMTU, &rq) == 0)
+            iface->mtu = rq.ifr_mtu;
+      }
+
+      if (sa->sa_family == AF_LINK)
+      {
+         struct sockaddr_dl *sdl = reinterpret_cast<struct sockaddr_dl*>(sa);
+         iface->index = sdl->sdl_index;
+         if (sdl->sdl_type != 0)
+            iface->type = sdl->sdl_type;
+         if (sdl->sdl_alen > 0)
+            iface->macAddr = MacAddress(reinterpret_cast<BYTE*>(LLADDR(sdl)), std::min(static_cast<size_t>(sdl->sdl_alen), static_cast<size_t>(8)));
+      }
+      else if (sa->sa_family == AF_INET)
+      {
+         uint32_t addr = ntohl(reinterpret_cast<struct sockaddr_in*>(sa)->sin_addr.s_addr);
+         if (addr == 0)
+            continue;   // interface without IPv4 address
+
+         uint32_t mask = 0;
+         struct ifreq rq;
+         memset(&rq, 0, sizeof(rq));
+         strlcpy(rq.ifr_name, name, IFNAMSIZ);
+         memcpy(&rq.ifr_addr, sa, sizeof(struct sockaddr_in));
+         if (ioctl(sock, SIOCGIFNETMASK, &rq) == 0)
+            mask = ntohl(reinterpret_cast<struct sockaddr_in*>(&rq.ifr_addr)->sin_addr.s_addr);
+         iface->addrList.add(new InetAddress(addr, mask));
+      }
+      else if (sa->sa_family == AF_INET6)
+      {
+         struct sockaddr_in6 sa6;
+         memcpy(&sa6, sa, sizeof(struct sockaddr_in6));
+         int maskBits = 128;
+         if (sock6 >= 0)
+         {
+            struct in6_ifreq rq;
+            memset(&rq, 0, sizeof(rq));
+            strlcpy(rq.ifr_name, name, IFNAMSIZ);
+            memcpy(&rq.ifr_Addr, &sa6, sizeof(struct sockaddr_in6));
+            if (ioctl(sock6, SIOCGIFNETMASK6, &rq) == 0)
+               maskBits = BitsInMask(reinterpret_cast<BYTE*>(&rq.ifr_Addr.sin6_addr), 16);
+         }
+         iface->addrList.add(new InetAddress(reinterpret_cast<BYTE*>(&sa6.sin6_addr), maskBits));
+      }
    }
-   MemFree(nddp);
+
+   if (sock6 >= 0)
+      close(sock6);
+   close(sock);
+   MemFree(ifc.ifc_buf);
+
+   for(int i = 0; i < ifList->size(); i++)
+   {
+      InterfaceInfo *iface = ifList->get(i);
+      if (iface->index == 0)
+         iface->index = if_nametoindex(iface->name);
+   }
+   return ifList;
 }
 
 /**
@@ -223,55 +350,13 @@ static void GetNDDInfo(char *pszDevice, BYTE *pMacAddr, DWORD *pdwType)
  */
 LONG H_NetInterfaceNames(const TCHAR *pszParam, const TCHAR *pArg, StringList *value, AbstractCommSession *session)
 {
-   int sock = socket(AF_INET, SOCK_DGRAM, 0);
-   if (sock < 0)
+   ObjectArray<InterfaceInfo> *ifList = GetInterfaces();
+   if (ifList == nullptr)
       return SYSINFO_RC_ERROR;
-
-   LONG nRet;
-   int nrecs = 32;
-   struct ifconf ifc;
-
-retry_ifconf:
-   ifc.ifc_len = nrecs * sizeof(struct ifreq);
-   ifc.ifc_buf = (caddr_t)MemAlloc(ifc.ifc_len);
-#ifdef OSIOCGIFCONF
-   if (ioctl(sock, OSIOCGIFCONF, &ifc) == 0)
-#else
-   if (ioctl(sock, SIOCGIFCONF, &ifc) == 0)
-#endif
-   {
-      if (ifc.ifc_len >= nrecs * sizeof(struct ifreq))
-      {
-         // Assume overlolad, so increase buffer and retry
-         MemFree(ifc.ifc_buf);
-         nrecs += 32;
-         goto retry_ifconf;
-      }
-
-      StringSet ifnames;
-      nrecs = ifc.ifc_len / sizeof(struct ifreq);
-      for(int i = 0; i < nrecs; i++)
-      {
-#ifdef UNICODE
-         ifnames.addPreallocated(WideStringFromMBString(ifc.ifc_req[i].ifr_name));
-#else
-         ifnames.add(ifc.ifc_req[i].ifr_name);
-#endif
-      }
-
-      for(const TCHAR* n : ifnames)
-         value->add(n);
-
-      nRet = SYSINFO_RC_SUCCESS;
-   }
-   else
-   {
-      nRet = SYSINFO_RC_ERROR;
-   }
-
-   MemFree(ifc.ifc_buf);
-   close(sock);
-   return nRet;
+   for(int i = 0; i < ifList->size(); i++)
+      value->addMBString(ifList->get(i)->name);
+   delete ifList;
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -279,93 +364,103 @@ retry_ifconf:
  */
 LONG H_NetInterfaceList(const TCHAR *pszParam, const TCHAR *pArg, StringList *value, AbstractCommSession *session)
 {
-   int sock = socket(AF_INET, SOCK_DGRAM, 0);
-   if (sock < 0)
+   ObjectArray<InterfaceInfo> *ifList = GetInterfaces();
+   if (ifList == nullptr)
       return SYSINFO_RC_ERROR;
 
-   LONG nRet;
-   int nrecs = 32;
-   struct ifconf ifc;
-
-retry_ifconf:
-   ifc.ifc_len = nrecs * sizeof(struct ifreq);
-   ifc.ifc_buf = (caddr_t)MemAlloc(ifc.ifc_len);
-#ifdef OSIOCGIFCONF
-   if (ioctl(sock, OSIOCGIFCONF, &ifc) == 0)
-#else
-   if (ioctl(sock, SIOCGIFCONF, &ifc) == 0)
-#endif
+   TCHAR infoString[1024], ipAddr[64], macAddr[32];
+   for(int i = 0; i < ifList->size(); i++)
    {
-      if (ifc.ifc_len >= nrecs * sizeof(struct ifreq))
+      InterfaceInfo *iface = ifList->get(i);
+      bool added = false;
+      for(int j = 0; j < iface->addrList.size(); j++)
       {
-         // Assume overlolad, so increase buffer and retry
-         MemFree(ifc.ifc_buf);
-         nrecs += 32;
-         goto retry_ifconf;
+         const InetAddress *addr = iface->addrList.get(j);
+         if ((addr->getFamily() == AF_INET) || (session == nullptr) || session->isIPv6Aware())
+         {
+            _sntprintf(infoString, 1024, _T("%u %s/%d %u(%u) %s %hs"), iface->index, addr->toString(ipAddr), addr->getMaskBits(),
+                  iface->type, iface->mtu, iface->macAddr.toString(macAddr, MacAddressNotation::FLAT_STRING), iface->name);
+            value->add(infoString);
+            added = true;
+         }
       }
-
-      nrecs = ifc.ifc_len / sizeof(struct ifreq);
-      IF_INFO *ifl = MemAllocArray<IF_INFO>(nrecs);
-      int nifs = 0;
-      for(int i = 0; i < nrecs; i++)
+      if (!added)
       {
-         // Check if interface already in internal table
-         int j;
-         for(j = 0; j < nifs; j++)
-				if (!strcmp(ifl[j].name, ifc.ifc_req[i].ifr_name) &&
-				    (((ifc.ifc_req[i].ifr_addr.sa_family == AF_INET) &&
-				      (((struct sockaddr_in *)&ifc.ifc_req[i].ifr_addr)->sin_addr.s_addr == ifl[j].ip)) ||
-				     (ifc.ifc_req[i].ifr_addr.sa_family != AF_INET) ||
-				     (ifl[j].ip == 0)))
-					break;
-			if (j == nifs)
-			{
-				strcpy(ifl[j].name, ifc.ifc_req[i].ifr_name);
-				GetNDDInfo(ifc.ifc_req[i].ifr_name, ifl[j].mac, &ifl[j].iftype);
-				nifs++;
-			}
-
-			// Copy IP address
-			if (ifc.ifc_req[i].ifr_addr.sa_family == AF_INET)
-			{
-				ifl[j].ip = ((struct sockaddr_in *)&ifc.ifc_req[i].ifr_addr)->sin_addr.s_addr;
-
-            struct ifreq ifr;
-				strcpy(ifr.ifr_name, ifc.ifc_req[i].ifr_name);
-				ifr.ifr_addr.sa_family = AF_INET;
-				if (ioctl(sock, SIOCGIFNETMASK, &ifr) == 0)
-				{
-					ifl[j].netmask = ((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr.s_addr;
-				}
-			}
-		}
-
-		// Create result list
-		for(int i = 0; i < nifs; i++)
-		{
-	      char szBuffer[256], szIpAddr[16], szMacAddr[32];
-			sprintf(szBuffer, "%d %s/%d %d %s %s",
-			        if_nametoindex(ifl[i].name),
-			        IpToStrA(ntohl(ifl[i].ip), szIpAddr),
-			        BitsInMask(ifl[i].netmask), ifl[i].iftype,
-				BinToStrA(ifl[i].mac, 6, szMacAddr), ifl[i].name);
-#ifdef UNICODE
-			value->addPreallocated(WideStringFromMBString(szBuffer));
-#else
-			value->add(szBuffer);
-#endif
+         _sntprintf(infoString, 1024, _T("%u 0.0.0.0/0 %u(%u) %s %hs"), iface->index, iface->type, iface->mtu,
+               iface->macAddr.toString(macAddr, MacAddressNotation::FLAT_STRING), iface->name);
+         value->add(infoString);
       }
-      MemFree(ifl);
-      nRet = SYSINFO_RC_SUCCESS;
-   }
-   else
-   {
-      nRet = SYSINFO_RC_ERROR;
    }
 
-   MemFree(ifc.ifc_buf);
-   close(sock);
-   return nRet;
+   delete ifList;
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Net.Interfaces table
+ */
+LONG H_NetInterfaceTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   ObjectArray<InterfaceInfo> *ifList = GetInterfaces();
+   if (ifList == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   value->addColumn(_T("INDEX"), DCI_DT_UINT, _T("Index"), true);
+   value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"));
+   value->addColumn(_T("ALIAS"), DCI_DT_STRING, _T("Alias"));
+   value->addColumn(_T("TYPE"), DCI_DT_UINT, _T("Type"));
+   value->addColumn(_T("MTU"), DCI_DT_UINT, _T("MTU"));
+   value->addColumn(_T("MAC_ADDRESS"), DCI_DT_STRING, _T("MAC address"));
+   value->addColumn(_T("IP_ADDRESSES"), DCI_DT_STRING, _T("IP addresses"));
+   value->addColumn(_T("PEER_IP"), DCI_DT_STRING, _T("Peer IP addresses"));
+   value->addColumn(_T("SPEED"), DCI_DT_UINT64, _T("Speed"));
+   value->addColumn(_T("MAX_SPEED"), DCI_DT_UINT64, _T("Max speed"));
+   value->addColumn(_T("AGGREGATE"), DCI_DT_UINT, _T("Aggregate interface index"));
+
+   s_ifaceDataLock.lock();
+   bool havePerfData = (time(nullptr) - s_ifaceDataTimestamp <= 5) || GetInterfaceData();
+
+   TCHAR macAddr[32];
+   for(int i = 0; i < ifList->size(); i++)
+   {
+      InterfaceInfo *iface = ifList->get(i);
+      value->addRow();
+      value->set(0, iface->index);
+      value->set(1, iface->name);
+      value->set(3, iface->type);
+      value->set(4, iface->mtu);
+      value->set(5, iface->macAddr.toString(macAddr, MacAddressNotation::FLAT_STRING));
+
+      StringBuffer sb;
+      for(int j = 0; j < iface->addrList.size(); j++)
+      {
+         if (j > 0)
+            sb.append(_T(", "));
+         InetAddress *addr = iface->addrList.get(j);
+         sb.append(addr->toString());
+         sb.append(_T('/'));
+         sb.append(addr->getMaskBits());
+      }
+      value->set(6, sb);
+
+      if (havePerfData)
+      {
+         for(int j = 0; j < s_ifaceDataSize; j++)
+         {
+            if (!strcmp(s_ifaceData[j].name, iface->name))
+            {
+               value->set(2, s_ifaceData[j].description);
+               value->set(8, static_cast<uint64_t>(s_ifaceData[j].bitrate));
+               break;
+            }
+         }
+      }
+      value->set(10, 0);
+   }
+   s_ifaceDataLock.unlock();
+
+   delete ifList;
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -670,5 +765,148 @@ LONG H_NetTCPConnections(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abs
    }
 
    ret_int(value, count);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Net.IP.Forwarding and Net.IP6.Forwarding parameters
+ */
+LONG H_NetIpForwarding(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   LineOutputProcessExecutor executor((*arg == _T('6')) ? _T("['/usr/sbin/no','-o','ip6forwarding']") : _T("['/usr/sbin/no','-o','ipforwarding']"));
+   if (!executor.execute() || !executor.waitForCompletion(10000) || (executor.getExitCode() != 0))
+      return SYSINFO_RC_ERROR;
+
+   // Output format: ipforwarding = 0
+   const TCHAR *line = executor.getData().get(0);
+   const TCHAR *p = (line != nullptr) ? _tcschr(line, _T('=')) : nullptr;
+   if (p == nullptr)
+      return SYSINFO_RC_ERROR;
+   ret_boolean(value, _tcstol(p + 1, nullptr, 10) != 0);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * IP neighbor (ARP cache entry)
+ */
+struct IPNeighbor
+{
+   InetAddress ipAddress;
+   MacAddress macAddress;
+   uint32_t ifIndex;
+};
+
+/**
+ * Read IPv4 neighbors from "arp -an" output. Output does not contain interface name, so interface is found by
+ * matching neighbor address against interface subnets.
+ */
+static bool ReadIPNeighbors(StructArray<IPNeighbor> *neighbors)
+{
+   LineOutputProcessExecutor executor(_T("['/usr/sbin/arp','-an']"));
+   if (!executor.execute() || !executor.waitForCompletion(10000))
+   {
+      nxlog_debug_tag(AIX_DEBUG_TAG, 5, _T("ReadIPNeighbors: cannot execute arp command"));
+      return false;
+   }
+
+   ObjectArray<InterfaceInfo> *ifList = GetInterfaces();
+
+   // Line format: ? (10.5.5.111) at 0:50:56:a5:93:ad [ethernet] stored in bucket 27
+   const StringList& output = executor.getData();
+   for(int i = 0; i < output.size(); i++)
+   {
+      const TCHAR *line = output.get(i);
+      const TCHAR *ipStart = _tcschr(line, _T('('));
+      const TCHAR *ipEnd = (ipStart != nullptr) ? _tcschr(ipStart, _T(')')) : nullptr;
+      if (ipEnd == nullptr)
+         continue;
+      const TCHAR *macStart = _tcsstr(ipEnd, _T(" at "));
+      if (macStart == nullptr)
+         continue;
+      macStart += 4;
+
+      TCHAR ipText[64];
+      size_t len = std::min(static_cast<size_t>(ipEnd - ipStart - 1), static_cast<size_t>(63));
+      memcpy(ipText, ipStart + 1, len * sizeof(TCHAR));
+      ipText[len] = 0;
+      InetAddress ipAddr = InetAddress::parse(ipText);
+      if (!ipAddr.isValid())
+         continue;
+
+      unsigned int b[6];
+      if (_stscanf(macStart, _T("%x:%x:%x:%x:%x:%x"), &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != 6)
+         continue;   // incomplete entry
+      BYTE mac[6];
+      for(int j = 0; j < 6; j++)
+         mac[j] = static_cast<BYTE>(b[j]);
+
+      IPNeighbor n;
+      n.ipAddress = ipAddr;
+      n.macAddress = MacAddress(mac, 6);
+      n.ifIndex = 0;
+      if (ifList != nullptr)
+      {
+         for(int j = 0; (j < ifList->size()) && (n.ifIndex == 0); j++)
+         {
+            InterfaceInfo *iface = ifList->get(j);
+            for(int k = 0; k < iface->addrList.size(); k++)
+            {
+               if (iface->addrList.get(k)->sameSubnet(ipAddr))
+               {
+                  n.ifIndex = iface->index;
+                  break;
+               }
+            }
+         }
+      }
+      neighbors->add(n);
+   }
+   delete ifList;
+   return true;
+}
+
+/**
+ * Handler for Net.ArpCache and Net.IP.Neighbors lists
+ */
+LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   StructArray<IPNeighbor> neighbors;
+   if (!ReadIPNeighbors(&neighbors))
+      return SYSINFO_RC_ERROR;
+
+   for(int i = 0; i < neighbors.size(); i++)
+   {
+      IPNeighbor *n = neighbors.get(i);
+      StringBuffer sb;
+      sb.append(n->macAddress.toString(MacAddressNotation::FLAT_STRING));
+      sb.append(_T(' '));
+      sb.append(n->ipAddress.toString());
+      sb.append(_T(' '));
+      sb.append(n->ifIndex);
+      value->add(sb);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Net.IP.Neighbors table
+ */
+LONG H_NetIpNeighborsTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   StructArray<IPNeighbor> neighbors;
+   if (!ReadIPNeighbors(&neighbors))
+      return SYSINFO_RC_ERROR;
+
+   value->addColumn(_T("IP_ADDRESS"), DCI_DT_STRING, _T("IP Address"), true);
+   value->addColumn(_T("MAC_ADDRESS"), DCI_DT_STRING, _T("MAC Address"));
+   value->addColumn(_T("IF_INDEX"), DCI_DT_UINT, _T("Interface index"));
+   for(int i = 0; i < neighbors.size(); i++)
+   {
+      IPNeighbor *n = neighbors.get(i);
+      value->addRow();
+      value->set(0, n->ipAddress.toString());
+      value->set(1, n->macAddress.toString());
+      value->set(2, n->ifIndex);
+   }
    return SYSINFO_RC_SUCCESS;
 }

@@ -52,6 +52,10 @@ LONG H_LvmVolumeGroups(const TCHAR *param, const TCHAR *arg, StringList *value, 
 LONG H_LvmVolumeGroupsTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_MemoryInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_MountPoints(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_NetIpForwarding(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_NetIpNeighborsTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_NetInterfaceTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_NetInterfaceStatus(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_NetInterfaceInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_NetInterfaceList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session);
@@ -160,18 +164,28 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 
    { _T("Net.Interface.AdminStatus(*)"), H_NetInterfaceStatus, (TCHAR *)IF_INFO_ADMIN_STATUS, DCI_DT_INT, DCIDESC_NET_INTERFACE_ADMINSTATUS },
    { _T("Net.Interface.BytesIn(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_BYTES_IN, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_BYTESIN },
+   { _T("Net.Interface.BytesIn64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_BYTES_IN_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_BYTESIN },
    { _T("Net.Interface.BytesOut(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_BYTES_OUT, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_BYTESOUT },
+   { _T("Net.Interface.BytesOut64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_BYTES_OUT_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_BYTESOUT },
    { _T("Net.Interface.Description(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_DESCRIPTION, DCI_DT_STRING, DCIDESC_NET_INTERFACE_DESCRIPTION },
    { _T("Net.Interface.InErrors(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_IN_ERRORS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_INERRORS },
+   { _T("Net.Interface.InErrors64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_IN_ERRORS_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_INERRORS },
    { _T("Net.Interface.Link(*)"), H_NetInterfaceStatus, (TCHAR *)IF_INFO_OPER_STATUS, DCI_DT_DEPRECATED, DCIDESC_DEPRECATED },
    { _T("Net.Interface.OperStatus(*)"), H_NetInterfaceStatus, (TCHAR *)IF_INFO_OPER_STATUS, DCI_DT_INT, DCIDESC_NET_INTERFACE_OPERSTATUS },
    { _T("Net.Interface.MTU(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_MTU, DCI_DT_INT, DCIDESC_NET_INTERFACE_MTU },
    { _T("Net.Interface.OutErrors(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_OUT_ERRORS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_OUTERRORS },
+   { _T("Net.Interface.OutErrors64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_OUT_ERRORS_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_OUTERRORS },
    { _T("Net.Interface.InDrops(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_IN_DROPS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_INDROPS },
+   { _T("Net.Interface.InDrops64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_IN_DROPS_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_INDROPS },
    { _T("Net.Interface.OutDrops(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_OUT_DROPS, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_OUTDROPS },
+   { _T("Net.Interface.OutDrops64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_OUT_DROPS_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_OUTDROPS },
    { _T("Net.Interface.PacketsIn(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_PACKETS_IN, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSIN },
+   { _T("Net.Interface.PacketsIn64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_PACKETS_IN_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_PACKETSIN },
    { _T("Net.Interface.PacketsOut(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_PACKETS_OUT, DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSOUT },
+   { _T("Net.Interface.PacketsOut64(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_PACKETS_OUT_64, DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_PACKETSOUT },
    { _T("Net.Interface.Speed(*)"), H_NetInterfaceInfo, (TCHAR *)IF_INFO_SPEED, DCI_DT_UINT64, DCIDESC_NET_INTERFACE_SPEED },
+   { _T("Net.IP.Forwarding"), H_NetIpForwarding, _T("4"), DCI_DT_INT, DCIDESC_NET_IP_FORWARDING },
+   { _T("Net.IP6.Forwarding"), H_NetIpForwarding, _T("6"), DCI_DT_INT, DCIDESC_NET_IP6_FORWARDING },
    { _T("Net.IP.Stats.TCPConnections"), H_NetTCPConnections, _T("T"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS },
    { _T("Net.IP.Stats.TCPConnections(*)"), H_NetTCPConnections, _T("O"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS_F },
 
@@ -334,8 +348,10 @@ static NETXMS_SUBAGENT_LIST m_lists[] =
    { _T("LVM.PhysicalVolumes"), H_LvmAllPhysicalVolumes, nullptr, _T("List of all physical volumes") },
    { _T("LVM.PhysicalVolumes(*)"), H_LvmPhysicalVolumes, nullptr, _T("List of physical volumes in volume group") },
    { _T("LVM.VolumeGroups"), H_LvmVolumeGroups, nullptr, _T("List of LVM volume groups") },
+   { _T("Net.ArpCache"), H_NetArpCache, nullptr, _T("ARP cache") },
    { _T("Net.InterfaceList"), H_NetInterfaceList, nullptr, _T("List of network interfaces") },
    { _T("Net.InterfaceNames"), H_NetInterfaceNames, nullptr, _T("List of network interface names") },
+   { _T("Net.IP.Neighbors"), H_NetArpCache, nullptr, _T("List of IP neighbors") },
    { _T("Net.IP.RoutingTable"), H_NetRoutingTable, nullptr, _T("IP routing table") },
    { _T("System.CPU.Instances"), H_CpuInstanceList, nullptr, _T("List of CPU instances") },
    { _T("System.Processes"), H_ProcessList, _T("2"), _T("List of processes (detailed)") },
@@ -351,6 +367,8 @@ static NETXMS_SUBAGENT_TABLE m_tables[] =
    { _T("LVM.LogicalVolumes(*)"), H_LvmLogicalVolumesTable, nullptr, _T("NAME"), DCTDESC_LVM_LOGICAL_VOLUMES },
    { _T("LVM.PhysicalVolumes(*)"), H_LvmPhysicalVolumesTable, nullptr, _T("NAME"), DCTDESC_LVM_PHYSICAL_VOLUMES },
    { _T("LVM.VolumeGroups"), H_LvmVolumeGroupsTable, nullptr, _T("NAME"), DCTDESC_LVM_VOLUME_GROUPS },
+   { _T("Net.Interfaces"), H_NetInterfaceTable, nullptr, _T("INDEX"), DCTDESC_NETWORK_INTERFACES },
+   { _T("Net.IP.Neighbors"), H_NetIpNeighborsTable, nullptr, _T("IP_ADDRESS"), DCTDESC_NET_IP_NEIGHBORS },
    { _T("System.InstalledProducts"), H_InstalledProducts, nullptr, _T("NAME"), DCTDESC_SYSTEM_INSTALLED_PRODUCTS },
    { _T("System.Processes"), H_ProcessTable, nullptr, _T("PID"), DCTDESC_SYSTEM_PROCESSES}
 };
@@ -395,6 +413,5 @@ extern "C" BOOL __EXPORT __NxSubAgentGetIfList(StringList *value)
  */
 extern "C" BOOL __EXPORT __NxSubAgentGetArpCache(StringList *value)
 {
-//   return H_NetArpCache(_T("Net.ArpCache"), nullptr, value) == SYSINFO_RC_SUCCESS;
-   return FALSE;
+   return H_NetArpCache(_T("Net.ArpCache"), nullptr, value, nullptr) == SYSINFO_RC_SUCCESS;
 }
