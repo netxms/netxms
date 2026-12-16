@@ -246,10 +246,17 @@ DeviceBackupApiStatus OxidizedDeleteDevice(Node *node)
 
 /**
  * WebAPI handler: GET /oxidized/nodes
- * Returns JSON array of registered nodes for Oxidized HTTP source
+ * Returns JSON array of registered nodes for Oxidized HTTP source, including SSH credentials of each node.
+ * Requires system access right "External tool integration account".
  */
 int H_OxidizedNodes(Context *context)
 {
+   if (!context->checkSystemAccessRights(SYSTEM_ACCESS_EXTERNAL_INTEGRATION))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"H_OxidizedNodes: access denied for user %s [%u]", context->getLoginName(), context->getUserId());
+      return 403;
+   }
+
    json_t *nodes = json_array();
 
    g_idxNodeById.forEach([nodes](NetObj *obj) -> EnumerationCallbackResult {
