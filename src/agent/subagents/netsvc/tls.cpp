@@ -168,18 +168,14 @@ static SOCKET ConnectToTLSService(const char *hostname, const InetAddress& addr,
  */
 static bool SetupTLSSession(SOCKET hSocket, uint32_t timeout, const char *host, int port, std::function<bool(SSL_CTX*, SSL*)> callback)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    const SSL_METHOD *method = TLS_method();
-#else
-   const SSL_METHOD *method = SSLv23_method();
-#endif
    if (method == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("SetupTLSSession(%hs, %d): Cannot obtain TLS method"), host, port);
       return false;
    }
 
-   SSL_CTX *context = SSL_CTX_new((SSL_METHOD *)method);
+   SSL_CTX *context = SSL_CTX_new(method);
    if (context == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("SetupTLSSession(%hs, %d): Cannot create TLS context"), host, port);

@@ -1167,12 +1167,8 @@ shared_ptr<OutboundAgentTunnel> OutboundAgentTunnel::establish(const InetAddress
 
    *status = AgentTunnelEstablishmentStatus::TLS_HANDSHAKE_FAILED;
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    const SSL_METHOD *method = TLS_method();
-#else
-   const SSL_METHOD *method = SSLv23_method();
-#endif
-   SSL_CTX *context = (method != nullptr) ? SSL_CTX_new((SSL_METHOD *)method) : nullptr;
+   SSL_CTX *context = (method != nullptr) ? SSL_CTX_new(method) : nullptr;
    if (context == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 5, _T("EstablishOutboundTunnel(%s): cannot create TLS context"), peerName);

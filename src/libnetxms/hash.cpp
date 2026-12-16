@@ -232,13 +232,8 @@ void LIBNETXMS_EXPORTABLE CalculateSHA1Hash(const void *data, size_t size, BYTE 
  */
 void LIBNETXMS_EXPORTABLE SHA224Init(SHA224_STATE *state)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    state->context = EVP_MD_CTX_new();
    EVP_DigestInit_ex(state->context, EVP_sha224(), nullptr);
-#else
-   EVP_MD_CTX_init(&state->context);
-   EVP_DigestInit_ex(&state->context, EVP_sha224(), nullptr);
-#endif
 }
 
 /**
@@ -246,11 +241,7 @@ void LIBNETXMS_EXPORTABLE SHA224Init(SHA224_STATE *state)
  */
 void LIBNETXMS_EXPORTABLE SHA224Update(SHA224_STATE *state, const void *data, size_t size)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestUpdate(state->context, data, size);
-#else
-   EVP_DigestUpdate(&state->context, data, size);
-#endif
 }
 
 /**
@@ -258,13 +249,8 @@ void LIBNETXMS_EXPORTABLE SHA224Update(SHA224_STATE *state, const void *data, si
  */
 void LIBNETXMS_EXPORTABLE SHA224Final(SHA224_STATE *state, BYTE *hash)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestFinal_ex(state->context, hash, nullptr);
    EVP_MD_CTX_free(state->context);
-#else
-   EVP_DigestFinal_ex(&state->context, hash, nullptr);
-   EVP_MD_CTX_cleanup(&state->context);
-#endif
 }
 
 /**
@@ -280,13 +266,8 @@ void LIBNETXMS_EXPORTABLE CalculateSHA224Hash(const void *data, size_t size, BYT
  */
 void LIBNETXMS_EXPORTABLE SHA256Init(SHA256_STATE *state)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    state->context = EVP_MD_CTX_new();
    EVP_DigestInit_ex(state->context, EVP_sha256(), nullptr);
-#else
-   EVP_MD_CTX_init(&state->context);
-   EVP_DigestInit_ex(&state->context, EVP_sha256(), nullptr);
-#endif
 }
 
 /**
@@ -294,11 +275,7 @@ void LIBNETXMS_EXPORTABLE SHA256Init(SHA256_STATE *state)
  */
 void LIBNETXMS_EXPORTABLE SHA256Update(SHA256_STATE *state, const void *data, size_t size)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestUpdate(state->context, data, size);
-#else
-   EVP_DigestUpdate(&state->context, data, size);
-#endif
 }
 
 /**
@@ -306,13 +283,8 @@ void LIBNETXMS_EXPORTABLE SHA256Update(SHA256_STATE *state, const void *data, si
  */
 void LIBNETXMS_EXPORTABLE SHA256Final(SHA256_STATE *state, BYTE *hash)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestFinal_ex(state->context, hash, nullptr);
    EVP_MD_CTX_free(state->context);
-#else
-   EVP_DigestFinal_ex(&state->context, hash, nullptr);
-   EVP_MD_CTX_cleanup(&state->context);
-#endif
 }
 
 
@@ -329,13 +301,8 @@ void LIBNETXMS_EXPORTABLE CalculateSHA256Hash(const void *data, size_t size, BYT
  */
 void LIBNETXMS_EXPORTABLE SHA384Init(SHA384_STATE *state)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    state->context = EVP_MD_CTX_new();
    EVP_DigestInit_ex(state->context, EVP_sha384(), nullptr);
-#else
-   EVP_MD_CTX_init(&state->context);
-   EVP_DigestInit_ex(&state->context, EVP_sha384(), nullptr);
-#endif
 }
 
 /**
@@ -343,11 +310,7 @@ void LIBNETXMS_EXPORTABLE SHA384Init(SHA384_STATE *state)
  */
 void LIBNETXMS_EXPORTABLE SHA384Update(SHA384_STATE *state, const void *data, size_t size)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestUpdate(state->context, data, size);
-#else
-   EVP_DigestUpdate(&state->context, data, size);
-#endif
 }
 
 /**
@@ -355,13 +318,8 @@ void LIBNETXMS_EXPORTABLE SHA384Update(SHA384_STATE *state, const void *data, si
  */
 void LIBNETXMS_EXPORTABLE SHA384Final(SHA384_STATE *state, BYTE *hash)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestFinal_ex(state->context, hash, nullptr);
    EVP_MD_CTX_free(state->context);
-#else
-   EVP_DigestFinal_ex(&state->context, hash, nullptr);
-   EVP_MD_CTX_cleanup(&state->context);
-#endif
 }
 
 /**
@@ -377,13 +335,8 @@ void LIBNETXMS_EXPORTABLE CalculateSHA384Hash(const void *data, size_t size, BYT
  */
 void LIBNETXMS_EXPORTABLE SHA512Init(SHA512_STATE *state)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    state->context = EVP_MD_CTX_new();
    EVP_DigestInit_ex(state->context, EVP_sha512(), nullptr);
-#else
-   EVP_MD_CTX_init(&state->context);
-   EVP_DigestInit_ex(&state->context, EVP_sha512(), nullptr);
-#endif
 }
 
 /**
@@ -391,11 +344,7 @@ void LIBNETXMS_EXPORTABLE SHA512Init(SHA512_STATE *state)
  */
 void LIBNETXMS_EXPORTABLE SHA512Update(SHA512_STATE *state, const void *data, size_t size)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestUpdate(state->context, data, size);
-#else
-   EVP_DigestUpdate(&state->context, data, size);
-#endif
 }
 
 /**
@@ -403,13 +352,8 @@ void LIBNETXMS_EXPORTABLE SHA512Update(SHA512_STATE *state, const void *data, si
  */
 void LIBNETXMS_EXPORTABLE SHA512Final(SHA512_STATE *state, BYTE *hash)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_DigestFinal_ex(state->context, hash, nullptr);
    EVP_MD_CTX_free(state->context);
-#else
-   EVP_DigestFinal_ex(&state->context, hash, nullptr);
-   EVP_MD_CTX_cleanup(&state->context);
-#endif
 }
 
 /**

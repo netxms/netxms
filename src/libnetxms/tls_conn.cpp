@@ -191,11 +191,7 @@ bool TLSConnection::startTLS(uint32_t timeout, const char *sniServerName)
 
    int64_t deadline = GetMonotonicClockTime() + timeout;
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    const SSL_METHOD* method = TLS_method();
-#else
-   const SSL_METHOD* method = SSLv23_method();
-#endif
 
    if (method == nullptr)
    {
@@ -203,7 +199,7 @@ bool TLSConnection::startTLS(uint32_t timeout, const char *sniServerName)
       goto failure;
    }
 
-   m_context = SSL_CTX_new((SSL_METHOD*)method);
+   m_context = SSL_CTX_new(method);
    if (m_context == nullptr)
    {
       nxlog_debug_tag(m_debugTag, 4, _T("Cannot create TLS context"));
@@ -265,12 +261,7 @@ bool TLSConnection::startTLS(uint32_t timeout, const char *sniServerName)
          }
          else
          {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
             SSL_set1_host(m_ssl, sniServerName);
-#else
-            X509_VERIFY_PARAM *param = SSL_get0_param(m_ssl);
-            X509_VERIFY_PARAM_set1_host(param, sniServerName, 0);
-#endif
          }
       }
    }

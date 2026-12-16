@@ -96,40 +96,6 @@ static CIPHER_FUNC s_ciphers[NETXMS_MAX_CIPHERS] =
 #endif
 };
 
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-static Mutex *s_cryptoMutexList = nullptr;
-
-/**
- * Locking callback for CRYPTO library
- */
-#if defined(__SUNPRO_CC)
-extern "C"
-#endif
-static void CryptoLockingCallback(int nMode, int nLock, const char *pszFile, int nLine)
-{
-   if (nMode & CRYPTO_LOCK)
-      s_cryptoMutexList[nLock].lock();
-   else
-      s_cryptoMutexList[nLock].unlock();
-}
-
-#endif   /* OPENSSL_VERSION_NUMBER < 0x10100000L */
-
-/**
- * ID callback for CRYPTO library
- */
-#if (OPENSSL_VERSION_NUMBER < 0x10100000L) && !defined(_WIN32)
-
-#if defined(__SUNPRO_CC)
-extern "C"
-#endif
-static unsigned long CryptoIdCallback()
-{
-   return (unsigned long)GetCurrentThreadId();
-}
-
-#endif
-
 /**
  * Create RSA key from binary representation
  */
@@ -280,7 +246,7 @@ RSA_KEY LIBNETXMS_EXPORTABLE RSAGenerateKey(int bits)
 {
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
    return EVP_RSA_gen(bits);
-#elif OPENSSL_VERSION_NUMBER >= 0x10100000L
+#else
    BIGNUM *bne = BN_new();
    if (!BN_set_word(bne, RSA_F4))
       return nullptr;
@@ -293,8 +259,6 @@ RSA_KEY LIBNETXMS_EXPORTABLE RSAGenerateKey(int bits)
    }
    BN_free(bne);
    return key;
-#else
-   return RSA_generate_key(bits, RSA_F4, nullptr, nullptr);
 #endif
 }
 
@@ -309,13 +273,6 @@ bool LIBNETXMS_EXPORTABLE InitCryptoLib(uint32_t enabledCiphers)
    BYTE random[8192];
    int i;
 
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-   CRYPTO_malloc_init();
-   OpenSSL_add_all_algorithms();
-   ERR_load_CRYPTO_strings();
-#endif
-
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    uint64_t initFlags =
       OPENSSL_INIT_LOAD_CRYPTO_STRINGS |
       OPENSSL_INIT_ADD_ALL_CIPHERS |
@@ -326,17 +283,8 @@ bool LIBNETXMS_EXPORTABLE InitCryptoLib(uint32_t enabledCiphers)
    initFlags |= OPENSSL_INIT_ENGINE_DYNAMIC;   // engines were removed in OpenSSL 4.0
 #endif
    OPENSSL_init_crypto(initFlags, nullptr);
-#endif
 
    RAND_seed(random, 8192);
-
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-   s_cryptoMutexList = new Mutex[CRYPTO_num_locks()];
-   CRYPTO_set_locking_callback(CryptoLockingCallback);
-#ifndef _WIN32
-   CRYPTO_set_id_callback(CryptoIdCallback);
-#endif   /* _WIN32 */
-#endif
 
    // validate supported ciphers
    nxlog_debug_tag(DEBUG_TAG, 1, _T("Validating ciphers"));
@@ -362,21 +310,12 @@ bool LIBNETXMS_EXPORTABLE InitCryptoLib(uint32_t enabledCiphers)
       }
    }
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Crypto library initialized (%hs)"), OpenSSL_version(OPENSSL_VERSION));
    if (OpenSSL_version_num() != OPENSSL_VERSION_NUMBER)
    {
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Compile time OpenSSL version (%08x) does not match runtime OpenSSL version (%08x)"),
             OPENSSL_VERSION_NUMBER, OpenSSL_version_num());
    }
-#else
-   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Crypto library initialized (%hs)"), SSLeay_version(SSLEAY_VERSION));
-   if (SSLeay() != SSLEAY_VERSION_NUMBER)
-   {
-      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Compile time OpenSSL version (%08x) does not match runtime OpenSSL version (%08x)"),
-            SSLEAY_VERSION_NUMBER, SSLeay());
-   }
-#endif
    return true;
 }
 
@@ -616,15 +555,8 @@ NXCPEncryptionContext::NXCPEncryptionContext() : m_encryptorLock(MutexType::FAST
    m_sessionKey = nullptr;
    m_keyLength = 0;
    m_cipher = -1;
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    m_encryptor = EVP_CIPHER_CTX_new();
    m_decryptor = EVP_CIPHER_CTX_new();
-#else
-   m_encryptor = (EVP_CIPHER_CTX *)malloc(sizeof(EVP_CIPHER_CTX));
-   m_decryptor = (EVP_CIPHER_CTX *)malloc(sizeof(EVP_CIPHER_CTX));
-   EVP_CIPHER_CTX_init(m_encryptor);
-   EVP_CIPHER_CTX_init(m_decryptor);
-#endif
 }
 
 /**
@@ -633,15 +565,8 @@ NXCPEncryptionContext::NXCPEncryptionContext() : m_encryptorLock(MutexType::FAST
 NXCPEncryptionContext::~NXCPEncryptionContext()
 {
    MemFree(m_sessionKey);
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_CIPHER_CTX_free(m_encryptor);
    EVP_CIPHER_CTX_free(m_decryptor);
-#else
-   EVP_CIPHER_CTX_cleanup(m_encryptor);
-   EVP_CIPHER_CTX_cleanup(m_decryptor);
-   MemFree(m_encryptor);
-   MemFree(m_decryptor);
-#endif
 }
 
 /**

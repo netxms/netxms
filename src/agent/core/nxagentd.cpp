@@ -1308,12 +1308,7 @@ BOOL Initialize()
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_STARTUP, _T("libcurl initialization failed, HTTP client functionality will be unavailable"));
 
    // Initialize libssl
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    OPENSSL_init_ssl(0, nullptr);
-#else
-   SSL_library_init();
-   SSL_load_error_strings();
-#endif
 
    s_timerThreadPool = ThreadPoolCreate(_T("TIMER"), 2, 16);
 

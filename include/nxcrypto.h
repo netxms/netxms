@@ -31,20 +31,47 @@
 #include <openssl/bn.h>
 #include <openssl/opensslv.h>
 #include <openssl/err.h>
+#include <openssl/x509.h>
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #include <openssl/core_names.h>
 #endif
 
 /**
- * Ed25519 signatures are available starting from OpenSSL 1.1.1 and LibreSSL 3.7.0
+ * Ed25519 signatures are available in all supported OpenSSL versions and starting from LibreSSL 3.7.0
  */
-#if (OPENSSL_VERSION_NUMBER >= 0x10101000L) && (!defined(LIBRESSL_VERSION_NUMBER) || (LIBRESSL_VERSION_NUMBER >= 0x3070000fL))
+#if !defined(LIBRESSL_VERSION_NUMBER) || (LIBRESSL_VERSION_NUMBER >= 0x3070000fL)
 #define WITH_ED25519 1
 #endif
 
 #ifdef _WIN32
 #include <wincrypt.h>
+#endif
+
+/**
+ * Overloads accepting const pointers for OpenSSL 1.1.1 functions that do not modify their argument
+ * but take non-const pointer (they accept const pointers since OpenSSL 3.0)
+ */
+#if (OPENSSL_VERSION_NUMBER < 0x30000000L) && !defined(LIBRESSL_VERSION_NUMBER)
+static inline int X509_NAME_get_index_by_NID(const X509_NAME *name, int nid, int lastpos)
+{
+   return X509_NAME_get_index_by_NID(const_cast<X509_NAME*>(name), nid, lastpos);
+}
+
+static inline X509_NAME *X509_NAME_dup(const X509_NAME *name)
+{
+   return X509_NAME_dup(const_cast<X509_NAME*>(name));
+}
+
+static inline int X509_set_subject_name(X509 *x, const X509_NAME *name)
+{
+   return X509_set_subject_name(x, const_cast<X509_NAME*>(name));
+}
+
+static inline int X509_set_issuer_name(X509 *x, const X509_NAME *name)
+{
+   return X509_set_issuer_name(x, const_cast<X509_NAME*>(name));
+}
 #endif
 
 #ifdef NETXMS_NO_AES
@@ -108,11 +135,7 @@ void LIBNETXMS_EXPORTABLE DESDecryptDataCBC(const DES_KEY_SCHEDULE *ks, const BY
  */
 struct MD_STATE
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_MD_CTX *context;
-#else
-   EVP_MD_CTX context;
-#endif
 };
 
 /**

@@ -28,28 +28,6 @@
 
 #define DEBUG_TAG    L"crypto.cert"
 
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-static inline ASN1_TIME *X509_getm_notBefore(const X509 *x)
-{
-   return X509_get_notBefore(x);
-}
-
-static inline ASN1_TIME *X509_getm_notAfter(const X509 *x)
-{
-   return X509_get_notAfter(x);
-}
-
-static inline const ASN1_TIME *X509_get0_notAfter(const X509 *x)
-{
-   return X509_get_notAfter(x);
-}
-
-static inline const unsigned char *ASN1_STRING_get0_data(const ASN1_STRING *s)
-{
-   return s->data;
-}
-#endif
-
 /**
  * Server certificate file information
  */
@@ -206,20 +184,13 @@ static const ASN1_OCTET_STRING *GetExtensionValue(const X509 *cert, const char *
    ASN1_OBJECT *obj = OBJ_txt2obj(oid, 1);
    if (obj == nullptr)
       return nullptr;
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    int index = X509_get_ext_by_OBJ(cert, obj, -1);
-#else
-   int index = X509_get_ext_by_OBJ(const_cast<X509*>(cert), obj, -1);
-#endif
    ASN1_OBJECT_free(obj);
    if (index == -1)
       return nullptr;
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_EXTENSION *ext = const_cast<X509_EXTENSION*>(X509_get_ext(cert, index));
-#else
-   X509_EXTENSION *ext = X509_get_ext(const_cast<X509*>(cert), index);
-#endif
-   return (ext != nullptr) ? X509_EXTENSION_get_data(ext) : nullptr;
+   const X509_EXTENSION *ext = X509_get_ext(cert, index);
+   // X509_EXTENSION_get_data takes non-const pointer in OpenSSL 1.1.1 and 3.x
+   return (ext != nullptr) ? X509_EXTENSION_get_data(const_cast<X509_EXTENSION*>(ext)) : nullptr;
 }
 
 /**
@@ -272,7 +243,7 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
       return nullptr;
    }
 
-   X509_NAME *requestSubject = const_cast<X509_NAME*>(X509_REQ_get_subject_name(request));
+   const X509_NAME *requestSubject = X509_REQ_get_subject_name(request);
    if (requestSubject == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: cannot get subject from certificate request"));
@@ -293,18 +264,10 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
       return nullptr;
    }
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    ASN1_INTEGER *serial = ASN1_INTEGER_new();
-#else
-   ASN1_INTEGER *serial = M_ASN1_INTEGER_new();
-#endif
    ASN1_INTEGER_set(serial, 0);
    int rc = X509_set_serialNumber(cert, serial);
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    ASN1_INTEGER_free(serial);
-#else
-   M_ASN1_INTEGER_free(serial);
-#endif
    if (rc != 1)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: cannot set certificate serial number"));
@@ -312,48 +275,37 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
       return nullptr;
    }
 
-   X509_NAME *subject;
+   X509_NAME *modifiedSubject = nullptr;
    if ((cn != nullptr) || (ou != nullptr))
    {
-      subject = X509_NAME_dup(requestSubject);
-      if (subject != nullptr)
-      {
-         if (ou != nullptr)
-         {
-            int idx = X509_NAME_get_index_by_NID(subject, NID_organizationalUnitName, -1);
-            if (idx != -1)
-               X509_NAME_ENTRY_free(X509_NAME_delete_entry(subject, idx));
-            if (!X509_NAME_add_entry_by_txt(subject, "OU", MBSTRING_UTF8, (const BYTE *)ou, -1, -1, 0))
-               nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: X509_NAME_add_entry_by_txt failed for OU=%hs"), ou);
-         }
-         if (cn != nullptr)
-         {
-            int idx = X509_NAME_get_index_by_NID(subject, NID_commonName, -1);
-            if (idx != -1)
-               X509_NAME_ENTRY_free(X509_NAME_delete_entry(subject, idx));
-            if (!X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_UTF8, (const BYTE *)cn, -1, -1, 0))
-               nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: X509_NAME_add_entry_by_txt failed for CN=%hs"), cn);
-         }
-      }
-      else
+      modifiedSubject = X509_NAME_dup(requestSubject);
+      if (modifiedSubject == nullptr)
       {
          nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: call to X509_NAME_dup() failed"));
+         X509_free(cert);
+         return nullptr;
+      }
+
+      if (ou != nullptr)
+      {
+         int idx = X509_NAME_get_index_by_NID(modifiedSubject, NID_organizationalUnitName, -1);
+         if (idx != -1)
+            X509_NAME_ENTRY_free(X509_NAME_delete_entry(modifiedSubject, idx));
+         if (!X509_NAME_add_entry_by_txt(modifiedSubject, "OU", MBSTRING_UTF8, (const BYTE *)ou, -1, -1, 0))
+            nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: X509_NAME_add_entry_by_txt failed for OU=%hs"), ou);
+      }
+      if (cn != nullptr)
+      {
+         int idx = X509_NAME_get_index_by_NID(modifiedSubject, NID_commonName, -1);
+         if (idx != -1)
+            X509_NAME_ENTRY_free(X509_NAME_delete_entry(modifiedSubject, idx));
+         if (!X509_NAME_add_entry_by_txt(modifiedSubject, "CN", MBSTRING_UTF8, (const BYTE *)cn, -1, -1, 0))
+            nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: X509_NAME_add_entry_by_txt failed for CN=%hs"), cn);
       }
    }
-   else
-   {
-      subject = requestSubject;
-   }
 
-   if (subject == nullptr)
-   {
-      X509_free(cert);
-      return nullptr;
-   }
-
-   rc = X509_set_subject_name(cert, subject);
-   if (subject != requestSubject)
-      X509_NAME_free(subject);
+   rc = X509_set_subject_name(cert, (modifiedSubject != nullptr) ? modifiedSubject : requestSubject);
+   X509_NAME_free(modifiedSubject);
    if (rc != 1)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: call to X509_set_subject_name() failed"));
@@ -361,7 +313,7 @@ X509 *IssueCertificate(X509_REQ *request, const char *ou, const char *cn, int da
       return nullptr;
    }
 
-   X509_NAME *issuerName = const_cast<X509_NAME*>(X509_get_subject_name(s_internalCACertificate));
+   const X509_NAME *issuerName = X509_get_subject_name(s_internalCACertificate);
    if (issuerName == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("IssueCertificate: cannot get CA subject name"));
@@ -723,11 +675,7 @@ bool ValidateUserCertificate(X509 *cert, const TCHAR *login, const BYTE *challen
 
 	// Validate signature
    bool isValid = false;
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    EVP_PKEY *pKey = X509_get0_pubkey(cert);
-#else
-	EVP_PKEY *pKey = X509_get_pubkey(cert);
-#endif
    if (pKey != nullptr)
    {
       // Login protocol defines challenge signature as RSA PKCS#1 v1.5 only
@@ -756,7 +704,7 @@ bool ValidateUserCertificate(X509 *cert, const TCHAR *login, const BYTE *challen
          }
 #else
          RSA *rsa = EVP_PKEY_get1_RSA(pKey);
-         isValid = (RSA_verify(NID_sha1, hash, SHA1_DIGEST_SIZE, const_cast<unsigned char*>(signature), static_cast<unsigned int>(sigLen), rsa) == 1);
+         isValid = (RSA_verify(NID_sha1, hash, SHA1_DIGEST_SIZE, signature, static_cast<unsigned int>(sigLen), rsa) == 1);
          RSA_free(rsa);
 #endif
       }
@@ -808,11 +756,6 @@ bool ValidateUserCertificate(X509 *cert, const TCHAR *login, const BYTE *challen
 				break;
 		}
 	}
-
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-	if (pKey != nullptr)
-	   EVP_PKEY_free(pKey);
-#endif
 
 	s_certificateStoreLock.unlock();
 	return isValid;
@@ -964,11 +907,7 @@ static bool LoadCertificate(RSA_KEY *serverKey, const TCHAR *certificatePath, co
       }
 #else
       RSA *privKey = EVP_PKEY_get1_RSA(*certificateKey);
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
       EVP_PKEY *certPubKey = X509_get0_pubkey(*certificate);
-#else
-      EVP_PKEY *certPubKey = X509_get_pubkey(*certificate);
-#endif
       RSA *pubKey = EVP_PKEY_get1_RSA(certPubKey);
       if ((privKey != nullptr) && (pubKey != nullptr))
       {
@@ -986,10 +925,6 @@ static bool LoadCertificate(RSA_KEY *serverKey, const TCHAR *certificatePath, co
       }
       RSA_free(privKey);
       RSA_free(pubKey);
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-      if (certPubKey != nullptr)
-         EVP_PKEY_free(certPubKey);
-#endif
 #endif
    }
 
@@ -1027,8 +962,6 @@ void CleanupServerCertificates()
       EVP_PKEY_free(s_internalCACertificateKey);
 }
 
-#if HAVE_X509_STORE_SET_VERIFY_CB
-
 /**
  * Certificate verification callback
  */
@@ -1047,8 +980,6 @@ static int CertVerifyCallback(int success, X509_STORE_CTX *ctx)
    return success;
 }
 
-#endif /* HAVE_X509_STORE_SET_VERIFY_CB */
-
 /**
  * Setup server-side TLS context
  */
@@ -1066,9 +997,7 @@ bool SetupServerTlsContext(SSL_CTX *context)
       nxlog_debug_tag(DEBUG_TAG, 3, _T("SetupServerTlsContext: cannot create certificate store"));
       return false;
    }
-#if HAVE_X509_STORE_SET_VERIFY_CB
    X509_STORE_set_verify_cb(store, CertVerifyCallback);
-#endif
    if (s_internalCACertificate != nullptr)
       X509_STORE_add_cert(store, s_internalCACertificate);
 
@@ -1192,18 +1121,10 @@ static bool GenerateSelfSignedCertificate(X509 **cert, EVP_PKEY **key, bool isCA
 
    X509_set_version(x509, 2);
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    ASN1_INTEGER *serial = ASN1_INTEGER_new();
-#else
-   ASN1_INTEGER *serial = M_ASN1_INTEGER_new();
-#endif
    ASN1_INTEGER_set(serial, 1);
    X509_set_serialNumber(x509, serial);
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    ASN1_INTEGER_free(serial);
-#else
-   M_ASN1_INTEGER_free(serial);
-#endif
 
    X509_NAME *name = X509_NAME_new();
    TCHAR hostname[256];
@@ -1231,7 +1152,7 @@ static bool GenerateSelfSignedCertificate(X509 **cert, EVP_PKEY **key, bool isCA
       X509V3_CTX ctx;
       X509V3_set_ctx_nodb(&ctx);
       X509V3_set_ctx(&ctx, x509, x509, nullptr, nullptr, 0);
-      X509_EXTENSION *ext = X509V3_EXT_conf_nid(nullptr, &ctx, NID_basic_constraints, const_cast<char*>("critical,CA:TRUE"));
+      X509_EXTENSION *ext = X509V3_EXT_conf_nid(nullptr, &ctx, NID_basic_constraints, "critical,CA:TRUE");
       if (ext != nullptr)
       {
          X509_add_ext(x509, ext, -1);
@@ -1434,11 +1355,7 @@ bool GenerateAutoSignedCertificates(RSA_KEY *serverKey)
       }
 #else
       RSA *privKey = EVP_PKEY_get1_RSA(s_serverCertificateKey);
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
       EVP_PKEY *certPubKey = X509_get0_pubkey(s_serverCertificate);
-#else
-      EVP_PKEY *certPubKey = X509_get_pubkey(s_serverCertificate);
-#endif
       RSA *pubKey = EVP_PKEY_get1_RSA(certPubKey);
       if ((privKey != nullptr) && (pubKey != nullptr))
       {
@@ -1453,10 +1370,6 @@ bool GenerateAutoSignedCertificates(RSA_KEY *serverKey)
       }
       RSA_free(privKey);
       RSA_free(pubKey);
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-      if (certPubKey != nullptr)
-         EVP_PKEY_free(certPubKey);
-#endif
 #endif
    }
 

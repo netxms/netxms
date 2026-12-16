@@ -236,11 +236,8 @@ static void WriteAuditRecord(const TCHAR *subsys, bool isSuccess, uint32_t userI
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
       EVP_MAC *mac = EVP_MAC_fetch(nullptr, "HMAC", nullptr);
       EVP_MAC_CTX *ctx = EVP_MAC_CTX_new(mac);
-#elif OPENSSL_VERSION_NUMBER >= 0x10100000
-      HMAC_CTX *ctx = HMAC_CTX_new();
 #else
-      HMAC_CTX _ctx;
-      HMAC_CTX *ctx = &_ctx;
+      HMAC_CTX *ctx = HMAC_CTX_new();
 #endif
       if (ctx != nullptr)
       {
@@ -248,10 +245,8 @@ static void WriteAuditRecord(const TCHAR *subsys, bool isSuccess, uint32_t userI
          char digest[] = "SHA256";
          const OSSL_PARAM params[2] = { OSSL_PARAM_utf8_ptr("digest", digest, 0), OSSL_PARAM_END };
          if (EVP_MAC_init(ctx, reinterpret_cast<BYTE*>(g_auditLogKey), static_cast<int>(strlen(g_auditLogKey)), params))
-#elif OPENSSL_VERSION_NUMBER >= 0x10000000
-         if (HMAC_Init_ex(ctx, g_auditLogKey, static_cast<int>(strlen(g_auditLogKey)), EVP_sha256(), nullptr))
 #else
-         HMAC_Init_ex(ctx, g_auditLogKey, static_cast<int>(strlen(g_auditLogKey)), EVP_sha256(), nullptr);
+         if (HMAC_Init_ex(ctx, g_auditLogKey, static_cast<int>(strlen(g_auditLogKey)), EVP_sha256(), nullptr))
 #endif
          {
             char localBuffer[4096];
@@ -294,10 +289,8 @@ static void WriteAuditRecord(const TCHAR *subsys, bool isSuccess, uint32_t userI
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
          EVP_MAC_CTX_free(ctx);
          EVP_MAC_free(mac);
-#elif OPENSSL_VERSION_NUMBER >= 0x10100000
-         HMAC_CTX_free(ctx);
 #else
-         HMAC_CTX_cleanup(ctx);
+         HMAC_CTX_free(ctx);
 #endif
       }
    }

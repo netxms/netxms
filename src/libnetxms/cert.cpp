@@ -29,38 +29,20 @@
 
 #define DEBUG_TAG    _T("crypto.cert")
 
-
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-static inline const ASN1_TIME *X509_get0_notAfter(const X509 *x)
-{
-   return X509_get_notAfter(x);
-}
-
-static inline const ASN1_TIME *X509_get0_notBefore(const X509 *x)
-{
-   return X509_get_notBefore(x);
-}
-
-static inline const unsigned char *ASN1_STRING_get0_data(const ASN1_STRING *s)
-{
-   return s->data;
-}
-#endif
-
 /**
  * Get field from X.509 name
  */
-static bool GetX509NameField(X509_NAME *name, int nid, TCHAR *buffer, size_t size)
+static bool GetX509NameField(const X509_NAME *name, int nid, TCHAR *buffer, size_t size)
 {
    int idx = X509_NAME_get_index_by_NID(name, nid, -1);
    if (idx == -1)
       return false;
 
-   X509_NAME_ENTRY *entry = const_cast<X509_NAME_ENTRY*>(X509_NAME_get_entry(name, idx));
+   const X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, idx);
    if (entry == nullptr)
       return false;
 
-   ASN1_STRING *data = const_cast<ASN1_STRING*>(X509_NAME_ENTRY_get_data(entry));
+   const ASN1_STRING *data = X509_NAME_ENTRY_get_data(entry);
    if (data == nullptr)
       return false;
 
@@ -81,11 +63,7 @@ static bool GetX509NameField(X509_NAME *name, int nid, TCHAR *buffer, size_t siz
  */
 bool LIBNETXMS_EXPORTABLE GetCertificateSubjectField(const X509 *cert, int nid, TCHAR *buffer, size_t size)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_NAME *subject = const_cast<X509_NAME*>(X509_get_subject_name(cert));
-#else
-   X509_NAME *subject = X509_get_subject_name(const_cast<X509*>(cert));
-#endif
+   const X509_NAME *subject = X509_get_subject_name(cert);
    return (subject != nullptr) ? GetX509NameField(subject, nid, buffer, size) : false;
 }
 
@@ -108,22 +86,21 @@ bool LIBNETXMS_EXPORTABLE GetCertificateOU(const X509 *cert, TCHAR *buffer, size
 /**
  * Convert X.509 name to string representation
  */
-static String X509NameToString(X509_NAME *name)
+static String X509NameToString(const X509_NAME *name)
 {
    StringBuffer text;
    int count = X509_NAME_entry_count(name);
    for(int i = 0; i < count; i++)
    {
-      X509_NAME_ENTRY *entry = const_cast<X509_NAME_ENTRY*>(X509_NAME_get_entry(name, i));
+      const X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, i);
 
       if (!text.isEmpty())
          text.append(_T(','));
 
-      ASN1_OBJECT *o = const_cast<ASN1_OBJECT*>(X509_NAME_ENTRY_get_object(entry));
-      text.appendUtf8String(OBJ_nid2sn(OBJ_obj2nid(o)));
+      text.appendUtf8String(OBJ_nid2sn(OBJ_obj2nid(X509_NAME_ENTRY_get_object(entry))));
       text.append(_T('='));
 
-      ASN1_STRING *data = const_cast<ASN1_STRING*>(X509_NAME_ENTRY_get_data(entry));
+      const ASN1_STRING *data = X509_NAME_ENTRY_get_data(entry);
       if (data == nullptr)
          continue;
 
@@ -140,11 +117,7 @@ static String X509NameToString(X509_NAME *name)
  */
 String LIBNETXMS_EXPORTABLE GetCertificateSubjectString(const X509 *cert)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_NAME *subject = const_cast<X509_NAME*>(X509_get_subject_name(cert));
-#else
-   X509_NAME *subject = X509_get_subject_name(const_cast<X509*>(cert));
-#endif
+   const X509_NAME *subject = X509_get_subject_name(cert);
    return (subject != nullptr) ? X509NameToString(subject) : String();
 }
 
@@ -153,11 +126,7 @@ String LIBNETXMS_EXPORTABLE GetCertificateSubjectString(const X509 *cert)
  */
 String LIBNETXMS_EXPORTABLE GetCertificateIssuerString(const X509 *cert)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_NAME *issuer = const_cast<X509_NAME*>(X509_get_issuer_name(cert));
-#else
-   X509_NAME *issuer = X509_get_issuer_name(const_cast<X509*>(cert));
-#endif
+   const X509_NAME *issuer = X509_get_issuer_name(cert);
    return (issuer != nullptr) ? X509NameToString(issuer) : String();
 }
 
@@ -166,16 +135,10 @@ String LIBNETXMS_EXPORTABLE GetCertificateIssuerString(const X509 *cert)
  */
 template<const ASN1_TIME* (*GetTime)(const X509*)> static inline time_t GetCertificateTime(const X509 *cert)
 {
-#if (OPENSSL_VERSION_NUMBER >= 0x10101000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#ifndef LIBRESSL_VERSION_NUMBER
    struct tm expTime;
    ASN1_TIME_to_tm(GetTime(cert), &expTime);
    return timegm(&expTime);
-#elif (OPENSSL_VERSION_NUMBER >= 0x10100000L) && !defined(LIBRESSL_VERSION_NUMBER)
-   ASN1_TIME *epoch = ASN1_TIME_set(nullptr, static_cast<time_t>(0));
-   int days, seconds;
-   ASN1_TIME_diff(&days, &seconds, epoch, GetTime(cert));
-   ASN1_TIME_free(epoch);
-   return static_cast<time_t>(days) * 86400 + seconds;
 #else
    struct tm expTime;
    memset(&expTime, 0, sizeof(expTime));
@@ -278,22 +241,15 @@ IMPLEMENT_ASN1_FUNCTIONS(CERTIFICATE_TEMPLATE)
 String LIBNETXMS_EXPORTABLE GetCertificateTemplateId(const X509 *cert)
 {
    ASN1_OBJECT *oid = OBJ_txt2obj("1.3.6.1.4.1.311.21.7", 1);
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    int index = X509_get_ext_by_OBJ(cert, oid, -1);
-#else
-   int index = X509_get_ext_by_OBJ(const_cast<X509*>(cert), oid, -1);
-#endif
    ASN1_OBJECT_free(oid);
    if (index == -1)
       return String();
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
-   X509_EXTENSION *ext = const_cast<X509_EXTENSION*>(X509_get_ext(cert, index));
-#else
-   X509_EXTENSION *ext = X509_get_ext(const_cast<X509*>(cert), index);
-#endif
+   const X509_EXTENSION *ext = X509_get_ext(cert, index);
    if (ext == nullptr)
       return String();
-   ASN1_STRING *value = const_cast<ASN1_STRING*>(X509_EXTENSION_get_data(ext));
+   // X509_EXTENSION_get_data takes non-const pointer in OpenSSL 1.1.1 and 3.x
+   const ASN1_OCTET_STRING *value = X509_EXTENSION_get_data(const_cast<X509_EXTENSION*>(ext));
    if (value == nullptr)
       return String();
    const unsigned char *bytes = ASN1_STRING_get0_data(value);
@@ -317,11 +273,7 @@ String LIBNETXMS_EXPORTABLE GetCertificateTemplateId(const X509 *cert)
  */
 String LIBNETXMS_EXPORTABLE GetCertificateCRLDistributionPoint(const X509 *cert)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    STACK_OF(DIST_POINT) *dps = static_cast<STACK_OF(DIST_POINT)*>(X509_get_ext_d2i(cert, NID_crl_distribution_points, nullptr, nullptr));
-#else
-   STACK_OF(DIST_POINT) *dps = static_cast<STACK_OF(DIST_POINT)*>(X509_get_ext_d2i(const_cast<X509*>(cert), NID_crl_distribution_points, nullptr, nullptr));
-#endif
    if (dps == nullptr)
       return String();
 

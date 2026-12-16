@@ -2053,6 +2053,20 @@ AC_LANG_POP([C++])
 if test "x$DIST_BUILD" != "xyes"; then
 	AC_CHECK_HEADER(openssl/crypto.h,,AC_MSG_ERROR([OpenSSL is required]))
 
+	AC_MSG_CHECKING([whether OpenSSL version is 1.1.1 or later])
+	AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#include <openssl/opensslv.h>
+]],[[
+#if OPENSSL_VERSION_NUMBER < 0x10101000L
+#error OpenSSL version is older than 1.1.1
+#endif
+]])],
+		[ AC_MSG_RESULT(yes) ],
+		[
+			AC_MSG_RESULT(no)
+			AC_MSG_ERROR([OpenSSL 1.1.1 or later is required])
+		])
+
 	AC_CHECK_LIB($OPENSSL_LIBCRYPTO, RSA_new,
 		[
 			AC_CHECK_LIB($OPENSSL_LIBCRYPTO, EVP_aes_256_cbc,
@@ -2068,8 +2082,6 @@ if test "x$DIST_BUILD" != "xyes"; then
 			else
 				AC_MSG_ERROR(lib$OPENSSL_LIBCRYPTO does not provide any suitable encryption algorithm)
 			fi
-
-			AC_CHECK_FUNCS([X509_STORE_set_verify_cb X509_STORE_CTX_set_verify_cb])
 		],
 		[
 			AC_MSG_ERROR(lib$OPENSSL_LIBCRYPTO is required)

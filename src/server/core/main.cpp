@@ -824,12 +824,7 @@ static bool InitCryptography()
 {
    nxlog_debug_tag(_T("crypto"), 4, _T("Supported ciphers: %s"), NXCPGetSupportedCiphersAsText().cstr());
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    OPENSSL_init_ssl(0, nullptr);
-#else
-   SSL_library_init();
-   SSL_load_error_strings();
-#endif
 
    bool success = false;
    if (LoadServerCertificate(&g_serverKey))

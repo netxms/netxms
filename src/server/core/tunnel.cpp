@@ -1014,7 +1014,6 @@ struct ConnectionRequest
 static long DecodeTLSVersion(int version)
 {
    long protoVersion = 0;
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    switch(version)
    {
       case 0:
@@ -1027,29 +1026,9 @@ static long DecodeTLSVersion(int version)
          protoVersion = TLS1_2_VERSION;
          break;
       case 3:
-#if OPENSSL_VERSION_NUMBER >= 0x10101000L
          protoVersion = TLS1_3_VERSION;
-#endif
          break;
    }
-#else
-   switch(version)
-   {
-      case 3:
-#if OPENSSL_VERSION_NUMBER >= 0x10001000L
-         protoVersion |= SSL_OP_NO_TLSv1_2;
-#endif
-         /* no break */
-      case 2:
-#if OPENSSL_VERSION_NUMBER >= 0x10001000L
-         protoVersion |= SSL_OP_NO_TLSv1_1;
-#endif
-         /* no break */
-      case 1:
-         protoVersion |= SSL_OP_NO_TLSv1;
-         /* no break */
-   }
-#endif
    return protoVersion;
 }
 
@@ -1099,18 +1078,14 @@ static void SetupTunnel(ConnectionRequest *request)
    request->addr.toString(debugPrefix);
 
    // Setup secure connection
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    const SSL_METHOD *method = TLS_method();
-#else
-   const SSL_METHOD *method = SSLv23_method();
-#endif
    if (method == nullptr)
    {
       ReportError(debugPrefix, request->addr, _T("Cannot obtain TLS method"));
       goto failure;
    }
 
-   context = SSL_CTX_new((SSL_METHOD *)method);
+   context = SSL_CTX_new(method);
    if (context == nullptr)
    {
       ReportError(debugPrefix, request->addr, _T("Cannot create TLS context"));
@@ -1123,22 +1098,11 @@ static void SetupTunnel(ConnectionRequest *request)
 #endif
 
    version = ConfigReadInt(_T("AgentTunnels.TLS.MinVersion"), 2);
-#if OPENSSL_VERSION_NUMBER < 0x10101000L
-   if (version >= 3)
-   {
-      ReportError(debugPrefix, request->addr, _T("Cannot set minimal TLS version to 1.%d (not supported by server)"), version);
-      goto failure;
-   }
-#endif
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    if (!SSL_CTX_set_min_proto_version(context, static_cast<int>(DecodeTLSVersion(version))))
    {
       ReportError(debugPrefix, request->addr, _T("Cannot set minimal TLS version to 1.%d"), version);
       goto failure;
    }
-#else
-   SSL_CTX_set_options(context, SSL_CTX_get_options(context) | DecodeTLSVersion(version));
-#endif
    nxlog_debug_tag(DEBUG_TAG, 4, _T("SetupTunnel(%s): minimal TLS version set to 1.%d"), debugPrefix, version);
 
    if (!SetupServerTlsContext(context))
@@ -1179,7 +1143,7 @@ static void SetupTunnel(ConnectionRequest *request)
          AddRemoteCRL(dp.getUTF8StdString().c_str(), true);
       }
 
-#if (OPENSSL_VERSION_NUMBER >= 0x10100000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#ifndef LIBRESSL_VERSION_NUMBER
       STACK_OF(X509) *chain = SSL_get0_verified_chain(ssl);
       if ((chain != nullptr) && (sk_X509_num(chain) > 1))
       {
@@ -1202,19 +1166,12 @@ static void SetupTunnel(ConnectionRequest *request)
       certInfo.templateId = GetCertificateTemplateId(cert);
       GetAgentCertificateIdentity(cert, &certInfo.identityHostname, &certInfo.identityHardwareId);
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
       EVP_PKEY *pkey = X509_get0_pubkey(cert);
-#else
-      EVP_PKEY *pkey = X509_get_pubkey(cert);
-#endif
       if (pkey != nullptr)
       {
          wchar_t fingerprint[SHA256_DIGEST_SIZE * 2 + 1];
          if (GetPublicKeyFingerprint(pkey, fingerprint))
             certInfo.publicKeyFingerprint = fingerprint;
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-         EVP_PKEY_free(pkey);
-#endif
       }
 
       TCHAR ou[256], cn[256];

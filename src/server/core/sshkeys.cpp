@@ -177,13 +177,9 @@ shared_ptr<SshKeyPair> SshKeyPair::generate(const wchar_t *name)
    BIGNUM *n = nullptr, *e = nullptr;
    EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_RSA_N, &n);
    EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_RSA_E, &e);
-#elif OPENSSL_VERSION_NUMBER >= 0x10100000L
+#else
    const BIGNUM *n, *e, *d;
    RSA_get0_key(key, &n, &e, &d);
-#else
-   const BIGNUM *n, *e;
-   n = key->n;
-   e = key->e;
 #endif
    if ((n == nullptr) || (e == nullptr))
    {

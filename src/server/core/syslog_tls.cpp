@@ -68,7 +68,6 @@ static bool s_requireClientCertificate = false;
 static long DecodeTLSVersion(int version)
 {
    long protoVersion = 0;
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    switch(version)
    {
       case 0:
@@ -81,29 +80,9 @@ static long DecodeTLSVersion(int version)
          protoVersion = TLS1_2_VERSION;
          break;
       case 3:
-#if OPENSSL_VERSION_NUMBER >= 0x10101000L
          protoVersion = TLS1_3_VERSION;
-#endif
          break;
    }
-#else
-   switch(version)
-   {
-      case 3:
-#if OPENSSL_VERSION_NUMBER >= 0x10001000L
-         protoVersion |= SSL_OP_NO_TLSv1_2;
-#endif
-         /* no break */
-      case 2:
-#if OPENSSL_VERSION_NUMBER >= 0x10001000L
-         protoVersion |= SSL_OP_NO_TLSv1_1;
-#endif
-         /* no break */
-      case 1:
-         protoVersion |= SSL_OP_NO_TLSv1;
-         /* no break */
-   }
-#endif
    return protoVersion;
 }
 
@@ -401,18 +380,14 @@ ConnectionProcessingResult SyslogTlsListener::processConnection(SOCKET s, const 
    wchar_t peerText[64];
    peer.toString(peerText);
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    const SSL_METHOD *method = TLS_method();
-#else
-   const SSL_METHOD *method = SSLv23_method();
-#endif
    if (method == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"Cannot obtain TLS method for syslog connection from %s", peerText);
       return CPR_COMPLETED;
    }
 
-   SSL_CTX *context = SSL_CTX_new((SSL_METHOD *)method);
+   SSL_CTX *context = SSL_CTX_new(method);
    if (context == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"Cannot create TLS context for syslog connection from %s", peerText);
@@ -424,24 +399,12 @@ ConnectionProcessingResult SyslogTlsListener::processConnection(SOCKET s, const 
    SSL_CTX_set_options(context, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
 #endif
 
-#if OPENSSL_VERSION_NUMBER < 0x10101000L
-   if (s_tlsMinVersion >= 3)
-   {
-      nxlog_debug_tag(DEBUG_TAG, 4, L"Cannot set minimal TLS version to 1.%d (not supported by server)", s_tlsMinVersion);
-      SSL_CTX_free(context);
-      return CPR_COMPLETED;
-   }
-#endif
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    if (!SSL_CTX_set_min_proto_version(context, static_cast<int>(DecodeTLSVersion(s_tlsMinVersion))))
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"Cannot set minimal TLS version to 1.%d", s_tlsMinVersion);
       SSL_CTX_free(context);
       return CPR_COMPLETED;
    }
-#else
-   SSL_CTX_set_options(context, SSL_CTX_get_options(context) | DecodeTLSVersion(s_tlsMinVersion));
-#endif
 
    if (!SetupServerTlsContext(context))
    {

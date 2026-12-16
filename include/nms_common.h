@@ -222,9 +222,6 @@
 
 #define HAVE_MOSQUITTO_THREADED_SET       1
 
-#define HAVE_X509_STORE_SET_VERIFY_CB     1
-#define HAVE_X509_STORE_CTX_SET_VERIFY_CB 1
-
 #include <winsock2.h>
 #include <windows.h>
 #include <ws2tcpip.h>

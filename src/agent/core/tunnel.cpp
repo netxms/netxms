@@ -30,18 +30,6 @@
 
 #define REQUEST_TIMEOUT	10000
 
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-static inline ASN1_TIME *X509_getm_notBefore(const X509 *x)
-{
-   return X509_get_notBefore(x);
-}
-
-static inline ASN1_TIME *X509_getm_notAfter(const X509 *x)
-{
-   return X509_get_notAfter(x);
-}
-#endif
-
 /**
  * Check if server address is valid
  */
@@ -973,8 +961,6 @@ static void SSLInfoCallback(const SSL *ssl, int where, int ret)
    }
 }
 
-#if HAVE_X509_STORE_CTX_SET_VERIFY_CB
-
 /**
  * Certificate verification callback
  */
@@ -993,8 +979,6 @@ static int CertVerifyCallback(int success, X509_STORE_CTX *ctx)
    return success;
 }
 
-#endif /* HAVE_X509_STORE_SET_VERIFY_CB */
-
 /**
  * Verify server certificate
  */
@@ -1012,12 +996,9 @@ static bool VerifyServerCertificate(X509 *cert)
    if (ctx != nullptr)
    {
       X509_STORE_CTX_init(ctx, trustedCertificateStore, cert, nullptr);
-#if HAVE_X509_STORE_CTX_SET_VERIFY_CB
       X509_STORE_CTX_set_verify_cb(ctx, CertVerifyCallback);
-#endif
       if (X509_verify_cert(ctx))
       {
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
          STACK_OF(X509) *chain = X509_STORE_CTX_get0_chain(ctx);
          if (sk_X509_num(chain) > 1)
          {
@@ -1044,10 +1025,6 @@ static bool VerifyServerCertificate(X509 *cert)
             nxlog_debug_tag(DEBUG_TAG, 4, _T("VerifyServerCertificate: certificate is trusted directly, CRL check skipped"));
             valid = true;
          }
-#else
-         nxlog_debug_tag(DEBUG_TAG, 4, _T("VerifyServerCertificate: CRL check is not implemented for this OpenSSL version"));
-         valid = true;
-#endif
       }
       else
       {
@@ -1160,11 +1137,7 @@ bool OutboundTunnel::connectToServer()
    }
 
    // Setup secure connection
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    const SSL_METHOD *method = TLS_method();
-#else
-   const SSL_METHOD *method = SSLv23_method();
-#endif
    if (method == nullptr)
    {
       debugPrintf(4, _T("Cannot obtain TLS method"));
@@ -1172,7 +1145,7 @@ bool OutboundTunnel::connectToServer()
       return false;
    }
 
-   m_context = SSL_CTX_new((SSL_METHOD *)method);
+   m_context = SSL_CTX_new(method);
    if (m_context == nullptr)
    {
       debugPrintf(4, _T("Cannot create TLS context"));
@@ -2112,12 +2085,8 @@ static SSL_CTX *GetListenerSslContext()
       SaveListenerCertificate(cert, key);
    }
 
-#if OPENSSL_VERSION_NUMBER >= 0x10100000L
    const SSL_METHOD *method = TLS_method();
-#else
-   const SSL_METHOD *method = SSLv23_method();
-#endif
-   SSL_CTX *context = (method != nullptr) ? SSL_CTX_new((SSL_METHOD *)method) : nullptr;
+   SSL_CTX *context = (method != nullptr) ? SSL_CTX_new(method) : nullptr;
    if (context != nullptr)
    {
       if (g_dwFlags & AF_ENABLE_SSL_TRACE)
