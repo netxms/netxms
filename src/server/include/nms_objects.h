@@ -2446,8 +2446,8 @@ public:
    void fillPolicyListMessage(NXCPMessage *pMsg) const;
    bool fillPolicyDetailsMessage(NXCPMessage *msg, const uuid& guid) const;
    uint32_t resolvePolicyFile(const uuid& policyGuid, const uuid& fileGuid, wchar_t *outName, size_t outNameSize) const;
-   uuid updatePolicyFromMessage(const NXCPMessage& request);
-   bool removePolicy(const uuid& guid);
+   uuid updatePolicyFromMessage(const NXCPMessage& request, json_t **oldValue, json_t **newValue);
+   bool removePolicy(const uuid& guid, json_t **oldValue);
    void applyPolicyChanges();
    void forceApplyPolicyChanges();
    void checkPolicyDeployment(const shared_ptr<Node>& node, AgentPolicyInfo *ap);
