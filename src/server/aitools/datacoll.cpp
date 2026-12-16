@@ -384,7 +384,7 @@ AIToolResult F_GetHistoricalData(json_t *arguments, uint32_t userId)
    if (useAggregation)
    {
       bucketSizeMs = CalculateAggregationBucketSize(timeFrom.asMilliseconds(), timeTo.asMilliseconds(), static_cast<uint32_t>(maxDataPoints));
-      hStmt = PrepareAggregatedDataSelect(hdb, object->getId(), dci->getStorageClass(), bucketSizeMs, condition);
+      hStmt = PrepareAggregatedDataSelect(hdb, object->getId(), dci->getStorageClass(), bucketSizeMs, HDT_PROCESSED, condition);
    }
    else
    {

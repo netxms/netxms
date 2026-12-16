@@ -6127,12 +6127,15 @@ bool ClientSession::getCollectedDataFromDB(const NXCPMessage& request, NXCPMessa
 	DciTier requestedTier = static_cast<DciTier>(request.getFieldAsInt16(VID_DCI_TIER));
 	DciAggregationFunction aggFunction = static_cast<DciAggregationFunction>(request.getFieldAsInt16(VID_DCI_AGG_FUNCTION));
 	int autoSelectThreshold = ConfigReadInt(L"DataCollection.Aggregation.MaxAutoSelectPoints", 5000);
-	DciTier resolvedTier = ResolveDciTier(requestedTier, *dci, dciType, timeFrom, timeTo,
+	// Hourly and daily tiers hold aggregates of processed values only, so requests for raw values are served from the raw tier
+	DciTier resolvedTier = ResolveDciTier((historicalDataType == HDT_PROCESSED) ? requestedTier : DCI_TIER_RAW, *dci, dciType, timeFrom, timeTo,
 	         dcTarget.getRuntimeFlags(), autoSelectThreshold);
 
-	// Check if aggregation is applicable (only for numeric single-value DCIs)
+	// Check if aggregation is applicable (only for numeric single-value DCIs, raw values are checked by their own
+	// data type, raw and processed values together are not aggregated)
 	bool useAggregation = (maxDataPoints > 0) && (dciType == DCO_TYPE_ITEM) &&
-	   (static_cast<DCItem&>(*dci).getTransformedDataType() != DCI_DT_STRING) &&
+	   (((historicalDataType == HDT_PROCESSED) && (static_cast<DCItem&>(*dci).getTransformedDataType() != DCI_DT_STRING)) ||
+	    ((historicalDataType == HDT_RAW) && (static_cast<DCItem&>(*dci).getDataType() != DCI_DT_STRING))) &&
 	   (timeFrom != 0) && (timeTo != 0) && (timeTo > timeFrom) &&
 	   (resolvedTier == DCI_TIER_RAW);
 
@@ -6319,7 +6322,7 @@ read_from_db:
 	else if (useAggregation)
 	{
 	   hStmt = PrepareAggregatedDataSelect(hdb, dcTarget.getId(), dci->getStorageClass(),
-	            CalculateAggregationBucketSize(timeFrom, timeTo, maxDataPoints), condition);
+	            CalculateAggregationBucketSize(timeFrom, timeTo, maxDataPoints), historicalDataType, condition);
 	}
 	else
 	{

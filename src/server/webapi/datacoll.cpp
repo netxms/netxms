@@ -267,17 +267,26 @@ int H_DataCollectionHistory(Context *context)
       maxRows = MAX_DCI_DATA_RECORDS;
 
    // Tier dispatch: identical heuristic to the NXCP path so behavior matches the desktop client.
-   // Table DCIs are always served from the raw tier.
+   // Table DCIs are always served from the raw tier. Hourly and daily tiers hold aggregates of
+   // processed values only, so requests for raw values are served from the raw tier as well.
    int autoSelectThreshold = ConfigReadInt(L"DataCollection.Aggregation.MaxAutoSelectPoints", 5000);
-   DciTier resolvedTier = ResolveDciTier(requestedTier, *dci, dciType,
+   DciTier resolvedTier = ResolveDciTier((historicalDataType == HDT_PROCESSED) ? requestedTier : DCI_TIER_RAW, *dci, dciType,
             timeFrom.isNull() ? 0 : timeFrom.asMilliseconds(),
             timeTo.isNull() ? 0 : timeTo.asMilliseconds(),
             static_cast<DataCollectionTarget&>(*object).getRuntimeFlags(), autoSelectThreshold);
 
    // On-the-fly bucketing only applies to the raw path. Tier reads pull pre-rolled buckets.
+   // Raw values are bucketed by their own data type; raw and processed values together are not bucketed.
    bool isNumeric;
    if (dciType == DCO_TYPE_ITEM)
-      isNumeric = (static_cast<DCItem&>(*dci).getTransformedDataType() != DCI_DT_STRING);
+   {
+      if (historicalDataType == HDT_PROCESSED)
+         isNumeric = (static_cast<DCItem&>(*dci).getTransformedDataType() != DCI_DT_STRING);
+      else if (historicalDataType == HDT_RAW)
+         isNumeric = (static_cast<DCItem&>(*dci).getDataType() != DCI_DT_STRING);
+      else
+         isNumeric = false;
+   }
    else
       isNumeric = (historicalDataType == HDT_PROCESSED) && (static_cast<DCTable&>(*dci).getColumnDataType(column) != DCI_DT_STRING);
    bool useAggregation = (resolvedTier == DCI_TIER_RAW) && (maxDataPoints > 0) && isNumeric &&
@@ -393,7 +402,7 @@ int H_DataCollectionHistory(Context *context)
    }
    else if (useAggregation && (dciType == DCO_TYPE_ITEM))
    {
-      hStmt = PrepareAggregatedDataSelect(hdb, objectId, dci->getStorageClass(), bucketSizeMs, condition);
+      hStmt = PrepareAggregatedDataSelect(hdb, objectId, dci->getStorageClass(), bucketSizeMs, historicalDataType, condition);
    }
    else
    {

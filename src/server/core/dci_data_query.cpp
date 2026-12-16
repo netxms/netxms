@@ -211,27 +211,33 @@ bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, 
 }
 
 /**
- * Predicate that excludes idata rows whose value cannot be cast to a number.
+ * Format predicate that excludes idata rows whose value in given column (idata_value or raw_value)
+ * cannot be cast to a number.
  * A numeric DCI may still have empty-string rows (e.g. failed collections), and strict
  * dialects (PostgreSQL, MSSQL, MySQL strict mode, Oracle, DB2) error on those casts.
  * Mirrors the regex used by the TSDB continuous aggregates in sql/dbinit_tsdb.sql.
  */
-static inline const TCHAR *GetIdataValueNumericFilter()
+static void FormatNumericFilter(wchar_t *buffer, size_t size, const wchar_t *column)
 {
    switch(g_dbSyntax)
    {
       case DB_SYNTAX_PGSQL:
       case DB_SYNTAX_TSDB:
-         return _T(" AND idata_value ~ '^[-+]?[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?$'");
+         _sntprintf(buffer, size, L" AND %s ~ '^[-+]?[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?$'", column);
+         break;
       case DB_SYNTAX_MYSQL:
-         return _T(" AND idata_value REGEXP '^[-+]?[0-9]*\\\\.?[0-9]+([eE][-+]?[0-9]+)?$'");
+         _sntprintf(buffer, size, L" AND %s REGEXP '^[-+]?[0-9]*\\\\.?[0-9]+([eE][-+]?[0-9]+)?$'", column);
+         break;
       case DB_SYNTAX_ORACLE:
       case DB_SYNTAX_DB2:
-         return _T(" AND REGEXP_LIKE(idata_value, '^[-+]?[0-9]*\\.?[0-9]+([eE][-+]?[0-9]+)?$')");
+         _sntprintf(buffer, size, L" AND REGEXP_LIKE(%s, '^[-+]?[0-9]*\\.?[0-9]+([eE][-+]?[0-9]+)?$')", column);
+         break;
       case DB_SYNTAX_MSSQL:
-         return _T(" AND TRY_CAST(idata_value AS float) IS NOT NULL");
+         _sntprintf(buffer, size, L" AND TRY_CAST(%s AS float) IS NOT NULL", column);
+         break;
       default:
-         return _T(" AND idata_value<>''");
+         _sntprintf(buffer, size, L" AND %s<>''", column);
+         break;
    }
 }
 
@@ -251,12 +257,16 @@ int64_t NXCORE_EXPORTABLE CalculateAggregationBucketSize(int64_t timeFrom, int64
 
 /**
  * Prepare statement for reading aggregated data from idata table (numeric DCIs only).
- * Returns time-bucketed AVG/MIN/MAX values. Bucket size is formatted directly into the
- * query string (server-computed value, no injection risk).
+ * Returns time-bucketed AVG/MIN/MAX of raw values for HDT_RAW and of processed values for
+ * any other historical data type. Bucket size is formatted directly into the query string
+ * (server-computed value, no injection risk).
  */
-DB_STATEMENT NXCORE_EXPORTABLE PrepareAggregatedDataSelect(DB_HANDLE hdb, uint32_t nodeId, DCObjectStorageClass storageClass, int64_t bucketSizeMs, const TCHAR *condition)
+DB_STATEMENT NXCORE_EXPORTABLE PrepareAggregatedDataSelect(DB_HANDLE hdb, uint32_t nodeId, DCObjectStorageClass storageClass, int64_t bucketSizeMs,
+         HistoricalDataType historicalDataType, const TCHAR *condition)
 {
-   const TCHAR *numericFilter = GetIdataValueNumericFilter();
+   const wchar_t *valueColumn = (historicalDataType == HDT_RAW) ? L"raw_value" : L"idata_value";
+   wchar_t numericFilter[128];
+   FormatNumericFilter(numericFilter, 128, valueColumn);
    TCHAR query[1024];
    if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
    {
@@ -265,45 +275,45 @@ DB_STATEMENT NXCORE_EXPORTABLE PrepareAggregatedDataSelect(DB_HANDLE hdb, uint32
          case DB_SYNTAX_TSDB:
             _sntprintf(query, 1024,
                _T("SELECT timestamptz_to_ms(time_bucket(") INT64_FMT _T("*interval '1 millisecond',idata_timestamp)),")
-               _T("AVG(idata_value::double precision),MIN(idata_value::double precision),MAX(idata_value::double precision) ")
+               _T("AVG(%s::double precision),MIN(%s::double precision),MAX(%s::double precision) ")
                _T("FROM idata_sc_%s WHERE item_id=?%s%s GROUP BY 1 ORDER BY 1 DESC"),
-               bucketSizeMs, DCObject::getStorageClassName(storageClass), condition, numericFilter);
+               bucketSizeMs, valueColumn, valueColumn, valueColumn, DCObject::getStorageClassName(storageClass), condition, numericFilter);
             break;
          case DB_SYNTAX_PGSQL:
          case DB_SYNTAX_SQLITE:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(CAST(idata_value AS double precision)),MIN(CAST(idata_value AS double precision)),MAX(CAST(idata_value AS double precision)) ")
+               _T("AVG(CAST(%s AS double precision)),MIN(CAST(%s AS double precision)),MAX(CAST(%s AS double precision)) ")
                _T("FROM idata WHERE item_id=?%s%s GROUP BY 1 ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, condition, numericFilter);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, condition, numericFilter);
             break;
          case DB_SYNTAX_MYSQL:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp DIV ") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(CAST(idata_value AS DECIMAL(30,10))),MIN(CAST(idata_value AS DECIMAL(30,10))),MAX(CAST(idata_value AS DECIMAL(30,10))) ")
+               _T("AVG(CAST(%s AS DECIMAL(30,10))),MIN(CAST(%s AS DECIMAL(30,10))),MAX(CAST(%s AS DECIMAL(30,10))) ")
                _T("FROM idata WHERE item_id=?%s%s GROUP BY 1 ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, condition, numericFilter);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, condition, numericFilter);
             break;
          case DB_SYNTAX_MSSQL:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp/CAST(") INT64_FMT _T(" AS bigint))*CAST(") INT64_FMT _T(" AS bigint),")
-               _T("AVG(CAST(idata_value AS float)),MIN(CAST(idata_value AS float)),MAX(CAST(idata_value AS float)) ")
+               _T("AVG(CAST(%s AS float)),MIN(CAST(%s AS float)),MAX(CAST(%s AS float)) ")
                _T("FROM idata WHERE item_id=?%s%s GROUP BY (idata_timestamp/CAST(") INT64_FMT _T(" AS bigint))*CAST(") INT64_FMT _T(" AS bigint) ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, condition, numericFilter, bucketSizeMs, bucketSizeMs);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, condition, numericFilter, bucketSizeMs, bucketSizeMs);
             break;
          case DB_SYNTAX_ORACLE:
             _sntprintf(query, 1024,
                _T("SELECT TRUNC(idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(TO_NUMBER(idata_value)),MIN(TO_NUMBER(idata_value)),MAX(TO_NUMBER(idata_value)) ")
+               _T("AVG(TO_NUMBER(%s)),MIN(TO_NUMBER(%s)),MAX(TO_NUMBER(%s)) ")
                _T("FROM idata WHERE item_id=?%s%s GROUP BY TRUNC(idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(" ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, condition, numericFilter, bucketSizeMs, bucketSizeMs);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, condition, numericFilter, bucketSizeMs, bucketSizeMs);
             break;
          case DB_SYNTAX_DB2:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(CAST(idata_value AS DOUBLE)),MIN(CAST(idata_value AS DOUBLE)),MAX(CAST(idata_value AS DOUBLE)) ")
+               _T("AVG(CAST(%s AS DOUBLE)),MIN(CAST(%s AS DOUBLE)),MAX(CAST(%s AS DOUBLE)) ")
                _T("FROM idata WHERE item_id=?%s%s GROUP BY (idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(" ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, condition, numericFilter, bucketSizeMs, bucketSizeMs);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, condition, numericFilter, bucketSizeMs, bucketSizeMs);
             break;
          default:
             nxlog_write(NXLOG_WARNING, _T("INTERNAL ERROR: unsupported database in PrepareAggregatedDataSelect"));
@@ -319,37 +329,37 @@ DB_STATEMENT NXCORE_EXPORTABLE PrepareAggregatedDataSelect(DB_HANDLE hdb, uint32
          case DB_SYNTAX_TSDB:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(CAST(idata_value AS double precision)),MIN(CAST(idata_value AS double precision)),MAX(CAST(idata_value AS double precision)) ")
+               _T("AVG(CAST(%s AS double precision)),MIN(CAST(%s AS double precision)),MAX(CAST(%s AS double precision)) ")
                _T("FROM idata_%u WHERE item_id=?%s%s GROUP BY 1 ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, nodeId, condition, numericFilter);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, nodeId, condition, numericFilter);
             break;
          case DB_SYNTAX_MYSQL:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp DIV ") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(CAST(idata_value AS DECIMAL(30,10))),MIN(CAST(idata_value AS DECIMAL(30,10))),MAX(CAST(idata_value AS DECIMAL(30,10))) ")
+               _T("AVG(CAST(%s AS DECIMAL(30,10))),MIN(CAST(%s AS DECIMAL(30,10))),MAX(CAST(%s AS DECIMAL(30,10))) ")
                _T("FROM idata_%u WHERE item_id=?%s%s GROUP BY 1 ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, nodeId, condition, numericFilter);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, nodeId, condition, numericFilter);
             break;
          case DB_SYNTAX_MSSQL:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp/CAST(") INT64_FMT _T(" AS bigint))*CAST(") INT64_FMT _T(" AS bigint),")
-               _T("AVG(CAST(idata_value AS float)),MIN(CAST(idata_value AS float)),MAX(CAST(idata_value AS float)) ")
+               _T("AVG(CAST(%s AS float)),MIN(CAST(%s AS float)),MAX(CAST(%s AS float)) ")
                _T("FROM idata_%u WHERE item_id=?%s%s GROUP BY (idata_timestamp/CAST(") INT64_FMT _T(" AS bigint))*CAST(") INT64_FMT _T(" AS bigint) ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, nodeId, condition, numericFilter, bucketSizeMs, bucketSizeMs);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, nodeId, condition, numericFilter, bucketSizeMs, bucketSizeMs);
             break;
          case DB_SYNTAX_ORACLE:
             _sntprintf(query, 1024,
                _T("SELECT TRUNC(idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(TO_NUMBER(idata_value)),MIN(TO_NUMBER(idata_value)),MAX(TO_NUMBER(idata_value)) ")
+               _T("AVG(TO_NUMBER(%s)),MIN(TO_NUMBER(%s)),MAX(TO_NUMBER(%s)) ")
                _T("FROM idata_%u WHERE item_id=?%s%s GROUP BY TRUNC(idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(" ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, nodeId, condition, numericFilter, bucketSizeMs, bucketSizeMs);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, nodeId, condition, numericFilter, bucketSizeMs, bucketSizeMs);
             break;
          case DB_SYNTAX_DB2:
             _sntprintf(query, 1024,
                _T("SELECT (idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(",")
-               _T("AVG(CAST(idata_value AS DOUBLE)),MIN(CAST(idata_value AS DOUBLE)),MAX(CAST(idata_value AS DOUBLE)) ")
+               _T("AVG(CAST(%s AS DOUBLE)),MIN(CAST(%s AS DOUBLE)),MAX(CAST(%s AS DOUBLE)) ")
                _T("FROM idata_%u WHERE item_id=?%s%s GROUP BY (idata_timestamp/") INT64_FMT _T(")*") INT64_FMT _T(" ORDER BY 1 DESC"),
-               bucketSizeMs, bucketSizeMs, nodeId, condition, numericFilter, bucketSizeMs, bucketSizeMs);
+               bucketSizeMs, bucketSizeMs, valueColumn, valueColumn, valueColumn, nodeId, condition, numericFilter, bucketSizeMs, bucketSizeMs);
             break;
          default:
             nxlog_write(NXLOG_WARNING, _T("INTERNAL ERROR: unsupported database in PrepareAggregatedDataSelect"));

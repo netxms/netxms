@@ -8998,7 +8998,9 @@ paths:
               When the request resolves to the raw tier, perform on-the-fly bucketing into
               this many points and return avg/min/max per bucket. Values above 200000 are
               treated as 200000. The response can contain one bucket more than requested.
-              Ignored on hourly/daily tier reads (those already serve pre-computed buckets).
+              With `historicalDataType=1` raw values are bucketed. Ignored on hourly/daily
+              tier reads (those already serve pre-computed buckets), for string values and
+              with `historicalDataType=2`.
         - name: historicalDataType
           in: query
           schema:
@@ -9008,7 +9010,7 @@ paths:
             description: |
               Type of historical data: 0 = processed, 1 = raw, 2 = raw and processed (raw value
               in `rawValue`), 3 = full table. Types 1 and 2 are available only for single-value
-              DCIs, type 3 only for table DCIs.
+              DCIs and are always served from the raw tier, type 3 only for table DCIs.
         - name: tier
           in: query
           schema:
@@ -9019,7 +9021,7 @@ paths:
               Storage tier to read from. `auto` picks the densest tier whose point count
               fits the server-side auto-select threshold. Explicit tiers are downgraded to
               raw when the requested aggregate is not available for the DCI (e.g. string
-              DCIs, or non-TSDB targets where the per-object aggregate table has not been
+              DCIs, raw values requested with `historicalDataType` 1 or 2, or non-TSDB targets where the per-object aggregate table has not been
               created yet). The actually-served tier is reported in `tierServed`.
         - name: function
           in: query
