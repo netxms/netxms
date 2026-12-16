@@ -36,6 +36,12 @@ LONG H_CpuUsage(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
 LONG H_CpuUsageEx(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_FileSystemInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_FileSystems(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *);
+LONG H_HardwareMemoryDeviceList(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_HardwareMemoryDeviceTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_HardwareNetworkAdapters(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_HardwareProcessorList(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_HardwareProcessorTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_HardwareStorageDevices(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_HardwareMachineId(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *);
 LONG H_HardwareManufacturer(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *);
 LONG H_HardwareProduct(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *);
@@ -381,6 +387,8 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 static NETXMS_SUBAGENT_LIST m_lists[] =
 {
    { _T("FileSystem.MountPoints"), H_MountPoints, nullptr, _T("List of file system mount points") },
+   { _T("Hardware.MemoryDevices"), H_HardwareMemoryDeviceList, nullptr, _T("List of memory devices") },
+   { _T("Hardware.Processors"), H_HardwareProcessorList, nullptr, _T("List of processors") },
    { _T("LVM.LogicalVolumes"), H_LvmAllLogicalVolumes, nullptr, _T("List of all logical volumes") },
    { _T("LVM.LogicalVolumes(*)"), H_LvmLogicalVolumes, nullptr, _T("List of logical volumes in volume group") },
    { _T("LVM.PhysicalVolumes"), H_LvmAllPhysicalVolumes, nullptr, _T("List of all physical volumes") },
@@ -405,6 +413,10 @@ static NETXMS_SUBAGENT_LIST m_lists[] =
 static NETXMS_SUBAGENT_TABLE m_tables[] =
 {
    { _T("FileSystem.Volumes"), H_FileSystems, nullptr, _T("MOUNTPOINT"), DCTDESC_FILESYSTEM_VOLUMES },
+   { _T("Hardware.MemoryDevices"), H_HardwareMemoryDeviceTable, nullptr, _T("HANDLE"), DCTDESC_HARDWARE_MEMORY_DEVICES },
+   { _T("Hardware.NetworkAdapters"), H_HardwareNetworkAdapters, nullptr, _T("INDEX"), DCTDESC_HARDWARE_NETWORK_ADAPTERS },
+   { _T("Hardware.Processors"), H_HardwareProcessorTable, nullptr, _T("HANDLE"), DCTDESC_HARDWARE_PROCESSORS },
+   { _T("Hardware.StorageDevices"), H_HardwareStorageDevices, nullptr, _T("NUMBER"), DCTDESC_HARDWARE_STORAGE_DEVICES },
    { _T("LVM.LogicalVolumes(*)"), H_LvmLogicalVolumesTable, nullptr, _T("NAME"), DCTDESC_LVM_LOGICAL_VOLUMES },
    { _T("LVM.PhysicalVolumes(*)"), H_LvmPhysicalVolumesTable, nullptr, _T("NAME"), DCTDESC_LVM_PHYSICAL_VOLUMES },
    { _T("LVM.VolumeGroups"), H_LvmVolumeGroupsTable, nullptr, _T("NAME"), DCTDESC_LVM_VOLUME_GROUPS },

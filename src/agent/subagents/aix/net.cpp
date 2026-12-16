@@ -111,6 +111,22 @@ static bool GetInterfaceData()
 }
 
 /**
+ * Get interface speed in bits per second (0 if unknown)
+ */
+uint64_t GetInterfaceSpeed(const char *ifName)
+{
+   LockGuard lockGuard(s_ifaceDataLock);
+   if ((time(nullptr) - s_ifaceDataTimestamp > 5) && !GetInterfaceData())
+      return 0;
+   for(int i = 0; i < s_ifaceDataSize; i++)
+   {
+      if (!strcmp(s_ifaceData[i].name, ifName))
+         return s_ifaceData[i].bitrate;
+   }
+   return 0;
+}
+
+/**
  * Get interface data
  */
 LONG H_NetInterfaceInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)

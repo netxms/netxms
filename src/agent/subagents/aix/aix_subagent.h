@@ -222,6 +222,7 @@ void ClearLvmData();
 void ClearNetworkData();
 
 bool GetUserNameById(uid_t uid, char *userName, size_t size);
+uint64_t GetInterfaceSpeed(const char *ifName);
 
 LONG H_NetTCPConnections(const TCHAR *, const TCHAR *, TCHAR *, AbstractCommSession *);
 
