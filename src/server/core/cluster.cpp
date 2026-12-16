@@ -598,6 +598,32 @@ void Cluster::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
 }
 
 /**
+ * Detection result for single cluster resource, collected during status poll
+ */
+struct ResourceDetectionResult
+{
+   uint32_t resourceId;
+   InetAddress address;
+   uint32_t owner;   // ID of the node that has resource address on one of its interfaces, 0 if not found
+   bool ambiguous;   // true if resource address was found on multiple nodes
+
+   ResourceDetectionResult(const CLUSTER_RESOURCE& r) : address(r.ipAddr)
+   {
+      resourceId = r.dwId;
+      owner = 0;
+      ambiguous = false;
+   }
+
+   void addOwner(uint32_t nodeId)
+   {
+      if (owner == 0)
+         owner = nodeId;
+      else if (owner != nodeId)
+         ambiguous = true;
+   }
+};
+
+/**
  * Status poll
  */
 void Cluster::statusPoll(PollerInfo *poller, PollOutputWriter *output)
@@ -668,15 +694,17 @@ void Cluster::statusPoll(PollerInfo *poller, PollOutputWriter *output)
 	// Check for cluster resource movement
 	if (!allDown)
 	{
-      // Phase 1: Collect which nodes currently own each resource
-      // For each resource, store the ID of the node that has its IP on an interface.
-      // If multiple nodes report the same resource IP (transient state during failover),
-      // store 0 to indicate ambiguity and avoid generating spurious move events.
-      uint32_t *detectedOwner = reinterpret_cast<uint32_t*>(MemAllocLocal(m_dwNumResources * sizeof(uint32_t)));
-      memset(detectedOwner, 0, m_dwNumResources * sizeof(uint32_t));
-      bool *ambiguousResource = reinterpret_cast<bool*>(MemAllocLocal(m_dwNumResources * sizeof(bool)));
-      memset(ambiguousResource, 0, m_dwNumResources * sizeof(bool));
+      // Resource list can be changed by user while member nodes are being polled, so detection
+      // works on a copy and results are matched back to the current list by resource ID and address
+      lockProperties();
+      StructArray<ResourceDetectionResult> detectionResults(m_dwNumResources);
+      for(uint32_t i = 0; i < m_dwNumResources; i++)
+         detectionResults.add(ResourceDetectionResult(m_pResourceList[i]));
+      unlockProperties();
 
+      // Phase 1: Collect which nodes currently own each resource
+      // If multiple nodes report the same resource IP (transient state during failover),
+      // resource is marked as ambiguous to avoid generating spurious move events.
       poller->setStatus(_T("resource poll"));
       sendPollerMsg(_T("Polling resources"));
       nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): polling resources"), m_name);
@@ -694,51 +722,31 @@ void Cluster::statusPoll(PollerInfo *poller, PollOutputWriter *output)
             nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): node %s is down, using cached interface data"),
                      m_name, node->getName());
             unique_ptr<SharedObjectArray<NetObj>> interfaces = node->getChildren(OBJECT_INTERFACE);
-            lockProperties();
             for(int j = 0; j < interfaces->size(); j++)
             {
                Interface *iface = static_cast<Interface*>(interfaces->get(j));
-               for(uint32_t k = 0; k < m_dwNumResources; k++)
+               for(int k = 0; k < detectionResults.size(); k++)
                {
-                  if (iface->hasIpAddress(m_pResourceList[k].ipAddr))
-                  {
-                     if (detectedOwner[k] == 0)
-                     {
-                        detectedOwner[k] = node->getId();
-                     }
-                     else if (detectedOwner[k] != node->getId())
-                     {
-                        ambiguousResource[k] = true;
-                     }
-                  }
+                  ResourceDetectionResult *r = detectionResults.get(k);
+                  if (iface->hasIpAddress(r->address))
+                     r->addOwner(node->getId());
                }
             }
-            unlockProperties();
          }
          else
          {
             InterfaceList *ifList = node->getInterfaceList();
             if (ifList != nullptr)
             {
-               lockProperties();
                for(int j = 0; j < ifList->size(); j++)
                {
-                  for(uint32_t k = 0; k < m_dwNumResources; k++)
+                  for(int k = 0; k < detectionResults.size(); k++)
                   {
-                     if (ifList->get(j)->hasAddress(m_pResourceList[k].ipAddr))
-                     {
-                        if (detectedOwner[k] == 0)
-                        {
-                           detectedOwner[k] = node->getId();
-                        }
-                        else if (detectedOwner[k] != node->getId())
-                        {
-                           ambiguousResource[k] = true;
-                        }
-                     }
+                     ResourceDetectionResult *r = detectionResults.get(k);
+                     if (ifList->get(j)->hasAddress(r->address))
+                        r->addOwner(node->getId());
                   }
                }
-               unlockProperties();
                delete ifList;
             }
             else
@@ -752,72 +760,88 @@ void Cluster::statusPoll(PollerInfo *poller, PollOutputWriter *output)
 
       // Phase 2: Process collected results and generate events
       lockProperties();
-      for(uint32_t k = 0; k < m_dwNumResources; k++)
+      for(int i = 0; i < detectionResults.size(); i++)
       {
-         if (ambiguousResource[k])
+         const ResourceDetectionResult *r = detectionResults.get(i);
+
+         CLUSTER_RESOURCE *resource = nullptr;
+         for(uint32_t j = 0; j < m_dwNumResources; j++)
+         {
+            if ((m_pResourceList[j].dwId == r->resourceId) && m_pResourceList[j].ipAddr.equals(r->address))
+            {
+               resource = &m_pResourceList[j];
+               break;
+            }
+         }
+         if (resource == nullptr)
+         {
+            nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): Resource [%u] was changed or deleted during poll, ignoring detection result"),
+                     m_name, r->resourceId);
+            continue;
+         }
+
+         if (r->ambiguous)
          {
             // Resource IP found on multiple nodes - transient failover state, keep current owner
             nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): Resource \"%s\" found on multiple nodes, keeping current owner"),
-                     m_name, m_pResourceList[k].szName);
-            sendPollerMsg(_T("Resource %s found on multiple nodes (possible failover in progress)"), m_pResourceList[k].szName);
+                     m_name, resource->szName);
+            sendPollerMsg(_T("Resource %s found on multiple nodes (possible failover in progress)"), resource->szName);
          }
-         else if (detectedOwner[k] != 0)
+         else if (r->owner != 0)
          {
             // Resource found on exactly one node
-            if (m_pResourceList[k].dwCurrOwner != detectedOwner[k])
+            if (resource->dwCurrOwner != r->owner)
             {
-               sendPollerMsg(_T("Resource %s owner changed"), m_pResourceList[k].szName);
-               nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): Resource \"%s\" owner changed"), m_name, m_pResourceList[k].szName);
+               sendPollerMsg(_T("Resource %s owner changed"), resource->szName);
+               nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, _T("ClusterStatusPoll(%s): Resource \"%s\" owner changed"), m_name, resource->szName);
 
-               if (m_pResourceList[k].dwCurrOwner == 0)
+               if (resource->dwCurrOwner == 0)
                {
                   // Resource up
-                  shared_ptr<NetObj> newOwner = FindObjectById(detectedOwner[k]);
+                  shared_ptr<NetObj> newOwner = FindObjectById(r->owner);
                   EventBuilder(EVENT_CLUSTER_RESOURCE_UP, m_id)
-                     .param(_T("resourceId"), m_pResourceList[k].dwId)
-                     .param(_T("resourceName"), m_pResourceList[k].szName)
-                     .param(_T("newOwnerNodeId"), detectedOwner[k])
+                     .param(_T("resourceId"), resource->dwId)
+                     .param(_T("resourceName"), resource->szName)
+                     .param(_T("newOwnerNodeId"), r->owner)
                      .param(_T("newOwnerNodeName"), (newOwner != nullptr) ? newOwner->getName() : _T("<unknown>"))
                      .post();
                }
                else
                {
                   // Resource moved
-                  shared_ptr<NetObj> prevOwner = FindObjectById(m_pResourceList[k].dwCurrOwner);
-                  shared_ptr<NetObj> newOwner = FindObjectById(detectedOwner[k]);
+                  shared_ptr<NetObj> prevOwner = FindObjectById(resource->dwCurrOwner);
+                  shared_ptr<NetObj> newOwner = FindObjectById(r->owner);
                   EventBuilder(EVENT_CLUSTER_RESOURCE_MOVED, m_id)
-                     .param(_T("resourceId"), m_pResourceList[k].dwId)
-                     .param(_T("resourceName"), m_pResourceList[k].szName)
-                     .param(_T("previousOwnerNodeId"), m_pResourceList[k].dwCurrOwner)
+                     .param(_T("resourceId"), resource->dwId)
+                     .param(_T("resourceName"), resource->szName)
+                     .param(_T("previousOwnerNodeId"), resource->dwCurrOwner)
                      .param(_T("previousOwnerNodeName"), (prevOwner != nullptr) ? prevOwner->getName() : _T("<unknown>"))
-                     .param(_T("newOwnerNodeId"), detectedOwner[k])
+                     .param(_T("newOwnerNodeId"), r->owner)
                      .param(_T("newOwnerNodeName"), (newOwner != nullptr) ? newOwner->getName() : _T("<unknown>"))
                      .post();
                }
-               m_pResourceList[k].dwCurrOwner = detectedOwner[k];
+               resource->dwCurrOwner = r->owner;
                modified |= MODIFY_CLUSTER_RESOURCES;
             }
          }
          else
          {
             // Resource not found on any node
-            if (m_pResourceList[k].dwCurrOwner != 0)
+            if (resource->dwCurrOwner != 0)
             {
-               shared_ptr<NetObj> prevOwner = FindObjectById(m_pResourceList[k].dwCurrOwner);
+               shared_ptr<NetObj> prevOwner = FindObjectById(resource->dwCurrOwner);
                EventBuilder(EVENT_CLUSTER_RESOURCE_DOWN, m_id)
-                  .param(_T("resourceId"), m_pResourceList[k].dwId)
-                  .param(_T("resourceName"), m_pResourceList[k].szName)
-                  .param(_T("lastOwnerNodeId"), m_pResourceList[k].dwCurrOwner)
+                  .param(_T("resourceId"), resource->dwId)
+                  .param(_T("resourceName"), resource->szName)
+                  .param(_T("lastOwnerNodeId"), resource->dwCurrOwner)
                   .param(_T("lastOwnerNodeName"), (prevOwner != nullptr) ? prevOwner->getName() : _T("<unknown>"))
                   .post();
-               m_pResourceList[k].dwCurrOwner = 0;
+               resource->dwCurrOwner = 0;
                modified |= MODIFY_CLUSTER_RESOURCES;
             }
          }
       }
       unlockProperties();
-      MemFreeLocal(detectedOwner);
-      MemFreeLocal(ambiguousResource);
 	}
 
    // Execute hook script
