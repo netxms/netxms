@@ -24,6 +24,27 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.45 to 71.46
+ */
+static bool H_UpgradeFromV45()
+{
+   CHK_EXEC(CreateConfigParam(L"Client.LoginTimeout", L"180",
+         L"Time from establishing TCP connection to successful login after which client session is closed. Value of 0 disables this timeout.",
+         L"seconds", 'I', true, false, false, false));
+   CHK_EXEC(CreateConfigParam(L"Client.MaxUnauthenticatedSessions", L"128",
+         L"Maximum number of client sessions that are not logged in. New connections are refused when this number is reached. Value of 0 disables this limit.",
+         L"sessions", 'I', true, false, false, false));
+   CHK_EXEC(CreateConfigParam(L"Client.MaxUnauthenticatedSessionsPerAddress", L"32",
+         L"Maximum number of client sessions from one IP address that are not logged in. New connections from that address are refused when this number is reached. All web console users connect from the address of the web server. Value of 0 disables this limit.",
+         L"sessions", 'I', true, false, false, false));
+   CHK_EXEC(CreateConfigParam(L"Server.Security.PasswordHash.MaxConcurrentVerifications", L"0",
+         L"Maximum number of password verifications for user login that run at the same time. Login that cannot get free slot within 10 seconds is refused. Value of 0 sets limit to number of processors (at least 4).",
+         nullptr, 'I', true, false, false, false));
+   CHK_EXEC(SetMinorSchemaVersion(46));
+   return true;
+}
+
+/**
  * Upgrade from 71.44 to 71.45
  */
 static bool H_UpgradeFromV44()
@@ -1414,6 +1435,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 45, 71, 46, H_UpgradeFromV45 },
    { 44, 71, 45, H_UpgradeFromV44 },
    { 43, 71, 44, H_UpgradeFromV43 },
    { 42, 71, 43, H_UpgradeFromV42 },

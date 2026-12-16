@@ -46,6 +46,7 @@ extern char g_auditLogKey[];
 extern int32_t g_maxClientSessions;
 extern uint64_t g_maxClientMessageSize;
 extern uint32_t g_clientFirstPacketTimeout;
+extern uint32_t g_clientLoginTimeout;
 
 void UpdateAlarmExpirationTimes();
 void WakeupActiveDiscoveryThread();
@@ -859,6 +860,11 @@ static void OnConfigVariableChange(bool isCLOB, const TCHAR *name, const TCHAR *
       if (g_clientFirstPacketTimeout < 100)
          g_clientFirstPacketTimeout = 100;
       nxlog_debug_tag(L"client.session", 2, L"Client first packet timeout set to %u milliseconds", g_clientFirstPacketTimeout);
+   }
+   else if (!wcscmp(name, L"Client.LoginTimeout"))
+   {
+      g_clientLoginTimeout = std::min(ConvertToUint32(value, 180), static_cast<uint32_t>(86400));
+      nxlog_debug_tag(L"client.session", 2, L"Client login timeout set to %u seconds", g_clientLoginTimeout);
    }
    else if (!wcscmp(name, L"DataCollection.DefaultDCIPollingInterval"))
    {

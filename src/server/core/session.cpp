@@ -152,6 +152,11 @@ uint64_t g_maxClientMessageSize = 4 * 1024 * 1024; // 4MB
 uint32_t g_clientFirstPacketTimeout = 2000;
 
 /**
+ * Time (in seconds) from connection to successful login after which session is terminated (0 to disable)
+ */
+uint32_t g_clientLoginTimeout = 180;
+
+/**
  * Client session console constructor
  */
 ClientSessionConsole::ClientSessionConsole(ClientSession *session, uint16_t msgCode)
@@ -195,8 +200,18 @@ void ClientSession::socketPollerCallback(BackgroundSocketPollResult pollResult, 
       session->readSocketAndWait();
       return;
    }
-   if (!(session->getFlags() & CSF_TERMINATE_REQUESTED))
-      session->debugPrintf(5, _T("Socket poll error (%d)"), static_cast<int>(pollResult));
+   if (session->getFlags() & CSF_TERMINATE_REQUESTED)
+   {
+      ThreadPoolExecute(g_clientThreadPool, terminate, session);
+      return;
+   }
+   if ((pollResult == BackgroundSocketPollResult::TIMEOUT) && session->m_loginDeadlinePoll)
+   {
+      // Login deadline reached, or session logged in while waiting with shorter timeout
+      session->waitForSocketData();
+      return;
+   }
+   session->debugPrintf(5, _T("Socket poll error (%d)"), static_cast<int>(pollResult));
    ThreadPoolExecute(g_clientThreadPool, terminate, session);
 }
 
@@ -243,6 +258,7 @@ ClientSession::ClientSession(SOCKET hSocket, const InetAddress& addr) : m_downlo
    m_encryptionRqId = 0;
    m_sessionKeyMessage = nullptr;
    m_socketReadSuspended = false;
+   m_loginDeadlinePoll = false;
 	m_console = nullptr;
    m_loginTime = time(nullptr);
    m_soundFileTypes.add(_T("wav"));
@@ -456,11 +472,34 @@ void ClientSession::readSocketAndWait()
       }
       if (!(getFlags() & CSF_TERMINATE_REQUESTED))
       {
-         m_socketPoller->poller.poll(m_socket, 900000, socketPollerCallback, this);
+         waitForSocketData();
          return;
       }
    }
    ThreadPoolExecute(g_clientThreadPool, terminate, this);
+}
+
+/**
+ * Wait for more data from socket. Session that is not logged in within login timeout is terminated.
+ */
+void ClientSession::waitForSocketData()
+{
+   uint32_t timeout = 900000;
+   m_loginDeadlinePoll = false;
+   uint32_t loginTimeout = g_clientLoginTimeout;
+   if (!isAuthenticated() && (loginTimeout > 0))
+   {
+      time_t elapsed = time(nullptr) - m_loginTime;
+      if (elapsed >= static_cast<time_t>(loginTimeout))
+      {
+         debugPrintf(4, L"Session not logged in within %u seconds", loginTimeout);
+         ThreadPoolExecute(g_clientThreadPool, terminate, this);
+         return;
+      }
+      timeout = std::min(timeout, (loginTimeout - static_cast<uint32_t>(elapsed)) * 1000);
+      m_loginDeadlinePoll = true;
+   }
+   m_socketPoller->poller.poll(m_socket, timeout, socketPollerCallback, this);
 }
 
 /**

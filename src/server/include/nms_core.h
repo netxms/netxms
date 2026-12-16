@@ -624,6 +624,7 @@ private:
    NXCPMessage *m_sessionKeyMessage;
    Condition m_condEncryptionSetup;
    bool m_socketReadSuspended;      // Accessed only by thread reading from socket (socket poller or encryption setup thread)
+   bool m_loginDeadlinePoll;        // Socket poll timeout is set to login deadline; accessed only by thread reading from socket
 	ClientSessionConsole *m_console;			// Server console context
 	StringList m_soundFileTypes;
 	SharedPointerIndex<AgentFileTransfer> m_agentFileTransfers;
@@ -656,6 +657,7 @@ private:
 
    bool readSocket();
    void readSocketAndWait();
+   void waitForSocketData();
    MessageReceiverResult readMessage(bool allowSocketRead);
    void finalize();
 
@@ -1173,6 +1175,7 @@ public:
    }
 	int getClientType() const { return m_clientType; }
    time_t getLoginTime() const { return m_loginTime; }
+   const InetAddress& getClientAddress() const { return m_clientAddr; }
    bool isSubscribedTo(const wchar_t *channel) const;
    bool isDataCollectionConfigurationOpen(uint32_t objectId) const { return m_openDataCollectionConfigurations.contains(objectId); }
 

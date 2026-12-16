@@ -25,6 +25,7 @@
 #include <nxai.h>
 #include <atomic>
 #include <set>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -446,6 +447,31 @@ void SaveUsers(DB_HANDLE hdb, uint32_t watchdogId)
 }
 
 /**
+ * Number of password verifications for user authentication running now
+ */
+static std::atomic<int32_t> s_activePasswordVerifications(0);
+
+/**
+ * Take slot for password verification. Number of concurrent verifications is limited because each one
+ * may use significant amount of memory (Argon2id memory cost). Waits up to 10 seconds for free slot.
+ */
+static bool AcquirePasswordVerificationSlot()
+{
+   int32_t limit = ConfigReadInt(L"Server.Security.PasswordHash.MaxConcurrentVerifications", 0);
+   if (limit <= 0)
+      limit = static_cast<int32_t>(std::max(4u, std::thread::hardware_concurrency()));
+   for(int i = 0;; i++)
+   {
+      if (++s_activePasswordVerifications <= limit)
+         return true;
+      s_activePasswordVerifications--;
+      if (i == 20)
+         return false;
+      ThreadSleepMs(500);
+   }
+}
+
+/**
  * Authenticate user
  * Checks if provided login name and password are correct, and returns RCC_SUCCESS
  * on success and appropriate RCC otherwise. On success authentication, user's ID is stored
@@ -457,6 +483,8 @@ void SaveUsers(DB_HANDLE hdb, uint32_t watchdogId)
  * completed. Number of grace logins returned in graceLogins does not include that pending spend.
  * If radiusChallengeData is not nullptr, RADIUS Access-Challenge is handled: the function will
  * return RCC_RADIUS_ACCESS_CHALLENGE and populate radiusChallengeData for subsequent challenge-response.
+ * Returns RCC_TIMEOUT if local password could not be verified because too many verifications are running;
+ * such attempt is not counted as authentication failure.
  */
 uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLen, void *pCert,
          BYTE *pChallenge, uint32_t *pdwId, uint64_t *pdwSystemRights, bool *pbChangePasswd, bool *pbIntruderLockout,
@@ -515,7 +543,14 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
          case UserAuthenticationMethod::LOCAL:
             if (sigLen == 0)
             {
+               if (!AcquirePasswordVerificationSlot())
+               {
+                  nxlog_debug_tag(DEBUG_TAG, 4, L"Too many concurrent password verifications - authentication of user \"%s\" refused", user->getName());
+                  delete user;
+                  return RCC_TIMEOUT;
+               }
                passwordValid = user->validatePassword(password, &rehash);
+               s_activePasswordVerifications--;
             }
             else
             {

@@ -80,6 +80,7 @@ extern ThreadPool *g_discoveryThreadPool;
 extern Config g_serverConfig;
 
 extern uint32_t g_clientFirstPacketTimeout;
+extern uint32_t g_clientLoginTimeout;
 
 void InitClientListeners();
 void InitMobileDeviceListeners();
@@ -811,6 +812,9 @@ static void LoadGlobalConfig()
    if (g_clientFirstPacketTimeout < 100)
       g_clientFirstPacketTimeout = 100;
    nxlog_debug_tag(_T("client.session"), 2, _T("Client first packet timeout set to %u milliseconds"), g_clientFirstPacketTimeout);
+
+   g_clientLoginTimeout = std::min(ConfigReadULong(L"Client.LoginTimeout", 180), static_cast<uint32_t>(86400));
+   nxlog_debug_tag(L"client.session", 2, L"Client login timeout set to %u seconds", g_clientLoginTimeout);
 }
 
 /**

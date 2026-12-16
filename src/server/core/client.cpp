@@ -47,13 +47,49 @@ static ObjectArray<BackgroundSocketPollerHandle> s_pollers(8, 8, Ownership::True
 static uint32_t s_maxClientSessionsPerPoller = std::min(256, SOCKET_POLLER_MAX_SOCKETS - 1);
 
 /**
- * Register new session in list
+ * Count sessions that are not logged in, in total and from given address. Must be called with session list lock held.
+ */
+static void CountUnauthenticatedSessions(const InetAddress& addr, int32_t *total, int32_t *fromAddress)
+{
+   auto it = s_sessions.begin();
+   while(it.hasNext())
+   {
+      ClientSession *session = it.next();
+      if (session->isAuthenticated())
+         continue;
+      (*total)++;
+      if (session->getClientAddress().equals(addr))
+         (*fromAddress)++;
+   }
+}
+
+/**
+ * Register new session in list. Limits for sessions that are not logged in yet are checked
+ * as well (0 means no limit).
  */
 static bool RegisterClientSession(ClientSession *session)
 {
-   bool success;
+   int32_t maxUnauthenticated = ConfigReadInt(L"Client.MaxUnauthenticatedSessions", 128);
+   int32_t maxUnauthenticatedPerAddress = ConfigReadInt(L"Client.MaxUnauthenticatedSessionsPerAddress", 32);
+
+   const wchar_t *failureReason = nullptr;
    s_sessionListLock.writeLock();
-   if (s_freePos < static_cast<size_t>(g_maxClientSessions))
+   int32_t unauthenticated = 0, unauthenticatedFromAddress = 0;
+   if ((maxUnauthenticated > 0) || (maxUnauthenticatedPerAddress > 0))
+      CountUnauthenticatedSessions(session->getClientAddress(), &unauthenticated, &unauthenticatedFromAddress);
+   if (s_freePos >= static_cast<size_t>(g_maxClientSessions))
+   {
+      failureReason = L"too many client sessions open";
+   }
+   else if ((maxUnauthenticated > 0) && (unauthenticated >= maxUnauthenticated))
+   {
+      failureReason = L"too many client sessions not logged in";
+   }
+   else if ((maxUnauthenticatedPerAddress > 0) && (unauthenticatedFromAddress >= maxUnauthenticatedPerAddress))
+   {
+      failureReason = L"too many client sessions not logged in from this address";
+   }
+   else
    {
       // Select socket poller
       BackgroundSocketPollerHandle *sp = nullptr;
@@ -77,20 +113,16 @@ static bool RegisterClientSession(ClientSession *session)
 
       session->setId(s_freeList[s_freePos++]);
       s_sessions.set(session->getId(), session);
-      success = true;
-   }
-   else
-   {
-      success = false;
    }
    s_sessionListLock.unlock();
 
-   if (success)
-      nxlog_debug_tag(DEBUG_TAG, 3, _T("Client session with ID %d registered"), session->getId());
+   // Log only after releasing session list lock: server log messages can be forwarded to client sessions
+   if (failureReason == nullptr)
+      nxlog_debug_tag(DEBUG_TAG, 3, L"Client session with ID %d registered", session->getId());
    else
-      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Too many client sessions open - unable to accept new client connection"));
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Unable to accept new client connection from %s (%s)", session->getClientAddress().toString().cstr(), failureReason);
 
-   return success;
+   return failureReason == nullptr;
 }
 
 /**
