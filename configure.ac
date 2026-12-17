@@ -1459,6 +1459,13 @@ fi
 AC_PROG_CC
 AC_PROG_CPP
 AC_PROG_CXX
+# autoconf 2.70 and later adds language level option to $CXX for Oracle Developer Studio;
+# remove it, because language level is selected below and $CXX is compared with "CC" in other checks
+case "$CXX" in
+	"CC -std="*)
+		CXX="CC"
+		;;
+esac
 if test "x$CXX" = "xg++"; then
 	AC_CHECK_PROG([GPLUSPLUS], [g++], [yes], [no])
 	if test "x$GPLUSPLUS" = "xno"; then
@@ -1728,7 +1735,7 @@ if test "x$ac_compiler_gnu" = "xyes" ; then
 	fi
 fi
 
-if test "x$CXX" = "xCC" -o "x$CXX" = "xCC -std=c++11" ; then
+if test "x$CXX" = "xCC" ; then
 	SQLFLAGS="-Qn"
 	CPPFLAGS="$CPPFLAGS -mt"
 	CXXFLAGS="$CXXFLAGS -erroff=badargtype2w,wbadinit,wbadlkginit -errwarn=voidretw"
@@ -1792,7 +1799,6 @@ if test "x$CXX" = "xCC" -o "x$CXX" = "xCC -std=c++11" ; then
 			])
 	fi
 
-	# autoconf adds -std=c++11 to $CXX, option in flags overrides it
 	AC_CXX_CHECK_OPTION(-std=c++14)
 	AC_CXX_CHECK_OPTION(-features=no%except)
 	AC_LD_CHECK_OPTION(-xatomic=studio)
@@ -4529,7 +4535,7 @@ AM_CONDITIONAL([WITH_PRIVATE_EXTENSIONS], [test "x$WITH_PRIVATE_EXTENSIONS" = "x
 #--------------------------------------------------------------------
 
 COMPILER_VERSION=""
-if test "$CXX" = "CC" -o "$CXX" = "CC -std=c++11" ; then
+if test "$CXX" = "CC" ; then
 	v=`$CXX -V 2>&1 | head -1`
 	if test $? = 0; then
 		COMPILER_VERSION="$v"
