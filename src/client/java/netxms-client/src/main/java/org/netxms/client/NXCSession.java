@@ -402,7 +402,7 @@ public class NXCSession
    private boolean twoFASetupRequired;
    private int twoFAGraceLogins;
    private int challengeTimeout = 0;
-   private String authenticationToken = null;
+   private volatile String authenticationToken = null;
 
    // Internal communication data
    private Socket socket = null;
@@ -2991,6 +2991,17 @@ public class NXCSession
       ouiCache = new OUICache(this);
 
       logger.info("Succesfully logged in, userId=" + userId);
+   }
+
+   /**
+    * Get current ephemeral authentication token of this session. It is issued by server at login and replaced on each call to
+    * {@link #requestAuthenticationToken()}, and can be used to login again without user's password while it is valid.
+    *
+    * @return current authentication token or null if server did not provide one
+    */
+   public String getAuthenticationToken()
+   {
+      return authenticationToken;
    }
 
    /**
