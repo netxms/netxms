@@ -242,6 +242,7 @@ void NXSL_Array::insert(int index, NXSL_Value *value)
    for(int i = position; i < m_size; i++)
       m_data[i].index++;
    insertAtPosition(position, index, value);
+   value->onVariableSet();
 }
 
 /**
@@ -324,8 +325,13 @@ int NXSL_Array::callMethod(const NXSL_Identifier& name, int argc, NXSL_Value **a
       int index = argv[0]->getValueAsInt32();
       NXSL_Array *a = argv[1]->getValueAsArray();
       int size = a->size();
+
+      // Source can be this array, so get all values before first insert
+      Buffer<NXSL_Value*, 512> values(size);
       for(int i = 0; i < size; i++)
-         insert(index++, m_vm->createValue(a->getByPosition(i)));
+         values[i] = m_vm->createValue(a->getByPosition(i));
+      for(int i = 0; i < size; i++)
+         insert(index++, values[i]);
       *result = m_vm->createValue(getMaxIndex());
    }
    else if (!strcmp(name.value, "join"))

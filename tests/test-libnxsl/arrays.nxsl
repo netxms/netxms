@@ -179,6 +179,42 @@ assert(a15[2] == null);
 assert(a15[2147483646] == null);
 assert(a15.join(",") == "min,minus five,zero,one,max");
 
+// Arrays and hash maps added to array are independent from original values
+a16 = [0];
+b = [1, 2];
+c = {"x": 1};
+a16.insert(0, b);
+a16.insert(1, c);
+a16.insertAll(2, [b, c]);
+a16.append(b);
+b.append(3);
+b[0] = 99;
+c["y"] = 2;
+assert(a16.size == 6);
+for(i : [0, 2, 5])
+   assert(a16[i].join(",") == "1,2");
+for(i : [1, 3])
+   assert(a16[i].size == 1);
+assert(b.join(",") == "99,2,3");
+assert(c.size == 2);
+
+// Array can be inserted into itself
+a17 = [1, 2, 3];
+a17.insertAll(0, a17);
+assert(a17.join(",") == "1,2,3,1,2,3");
+a17.insertAll(1, a17);
+assert(a17.join(",") == "1,1,2,3,1,2,3,2,3,1,2,3");
+a17 = [1, 2, 3];
+a17.insertAll(3, a17);
+assert(a17.join(",") == "1,2,3,1,2,3");
+a17 = [];
+for(i = 0; i < 100; i++)
+   a17.append(i);
+a17.insertAll(50, a17);
+assert(a17.size == 200);
+for(i = 0; i < 200; i++)
+   assert(a17[i] == ((i < 50) ? i : ((i < 150) ? i - 50 : i - 100)));
+
 // join() and ArrayToString() put separator between elements, including empty ones
 assert(["", "a", "b"].join(",") == ",a,b");
 assert(["", "", "b"].join(",") == ",,b");
