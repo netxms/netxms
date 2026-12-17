@@ -1276,25 +1276,26 @@ static void CreateAISkillList()
             F_UpdateDashboard),
          AITool(
             "add-dashboard-element",
-            "Append a configured element to a dashboard. References to non-existent or inaccessible objects/DCIs are rejected and the element is not added.",
+            "Add a configured element to a dashboard. References to non-existent or inaccessible objects/DCIs are rejected and the element is not added.",
             {
                { "dashboard", "name or ID of the dashboard (mandatory)" },
                { "type", "element type name as returned by list-dashboard-element-types (mandatory)" },
                { "config", "element configuration as a JSON object matching the type's schema (mandatory)", "object" },
-               { "width", "layout width intent: full, half, third, or quarter (default full)" },
+               { "width", "layout width: full, half, third, quarter, or number of dashboard columns to span (for example 2); default is full" },
                { "height", "optional fixed element height in pixels", "integer" },
-               { "grabVerticalSpace", "whether the element grabs extra vertical space (default true); set false for labels so they take only their natural height", "boolean" }
+               { "grabVerticalSpace", "whether the element grabs extra vertical space (default true); set false for labels so they take only their natural height", "boolean" },
+               { "position", "optional zero-based position in the element list (default is to add to the end)", "integer" }
             },
             F_AddDashboardElement),
          AITool(
             "update-dashboard-element",
-            "Replace the configuration (and optionally the layout) of an existing element identified by its GUID. The supplied configuration replaces the existing one completely, so start from the current configuration returned by get-dashboard and keep the fields that should not change.",
+            "Update configuration and/or layout of an existing element identified by its GUID. Only the properties supplied are changed; omitted ones are left as-is. Returns the updated element.",
             {
                { "dashboard", "name or ID of the dashboard (mandatory)" },
                { "guid", "GUID of the element to update (mandatory)" },
-               { "config", "complete new element configuration as a JSON object matching the type's schema (mandatory)", "object" },
-               { "width", "optional new layout width intent: full, half, third, or quarter" },
-               { "height", "optional new fixed element height in pixels", "integer" },
+               { "config", "JSON object with configuration fields to change, matching the type's schema (optional). Omitted fields keep their values, null resets a field to its default, an array (for example elements or dciList) replaces the existing array completely. Title fields (title, titleForeground, titleBackground, titleFontSize, titleFontName) can be changed for any element type", "object" },
+               { "width", "optional new layout width: full, half, third, quarter, or number of dashboard columns to span (for example 2)" },
+               { "height", "optional new fixed element height in pixels, -1 to remove fixed height", "integer" },
                { "grabVerticalSpace", "optional: whether the element grabs extra vertical space; set false for labels so they take only their natural height", "boolean" }
             },
             F_UpdateDashboardElement),

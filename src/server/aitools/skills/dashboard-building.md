@@ -43,6 +43,9 @@ skill maps it to the dashboard's column count:
 - `third` — span a third of the columns
 - `quarter` — span a quarter of the columns
 
+When the user asks for a width that none of these can express (for example two columns of
+three), pass the number of columns as `width` instead.
+
 Optionally pass `height` (pixels) for a fixed element height; otherwise the element grows
 to fill available vertical space. If a width intent would exceed the dashboard's column
 count it is reduced to fit, and the adjustment is reported back in the `notes` field of
@@ -109,15 +112,24 @@ position. Moving an element changes its order but preserves its GUID.
 
 ## Changing existing elements
 
-`update-dashboard-element` **replaces the whole configuration** of the element. To change an
-existing element, take its current `config` from `get-dashboard`, modify only what the user
-asked for, and send back the complete result. Keep fields you do not recognize.
+`update-dashboard-element` changes **only what you pass**:
 
-Each element returned by `get-dashboard` has a `typeName` and an `updateSupported` flag. Call
-`describe-dashboard-element-type` with that type name to learn the configuration fields. When
-`updateSupported` is `false`, the element can be moved or removed but not updated: tell the
-user that it has to be changed in the management console. Do not add an element of a different
-type as a substitute.
+- `config` contains just the fields to change. Omitted fields keep their values; `null` resets
+  a field to its default. Omit `config` completely when only the layout changes.
+- `width`, `height`, and `grabVerticalSpace` are independent of each other: changing one does
+  not affect the others. Pass `height` -1 to remove a fixed height.
+- **Arrays are replaced as a whole.** To add, change, or remove an entry of `elements` or
+  `dciList`, take the current array from `get-dashboard`, edit it, and send the complete array
+  back. Keep the other entries exactly as they were, including fields you do not recognize.
+
+The result contains the updated element; check it instead of reading the dashboard again.
+
+Each element returned by `get-dashboard` has a `typeName` and a `configUpdateSupported` flag.
+Call `describe-dashboard-element-type` with that type name to learn the configuration fields.
+When `configUpdateSupported` is `false`, only the layout and the title fields (see **Titles and
+styling**) can be updated, and the element can be moved or removed. Tell the user that the rest
+of its configuration has to be changed in the management console. Do not add an element of a
+different type as a substitute.
 
 Object ID `4294967295` in a configuration means the dashboard context object (the object the
 dashboard is opened for). It is a valid reference; keep it unless the user asks to change it.
@@ -131,6 +143,9 @@ The skill validates before changing anything:
   that the user cannot read) are rejected with a descriptive error; the element is not added.
   Re-resolve the correct ID and retry — do not remove the reference to force it through.
 - **Out-of-range layout width** is clamped to fit and reported in `notes`.
+- **Updates** are validated as a whole: the element configuration with your changes applied must
+  be valid, otherwise nothing is changed. Layout and title changes do not depend on the rest of
+  the configuration.
 
 When a reference cannot be resolved, tell the user what is missing rather than fabricating
 an ID or silently dropping the metric.

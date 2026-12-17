@@ -453,10 +453,11 @@ void DashboardBase::setColumnCount(int columns)
 }
 
 /**
- * Append new element to dashboard (used by AI assistant dashboard-building skill).
+ * Add new element to dashboard at given position (used by AI assistant dashboard-building skill). Element is added to the end
+ * of the list if position is negative or beyond the end of the list.
  * Takes ownership of provided data and layout JSON documents. Returns GUID of created element.
  */
-uuid DashboardBase::addElement(int type, json_t *data, json_t *layout)
+uuid DashboardBase::addElement(int type, json_t *data, json_t *layout, int position)
 {
    DashboardElement *e = new DashboardElement();
    e->m_type = type;
@@ -465,7 +466,10 @@ uuid DashboardBase::addElement(int type, json_t *data, json_t *layout)
    uuid guid = e->m_guid;
 
    lockProperties();
-   m_elements.add(e);
+   if ((position >= 0) && (position < m_elements.size()))
+      m_elements.insert(position, e);
+   else
+      m_elements.add(e);
    updateObjectAndDciList(e);
    unlockProperties();
 
@@ -474,11 +478,27 @@ uuid DashboardBase::addElement(int type, json_t *data, json_t *layout)
 }
 
 /**
- * Replace configuration and layout of an existing element identified by GUID (used by AI assistant dashboard-building skill).
- * Takes ownership of provided data and layout JSON documents. If layout is nullptr, existing layout is preserved.
- * Returns true if element was found and updated.
+ * Apply merge patch to JSON document of dashboard element
  */
-bool DashboardBase::updateElement(const uuid& guid, json_t *data, json_t *layout)
+static void PatchElementDocument(json_t **document, json_t *changes)
+{
+   if (changes == nullptr)
+      return;
+
+   if (!json_is_object(*document))
+   {
+      json_decref(*document);
+      *document = json_object();
+   }
+   json_object_merge_patch(*document, changes);
+}
+
+/**
+ * Update configuration and layout of an existing element identified by GUID (used by AI assistant dashboard-building skill).
+ * Changes are applied as JSON merge patch; either document can be nullptr if corresponding part should not be changed.
+ * Ownership of provided JSON documents remains with the caller. Returns true if element was found and updated.
+ */
+bool DashboardBase::updateElement(const uuid& guid, json_t *dataChanges, json_t *layoutChanges)
 {
    bool updated = false;
    lockProperties();
@@ -487,13 +507,8 @@ bool DashboardBase::updateElement(const uuid& guid, json_t *data, json_t *layout
       DashboardElement *e = m_elements.get(i);
       if (e->m_guid.equals(guid))
       {
-         json_decref(e->m_data);
-         e->m_data = data;
-         if (layout != nullptr)
-         {
-            json_decref(e->m_layout);
-            e->m_layout = layout;
-         }
+         PatchElementDocument(&e->m_data, dataChanges);
+         PatchElementDocument(&e->m_layout, layoutChanges);
          m_objectSet.clear();
          m_dciSet.clear();
          for(int j = 0; j < m_elements.size(); j++)
@@ -506,12 +521,6 @@ bool DashboardBase::updateElement(const uuid& guid, json_t *data, json_t *layout
 
    if (updated)
       setModified(MODIFY_OTHER);
-   else
-      json_decref(data);   // element not found - caller passed ownership, release here
-
-   if (!updated && (layout != nullptr))
-      json_decref(layout);
-
    return updated;
 }
 

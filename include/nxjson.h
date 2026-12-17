@@ -338,6 +338,13 @@ json_t LIBNETXMS_EXPORTABLE *json_object_get_array_ex(json_t *object, const char
 json_t LIBNETXMS_EXPORTABLE *json_object_get_object_ex(json_t *object, const char *tag);
 
 /**
+ * Apply JSON merge patch (RFC 7396) to an object: properties set to null in the patch are removed, nested objects are merged
+ * recursively, all other values (arrays included) replace existing ones. Properties missing from the patch are not changed.
+ * Values are copied, so resulting object does not share any element with the patch.
+ */
+void LIBNETXMS_EXPORTABLE json_object_merge_patch(json_t *object, json_t *patch);
+
+/**
  * Get element from object by path (separated by /)
  */
 json_t LIBNETXMS_EXPORTABLE *json_object_get_by_path_a(json_t *root, const char *path);

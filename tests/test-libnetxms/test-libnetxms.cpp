@@ -52,6 +52,7 @@ void TestSHA1();
 void TestDES();
 void TestDESCBC();
 void TestDecryptPassword();
+void TestJsonMergePatch();
 void TestMarkdown();
 void TestScheduleFields();
 void TestScheduleDayOfWeek();
@@ -4160,6 +4161,7 @@ int main(int argc, char *argv[])
    TestDES();
    TestDESCBC();
    TestDecryptPassword();
+   TestJsonMergePatch();
    TestMarkdown();
    TestScheduleFields();
    TestScheduleDayOfWeek();

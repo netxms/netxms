@@ -305,7 +305,7 @@ static const ElementTypeDescriptor *FindElementTypeDescriptorByCode(int typeCode
 }
 
 /**
- * Get name of any dashboard element type, including types without descriptor (those cannot be added or updated by the assistant).
+ * Get name of any dashboard element type, including types without descriptor (those cannot be added by the assistant).
  * Returns nullptr if type code is unknown.
  */
 static const char *GetElementTypeName(int typeCode)
@@ -448,7 +448,10 @@ static json_t *ExtractConfigObject(json_t *arguments, const char *key)
    {
       json_error_t error;
       json_t *parsed = json_loads(json_string_value(config), 0, &error);
-      return (parsed != nullptr && json_is_object(parsed)) ? parsed : nullptr;
+      if (json_is_object(parsed))
+         return parsed;
+      json_decref(parsed);
+      return nullptr;
    }
    if (json_is_object(config))
       return json_deep_copy(config);
@@ -483,6 +486,37 @@ static std::string ValidateRequiredFields(const ElementTypeDescriptor& d, json_t
          return std::string("Missing required configuration field \"") + f.key + "\" for element type \"" + d.name + "\"";
    }
    return std::string();
+}
+
+/**
+ * Check if given configuration changes are limited to optional common title fields. Such changes can be applied to element of
+ * any type (descriptor is nullptr if element type has none) without knowing or validating the rest of its configuration.
+ */
+static bool IsTitleOnlyChange(const ElementTypeDescriptor *d, json_t *changes)
+{
+   const char *key;
+   json_t *value;
+   json_object_foreach(changes, key, value)
+   {
+      bool titleField = !strcmp(key, "title");
+      for(const ElementFieldSchema& f : s_commonTitleStyleFields)
+      {
+         if (!strcmp(key, f.key))
+            titleField = true;
+      }
+      if (!titleField)
+         return false;
+
+      if (d != nullptr)
+      {
+         for(const ElementFieldSchema& f : d->fields)
+         {
+            if (f.required && !strcmp(key, f.key))
+               return false;
+         }
+      }
+   }
+   return true;
 }
 
 /**
@@ -617,45 +651,120 @@ static std::string ValidateReferences(json_t *node, uint32_t userId)
 }
 
 /**
- * Build element layout JSON from width/height intent. Horizontal span is clamped to dashboard column count.
- * Any clamping is appended to the notes buffer.
+ * Check if optional tool argument is provided (some models send null or empty string for omitted arguments)
  */
-static json_t *BuildLayout(json_t *arguments, int numColumns, StringBuffer& notes)
+static bool IsArgumentProvided(json_t *arguments, const char *name)
 {
-   const char *width = json_object_get_string_utf8(arguments, "width", "full");
+   json_t *value = json_object_get(arguments, name);
+   if (json_is_string(value))
+      return json_string_value(value)[0] != 0;
+   return (value != nullptr) && !json_is_null(value);
+}
 
-   int span;
-   if (!stricmp(width, "full"))
-      span = numColumns;
-   else if (!stricmp(width, "half"))
-      span = numColumns / 2;
-   else if (!stricmp(width, "third"))
-      span = numColumns / 3;
-   else if (!stricmp(width, "quarter"))
-      span = numColumns / 4;
-   else
-      span = numColumns;
+/**
+ * Build JSON document with layout properties provided in tool arguments (empty if there are none). Width can be given as an
+ * intent (full, half, third, quarter) or as a number of dashboard columns. Horizontal span is clamped to dashboard column count,
+ * and any clamping is appended to the notes buffer. Returns nullptr and sets error text if layout arguments are invalid.
+ */
+static json_t *ParseLayoutArguments(json_t *arguments, int numColumns, StringBuffer *notes, std::string *errorOut)
+{
+   json_t *layout = json_object();
 
-   if (span < 1)
-      span = 1;
-   if (span > numColumns)
+   if (IsArgumentProvided(arguments, "width"))
    {
-      notes.append(L"width reduced to dashboard column count; ");
-      span = numColumns;
+      json_t *width = json_object_get(arguments, "width");
+      const char *text = json_is_string(width) ? json_string_value(width) : "";
+      int span;
+      if (!stricmp(text, "full"))
+      {
+         span = numColumns;
+      }
+      else if (!stricmp(text, "half"))
+      {
+         span = std::max(numColumns / 2, 1);
+      }
+      else if (!stricmp(text, "third"))
+      {
+         span = std::max(numColumns / 3, 1);
+      }
+      else if (!stricmp(text, "quarter"))
+      {
+         span = std::max(numColumns / 4, 1);
+      }
+      else
+      {
+         json_int_t columns = 0;
+         if (json_is_integer(width))
+         {
+            columns = json_integer_value(width);
+         }
+         else
+         {
+            char *eptr;
+            columns = strtol(text, &eptr, 10);
+            if (*eptr != 0)
+               columns = 0;
+         }
+         if (columns < 1)
+         {
+            json_decref(layout);
+            *errorOut = "Invalid width (should be full, half, third, quarter, or number of dashboard columns)";
+            return nullptr;
+         }
+         if (columns > numColumns)
+         {
+            notes->append(L"width reduced to dashboard column count; ");
+            columns = numColumns;
+         }
+         span = static_cast<int>(columns);
+      }
+      json_object_set_new(layout, "horizontalSpan", json_integer(span));
    }
 
-   int heightHint = json_object_get_int32(arguments, "height", -1);
-   if (heightHint <= 0)
-      heightHint = -1;
+   if (IsArgumentProvided(arguments, "height"))
+   {
+      int height = json_object_get_int32(arguments, "height", -1);
+      json_object_set_new(layout, "heightHint", json_integer((height > 0) ? height : -1));
+   }
 
-   bool grabVerticalSpace = json_object_get_boolean(arguments, "grabVerticalSpace", true);
+   if (IsArgumentProvided(arguments, "grabVerticalSpace"))
+      json_object_set_new(layout, "grabVerticalSpace", json_boolean(json_object_get_boolean(arguments, "grabVerticalSpace", true)));
 
-   json_t *layout = json_object();
-   json_object_set_new(layout, "horizontalSpan", json_integer(span));
-   json_object_set_new(layout, "verticalSpan", json_integer(1));
-   json_object_set_new(layout, "grabVerticalSpace", json_boolean(grabVerticalSpace));
-   json_object_set_new(layout, "heightHint", json_integer(heightHint));
    return layout;
+}
+
+/**
+ * Add type name to dashboard element document and indicate if its type-specific configuration can be updated
+ */
+static void AddElementTypeInformation(json_t *element)
+{
+   int typeCode = json_object_get_int32(element, "type");
+   const char *typeName = GetElementTypeName(typeCode);
+   if (typeName != nullptr)
+      json_object_set_new(element, "typeName", json_string(typeName));
+   json_object_set_new(element, "configUpdateSupported", json_boolean(FindElementTypeDescriptorByCode(typeCode) != nullptr));
+}
+
+/**
+ * Get dashboard element with given GUID as JSON document. Returns new reference or nullptr if there is no such element.
+ */
+static json_t *GetDashboardElement(Dashboard& dashboard, const uuid& guid)
+{
+   json_t *result = nullptr;
+   json_t *elements = dashboard.getElementsAsJson();
+   size_t i;
+   json_t *element;
+   json_array_foreach(elements, i, element)
+   {
+      if (json_object_get_uuid(element, "guid").equals(guid))
+      {
+         result = json_incref(element);
+         AddElementTypeInformation(result);
+         break;
+      }
+   }
+   json_decref(elements);
+   return result;
 }
 
 /**
@@ -789,17 +898,10 @@ AIToolResult F_GetDashboard(json_t *arguments, uint32_t userId)
 
    json_t *elements = dashboard->getElementsAsJson();
 
-   // Enrich each element with its type name and indicate if its configuration can be updated
    size_t i;
    json_t *element;
    json_array_foreach(elements, i, element)
-   {
-      int typeCode = json_object_get_int32(element, "type");
-      const char *typeName = GetElementTypeName(typeCode);
-      if (typeName != nullptr)
-         json_object_set_new(element, "typeName", json_string(typeName));
-      json_object_set_new(element, "updateSupported", json_boolean(FindElementTypeDescriptorByCode(typeCode) != nullptr));
-   }
+      AddElementTypeInformation(element);
 
    json_t *output = json_object();
    json_object_set_new(output, "id", json_integer(dashboard->getId()));
@@ -860,7 +962,7 @@ AIToolResult F_UpdateDashboard(json_t *arguments, uint32_t userId)
 }
 
 /**
- * Append an element to a dashboard
+ * Add an element to a dashboard
  */
 AIToolResult F_AddDashboardElement(json_t *arguments, uint32_t userId)
 {
@@ -873,28 +975,40 @@ AIToolResult F_AddDashboardElement(json_t *arguments, uint32_t userId)
    if (d == nullptr)
       return AIToolResult::error("Unknown element type. Use list-dashboard-element-types to enumerate supported types.");
 
+   int numColumns = dashboard->getColumnCount();
+   StringBuffer notes;
+   json_t *layoutArguments = ParseLayoutArguments(arguments, numColumns, &notes, &error);
+   if (layoutArguments == nullptr)
+      return AIToolResult::error(error);
+
    json_t *config = ExtractConfigObject(arguments, "config");
    if (config == nullptr)
       config = json_object();   // static elements may have empty configuration
 
-   std::string fieldError = ValidateRequiredFields(*d, config);
-   if (!fieldError.empty())
+   error = ValidateRequiredFields(*d, config);
+   if (error.empty())
+      error = ValidateReferences(config, userId);
+   if (!error.empty())
    {
       json_decref(config);
-      return AIToolResult::error(fieldError);
+      json_decref(layoutArguments);
+      return AIToolResult::error(error);
    }
 
-   std::string refError = ValidateReferences(config, userId);
-   if (!refError.empty())
-   {
-      json_decref(config);
-      return AIToolResult::error(refError);
-   }
+   json_t *layout = json_object();
+   json_object_set_new(layout, "horizontalSpan", json_integer(numColumns));
+   json_object_set_new(layout, "verticalSpan", json_integer(1));
+   json_object_set_new(layout, "grabVerticalSpace", json_true());
+   json_object_set_new(layout, "heightHint", json_integer(-1));
+   json_object_merge_patch(layout, layoutArguments);
+   json_decref(layoutArguments);
 
-   StringBuffer notes;
-   json_t *layout = BuildLayout(arguments, dashboard->getColumnCount(), notes);
+   uuid guid = dashboard->addElement(d->typeCode, config, layout, json_object_get_int32(arguments, "position", -1));
 
-   uuid guid = dashboard->addElement(d->typeCode, config, layout);
+   json_t *element = GetDashboardElement(*dashboard, guid);
+   WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, userId, nullptr, 0, dashboard->getId(), nullptr, element,
+      L"AI assistant added element of type \"%hs\" to dashboard \"%s\" [%u]", d->name, dashboard->getName(), dashboard->getId());
+   json_decref(element);
 
    json_t *output = json_object();
    json_object_set_new(output, "result", json_string("element added"));
@@ -905,7 +1019,7 @@ AIToolResult F_AddDashboardElement(json_t *arguments, uint32_t userId)
 }
 
 /**
- * Replace configuration of an existing element identified by GUID
+ * Update configuration and layout of an existing element identified by GUID. Only provided properties are changed.
  */
 AIToolResult F_UpdateDashboardElement(json_t *arguments, uint32_t userId)
 {
@@ -914,71 +1028,76 @@ AIToolResult F_UpdateDashboardElement(json_t *arguments, uint32_t userId)
    if (dashboard == nullptr)
       return AIToolResult::error(error);
 
-   uuid guid = uuid::parseA(json_object_get_string_utf8(arguments, "guid", ""));
+   uuid guid = json_object_get_uuid(arguments, "guid");
    if (guid.isNull())
       return AIToolResult::error("A valid element GUID must be provided");
 
-   json_t *config = ExtractConfigObject(arguments, "config");
-   if (config == nullptr)
-      return AIToolResult::error("A valid configuration object must be provided");
+   json_t *oldElement = GetDashboardElement(*dashboard, guid);
+   if (oldElement == nullptr)
+      return AIToolResult::error("Element with specified GUID not found on dashboard");
 
-   // Determine element type to validate required fields (look up current element type)
-   json_t *elements = dashboard->getElementsAsJson();
-   int typeCode = -1;
-   size_t i;
-   json_t *element;
-   json_array_foreach(elements, i, element)
+   json_t *configChanges = nullptr;
+   if (IsArgumentProvided(arguments, "config"))
    {
-      uuid elementGuid = uuid::parseA(json_object_get_string_utf8(element, "guid", ""));
-      if (elementGuid.equals(guid))
+      configChanges = ExtractConfigObject(arguments, "config");
+      if (configChanges == nullptr)
       {
-         typeCode = json_object_get_int32(element, "type");
-         break;
+         json_decref(oldElement);
+         return AIToolResult::error("Element configuration must be a JSON object");
       }
    }
-   json_decref(elements);
 
-   if (typeCode == -1)
-   {
-      json_decref(config);
-      return AIToolResult::error("Element with specified GUID not found on dashboard");
-   }
-
-   const ElementTypeDescriptor *d = FindElementTypeDescriptorByCode(typeCode);
-   if (d == nullptr)
-   {
-      json_decref(config);
-      const char *typeName = GetElementTypeName(typeCode);
-      return AIToolResult::error(std::string("Update is not supported for elements of type \"") + ((typeName != nullptr) ? typeName : "unknown") +
-         "\" (element can be moved or removed, but its configuration can only be changed in the management console)");
-   }
-
-   std::string fieldError = ValidateRequiredFields(*d, config);
-   if (!fieldError.empty())
-   {
-      json_decref(config);
-      return AIToolResult::error(fieldError);
-   }
-
-   std::string refError = ValidateReferences(config, userId);
-   if (!refError.empty())
-   {
-      json_decref(config);
-      return AIToolResult::error(refError);
-   }
-
-   // Optionally update layout if width/height provided
-   json_t *layout = nullptr;
    StringBuffer notes;
-   if ((json_object_get(arguments, "width") != nullptr) || (json_object_get(arguments, "height") != nullptr) ||
-       (json_object_get(arguments, "grabVerticalSpace") != nullptr))
-      layout = BuildLayout(arguments, dashboard->getColumnCount(), notes);
+   json_t *layoutChanges = ParseLayoutArguments(arguments, dashboard->getColumnCount(), &notes, &error);
+   if ((layoutChanges != nullptr) && (json_object_size(layoutChanges) == 0) && (json_object_size(configChanges) == 0))
+      error = "Nothing to update: provide changed configuration fields or layout properties";
 
-   if (!dashboard->updateElement(guid, config, layout))
-      return AIToolResult::error("Element with specified GUID not found on dashboard");
+   int typeCode = json_object_get_int32(oldElement, "type");
+   const ElementTypeDescriptor *d = FindElementTypeDescriptorByCode(typeCode);
+   if (error.empty() && !IsTitleOnlyChange(d, configChanges))
+   {
+      if (d != nullptr)
+      {
+         json_t *config = json_object();
+         json_object_merge_patch(config, json_object_get(oldElement, "config"));
+         json_object_merge_patch(config, configChanges);
+         error = ValidateRequiredFields(*d, config);
+         if (error.empty())
+            error = ValidateReferences(config, userId);
+         json_decref(config);
+      }
+      else
+      {
+         const char *typeName = GetElementTypeName(typeCode);
+         error = std::string("Only layout and title fields can be updated for elements of type \"") + ((typeName != nullptr) ? typeName : "unknown") +
+            "\" (the rest of element configuration can only be changed in the management console)";
+      }
+   }
+
+   json_t *newElement = nullptr;
+   if (error.empty())
+   {
+      if (dashboard->updateElement(guid, configChanges, layoutChanges))
+         newElement = GetDashboardElement(*dashboard, guid);
+      if (newElement == nullptr)
+         error = "Element with specified GUID not found on dashboard";
+   }
+   json_decref(configChanges);
+   json_decref(layoutChanges);
+
+   if (!error.empty())
+   {
+      json_decref(oldElement);
+      return AIToolResult::error(error);
+   }
+
+   WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, userId, nullptr, 0, dashboard->getId(), oldElement, newElement,
+      L"AI assistant updated element %s on dashboard \"%s\" [%u]", guid.toString().cstr(), dashboard->getName(), dashboard->getId());
+   json_decref(oldElement);
 
    json_t *output = json_object();
    json_object_set_new(output, "result", json_string("element updated"));
+   json_object_set_new(output, "element", newElement);
    if (!notes.isEmpty())
       json_object_set_new(output, "notes", json_string_t(notes));
    return JsonToString(output);
@@ -994,13 +1113,20 @@ AIToolResult F_RemoveDashboardElement(json_t *arguments, uint32_t userId)
    if (dashboard == nullptr)
       return AIToolResult::error(error);
 
-   uuid guid = uuid::parseA(json_object_get_string_utf8(arguments, "guid", ""));
+   uuid guid = json_object_get_uuid(arguments, "guid");
    if (guid.isNull())
       return AIToolResult::error("A valid element GUID must be provided");
 
+   json_t *element = GetDashboardElement(*dashboard, guid);
    if (!dashboard->removeElement(guid))
+   {
+      json_decref(element);
       return AIToolResult::error("Element with specified GUID not found on dashboard");
+   }
 
+   WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, userId, nullptr, 0, dashboard->getId(), element, nullptr,
+      L"AI assistant removed element %s from dashboard \"%s\" [%u]", guid.toString().cstr(), dashboard->getName(), dashboard->getId());
+   json_decref(element);
    return std::string("Element removed");
 }
 
@@ -1014,7 +1140,7 @@ AIToolResult F_MoveDashboardElement(json_t *arguments, uint32_t userId)
    if (dashboard == nullptr)
       return AIToolResult::error(error);
 
-   uuid guid = uuid::parseA(json_object_get_string_utf8(arguments, "guid", ""));
+   uuid guid = json_object_get_uuid(arguments, "guid");
    if (guid.isNull())
       return AIToolResult::error("A valid element GUID must be provided");
 
@@ -1025,5 +1151,7 @@ AIToolResult F_MoveDashboardElement(json_t *arguments, uint32_t userId)
    if (!dashboard->moveElement(guid, position))
       return AIToolResult::error("Element with specified GUID not found on dashboard");
 
+   WriteAuditLog(AUDIT_OBJECTS, true, userId, nullptr, 0, dashboard->getId(),
+      L"AI assistant moved element %s on dashboard \"%s\" [%u] to position %d", guid.toString().cstr(), dashboard->getName(), dashboard->getId(), position);
    return std::string("Element moved");
 }

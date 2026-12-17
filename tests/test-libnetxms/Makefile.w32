@@ -11,6 +11,7 @@ SOURCES = \
 	format.cpp \
 	gauge64.cpp \
 	geolocation.cpp \
+	json.cpp \
 	markdown.cpp \
 	mempool.cpp \
 	nxcp.cpp \

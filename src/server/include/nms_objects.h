@@ -6668,8 +6668,8 @@ public:
    // Element editing API for AI assistant dashboard-building skill (issue #3344)
    int getColumnCount() const { return m_numColumns; }
    void setColumnCount(int columns);
-   uuid addElement(int type, json_t *data, json_t *layout);
-   bool updateElement(const uuid& guid, json_t *data, json_t *layout);
+   uuid addElement(int type, json_t *data, json_t *layout, int position = -1);
+   bool updateElement(const uuid& guid, json_t *dataChanges, json_t *layoutChanges);
    bool removeElement(const uuid& guid);
    bool moveElement(const uuid& guid, int newPosition);
    json_t *getElementsAsJson();

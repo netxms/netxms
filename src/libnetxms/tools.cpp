@@ -4413,6 +4413,36 @@ json_t LIBNETXMS_EXPORTABLE *json_object_get_object_ex(json_t *object, const cha
 }
 
 /**
+ * Apply JSON merge patch (RFC 7396) to an object. See header for full contract.
+ */
+void LIBNETXMS_EXPORTABLE json_object_merge_patch(json_t *object, json_t *patch)
+{
+   const char *key;
+   json_t *value;
+   json_object_foreach(patch, key, value)
+   {
+      if (json_is_null(value))
+      {
+         json_object_del(object, key);
+      }
+      else if (json_is_object(value))
+      {
+         json_t *target = json_object_get(object, key);
+         if (!json_is_object(target))
+         {
+            target = json_object();
+            json_object_set_new(object, key, target);
+         }
+         json_object_merge_patch(target, value);
+      }
+      else
+      {
+         json_object_set_new(object, key, json_deep_copy(value));
+      }
+   }
+}
+
+/**
  * Get element from object by path (separated by /)
  */
 json_t LIBNETXMS_EXPORTABLE *json_object_get_by_path_a(json_t *root, const char *path)
