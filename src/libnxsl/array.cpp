@@ -110,11 +110,50 @@ NXSL_Array::~NXSL_Array()
 }
 
 /**
- * Compare two indexes
+ * Find internal position of first element with index equal to or greater than given. Returns array size if there is no such element.
  */
-static int CompareElements(const void *p1, const void *p2)
+int NXSL_Array::findPosition(int index) const
 {
-   return COMPARE_NUMBERS(static_cast<const NXSL_ArrayElement*>(p1)->index, static_cast<const NXSL_ArrayElement*>(p2)->index);
+   if ((m_size == 0) || (index > m_data[m_size - 1].index))
+      return m_size;
+
+   int64_t offset = static_cast<int64_t>(index) - m_data[0].index;
+   if (offset <= 0)
+      return 0;
+
+   // Indexes are unique and sorted, so element cannot be located further than at given offset from first element,
+   // and it is located exactly there if there are no gaps before it
+   int high = (offset < m_size) ? static_cast<int>(offset) : m_size - 1;
+   if (m_data[high].index == index)
+      return high;
+
+   int low = 1;
+   while(low < high)
+   {
+      int mid = low + (high - low) / 2;
+      if (m_data[mid].index < index)
+         low = mid + 1;
+      else
+         high = mid;
+   }
+   return low;
+}
+
+/**
+ * Insert new element at given internal position
+ */
+void NXSL_Array::insertAtPosition(int position, int index, NXSL_Value *value)
+{
+   if (m_size == m_allocated)
+   {
+      m_allocated = std::max(m_allocated * 2, 8);
+      m_data = MemReallocArray(m_data, m_allocated);
+   }
+   if (position < m_size)
+      memmove(&m_data[position + 1], &m_data[position], sizeof(NXSL_ArrayElement) * (m_size - position));
+   m_data[position].index = index;
+   m_data[position].value = value;
+   m_size++;
 }
 
 /**
@@ -122,10 +161,8 @@ static int CompareElements(const void *p1, const void *p2)
  */
 NXSL_Value *NXSL_Array::get(int index) const
 {
-   NXSL_ArrayElement key;
-   key.index = index;
-   NXSL_ArrayElement *element = static_cast<NXSL_ArrayElement*>(bsearch(&key, m_data, m_size, sizeof(NXSL_ArrayElement), CompareElements));
-   return (element != nullptr) ? element->value : nullptr;
+   int position = findPosition(index);
+   return ((position < m_size) && (m_data[position].index == index)) ? m_data[position].value : nullptr;
 }
 
 /**
@@ -183,31 +220,17 @@ void NXSL_Array::toStringSet(StringSet *set) const
  */
 void NXSL_Array::set(int index, NXSL_Value *value)
 {
-	NXSL_ArrayElement *element, key;
-	key.index = index;
-	element = (m_size > 0) ? (NXSL_ArrayElement *)bsearch(&key, m_data, m_size, sizeof(NXSL_ArrayElement), CompareElements) : nullptr;
-	if (element != nullptr)
-	{
-		m_vm->destroyValue(element->value);
-		element->value = value;
-	}
-	else
-	{
-		if (m_size == m_allocated)
-		{
-			m_allocated += 64;
-			m_data = MemReallocArray(m_data, m_allocated);
-		}
-		m_data[m_size].index = index;
-		m_data[m_size].value = value;
-		m_size++;
-		if ((m_size > 1) && (m_data[m_size - 2].index > index))
-		{
-		   // do not sort if adding at the end
-		   qsort(m_data, m_size, sizeof(NXSL_ArrayElement), CompareElements);
-		}
-	}
-	value->onVariableSet();
+   int position = findPosition(index);
+   if ((position < m_size) && (m_data[position].index == index))
+   {
+      m_vm->destroyValue(m_data[position].value);
+      m_data[position].value = value;
+   }
+   else
+   {
+      insertAtPosition(position, index, value);
+   }
+   value->onVariableSet();
 }
 
 /**
@@ -215,24 +238,10 @@ void NXSL_Array::set(int index, NXSL_Value *value)
  */
 void NXSL_Array::insert(int index, NXSL_Value *value)
 {
-   int i = m_size - 1;
-   while((i >= 0) && (m_data[i].index >= index))
-   {
+   int position = findPosition(index);
+   for(int i = position; i < m_size; i++)
       m_data[i].index++;
-      i--;
-   }
-
-   if (m_size == m_allocated)
-   {
-      m_allocated += 32;
-      m_data = MemReallocArray(m_data, m_allocated);
-   }
-
-   i++;
-   memmove(&m_data[i + 1], &m_data[i], sizeof(NXSL_ArrayElement) * (m_size - i));
-   m_data[i].index = index;
-   m_data[i].value = value;
-   m_size++;
+   insertAtPosition(position, index, value);
 }
 
 /**

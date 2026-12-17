@@ -494,6 +494,8 @@ private:
 	NXSL_ArrayElement *m_data;
 
 	NXSL_ArrayElement *find(NXSL_Value *value) const;
+   int findPosition(int index) const;
+   void insertAtPosition(int position, int index, NXSL_Value *value);
 
 public:
 	NXSL_Array(NXSL_ValueManager *vm);

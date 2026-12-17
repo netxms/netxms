@@ -127,6 +127,58 @@ assert(a13[5] == "c");
 assert(a13[10] == null);
 assert(a13[11] == "b");
 
+// Elements set in any order are sorted by index, missing elements are read as null
+function checkSorted(a, step, count)
+{
+   assert(a.size == count);
+   n = 0;
+   for(v : a)
+   {
+      assert(v == n * step);
+      n++;
+   }
+   assert(n == count);
+   for(i = -2 * step; i < (count + 2) * step; i++)
+      assert(a[i] == (((i >= 0) && (i < count * step) && (i % step == 0)) ? i : null));
+}
+for(step : [1, 2, 7])
+{
+   a14 = [];
+   for(i = 99; i >= 0; i--)
+      a14[i * step] = i * step;
+   checkSorted(a14, step, 100);
+
+   a14 = [];
+   for(i = 0; i < 100; i++)
+   {
+      index = ((i * 37) % 100) * step;
+      a14[index] = "x";
+      a14[index] = index;
+   }
+   checkSorted(a14, step, 100);
+}
+
+// Arrays with gaps, negative and extreme indexes
+a15 = [];
+a15[2147483647] = "max";
+a15[-2147483647] = "min";
+a15[0] = "zero";
+a15[1] = "one";
+a15[-5] = "minus five";
+assert(a15.size == 5);
+assert(a15.minIndex == -2147483647);
+assert(a15.maxIndex == 2147483647);
+assert(a15[2147483647] == "max");
+assert(a15[-2147483647] == "min");
+assert(a15[0] == "zero");
+assert(a15[1] == "one");
+assert(a15[-5] == "minus five");
+assert(a15[-4] == null);
+assert(a15[-6] == null);
+assert(a15[2] == null);
+assert(a15[2147483646] == null);
+assert(a15.join(",") == "min,minus five,zero,one,max");
+
 // join() and ArrayToString() put separator between elements, including empty ones
 assert(["", "a", "b"].join(",") == ",a,b");
 assert(["", "", "b"].join(",") == ",,b");
