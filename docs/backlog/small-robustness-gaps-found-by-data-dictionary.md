@@ -8,7 +8,7 @@ Found while writing the data dictionary (master fc2a1b0ed8). Each is reachable o
 setup; none is a user-visible bug with the shipped clients.
 
 - `nxdbmgr unlock` clears the HA lease but not `holder_address` (`unlock.cpp:51`).
-- NXCP AI disabled-list update does not validate `item_type` (`session.cpp:21225-21234`); WebAPI does.
+- NXCP AI disabled-list update does not validate `item_type` (`modifyAiDisabledList` in `session_ai.cpp`); WebAPI does.
 - `*.EnableStorage` read with fallback false (`otellog.cpp:539`, `syslogd.cpp:1286`,
   `winevent.cpp:608`) while setup and upgrades create them as 1.
 - `server_action_execution_log.success` is 1 for notification and forward actions even when the
