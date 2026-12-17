@@ -11,6 +11,7 @@
 EXTRA_DIST = \
 	AGENT_EXTENSION_PROTOCOL.md \
 	admin/DBPasswordCommand.md \
+	admin/Device_Assessment_Setup.md \
 	admin/netxms-ldap-integration-guide.md \
 	admin/Traffic_Observer_Admin_Guide.md \
 	admin/Traffic_Observer_Example_Template.md \
