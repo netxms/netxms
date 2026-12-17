@@ -312,11 +312,11 @@ static void TestPersistentExpirationClamp()
 
    if (sizeof(time_t) > 4)
    {
-      AuthenticationTokenDescriptor descriptor(TEST_USER_ID, UINT32_MAX, AuthenticationTokenType::PERSISTENT, nullptr);
+      AuthenticationTokenDescriptor descriptor(TEST_USER_ID, UINT32_MAX, AuthenticationTokenType::PERSISTENT, nullptr, 0, nullptr);
       AssertEquals(static_cast<int64_t>(descriptor.expirationTime), MAX_PERSISTENT_TOKEN_EXPIRATION_TIME);
       AssertEquals(static_cast<int64_t>(descriptor.maxExpirationTime), MAX_PERSISTENT_TOKEN_EXPIRATION_TIME);
 
-      AuthenticationTokenDescriptor ephemeral(TEST_USER_ID, UINT32_MAX, AuthenticationTokenType::EPHEMERAL, nullptr);
+      AuthenticationTokenDescriptor ephemeral(TEST_USER_ID, UINT32_MAX, AuthenticationTokenType::EPHEMERAL, nullptr, 0, nullptr);
       AssertTrue(static_cast<int64_t>(ephemeral.expirationTime) > MAX_PERSISTENT_TOKEN_EXPIRATION_TIME);
    }
    else
@@ -429,7 +429,7 @@ static void TestSerializedTokenType()
    {
       // Descriptor is constructed directly instead of being issued, so that a persistent
       // token is not written to the database
-      AuthenticationTokenDescriptor descriptor(TEST_USER_ID, 600, types[i], L"serialization test");
+      AuthenticationTokenDescriptor descriptor(TEST_USER_ID, 600, types[i], L"serialization test", 0, nullptr);
       bool persistent = (types[i] == AuthenticationTokenType::PERSISTENT);
       bool service = (types[i] == AuthenticationTokenType::SERVICE);
       bool singleUse = (types[i] == AuthenticationTokenType::SINGLE_USE);
@@ -458,7 +458,7 @@ static void TestClearTextValueExposure()
 {
    StartTest(_T("Clear-text token value is returned only by issue response"));
 
-   AuthenticationTokenDescriptor descriptor(TEST_USER_ID, 600, AuthenticationTokenType::EPHEMERAL, L"exposure test");
+   AuthenticationTokenDescriptor descriptor(TEST_USER_ID, 600, AuthenticationTokenType::EPHEMERAL, L"exposure test", 0, nullptr);
    String value = descriptor.token.toString();
 
    // Listing serializers never carry the value
@@ -497,7 +497,7 @@ static void TestMaskedValueForRestoredToken()
 {
    StartTest(_T("Masked value is unavailable for restored token"));
 
-   AuthenticationTokenDescriptor descriptor(TEST_USER_ID, 600, AuthenticationTokenType::EPHEMERAL, L"masking test");
+   AuthenticationTokenDescriptor descriptor(TEST_USER_ID, 600, AuthenticationTokenType::EPHEMERAL, L"masking test", 0, nullptr);
    AssertEquals(descriptor.maskedValueText(), descriptor.token.toMaskedString().cstr());
 
    // Restored descriptors are built from a database record, which carries only the hash
