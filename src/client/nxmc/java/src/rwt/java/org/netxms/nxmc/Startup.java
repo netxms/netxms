@@ -20,8 +20,8 @@ package org.netxms.nxmc;
 
 import static org.eclipse.rap.rwt.RWT.getClient;
 import java.io.File;
-import java.io.UnsupportedEncodingException;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -96,7 +96,11 @@ import jakarta.servlet.http.Cookie;
  */
 public class Startup implements EntryPoint, StartupParameters
 {
-   public static final String LOGIN_COOKIE_NAME = "nxmcSessionLogin";
+   private static final String LOGIN_COOKIE_NAME = "nxmcSessionLogin";
+
+   // Login cookie update interval in milliseconds. Authentication token of client session is replaced every 3 minutes and expires
+   // in 10 minutes (5 minutes for the one issued at login).
+   private static final int LOGIN_COOKIE_UPDATE_INTERVAL = 60000;
 
    private static final String ACTIVITY_TIMESTAMP_PROPERTY = "ActivityTimestamp";
 
@@ -451,50 +455,33 @@ public class Startup implements EntryPoint, StartupParameters
       // Server always from app properties
       String server = appProperties.getProperty("server", "127.0.0.1");
 
-      // Local variables for parsed credentials
-      String loginName = null;
-      String password = null;
-      String token = null;
-      boolean autoConnect = false;
+      boolean autoLoginOnReload = appProperties.getPropertyAsBoolean("autoLoginOnReload", true);
 
-      // Parse URL parameters
-      loginName = getParameter("login");
-      password = getParameter("password");
-      token = getParameter("token");
-      autoConnect = getParameter("auto") != null;
-
-      // Check cookie for auto-login if no URL params
-      if (!autoConnect && appProperties.getPropertyAsBoolean("autoLoginOnReload", true))
+      // Credentials for automatic login - from URL parameters or, if not provided there, from cookie
+      LoginCredentials urlCredentials = null;
+      LoginCredentials cookieCredentials = null;
+      if (getParameter("auto") != null)
       {
-         String storedCredentials = getCredentialsFromCookie();
-         if (storedCredentials != null)
-         {
-            String[] parts = storedCredentials.split("`", 2);
-            if (parts.length == 2)
-            {
-               logger.debug("Using stored credentials");
-               loginName = parts[0];
-               password = parts[1];
-               autoConnect = true;
-            }
-         }
+         String token = getParameter("token");
+         urlCredentials = (token != null) ? LoginCredentials.forToken(server, token) :
+               new LoginCredentials(server, getParameter("login"), getParameter("password"));
+      }
+      else if (autoLoginOnReload)
+      {
+         cookieCredentials = getCredentialsFromCookie(server);
       }
 
       boolean ignoreProtocolVersion = appProperties.getPropertyAsBoolean("ignoreProtocolVersion", false);
       boolean enableCompression = appProperties.getPropertyAsBoolean("enableCompression", true);
 
       LoginDialog loginDialog = new LoginDialog(appProperties);
-      LoginCredentials credentials = null;
+      LoginCredentials credentials = (urlCredentials != null) ? urlCredentials : cookieCredentials;
+      boolean autoConnect = (credentials != null);
 
       while(!success)
       {
          if (autoConnect)
          {
-            // Build credentials directly from parsed params
-            if (token != null)
-               credentials = LoginCredentials.forToken(server, token);
-            else
-               credentials = new LoginCredentials(server, loginName, password);
             autoConnect = false; // only auto-connect once
          }
          else
@@ -518,6 +505,12 @@ public class Startup implements EntryPoint, StartupParameters
          catch(InvocationTargetException e)
          {
             Throwable cause = e.getCause();
+            if ((credentials == cookieCredentials) && (cause instanceof NXCException) && (((NXCException)cause).getErrorCode() == RCC.ACCESS_DENIED))
+            {
+               // Normal situation if page was closed or disconnected for longer than token validity time
+               logger.info("Authentication token from cookie was rejected by server, user has to login again");
+               continue;
+            }
             logger.error("Login job failed", cause);
             if (!(cause instanceof NXCException) || (((NXCException)cause).getErrorCode() != RCC.OPERATION_CANCELLED))
             {
@@ -550,31 +543,79 @@ public class Startup implements EntryPoint, StartupParameters
                i18n.tr("Your account requires two-factor authentication to be configured. You have {0} grace login(s) remaining. Please configure a two-factor authentication method in your user profile.", session.getTwoFAGraceLogins()));
       }
 
-      if (appProperties.getPropertyAsBoolean("autoLoginOnReload", true))
-      {
-         try
-         {
-            Cookie cookie = new Cookie(LOGIN_COOKIE_NAME, Base64.encodeBase64String((credentials.getLoginName() + "`" + credentials.getPassword()).getBytes("UTF-8")));
-            cookie.setSecure(ContextProvider.getRequest().isSecure());
-            cookie.setMaxAge(-1);
-            cookie.setHttpOnly(true);
-            ContextProvider.getResponse().addCookie(cookie);
-         }
-         catch(UnsupportedEncodingException e)
-         {
-            logger.debug("Error encoding credentials cookie", e);
-         }
-      }
+      // Login with credentials from URL is repeated on page reload without cookie, and should not replace cookie of another tab
+      if (autoLoginOnReload && (credentials != urlCredentials))
+         startLoginCookieUpdate(session, credentials.getUserName());
 
       return true;
    }
 
    /**
-    * Get stored credentials from cookie
+    * Store current authentication token of client session in login cookie and keep cookie up to date while this UI session exists.
     *
-    * @return store ID or null
+    * @param session client session
+    * @param userName name of logged in user
     */
-   private static String getCredentialsFromCookie()
+   private void startLoginCookieUpdate(NXCSession session, String userName)
+   {
+      final String initialToken = session.getAuthenticationToken();
+      if (initialToken != null)
+         storeCredentialsInCookie(initialToken, userName);
+
+      display.timerExec(LOGIN_COOKIE_UPDATE_INTERVAL, new Runnable() {
+         private String storedToken = initialToken;
+
+         @Override
+         public void run()
+         {
+            String token = session.getAuthenticationToken();
+            if ((token != null) && !token.equals(storedToken))
+            {
+               storedToken = token;
+
+               // Cookie is shared by all browser tabs: do not restore it after logout and do not replace cookie of different user
+               LoginCredentials current = getCredentialsFromCookie(null);
+               if ((current != null) && current.getUserName().equals(userName))
+                  storeCredentialsInCookie(token, userName);
+            }
+            display.timerExec(LOGIN_COOKIE_UPDATE_INTERVAL, this);
+         }
+      });
+   }
+
+   /**
+    * Store credentials in login cookie.
+    *
+    * @param token authentication token
+    * @param userName name of the user token was issued for
+    */
+   private static void storeCredentialsInCookie(String token, String userName)
+   {
+      setLoginCookie(Base64.encodeBase64String((token + "`" + userName).getBytes(StandardCharsets.UTF_8)), -1);
+   }
+
+   /**
+    * Set login cookie.
+    *
+    * @param value cookie value
+    * @param maxAge maximum age in seconds (negative value for session cookie, 0 to delete cookie)
+    */
+   private static void setLoginCookie(String value, int maxAge)
+   {
+      Cookie cookie = new Cookie(LOGIN_COOKIE_NAME, value);
+      cookie.setSecure(ContextProvider.getRequest().isSecure());
+      cookie.setMaxAge(maxAge);
+      cookie.setHttpOnly(true);
+      ContextProvider.getResponse().addCookie(cookie);
+   }
+
+   /**
+    * Get credentials from login cookie
+    *
+    * @param server server address to use in credentials
+    * @return credentials or null if there is no valid login cookie
+    */
+   private static LoginCredentials getCredentialsFromCookie(String server)
    {
       Cookie[] cookies = ContextProvider.getRequest().getCookies();
       if (cookies != null)
@@ -584,15 +625,8 @@ public class Startup implements EntryPoint, StartupParameters
             Cookie cookie = cookies[i];
             if (LOGIN_COOKIE_NAME.equals(cookie.getName()))
             {
-               logger.debug("Found credentials cookie: " + cookie.getValue());
-               try
-               {
-                  return new String(Base64.decodeBase64(cookie.getValue()), "UTF-8");
-               }
-               catch(UnsupportedEncodingException e)
-               {
-                  return null;
-               }
+               String[] parts = new String(Base64.decodeBase64(cookie.getValue()), StandardCharsets.UTF_8).split("`", 2);
+               return (parts.length == 2) ? LoginCredentials.forUserToken(server, parts[0], parts[1]) : null;
             }
          }
       }
@@ -739,10 +773,6 @@ public class Startup implements EntryPoint, StartupParameters
       exitConfirmation.setMessage(null);
 
       logger.debug("Clearing cookies");
-      Cookie cookie = new Cookie(Startup.LOGIN_COOKIE_NAME, "");
-      cookie.setSecure(ContextProvider.getRequest().isSecure());
-      cookie.setMaxAge(0);
-      cookie.setHttpOnly(true);
-      ContextProvider.getResponse().addCookie(cookie);
+      setLoginCookie("", 0);
    }
 }

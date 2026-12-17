@@ -66,6 +66,7 @@ public class LoginJob implements IRunnableWithProgress
    private Display display;
    private String server;
    private String loginName;
+   private String userName;
    private boolean enableCompression;
    private boolean ignoreProtocolVersion;
    private AuthenticationType authMethod;
@@ -89,6 +90,7 @@ public class LoginJob implements IRunnableWithProgress
       this.display = display;
       this.server = credentials.getServer();
       this.loginName = credentials.getLoginName();
+      this.userName = credentials.getUserName();
       this.authMethod = credentials.getAuthMethod();
       this.password = credentials.getPassword();
       this.certificate = credentials.getCertificate();
@@ -177,7 +179,7 @@ public class LoginJob implements IRunnableWithProgress
             @Override
             public void saveTrustedDeviceToken(long serverId, String username, byte[] token)
             {
-               final String key = "TrustedDeviceToken." + Long.toString(serverId) + "." + username;
+               final String key = getTrustedDeviceTokenKey(serverId, username);
                display.syncExec(new Runnable() {
                   @Override
                   public void run()
@@ -193,7 +195,7 @@ public class LoginJob implements IRunnableWithProgress
             @Override
             public byte[] getTrustedDeviceToken(long serverId, String username)
             {
-               final String key = "TrustedDeviceToken." + Long.toString(serverId) + "." + username;
+               final String key = getTrustedDeviceTokenKey(serverId, username);
                final String[] token = new String[1];
                display.syncExec(new Runnable() {
                   @Override
@@ -294,6 +296,19 @@ public class LoginJob implements IRunnableWithProgress
       }
 
       logger.info("Login job completed");
+   }
+
+   /**
+    * Get name of preference store item with trusted device token. With token authentication client library passes authentication
+    * token as login name, so name of the user is taken from login credentials if it is known.
+    *
+    * @param serverId server ID
+    * @param loginName login name provided by client library
+    * @return name of preference store item
+    */
+   private String getTrustedDeviceTokenKey(long serverId, String loginName)
+   {
+      return "TrustedDeviceToken." + Long.toString(serverId) + "." + ((userName != null) ? userName : loginName);
    }
 
    /**

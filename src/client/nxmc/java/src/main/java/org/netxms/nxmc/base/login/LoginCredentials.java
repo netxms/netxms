@@ -29,6 +29,7 @@ public class LoginCredentials
 {
    private final String server;
    private final String loginName;
+   private final String userName;
    private final AuthenticationType authMethod;
    private final String password;
    private final Certificate certificate;
@@ -45,6 +46,7 @@ public class LoginCredentials
    {
       this.server = server;
       this.loginName = loginName;
+      this.userName = loginName;
       this.authMethod = AuthenticationType.PASSWORD;
       this.password = password;
       this.certificate = null;
@@ -63,6 +65,7 @@ public class LoginCredentials
    {
       this.server = server;
       this.loginName = loginName;
+      this.userName = loginName;
       this.authMethod = AuthenticationType.CERTIFICATE;
       this.password = null;
       this.certificate = certificate;
@@ -72,11 +75,12 @@ public class LoginCredentials
    /**
     * Private constructor for token authentication.
     */
-   private LoginCredentials(String server, String token)
+   private LoginCredentials(String server, String token, String userName, AuthenticationType authMethod)
    {
       this.server = server;
       this.loginName = token;
-      this.authMethod = AuthenticationType.TOKEN;
+      this.userName = userName;
+      this.authMethod = authMethod;
       this.password = null;
       this.certificate = null;
       this.signature = null;
@@ -91,7 +95,20 @@ public class LoginCredentials
     */
    public static LoginCredentials forToken(String server, String token)
    {
-      return new LoginCredentials(server, token);
+      return new LoginCredentials(server, token, null, AuthenticationType.TOKEN);
+   }
+
+   /**
+    * Create credentials for token authentication when name of the user token was issued for is known.
+    *
+    * @param server server address
+    * @param token authentication token
+    * @param userName name of the user token was issued for
+    * @return login credentials
+    */
+   public static LoginCredentials forUserToken(String server, String token, String userName)
+   {
+      return new LoginCredentials(server, token, userName, AuthenticationType.TOKEN);
    }
 
    /**
@@ -112,6 +129,16 @@ public class LoginCredentials
    public String getLoginName()
    {
       return loginName;
+   }
+
+   /**
+    * Get name of the user these credentials belong to. Same as login name unless authentication method is TOKEN.
+    *
+    * @return user name or null if not known (token of unknown user)
+    */
+   public String getUserName()
+   {
+      return userName;
    }
 
    /**
