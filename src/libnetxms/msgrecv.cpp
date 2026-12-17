@@ -83,7 +83,7 @@ NXCPMessage *AbstractMessageReceiver::getMessageFromBuffer(bool *protocolError, 
                   m_decryptionBuffer = MemAllocArrayNoInit<BYTE>(m_size);
                if (m_encryptionContext->decryptMessage(reinterpret_cast<NXCP_ENCRYPTED_MESSAGE*>(m_buffer), m_decryptionBuffer))
                {
-                  msg = NXCPMessage::deserialize(reinterpret_cast<NXCP_MESSAGE*>(m_buffer));
+                  msg = NXCPMessage::deserialize(reinterpret_cast<NXCP_MESSAGE*>(m_buffer), NXCP_VERSION, m_maxSize);
                   if (msg == nullptr)
                      *protocolError = true;  // message deserialization error
                }
@@ -96,7 +96,7 @@ NXCPMessage *AbstractMessageReceiver::getMessageFromBuffer(bool *protocolError, 
          }
          else
          {
-            msg = NXCPMessage::deserialize(reinterpret_cast<NXCP_MESSAGE*>(m_buffer));
+            msg = NXCPMessage::deserialize(reinterpret_cast<NXCP_MESSAGE*>(m_buffer), NXCP_VERSION, m_maxSize);
             if (msg == nullptr)
                *protocolError = true;  // message deserialization error
          }
@@ -121,7 +121,7 @@ NXCPMessage *AbstractMessageReceiver::getMessageFromBuffer(bool *protocolError, 
             m_buffer = MemRealloc(m_buffer, m_size);
             MemFreeAndNull(m_decryptionBuffer);
          }
-         else if (msgSize > (size_t)0x3FFFFFFF)
+         else if (msgSize > NXCP_MAX_MESSAGE_SIZE)
          {
             // too large value in message size field, assuming garbage on input
             *protocolError = true;
