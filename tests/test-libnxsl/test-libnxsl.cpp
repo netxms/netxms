@@ -72,10 +72,29 @@ static void TestCompiler()
    EndTest();
 }
 
+/**
+ * Request VM stop after delay
+ */
 static void StopThread(NXSL_VM *vm)
 {
    ThreadSleepMs(1000);
    vm->stop();
+}
+
+/**
+ * Run endless script and stop it from another thread
+ */
+static void RunAndStop(const TCHAR *source)
+{
+   NXSL_CompilationDiagnostic compileDiag;
+   NXSL_VM *vm = NXSLCompileAndCreateVM(source, new NXSL_Environment(), &compileDiag);
+   AssertNotNull(vm);
+
+   THREAD thread = ThreadCreateEx(StopThread, vm);
+   AssertFalse(vm->run());
+   AssertEquals(vm->getErrorCode(), NXSL_ERR_EXECUTION_ABORTED);
+   ThreadJoin(thread);
+   delete vm;
 }
 
 /**
@@ -84,16 +103,16 @@ static void StopThread(NXSL_VM *vm)
 static void TestStop()
 {
    StartTest(_T("NXSL_VM::stop"));
+   RunAndStop(_T("c = 0; for(i = 0; true; i++) c++;"));
+   EndTest();
 
-   NXSL_CompilationDiagnostic compileDiag;
-   NXSL_VM *vm = NXSLCompileAndCreateVM(_T("c = 0; for(i = 0; i < 100000000; i++) c++;"), new NXSL_Environment(), &compileDiag);
-   AssertNotNull(vm);
+   StartTest(_T("NXSL_VM::stop (empty loop)"));
+   RunAndStop(_T("while(true) { }"));
+   EndTest();
 
-   ThreadCreate(StopThread, vm);
-   AssertFalse(vm->run());
-   AssertEquals(vm->getErrorCode(), NXSL_ERR_EXECUTION_ABORTED);
-   delete vm;
-
+   // Stop request cannot be intercepted by script
+   StartTest(_T("NXSL_VM::stop (loop inside try block)"));
+   RunAndStop(_T("try { while(true) { } } catch { } return 1;"));
    EndTest();
 }
 

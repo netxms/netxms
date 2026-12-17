@@ -27,6 +27,7 @@
 #include <nms_util.h>
 #include <nxcpapi.h>
 #include <geolocation.h>
+#include <atomic>
 
 /**
  * Meximum length of class name
@@ -1447,7 +1448,7 @@ protected:
 
    StructArray<NXSL_Instruction> m_instructionSet;
    uint32_t m_cp;
-   bool m_stopFlag;
+   std::atomic<int32_t> m_stopFlag;  // Non-zero if stop was requested (can be set from any thread)
    Condition m_stopCondition;
    FILE *m_instructionTraceFile;
 
@@ -1590,7 +1591,7 @@ public:
    }
    void stop()
    {
-      m_stopFlag = true;
+      m_stopFlag.store(1, std::memory_order_relaxed);
       m_stopCondition.set();
    }
    static void stopAll();
@@ -1612,7 +1613,7 @@ public:
    uint32_t getCodeSize() const { return m_instructionSet.size(); }
    void dump(FILE *fp) const;
 
-   bool isStopRequested() const { return m_stopFlag; }
+   bool isStopRequested() const { return m_stopFlag.load(std::memory_order_relaxed) != 0; }
    int getErrorCode() const { return m_errorCode; }
    int getErrorLine() const { return m_errorLine; }
    const TCHAR *getErrorText() const { return CHECK_NULL_EX(m_errorText); }

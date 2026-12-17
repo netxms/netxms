@@ -253,7 +253,7 @@ NXSL_VM::NXSL_VM(NXSL_Environment *env, NXSL_Storage *storage) : NXSL_ValueManag
          m_instructionSet(256, 256), m_stopCondition(true), m_functions(0, 16), m_modules(0, 16, Ownership::True)
 {
    m_cp = INVALID_ADDRESS;
-   m_stopFlag = false;
+   m_stopFlag.store(0, std::memory_order_relaxed);
    m_instructionTraceFile = nullptr;
    m_errorCode = 0;
    m_errorLine = 0;
@@ -554,12 +554,11 @@ bool NXSL_VM::run(const ObjectRefArray<NXSL_Value>& args, NXSL_VariableSystem **
       if (entryAddr != INVALID_ADDRESS)
       {
          m_cp = entryAddr;
-         m_stopFlag = false;
+         m_stopFlag.store(0, std::memory_order_relaxed);
          m_stopCondition.reset();
 resume:
-         while((m_cp < static_cast<uint32_t>(m_instructionSet.size())) && !m_stopFlag)
-            execute();
-         if (!m_stopFlag)
+         execute();
+         if (!isStopRequested())
          {
             if (m_cp != INVALID_ADDRESS)
             {
@@ -899,7 +898,9 @@ bool NXSL_VM::isDefinedConstant(const NXSL_Identifier& name)
 }
 
 /**
- * Execute single instruction
+ * Execute instructions starting at current position until end of code is reached, execution is stopped,
+ * or error is reported (m_cp is set to INVALID_ADDRESS by error()). Number of instructions does not change
+ * while script is running.
  */
 void NXSL_VM::execute()
 {
@@ -910,364 +911,194 @@ void NXSL_VM::execute()
    int i, nRet;
    NXSL_VariableSystem *vs;
 
-   uint32_t dwNext = m_cp + 1;
-   NXSL_Instruction *cp = m_instructionSet.get(m_cp);
-   if (m_instructionTraceFile != nullptr)
-      NXSL_ProgramBuilder::dump(m_instructionTraceFile, m_cp, *cp);
-   switch(cp->m_opCode)
+   NXSL_Instruction *code = m_instructionSet.get(0);
+   const uint32_t codeSize = static_cast<uint32_t>(m_instructionSet.size());
+   while((m_cp < codeSize) && !isStopRequested())
    {
-      case OPCODE_PUSH_CONSTANT:
-         m_dataStack.push(createValueRef(cp->m_operand.m_constant));
-         break;
-      case OPCODE_PUSH_NULL:
-         m_dataStack.push(createValue());
-         break;
-      case OPCODE_PUSH_TRUE:
-         m_dataStack.push(createValue(true));
-         break;
-      case OPCODE_PUSH_FALSE:
-         m_dataStack.push(createValue(false));
-         break;
-      case OPCODE_PUSH_INT32:
-         m_dataStack.push(createValue(cp->m_operand.m_valueInt32));
-         break;
-      case OPCODE_PUSH_UINT32:
-         m_dataStack.push(createValue(cp->m_operand.m_valueUInt32));
-         break;
-      case OPCODE_PUSH_INT64:
-         m_dataStack.push(createValue(cp->m_operand.m_valueInt64));
-         break;
-      case OPCODE_PUSH_UINT64:
-         m_dataStack.push(createValue(cp->m_operand.m_valueUInt64));
-         break;
-      case OPCODE_PUSH_VARIABLE:
-         pValue = m_env->getConstantValue(*cp->m_operand.m_identifier, this);
-         if (pValue != nullptr)
-         {
-            m_dataStack.push(pValue);
-         }
-         else
-         {
-            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-            m_dataStack.push(createValueRef(pVar->getValue()));
-            // convert to direct variable access without name lookup
-            if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+      uint32_t dwNext = m_cp + 1;
+      NXSL_Instruction *cp = &code[m_cp];
+      if (m_instructionTraceFile != nullptr)
+         NXSL_ProgramBuilder::dump(m_instructionTraceFile, m_cp, *cp);
+      switch(cp->m_opCode)
+      {
+         case OPCODE_PUSH_CONSTANT:
+            m_dataStack.push(createValueRef(cp->m_operand.m_constant));
+            break;
+         case OPCODE_PUSH_NULL:
+            m_dataStack.push(createValue());
+            break;
+         case OPCODE_PUSH_TRUE:
+            m_dataStack.push(createValue(true));
+            break;
+         case OPCODE_PUSH_FALSE:
+            m_dataStack.push(createValue(false));
+            break;
+         case OPCODE_PUSH_INT32:
+            m_dataStack.push(createValue(cp->m_operand.m_valueInt32));
+            break;
+         case OPCODE_PUSH_UINT32:
+            m_dataStack.push(createValue(cp->m_operand.m_valueUInt32));
+            break;
+         case OPCODE_PUSH_INT64:
+            m_dataStack.push(createValue(cp->m_operand.m_valueInt64));
+            break;
+         case OPCODE_PUSH_UINT64:
+            m_dataStack.push(createValue(cp->m_operand.m_valueUInt64));
+            break;
+         case OPCODE_PUSH_VARIABLE:
+            pValue = m_env->getConstantValue(*cp->m_operand.m_identifier, this);
+            if (pValue != nullptr)
             {
-               cp->m_opCode = OPCODE_PUSH_VARPTR;
-               cp->m_operand.m_variable = pVar;
+               m_dataStack.push(pValue);
             }
-         }
-         break;
-      case OPCODE_PUSH_VARPTR:
-         m_dataStack.push(createValueRef(cp->m_operand.m_variable->getValue()));
-         break;
-      case OPCODE_PUSH_EXPRVAR:
-         if (m_expressionVariables == nullptr)
-            m_expressionVariables = new NXSL_VariableSystem(this, NXSL_VariableSystemType::EXPRESSION);
-
-         pVar = m_expressionVariables->find(*cp->m_operand.m_identifier);
-         if (pVar != nullptr)
-         {
-            m_dataStack.push(createValueRef(pVar->getValue()));
-            // convert to direct variable access without name lookup
-            if (m_expressionVariables->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+            else
             {
-               cp->m_opCode = OPCODE_PUSH_VARPTR;
-               cp->m_operand.m_variable = pVar;
-            }
-            dwNext++;   // Skip next instruction
-         }
-         else if (m_subLevel < CONTROL_STACK_LIMIT)
-         {
-            m_subLevel++;
-            m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
-            m_codeStack.push(nullptr);
-            m_codeStack.push(m_expressionVariables);
-            if (m_expressionVariables != nullptr)
-            {
-               m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-               m_expressionVariables = nullptr;
-            }
-            dwNext = cp->m_addr2;
-         }
-         else
-         {
-            error(NXSL_ERR_CONTROL_STACK_OVERFLOW);
-         }
-         break;
-      case OPCODE_UPDATE_EXPRVAR:
-         if (m_exportedExpressionVariables == nullptr)
-         {
-            dwNext++;   // Skip next instruction
-            break;   // no need for update
-         }
-
-         if (m_expressionVariables == nullptr)
-            m_expressionVariables = new NXSL_VariableSystem(this, NXSL_VariableSystemType::EXPRESSION);
-
-         pVar = m_expressionVariables->find(*cp->m_operand.m_identifier);
-         if (pVar != nullptr)
-         {
-            dwNext++;   // Skip next instruction
-         }
-         else if (m_subLevel < CONTROL_STACK_LIMIT)
-         {
-            m_subLevel++;
-            m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
-            m_codeStack.push(nullptr);
-            m_codeStack.push(m_expressionVariables);
-            if (m_expressionVariables != nullptr)
-            {
-               m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-               m_expressionVariables = nullptr;
-            }
-            dwNext = cp->m_addr2;
-         }
-         else
-         {
-            error(NXSL_ERR_CONTROL_STACK_OVERFLOW);
-         }
-         break;
-      case OPCODE_PUSH_CONSTREF:
-         pValue = m_env->getConstantValue(*cp->m_operand.m_identifier, this);
-         if (pValue != nullptr)
-         {
-            m_dataStack.push(pValue);
-         }
-         else if (m_constants != nullptr)
-         {
-            pVar = m_constants->find(*cp->m_operand.m_identifier);
-            if (pVar != nullptr)
-            {
-               m_dataStack.push(createValue(pVar->getValue()));
-               // convert to direct value access without name lookup
-               if (m_constants->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+               pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
+               m_dataStack.push(createValueRef(pVar->getValue()));
+               // convert to direct variable access without name lookup
+               if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
                {
                   cp->m_opCode = OPCODE_PUSH_VARPTR;
                   cp->m_operand.m_variable = pVar;
                }
             }
-            else
-            {
-               error(NXSL_ERR_NO_SUCH_CONSTANT);
-            }
-         }
-         else
-         {
-            error(NXSL_ERR_NO_SUCH_CONSTANT);
-         }
-         break;
-      case OPCODE_CLEAR_EXPRVARS:
-         if (m_expressionVariables != nullptr)
-            m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-         if (m_exportedExpressionVariables != nullptr)
-         {
-            delete *m_exportedExpressionVariables;
-            *m_exportedExpressionVariables = m_expressionVariables;
-            m_expressionVariables = nullptr;
-         }
-         else
-         {
-            delete_and_null(m_expressionVariables);
-         }
-         break;
-      case OPCODE_PUSH_PROPERTY:
-         pushProperty(*cp->m_operand.m_identifier);
-         break;
-      case OPCODE_NEW_ARRAY:
-         m_dataStack.push(createValue(new NXSL_Array(this)));
-         break;
-      case OPCODE_NEW_HASHMAP:
-         m_dataStack.push(createValue(new NXSL_HashMap(this)));
-         break;
-      case OPCODE_SET:
-         pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-			if (!pVar->isConstant())
-			{
-	         pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
-				if (pValue != nullptr)
-				{
-					pVar->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
-               // convert to direct variable access without name lookup
-		         if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-		         {
-                  cp->m_opCode = OPCODE_SET_VARPTR;
-                  cp->m_operand.m_variable = pVar;
-		         }
-				}
-				else
-				{
-					error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-				}
-			}
-			else
-			{
-				error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
-			}
-         break;
-      case OPCODE_SET_VARPTR:
-         pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            cp->m_operand.m_variable->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_SET_EXPRVAR:
-         pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
-         if (pValue != nullptr)
-         {
+            break;
+         case OPCODE_PUSH_VARPTR:
+            m_dataStack.push(createValueRef(cp->m_operand.m_variable->getValue()));
+            break;
+         case OPCODE_PUSH_EXPRVAR:
             if (m_expressionVariables == nullptr)
                m_expressionVariables = new NXSL_VariableSystem(this, NXSL_VariableSystemType::EXPRESSION);
 
             pVar = m_expressionVariables->find(*cp->m_operand.m_identifier);
             if (pVar != nullptr)
             {
-               pVar->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
-            }
-            else
-            {
-               m_expressionVariables->create(*cp->m_operand.m_identifier, (cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
-            }
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_CONCAT_VAR:
-         pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-         if (!pVar->isConstant())
-         {
-            if (doConcatAssign(pVar))
-            {
-               // stackItems == 0 means value of the whole "v ..= x" expression is needed
-               // (statement-context instructions are merged with the discarding POP by the
-               // optimizer and have stackItems == 1)
-               if (cp->m_stackItems == 0)
-                  m_dataStack.push(createValueRef(pVar->getValue()));
-               // Convert to direct variable access without name lookup
-               if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+               m_dataStack.push(createValueRef(pVar->getValue()));
+               // convert to direct variable access without name lookup
+               if (m_expressionVariables->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
                {
-                  cp->m_opCode = OPCODE_CONCAT_VARPTR;
+                  cp->m_opCode = OPCODE_PUSH_VARPTR;
                   cp->m_operand.m_variable = pVar;
                }
+               dwNext++;   // Skip next instruction
             }
-         }
-         else
-         {
-            error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
-         }
-         break;
-      case OPCODE_CONCAT_VARPTR:
-         if (doConcatAssign(cp->m_operand.m_variable) && (cp->m_stackItems == 0))
-            m_dataStack.push(createValueRef(cp->m_operand.m_variable->getValue()));
-         break;
-		case OPCODE_ARRAY:
-			// Check if variable already exist
-			pVar = findVariable(*cp->m_operand.m_identifier);
-			if (pVar != nullptr)
-			{
-				// only raise error if variable with given name already exist
-				// and is not an array
-				if (!pVar->getValue()->isArray())
-				{
-					error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
-				}
-			}
-			else
-			{
-				pVar = createVariable(*cp->m_operand.m_identifier);
-				if (pVar != nullptr)
-				{
-					pVar->setValue(createValue(new NXSL_Array(this)));
-				}
-				else
-				{
-					error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
-				}
-			}
-			break;
-		case OPCODE_GLOBAL_ARRAY:
-			// Check if variable already exist
-			pVar = m_globalVariables->find(*cp->m_operand.m_identifier);
-			if (pVar == nullptr)
-			{
-				// raise error if variable with given name already exist and is not global
-				if (findVariable(*cp->m_operand.m_identifier) != nullptr)
-				{
-					error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
-				}
-				else
-				{
-					m_globalVariables->create(*cp->m_operand.m_identifier, createValue(new NXSL_Array(this)));
-				}
-			}
-			else
-			{
-				if (!pVar->getValue()->isArray())
-				{
-					error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
-				}
-			}
-			break;
-		case OPCODE_GLOBAL:
-			// Check if variable already exist
-			pVar = m_globalVariables->find(*cp->m_operand.m_identifier);
-			if (pVar == nullptr)
-			{
-				// raise error if variable with given name already exist and is not global
-				if (findVariable(*cp->m_operand.m_identifier) != nullptr)
-				{
-					error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
-				}
-				else
-				{
-					if (cp->m_stackItems > 0)	// with initialization
-					{
-						pValue = m_dataStack.pop();
-						if (pValue != nullptr)
-						{
-							m_globalVariables->create(*cp->m_operand.m_identifier, pValue);
-						}
-						else
-						{
-			            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-						}
-					}
-					else
-					{
-						m_globalVariables->create(*cp->m_operand.m_identifier, createValue());
-					}
-				}
-			}
-         else if (cp->m_stackItems > 0)	// process initialization block as assignment
-         {
-            pValue = m_dataStack.pop();
-            if (pValue != nullptr)
+            else if (m_subLevel < CONTROL_STACK_LIMIT)
             {
-               pVar->setValue(pValue);
+               m_subLevel++;
+               m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
+               m_codeStack.push(nullptr);
+               m_codeStack.push(m_expressionVariables);
+               if (m_expressionVariables != nullptr)
+               {
+                  m_expressionVariables->restoreVariableReferences(&m_instructionSet);
+                  m_expressionVariables = nullptr;
+               }
+               dwNext = cp->m_addr2;
             }
             else
             {
-               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               error(NXSL_ERR_CONTROL_STACK_OVERFLOW);
             }
-         }
-			break;
-      case OPCODE_LOCAL:
-         // Check if variable already exist
-         pVar = m_localVariables->find(*cp->m_operand.m_identifier);
-         if (pVar == nullptr)
-         {
-            if (cp->m_stackItems > 0)  // with initialization
+            break;
+         case OPCODE_UPDATE_EXPRVAR:
+            if (m_exportedExpressionVariables == nullptr)
             {
-               pValue = m_dataStack.pop();
+               dwNext++;   // Skip next instruction
+               break;   // no need for update
+            }
+
+            if (m_expressionVariables == nullptr)
+               m_expressionVariables = new NXSL_VariableSystem(this, NXSL_VariableSystemType::EXPRESSION);
+
+            pVar = m_expressionVariables->find(*cp->m_operand.m_identifier);
+            if (pVar != nullptr)
+            {
+               dwNext++;   // Skip next instruction
+            }
+            else if (m_subLevel < CONTROL_STACK_LIMIT)
+            {
+               m_subLevel++;
+               m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
+               m_codeStack.push(nullptr);
+               m_codeStack.push(m_expressionVariables);
+               if (m_expressionVariables != nullptr)
+               {
+                  m_expressionVariables->restoreVariableReferences(&m_instructionSet);
+                  m_expressionVariables = nullptr;
+               }
+               dwNext = cp->m_addr2;
+            }
+            else
+            {
+               error(NXSL_ERR_CONTROL_STACK_OVERFLOW);
+            }
+            break;
+         case OPCODE_PUSH_CONSTREF:
+            pValue = m_env->getConstantValue(*cp->m_operand.m_identifier, this);
+            if (pValue != nullptr)
+            {
+               m_dataStack.push(pValue);
+            }
+            else if (m_constants != nullptr)
+            {
+               pVar = m_constants->find(*cp->m_operand.m_identifier);
+               if (pVar != nullptr)
+               {
+                  m_dataStack.push(createValue(pVar->getValue()));
+                  // convert to direct value access without name lookup
+                  if (m_constants->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+                  {
+                     cp->m_opCode = OPCODE_PUSH_VARPTR;
+                     cp->m_operand.m_variable = pVar;
+                  }
+               }
+               else
+               {
+                  error(NXSL_ERR_NO_SUCH_CONSTANT);
+               }
+            }
+            else
+            {
+               error(NXSL_ERR_NO_SUCH_CONSTANT);
+            }
+            break;
+         case OPCODE_CLEAR_EXPRVARS:
+            if (m_expressionVariables != nullptr)
+               m_expressionVariables->restoreVariableReferences(&m_instructionSet);
+            if (m_exportedExpressionVariables != nullptr)
+            {
+               delete *m_exportedExpressionVariables;
+               *m_exportedExpressionVariables = m_expressionVariables;
+               m_expressionVariables = nullptr;
+            }
+            else
+            {
+               delete_and_null(m_expressionVariables);
+            }
+            break;
+         case OPCODE_PUSH_PROPERTY:
+            pushProperty(*cp->m_operand.m_identifier);
+            break;
+         case OPCODE_NEW_ARRAY:
+            m_dataStack.push(createValue(new NXSL_Array(this)));
+            break;
+         case OPCODE_NEW_HASHMAP:
+            m_dataStack.push(createValue(new NXSL_HashMap(this)));
+            break;
+         case OPCODE_SET:
+            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
+            if (!pVar->isConstant())
+            {
+               pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
                if (pValue != nullptr)
                {
-                  m_localVariables->create(*cp->m_operand.m_identifier, pValue);
+                  pVar->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
+                  // convert to direct variable access without name lookup
+                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+                  {
+                     cp->m_opCode = OPCODE_SET_VARPTR;
+                     cp->m_operand.m_variable = pVar;
+                  }
                }
                else
                {
@@ -1276,66 +1107,355 @@ void NXSL_VM::execute()
             }
             else
             {
-               m_localVariables->create(*cp->m_operand.m_identifier, createValue());
+               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
             }
-         }
-         else if (cp->m_stackItems > 0)   // process initialization block as assignment
-         {
-            pValue = m_dataStack.pop();
+            break;
+         case OPCODE_SET_VARPTR:
+            pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
             if (pValue != nullptr)
             {
-               pVar->setValue(pValue);
+               cp->m_operand.m_variable->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
             }
             else
             {
                error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
-         }
-         break;
-		case OPCODE_GET_RANGE:
-		   pValue = m_dataStack.pop();
-		   if (pValue != nullptr)
-		   {
-            NXSL_Value *start = m_dataStack.pop();
-            NXSL_Value *container = m_dataStack.pop();
-            if ((start != nullptr) && (container != nullptr))
+            break;
+         case OPCODE_SET_EXPRVAR:
+            pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
+            if (pValue != nullptr)
             {
-               if ((pValue->isInteger() || pValue->isNull()) && (start->isInteger() || start->isNull()))
+               if (m_expressionVariables == nullptr)
+                  m_expressionVariables = new NXSL_VariableSystem(this, NXSL_VariableSystemType::EXPRESSION);
+
+               pVar = m_expressionVariables->find(*cp->m_operand.m_identifier);
+               if (pVar != nullptr)
                {
-                  if (container->isArray())
+                  pVar->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
+               }
+               else
+               {
+                  m_expressionVariables->create(*cp->m_operand.m_identifier, (cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
+               }
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_CONCAT_VAR:
+            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
+            if (!pVar->isConstant())
+            {
+               if (doConcatAssign(pVar))
+               {
+                  // stackItems == 0 means value of the whole "v ..= x" expression is needed
+                  // (statement-context instructions are merged with the discarding POP by the
+                  // optimizer and have stackItems == 1)
+                  if (cp->m_stackItems == 0)
+                     m_dataStack.push(createValueRef(pVar->getValue()));
+                  // Convert to direct variable access without name lookup
+                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
                   {
-                     NXSL_Array *src = container->getValueAsArray();
-                     NXSL_Array *dst = new NXSL_Array(this);
-                     int startIndex = start->isNull() ? src->getMinIndex() : start->getValueAsInt32();
-                     int endIndex = pValue->isNull() ? src->getMaxIndex() + 1 : pValue->getValueAsInt32();
-                     for(int i = startIndex; i < endIndex; i++)
-                     {
-                        NXSL_Value *v = src->get(i);
-                        dst->append((v != nullptr) ? createValue(v) : createValue());
-                     }
-                     m_dataStack.push(createValue(dst));
+                     cp->m_opCode = OPCODE_CONCAT_VARPTR;
+                     cp->m_operand.m_variable = pVar;
                   }
-                  else if (container->isString())
+               }
+            }
+            else
+            {
+               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+            }
+            break;
+         case OPCODE_CONCAT_VARPTR:
+            if (doConcatAssign(cp->m_operand.m_variable) && (cp->m_stackItems == 0))
+               m_dataStack.push(createValueRef(cp->m_operand.m_variable->getValue()));
+            break;
+         case OPCODE_ARRAY:
+            // Check if variable already exist
+            pVar = findVariable(*cp->m_operand.m_identifier);
+            if (pVar != nullptr)
+            {
+               // only raise error if variable with given name already exist
+               // and is not an array
+               if (!pVar->getValue()->isArray())
+               {
+                  error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
+               }
+            }
+            else
+            {
+               pVar = createVariable(*cp->m_operand.m_identifier);
+               if (pVar != nullptr)
+               {
+                  pVar->setValue(createValue(new NXSL_Array(this)));
+               }
+               else
+               {
+                  error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
+               }
+            }
+            break;
+         case OPCODE_GLOBAL_ARRAY:
+            // Check if variable already exist
+            pVar = m_globalVariables->find(*cp->m_operand.m_identifier);
+            if (pVar == nullptr)
+            {
+               // raise error if variable with given name already exist and is not global
+               if (findVariable(*cp->m_operand.m_identifier) != nullptr)
+               {
+                  error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
+               }
+               else
+               {
+                  m_globalVariables->create(*cp->m_operand.m_identifier, createValue(new NXSL_Array(this)));
+               }
+            }
+            else
+            {
+               if (!pVar->getValue()->isArray())
+               {
+                  error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
+               }
+            }
+            break;
+         case OPCODE_GLOBAL:
+            // Check if variable already exist
+            pVar = m_globalVariables->find(*cp->m_operand.m_identifier);
+            if (pVar == nullptr)
+            {
+               // raise error if variable with given name already exist and is not global
+               if (findVariable(*cp->m_operand.m_identifier) != nullptr)
+               {
+                  error(NXSL_ERR_VARIABLE_ALREADY_EXIST);
+               }
+               else
+               {
+                  if (cp->m_stackItems > 0)	// with initialization
                   {
-                     uint32_t slen;
-                     const TCHAR *base = container->getValueAsString(&slen);
-
-                     int startIndex = start->isNull() ? 0 : start->getValueAsInt32();
-                     int endIndex = pValue->isNull() ? static_cast<int>(slen) : pValue->getValueAsInt32();
-
-                     if ((startIndex >= 0) && (endIndex >= 0) && (startIndex < static_cast<int>(slen)) && (endIndex >= startIndex))
+                     pValue = m_dataStack.pop();
+                     if (pValue != nullptr)
                      {
-                        base += startIndex;
-                        slen -= startIndex;
-                        uint32_t count = static_cast<uint32_t>(endIndex - startIndex);
-                        if (count > slen)
-                           count = slen;
-                        m_dataStack.push(createValue(base, count));
+                        m_globalVariables->create(*cp->m_operand.m_identifier, pValue);
                      }
                      else
                      {
-                        m_dataStack.push(createValue(_T("")));
+                        error(NXSL_ERR_DATA_STACK_UNDERFLOW);
                      }
+                  }
+                  else
+                  {
+                     m_globalVariables->create(*cp->m_operand.m_identifier, createValue());
+                  }
+               }
+            }
+            else if (cp->m_stackItems > 0)	// process initialization block as assignment
+            {
+               pValue = m_dataStack.pop();
+               if (pValue != nullptr)
+               {
+                  pVar->setValue(pValue);
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+            }
+            break;
+         case OPCODE_LOCAL:
+            // Check if variable already exist
+            pVar = m_localVariables->find(*cp->m_operand.m_identifier);
+            if (pVar == nullptr)
+            {
+               if (cp->m_stackItems > 0)  // with initialization
+               {
+                  pValue = m_dataStack.pop();
+                  if (pValue != nullptr)
+                  {
+                     m_localVariables->create(*cp->m_operand.m_identifier, pValue);
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+                  }
+               }
+               else
+               {
+                  m_localVariables->create(*cp->m_operand.m_identifier, createValue());
+               }
+            }
+            else if (cp->m_stackItems > 0)   // process initialization block as assignment
+            {
+               pValue = m_dataStack.pop();
+               if (pValue != nullptr)
+               {
+                  pVar->setValue(pValue);
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+            }
+            break;
+         case OPCODE_GET_RANGE:
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               NXSL_Value *start = m_dataStack.pop();
+               NXSL_Value *container = m_dataStack.pop();
+               if ((start != nullptr) && (container != nullptr))
+               {
+                  if ((pValue->isInteger() || pValue->isNull()) && (start->isInteger() || start->isNull()))
+                  {
+                     if (container->isArray())
+                     {
+                        NXSL_Array *src = container->getValueAsArray();
+                        NXSL_Array *dst = new NXSL_Array(this);
+                        int startIndex = start->isNull() ? src->getMinIndex() : start->getValueAsInt32();
+                        int endIndex = pValue->isNull() ? src->getMaxIndex() + 1 : pValue->getValueAsInt32();
+                        for(int i = startIndex; i < endIndex; i++)
+                        {
+                           NXSL_Value *v = src->get(i);
+                           dst->append((v != nullptr) ? createValue(v) : createValue());
+                        }
+                        m_dataStack.push(createValue(dst));
+                     }
+                     else if (container->isString())
+                     {
+                        uint32_t slen;
+                        const TCHAR *base = container->getValueAsString(&slen);
+
+                        int startIndex = start->isNull() ? 0 : start->getValueAsInt32();
+                        int endIndex = pValue->isNull() ? static_cast<int>(slen) : pValue->getValueAsInt32();
+
+                        if ((startIndex >= 0) && (endIndex >= 0) && (startIndex < static_cast<int>(slen)) && (endIndex >= startIndex))
+                        {
+                           base += startIndex;
+                           slen -= startIndex;
+                           uint32_t count = static_cast<uint32_t>(endIndex - startIndex);
+                           if (count > slen)
+                              count = slen;
+                           m_dataStack.push(createValue(base, count));
+                        }
+                        else
+                        {
+                           m_dataStack.push(createValue(_T("")));
+                        }
+                     }
+                     else
+                     {
+                        error(NXSL_ERR_NOT_CONTAINER);
+                     }
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NOT_INTEGER);
+                  }
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+               destroyValue(start);
+               destroyValue(container);
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_SET_ELEMENT:	// Set array or map element; stack should contain: array index value (top) / hashmap key value (top)
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               NXSL_Value *key = m_dataStack.pop();
+               NXSL_Value *container = m_dataStack.pop();
+               if ((key != nullptr) && (container != nullptr))
+               {
+                  bool success;
+                  if (container->isArray())
+                  {
+                     success = setArrayElement(container, key, pValue);
+                  }
+                  else if (container->isHashMap())
+                  {
+                     success = setHashMapElement(container, key, pValue);
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NOT_CONTAINER);
+                     success = false;
+                  }
+                  if (success && (cp->m_stackItems == 0))   // Do not push value back if operation is combined with POP
+                  {
+                     m_dataStack.push(pValue);
+                     pValue = nullptr;		// Prevent deletion
+                  }
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+               destroyValue(key);
+               destroyValue(container);
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_GET_ELEMENT:	// Get array or map element; stack should contain: array index (top) (or hashmap key (top))
+         case OPCODE_INC_ELEMENT:	// Get array or map  element and increment; stack should contain: array index (top)
+         case OPCODE_DEC_ELEMENT:	// Get array or map  element and decrement; stack should contain: array index (top)
+         case OPCODE_INCP_ELEMENT:	// Increment array or map  element and get; stack should contain: array index (top)
+         case OPCODE_DECP_ELEMENT:	// Decrement array or map  element and get; stack should contain: array index (top)
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               NXSL_Value *container = m_dataStack.pop();
+               if (container != nullptr)
+               {
+                  if (container->isArray())
+                  {
+                     getOrUpdateArrayElement(cp->m_opCode, container, pValue);
+                  }
+                  else if (container->isHashMap())
+                  {
+                     getOrUpdateHashMapElement(cp->m_opCode, container, pValue);
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NOT_CONTAINER);
+                  }
+                  destroyValue(container);
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_PEEK_ELEMENT:   // Get array or map element keeping array and index on stack; stack should contain: array index (top) (or hashmap key (top))
+            pValue = m_dataStack.peek();
+            if (pValue != nullptr)
+            {
+               NXSL_Value *container = m_dataStack.peekAt(2);
+               if (container != nullptr)
+               {
+                  if (container->isArray())
+                  {
+                     getOrUpdateArrayElement(cp->m_opCode, container, pValue);
+                  }
+                  else if (container->isHashMap())
+                  {
+                     getOrUpdateHashMapElement(cp->m_opCode, container, pValue);
                   }
                   else
                   {
@@ -1344,163 +1464,17 @@ void NXSL_VM::execute()
                }
                else
                {
-                  error(NXSL_ERR_NOT_INTEGER);
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
                }
             }
             else
             {
                error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
-            destroyValue(start);
-            destroyValue(container);
-            destroyValue(pValue);
-		   }
-		   else
-		   {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-		   }
-		   break;
-		case OPCODE_SET_ELEMENT:	// Set array or map element; stack should contain: array index value (top) / hashmap key value (top)
-			pValue = m_dataStack.pop();
-			if (pValue != nullptr)
-			{
-				NXSL_Value *key = m_dataStack.pop();
-				NXSL_Value *container = m_dataStack.pop();
-				if ((key != nullptr) && (container != nullptr))
-				{
-               bool success;
-               if (container->isArray())
-               {
-                  success = setArrayElement(container, key, pValue);
-               }
-               else if (container->isHashMap())
-               {
-                  success = setHashMapElement(container, key, pValue);
-               }
-               else
-               {
-						error(NXSL_ERR_NOT_CONTAINER);
-                  success = false;
-               }
-               if (success && (cp->m_stackItems == 0))   // Do not push value back if operation is combined with POP
-               {
-		            m_dataStack.push(pValue);
-		            pValue = nullptr;		// Prevent deletion
-               }
-				}
-				else
-				{
-					error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-				}
-				destroyValue(key);
-				destroyValue(container);
-				destroyValue(pValue);
-			}
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-			break;
-		case OPCODE_GET_ELEMENT:	// Get array or map element; stack should contain: array index (top) (or hashmap key (top))
-		case OPCODE_INC_ELEMENT:	// Get array or map  element and increment; stack should contain: array index (top)
-		case OPCODE_DEC_ELEMENT:	// Get array or map  element and decrement; stack should contain: array index (top)
-		case OPCODE_INCP_ELEMENT:	// Increment array or map  element and get; stack should contain: array index (top)
-		case OPCODE_DECP_ELEMENT:	// Decrement array or map  element and get; stack should contain: array index (top)
-			pValue = m_dataStack.pop();
-			if (pValue != nullptr)
-			{
-				NXSL_Value *container = m_dataStack.pop();
-				if (container != nullptr)
-				{
-					if (container->isArray())
-					{
-                  getOrUpdateArrayElement(cp->m_opCode, container, pValue);
-					}
-               else if (container->isHashMap())
-               {
-                  getOrUpdateHashMapElement(cp->m_opCode, container, pValue);
-               }
-					else
-					{
-						error(NXSL_ERR_NOT_CONTAINER);
-					}
-					destroyValue(container);
-				}
-				else
-				{
-					error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-				}
-				destroyValue(pValue);
-			}
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-			break;
-      case OPCODE_PEEK_ELEMENT:   // Get array or map element keeping array and index on stack; stack should contain: array index (top) (or hashmap key (top))
-         pValue = m_dataStack.peek();
-         if (pValue != nullptr)
-         {
-            NXSL_Value *container = m_dataStack.peekAt(2);
-            if (container != nullptr)
-            {
-               if (container->isArray())
-               {
-                  getOrUpdateArrayElement(cp->m_opCode, container, pValue);
-               }
-               else if (container->isHashMap())
-               {
-                  getOrUpdateHashMapElement(cp->m_opCode, container, pValue);
-               }
-               else
-               {
-                  error(NXSL_ERR_NOT_CONTAINER);
-               }
-            }
-            else
-            {
-               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-            }
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-		case OPCODE_APPEND:  // append element on stack top to array; stack should contain: array new_value (top)
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            NXSL_Value *array = m_dataStack.peek();
-            if (array != nullptr)
-            {
-               if (array->isArray())
-               {
-                  array->copyOnWrite();
-                  array->getValueAsArray()->append(pValue);
-                  pValue = nullptr;    // Prevent deletion
-               }
-               else
-               {
-                  error(NXSL_ERR_NOT_ARRAY);
-               }
-            }
-            else
-            {
-               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-            }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_APPEND_ALL:  // append all elements from array on stack top to array; stack should contain: array array_to_append (top)
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            if (pValue->isArray())
+            break;
+         case OPCODE_APPEND:  // append element on stack top to array; stack should contain: array new_value (top)
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
             {
                NXSL_Value *array = m_dataStack.peek();
                if (array != nullptr)
@@ -1508,10 +1482,8 @@ void NXSL_VM::execute()
                   if (array->isArray())
                   {
                      array->copyOnWrite();
-                     NXSL_Array *src = pValue->getValueAsArray();
-                     NXSL_Array *dst = array->getValueAsArray();
-                     for(int i = 0; i < src->size(); i++)
-                        dst->append(createValue(src->getByPosition(i)));
+                     array->getValueAsArray()->append(pValue);
+                     pValue = nullptr;    // Prevent deletion
                   }
                   else
                   {
@@ -1522,245 +1494,319 @@ void NXSL_VM::execute()
                {
                   error(NXSL_ERR_DATA_STACK_UNDERFLOW);
                }
-            }
-            else
-            {
-               error(NXSL_ERR_NOT_ARRAY);
-            }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-		case OPCODE_HASHMAP_SET:  // set hash map entry from elements on stack top; stack should contain: hashmap key value (top)
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            NXSL_Value *key = m_dataStack.pop();
-            if (key != nullptr)
-            {
-               NXSL_Value *hashMap = m_dataStack.peek();
-               if (hashMap != nullptr)
-               {
-                  if (hashMap->isHashMap())
-                  {
-                     if (key->isString())
-                     {
-                        hashMap->getValueAsHashMap()->set(key->getValueAsCString(), pValue);
-                        pValue = nullptr;    // Prevent deletion
-                     }
-                     else
-                     {
-                        error(NXSL_ERR_KEY_NOT_STRING);
-                     }
-                  }
-                  else
-                  {
-                     error(NXSL_ERR_NOT_HASHMAP);
-                  }
-               }
-               else
-               {
-                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-               }
-               destroyValue(key);
+               destroyValue(pValue);
             }
             else
             {
                error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_CAST:
-         pValue = m_dataStack.peek();
-         if (pValue != nullptr)
-         {
-            int targetDataType = cp->m_stackItems;
-            if (pValue->isConversionNeeded(targetDataType))
+            break;
+         case OPCODE_APPEND_ALL:  // append all elements from array on stack top to array; stack should contain: array array_to_append (top)
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
             {
-               pValue = peekValueForUpdate();
-               if (!pValue->convert(targetDataType))
+               if (pValue->isArray())
                {
-                  error(NXSL_ERR_TYPE_CAST);
+                  NXSL_Value *array = m_dataStack.peek();
+                  if (array != nullptr)
+                  {
+                     if (array->isArray())
+                     {
+                        array->copyOnWrite();
+                        NXSL_Array *src = pValue->getValueAsArray();
+                        NXSL_Array *dst = array->getValueAsArray();
+                        for(int i = 0; i < src->size(); i++)
+                           dst->append(createValue(src->getByPosition(i)));
+                     }
+                     else
+                     {
+                        error(NXSL_ERR_NOT_ARRAY);
+                     }
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+                  }
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_ARRAY);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_HASHMAP_SET:  // set hash map entry from elements on stack top; stack should contain: hashmap key value (top)
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               NXSL_Value *key = m_dataStack.pop();
+               if (key != nullptr)
+               {
+                  NXSL_Value *hashMap = m_dataStack.peek();
+                  if (hashMap != nullptr)
+                  {
+                     if (hashMap->isHashMap())
+                     {
+                        if (key->isString())
+                        {
+                           hashMap->getValueAsHashMap()->set(key->getValueAsCString(), pValue);
+                           pValue = nullptr;    // Prevent deletion
+                        }
+                        else
+                        {
+                           error(NXSL_ERR_KEY_NOT_STRING);
+                        }
+                     }
+                     else
+                     {
+                        error(NXSL_ERR_NOT_HASHMAP);
+                     }
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+                  }
+                  destroyValue(key);
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_CAST:
+            pValue = m_dataStack.peek();
+            if (pValue != nullptr)
+            {
+               int targetDataType = cp->m_stackItems;
+               if (pValue->isConversionNeeded(targetDataType))
+               {
+                  pValue = peekValueForUpdate();
+                  if (!pValue->convert(targetDataType))
+                  {
+                     error(NXSL_ERR_TYPE_CAST);
+                  }
                }
             }
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-		case OPCODE_NAME:
-         pValue = peekValueForUpdate();
-         if (pValue != nullptr)
-         {
-				pValue->setName(cp->m_operand.m_identifier->value);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-			break;
-      case OPCODE_POP:
-         for(i = 0; i < cp->m_stackItems; i++)
-            destroyValue(m_dataStack.pop());
-         break;
-      case OPCODE_JMP:
-         dwNext = cp->m_operand.m_addr;
-         break;
-      case OPCODE_JZ:
-      case OPCODE_JNZ:
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            if (cp->m_opCode == OPCODE_JZ ? pValue->isFalse() : pValue->isTrue())
-               dwNext = cp->m_operand.m_addr;
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_JEQ:    // Compare two values from data stack and jump if result of comparison is true
-      case OPCODE_JNE:
-      case OPCODE_JLT:
-      case OPCODE_JLE:
-      case OPCODE_JGT:
-      case OPCODE_JGE:
-      case OPCODE_JNLT:   // Compare two values from data stack and jump if result of comparison is false
-      case OPCODE_JNLE:
-      case OPCODE_JNGT:
-      case OPCODE_JNGE:
-         {
-            static const int16_t comparisons[] =
+            else
             {
-               OPCODE_EQ, OPCODE_NE, OPCODE_LT, OPCODE_LE, OPCODE_GT, OPCODE_GE, OPCODE_LT, OPCODE_LE, OPCODE_GT, OPCODE_GE
-            };
-            int comparison = comparisons[cp->m_opCode - OPCODE_JEQ];
-            bool result = false;
-            if (!doIntegerOperation(comparison, &result))
-               doBinaryOperation(comparison, &result);
-            if (result == (cp->m_opCode < OPCODE_JNLT))
-               dwNext = cp->m_operand.m_addr;
-         }
-         break;
-      case OPCODE_JZ_PEEK:
-      case OPCODE_JNZ_PEEK:
-			pValue = m_dataStack.peek();
-         if (pValue != nullptr)
-         {
-            if (cp->m_opCode == OPCODE_JZ_PEEK ? pValue->isFalse() : pValue->isTrue())
-               dwNext = cp->m_operand.m_addr;
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_ARGV:
-         if (m_argvIndex < NESTED_FUNCTION_CALLS_LIMIT - 1)
-         {
-            m_argvIndex++;
-            m_spreadCounts[m_argvIndex] = 0;
-         }
-         else
-         {
-            error(NXSL_ERR_TOO_MANY_NESTED_CALLS);
-         }
-         break;
-      case OPCODE_SPREAD:
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            if (pValue->isArray())
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_NAME:
+            pValue = peekValueForUpdate();
+            if (pValue != nullptr)
             {
-               NXSL_Array *a = pValue->getValueAsArray();
-               for(int i = 0; i < a->size(); i++)
-                  m_dataStack.push(createValue(a->getByPosition(i)));
-               m_spreadCounts[m_argvIndex] += a->size() - 1; // Number of additional elements in stack
+               pValue->setName(cp->m_operand.m_identifier->value);
             }
             else
             {
-               error(NXSL_ERR_NOT_ARRAY);
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_CALL:
-         dwNext = cp->m_operand.m_addr;
-         callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
-         if (cp->m_stackItems > 0)
-            m_argvIndex--;
-         break;
-      case OPCODE_CALL_EXTERNAL:
-         pFunc = findExternalFunction(*cp->m_operand.m_identifier);
-         if (pFunc != nullptr)
-         {
-            // convert to direct call using pointer
-            cp->m_opCode = OPCODE_CALL_EXTPTR;
-            destroyIdentifier(cp->m_operand.m_identifier);
-            cp->m_operand.m_function = pFunc;
-
-            if (callExternalFunction(pFunc, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
-               dwNext = m_instructionSet.size();
-         }
-         else
-         {
-            uint32_t addr = getFunctionAddress(*cp->m_operand.m_identifier);
-            if (addr != INVALID_ADDRESS)
+            break;
+         case OPCODE_POP:
+            for(i = 0; i < cp->m_stackItems; i++)
+               destroyValue(m_dataStack.pop());
+            break;
+         case OPCODE_JMP:
+            dwNext = cp->m_operand.m_addr;
+            break;
+         case OPCODE_JZ:
+         case OPCODE_JNZ:
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
             {
-               // convert to CALL
-               cp->m_opCode = OPCODE_CALL;
-               destroyIdentifier(cp->m_operand.m_identifier);
-               cp->m_operand.m_addr = addr;
-
-               dwNext = addr;
-               callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
+               if (cp->m_opCode == OPCODE_JZ ? pValue->isFalse() : pValue->isTrue())
+                  dwNext = cp->m_operand.m_addr;
+               destroyValue(pValue);
             }
             else
             {
-               bool constructor = !strncmp(cp->m_operand.m_identifier->value, "__new@", 6);
-
-               // Try to find constructor for class with same name
-               if (!constructor)
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_JEQ:    // Compare two values from data stack and jump if result of comparison is true
+         case OPCODE_JNE:
+         case OPCODE_JLT:
+         case OPCODE_JLE:
+         case OPCODE_JGT:
+         case OPCODE_JGE:
+         case OPCODE_JNLT:   // Compare two values from data stack and jump if result of comparison is false
+         case OPCODE_JNLE:
+         case OPCODE_JNGT:
+         case OPCODE_JNGE:
+            {
+               static const int16_t comparisons[] =
                {
-                  char name[MAX_IDENTIFIER_LENGTH] = "__new@";
-                  strlcpy(&name[6], cp->m_operand.m_identifier->value, MAX_IDENTIFIER_LENGTH - 6);
-                  pFunc = findExternalFunction(name);
+                  OPCODE_EQ, OPCODE_NE, OPCODE_LT, OPCODE_LE, OPCODE_GT, OPCODE_GE, OPCODE_LT, OPCODE_LE, OPCODE_GT, OPCODE_GE
+               };
+               int comparison = comparisons[cp->m_opCode - OPCODE_JEQ];
+               bool result = false;
+               if (!doIntegerOperation(comparison, &result))
+                  doBinaryOperation(comparison, &result);
+               if (result == (cp->m_opCode < OPCODE_JNLT))
+                  dwNext = cp->m_operand.m_addr;
+            }
+            break;
+         case OPCODE_JZ_PEEK:
+         case OPCODE_JNZ_PEEK:
+            pValue = m_dataStack.peek();
+            if (pValue != nullptr)
+            {
+               if (cp->m_opCode == OPCODE_JZ_PEEK ? pValue->isFalse() : pValue->isTrue())
+                  dwNext = cp->m_operand.m_addr;
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_ARGV:
+            if (m_argvIndex < NESTED_FUNCTION_CALLS_LIMIT - 1)
+            {
+               m_argvIndex++;
+               m_spreadCounts[m_argvIndex] = 0;
+            }
+            else
+            {
+               error(NXSL_ERR_TOO_MANY_NESTED_CALLS);
+            }
+            break;
+         case OPCODE_SPREAD:
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               if (pValue->isArray())
+               {
+                  NXSL_Array *a = pValue->getValueAsArray();
+                  for(int i = 0; i < a->size(); i++)
+                     m_dataStack.push(createValue(a->getByPosition(i)));
+                  m_spreadCounts[m_argvIndex] += a->size() - 1; // Number of additional elements in stack
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_ARRAY);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_CALL:
+            dwNext = cp->m_operand.m_addr;
+            callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
+            if (cp->m_stackItems > 0)
+               m_argvIndex--;
+            break;
+         case OPCODE_CALL_EXTERNAL:
+            pFunc = findExternalFunction(*cp->m_operand.m_identifier);
+            if (pFunc != nullptr)
+            {
+               // convert to direct call using pointer
+               cp->m_opCode = OPCODE_CALL_EXTPTR;
+               destroyIdentifier(cp->m_operand.m_identifier);
+               cp->m_operand.m_function = pFunc;
+
+               if (callExternalFunction(pFunc, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
+                  dwNext = m_instructionSet.size();
+            }
+            else
+            {
+               uint32_t addr = getFunctionAddress(*cp->m_operand.m_identifier);
+               if (addr != INVALID_ADDRESS)
+               {
+                  // convert to CALL
+                  cp->m_opCode = OPCODE_CALL;
+                  destroyIdentifier(cp->m_operand.m_identifier);
+                  cp->m_operand.m_addr = addr;
+
+                  dwNext = addr;
+                  callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
+               }
+               else
+               {
+                  bool constructor = !strncmp(cp->m_operand.m_identifier->value, "__new@", 6);
+
+                  // Try to find constructor for class with same name
+                  if (!constructor)
+                  {
+                     char name[MAX_IDENTIFIER_LENGTH] = "__new@";
+                     strlcpy(&name[6], cp->m_operand.m_identifier->value, MAX_IDENTIFIER_LENGTH - 6);
+                     pFunc = findExternalFunction(name);
+                     if (pFunc != nullptr)
+                     {
+                        // convert to direct call using pointer
+                        cp->m_opCode = OPCODE_CALL_EXTPTR;
+                        destroyIdentifier(cp->m_operand.m_identifier);
+                        cp->m_operand.m_function = pFunc;
+
+                        if (callExternalFunction(pFunc, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
+                           dwNext = m_instructionSet.size();
+                     }
+                     else
+                     {
+                        if (cp->m_addr2 == OPTIONAL_FUNCTION_CALL)
+                        {
+                           // optional function call, push null to stack
+                           for(int i = 0; i < cp->m_stackItems; i++)
+                              destroyValue(m_dataStack.pop());
+                           m_dataStack.push(createValue());
+
+                           // convert to push null
+                           cp->m_opCode = OPCODE_PUSH_NULL;
+                           destroyIdentifier(cp->m_operand.m_identifier);
+                        }
+                        else
+                        {
+                           error(NXSL_ERR_NO_FUNCTION);
+                        }
+                     }
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NO_OBJECT_CONSTRUCTOR);
+                  }
+               }
+            }
+            if (cp->m_stackItems > 0)
+               m_argvIndex--;
+            break;
+         case OPCODE_CALL_EXTPTR:
+            if (callExternalFunction(cp->m_operand.m_function, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
+               dwNext = m_instructionSet.size();
+            if (cp->m_stackItems > 0)
+               m_argvIndex--;
+            break;
+         case OPCODE_CALL_INDIRECT:
+            if (m_dataStack.getPosition() > cp->m_stackItems + m_spreadCounts[m_argvIndex])
+            {
+               pValue = m_dataStack.remove(cp->m_stackItems + m_spreadCounts[m_argvIndex] + 1);
+               if (pValue->isString())
+               {
+                  pFunc = findExternalFunction(pValue->getValueAsMBString());
                   if (pFunc != nullptr)
                   {
-                     // convert to direct call using pointer
-                     cp->m_opCode = OPCODE_CALL_EXTPTR;
-                     destroyIdentifier(cp->m_operand.m_identifier);
-                     cp->m_operand.m_function = pFunc;
-
                      if (callExternalFunction(pFunc, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
                         dwNext = m_instructionSet.size();
                   }
                   else
                   {
-                     if (cp->m_addr2 == OPTIONAL_FUNCTION_CALL)
+                     uint32_t addr = getFunctionAddress(pValue->getValueAsMBString());
+                     if (addr != INVALID_ADDRESS)
                      {
-                        // optional function call, push null to stack
-                        for(int i = 0; i < cp->m_stackItems; i++)
-                           destroyValue(m_dataStack.pop());
-                        m_dataStack.push(createValue());
-
-                        // convert to push null
-                        cp->m_opCode = OPCODE_PUSH_NULL;
-                        destroyIdentifier(cp->m_operand.m_identifier);
+                        dwNext = addr;
+                        callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
                      }
                      else
                      {
@@ -1770,581 +1816,541 @@ void NXSL_VM::execute()
                }
                else
                {
-                  error(NXSL_ERR_NO_OBJECT_CONSTRUCTOR);
-               }
-            }
-         }
-         if (cp->m_stackItems > 0)
-            m_argvIndex--;
-         break;
-      case OPCODE_CALL_EXTPTR:
-         if (callExternalFunction(cp->m_operand.m_function, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
-            dwNext = m_instructionSet.size();
-         if (cp->m_stackItems > 0)
-            m_argvIndex--;
-         break;
-      case OPCODE_CALL_INDIRECT:
-         if (m_dataStack.getPosition() > cp->m_stackItems + m_spreadCounts[m_argvIndex])
-         {
-            pValue = m_dataStack.remove(cp->m_stackItems + m_spreadCounts[m_argvIndex] + 1);
-            if (pValue->isString())
-            {
-               pFunc = findExternalFunction(pValue->getValueAsMBString());
-               if (pFunc != nullptr)
-               {
-                  if (callExternalFunction(pFunc, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
-                     dwNext = m_instructionSet.size();
-               }
-               else
-               {
-                  uint32_t addr = getFunctionAddress(pValue->getValueAsMBString());
-                  if (addr != INVALID_ADDRESS)
-                  {
-                     dwNext = addr;
-                     callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
-                  }
-                  else
-                  {
-                     error(NXSL_ERR_NO_FUNCTION);
-                  }
-               }
-            }
-            else
-            {
-               error(NXSL_ERR_NOT_STRING);
-            }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         m_argvIndex--;
-         break;
-      case OPCODE_CALL_METHOD:
-      case OPCODE_SAFE_CALL:
-         if (callMethod(*cp->m_operand.m_identifier, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0, cp->m_opCode == OPCODE_SAFE_CALL))
-            dwNext = m_instructionSet.size();
-         if (cp->m_stackItems > 0)
-            m_argvIndex--;
-         break;
-      case OPCODE_RET_NULL:
-         m_dataStack.push(createValue());
-         /* no break */
-      case OPCODE_RETURN:
-         if (m_subLevel > 0)
-         {
-            m_subLevel--;
-
-            NXSL_VariableSystem *savedExpressionVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
-            if (m_expressionVariables != nullptr)
-            {
-               m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-               delete m_expressionVariables;
-            }
-            m_expressionVariables = savedExpressionVariables;
-
-            NXSL_VariableSystem *savedLocals = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
-            if (savedLocals != nullptr)
-            {
-               m_localVariables->restoreVariableReferences(&m_instructionSet);
-               destroyVariableSystem(m_localVariables);
-               m_localVariables = savedLocals;
-            }
-
-            dwNext = CAST_FROM_POINTER(m_codeStack.pop(), UINT32);
-         }
-         else
-         {
-            // Return from main(), terminate program
-            dwNext = m_instructionSet.size();
-         }
-         break;
-      case OPCODE_BIND:
-         PositionToVarName(m_nBindPos++, varName);
-         pVar = m_localVariables->find(varName);
-         pValue = (pVar != nullptr) ? createValueRef(pVar->getValue()) : createValue();
-         pVar = m_localVariables->find(*cp->m_operand.m_identifier);
-         if (pVar == nullptr)
-            m_localVariables->create(*cp->m_operand.m_identifier, pValue);
-         else
-            pVar->setValue(pValue);
-         break;
-      case OPCODE_EXIT:
-			if (m_dataStack.getPosition() > 0)
-         {
-            dwNext = m_instructionSet.size();
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_ABORT:
-			if (m_dataStack.getPosition() > 0)
-         {
-            pValue = m_dataStack.pop();
-            if (pValue->isInteger())
-            {
-               error(pValue->getValueAsInt32());
-            }
-            else if (pValue->isString())
-            {
-               error(NXSL_ERR_EXECUTION_ABORTED, cp->m_sourceLine, pValue->getValueAsCString());
-            }
-            else if (pValue->isNull())
-            {
-               error(NXSL_ERR_EXECUTION_ABORTED);
-            }
-            else
-            {
-               error(NXSL_ERR_NOT_STRING);
-            }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_ADD:
-      case OPCODE_SUB:
-      case OPCODE_MUL:
-      case OPCODE_IDIV:
-      case OPCODE_REM:
-      case OPCODE_EQ:
-      case OPCODE_NE:
-      case OPCODE_LT:
-      case OPCODE_LE:
-      case OPCODE_GT:
-      case OPCODE_GE:
-      case OPCODE_BIT_AND:
-      case OPCODE_BIT_OR:
-      case OPCODE_BIT_XOR:
-         if (!doIntegerOperation(cp->m_opCode))
-            doBinaryOperation(cp->m_opCode);
-         break;
-      case OPCODE_DIV:
-      case OPCODE_CONCAT:
-      case OPCODE_LIKE:
-      case OPCODE_ILIKE:
-      case OPCODE_MATCH:
-      case OPCODE_IMATCH:
-      case OPCODE_IN:
-      case OPCODE_AND:
-      case OPCODE_OR:
-      case OPCODE_HAS_BITS:
-      case OPCODE_LSHIFT:
-      case OPCODE_RSHIFT:
-		case OPCODE_CASE:
-      case OPCODE_CASE_CONST:
-      case OPCODE_CASE_LT:
-      case OPCODE_CASE_CONST_LT:
-      case OPCODE_CASE_GT:
-      case OPCODE_CASE_CONST_GT:
-         doBinaryOperation(cp->m_opCode);
-         break;
-      case OPCODE_NEG:
-      case OPCODE_NOT:
-      case OPCODE_BIT_NOT:
-         doUnaryOperation(cp->m_opCode);
-         break;
-      case OPCODE_INC:  // Post increment/decrement; value is not pushed if stackItems is 1
-      case OPCODE_DEC:
-         pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-         if (!pVar->isConstant())
-         {
-            pValue = pVar->getValue();
-            if (pValue->isNumeric())
-            {
-               if (cp->m_stackItems == 0)
-                  m_dataStack.push(createValueRef(pValue));
-               pValue = pVar->unshareValue();
-               if (cp->m_opCode == OPCODE_INC)
-                  pValue->increment();
-               else
-                  pValue->decrement();
-
-               // Convert to direct variable access
-               if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-               {
-                  cp->m_opCode = (cp->m_opCode == OPCODE_INC) ? OPCODE_INC_VARPTR : OPCODE_DEC_VARPTR;
-                  cp->m_operand.m_variable = pVar;
-               }
-            }
-            else
-            {
-               error(NXSL_ERR_NOT_NUMBER);
-            }
-         }
-         else
-         {
-            error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
-         }
-         break;
-      case OPCODE_INC_VARPTR:  // Post increment/decrement; value is not pushed if stackItems is 1
-      case OPCODE_DEC_VARPTR:
-         pVar = cp->m_operand.m_variable;
-         pValue = pVar->getValue();
-         if (pValue->isNumeric())
-         {
-            if (cp->m_stackItems == 0)
-               m_dataStack.push(createValueRef(pValue));
-            pValue = pVar->unshareValue();
-            if (cp->m_opCode == OPCODE_INC_VARPTR)
-               pValue->increment();
-            else
-               pValue->decrement();
-         }
-         else
-         {
-            error(NXSL_ERR_NOT_NUMBER);
-         }
-         break;
-      case OPCODE_INCP: // Pre increment/decrement; value is not pushed if stackItems is 1
-      case OPCODE_DECP:
-         pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-         if (!pVar->isConstant())
-         {
-            pValue = pVar->getValue();
-            if (pValue->isNumeric())
-            {
-               pValue = pVar->unshareValue();
-               if (cp->m_opCode == OPCODE_INCP)
-                  pValue->increment();
-               else
-                  pValue->decrement();
-               if (cp->m_stackItems == 0)
-                  m_dataStack.push(createValueRef(pValue));
-
-               // Convert to direct variable access
-               if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-               {
-                  cp->m_opCode = (cp->m_opCode == OPCODE_INCP) ? OPCODE_INCP_VARPTR : OPCODE_DECP_VARPTR;
-                  cp->m_operand.m_variable = pVar;
-               }
-            }
-            else
-            {
-               error(NXSL_ERR_NOT_NUMBER);
-            }
-         }
-         else
-         {
-            error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
-         }
-         break;
-      case OPCODE_INCP_VARPTR: // Pre increment/decrement; value is not pushed if stackItems is 1
-      case OPCODE_DECP_VARPTR:
-         pVar = cp->m_operand.m_variable;
-         pValue = pVar->getValue();
-         if (pValue->isNumeric())
-         {
-            pValue = pVar->unshareValue();
-            if (cp->m_opCode == OPCODE_INCP_VARPTR)
-               pValue->increment();
-            else
-               pValue->decrement();
-            if (cp->m_stackItems == 0)
-               m_dataStack.push(createValueRef(pValue));
-         }
-         else
-         {
-            error(NXSL_ERR_NOT_NUMBER);
-         }
-         break;
-      case OPCODE_GET_ATTRIBUTE:
-		case OPCODE_SAFE_GET_ATTR:
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            if (pValue->getDataType() == NXSL_DT_OBJECT)
-            {
-               NXSL_Object *object = pValue->getValueAsObject();
-               if (object != nullptr)
-               {
-                  NXSL_Value *attr = object->getClass()->getAttr(object, *cp->m_operand.m_identifier);
-                  if (attr != nullptr)
-                  {
-                     m_dataStack.push(attr);
-                  }
-                  else
-                  {
-							if (cp->m_opCode == OPCODE_SAFE_GET_ATTR)
-							{
-	                     m_dataStack.push(createValue());
-							}
-							else
-							{
-								error(NXSL_ERR_NO_SUCH_ATTRIBUTE);
-							}
-                  }
-               }
-               else
-               {
-                  error(NXSL_ERR_INTERNAL);
-               }
-            }
-            else if (pValue->getDataType() == NXSL_DT_ARRAY)
-            {
-               getArrayAttribute(pValue->getValueAsArray(), *cp->m_operand.m_identifier, cp->m_opCode == OPCODE_SAFE_GET_ATTR);
-            }
-            else if (pValue->getDataType() == NXSL_DT_HASHMAP)
-            {
-               getHashMapAttribute(pValue->getValueAsHashMap(), *cp->m_operand.m_identifier, cp->m_opCode == OPCODE_SAFE_GET_ATTR);
-            }
-            else if (pValue->isString())
-            {
-               getStringAttribute(pValue, *cp->m_operand.m_identifier, cp->m_opCode == OPCODE_SAFE_GET_ATTR);
-            }
-            else if ((cp->m_opCode == OPCODE_SAFE_GET_ATTR) && pValue->isNull())
-            {
-               m_dataStack.push(createValue());
-            }
-            else
-            {
-               error(NXSL_ERR_NOT_OBJECT);
-            }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_SET_ATTRIBUTE:
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-				NXSL_Value *pReference = m_dataStack.pop();
-				if (pReference != nullptr)
-				{
-					if (pReference->getDataType() == NXSL_DT_OBJECT)
-					{
-						NXSL_Object *pObj = pReference->getValueAsObject();
-						if (pObj != nullptr)
-						{
-							if (pObj->getClass()->setAttr(pObj, cp->m_operand.m_identifier->value, pValue))
-							{
-								m_dataStack.push(pValue);
-								pValue = nullptr;
-							}
-							else
-							{
-								error(NXSL_ERR_NO_SUCH_ATTRIBUTE);
-							}
-						}
-						else
-						{
-							error(NXSL_ERR_INTERNAL);
-						}
-					}
-					else
-					{
-						error(NXSL_ERR_NOT_OBJECT);
-					}
-					destroyValue(pReference);
-				}
-				else
-				{
-					error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-				}
-				destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_FSTRING:
-         if (m_dataStack.getPosition() >= cp->m_stackItems)
-         {
-            buildString(cp->m_stackItems);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-		case OPCODE_FOREACH:
-			nRet = NXSL_Iterator::createIterator(this, &m_dataStack);
-			if (nRet != 0)
-			{
-				error(nRet);
-			}
-			break;
-		case OPCODE_NEXT:
-			pValue = m_dataStack.peek();
-			if (pValue != nullptr)
-			{
-				if (pValue->isIterator())
-				{
-					NXSL_Iterator *it = pValue->getValueAsIterator();
-					NXSL_Value *next = it->next();
-					m_dataStack.push(createValue(next != nullptr));
-					NXSL_Variable *var = findOrCreateLocalVariable(it->getVariableName());
-					if (!var->isConstant())
-					{
-						var->setValue((next != nullptr) ? createValueRef(next) : createValue());
-					}
-					else
-					{
-						error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
-					}
-				}
-				else
-				{
-	            error(NXSL_ERR_NOT_ITERATOR);
-				}
-			}
-			else
-			{
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-			}
-			break;
-      case OPCODE_CATCH:
-         {
-            NXSL_CatchPoint *p = new NXSL_CatchPoint;
-            p->addr = cp->m_operand.m_addr;
-            p->dataStackSize = m_dataStack.getPosition();
-            p->subLevel = m_subLevel;
-            p->argvIndex = m_argvIndex;
-            m_catchStack.push(p);
-         }
-         break;
-      case OPCODE_CPOP:
-         delete m_catchStack.pop();
-         break;
-      case OPCODE_STORAGE_WRITE:   // Write to storage; stack should contain: name value (top)
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            NXSL_Value *name = m_dataStack.pop();
-            if (name != nullptr)
-            {
-               if (name->isString())
-               {
-                  m_storage->write(name->getValueAsCString(), pValue);
-                  m_dataStack.push(pValue);
-                  pValue = nullptr;    // Prevent deletion
-               }
-               else
-               {
                   error(NXSL_ERR_NOT_STRING);
                }
-               destroyValue(name);
+               destroyValue(pValue);
             }
             else
             {
                error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_STORAGE_READ:   // Read from storage; stack should contain item name on top
-         pValue = (cp->m_stackItems > 0) ? m_dataStack.peek() : m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            if (pValue->isString())
+            m_argvIndex--;
+            break;
+         case OPCODE_CALL_METHOD:
+         case OPCODE_SAFE_CALL:
+            if (callMethod(*cp->m_operand.m_identifier, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0, cp->m_opCode == OPCODE_SAFE_CALL))
+               dwNext = m_instructionSet.size();
+            if (cp->m_stackItems > 0)
+               m_argvIndex--;
+            break;
+         case OPCODE_RET_NULL:
+            m_dataStack.push(createValue());
+            /* no break */
+         case OPCODE_RETURN:
+            if (m_subLevel > 0)
             {
-               m_dataStack.push(m_storage->read(pValue->getValueAsCString(), this));
+               m_subLevel--;
+
+               NXSL_VariableSystem *savedExpressionVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
+               if (m_expressionVariables != nullptr)
+               {
+                  m_expressionVariables->restoreVariableReferences(&m_instructionSet);
+                  delete m_expressionVariables;
+               }
+               m_expressionVariables = savedExpressionVariables;
+
+               NXSL_VariableSystem *savedLocals = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
+               if (savedLocals != nullptr)
+               {
+                  m_localVariables->restoreVariableReferences(&m_instructionSet);
+                  destroyVariableSystem(m_localVariables);
+                  m_localVariables = savedLocals;
+               }
+
+               dwNext = CAST_FROM_POINTER(m_codeStack.pop(), UINT32);
             }
             else
             {
-               error(NXSL_ERR_NOT_STRING);
+               // Return from main(), terminate program
+               dwNext = m_instructionSet.size();
             }
-            if (cp->m_stackItems == 0)
+            break;
+         case OPCODE_BIND:
+            PositionToVarName(m_nBindPos++, varName);
+            pVar = m_localVariables->find(varName);
+            pValue = (pVar != nullptr) ? createValueRef(pVar->getValue()) : createValue();
+            pVar = m_localVariables->find(*cp->m_operand.m_identifier);
+            if (pVar == nullptr)
+               m_localVariables->create(*cp->m_operand.m_identifier, pValue);
+            else
+               pVar->setValue(pValue);
+            break;
+         case OPCODE_EXIT:
+            if (m_dataStack.getPosition() > 0)
+            {
+               dwNext = m_instructionSet.size();
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_ABORT:
+            if (m_dataStack.getPosition() > 0)
+            {
+               pValue = m_dataStack.pop();
+               if (pValue->isInteger())
+               {
+                  error(pValue->getValueAsInt32());
+               }
+               else if (pValue->isString())
+               {
+                  error(NXSL_ERR_EXECUTION_ABORTED, cp->m_sourceLine, pValue->getValueAsCString());
+               }
+               else if (pValue->isNull())
+               {
+                  error(NXSL_ERR_EXECUTION_ABORTED);
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_STRING);
+               }
                destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_STORAGE_INC:  // Post increment/decrement for storage item
-      case OPCODE_STORAGE_DEC:
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            if (pValue->isString())
-            {
-               NXSL_Value *sval = m_storage->read(pValue->getValueAsCString(), this);
-               if (sval->isNumeric())
-               {
-                  m_dataStack.push(createValue(sval));
-                  if (cp->m_opCode == OPCODE_STORAGE_INC)
-                     sval->increment();
-                  else
-                     sval->decrement();
-                  m_storage->write(pValue->getValueAsCString(), sval);
-               }
-               else
-               {
-                  error(NXSL_ERR_NOT_NUMBER);
-               }
-               destroyValue(sval);
             }
             else
             {
-               error(NXSL_ERR_NOT_STRING);
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_STORAGE_INCP: // Pre increment/decrement for storage item
-      case OPCODE_STORAGE_DECP:
-         pValue = m_dataStack.pop();
-         if (pValue != nullptr)
-         {
-            if (pValue->isString())
+            break;
+         case OPCODE_ADD:
+         case OPCODE_SUB:
+         case OPCODE_MUL:
+         case OPCODE_IDIV:
+         case OPCODE_REM:
+         case OPCODE_EQ:
+         case OPCODE_NE:
+         case OPCODE_LT:
+         case OPCODE_LE:
+         case OPCODE_GT:
+         case OPCODE_GE:
+         case OPCODE_BIT_AND:
+         case OPCODE_BIT_OR:
+         case OPCODE_BIT_XOR:
+            if (!doIntegerOperation(cp->m_opCode))
+               doBinaryOperation(cp->m_opCode);
+            break;
+         case OPCODE_DIV:
+         case OPCODE_CONCAT:
+         case OPCODE_LIKE:
+         case OPCODE_ILIKE:
+         case OPCODE_MATCH:
+         case OPCODE_IMATCH:
+         case OPCODE_IN:
+         case OPCODE_AND:
+         case OPCODE_OR:
+         case OPCODE_HAS_BITS:
+         case OPCODE_LSHIFT:
+         case OPCODE_RSHIFT:
+         case OPCODE_CASE:
+         case OPCODE_CASE_CONST:
+         case OPCODE_CASE_LT:
+         case OPCODE_CASE_CONST_LT:
+         case OPCODE_CASE_GT:
+         case OPCODE_CASE_CONST_GT:
+            doBinaryOperation(cp->m_opCode);
+            break;
+         case OPCODE_NEG:
+         case OPCODE_NOT:
+         case OPCODE_BIT_NOT:
+            doUnaryOperation(cp->m_opCode);
+            break;
+         case OPCODE_INC:  // Post increment/decrement; value is not pushed if stackItems is 1
+         case OPCODE_DEC:
+            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
+            if (!pVar->isConstant())
             {
-               NXSL_Value *sval = m_storage->read(pValue->getValueAsCString(), this);
-               if (sval->isNumeric())
+               pValue = pVar->getValue();
+               if (pValue->isNumeric())
                {
-                  if (cp->m_opCode == OPCODE_STORAGE_INCP)
-                     sval->increment();
+                  if (cp->m_stackItems == 0)
+                     m_dataStack.push(createValueRef(pValue));
+                  pValue = pVar->unshareValue();
+                  if (cp->m_opCode == OPCODE_INC)
+                     pValue->increment();
                   else
-                     sval->decrement();
-                  m_dataStack.push(sval);
-                  m_storage->write(pValue->getValueAsCString(), sval);
+                     pValue->decrement();
+
+                  // Convert to direct variable access
+                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+                  {
+                     cp->m_opCode = (cp->m_opCode == OPCODE_INC) ? OPCODE_INC_VARPTR : OPCODE_DEC_VARPTR;
+                     cp->m_operand.m_variable = pVar;
+                  }
                }
                else
                {
                   error(NXSL_ERR_NOT_NUMBER);
+               }
+            }
+            else
+            {
+               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+            }
+            break;
+         case OPCODE_INC_VARPTR:  // Post increment/decrement; value is not pushed if stackItems is 1
+         case OPCODE_DEC_VARPTR:
+            pVar = cp->m_operand.m_variable;
+            pValue = pVar->getValue();
+            if (pValue->isNumeric())
+            {
+               if (cp->m_stackItems == 0)
+                  m_dataStack.push(createValueRef(pValue));
+               pValue = pVar->unshareValue();
+               if (cp->m_opCode == OPCODE_INC_VARPTR)
+                  pValue->increment();
+               else
+                  pValue->decrement();
+            }
+            else
+            {
+               error(NXSL_ERR_NOT_NUMBER);
+            }
+            break;
+         case OPCODE_INCP: // Pre increment/decrement; value is not pushed if stackItems is 1
+         case OPCODE_DECP:
+            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
+            if (!pVar->isConstant())
+            {
+               pValue = pVar->getValue();
+               if (pValue->isNumeric())
+               {
+                  pValue = pVar->unshareValue();
+                  if (cp->m_opCode == OPCODE_INCP)
+                     pValue->increment();
+                  else
+                     pValue->decrement();
+                  if (cp->m_stackItems == 0)
+                     m_dataStack.push(createValueRef(pValue));
+
+                  // Convert to direct variable access
+                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
+                  {
+                     cp->m_opCode = (cp->m_opCode == OPCODE_INCP) ? OPCODE_INCP_VARPTR : OPCODE_DECP_VARPTR;
+                     cp->m_operand.m_variable = pVar;
+                  }
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_NUMBER);
+               }
+            }
+            else
+            {
+               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+            }
+            break;
+         case OPCODE_INCP_VARPTR: // Pre increment/decrement; value is not pushed if stackItems is 1
+         case OPCODE_DECP_VARPTR:
+            pVar = cp->m_operand.m_variable;
+            pValue = pVar->getValue();
+            if (pValue->isNumeric())
+            {
+               pValue = pVar->unshareValue();
+               if (cp->m_opCode == OPCODE_INCP_VARPTR)
+                  pValue->increment();
+               else
+                  pValue->decrement();
+               if (cp->m_stackItems == 0)
+                  m_dataStack.push(createValueRef(pValue));
+            }
+            else
+            {
+               error(NXSL_ERR_NOT_NUMBER);
+            }
+            break;
+         case OPCODE_GET_ATTRIBUTE:
+         case OPCODE_SAFE_GET_ATTR:
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               if (pValue->getDataType() == NXSL_DT_OBJECT)
+               {
+                  NXSL_Object *object = pValue->getValueAsObject();
+                  if (object != nullptr)
+                  {
+                     NXSL_Value *attr = object->getClass()->getAttr(object, *cp->m_operand.m_identifier);
+                     if (attr != nullptr)
+                     {
+                        m_dataStack.push(attr);
+                     }
+                     else
+                     {
+                        if (cp->m_opCode == OPCODE_SAFE_GET_ATTR)
+                        {
+                           m_dataStack.push(createValue());
+                        }
+                        else
+                        {
+                           error(NXSL_ERR_NO_SUCH_ATTRIBUTE);
+                        }
+                     }
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_INTERNAL);
+                  }
+               }
+               else if (pValue->getDataType() == NXSL_DT_ARRAY)
+               {
+                  getArrayAttribute(pValue->getValueAsArray(), *cp->m_operand.m_identifier, cp->m_opCode == OPCODE_SAFE_GET_ATTR);
+               }
+               else if (pValue->getDataType() == NXSL_DT_HASHMAP)
+               {
+                  getHashMapAttribute(pValue->getValueAsHashMap(), *cp->m_operand.m_identifier, cp->m_opCode == OPCODE_SAFE_GET_ATTR);
+               }
+               else if (pValue->isString())
+               {
+                  getStringAttribute(pValue, *cp->m_operand.m_identifier, cp->m_opCode == OPCODE_SAFE_GET_ATTR);
+               }
+               else if ((cp->m_opCode == OPCODE_SAFE_GET_ATTR) && pValue->isNull())
+               {
+                  m_dataStack.push(createValue());
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_OBJECT);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_SET_ATTRIBUTE:
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               NXSL_Value *pReference = m_dataStack.pop();
+               if (pReference != nullptr)
+               {
+                  if (pReference->getDataType() == NXSL_DT_OBJECT)
+                  {
+                     NXSL_Object *pObj = pReference->getValueAsObject();
+                     if (pObj != nullptr)
+                     {
+                        if (pObj->getClass()->setAttr(pObj, cp->m_operand.m_identifier->value, pValue))
+                        {
+                           m_dataStack.push(pValue);
+                           pValue = nullptr;
+                        }
+                        else
+                        {
+                           error(NXSL_ERR_NO_SUCH_ATTRIBUTE);
+                        }
+                     }
+                     else
+                     {
+                        error(NXSL_ERR_INTERNAL);
+                     }
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NOT_OBJECT);
+                  }
+                  destroyValue(pReference);
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_FSTRING:
+            if (m_dataStack.getPosition() >= cp->m_stackItems)
+            {
+               buildString(cp->m_stackItems);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_FOREACH:
+            nRet = NXSL_Iterator::createIterator(this, &m_dataStack);
+            if (nRet != 0)
+            {
+               error(nRet);
+            }
+            break;
+         case OPCODE_NEXT:
+            pValue = m_dataStack.peek();
+            if (pValue != nullptr)
+            {
+               if (pValue->isIterator())
+               {
+                  NXSL_Iterator *it = pValue->getValueAsIterator();
+                  NXSL_Value *next = it->next();
+                  m_dataStack.push(createValue(next != nullptr));
+                  NXSL_Variable *var = findOrCreateLocalVariable(it->getVariableName());
+                  if (!var->isConstant())
+                  {
+                     var->setValue((next != nullptr) ? createValueRef(next) : createValue());
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+                  }
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_ITERATOR);
+               }
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_CATCH:
+            {
+               NXSL_CatchPoint *p = new NXSL_CatchPoint;
+               p->addr = cp->m_operand.m_addr;
+               p->dataStackSize = m_dataStack.getPosition();
+               p->subLevel = m_subLevel;
+               p->argvIndex = m_argvIndex;
+               m_catchStack.push(p);
+            }
+            break;
+         case OPCODE_CPOP:
+            delete m_catchStack.pop();
+            break;
+         case OPCODE_STORAGE_WRITE:   // Write to storage; stack should contain: name value (top)
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               NXSL_Value *name = m_dataStack.pop();
+               if (name != nullptr)
+               {
+                  if (name->isString())
+                  {
+                     m_storage->write(name->getValueAsCString(), pValue);
+                     m_dataStack.push(pValue);
+                     pValue = nullptr;    // Prevent deletion
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NOT_STRING);
+                  }
+                  destroyValue(name);
+               }
+               else
+               {
+                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_STORAGE_READ:   // Read from storage; stack should contain item name on top
+            pValue = (cp->m_stackItems > 0) ? m_dataStack.peek() : m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               if (pValue->isString())
+               {
+                  m_dataStack.push(m_storage->read(pValue->getValueAsCString(), this));
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_STRING);
+               }
+               if (cp->m_stackItems == 0)
+                  destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_STORAGE_INC:  // Post increment/decrement for storage item
+         case OPCODE_STORAGE_DEC:
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               if (pValue->isString())
+               {
+                  NXSL_Value *sval = m_storage->read(pValue->getValueAsCString(), this);
+                  if (sval->isNumeric())
+                  {
+                     m_dataStack.push(createValue(sval));
+                     if (cp->m_opCode == OPCODE_STORAGE_INC)
+                        sval->increment();
+                     else
+                        sval->decrement();
+                     m_storage->write(pValue->getValueAsCString(), sval);
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NOT_NUMBER);
+                  }
                   destroyValue(sval);
                }
+               else
+               {
+                  error(NXSL_ERR_NOT_STRING);
+               }
+               destroyValue(pValue);
             }
             else
             {
-               error(NXSL_ERR_NOT_STRING);
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
-            destroyValue(pValue);
-         }
-         else
-         {
-            error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-         }
-         break;
-      case OPCODE_PUSHCP:
-         m_dataStack.push(createValue(static_cast<int32_t>(m_cp) + cp->m_stackItems));
-         break;
-      case OPCODE_SELECT:
-         dwNext = callSelector(*cp->m_operand.m_identifier, cp->m_stackItems);
-         break;
-      default:
-         break;
-   }
+            break;
+         case OPCODE_STORAGE_INCP: // Pre increment/decrement for storage item
+         case OPCODE_STORAGE_DECP:
+            pValue = m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               if (pValue->isString())
+               {
+                  NXSL_Value *sval = m_storage->read(pValue->getValueAsCString(), this);
+                  if (sval->isNumeric())
+                  {
+                     if (cp->m_opCode == OPCODE_STORAGE_INCP)
+                        sval->increment();
+                     else
+                        sval->decrement();
+                     m_dataStack.push(sval);
+                     m_storage->write(pValue->getValueAsCString(), sval);
+                  }
+                  else
+                  {
+                     error(NXSL_ERR_NOT_NUMBER);
+                     destroyValue(sval);
+                  }
+               }
+               else
+               {
+                  error(NXSL_ERR_NOT_STRING);
+               }
+               destroyValue(pValue);
+            }
+            else
+            {
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+            }
+            break;
+         case OPCODE_PUSHCP:
+            m_dataStack.push(createValue(static_cast<int32_t>(m_cp) + cp->m_stackItems));
+            break;
+         case OPCODE_SELECT:
+            dwNext = callSelector(*cp->m_operand.m_identifier, cp->m_stackItems);
+            break;
+         default:
+            break;
+      }
 
-   if (m_cp != INVALID_ADDRESS)
-      m_cp = dwNext;
+      if (m_cp != INVALID_ADDRESS)
+         m_cp = dwNext;
+   }
 }
 
 /**
