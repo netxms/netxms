@@ -30,19 +30,25 @@ static const TCHAR *PolicyNames[] = { _T("None"), _T("AgentConfig"), _T("LogPars
 AgentPolicyInfo::AgentPolicyInfo(NXCPMessage *msg)
 {
    m_newTypeFormat = msg->getFieldAsBoolean(VID_NEW_POLICY_TYPE);
-	m_size = msg->getFieldAsUInt32(VID_NUM_ELEMENTS);
+
+   // Element count is limited by elements actually present in message, declared count is not trusted
+   uint32_t declaredCount = msg->getFieldAsUInt32(VID_NUM_ELEMENTS);
+   uint32_t count = 0;
+   for(uint32_t fieldId = VID_ELEMENT_LIST_BASE; (count < declaredCount) && (count < INT_MAX) && msg->isFieldExist(fieldId); fieldId += 10)
+      count++;
+   m_size = static_cast<int>(count);
+
 	if (m_size > 0)
 	{
-		m_guidList = MemAllocArray<uint8_t>(UUID_LENGTH * m_size);
-		m_typeList = MemAllocArray<TCHAR*>(m_size);
-		m_serverIdList = MemAllocArray<uint64_t>(m_size);
-		m_serverInfoList = MemAllocArray<TCHAR*>(m_size);
-		m_version = MemAllocArray<int>(m_size);
-		m_hashList = MemAllocArray<uint8_t>(MD5_DIGEST_SIZE * m_size);
-		memset(m_hashList, 0, MD5_DIGEST_SIZE * m_size);
+		m_guidList = MemAllocArray<uint8_t>(static_cast<size_t>(UUID_LENGTH) * count);
+		m_typeList = MemAllocArray<TCHAR*>(count);
+		m_serverIdList = MemAllocArray<uint64_t>(count);
+		m_serverInfoList = MemAllocArray<TCHAR*>(count);
+		m_version = MemAllocArray<int>(count);
+		m_hashList = MemAllocArray<uint8_t>(static_cast<size_t>(MD5_DIGEST_SIZE) * count);
 
 		uint32_t fieldId = VID_ELEMENT_LIST_BASE;
-		for(int i = 0; i < m_size; i++, fieldId += 4)
+		for(size_t i = 0; i < count; i++, fieldId += 4)
 		{
 			msg->getFieldAsBinary(fieldId++, &m_guidList[i * UUID_LENGTH], UUID_LENGTH);
 			if (m_newTypeFormat)
@@ -51,14 +57,14 @@ AgentPolicyInfo::AgentPolicyInfo(NXCPMessage *msg)
 			}
 			else
 			{
-	         int type = (int)msg->getFieldAsUInt32(fieldId++);
-	         m_typeList[i] = MemCopyString(PolicyNames[type]);
+	         uint32_t type = msg->getFieldAsUInt32(fieldId++);
+	         m_typeList[i] = MemCopyString(PolicyNames[(type < sizeof(PolicyNames) / sizeof(PolicyNames[0])) ? type : 0]);
 			}
 
 			m_serverInfoList[i] = msg->getFieldAsString(fieldId++);
 			m_serverIdList[i] = msg->getFieldAsUInt64(fieldId++);
 			m_version[i] = (int)msg->getFieldAsUInt32(fieldId++);
-			msg->getFieldAsBinary(fieldId++, &m_hashList[i * MD5_DIGEST_SIZE], UUID_LENGTH);
+			msg->getFieldAsBinary(fieldId++, &m_hashList[i * MD5_DIGEST_SIZE], MD5_DIGEST_SIZE);
 		}
 	}
 	else

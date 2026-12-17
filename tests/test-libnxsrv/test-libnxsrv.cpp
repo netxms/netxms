@@ -12,6 +12,7 @@
 
 NETXMS_EXECUTABLE_HEADER(test-libnxsrv)
 
+void TestAgentPolicyInfo();
 void TestEd25519();
 void TestSignedBundles();
 void TestFirmwareVersions(const char *vectorFile);
@@ -2471,6 +2472,7 @@ int main(int argc, char *argv[])
       wchar_to_mb(path, -1, vectorFile, MAX_PATH);
    }
    TestFirmwareVersions(vectorFile);
+   TestAgentPolicyInfo();
 #ifdef WITH_ED25519
    TestEd25519();
    TestSignedBundles();
