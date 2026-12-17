@@ -22,6 +22,11 @@
 
 #include "assess.h"
 
+/*
+ * Documents of policies, rules and vulnerability records are shared between threads, and reference counts of JSON
+ * values may be not atomic, so only copies of those documents are placed into responses.
+ */
+
 /**
  * Create JSON value for date kept as start of the day in UTC (null if date is not set)
  */
@@ -122,7 +127,7 @@ static json_t *AdvisoryRuleToJson(const AdvisoryRuleSetMember& member)
    json_object_set_new(json, "state", json_string(stateNames[static_cast<int>(member.state)]));
    json_object_set_new(json, "supported", json_boolean(rule.isSupported()));
    json_object_set_new(json, "conditionError", rule.isSupported() ? json_null() : json_string_t(rule.getConditionError()));
-   json_object_set(json, "definition", rule.getJson());
+   json_object_set_new(json, "definition", json_deep_copy(rule.getJson()));
    return json;
 }
 
@@ -193,7 +198,7 @@ static json_t *PolicyToJson(const Policy& policy, const PolicyFindingCounts *cou
    json_t *json = json_object();
    json_object_set_new(json, "id", json_string_t(policy.getId()));
    json_object_set_new(json, "enabled", json_boolean(policy.isEnabled()));
-   json_object_set(json, "definition", policy.getDefinition().getJson());
+   json_object_set_new(json, "definition", json_deep_copy(policy.getDefinition().getJson()));
 
    json_t *assignments = json_array();
    for(int i = 0; i < policy.getAssignments().size(); i++)
@@ -201,7 +206,7 @@ static json_t *PolicyToJson(const Policy& policy, const PolicyFindingCounts *cou
       const PolicyAssignment *a = policy.getAssignments().get(i);
       json_t *assignment = json_object();
       json_object_set_new(assignment, "id", json_integer(a->id));
-      json_object_set(assignment, "selection", a->selectionJson);
+      json_object_set_new(assignment, "selection", json_deep_copy(a->selectionJson));
       json_object_set_new(assignment, "severityOverride", (a->severityOverride != -1) ? json_string(PolicySeverityName(a->severityOverride)) : json_null());
       json_object_set_new(assignment, "enabled", json_boolean(a->enabled));
       json_object_set_new(assignment, "createdBy", json_integer(a->createdBy));
@@ -246,6 +251,130 @@ static int H_ObjectFindings(Context *context)
    context->setResponseData(output);
    json_decref(output);
    return 200;
+}
+
+/**
+ * Find finding with given ID in the list. Returns nullptr if there is no such finding.
+ */
+static const FindingDetails *FindFindingById(const ObjectArray<FindingDetails>& details, int64_t id)
+{
+   for(int i = 0; i < details.size(); i++)
+   {
+      if (details.get(i)->finding.id == id)
+         return details.get(i);
+   }
+   return nullptr;
+}
+
+/**
+ * Get finding that request for change of suppression refers to, and check that user is allowed to change it.
+ * Returns HTTP response code, 200 if the change can be made.
+ */
+static int GetFindingForSuppressionChange(Context *context, AssessmentFinding *finding)
+{
+   uint32_t objectId = context->getPlaceholderValueAsUInt32(L"object-id");
+   const wchar_t *idText = context->getPlaceholderValue(L"finding-id");
+   if ((objectId == 0) || (idText == nullptr))
+      return 400;
+
+   wchar_t *eptr;
+   int64_t findingId = wcstoll(idText, &eptr, 10);
+   if ((findingId <= 0) || (*eptr != 0))
+      return 400;
+
+   shared_ptr<NetObj> object = FindObjectById(objectId);
+   if ((object == nullptr) || object->isDeleted())
+      return 404;
+
+   if (!object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ | OBJECT_ACCESS_MODIFY))
+   {
+      context->writeAuditLog(AUDIT_OBJECTS, false, objectId, L"Access denied on changing suppression of assessment finding [" INT64_FMT L"]", findingId);
+      return 403;
+   }
+
+   ObjectArray<FindingDetails> details(0, 32, Ownership::True);
+   if (!LoadObjectFindingDetails(objectId, &details))
+      return 500;
+
+   const FindingDetails *d = FindFindingById(details, findingId);
+   if (d == nullptr)
+      return 404;
+
+   *finding = d->finding;
+   return 200;
+}
+
+/**
+ * Get name of finding source for audit log
+ */
+static inline const wchar_t *AuditSourceName(const AssessmentFinding& finding)
+{
+   return (finding.sourceType == FindingSourceType::POLICY) ? L"compliance policy" : L"vulnerability record";
+}
+
+/**
+ * Handler for PUT /v1/objects/:object-id/assessment-findings/:finding-id/suppression
+ */
+static int H_SuppressFinding(Context *context)
+{
+   if (context->getRequestDataSize() > 0)
+   {
+      json_t *request = context->getRequestDocument();
+      if (!json_is_object(request))
+         return 400;
+      json_t *value = json_object_get(request, "comments");
+      if ((value != nullptr) && !json_is_string(value) && !json_is_null(value))
+         return 400;
+   }
+
+   AssessmentFinding finding;
+   int responseCode = GetFindingForSuppressionChange(context, &finding);
+   if (responseCode != 200)
+      return responseCode;
+
+   // Finding can refer to a source that does not exist anymore until its object is evaluated again
+   if ((finding.sourceType == FindingSourceType::POLICY) ? (FindPolicy(finding.sourceId) == nullptr) : (GetAdvisoryDataset()->findRecord(finding.sourceId) == nullptr))
+      return 409;
+
+   if (!SuppressFinding(finding.objectId, finding.componentIndex, finding.sourceType, finding.sourceId, finding.sourceSubId, context->getUserId(),
+            json_object_get_string(context->getRequestDocument(), "comments", L"")))
+      return 500;
+   context->writeAuditLog(AUDIT_OBJECTS, true, finding.objectId, L"Assessment finding of %s \"%s\" suppressed", AuditSourceName(finding), finding.sourceId);
+
+   ObjectArray<FindingDetails> details(0, 32, Ownership::True);
+   if (!LoadObjectFindingDetails(finding.objectId, &details))
+      return 500;
+
+   const FindingDetails *updated = FindFindingById(details, finding.id);
+   if (updated == nullptr)
+      return 404;   // Deleted by evaluation that was running at the same time
+
+   json_t *output = FindingToJson(*updated, GetAdvisoryData());
+   context->setResponseData(output);
+   json_decref(output);
+   return 200;
+}
+
+/**
+ * Handler for DELETE /v1/objects/:object-id/assessment-findings/:finding-id/suppression
+ */
+static int H_UnsuppressFinding(Context *context)
+{
+   AssessmentFinding finding;
+   int responseCode = GetFindingForSuppressionChange(context, &finding);
+   if (responseCode != 200)
+      return responseCode;
+
+   switch(UnsuppressFinding(finding.objectId, finding.componentIndex, finding.sourceType, finding.sourceId, finding.sourceSubId))
+   {
+      case PolicyOperationResult::SUCCESS:
+         context->writeAuditLog(AUDIT_OBJECTS, true, finding.objectId, L"Suppression of assessment finding of %s \"%s\" removed", AuditSourceName(finding), finding.sourceId);
+         return 204;
+      case PolicyOperationResult::NOT_FOUND:
+         return 204;   // Finding is not suppressed, which is what was requested
+      default:
+         return 500;
+   }
 }
 
 /**
@@ -362,7 +491,7 @@ static int H_VulnerabilityDetails(Context *context)
       return 404;
 
    json_t *output = VulnerabilityToJson(id, advisoryData);
-   json_object_set(output, "definition", record->getJson());
+   json_object_set_new(output, "definition", json_deep_copy(record->getJson()));
    json_t *rules = json_array();
    const ObjectArray<AdvisoryRuleSetMember>& members = advisoryData.rules->getMembers();
    for(int i = 0; i < members.size(); i++)
@@ -396,12 +525,17 @@ static int H_VulnerabilityFindings(Context *context)
 }
 
 /**
- * Register read-only WebAPI routes
+ * Register WebAPI routes
  */
 void RegisterWebAPIRoutes()
 {
    RouteBuilder("v1/objects/:object-id/assessment-findings")
       .GET(H_ObjectFindings)
+      .build();
+
+   RouteBuilder("v1/objects/:object-id/assessment-findings/:finding-id/suppression")
+      .PUT(H_SuppressFinding)
+      .DELETE(H_UnsuppressFinding)
       .build();
 
    RouteBuilder("v1/compliance-policies")

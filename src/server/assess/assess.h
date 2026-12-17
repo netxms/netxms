@@ -72,7 +72,7 @@ struct PolicyAssignment
    {
       id = _id;
       selection = _selection;
-      selectionJson = json_incref(_selectionJson);
+      selectionJson = json_deep_copy(_selectionJson);   // assignment is shared between threads, document of the caller is not
       severityOverride = _severityOverride;
       enabled = _enabled;
       createdBy = _createdBy;

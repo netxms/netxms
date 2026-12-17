@@ -115,9 +115,9 @@ tags:
   - name: OTLP
     description: OpenTelemetry (OTLP) receiver data. Available only when the OTLP module is loaded.
   - name: Compliance
-    description: Compliance policies and assessment findings (read-only). Available only when the ASSESS module is loaded.
+    description: Compliance policies (read-only) and assessment findings. Available only when the ASSESS module is loaded.
   - name: Vulnerabilities
-    description: Vulnerabilities from imported advisory data and their findings on objects (read-only). Available only when the ASSESS module is loaded.
+    description: Vulnerabilities from imported advisory data (read-only) and their findings on objects. Available only when the ASSESS module is loaded.
 paths:
   /:
     get:
@@ -11221,6 +11221,107 @@ paths:
           description: User does not have read access to given object
         '404':
           description: Object does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/objects/{object-id}/assessment-findings/{finding-id}/suppression:
+    put:
+      operationId: suppressAssessmentFinding
+      summary: Suppress assessment finding
+      description: >-
+        Mark the finding as false positive for the object. Suppression stays in effect until removed, also when
+        the finding is evaluated again, and changes the effective state of the finding only when its result is
+        not `pass`. Suppression of a finding that is already suppressed replaces user, time and comments.
+        Requires read and modify access to the object. Provided by the ASSESS module.
+      tags:
+        - Objects
+        - Compliance
+        - Vulnerabilities
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Object ID
+        - name: finding-id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Finding ID
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                comments:
+                  type: string
+                  nullable: true
+                  description: Reason for suppression.
+      responses:
+        '200':
+          description: Finding suppressed; response is the finding after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentFinding'
+        '400':
+          description: Invalid object ID, finding ID or request document
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have read and modify access to given object
+        '404':
+          description: Object does not exist, it has no finding with given ID, or the ASSESS module is not loaded
+        '409':
+          description: >-
+            Compliance policy or vulnerability record the finding refers to does not exist anymore; the finding
+            will be deleted when the object is evaluated again
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    delete:
+      operationId: unsuppressAssessmentFinding
+      summary: Remove suppression of assessment finding
+      description: >-
+        Remove suppression of the finding. Suppression that was set for all findings of the same vulnerability
+        on the object is removed as well. Request for a finding that is not suppressed is successful and
+        changes nothing. Requires read and modify access to the object. Provided by the ASSESS module.
+      tags:
+        - Objects
+        - Compliance
+        - Vulnerabilities
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Object ID
+        - name: finding-id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Finding ID
+      responses:
+        '204':
+          description: Finding is not suppressed anymore
+        '400':
+          description: Invalid object ID or finding ID
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have read and modify access to given object
+        '404':
+          description: Object does not exist, it has no finding with given ID, or the ASSESS module is not loaded
         '500':
           description: Database failure
       security:

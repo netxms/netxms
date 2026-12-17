@@ -140,7 +140,7 @@ AdvisoryRule *AdvisoryRule::parse(json_t *definition, AdvisoryRuleOrigin origin,
    rule->m_aid = String(aid, "utf8");
    rule->m_enabled = (enabled == nullptr) || json_is_true(enabled);
    rule->m_origin = origin;
-   rule->m_json = json_incref(definition);
+   rule->m_json = json_deep_copy(definition);   // rule is shared between threads, document of the caller is not
 
    StringBuffer conditionError;
    rule->m_condition = AssessmentCondition::parse(condition, origin == AdvisoryRuleOrigin::LOCAL, &conditionError);

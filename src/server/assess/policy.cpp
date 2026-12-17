@@ -405,6 +405,6 @@ PolicyDefinition *PolicyDefinition::parse(json_t *definition, StringBuffer *erro
       return nullptr;
    }
 
-   policy->m_json = json_incref(definition);
+   policy->m_json = json_deep_copy(definition);   // policy is shared between threads, document of the caller is not
    return policy;
 }
