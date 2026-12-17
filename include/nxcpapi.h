@@ -63,7 +63,7 @@ private:
    size_t m_dataSize;      // binary data size
    MemoryPool m_pool;
 
-   NXCPMessage(const NXCP_MESSAGE *msg, int version);
+   NXCPMessage(const NXCP_MESSAGE *msg, int version, size_t maxSize);
 
    void *set(uint32_t fieldId, BYTE type, const void *value, bool isSigned = false, size_t size = 0, bool isUtf8 = false);
    void *get(uint32_t fieldId, BYTE requiredType, BYTE *fieldType = NULL) const;
@@ -78,7 +78,7 @@ public:
    NXCPMessage(const NXCPMessage& msg);
    ~NXCPMessage();
 
-   static NXCPMessage *deserialize(const NXCP_MESSAGE *rawMsg, int version = NXCP_VERSION);
+   static NXCPMessage *deserialize(const NXCP_MESSAGE *rawMsg, int version = NXCP_VERSION, size_t maxSize = NXCP_MAX_MESSAGE_SIZE);
    NXCP_MESSAGE *serialize(bool allowCompression = false) const;
 
    uint16_t getCode() const { return m_code; }

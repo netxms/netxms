@@ -199,9 +199,9 @@ NXCPMessage::NXCPMessage(const NXCPMessage& msg) : m_pool(msg.m_pool.regionSize(
  *
  * @return message object or NULL on failure
  */
-NXCPMessage *NXCPMessage::deserialize(const NXCP_MESSAGE *rawMsg, int version)
+NXCPMessage *NXCPMessage::deserialize(const NXCP_MESSAGE *rawMsg, int version, size_t maxSize)
 {
-   NXCPMessage *msg = new NXCPMessage(rawMsg, version);
+   NXCPMessage *msg = new NXCPMessage(rawMsg, version, maxSize);
    if (msg->isValid())
       return msg;
    delete msg;
@@ -210,19 +210,20 @@ NXCPMessage *NXCPMessage::deserialize(const NXCP_MESSAGE *rawMsg, int version)
 
 /**
  * Check if compressed data of given size can inflate into declared number of bytes (deflate cannot expand beyond 1032:1).
- * Declared size is also limited by the largest message size accepted by message receiver, which keeps size
- * arithmetic within 32 bits.
+ * Declared size of message data plus header is also limited by the largest message size accepted by message receiver
+ * (never above NXCP_MAX_MESSAGE_SIZE, which keeps size arithmetic within 32 bits).
  */
-static inline bool IsValidUncompressedSize(size_t uncompressedSize, size_t compressedSize)
+static inline bool IsValidUncompressedSize(size_t uncompressedSize, size_t compressedSize, size_t maxSize)
 {
-   return (uncompressedSize <= 0x3FFFFFFF) && (static_cast<uint64_t>(uncompressedSize) <= static_cast<uint64_t>(compressedSize) * 1032);
+   return (static_cast<uint64_t>(uncompressedSize) + NXCP_HEADER_SIZE <= std::min(maxSize, static_cast<size_t>(NXCP_MAX_MESSAGE_SIZE))) &&
+          (static_cast<uint64_t>(uncompressedSize) <= static_cast<uint64_t>(compressedSize) * 1032);
 }
 
 /**
  * Calculate size hint for message memory pool. Size of uncompressed data is taken into account
  * only for messages that will be inflated and only if it passes the same check as at inflate time.
  */
-static inline size_t SizeHint(const NXCP_MESSAGE *msg, int version)
+static inline size_t SizeHint(const NXCP_MESSAGE *msg, int version, size_t maxSize)
 {
    uint16_t flags = ntohs(msg->flags);
    size_t msgSize = ntohl(msg->size);
@@ -241,7 +242,7 @@ static inline size_t SizeHint(const NXCP_MESSAGE *msg, int version)
          uncompressedSize = ntohl(*reinterpret_cast<const uint32_t*>(reinterpret_cast<const BYTE*>(msg) + NXCP_HEADER_SIZE));
          uncompressedSize = (uncompressedSize >= NXCP_HEADER_SIZE) ? uncompressedSize - NXCP_HEADER_SIZE : 0;
       }
-      if (IsValidUncompressedSize(uncompressedSize, msgSize - NXCP_HEADER_SIZE - 4))
+      if (IsValidUncompressedSize(uncompressedSize, msgSize - NXCP_HEADER_SIZE - 4, maxSize))
          size += uncompressedSize;
    }
    return size + 4096 - (size % 4096);
@@ -250,7 +251,7 @@ static inline size_t SizeHint(const NXCP_MESSAGE *msg, int version)
 /**
  * Create NXCPMessage object from serialized message
  */
-NXCPMessage::NXCPMessage(const NXCP_MESSAGE *msg, int version) : m_pool(SizeHint(msg, version))
+NXCPMessage::NXCPMessage(const NXCP_MESSAGE *msg, int version, size_t maxSize) : m_pool(SizeHint(msg, version, maxSize))
 {
    m_flags = ntohs(msg->flags);
    m_code = ntohs(msg->code);
@@ -302,7 +303,7 @@ NXCPMessage::NXCPMessage(const NXCP_MESSAGE *msg, int version) : m_pool(SizeHint
             m_version = -1;   // error indicator
             return;
          }
-         if (!IsValidUncompressedSize(m_dataSize, msgSize - NXCP_HEADER_SIZE - 4))
+         if (!IsValidUncompressedSize(m_dataSize, msgSize - NXCP_HEADER_SIZE - 4, maxSize))
          {
             TCHAR buffer[256];
             nxlog_debug_tag(DEBUG_TAG, 6, _T("NXCPMessage: invalid uncompressed size %u for compressed binary message %s with ID %u"),
@@ -366,8 +367,9 @@ NXCPMessage::NXCPMessage(const NXCP_MESSAGE *msg, int version) : m_pool(SizeHint
       m_dataSize = 0;
       m_controlData = 0;
 
-      BYTE *msgData;
+      const BYTE *msgData;
       size_t msgDataSize;
+      BYTE *inflatedData = nullptr;  // Fields are copied into the pool, so inflated data is only needed while parsing
       if ((m_flags & MF_COMPRESSED) && (m_version >= 4))
       {
          m_flags &= ~MF_COMPRESSED; // clear "compressed" flag so it will not be mistakenly re-sent
@@ -382,7 +384,7 @@ NXCPMessage::NXCPMessage(const NXCP_MESSAGE *msg, int version) : m_pool(SizeHint
             return;
          }
          size_t uncompressedSize = ntohl(*reinterpret_cast<const uint32_t*>(reinterpret_cast<const BYTE*>(msg) + NXCP_HEADER_SIZE));
-         if ((uncompressedSize < NXCP_HEADER_SIZE) || !IsValidUncompressedSize(uncompressedSize - NXCP_HEADER_SIZE, msgSize - NXCP_HEADER_SIZE - 4))
+         if ((uncompressedSize < NXCP_HEADER_SIZE) || !IsValidUncompressedSize(uncompressedSize - NXCP_HEADER_SIZE, msgSize - NXCP_HEADER_SIZE - 4, maxSize))
          {
             TCHAR buffer[256];
             nxlog_debug_tag(DEBUG_TAG, 6, _T("NXCPMessage: invalid uncompressed size %u for compressed message %s with ID %u"),
@@ -409,23 +411,34 @@ NXCPMessage::NXCPMessage(const NXCP_MESSAGE *msg, int version) : m_pool(SizeHint
             return;
          }
 
-         msgData = m_pool.allocateArray<BYTE>(msgDataSize);
-         stream.next_out = msgData;
+         inflatedData = static_cast<BYTE*>(MemAlloc(msgDataSize));
+         if (inflatedData == nullptr)
+         {
+            inflateEnd(&stream);
+            TCHAR buffer[256];
+            nxlog_debug_tag(DEBUG_TAG, 6, _T("NXCPMessage: cannot allocate %u bytes for decompressed message %s with ID %u"),
+               static_cast<unsigned int>(msgDataSize), NXCPMessageCodeName(m_code, buffer), m_id);
+            m_version = -1;   // error indicator
+            return;
+         }
+         stream.next_out = inflatedData;
          stream.avail_out = (UINT32)msgDataSize;
 
          if ((inflate(&stream, Z_FINISH) != Z_STREAM_END) || (stream.avail_out != 0))
          {
             inflateEnd(&stream);
+            MemFree(inflatedData);
             TCHAR buffer[256];
             nxlog_debug_tag(DEBUG_TAG, 6, _T("NXCPMessage: failed to decompress message %s with ID %d"), NXCPMessageCodeName(m_code, buffer), m_id);
             m_version = -1;   // error indicator
             return;
          }
          inflateEnd(&stream);
+         msgData = inflatedData;
       }
       else
       {
-         msgData = (BYTE *)msg + NXCP_HEADER_SIZE;
+         msgData = reinterpret_cast<const BYTE*>(msg) + NXCP_HEADER_SIZE;
          msgDataSize = (size_t)ntohl(msg->size) - NXCP_HEADER_SIZE;
       }
 
@@ -433,7 +446,7 @@ NXCPMessage::NXCPMessage(const NXCP_MESSAGE *msg, int version) : m_pool(SizeHint
       size_t pos = 0;
       for(int f = 0; f < fieldCount; f++)
       {
-         NXCP_MESSAGE_FIELD *field = (NXCP_MESSAGE_FIELD *)(msgData + pos);
+         const NXCP_MESSAGE_FIELD *field = reinterpret_cast<const NXCP_MESSAGE_FIELD*>(msgData + pos);
 
          // Validate position inside message and field size
          size_t fieldSize = (pos < msgDataSize) ? CalculateReceivedFieldSize(field, msgDataSize - pos) : 0;
@@ -489,6 +502,7 @@ SUPPRESS_WARNING_PACKED_POP
 
          pos += fieldSize + ((8 - (fieldSize % 8)) & 7);
       }
+      MemFree(inflatedData);
    }
 }
 
@@ -1775,7 +1789,7 @@ StringBuffer NXCPMessage::dump(const NXCP_MESSAGE *msg, int version)
    if ((flags & MF_COMPRESSED) && (version >= 4))
    {
       size_t uncompressedSize = (size >= NXCP_HEADER_SIZE + 4) ? ntohl(*reinterpret_cast<const uint32_t*>(reinterpret_cast<const BYTE*>(msg) + NXCP_HEADER_SIZE)) : 0;
-      if ((uncompressedSize < NXCP_HEADER_SIZE) || !IsValidUncompressedSize(uncompressedSize - NXCP_HEADER_SIZE, size - NXCP_HEADER_SIZE - 4))
+      if ((uncompressedSize < NXCP_HEADER_SIZE) || !IsValidUncompressedSize(uncompressedSize - NXCP_HEADER_SIZE, size - NXCP_HEADER_SIZE - 4, NXCP_MAX_MESSAGE_SIZE))
       {
          out.append(_T("  ** message format error (invalid compressed message size)\n"));
          return out;
@@ -1799,6 +1813,12 @@ StringBuffer NXCPMessage::dump(const NXCP_MESSAGE *msg, int version)
       }
 
       msgData = allocatedMsgData = static_cast<BYTE*>(MemAlloc(msgDataSize));
+      if (allocatedMsgData == nullptr)
+      {
+         inflateEnd(&stream);
+         out.append(_T("Cannot decompress message"));
+         return out;
+      }
       stream.next_out = allocatedMsgData;
       stream.avail_out = (UINT32)msgDataSize;
 

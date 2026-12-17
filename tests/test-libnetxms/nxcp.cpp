@@ -270,6 +270,39 @@ static void TestCompressedMessageValidation()
    MemFree(zeroes);
 
    EndTest();
+
+   StartTest(_T("NXCP message compression - declared size above receiver limit"));
+
+   zeroes = MemAllocArray<BYTE>(ZERO_BLOCK_SIZE);
+
+   // Limit applies to full uncompressed message size, header included
+   binMsg = zmsg.serialize(true);
+   declaredSize = GetDeclaredSize(binMsg);
+   AssertTrue(ntohl(binMsg->size) < 65536);
+   AssertNull(NXCPMessage::deserialize(binMsg, NXCP_VERSION, 65536));
+   AssertNull(NXCPMessage::deserialize(binMsg, NXCP_VERSION, declaredSize - 1));
+   parsed = NXCPMessage::deserialize(binMsg, NXCP_VERSION, declaredSize);
+   AssertNotNull(parsed);
+   data = parsed->getBinaryFieldPtr(1, &size);
+   AssertEquals(size, ZERO_BLOCK_SIZE);
+   AssertTrue(!memcmp(data, zeroes, ZERO_BLOCK_SIZE));
+   delete parsed;
+   MemFree(binMsg);
+
+   binMsg = CreateRawNXCPMessage(CMD_FILE_DATA, 2, 0, zeroes, ZERO_BLOCK_SIZE, nullptr, true);
+   AssertTrue(ntohl(binMsg->size) < 65536);
+   AssertNull(NXCPMessage::deserialize(binMsg, NXCP_VERSION, 65536));
+   AssertNull(NXCPMessage::deserialize(binMsg, NXCP_VERSION, ZERO_BLOCK_SIZE + NXCP_HEADER_SIZE - 1));
+   parsed = NXCPMessage::deserialize(binMsg, NXCP_VERSION, ZERO_BLOCK_SIZE + NXCP_HEADER_SIZE);
+   AssertNotNull(parsed);
+   AssertEquals(parsed->getBinaryDataSize(), ZERO_BLOCK_SIZE);
+   AssertTrue(!memcmp(parsed->getBinaryData(), zeroes, ZERO_BLOCK_SIZE));
+   delete parsed;
+   MemFree(binMsg);
+
+   MemFree(zeroes);
+
+   EndTest();
 }
 
 /**
@@ -984,6 +1017,41 @@ void TestMessageReceiverBuffer()
       delete parsed;
 
       MemFree(msg);
+   }
+   EndTest();
+
+   StartTest(_T("Message receiver - compressed message above size limit"));
+   {
+      static const size_t DATA_SIZE = 1024 * 1024;
+      BYTE *zeroes = MemAllocArray<BYTE>(DATA_SIZE);
+      NXCPMessage zmsg(CMD_REQUEST_COMPLETED, 6);
+      zmsg.setField(1, zeroes, DATA_SIZE);
+      NXCP_MESSAGE *structured = zmsg.serialize(true);
+      NXCP_MESSAGE *binary = CreateRawNXCPMessage(CMD_FILE_DATA, 7, 0, zeroes, DATA_SIZE, nullptr, true);
+      MemFree(zeroes);
+      AssertTrue((ntohs(structured->flags) & MF_COMPRESSED) != 0);
+      AssertTrue((ntohs(binary->flags) & MF_COMPRESSED) != 0);
+
+      TestMessageReceiver smallReceiver(4096, 65536);
+      smallReceiver.append(structured);
+      smallReceiver.append(binary);
+      smallReceiver.append(m1);
+      smallReceiver.endBlock();
+      AssertNoMessage(&smallReceiver, MSGRECV_PROTOCOL_ERROR);
+      AssertNoMessage(&smallReceiver, MSGRECV_PROTOCOL_ERROR);
+      AssertNextMessage(&smallReceiver, m1);
+      AssertNoMessage(&smallReceiver, MSGRECV_CLOSED);
+
+      TestMessageReceiver largeReceiver(4096, 2 * DATA_SIZE);
+      largeReceiver.append(structured);
+      largeReceiver.append(binary);
+      largeReceiver.endBlock();
+      AssertNextMessage(&largeReceiver, structured);
+      AssertNextMessage(&largeReceiver, binary);
+      AssertNoMessage(&largeReceiver, MSGRECV_CLOSED);
+
+      MemFree(structured);
+      MemFree(binary);
    }
    EndTest();
 
