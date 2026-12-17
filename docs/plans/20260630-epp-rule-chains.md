@@ -16,7 +16,7 @@ The feature is designed so that an upgraded system with no chains behaves **exac
 
 Files / components involved:
 - **Server C++**: `src/server/core/epp.cpp` (`EPRule`, `EventProcessingPolicy`), `src/server/include/nms_events.h`. Rule position == `rule_id` (no sequence column); GUID is stable identity; whole policy is DELETE+rewrite on save; `saveWithMerge` (`epp.cpp:2350`) does GUID-based optimistic 3-way merge; `EPRule::processEvent` (`epp.cpp:1189`), `EventProcessingPolicy::processEvent` (`epp.cpp:2673`); `fillMessage` (`epp.cpp:1982`); `loadFromDB`/`saveToDB`; `sendToClient` (`epp.cpp:2683`); `replacePolicy` (`epp.cpp:2700`).
-- **NXCP**: `CMD_GET_EPP=0x0014`, `CMD_SAVE_EPP=0x0015`, `CMD_EPP_RECORD=0x0016` (one message per rule). Handlers in `src/server/core/session.cpp`: `getEventProcessingPolicy` (6249), `saveEventProcessingPolicy` (6281), `processEventProcessingPolicyRecord` (6332), `finishEPPSave` (6357). Key VIDs: `VID_RULE_ID=67`, `VID_GUID=222`, `VID_NUM_RULES=74`, `VID_EPP_VERSION=919`, `VID_RULE_VERSION=920`, `VID_BASE_VERSION=921`, plus conflict/deleted/version list bases.
+- **NXCP**: `CMD_GET_EPP=0x0014`, `CMD_SAVE_EPP=0x0015`, `CMD_EPP_RECORD=0x0016` (one message per rule). Handlers in `src/server/core/session_events.cpp`: `getEventProcessingPolicy`, `saveEventProcessingPolicy`, `processEventProcessingPolicyRecord`, `finishEPPSave`. Key VIDs: `VID_RULE_ID=67`, `VID_GUID=222`, `VID_NUM_RULES=74`, `VID_EPP_VERSION=919`, `VID_RULE_VERSION=920`, `VID_BASE_VERSION=921`, plus conflict/deleted/version list bases.
 - **DB schema**: `sql/schema.in` — `event_policy` (~1700) + 8 child tables `policy_source_list`, `policy_event_list`, `policy_time_frame_list`, `policy_action_list`, `policy_timer_cancellation_list`, `policy_pstorage_actions`, `policy_cattr_actions`, and `alarm_category_map` (an EPP child table despite its name; all key on the rule id). `DB_SCHEMA_VERSION_MINOR` lives in `include/netxmsdb.h` **only** (`dbschema_*.sql` / `dbinit_*.sql` are generated). nxdbmgr upgrade procedure under `src/server/tools/nxdbmgr/`.
 - **Java client lib**: `src/client/java/netxms-client/.../events/EventProcessingPolicy.java`, `EventProcessingPolicyRule.java` (fillMessage, from-message ctor, `ruleNumber`, `version`, `modified`, `DeletedRuleInfo`); `NXCSession.java` `getEventProcessingPolicy` (9149) / `saveEventProcessingPolicy` (9176), `EPPSaveResult`/`EPPConflict`.
 - **UI (nxmc)**: `src/client/nxmc/.../events/views/EventProcessingPolicyEditor.java` (vertical stack of `RuleEditor` widgets; `insertRule` renumber loops ~897-911; `savePolicy` 469), `widgets/RuleEditor.java`, `propertypages/Rule*`, `dialogs/EPPConflictDialog.java`, `views/helpers/RuleClipboard.java` (in-session only, NOT cross-system).
@@ -178,7 +178,7 @@ Resolved (question A): **stop-processing inside a sub-chain halts the entire eve
 
 **Files:**
 - Modify: `src/server/core/epp.cpp` (`fillMessage`, `EPRule(NXCPMessage)`, `sendToClient`, `saveWithMerge`)
-- Modify: `src/server/core/session.cpp` (`getEventProcessingPolicy`, `saveEventProcessingPolicy`, `processEventProcessingPolicyRecord`, `finishEPPSave`)
+- Modify: `src/server/core/session_events.cpp` (`getEventProcessingPolicy`, `saveEventProcessingPolicy`, `processEventProcessingPolicyRecord`, `finishEPPSave`)
 - Modify: `include/nms_cscp.h` (new `VID_*`, `CMD_CREATE_EPP_CHAIN`, `CMD_MODIFY_EPP_CHAIN`, `CMD_DELETE_EPP_CHAIN`, `CMD_GET_EPP_CHAIN_CALLERS`)
 - Modify: `src/java-common/netxms-base/src/main/java/org/netxms/base/NXCPCodes.java`
 - Modify: `src/libnetxms/nxcp.cpp` (`NXCPMessageCodeName()`)
@@ -197,7 +197,7 @@ Resolved (question A): **stop-processing inside a sub-chain halts the entire eve
 ### Task 5: Access control enforcement
 
 **Files:**
-- Modify: `src/server/core/epp.cpp` / `src/server/core/session.cpp`
+- Modify: `src/server/core/epp.cpp` / `src/server/core/session_events.cpp`
 - Modify: `src/server/core/` user-rights helpers as needed
 
 - [x] Load `policy_chain_acl` into the chain registry (done in Task 2); compute a caller's effective rights per chain — `EPP_CHAIN_ACCESS_READ`/`EPP_CHAIN_ACCESS_EDIT` in `include/nxcldefs.h`, `EventPolicyChain::getUserRights` (explicit user entry wins, else OR of group entries via `CheckUserMembership`), `EventProcessingPolicy::getEffectiveChainRights[ByGuid]`. The global EPP right grants Read+Edit on all chains and is checked by callers, not folded into these helpers.
