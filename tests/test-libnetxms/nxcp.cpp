@@ -1,6 +1,7 @@
 #include <nms_common.h>
 #include <nms_util.h>
 #include <nxcpapi.h>
+#include <nxcldefs.h>
 #include <testtools.h>
 #include <sstream>
 #include <vector>
@@ -992,4 +993,100 @@ void TestMessageReceiverBuffer()
    MemFree(m2);
    MemFree(m3);
    MemFree(m4);
+}
+
+/**
+ * Test NXCP session key exchange
+ */
+void TestNXCPKeyExchange()
+{
+   RSA_KEY key = RSAGenerateKey(2048);
+
+   StartTest(_T("NXCP key exchange"));
+   AssertNotNull(key);
+   NXCPMessage request(NXCP_VERSION);
+   PrepareKeyRequestMsg(&request, key, false);
+   NXCPEncryptionContext *responderContext;
+   NXCPMessage *response;
+   AssertEquals(SetupEncryptionContext(&request, &responderContext, &response, nullptr, NXCP_VERSION), RCC_SUCCESS);
+   AssertNotNull(responderContext);
+   NXCPEncryptionContext *initiatorContext;
+   NXCPMessage *dummy = nullptr;
+   AssertEquals(SetupEncryptionContext(response, &initiatorContext, &dummy, key, NXCP_VERSION), RCC_SUCCESS);
+   AssertNotNull(initiatorContext);
+   AssertEquals(initiatorContext->getCipher(), responderContext->getCipher());
+   AssertEquals(initiatorContext->getKeyLength(), responderContext->getKeyLength());
+   AssertTrue(memcmp(initiatorContext->getSessionKey(), responderContext->getSessionKey(), responderContext->getKeyLength()) == 0);
+   AssertTrue(memcmp(initiatorContext->getIV(), responderContext->getIV(), 16) == 0);
+   delete initiatorContext;
+   delete responderContext;
+   delete response;
+   EndTest();
+
+   // DER header declares key longer than 4 KiB; parser must not read past the end of the field
+   StartTest(_T("NXCP key exchange - public key larger than key buffer"));
+   BYTE *oversizedKey = MemAllocArray<BYTE>(8192);
+   oversizedKey[0] = 0x30;
+   oversizedKey[1] = 0x82;
+   oversizedKey[2] = 0x1F;
+   oversizedKey[3] = 0xFC;
+   request.setField(VID_PUBLIC_KEY, oversizedKey, 8192);
+   MemFree(oversizedKey);
+   AssertEquals(SetupEncryptionContext(&request, &responderContext, &response, nullptr, NXCP_VERSION), RCC_INVALID_PUBLIC_KEY);
+   AssertNull(responderContext);
+   delete response;
+   EndTest();
+
+   // 512 bit key is too short for OAEP encryption of 256 bit session key
+   StartTest(_T("NXCP key exchange - public key too short for session key"));
+   RSA_KEY shortKey = RSAGenerateKey(512);
+   AssertNotNull(shortKey);
+   PrepareKeyRequestMsg(&request, shortKey, false);
+   request.setField(VID_SUPPORTED_ENCRYPTION, static_cast<uint32_t>(NXCP_SUPPORT_AES_256));
+   AssertEquals(SetupEncryptionContext(&request, &responderContext, &response, nullptr, NXCP_VERSION), RCC_ENCRYPTION_ERROR);
+   AssertNull(responderContext);
+   AssertEquals(response->getFieldAsUInt32(VID_RCC), RCC_ENCRYPTION_ERROR);
+   AssertFalse(response->isFieldExist(VID_SESSION_KEY));
+   AssertFalse(response->isFieldExist(VID_SESSION_IV));
+   delete response;
+   RSAFree(shortKey);
+   EndTest();
+
+   StartTest(_T("NXCP key exchange - IV shorter than cipher IV length"));
+   PrepareKeyRequestMsg(&request, key, false);
+   request.setField(VID_SUPPORTED_ENCRYPTION, static_cast<uint32_t>(NXCP_SUPPORT_AES_256));
+   AssertEquals(SetupEncryptionContext(&request, &responderContext, &response, nullptr, NXCP_VERSION), RCC_SUCCESS);
+   delete responderContext;
+   BYTE shortIV[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+   BYTE encryptedIV[512];
+   ssize_t encryptedIVSize = RSAPublicEncrypt(shortIV, sizeof(shortIV), encryptedIV, sizeof(encryptedIV), key, RSA_PKCS1_OAEP_PADDING);
+   AssertTrue(encryptedIVSize > 0);
+   response->setField(VID_SESSION_IV, encryptedIV, static_cast<size_t>(encryptedIVSize));
+   response->setField(VID_IV_LENGTH, static_cast<uint16_t>(sizeof(shortIV)));
+   AssertEquals(SetupEncryptionContext(response, &initiatorContext, &dummy, key, NXCP_VERSION), RCC_INVALID_SESSION_KEY);
+   AssertNull(initiatorContext);
+   delete response;
+   EndTest();
+
+   // Restriction of allowed ciphers cannot be undone, so this test should be last one using NXCP encryption
+   StartTest(_T("NXCP key exchange - cipher not allowed by configuration"));
+   PrepareKeyRequestMsg(&request, key, false);
+   request.setField(VID_SUPPORTED_ENCRYPTION, static_cast<uint32_t>(NXCP_SUPPORT_AES_128));
+   AssertEquals(SetupEncryptionContext(&request, &responderContext, &response, nullptr, NXCP_VERSION), RCC_SUCCESS);
+   AssertEquals(responderContext->getCipher(), NXCP_CIPHER_AES_128);
+   delete responderContext;
+   AssertTrue(InitCryptoLib(NXCP_SUPPORT_AES_256));
+   AssertEquals(SetupEncryptionContext(response, &initiatorContext, &dummy, key, NXCP_VERSION), RCC_INVALID_SESSION_KEY);
+   AssertNull(initiatorContext);
+   delete response;
+   PrepareKeyRequestMsg(&request, key, false);
+   AssertEquals(SetupEncryptionContext(&request, &responderContext, &response, nullptr, NXCP_VERSION), RCC_SUCCESS);
+   delete responderContext;
+   AssertEquals(SetupEncryptionContext(response, &initiatorContext, &dummy, key, NXCP_VERSION), RCC_SUCCESS);
+   AssertEquals(initiatorContext->getCipher(), NXCP_CIPHER_AES_256);
+   delete initiatorContext;
+   delete response;
+   EndTest();
+
+   RSAFree(key);
 }
