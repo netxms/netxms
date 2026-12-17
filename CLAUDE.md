@@ -94,10 +94,12 @@ first test leaves the server unable to reach its own agent.
 
 ### Language Version and Compiler Floor
 
-- **Maximum C++11** — must compile with GCC 4.8+, Clang 3.3+, xlclang++ on AIX, and Oracle Developer Studio `CC` on Solaris. Windows builds use MinGW with clang; Visual C++ is no longer used.
+- **Maximum C++14** — must compile with GCC 5+, Clang 3.4+, xlclang++ 16.1 on AIX, and Oracle Developer Studio 12.6 `CC` on Solaris (the last two have no C++17 support). Windows builds use MinGW with clang; Visual C++ is no longer used. RHEL 7 and SLES 12 need a newer GCC than the system one (devtoolset on RHEL 7).
+- `configure` selects C++17 when the compiler accepts it, so a local Linux build does not catch C++17-only code. Configure with `nx_cv_cxx17=no` to build in C++14 mode; CI has a separate job for that.
+- Lambda init-captures copy instead of moving with Developer Studio `CC`: `[p = std::move(uniquePtr)]` does not compile, and `[p = std::move(sharedPtr)]` leaves the source pointer set. Do not capture move-only objects, and do not rely on the source being empty after the capture.
 - xlclang++ and Developer Studio `CC` are the most restrictive: check GNU extensions and features that need run time library support against them, and provide a fallback or a configure check where they differ (e.g. `HAVE_THREAD_LOCAL_DESTRUCTORS` - destructors of `thread_local` objects do not link on AIX 7.1).
 - Use `nullptr` instead of `NULL`
-- Preprocessor gates that can never be false at these minimums (`__GNUC__ < 4` and the like), as well as `_MSC_VER` gates in first-party code, are dead and may be removed during cleanups. Keep fallbacks for C++14+ features (e.g. `HAVE_STD_MAKE_UNIQUE`).
+- Preprocessor gates that can never be false at these minimums (`__GNUC__ < 4` and the like), as well as `_MSC_VER` gates in first-party code, are dead and may be removed during cleanups. Keep fallbacks for C++17+ features (e.g. `__cpp_if_constexpr` in `src/libnetxms/bytestream.cpp`).
 - Exception: the Windows XP / pre-2003 64-bit atomic block in `include/nxatomic.h` (`!defined(_WIN64) && (_WIN32_WINNT < 0x0502)`) stays — a WinXP agent build may still be needed.
 
 ### Strings

@@ -104,11 +104,7 @@ public:
  */
 struct ScheduledRequestsComparator
 {
-#if __cplusplus >= 201402L
    constexpr bool operator() (const WorkRequest& lhs, const WorkRequest& rhs) const
-#else
-   bool operator() (const WorkRequest& lhs, const WorkRequest& rhs) const
-#endif
    {
       return lhs.runTime > rhs.runTime;
    }

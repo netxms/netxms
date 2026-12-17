@@ -162,7 +162,6 @@
 #define _Noreturn __declspec(noreturn)
 
 #define HAVE_THREAD_LOCAL_STORAGE        1
-#define HAVE_STD_MAKE_UNIQUE             1
 #define HAVE_DECL_CURL_GLOBAL_SSLSET     1
 #define HAVE_DECL_CURL_URL               1
 #define HAVE_DECL_CURLE_NOT_BUILT_IN     1
@@ -741,15 +740,7 @@ using std::make_shared;
 using std::static_pointer_cast;
 using std::enable_shared_from_this;
 using std::unique_ptr;
-
-#if HAVE_STD_MAKE_UNIQUE
 using std::make_unique;
-#else
-template<class T, class... Args> static inline unique_ptr<T> make_unique(Args&&... args)
-{
-   return unique_ptr<T>(new T(std::forward<Args>(args)...));
-}
-#endif
 
 #endif	/* __cplusplus */
 

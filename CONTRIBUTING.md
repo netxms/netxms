@@ -94,7 +94,7 @@ Eclipse formatter profiles for C++ and Java, and Notepad++ NXSL syntax files, ar
 
 C/C++:
 
-* C++11 at most; code must compile with GCC 4.8, Clang 3.3 and Visual Studio 2015
+* C++14 at most; code must compile with GCC 5, Clang 3.4, xlclang++ 16.1 (AIX) and Oracle Developer Studio 12.6 (Solaris)
 * 3-space indentation, opening brace on a new line
 * PascalCase for functions and classes, camelCase for methods and variables, `m_` prefix for class members, `g_` for
   globals, `s_` for statics

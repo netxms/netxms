@@ -49,3 +49,25 @@ jobs:
           /tmp/build/bin/netxmsd -v || true
           /tmp/build/bin/nxagentd -v || true
           /tmp/build/bin/netxms-test-suite
+
+  # configure selects C++17 when compiler supports it, but AIX and Solaris compilers
+  # are limited to C++14
+  Build-Cxx14:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Update apt cache
+        run: sudo apt-get update
+      - name: Install dependencies
+        run: sudo apt-get install -y libpq-dev libcurl4-openssl-dev libssh-dev
+          libmosquitto-dev libjq-dev libpcre2-dev libmicrohttpd-dev
+          libargon2-dev libjansson-dev
+      - name: Prepare release build
+        run: ./build/prepare_release_build.sh
+      - name: autoconf
+        run: ./reconf
+      - name: configure
+        run: ./configure nx_cv_cxx17=no --prefix=/tmp/build --with-server --with-agent
+          --with-pgsql --with-tests
+      - name: make
+        run: make -j$(nproc)

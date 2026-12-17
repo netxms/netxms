@@ -1530,45 +1530,20 @@ if test "x$ac_compiler_gnu" = "xyes" ; then
 		SQLFLAGS="-P $SQLFLAGS"
 	fi
 
+	# Use C++17 if compiler supports it. Code should not require anything newer than C++14;
+	# configure with nx_cv_cxx17=no to check that.
 	AC_LANG_PUSH([C++])
-	AC_MSG_CHECKING(whether C++ compiler accepts -std=c++17)
 	OLD_CXXFLAGS="$CXXFLAGS"
-	CXXFLAGS="$CXXFLAGS -std=c++17 -Werror"
-	AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[ ]], [[ ]])],
+	AC_CACHE_CHECK([whether C++ compiler accepts -std=c++17], [nx_cv_cxx17],
 		[
-			CXXFLAGS="$OLD_CXXFLAGS -std=c++17"
-			AC_MSG_RESULT(yes)
-		],
-		[
-			CXXFLAGS="$OLD_CXXFLAGS"
-			AC_MSG_RESULT(no)
-
-			AC_MSG_CHECKING(whether C++ compiler accepts -std=c++14)
-			OLD_CXXFLAGS="$CXXFLAGS"
-			CXXFLAGS="$CXXFLAGS -std=c++14 -Werror"
-			AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[ ]], [[ ]])],
-				[
-					CXXFLAGS="$OLD_CXXFLAGS -std=c++14"
-					AC_MSG_RESULT(yes)
-				],
-				[
-					CXXFLAGS="$OLD_CXXFLAGS"
-					AC_MSG_RESULT(no)
-
-					AC_MSG_CHECKING(whether C++ compiler accepts -std=c++11)
-					OLD_CXXFLAGS="$CXXFLAGS"
-					CXXFLAGS="$CXXFLAGS -std=c++11 -Werror"
-					AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[ ]], [[ ]])],
-						[
-							CXXFLAGS="$OLD_CXXFLAGS -std=c++11"
-							AC_MSG_RESULT(yes)
-						],
-						[
-							CXXFLAGS="$OLD_CXXFLAGS"
-							AC_MSG_RESULT(no)
-						])
-				])
+			CXXFLAGS="$OLD_CXXFLAGS -std=c++17 -Werror"
+			AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[ ]], [[ ]])], [nx_cv_cxx17=yes], [nx_cv_cxx17=no])
 		])
+	if test "x$nx_cv_cxx17" = "xyes"; then
+		CXXFLAGS="$OLD_CXXFLAGS -std=c++17"
+	else
+		CXXFLAGS="$OLD_CXXFLAGS -std=c++14"
+	fi
 	AC_LANG_POP([C++])
 
 	AC_CPP_CHECK_OPTION(-Wno-unused-result)
@@ -1817,8 +1792,8 @@ if test "x$CXX" = "xCC" -o "x$CXX" = "xCC -std=c++11" ; then
 			])
 	fi
 
-	AC_CXX_CHECK_OPTION(-std=c++11)
-	AC_LD_CHECK_OPTION(-std=c++11)
+	# autoconf adds -std=c++11 to $CXX, option in flags overrides it
+	AC_CXX_CHECK_OPTION(-std=c++14)
 	AC_CXX_CHECK_OPTION(-features=no%except)
 	AC_LD_CHECK_OPTION(-xatomic=studio)
 	if test "x$ENABLE_RTTI" != "xyes"; then
@@ -1845,19 +1820,21 @@ AC_CXX_CHECK_DEPFLAGS
 
 AC_LANG_PUSH([C++])
 
-AC_MSG_CHECKING(whether C++ compiler supports std::make_unique)
+AC_MSG_CHECKING(whether C++ compiler supports C++14)
 AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
 #include <memory>
+#if __cplusplus < 201402L
+#error C++14 is not supported
+#endif
 ]],[[
 	std::unique_ptr<int> p = std::make_unique<int>(42);
 	return 0;
 ]])
 ],[
         AC_MSG_RESULT(yes)
-        AC_DEFINE(HAVE_STD_MAKE_UNIQUE,1,Define to 1 if std::make_unique is available)
 ],[
         AC_MSG_RESULT(no)
-        AC_DEFINE(HAVE_STD_MAKE_UNIQUE,0,Define to 1 if std::make_unique is available)
+        AC_MSG_ERROR([*** FATAL: C++ compiler with C++14 support is required (GCC 5 or newer, clang 3.4 or newer)])
 ])
 
 AC_LANG_POP([C++])

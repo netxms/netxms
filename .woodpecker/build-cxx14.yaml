@@ -1,0 +1,21 @@
+# configure selects C++17 when compiler supports it, but AIX and Solaris compilers
+# are limited to C++14
+when:
+  - event: push
+    branch: [master, stable-*]
+  - event: pull_request
+
+steps:
+  - name: build-cxx14
+    image: ubuntu:26.04
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends build-essential autoconf automake libtool bison flex
+        pkg-config git perl ca-certificates libssl-dev zlib1g-dev libexpat1-dev
+        libpq-dev libcurl4-openssl-dev libssh-dev libmosquitto-dev libjq-dev libpcre2-dev
+        libmicrohttpd-dev libargon2-dev libjansson-dev
+      - ./build/prepare_release_build.sh
+      - ./configure nx_cv_cxx17=no --prefix=/tmp/build --with-server --with-agent --with-pgsql --with-tests
+      - make -j$(nproc)
