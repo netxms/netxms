@@ -1231,7 +1231,7 @@ static void CreateAISkillList()
 
    RegisterAISkill(
       "dashboard-building",
-      "Provides capabilities for building and editing NetXMS dashboards from natural-language requests. Use this skill to create a new dashboard and incrementally add, configure, reorder, or remove visualization elements such as charts, network maps, alarm viewers, and status maps. The dashboard is built one element at a time with per-element validation. Discover supported element types with list-dashboard-element-types and their configuration schemas with describe-dashboard-element-type before adding elements. Use the existing data collection tools (e.g. get-metrics) to resolve node and DCI identifiers for chart elements.",
+      "Provides capabilities for building and editing NetXMS dashboards from natural-language requests. Use this skill to create a new dashboard and incrementally add, configure, reorder, or remove visualization elements such as charts, network maps, alarm viewers, status maps, and status indicators. The dashboard is built one element at a time with per-element validation. Discover supported element types with list-dashboard-element-types and their configuration schemas with describe-dashboard-element-type before adding elements. Use the existing data collection tools (e.g. get-metrics) to resolve node and DCI identifiers for chart elements.",
       "@dashboard-building.md",
       {
          AITool(
@@ -1288,11 +1288,11 @@ static void CreateAISkillList()
             F_AddDashboardElement),
          AITool(
             "update-dashboard-element",
-            "Replace the configuration (and optionally the layout) of an existing element identified by its GUID.",
+            "Replace the configuration (and optionally the layout) of an existing element identified by its GUID. The supplied configuration replaces the existing one completely, so start from the current configuration returned by get-dashboard and keep the fields that should not change.",
             {
                { "dashboard", "name or ID of the dashboard (mandatory)" },
                { "guid", "GUID of the element to update (mandatory)" },
-               { "config", "new element configuration as a JSON object matching the type's schema (mandatory)", "object" },
+               { "config", "complete new element configuration as a JSON object matching the type's schema (mandatory)", "object" },
                { "width", "optional new layout width intent: full, half, third, or quarter" },
                { "height", "optional new fixed element height in pixels", "integer" },
                { "grabVerticalSpace", "optional: whether the element grabs extra vertical space; set false for labels so they take only their natural height", "boolean" }

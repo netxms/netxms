@@ -56,6 +56,7 @@ struct ElementTypeDescriptor
 #define DCE_LINE_CHART           1
 #define DCE_BAR_CHART            2
 #define DCE_PIE_CHART            3
+#define DCE_STATUS_INDICATOR     6
 #define DCE_EMBEDDED_DASHBOARD   7
 #define DCE_NETWORK_MAP          8
 #define DCE_GEO_MAP              10
@@ -108,13 +109,34 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
       },
       {
          "status-map", DCE_STATUS_MAP, "reference",
-         "Status map showing colored tiles for child objects of a container",
+         "Status map showing colored tiles for all child objects of a container (content follows the container; use status-indicator for a fixed list of selected objects)",
          {
             { "objectId", "ID of container/parent object", true },
             { "severityFilter", "bitmask of alarm severities to include (default 0xFF = all)", false },
             { "groupObjects", "group objects by parent (default false)", false }
          },
          "{\"objectId\":15,\"severityFilter\":255,\"groupObjects\":false}"
+      },
+      {
+         "status-indicator", DCE_STATUS_INDICATOR, "reference",
+         "Grid of status indicators (colored shapes with optional labels) for an explicitly selected list of objects, DCIs, or script results",
+         {
+            { "elements", "array of indicators in display order, each {type, label?, drillDownObjectId?, ...}. "
+                          "type is a number: 0=object, 1=DCI, 2=DCI template, 3=script. "
+                          "Object indicator (type 0) shows status of the object given by objectId; default label is object name. "
+                          "DCI indicator (type 1) shows severity of active threshold of the DCI given by objectId (DCI owner) and dciId; default label is DCI description. "
+                          "DCI template indicator (type 2) finds DCI on dashboard context object using templateConfig {dciName, dciDescription, dciTag, regexMatch, multiMatch}. "
+                          "Script indicator (type 3) shows status returned by the element script for the key given by tag; default label is the tag. "
+                          "drillDownObjectId is the ID of a dashboard or network map to open on click", true },
+            { "numColumns", "number of columns in the indicator grid (default 1)", false },
+            { "shape", "indicator shape: 0=circle, 1=rectangle, 2=rounded rectangle (default 0)", false },
+            { "labelType", "label placement: 0=none, 1=inside the shape, 2=outside, next to the shape (default 0, which leaves indicators unnamed)", false },
+            { "fullColorRange", "true to use a separate color for each status, false to show normal status as green and any other as red (default false)", false },
+            { "script", "NXSL script for indicators of type 3; must return a hash map with indicator tags as keys and status codes as values "
+                        "(0=normal, 1=warning, 2=minor, 3=major, 4=critical, 5=unknown). Indicators with tags missing from the map are hidden", false },
+            { "scriptContextObjectId", "ID of the object the script is executed on (default 0 = the dashboard itself)", false }
+         },
+         "{\"title\":\"Uplinks\",\"elements\":[{\"type\":0,\"objectId\":120},{\"type\":0,\"objectId\":121,\"label\":\"Backup\"},{\"type\":1,\"objectId\":342,\"dciId\":1001,\"label\":\"CPU\"}],\"numColumns\":3,\"shape\":2,\"labelType\":1,\"fullColorRange\":true}"
       },
       {
          "alarm-viewer", DCE_ALARM_VIEWER, "reference",
@@ -283,6 +305,57 @@ static const ElementTypeDescriptor *FindElementTypeDescriptorByCode(int typeCode
 }
 
 /**
+ * Get name of any dashboard element type, including types without descriptor (those cannot be added or updated by the assistant).
+ * Returns nullptr if type code is unknown.
+ */
+static const char *GetElementTypeName(int typeCode)
+{
+   const ElementTypeDescriptor *d = FindElementTypeDescriptorByCode(typeCode);
+   if (d != nullptr)
+      return d->name;
+
+   switch(typeCode)
+   {
+      case 4:
+         return "tube-chart";
+      case 5:
+         return "status-chart";
+      case 15:
+         return "table-bar-chart";
+      case 16:
+         return "table-pie-chart";
+      case 17:
+         return "table-tube-chart";
+      case 22:
+         return "syslog-monitor";
+      case 23:
+         return "snmp-trap-monitor";
+      case 24:
+         return "event-monitor";
+      case 27:
+         return "object-tools";
+      case 28:
+         return "object-query";
+      case 29:
+         return "port-view";
+      case 30:
+         return "scripted-bar-chart";
+      case 31:
+         return "scripted-pie-chart";
+      case 32:
+         return "file-monitor";
+      case 33:
+         return "scripted-gauge";
+      case 34:
+         return "ai-observation-monitor";
+      case 35:
+         return "scripted-status-indicator";
+      default:
+         return nullptr;
+   }
+}
+
+/**
  * Convert wide string to UTF-8 std::string
  */
 static std::string ToUtf8(const wchar_t *s)
@@ -413,11 +486,11 @@ static std::string ValidateRequiredFields(const ElementTypeDescriptor& d, json_t
 }
 
 /**
- * Validate an object reference: object must exist and be readable by the user.
+ * Validate an object reference: object must exist and be readable by the user. Reference to dashboard context object is always valid.
  */
 static std::string ValidateObjectReference(uint32_t objectId, uint32_t userId, const char *role)
 {
-   if (objectId == 0)
+   if ((objectId == 0) || (objectId == BUILTIN_OID_CONTEXT_OBJECT))
       return std::string();
    shared_ptr<NetObj> object = FindObjectById(objectId);
    if (object == nullptr)
@@ -473,6 +546,8 @@ static std::string ValidateReferences(json_t *node, uint32_t userId)
 
       if (ownerId == 0)
          return std::string("DCI [") + dciBuffer + "] reference has no owning object (nodeId/objectId)";
+      if (ownerId == BUILTIN_OID_CONTEXT_OBJECT)
+         return std::string("DCI [") + dciBuffer + "] cannot be referenced by ID on dashboard context object (remove dciId and select DCI by name)";
 
       shared_ptr<NetObj> owner = FindObjectById(ownerId);
       if (owner == nullptr)
@@ -490,7 +565,7 @@ static std::string ValidateReferences(json_t *node, uint32_t userId)
    }
 
    // Validate object references
-   static const char *objectRefKeys[] = { "objectId", "nodeId", "baseObjectId", "rootObjectId", "contextObjectId", "drillDownObjectId", nullptr };
+   static const char *objectRefKeys[] = { "objectId", "nodeId", "baseObjectId", "rootObjectId", "contextObjectId", "scriptContextObjectId", "drillDownObjectId", nullptr };
    for(int i = 0; objectRefKeys[i] != nullptr; i++)
    {
       json_t *value = json_object_get(node, objectRefKeys[i]);
@@ -714,14 +789,16 @@ AIToolResult F_GetDashboard(json_t *arguments, uint32_t userId)
 
    json_t *elements = dashboard->getElementsAsJson();
 
-   // Enrich each element with its type name
+   // Enrich each element with its type name and indicate if its configuration can be updated
    size_t i;
    json_t *element;
    json_array_foreach(elements, i, element)
    {
-      const ElementTypeDescriptor *d = FindElementTypeDescriptorByCode(json_object_get_int32(element, "type"));
-      if (d != nullptr)
-         json_object_set_new(element, "typeName", json_string(d->name));
+      int typeCode = json_object_get_int32(element, "type");
+      const char *typeName = GetElementTypeName(typeCode);
+      if (typeName != nullptr)
+         json_object_set_new(element, "typeName", json_string(typeName));
+      json_object_set_new(element, "updateSupported", json_boolean(FindElementTypeDescriptorByCode(typeCode) != nullptr));
    }
 
    json_t *output = json_object();
@@ -847,7 +924,7 @@ AIToolResult F_UpdateDashboardElement(json_t *arguments, uint32_t userId)
 
    // Determine element type to validate required fields (look up current element type)
    json_t *elements = dashboard->getElementsAsJson();
-   const ElementTypeDescriptor *d = nullptr;
+   int typeCode = -1;
    size_t i;
    json_t *element;
    json_array_foreach(elements, i, element)
@@ -855,16 +932,25 @@ AIToolResult F_UpdateDashboardElement(json_t *arguments, uint32_t userId)
       uuid elementGuid = uuid::parseA(json_object_get_string_utf8(element, "guid", ""));
       if (elementGuid.equals(guid))
       {
-         d = FindElementTypeDescriptorByCode(json_object_get_int32(element, "type"));
+         typeCode = json_object_get_int32(element, "type");
          break;
       }
    }
    json_decref(elements);
 
-   if (d == nullptr)
+   if (typeCode == -1)
    {
       json_decref(config);
       return AIToolResult::error("Element with specified GUID not found on dashboard");
+   }
+
+   const ElementTypeDescriptor *d = FindElementTypeDescriptorByCode(typeCode);
+   if (d == nullptr)
+   {
+      json_decref(config);
+      const char *typeName = GetElementTypeName(typeCode);
+      return AIToolResult::error(std::string("Update is not supported for elements of type \"") + ((typeName != nullptr) ? typeName : "unknown") +
+         "\" (element can be moved or removed, but its configuration can only be changed in the management console)");
    }
 
    std::string fieldError = ValidateRequiredFields(*d, config);

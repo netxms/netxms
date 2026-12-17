@@ -107,6 +107,21 @@ Every element has a stable GUID that is independent of its position. `get-dashbo
 returns these GUIDs, and the update/remove/move tools target elements **by GUID**, not by
 position. Moving an element changes its order but preserves its GUID.
 
+## Changing existing elements
+
+`update-dashboard-element` **replaces the whole configuration** of the element. To change an
+existing element, take its current `config` from `get-dashboard`, modify only what the user
+asked for, and send back the complete result. Keep fields you do not recognize.
+
+Each element returned by `get-dashboard` has a `typeName` and an `updateSupported` flag. Call
+`describe-dashboard-element-type` with that type name to learn the configuration fields. When
+`updateSupported` is `false`, the element can be moved or removed but not updated: tell the
+user that it has to be changed in the management console. Do not add an element of a different
+type as a substitute.
+
+Object ID `4294967295` in a configuration means the dashboard context object (the object the
+dashboard is opened for). It is a valid reference; keep it unless the user asks to change it.
+
 ## Validation and error handling
 
 The skill validates before changing anything:
@@ -123,8 +138,19 @@ an ID or silently dropping the metric.
 ## Element categories
 
 - **Reference elements** display an existing object or a URL: network maps, rack diagrams,
-  geo maps, status maps, alarm viewers, service component views, embedded web pages, and
-  embedded dashboards. Their configuration is mostly an object ID or URL.
+  geo maps, status maps, status indicators, alarm viewers, service component views, embedded
+  web pages, and embedded dashboards. Their configuration is mostly an object ID or URL.
+
+  **Status map and status indicator are different elements.** A `status-map` takes one
+  container and shows all its child objects; the content changes together with the container.
+  A `status-indicator` shows a fixed grid of indicators listed one by one in its `elements`
+  array (objects, DCIs, or script results). To add objects to an existing status indicator,
+  append entries to `elements`; for "all objects in container X", resolve the child objects
+  first and add an entry for each. An older configuration may have a single top-level
+  `objectId` instead of `elements`: convert it to an entry of type 0 when updating. When
+  creating a status indicator, set `labelType` (and usually `shape` 2 with `labelType` 1),
+  because indicators have no labels by default, and set `numColumns` to fit the number of
+  indicators.
 - **Chart elements** visualize collected data: line, bar, and pie charts (each takes a
   `dciList` of `{nodeId, dciId}` references), dial/gauge charts, availability
   charts (a business service), table-value grids (a table DCI), and DCI summary tables.
