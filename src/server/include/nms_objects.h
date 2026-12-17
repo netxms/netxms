@@ -274,7 +274,6 @@ protected:
    int64_t m_dbWriterQueueThreshold;
    Mutex m_trapAckLock;
    bool m_trapAckScheduled;
-   uint64_t m_lastSentTrapAckId;
 
    void scheduleTrapAcknowledgement();
    void sendTrapAcknowledgement();

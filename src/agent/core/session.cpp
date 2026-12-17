@@ -720,9 +720,7 @@ void CommSession::processCommand(NXCPMessage *request)
             getAgentLogFile(*request, &response);
             break;
          case CMD_ENABLE_AGENT_TRAPS:
-            m_acceptTraps = true;
             m_serverAcksTraps = request->getFieldAsBoolean(VID_TRAP_ACK_SUPPORTED);
-            RegisterSessionForNotifications(self());
             response.setField(VID_RCC, ERR_SUCCESS);
             response.setField(VID_TRAP_ACK_SUPPORTED, true);  // Indicate that agent supports trap acknowledgements
             break;
@@ -922,6 +920,14 @@ void CommSession::processCommand(NXCPMessage *request)
 
    sendMessage(response);
    setResponseSentCondition(response.getId());
+
+   // Server starts to acknowledge traps after receiving response, so nothing should be sent before it
+   if ((command == CMD_ENABLE_AGENT_TRAPS) && (response.getFieldAsUInt32(VID_RCC) == ERR_SUCCESS))
+   {
+      m_acceptTraps = true;
+      RegisterSessionForNotifications(self());
+   }
+
    InterlockedDecrement(&m_pendingRequests);
 }
 
