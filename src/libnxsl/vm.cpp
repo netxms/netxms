@@ -1482,6 +1482,8 @@ void NXSL_VM::execute()
                   if (array->isArray())
                   {
                      array->copyOnWrite();
+                     if (!pValue->isValidForVariableStorage())
+                        pValue = getNonSharedValue(pValue);
                      array->getValueAsArray()->append(pValue);
                      pValue = nullptr;    // Prevent deletion
                   }
@@ -1553,6 +1555,8 @@ void NXSL_VM::execute()
                      {
                         if (key->isString())
                         {
+                           if (!pValue->isValidForVariableStorage())
+                              pValue = getNonSharedValue(pValue);
                            hashMap->getValueAsHashMap()->set(key->getValueAsCString(), pValue);
                            pValue = nullptr;    // Prevent deletion
                         }

@@ -96,4 +96,24 @@ assert(gm["g"] == 1);
 sum += { "n": 5 }["n"];
 assert(sum == 23);
 
+// Arrays and hash maps used in hash map initializer are independent from original values
+b = [1, 2];
+c = { "x": 1 };
+n = 5;
+m6 = { "array": b, "map": c, "nested": { "array": b }, "number": n };
+b.append(3);
+b[0] = 99;
+c["y"] = 2;
+n++;
+assert(m6["array"].join(",") == "1,2");
+assert(m6["map"].size == 1);
+assert(m6["nested"]["array"].join(",") == "1,2");
+assert(m6["number"] == 5);
+assert(b.join(",") == "99,2,3");
+assert(c.size == 2);
+e = m6["array"];
+e.append(7);
+assert(m6["array"].size == 2);
+assert(b.size == 3);
+
 return 0;

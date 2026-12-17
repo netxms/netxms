@@ -198,6 +198,29 @@ for(i : [1, 3])
 assert(b.join(",") == "99,2,3");
 assert(c.size == 2);
 
+// Arrays and hash maps used in array initializer are independent from original values
+b = [1, 2];
+c = {"x": 1};
+n = 5;
+a18 = [b, c, b, [b], n];
+b.append(3);
+b[0] = 99;
+c["y"] = 2;
+n++;
+assert(a18.size == 5);
+assert(a18[0].join(",") == "1,2");
+assert(a18[1].size == 1);
+assert(a18[2].join(",") == "1,2");
+assert(a18[3][0].join(",") == "1,2");
+assert(a18[4] == 5);
+assert(b.join(",") == "99,2,3");
+assert(c.size == 2);
+e = a18[0];
+e.append(7);
+assert(a18[0].size == 2);
+assert(a18[2].size == 2);
+assert(b.size == 3);
+
 // Array can be inserted into itself
 a17 = [1, 2, 3];
 a17.insertAll(0, a17);
