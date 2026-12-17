@@ -1,6 +1,6 @@
 ---
 worth: later
-where: src/server/core/session.cpp
+where: src/server/core/session_agent.cpp (executeAction, executeSshCommand), session_tools.cpp (executeServerCommand), session_scripts.cpp (executeLibraryScript)
 added: 2026-11-28
 ---
 # NXCP object tools are executed by command text, so the server cannot mask their password fields itself
