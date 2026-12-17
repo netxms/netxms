@@ -3652,26 +3652,24 @@ shared_ptr<ServerCommandExecutor> ServerCommandExecutor::createFromMessage(const
    shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
    if (object != nullptr)
    {
-      int count = request.getFieldAsInt16(VID_NUM_FIELDS);
-      StringMap *inputFields = (count > 0) ? new StringMap(request, VID_FIELD_LIST_BASE, VID_NUM_FIELDS) : nullptr;
+      StringMap inputFields(request, VID_FIELD_LIST_BASE, VID_NUM_FIELDS);
 
       wchar_t *cmd = request.getFieldAsString(VID_COMMAND);
-      command = object->expandText(cmd, alarm, nullptr, shared_ptr<DCObjectInfo>(), session->getLoginName(), nullptr, nullptr, inputFields, nullptr);
+      command = object->expandText(cmd, alarm, nullptr, shared_ptr<DCObjectInfo>(), session->getLoginName(), nullptr, nullptr, &inputFields, nullptr);
 
       if (request.getFieldAsInt32(VID_NUM_MASKED_FIELDS) > 0)
       {
          StringList list(request, VID_MASKED_FIELD_LIST_BASE, VID_NUM_MASKED_FIELDS);
          for (int i = 0; i < list.size(); i++)
          {
-            inputFields->set(list.get(i), _T("******"));
+            inputFields.set(list.get(i), _T("******"));
          }
-         maskedCommand = object->expandText(cmd, nullptr, nullptr, shared_ptr<DCObjectInfo>(), session->getLoginName(), nullptr, nullptr, inputFields, nullptr);
+         maskedCommand = object->expandText(cmd, alarm, nullptr, shared_ptr<DCObjectInfo>(), session->getLoginName(), nullptr, nullptr, &inputFields, nullptr);
       }
       else
       {
          maskedCommand = command;
       }
-      delete inputFields;
       MemFree(cmd);
    }
 
