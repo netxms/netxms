@@ -94,9 +94,10 @@ first test leaves the server unable to reach its own agent.
 
 ### Language Version and Compiler Floor
 
-- **Maximum C++11** — must compile with GCC 4.8+, Clang 3.3+, Visual Studio 2015+ (`_MSC_VER >= 1900`)
+- **Maximum C++11** — must compile with GCC 4.8+, Clang 3.3+, xlclang++ on AIX, and Oracle Developer Studio `CC` on Solaris. Windows builds use MinGW with clang; Visual C++ is no longer used.
+- xlclang++ and Developer Studio `CC` are the most restrictive: check GNU extensions and features that need run time library support against them, and provide a fallback or a configure check where they differ (e.g. `HAVE_THREAD_LOCAL_DESTRUCTORS` - destructors of `thread_local` objects do not link on AIX 7.1).
 - Use `nullptr` instead of `NULL`
-- Preprocessor gates that can never be false at these minimums (`__GNUC__ < 4`, `_MSC_VER < 1900` and the like) are dead and may be removed during cleanups. Keep fallbacks for C++14+ features (e.g. `HAVE_STD_MAKE_UNIQUE`).
+- Preprocessor gates that can never be false at these minimums (`__GNUC__ < 4` and the like), as well as `_MSC_VER` gates in first-party code, are dead and may be removed during cleanups. Keep fallbacks for C++14+ features (e.g. `HAVE_STD_MAKE_UNIQUE`).
 - Exception: the Windows XP / pre-2003 64-bit atomic block in `include/nxatomic.h` (`!defined(_WIN64) && (_WIN32_WINNT < 0x0502)`) stays — a WinXP agent build may still be needed.
 
 ### Strings
