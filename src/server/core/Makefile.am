@@ -31,7 +31,10 @@ libnxcore_la_SOURCES = 2fa.cpp abind_target.cpp accesspoint.cpp acl.cpp actions.
 			object_queries.cpp objects.cpp objtools.cpp ospf.cpp otellog.cpp package.cpp \
 			pds.cpp physical_link.cpp physical_placement.cpp poll.cpp pollable.cpp power_domain.cpp ps.cpp rack.cpp \
 			radius.cpp reporting.cpp resource.cpp room.cpp rootobj.cpp rt_dci_read.cpp sc_migration.cpp schedule.cpp script.cpp \
-			search_query.cpp sensor.cpp server_stats.cpp session.cpp skills.cpp \
+			search_query.cpp sensor.cpp server_stats.cpp session.cpp session_agent.cpp session_ai.cpp \
+			session_alarms.cpp session_auth.cpp session_backup.cpp session_config.cpp session_dc.cpp \
+			session_dc_data.cpp session_definitions.cpp session_events.cpp session_files.cpp \
+			session_objects.cpp session_scripts.cpp session_tools.cpp session_topology.cpp skills.cpp \
 			snmp.cpp snmpd.cpp snmptrap.cpp snmptrapd.cpp ssh.cpp sshkeys.cpp stp.cpp \
 			subnet.cpp summary_email.cpp svg.cpp swpkg.cpp syncer.cpp syslog_tls.cpp syslogd.cpp template.cpp \
 			tools.cpp topology_builder.cpp tracert.cpp traffic_connector.cpp traffic_hosts.cpp traffic_observer.cpp tunnel.cpp \
@@ -66,6 +69,8 @@ endif
 if WITH_PRIVATE_EXTENSIONS
 libnxcore_la_CXXFLAGS += -I@top_srcdir@/private/netxms/include -I@top_srcdir@/private/netxms/src/server/init -I@top_srcdir@/private/common/src/licensing
 endif
+
+noinst_HEADERS = session.h
 
 EXTRA_DIST = \
 	nxcore.h radius.h \
