@@ -229,10 +229,10 @@ void NXSL_Array::insert(int index, NXSL_Value *value)
    }
 
    i++;
-   m_size++;
    memmove(&m_data[i + 1], &m_data[i], sizeof(NXSL_ArrayElement) * (m_size - i));
    m_data[i].index = index;
    m_data[i].value = value;
+   m_size++;
 }
 
 /**
