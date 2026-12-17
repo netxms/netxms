@@ -295,7 +295,7 @@ RSA_KEY LIBNETXMS_EXPORTABLE RSAGenerateKey(int bits)
    if (!BN_set_word(bne, RSA_F4))
       return nullptr;
    RSA *key = RSA_new();
-   if (!RSA_generate_key_ex(key, NETXMS_RSA_KEYLEN, bne, nullptr))
+   if (!RSA_generate_key_ex(key, bits, bne, nullptr))
    {
       RSA_free(key);
       BN_free(bne);
@@ -429,6 +429,15 @@ String LIBNETXMS_EXPORTABLE NXCPGetSupportedCiphersAsText()
 }
 
 /**
+ * Get length of IV used with given cipher (cipher index must be valid)
+ */
+static int GetCipherIVLength(int cipher)
+{
+   int ivLength = EVP_CIPHER_iv_length(s_ciphers[cipher]());
+   return ((ivLength <= 0) || (ivLength > EVP_MAX_IV_LENGTH)) ? EVP_MAX_IV_LENGTH : ivLength;
+}
+
+/**
  * Setup encryption context
  * Function will determine is it called on initiator or responder side
  * by message code. Initiator should provide it's private key,
@@ -461,27 +470,33 @@ uint32_t LIBNETXMS_EXPORTABLE SetupEncryptionContext(NXCPMessage *msg, NXCPEncry
          if (*ppCtx != nullptr)
          {
             // Encrypt key
-            BYTE ucKeyBuffer[KEY_BUFFER_SIZE];
-            size_t size = msg->getFieldAsBinary(VID_PUBLIC_KEY, ucKeyBuffer, KEY_BUFFER_SIZE);
-            RSA_KEY pServerKey = RSAKeyFromData(ucKeyBuffer, size, false);
+            size_t publicKeySize;
+            const BYTE *publicKey = msg->getBinaryFieldPtr(VID_PUBLIC_KEY, &publicKeySize);
+            RSA_KEY pServerKey = (publicKey != nullptr) ? RSAKeyFromData(publicKey, publicKeySize, false) : nullptr;
             if (pServerKey != nullptr)
             {
-               (*ppResponse)->setField(VID_RCC, RCC_SUCCESS);
-
-               size = RSAPublicEncrypt((*ppCtx)->getSessionKey(), (*ppCtx)->getKeyLength(), ucKeyBuffer, sizeof(ucKeyBuffer), pServerKey, RSA_PKCS1_OAEP_PADDING);
-               (*ppResponse)->setField(VID_SESSION_KEY, ucKeyBuffer, (UINT32)size);
-               (*ppResponse)->setField(VID_KEY_LENGTH, (WORD)(*ppCtx)->getKeyLength());
-
-               int ivLength = EVP_CIPHER_iv_length(s_ciphers[(*ppCtx)->getCipher()]());
-               if ((ivLength <= 0) || (ivLength > EVP_MAX_IV_LENGTH))
-                  ivLength = EVP_MAX_IV_LENGTH;
-               size = RSAPublicEncrypt((*ppCtx)->getIV(), ivLength, ucKeyBuffer, sizeof(ucKeyBuffer), pServerKey, RSA_PKCS1_OAEP_PADDING);
-               (*ppResponse)->setField(VID_SESSION_IV, ucKeyBuffer, (UINT32)size);
-               (*ppResponse)->setField(VID_IV_LENGTH, (WORD)ivLength);
-
-               (*ppResponse)->setField(VID_CIPHER, (WORD)(*ppCtx)->getCipher());
+               int ivLength = GetCipherIVLength((*ppCtx)->getCipher());
+               BYTE encryptedKey[KEY_BUFFER_SIZE], encryptedIV[KEY_BUFFER_SIZE];
+               ssize_t encryptedKeySize = RSAPublicEncrypt((*ppCtx)->getSessionKey(), (*ppCtx)->getKeyLength(), encryptedKey, sizeof(encryptedKey), pServerKey, RSA_PKCS1_OAEP_PADDING);
+               ssize_t encryptedIVSize = RSAPublicEncrypt((*ppCtx)->getIV(), ivLength, encryptedIV, sizeof(encryptedIV), pServerKey, RSA_PKCS1_OAEP_PADDING);
                RSAFree(pServerKey);
-               dwResult = RCC_SUCCESS;
+               if ((encryptedKeySize > 0) && (encryptedIVSize > 0))
+               {
+                  (*ppResponse)->setField(VID_RCC, RCC_SUCCESS);
+                  (*ppResponse)->setField(VID_SESSION_KEY, encryptedKey, static_cast<size_t>(encryptedKeySize));
+                  (*ppResponse)->setField(VID_KEY_LENGTH, static_cast<uint16_t>((*ppCtx)->getKeyLength()));
+                  (*ppResponse)->setField(VID_SESSION_IV, encryptedIV, static_cast<size_t>(encryptedIVSize));
+                  (*ppResponse)->setField(VID_IV_LENGTH, static_cast<uint16_t>(ivLength));
+                  (*ppResponse)->setField(VID_CIPHER, static_cast<uint16_t>((*ppCtx)->getCipher()));
+                  dwResult = RCC_SUCCESS;
+               }
+               else
+               {
+                  // Public key can be too short for OAEP padding of session key
+                  nxlog_debug_tag(DEBUG_TAG, 6, _T("SetupEncryptionContext: session key encryption with peer's public key failed"));
+                  (*ppResponse)->setField(VID_RCC, RCC_ENCRYPTION_ERROR);
+                  dwResult = RCC_ENCRYPTION_ERROR;
+               }
             }
             else
             {
@@ -684,30 +699,32 @@ NXCPEncryptionContext *NXCPEncryptionContext::create(NXCPMessage *msg, RSA_KEY p
 #ifdef _WITH_ENCRYPTION
 	NXCPEncryptionContext *ctx = new NXCPEncryptionContext;
 
+   // Peer may select only cipher allowed by local configuration
    int cipher = msg->getFieldAsInt16(VID_CIPHER);
-   if (ctx->initCipher(cipher))
+   if ((cipher >= 0) && (cipher < NETXMS_MAX_CIPHERS) && (s_supportedCiphers & (1 << cipher)) && ctx->initCipher(cipher))
    {
       if (ctx->m_keyLength == msg->getFieldAsInt16(VID_KEY_LENGTH))
       {
          ctx->m_sessionKey = MemAllocArrayNoInit<BYTE>(ctx->m_keyLength);
 
          // Decrypt session key
-         BYTE ucKeyBuffer[KEY_BUFFER_SIZE], ucSessionKey[KEY_BUFFER_SIZE];
-         size_t keySize = msg->getFieldAsBinary(VID_SESSION_KEY, ucKeyBuffer, KEY_BUFFER_SIZE);
-         ssize_t nSize = RSAPrivateDecrypt(ucKeyBuffer, keySize, ucSessionKey, sizeof(ucSessionKey), privateKey, RSA_PKCS1_OAEP_PADDING);
+         BYTE decryptedData[KEY_BUFFER_SIZE];
+         size_t encryptedSize;
+         const BYTE *encryptedData = msg->getBinaryFieldPtr(VID_SESSION_KEY, &encryptedSize);
+         ssize_t nSize = (encryptedData != nullptr) ? RSAPrivateDecrypt(encryptedData, encryptedSize, decryptedData, sizeof(decryptedData), privateKey, RSA_PKCS1_OAEP_PADDING) : -1;
          if (nSize == ctx->m_keyLength)
          {
-            memcpy(ctx->m_sessionKey, ucSessionKey, nSize);
+            memcpy(ctx->m_sessionKey, decryptedData, nSize);
 
             // Decrypt session IV
             int nIVLen = msg->getFieldAsUInt16(VID_IV_LENGTH);
             if (nIVLen == 0)  // Versions prior to 0.2.13 don't send IV length, assume 16
                nIVLen = 16;
-            keySize = (int)msg->getFieldAsBinary(VID_SESSION_IV, ucKeyBuffer, KEY_BUFFER_SIZE);
-            nSize = RSAPrivateDecrypt(ucKeyBuffer, keySize, ucSessionKey, sizeof(ucSessionKey), privateKey, RSA_PKCS1_OAEP_PADDING);
-            if ((nSize == nIVLen) && (nIVLen <= EVP_CIPHER_iv_length(s_ciphers[ctx->m_cipher]())))
+            encryptedData = msg->getBinaryFieldPtr(VID_SESSION_IV, &encryptedSize);
+            nSize = (encryptedData != nullptr) ? RSAPrivateDecrypt(encryptedData, encryptedSize, decryptedData, sizeof(decryptedData), privateKey, RSA_PKCS1_OAEP_PADDING) : -1;
+            if ((nSize == nIVLen) && (nIVLen == GetCipherIVLength(cipher)))
             {
-               memcpy(ctx->m_iv, ucSessionKey, std::min(EVP_MAX_IV_LENGTH, nIVLen));
+               memcpy(ctx->m_iv, decryptedData, nIVLen);
             }
             else
             {
@@ -729,7 +746,7 @@ NXCPEncryptionContext *NXCPEncryptionContext::create(NXCPMessage *msg, RSA_KEY p
    }
    else
    {
-      nxlog_debug_tag(DEBUG_TAG, 6, _T("NXCPEncryptionContext::create: initCipher(%d) call failed"), cipher);
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("NXCPEncryptionContext::create: cipher %d is not allowed or cannot be initialized"), cipher);
       delete_and_null(ctx);
    }
 	return ctx;

@@ -28,6 +28,7 @@ void TestMessageClass();
 void TestNXCPMessageCodeName();
 void TestSendFileOverEncryptedChannel();
 void TestMessageReceiverBuffer();
+void TestNXCPKeyExchange();
 void TestMutex();
 void TestUniqueLock();
 void TestCondition();
@@ -4099,6 +4100,7 @@ int main(int argc, char *argv[])
    TestNXCPMessageCodeName();
    TestSendFileOverEncryptedChannel();
    TestMessageReceiverBuffer();
+   TestNXCPKeyExchange();
    TestMsgWaitQueue();
    TestGenericId();
    TestMacAddress();
