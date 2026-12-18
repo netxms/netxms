@@ -194,6 +194,7 @@ struct IngestContribution
    std::string assigner;
    std::string url;
    std::string title;
+   std::string description;
    time_t published;
    time_t modified;
    std::vector<std::string> aliases;
@@ -318,6 +319,8 @@ bool AddVersConstraints(FirmwareVersionScheme scheme, const std::string& text, I
  */
 std::string ToLowerCase(const std::string& text);
 std::string Trim(const std::string& text);
+std::string CollapseWhitespace(const char *text);
+std::string NormalizeText(const char *text);
 bool ParseSourceTimestamp(const char *text, time_t *timestamp);
 std::string GetHardwareKey(const std::vector<std::string>& names);
 void ResolveHardware(const ProductMapping *product, const std::vector<std::string>& names, std::string *hardwareKey, std::string *models, bool *unknown);

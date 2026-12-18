@@ -234,6 +234,42 @@ static void AddReferences(json_t *references, IngestContribution *contribution)
 }
 
 /**
+ * Get text of the first note of given category from list of notes (empty string if there is none)
+ */
+static const char *GetNoteText(json_t *notes, const char *category)
+{
+   size_t i;
+   json_t *element;
+   json_array_foreach(notes, i, element)
+   {
+      const char *text = json_object_get_string_utf8(element, "text", "");
+      if ((*text != 0) && !strcmp(json_object_get_string_utf8(element, "category", ""), category))
+         return text;
+   }
+   return "";
+}
+
+/**
+ * Get description of a vulnerability from notes of the vulnerability (description, then summary), or else from
+ * notes of the document (summary, then description)
+ */
+static std::string GetDescription(json_t *vulnerability, json_t *header)
+{
+   json_t *notes = json_object_get(vulnerability, "notes");
+   const char *text = GetNoteText(notes, "description");
+   if (*text == 0)
+      text = GetNoteText(notes, "summary");
+   if (*text == 0)
+   {
+      notes = json_object_get(header, "notes");
+      text = GetNoteText(notes, "summary");
+      if (*text == 0)
+         text = GetNoteText(notes, "description");
+   }
+   return NormalizeText(text);
+}
+
+/**
  * Import CSAF document (security advisory or VEX document, CSAF 2.0 and later). Every vulnerability of
  * the document that affects products of known platforms becomes a source of the record with its CVE ID; a
  * vulnerability without CVE ID gets the ID of the document, followed by its number when the document has several.
@@ -339,6 +375,7 @@ void ImportCsafDocument(json_t *document, const ProductMap& map, IngestCollector
       c.title = json_object_get_string_utf8(vulnerability, "title", "");
       if (c.title.empty())
          c.title = json_object_get_string_utf8(header, "title", "");
+      c.description = GetDescription(vulnerability, header);
       ParseSourceTimestamp(json_object_get_string_utf8(tracking, "initial_release_date", ""), &c.published);
       if (!ParseSourceTimestamp(json_object_get_string_utf8(tracking, "current_release_date", ""), &c.modified))
          c.modified = c.published;

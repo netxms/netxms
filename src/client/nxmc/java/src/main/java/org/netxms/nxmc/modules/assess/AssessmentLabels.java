@@ -263,7 +263,22 @@ public final class AssessmentLabels
    }
 
    /**
-    * Describe vulnerability: title, scores and listing as known exploited, one fact per line.
+    * Check if title of a vulnerability only repeats the beginning of its description. Records of sources that have no
+    * title get the first sentence of the description as one.
+    *
+    * @param vulnerability vulnerability
+    * @return true if title repeats the beginning of the description
+    */
+   private static boolean isTitlePartOfDescription(Vulnerability vulnerability)
+   {
+      String title = vulnerability.getTitle();
+      if (title.endsWith("..."))
+         title = title.substring(0, title.length() - 3);
+      return vulnerability.getDescription().replace('\n', ' ').startsWith(title);
+   }
+
+   /**
+    * Describe vulnerability: title, description, scores and listing as known exploited, one fact per line.
     *
     * @param vulnerability vulnerability
     * @return description
@@ -272,7 +287,7 @@ public final class AssessmentLabels
    {
       final I18n i18n = LocalizationHelper.getI18n(AssessmentLabels.class);
       StringBuilder sb = new StringBuilder(vulnerability.getId());
-      if (!vulnerability.getTitle().isEmpty())
+      if (!vulnerability.getTitle().isEmpty() && !isTitlePartOfDescription(vulnerability))
          sb.append(": ").append(vulnerability.getTitle());
       if (!vulnerability.isKnown())
       {
@@ -280,6 +295,8 @@ public final class AssessmentLabels
          return sb.toString();
       }
 
+      if (!vulnerability.getDescription().isEmpty())
+         sb.append("\n\n").append(vulnerability.getDescription());
       sb.append('\n');
       if (vulnerability.isWithdrawn())
          sb.append('\n').append(i18n.tr("Record is withdrawn by its publisher."));

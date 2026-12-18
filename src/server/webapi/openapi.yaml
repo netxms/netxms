@@ -24445,6 +24445,12 @@ components:
         title:
           type: string
           description: Title of the vulnerability; empty when not set.
+        description:
+          type: string
+          nullable: true
+          description: >-
+            Description of the vulnerability as its source gives it (text of several lines, separated by line
+            feed); null when the record has none.
         revision:
           type: integer
           description: Revision of the vulnerability record.

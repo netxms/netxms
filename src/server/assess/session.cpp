@@ -249,6 +249,7 @@ static void DeleteAssignment(const NXCPMessage& request, NXCPMessage *response, 
  *    +14 EPSS score (probability of exploitation) multiplied by 100000, -1 if there is no score
  *    +15 EPSS percentile multiplied by 100000, -1 if not set
  *    +16 date of EPSS score
+ *    +22 description
  * Fields +17 to +20 are set in list of vulnerabilities (number of objects by state), +21 in vulnerability details
  * (definition of the record).
  */
@@ -276,6 +277,7 @@ static void FillVulnerability(NXCPMessage *msg, uint32_t baseId, const wchar_t *
             platforms.add(entry->platform);
       }
       msg->setField(baseId + 9, platforms);
+      msg->setFieldFromUtf8String(baseId + 22, record->getDescription());
    }
    else
    {

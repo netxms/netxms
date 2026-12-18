@@ -50,6 +50,7 @@ static json_t *VulnerabilityToJson(const wchar_t *id, const AdvisoryData& data)
    if (record != nullptr)
    {
       json_object_set_new(json, "title", json_string_t(record->getTitle()));
+      json_object_set_new(json, "description", (*record->getDescription() != 0) ? json_string(record->getDescription()) : json_null());
       json_object_set_new(json, "revision", json_integer(record->getRevision()));
       json_object_set_new(json, "cvssScore", (record->getCvssScore() >= 0) ? json_real(record->getCvssScore() / 10.0) : json_null());
       json_object_set_new(json, "cvssVector", (*record->getCvssVector() != 0) ? json_string_t(record->getCvssVector()) : json_null());
@@ -71,6 +72,7 @@ static json_t *VulnerabilityToJson(const wchar_t *id, const AdvisoryData& data)
    else
    {
       json_object_set_new(json, "title", json_string(""));
+      json_object_set_new(json, "description", json_null());
       json_object_set_new(json, "revision", json_integer(0));
       json_object_set_new(json, "cvssScore", json_null());
       json_object_set_new(json, "cvssVector", json_null());

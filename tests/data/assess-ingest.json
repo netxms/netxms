@@ -1127,7 +1127,7 @@
          },
          {
           "lang": "en",
-          "value": "An issue in the routing protocol daemon allows denial of service. This sentence is not part of the title."
+          "value": "  An issue in the routing protocol daemon\tallows  denial of service.\r\n\r\n  This sentence is not part of the title. "
          }
         ],
         "affected": [
@@ -1195,6 +1195,7 @@
      "id": "CVE-1999-90002",
      "rev": 29499000,
      "title": "An issue in the routing protocol daemon allows denial of service.",
+     "description": "An issue in the routing protocol daemon allows denial of service.\nThis sentence is not part of the title.",
      "published": "2026-01-12T00:52:04Z",
      "modified": "2026-02-01T10:00:30Z",
      "sources": [
@@ -1469,6 +1470,7 @@
      "id": "CVE-1999-90004",
      "rev": 29499000,
      "title": "Stored cross-site scripting in the web management interface",
+     "description": "Stored cross-site scripting in the web management interface",
      "published": "2026-01-12T00:52:04Z",
      "modified": "2026-02-01T10:00:30Z",
      "sources": [
@@ -1588,6 +1590,7 @@
      "id": "CVE-1999-90005",
      "rev": 29499000,
      "title": "A vulnerability in the web UI",
+     "description": "A vulnerability in the web UI",
      "published": "2026-01-12T00:52:04Z",
      "modified": "2026-02-01T10:00:30Z",
      "sources": [
@@ -2284,6 +2287,16 @@
            "P1"
           ]
          }
+        ],
+        "notes": [
+         {
+          "category": "summary",
+          "text": "Summary of the vulnerability."
+         },
+         {
+          "category": "description",
+          "text": "Description of the vulnerability."
+         }
         ]
        },
        {
@@ -2305,6 +2318,7 @@
      "id": "CVE-1999-90020",
      "rev": 29488691,
      "title": "Web UI privilege escalation",
+     "description": "Description of the vulnerability.",
      "published": "2026-01-10T15:00:00Z",
      "modified": "2026-01-25T06:11:52Z",
      "sources": [
@@ -2477,7 +2491,21 @@
         "id": "ACME-SA-1",
         "initial_release_date": "2026-04-01T00:00:00.000Z",
         "current_release_date": "2026-04-02T00:00:00.000Z"
-       }
+       },
+       "notes": [
+        {
+         "category": "legal_disclaimer",
+         "text": "Not this text."
+        },
+        {
+         "category": "description",
+         "text": "Description of the advisory."
+        },
+        {
+         "category": "summary",
+         "text": "Summary of the\n\n advisory."
+        }
+       ]
       },
       "product_tree": {
        "branches": [
@@ -2549,7 +2577,17 @@
          "known_not_affected": [
           "B"
          ]
-        }
+        },
+        "notes": [
+         {
+          "category": "general",
+          "text": "Not this text."
+         },
+         {
+          "category": "summary",
+          "text": "Summary of the first."
+         }
+        ]
        },
        {
         "product_status": {
@@ -2568,7 +2606,17 @@
          "last_affected": [
           "C"
          ]
-        }
+        },
+        "notes": [
+         {
+          "category": "general",
+          "text": "Not this text."
+         },
+         {
+          "category": "description",
+          "text": ""
+         }
+        ]
        }
       ]
      }
@@ -2589,6 +2637,7 @@
      "id": "ACME-SA-1-1",
      "rev": 29584800,
      "title": "First",
+     "description": "Summary of the first.",
      "published": "2026-04-01T00:00:00Z",
      "modified": "2026-04-02T00:00:00Z",
      "sources": [
@@ -2634,6 +2683,7 @@
      "id": "ACME-SA-1-2",
      "rev": 29584800,
      "title": "Acme advisory",
+     "description": "Summary of the\nadvisory.",
      "published": "2026-04-01T00:00:00Z",
      "modified": "2026-04-02T00:00:00Z",
      "sources": [
@@ -2663,6 +2713,7 @@
      "id": "ACME-SA-1-3",
      "rev": 29584800,
      "title": "Third",
+     "description": "Summary of the\nadvisory.",
      "published": "2026-04-01T00:00:00Z",
      "modified": "2026-04-02T00:00:00Z",
      "sources": [
@@ -2710,7 +2761,7 @@
           },
           {
            "lang": "en",
-           "value": "Denial of service in the command line interface."
+           "value": "Denial of service in the command line interface. \n Second sentence."
           }
          ],
          "configurations": [
@@ -2851,6 +2902,7 @@
      "id": "CVE-1999-90030",
      "rev": 29628000,
      "title": "Denial of service in the command line interface.",
+     "description": "Denial of service in the command line interface.\nSecond sentence.",
      "published": "2026-05-01T00:00:00Z",
      "modified": "2026-05-02T00:00:00Z",
      "sources": [
@@ -3003,6 +3055,12 @@
       "containers": {
        "cna": {
         "title": "Title of the CVE record",
+        "descriptions": [
+         {
+          "lang": "en-US",
+          "value": "Description of the CVE record."
+         }
+        ],
         "affected": [
          {
           "vendor": "Juniper Networks",
@@ -3028,6 +3086,7 @@
      "id": "CVE-1999-90040",
      "rev": 29674080,
      "title": "Republished advisory",
+     "description": "Description of the CVE record.",
      "published": "2026-06-01T00:00:00Z",
      "modified": "2026-06-03T00:00:00Z",
      "sources": [

@@ -192,6 +192,7 @@ public:
    const wchar_t *getId() const { return m_id; }
    int32_t getRevision() const { return m_revision; }
    const wchar_t *getTitle() const { return m_title; }
+   const char *getDescription() const { return json_object_get_string_utf8(m_json, "description", ""); }   // UTF-8, kept only in definition
    time_t getPublicationTime() const { return m_published; }
    time_t getModificationTime() const { return m_modified; }
    int32_t getCvssScore() const { return m_cvssScore; }

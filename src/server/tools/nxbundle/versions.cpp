@@ -82,6 +82,50 @@ std::string Trim(const std::string& text)
 }
 
 /**
+ * Replace every run of whitespace with one space and remove surrounding whitespace
+ */
+std::string CollapseWhitespace(const char *text)
+{
+   std::string result;
+   for(const char *p = text; *p != 0; p++)
+   {
+      if (!IsSpace(*p))
+         result.push_back(*p);
+      else if (!result.empty() && (result.back() != ' '))
+         result.push_back(' ');
+   }
+   while(!result.empty() && (result.back() == ' '))
+      result.pop_back();
+   return result;
+}
+
+/**
+ * Bring text of several lines to common form: every run of whitespace with a line break in it becomes one line break,
+ * any other run one space; surrounding whitespace is removed
+ */
+std::string NormalizeText(const char *text)
+{
+   std::string result;
+   bool space = false, lineBreak = false;
+   for(const char *p = text; *p != 0; p++)
+   {
+      if (IsSpace(*p))
+      {
+         space = true;
+         if ((*p == '\n') || (*p == '\r'))
+            lineBreak = true;
+         continue;
+      }
+      if (space && !result.empty())
+         result.push_back(lineBreak ? '\n' : ' ');
+      space = false;
+      lineBreak = false;
+      result.push_back(*p);
+   }
+   return result;
+}
+
+/**
  * Add value to list if it is not there yet
  */
 void AddUnique(std::vector<std::string> *list, const std::string& value)

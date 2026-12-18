@@ -40,25 +40,6 @@ static const char *GetEnglishText(json_t *list)
 }
 
 /**
- * Replace every run of whitespace with one space
- */
-static std::string CollapseWhitespace(const char *text)
-{
-   std::string result;
-   for(const char *p = text; *p != 0; p++)
-   {
-      bool space = (*p == ' ') || (*p == '\t') || (*p == '\r') || (*p == '\n');
-      if (!space)
-         result.push_back(*p);
-      else if (!result.empty() && (result.back() != ' '))
-         result.push_back(' ');
-   }
-   while(!result.empty() && (result.back() == ' '))
-      result.pop_back();
-   return result;
-}
-
-/**
  * Add scores from list of metrics of a CVE record container
  */
 static void AddScores(json_t *metrics, const char *source, IngestContribution *contribution)
@@ -314,11 +295,13 @@ void ImportCveRecord(json_t *document, const ProductMap& map, IngestCollector *c
    if (!usable)
       return;
 
+   const char *description = GetEnglishText(json_object_get(cna, "descriptions"));
+   c.description = NormalizeText(description);
    c.title = CollapseWhitespace(json_object_get_string_utf8(cna, "title", ""));
    if (c.title.empty())
    {
       // First sentence of the description
-      c.title = CollapseWhitespace(GetEnglishText(json_object_get(cna, "descriptions")));
+      c.title = CollapseWhitespace(description);
       size_t end = c.title.find(". ");
       if (end != std::string::npos)
          c.title.erase(end + 1);

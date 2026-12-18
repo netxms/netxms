@@ -537,10 +537,11 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
       return false;
    }
 
-   if (!IsOptional(json, "title", JSON_STRING) || !IsOptionalStringArray(json, "aliases") || !IsOptionalStringArray(json, "cwe") ||
-       !IsOptional(json, "references", JSON_ARRAY) || !IsOptional(json, "remediation", JSON_OBJECT) || !IsOptionalBoolean(json, "withdrawn"))
+   if (!IsOptional(json, "title", JSON_STRING) || !IsOptional(json, "description", JSON_STRING) || !IsOptionalStringArray(json, "aliases") ||
+       !IsOptionalStringArray(json, "cwe") || !IsOptional(json, "references", JSON_ARRAY) || !IsOptional(json, "remediation", JSON_OBJECT) ||
+       !IsOptionalBoolean(json, "withdrawn"))
    {
-      error->append(L"invalid title, aliases, weaknesses, references, remediation or withdrawal flag");
+      error->append(L"invalid title, description, aliases, weaknesses, references, remediation or withdrawal flag");
       return false;
    }
 

@@ -195,12 +195,9 @@ static void ImportRecord(json_t *cve, const char *id, const ProductMap& map, Ing
    {
       if (c.title.empty() && !strncmp(json_object_get_string_utf8(element, "lang", ""), "en", 2))
       {
-         c.title = Trim(json_object_get_string_utf8(element, "value", ""));
-         for(size_t n = 0; n < c.title.length(); n++)
-         {
-            if ((c.title[n] == '\n') || (c.title[n] == '\r') || (c.title[n] == '\t'))
-               c.title[n] = ' ';
-         }
+         const char *description = json_object_get_string_utf8(element, "value", "");
+         c.description = NormalizeText(description);
+         c.title = CollapseWhitespace(description);
          size_t end = c.title.find(". ");
          if (end != std::string::npos)
             c.title.erase(end + 1);

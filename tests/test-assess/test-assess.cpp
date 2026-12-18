@@ -486,7 +486,7 @@ static void TestAdvisoryDataset()
       "{\"id\":\"ios\",\"vendor\":\"acme\",\"name\":\"Not that IOS\",\"scheme\":\"intdot\"}\n"
       "{\"id\":\"other-os\",\"vendor\":\"other\",\"name\":\"Other OS\",\"scheme\":\"intdot\"}\n");
    SetContent(&records,
-      "{\"id\":\"CVE-2026-0001\",\"rev\":1,\"title\":\"First\",\"sources\":[{\"id\":\"s1\"}],\"cvss\":[{\"vector\":\"CVSS:3.1/AV:N\",\"score\":7.5}],\"affects\":["
+      "{\"id\":\"CVE-2026-0001\",\"rev\":1,\"title\":\"First\",\"description\":\"First line\\nSecond line\",\"sources\":[{\"id\":\"s1\"}],\"cvss\":[{\"vector\":\"CVSS:3.1/AV:N\",\"score\":7.5}],\"affects\":["
          "{\"aid\":\"a1\",\"platform\":\"junos\",\"quality\":\"vendor-cna\",\"source\":\"s1\",\"ranges\":[{\"fixed\":\"21.4R3-S6\"}]},"
          "{\"aid\":\"a2\",\"platform\":\"acme-os\",\"quality\":\"nvd\",\"source\":\"s1\",\"versions\":[\"1.0\",\"1.1\"],\"conditional\":true},"
          "{\"aid\":\"a3\",\"platform\":\"acme-future\",\"quality\":\"nvd\",\"source\":\"s1\",\"versions\":[\"2026.10\"]},"
@@ -549,6 +549,7 @@ static void TestAdvisoryDataset()
    AssertNotNull(record);
    AssertEquals(record->getRevision(), 1);
    AssertEquals(record->getTitle(), L"First");
+   AssertTrue(!strcmp(record->getDescription(), "First line\nSecond line"));
    AssertEquals(record->getCvssScore(), 75);
    AssertEquals(record->getCvssVector(), L"CVSS:3.1/AV:N");
    AssertFalse(record->isWithdrawn());
@@ -568,6 +569,7 @@ static void TestAdvisoryDataset()
 
    record = dataset->findRecord(L"CVE-2026-0002");
    AssertNotNull(record);
+   AssertTrue(*record->getDescription() == 0);
    AssertEquals(record->getCvssScore(), -1);
    entry = record->getAffects().get(0);
    AssertTrue(entry->notAffected);
@@ -1899,11 +1901,13 @@ static void TestIngestSources(json_t *root)
    c.type = "cve5";
    c.ref = "CVE-1999-90102";
    c.title = longTitle;
+   c.description = std::string(3998, 'b') + "\xD0\x9F\xD0\x9F\xD0\x9F";
    ProductMapping junos = *map.findByName("Juniper Networks", "Junos OS", &ambiguous);
    c.getEntry(&junos, std::string(), std::string(), false, IngestQuality::VENDOR_CNA)->affected.addRange("", "21.4R1", "");
    limits.add("CVE-1999-90102", std::move(c));
    output = limits.getRecords();
    AssertTrue(output.find(std::string(248, 'a') + "\xD0\x9F...\"") != std::string::npos);
+   AssertTrue(output.find("\"" + std::string(3998, 'b') + "\xD0\x9F...\"") != std::string::npos);
    AssertTrue(output.find("\"rev\":1,") != std::string::npos);   // No source has time of change
    json_t *parsed = json_array();
    AssertTrue(ParseJsonLines(output, parsed));

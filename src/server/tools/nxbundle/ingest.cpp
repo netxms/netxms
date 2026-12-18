@@ -31,6 +31,7 @@
  * Limits on what goes into a record
  */
 #define MAX_TITLE_LENGTH         250
+#define MAX_DESCRIPTION_LENGTH   4000
 #define MAX_REMEDIATION_LENGTH   2000
 #define MAX_REFERENCES           32
 
@@ -246,7 +247,7 @@ std::string IngestCollector::getRecords() const
       json_t *record = json_object();
       json_object_set_new(record, "id", json_string(r.first.c_str()));
 
-      std::string title, remediation;
+      std::string title, description, remediation;
       time_t published = 0, modified = 0;
       bool hasWorkaround = false;
       std::vector<std::string> aliases, cwe, remediationLinks;
@@ -271,6 +272,8 @@ std::string IngestCollector::getRecords() const
 
          if (title.empty())
             title = c->title;
+         if (description.empty())
+            description = c->description;
          if (published == 0)
             published = c->published;
          if (c->modified > modified)
@@ -316,6 +319,8 @@ std::string IngestCollector::getRecords() const
       json_object_set_new(record, "rev", json_integer((modified >= 60) ? static_cast<json_int_t>(modified / 60) : 1));
       if (!title.empty())
          json_object_set_new(record, "title", json_string(Truncate(title, MAX_TITLE_LENGTH).c_str()));
+      if (!description.empty())
+         json_object_set_new(record, "description", json_string(Truncate(description, MAX_DESCRIPTION_LENGTH).c_str()));
       if (published != 0)
          json_object_set_new(record, "published", json_string(FormatISO8601Timestamp(published).c_str()));
       if (modified != 0)

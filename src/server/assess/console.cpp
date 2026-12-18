@@ -613,6 +613,13 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
    }
 
    console->printf(L"%s (revision %d%s): %s\n", record->getId(), record->getRevision(), record->isWithdrawn() ? L", withdrawn" : L"", record->getTitle());
+   if (*record->getDescription() != 0)
+   {
+      StringBuffer description;
+      description.appendUtf8String(record->getDescription());
+      description.replace(L"\n", L"\n   ");
+      console->printf(L"   %s\n", description.cstr());
+   }
    if (record->getCvssScore() >= 0)
       console->printf(L"   CVSS score %d.%d (%s)\n", record->getCvssScore() / 10, record->getCvssScore() % 10, record->getCvssVector());
    const VulnEnrichment *enrichment = data.enrichment->find(record->getId());
