@@ -3000,6 +3000,7 @@ protected:
 
    virtual void instanceDiscoveryPoll(PollerInfo *poller, ClientSession *session, uint32_t rqId) override;
    virtual StringMap *getInstanceList(DCObject *dco);
+   virtual StringObjectMap<InstanceDiscoveryData> *discoverInstances(DCObject *root);
    void doInstanceDiscovery(uint32_t requestId);
    bool updateInstances(DCObject *root, StringObjectMap<InstanceDiscoveryData> *instances, uint32_t requestId);
 
@@ -3367,6 +3368,7 @@ protected:
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
 
    virtual void onDataCollectionChange() override;
+   virtual StringObjectMap<InstanceDiscoveryData> *discoverInstances(DCObject *root) override;
    uint32_t getResourceOwnerInternal(uint32_t id, const TCHAR *name);
 
    virtual void statusPoll(PollerInfo *poller, ClientSession *session, uint32_t rqId) override;
@@ -3407,6 +3409,7 @@ public:
 
    uint32_t collectAggregatedData(const DCItem& dci, TCHAR *buffer);
    uint32_t collectAggregatedData(const DCTable& dci, shared_ptr<Table> *result);
+   void onMemberInstancesChange();
 
    NXSL_Value *getNodesForNXSL(NXSL_VM *vm);
    bool addNode(const shared_ptr<Node>& node);
@@ -6491,6 +6494,7 @@ shared_ptr<Zone> NXCORE_EXPORTABLE FindZoneByUIN(int32_t zoneUIN);
 shared_ptr<Zone> NXCORE_EXPORTABLE FindZoneByProxyId(uint32_t proxyId);
 int32_t FindUnusedZoneUIN();
 bool NXCORE_EXPORTABLE IsClusterIP(int32_t zoneUIN, const InetAddress& ipAddr, uint32_t *clusterId = nullptr, bool *isResource = nullptr);
+void NXCORE_EXPORTABLE ScheduleClusterInstanceDiscovery(const DCObject& root);
 bool NXCORE_EXPORTABLE IsParentObject(uint32_t object1, uint32_t object2);
 unique_ptr<StructArray<DependentNode>> GetNodeDependencies(uint32_t nodeId);
 IntegerArray<uint32_t> CheckSubnetOverlap(const InetAddress &addr, int32_t uin);
