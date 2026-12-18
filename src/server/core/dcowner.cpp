@@ -915,6 +915,12 @@ bool DataCollectionOwner::applyToTarget(const shared_ptr<DataCollectionTarget>& 
    for(int i = 0; i < m_dcObjects.size(); i++)
    {
 		DCObject *object = m_dcObjects.get(i);
+
+      // Instance DCIs created by instance discovery on this object (possible only on cluster) are not
+      // propagated: member nodes discover instances from their own copies of instance discovery DCIs
+      if (object->getTemplateId() == m_id)
+         continue;
+
 		dciList.add(object->getId());
       target->applyTemplateItem(m_id, object);
    }

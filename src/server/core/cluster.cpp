@@ -913,6 +913,29 @@ static bool MatchAggregationResource(Cluster& cluster, const Node& node, uint32_
 }
 
 /**
+ * Find DCI on member node that provides values for given cluster DCI. For an instance DCI created by
+ * cluster instance discovery it is the member's instance DCI with same instance key, created from the
+ * member's copy of the cluster instance discovery DCI.
+ */
+static shared_ptr<DCObject> FindMemberDCObject(const Node& node, const DCObject& dci, uint32_t clusterId)
+{
+   if (dci.getTemplateId() != clusterId)
+      return node.getDCObjectByTemplateId(dci.getId(), 0);
+
+   shared_ptr<DCObject> memberRoot = node.getDCObjectByTemplateId(dci.getTemplateItemId(), 0);
+   if (memberRoot == nullptr)
+      return shared_ptr<DCObject>();
+
+   uint32_t memberRootId = memberRoot->getId();
+   SharedString instance = dci.getInstanceDiscoveryData();
+   return node.getDCObjectByFilter(
+      [memberRootId, &instance] (DCObject *dco) -> bool
+      {
+         return (dco->getTemplateItemId() == memberRootId) && !wcscmp(dco->getInstanceDiscoveryData(), instance);
+      });
+}
+
+/**
  * Collect aggregated data for cluster nodes - single value
  */
 uint32_t Cluster::collectAggregatedData(const DCItem& dci, TCHAR *buffer)
@@ -922,7 +945,7 @@ uint32_t Cluster::collectAggregatedData(const DCItem& dci, TCHAR *buffer)
    for(const auto& member : *members)
    {
       Node *node = static_cast<Node*>(member.get());
-      shared_ptr<DCObject> dco = node->getDCObjectByTemplateId(dci.getId(), 0);
+      shared_ptr<DCObject> dco = FindMemberDCObject(*node, dci, m_id);
       if ((dco != nullptr) &&
           (dco->getType() == DCO_TYPE_ITEM) &&
           (dco->getStatus() == ITEM_STATUS_ACTIVE) &&
@@ -984,7 +1007,7 @@ uint32_t Cluster::collectAggregatedData(const DCTable& dci, shared_ptr<Table> *r
    for(const auto& member : *members)
    {
       Node *node = static_cast<Node*>(member.get());
-      shared_ptr<DCObject> dco = node->getDCObjectByTemplateId(dci.getId(), 0);
+      shared_ptr<DCObject> dco = FindMemberDCObject(*node, dci, m_id);
       if ((dco != nullptr) &&
           (dco->getType() == DCO_TYPE_TABLE) &&
           (dco->getStatus() == ITEM_STATUS_ACTIVE) &&
@@ -1010,6 +1033,81 @@ uint32_t Cluster::collectAggregatedData(const DCTable& dci, shared_ptr<Table> *r
    }
 
    return rcc;
+}
+
+/**
+ * Build instance list for cluster instance discovery DCI from instance DCIs that member nodes created
+ * from their copies of it. Members have already filtered their instances, so the instance filter is not
+ * run again (it would run with the cluster instead of a node as $node). Instance DCIs on the cluster only
+ * make sense for aggregated DCIs; for other DCIs an empty list is returned, which also removes instance
+ * DCIs left after aggregation was turned off.
+ */
+StringObjectMap<InstanceDiscoveryData> *Cluster::discoverInstances(DCObject *root)
+{
+   auto instances = new StringObjectMap<InstanceDiscoveryData>(Ownership::True);
+   if (!root->isAggregateOnCluster())
+      return instances;
+
+   // Process members in ID order, so that when members report different names for same instance
+   // the name is always taken from the same member and does not change between polls
+   unique_ptr<SharedObjectArray<NetObj>> members = getChildren(OBJECT_NODE);
+   members->sort(
+      [] (const NetObj& n1, const NetObj& n2) -> int
+      {
+         return (n1.getId() < n2.getId()) ? -1 : ((n1.getId() > n2.getId()) ? 1 : 0);
+      });
+
+   for(int i = 0; i < members->size(); i++)
+   {
+      Node *node = static_cast<Node*>(members->get(i));
+      shared_ptr<DCObject> memberRoot = node->getDCObjectByTemplateId(root->getId(), 0);
+      if (memberRoot == nullptr)
+         continue;
+
+      uint32_t memberRootId = memberRoot->getId();
+      SharedObjectArray<DCObject> memberInstances = node->getDCObjectsByFilter(
+         [memberRootId] (DCObject *dco) -> bool
+         {
+            return (dco->getTemplateItemId() == memberRootId) && (dco->getStatus() != ITEM_STATUS_DISABLED);
+         });
+      for(int j = 0; j < memberInstances.size(); j++)
+      {
+         DCObject *dco = memberInstances.get(j);
+         SharedString instance = dco->getInstanceDiscoveryData();
+         if (!instance.isEmpty() && !instances->contains(instance))
+            instances->set(instance, new InstanceDiscoveryData(dco->getInstanceName(), 0));
+      }
+   }
+
+   nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, L"Cluster::discoverInstances(%s [%u]): %d instances of DCO %s [%u] found on %d member nodes",
+      m_name, m_id, instances->size(), root->getName().cstr(), root->getId(), members->size());
+   return instances;
+}
+
+/**
+ * Called when instances discovered by member node for one of cluster instance discovery DCIs change
+ */
+void Cluster::onMemberInstancesChange()
+{
+   nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, L"Instances changed on member node of cluster %s [%u], instance discovery poll scheduled", m_name, m_id);
+   lockProperties();
+   m_instanceDiscoveryPending = true;
+   unlockProperties();
+}
+
+/**
+ * Request instance discovery poll on the cluster that aggregates values of instances discovered by given
+ * member node instance discovery DCI, so that cluster instance DCIs follow changes on member nodes without
+ * waiting for regular instance discovery poll of the cluster.
+ */
+void NXCORE_EXPORTABLE ScheduleClusterInstanceDiscovery(const DCObject& root)
+{
+   if ((root.getTemplateId() == 0) || !root.isAggregateOnCluster())
+      return;
+
+   shared_ptr<NetObj> cluster = FindObjectById(root.getTemplateId(), OBJECT_CLUSTER);
+   if (cluster != nullptr)
+      static_cast<Cluster&>(*cluster).onMemberInstancesChange();
 }
 
 /**
