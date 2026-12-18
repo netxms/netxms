@@ -43,7 +43,7 @@ struct ElementTypeDescriptor
 {
    const char *name;          // kebab-case type name used by the assistant
    int typeCode;              // internal element type code (see DashboardElement type constants)
-   const char *category;      // "reference", "chart", "monitor", or "static"
+   const char *category;      // "reference", "chart", "scripted", "monitor", or "static"
    const char *description;   // one-line description
    std::vector<ElementFieldSchema> fields;
    const char *example;       // filled JSON configuration example
@@ -82,8 +82,12 @@ struct ElementTypeDescriptor
 #define DCE_OBJECT_TOOLS         27
 #define DCE_OBJECT_QUERY         28
 #define DCE_PORT_VIEW            29
+#define DCE_SCRIPTED_BAR_CHART   30
+#define DCE_SCRIPTED_PIE_CHART   31
 #define DCE_FILE_MONITOR         32
+#define DCE_SCRIPTED_GAUGE       33
 #define DCE_AI_OBSERVATION_MONITOR 34
+#define DCE_SCRIPTED_STATUS_INDICATOR 35
 
 /**
  * Get table of supported element type descriptors (curated set for v1, see issue #3344)
@@ -368,6 +372,76 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
          "{\"baseObjectId\":15,\"tableId\":3}"
       },
 
+      // Scripted elements
+      {
+         "scripted-bar-chart", DCE_SCRIPTED_BAR_CHART, "scripted",
+         "Bar chart of values calculated by an NXSL script",
+         {
+            { "script", "NXSL script returning the values: a hash map with labels as keys and numbers as values, or an array of hash maps {name, value, color?} (keeps order; color as \"#RRGGBB\"). The script runs on the server each refresh, with the object given by objectId available as $object", true },
+            { "objectId", "ID of object available to the script as $object (default 0 = the dashboard itself; 4294967295 = dashboard context object)", false },
+            { "showLegend", "show legend (default true)", false },
+            { "legendPosition", "legend position: 1=left, 2=right, 4=top, 8=bottom (default 8)", false },
+            { "transposed", "draw horizontal bars (default false)", false },
+            { "translucent", "draw translucent bars (default false)", false },
+            { "autoScale", "scale value axis automatically (default true)", false },
+            { "minYScaleValue", "value axis minimum when autoScale is false (default 0)", false },
+            { "maxYScaleValue", "value axis maximum when autoScale is false (default 100)", false },
+            { "yAxisLabel", "label of value axis", false },
+            { "refreshRate", "refresh interval in seconds (default 30)", false }
+         },
+         "{\"title\":\"Nodes by platform\",\"script\":\"counts = {}; for(n : GetAllNodes()) { p = n.platformName; if (counts[p] == null) counts[p] = 0; counts[p]++; } return counts;\"}"
+      },
+      {
+         "scripted-pie-chart", DCE_SCRIPTED_PIE_CHART, "scripted",
+         "Pie chart of values calculated by an NXSL script",
+         {
+            { "script", "NXSL script returning the values: a hash map with labels as keys and numbers as values, or an array of hash maps {name, value, color?} (keeps order; color as \"#RRGGBB\"). The script runs on the server each refresh, with the object given by objectId available as $object", true },
+            { "objectId", "ID of object available to the script as $object (default 0 = the dashboard itself; 4294967295 = dashboard context object)", false },
+            { "showLegend", "show legend (default true)", false },
+            { "legendPosition", "legend position: 1=left, 2=right, 4=top, 8=bottom (default 8)", false },
+            { "doughnutRendering", "draw as doughnut (default true)", false },
+            { "showTotal", "show total value in the center (default false)", false },
+            { "showValuesInLabels", "show values in slice labels (default false)", false },
+            { "translucent", "draw translucent slices (default false)", false },
+            { "refreshRate", "refresh interval in seconds (default 30)", false }
+         },
+         "{\"title\":\"Interfaces\",\"script\":\"up = 0; down = 0; for(i : $object.interfaces) { if (i.operState == 1) up++; else down++; } return [ { \\\"name\\\": \\\"Up\\\", \\\"value\\\": up, \\\"color\\\": \\\"#00C000\\\" }, { \\\"name\\\": \\\"Down\\\", \\\"value\\\": down, \\\"color\\\": \\\"#C00000\\\" } ];\",\"objectId\":342}"
+      },
+      {
+         "scripted-gauge", DCE_SCRIPTED_GAUGE, "scripted",
+         "Gauges showing values calculated by an NXSL script, one gauge for each value",
+         {
+            { "script", "NXSL script returning the values: a hash map with labels as keys and numbers as values, or an array of hash maps {name, value, color?} (keeps order; color as \"#RRGGBB\"). The script runs on the server each refresh, with the object given by objectId available as $object", true },
+            { "objectId", "ID of object available to the script as $object (default 0 = the dashboard itself; 4294967295 = dashboard context object)", false },
+            { "gaugeType", "0=dial, 1=bar, 2=text, 3=circular (default 0)", false },
+            { "minValue", "scale minimum (default 0)", false },
+            { "maxValue", "scale maximum (default 100)", false },
+            { "leftRedZone", "values from minValue to leftRedZone are red (default 0 = no zone)", false },
+            { "leftYellowZone", "values from leftRedZone to leftYellowZone are yellow (default 0 = no zone)", false },
+            { "rightYellowZone", "values from rightYellowZone to rightRedZone are yellow (default 70)", false },
+            { "rightRedZone", "values from rightRedZone to maxValue are red (default 90)", false },
+            { "vertical", "arrange gauges vertically (default false)", false },
+            { "refreshRate", "refresh interval in seconds (default 30)", false }
+         },
+         "{\"title\":\"Load\",\"script\":\"return { \\\"CPU\\\": GetDCIValueByName($object, \\\"System.CPU.Usage\\\") };\",\"objectId\":342,\"gaugeType\":3}"
+      },
+      {
+         "scripted-status-indicator", DCE_SCRIPTED_STATUS_INDICATOR, "scripted",
+         "Grid of status indicators whose labels and statuses are calculated by an NXSL script",
+         {
+            { "script", "NXSL script returning the indicators: a hash map with labels as keys and status codes as values "
+                        "(0=normal, 1=warning, 2=minor, 3=major, 4=critical, 5=unknown), or an array of hash maps {name, status, drillDownObjectId?} "
+                        "(keeps order; drillDownObjectId is ID of dashboard or network map to open on click). The script runs on the server every 30 seconds, "
+                        "with the object given by objectId available as $object", true },
+            { "objectId", "ID of object available to the script as $object (default 0 = the dashboard itself; 4294967295 = dashboard context object)", false },
+            { "numColumns", "number of columns in the indicator grid (default 1)", false },
+            { "shape", "indicator shape: 0=circle, 1=rectangle, 2=rounded rectangle (default 0)", false },
+            { "labelType", "label placement: 0=none, 1=inside the shape, 2=outside, next to the shape (default 0, which leaves indicators unnamed)", false },
+            { "fullColorRange", "true to use a separate color for each status, false to show normal status as green and any other as red (default false)", false }
+         },
+         "{\"title\":\"Services\",\"script\":\"return { \\\"Web\\\": FindObject(\\\"web1\\\").status, \\\"Database\\\": FindObject(\\\"db1\\\").status };\",\"numColumns\":2,\"shape\":2,\"labelType\":1}"
+      },
+
       // Live monitors
       {
          "event-monitor", DCE_EVENT_MONITOR, "monitor",
@@ -504,14 +578,6 @@ static const char *GetElementTypeName(int typeCode)
          return "tube-chart";
       case DCE_TABLE_TUBE_CHART:
          return "table-tube-chart";
-      case 30:
-         return "scripted-bar-chart";
-      case 31:
-         return "scripted-pie-chart";
-      case 33:
-         return "scripted-gauge";
-      case 35:
-         return "scripted-status-indicator";
       default:
          return nullptr;
    }
@@ -727,16 +793,34 @@ static std::string ValidateTableDci(json_t *config, uint32_t userId, std::initia
 }
 
 /**
+ * Check that NXSL source in given configuration field (if present and not empty) can be compiled.
+ * Returns empty string on success or an error message starting with given description of the source.
+ */
+static std::string ValidateScriptSyntax(json_t *config, const char *key, const char *description)
+{
+   json_t *source = json_object_get(config, key);
+   if (source == nullptr)
+      return std::string();
+   if (!json_is_string(source))
+      return std::string("Field \"") + key + "\" must be a string with NXSL source code";
+
+   NXSL_ServerEnv env;
+   NXSL_CompilationDiagnostic diag;
+   NXSL_Program *program = NXSLCompile(json_string_value(source), &env, &diag);
+   if (program == nullptr)
+      return std::string(description) + " cannot be compiled: " + ToUtf8(diag.errorText);
+   delete program;
+   return std::string();
+}
+
+/**
  * Check query and column definitions of object query element. Returns empty string on success or an error message.
  */
 static std::string ValidateObjectQuery(json_t *config)
 {
-   NXSL_ServerEnv env;
-   NXSL_CompilationDiagnostic diag;
-   NXSL_Program *program = NXSLCompile(json_object_get_string_utf8(config, "query", ""), &env, &diag);
-   if (program == nullptr)
-      return std::string("Object query cannot be compiled: ") + ToUtf8(diag.errorText);
-   delete program;
+   std::string error = ValidateScriptSyntax(config, "query", "Object query");
+   if (!error.empty())
+      return error;
 
    json_t *properties = json_object_get(config, "properties");
    if (properties != nullptr)
@@ -1194,6 +1278,13 @@ static std::string ValidateElementConfig(const ElementTypeDescriptor& d, json_t 
             break;
          case DCE_OBJECT_TOOLS:
             error = ValidateObjectToolButtons(config, userId);
+            break;
+         case DCE_SCRIPTED_BAR_CHART:
+         case DCE_SCRIPTED_GAUGE:
+         case DCE_SCRIPTED_PIE_CHART:
+         case DCE_SCRIPTED_STATUS_INDICATOR:
+         case DCE_STATUS_INDICATOR:
+            error = ValidateScriptSyntax(config, "script", "Script");
             break;
          case DCE_PORT_VIEW:
             error = ValidatePortScale(config);

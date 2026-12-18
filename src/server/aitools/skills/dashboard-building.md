@@ -196,6 +196,14 @@ an ID or silently dropping the metric.
   layout. If a gauge row ends up over-tall or sparse next to other content, pass
   `grabVerticalSpace: false` (optionally with a modest `height`) to keep it compact;
   otherwise the default is fine.
+- **Scripted elements** show values calculated by an NXSL script that runs on the server
+  each time the element refreshes: bar charts, pie charts, gauges, and status indicators. Use
+  them only when no other element type can show the data (for example counts or values
+  combined from many objects). The script gets the object given by `objectId` as `$object`
+  and returns a hash map (label to value or status code) or an array of hash maps with
+  `name`, `value` or `status`, and optional `color`. Write hash maps as `{ "key": value }`.
+  The script is compiled, but not run, before the element is saved: check the object and DCI
+  names it uses. Load the `nxsl` skill, if it is available, before writing a script.
 - **Monitor elements** show live data as it arrives: events (with recent events from the
   event log), syslog messages, SNMP traps, lines appended to a file on a node, and AI operator
   observations. Monitors of events, syslog messages, SNMP traps, and observations take an
@@ -207,7 +215,7 @@ an ID or silently dropping the metric.
   section heading is just a label with `titleBackground`/`titleForeground` set.
 
 Prefer the curated element types this skill exposes. For a request that needs an element
-type not in the list (for example scripted/NXSL charts or dashboard templates), explain the
+type not in the list (for example dashboard templates), explain the
 limitation instead of approximating it with the wrong element type.
 
 ## Placement
