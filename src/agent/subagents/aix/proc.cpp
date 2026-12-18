@@ -37,26 +37,6 @@
 #define INFOTYPE_AVG 2
 #define INFOTYPE_SUM 3
 
-//
-// Select 32-bit or 64-bit interface
-// At least at AIX 5.1 getprocs() and getprocs64() are not defined, so we
-// define them here
-//
-
-#if HAVE_GETPROCS64
-typedef struct procentry64 PROCENTRY;
-#define GETPROCS getprocs64
-#if !HAVE_DECL_GETPROCS64
-extern "C" int getprocs64(struct procentry64 *, int, struct fdsinfo64 *, int, pid_t *, int);
-#endif
-#else
-typedef struct procsinfo PROCENTRY;
-#define GETPROCS getprocs
-#if !HAVE_DECL_GETPROCS
-extern "C" int getprocs(struct procsinfo *, int, struct fdsinfo *, int, pid_t *, int);
-#endif
-#endif
-
 /**
  * Maximum possible length of process name and user name
  */
@@ -91,10 +71,10 @@ static bool ReadProcInfo(const char *fileName, pid_t pid, T *buff)
 static char *ReadProcCmdLine(pid_t pid)
 {
    char *buffer = MemAllocStringA(MAX_CMD_LINE_LEN);
-   PROCENTRY pe;
+   procentry64 pe;
    memset(&pe, 0, sizeof(pe));
    pe.pi_pid = pid;
-   if (getargs(&pe, sizeof(PROCENTRY), buffer, MAX_CMD_LINE_LEN - 1) == 0)
+   if (getargs(&pe, sizeof(procentry64), buffer, MAX_CMD_LINE_LEN - 1) == 0)
    {
       // Arguments are separated by single 0 and terminated by two 0 bytes
       buffer[MAX_CMD_LINE_LEN - 1] = 0;
@@ -189,20 +169,20 @@ static uint32_t CountProcessHandles(uint32_t pid)
 /**
  * Get process list and number of processes
  */
-static PROCENTRY *GetProcessList(int *pnprocs)
+static procentry64 *GetProcessList(int *pnprocs)
 {
    pid_t index = 0;
-   int nprocs = GETPROCS(nullptr, 0, nullptr, 0, &index, 65535);
+   int nprocs = getprocs64(nullptr, 0, nullptr, 0, &index, 65535);
    if (nprocs == -1)
       return nullptr;
 
-   PROCENTRY *pBuffer;
+   procentry64 *pBuffer;
    int nrecs = nprocs + 64;
 
 retry_getprocs:
-   pBuffer = MemAllocArray<PROCENTRY>(nrecs);
+   pBuffer = MemAllocArray<procentry64>(nrecs);
    index = 0;
-   nprocs = GETPROCS(pBuffer, sizeof(PROCENTRY), nullptr, 0, &index, nrecs);
+   nprocs = getprocs64(pBuffer, sizeof(procentry64), nullptr, 0, &index, nrecs);
    if (nprocs != -1)
    {
       if (nprocs == nrecs)
@@ -226,7 +206,7 @@ retry_getprocs:
 LONG H_ProcessList(const TCHAR *metric, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
    int procCount;
-   PROCENTRY *plist = GetProcessList(&procCount);
+   procentry64 *plist = GetProcessList(&procCount);
    if (plist == nullptr)
       return SYSINFO_RC_ERROR;
 
@@ -265,7 +245,7 @@ LONG H_SysProcessCount(const TCHAR *metric, const TCHAR *pArg, TCHAR *pValue, Ab
    int nprocs;
    pid_t index = 0;
 
-   nprocs = GETPROCS(nullptr, 0, nullptr, 0, &index, 65535);
+   nprocs = getprocs64(nullptr, 0, nullptr, 0, &index, 65535);
    if (nprocs == -1)
       return SYSINFO_RC_ERROR;
 
@@ -280,7 +260,7 @@ LONG H_SysThreadCount(const TCHAR *metric, const TCHAR *pArg, TCHAR *pValue, Abs
 {
    LONG nRet;
    int nProcCount;
-   PROCENTRY *pList = GetProcessList(&nProcCount);
+   procentry64 *pList = GetProcessList(&nProcCount);
    if (pList != nullptr)
    {
       int nThreadCount = 0;
@@ -303,7 +283,7 @@ LONG H_SysThreadCount(const TCHAR *metric, const TCHAR *pArg, TCHAR *pValue, Abs
 /**
  * Check if given process matches filter
  */
-static bool MatchProcess(PROCENTRY *proc, const char *processNameFilter, const char *cmdLineFilter, const char *userNameFilter)
+static bool MatchProcess(procentry64 *proc, const char *processNameFilter, const char *cmdLineFilter, const char *userNameFilter)
 {
    // Proc name filter
    if (processNameFilter != nullptr && *processNameFilter != 0)
@@ -347,7 +327,7 @@ LONG H_ProcessCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstract
    }
 
    int sysProcCount;
-   PROCENTRY *pList = GetProcessList(&sysProcCount);
+   procentry64 *pList = GetProcessList(&sysProcCount);
    if (pList == nullptr)
       return SYSINFO_RC_ERROR;
 
@@ -408,7 +388,7 @@ LONG H_ProcessInfo(const TCHAR *metric, const TCHAR *arg, TCHAR *value, Abstract
    AgentGetParameterArgA(metric, 4, userNameFilter, sizeof(userNameFilter));
 
    int nProcCount;
-   PROCENTRY *pList = GetProcessList(&nProcCount);
+   procentry64 *pList = GetProcessList(&nProcCount);
    if (pList == nullptr)
       return SYSINFO_RC_ERROR;
 
@@ -547,7 +527,7 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
    int rc = SYSINFO_RC_ERROR;
 
    int procCount;
-   PROCENTRY *procs = GetProcessList(&procCount);
+   procentry64 *procs = GetProcessList(&procCount);
    if (procs != nullptr)
    {
       rc = SYSINFO_RC_SUCCESS;
@@ -624,7 +604,7 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
 LONG H_HandleCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
    int procCount, ret = SYSINFO_RC_ERROR;
-   PROCENTRY *procs = GetProcessList(&procCount);
+   procentry64 *procs = GetProcessList(&procCount);
    if (procs != nullptr)
    {
       int sum = 0;

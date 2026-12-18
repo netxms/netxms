@@ -3040,16 +3040,8 @@ fi
 #--------------------------------------------------------------------
 
 if test "x$PLATFORM" = "xAIX"; then
-	AC_CHECK_HEADERS([procinfo.h],,,[[ ]])
-	AC_CHECK_DECLS([getkerninfo, getprocs, getprocs64],,,[
-#if HAVE_PROCINFO_H
-#include <procinfo.h>
-#endif
-	])
-	AC_CHECK_FUNCS([getprocs64],,,[
-#if HAVE_PROCINFO_H
-#include <procinfo.h>
-#endif
+	AC_CHECK_DECLS([getkerninfo],,,[
+#include <sys/kinfo.h>
 	])
 fi
 
