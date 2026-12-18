@@ -163,7 +163,7 @@ void NamedPipeListener::serverThread()
       struct sockaddr_un addrRemote;
       socklen_t size = sizeof(struct sockaddr_un);
       SOCKET cs = accept(m_handle, (struct sockaddr *)&addrRemote, &size);
-      if (cs > 0)
+      if (cs != INVALID_SOCKET)
       {
          fcntl(cs, F_SETFD, fcntl(cs, F_GETFD) | FD_CLOEXEC);
 
@@ -206,6 +206,7 @@ void NamedPipeListener::serverThread()
          else
          {
             nxlog_debug(5, _T("NamedPipeListener(%s): rejected connection by user %s"), m_name, user);
+            close(cs);
          }
       }
       else

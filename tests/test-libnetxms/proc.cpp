@@ -219,3 +219,60 @@ void TestSubProcess(const char *procname, bool debug)
    AssertTrue(e.waitForCompletion(500));
    EndTest();
 }
+
+#ifndef _WIN32
+
+/**
+ * Count open file descriptors in range used by the test
+ */
+static int CountOpenFileDescriptors()
+{
+   int count = 0;
+   for(int fd = 0; fd < 1024; fd++)
+      if (fcntl(fd, F_GETFD) != -1)
+         count++;
+   return count;
+}
+
+/**
+ * Request handler for named pipe listener that should never be called
+ */
+static void UnexpectedNamedPipeRequestHandler(NamedPipe *pipe, void *userArg)
+{
+   *static_cast<bool*>(userArg) = true;
+}
+
+/**
+ * Test that named pipe listener closes connections rejected by user check
+ */
+void TestNamedPipeRejectedConnections()
+{
+   StartTest(_T("Named pipe listener - rejected connections are closed"));
+
+   int fdCountBefore = CountOpenFileDescriptors();
+
+   TCHAR name[64];
+   _sntprintf(name, 64, _T("nxtest.npipe.%u"), static_cast<unsigned int>(getpid()));
+   bool handlerCalled = false;
+   NamedPipeListener *listener = NamedPipeListener::create(name, UnexpectedNamedPipeRequestHandler, &handlerCalled, _T("nx-test-no-such-user"));
+   AssertNotNull(listener);
+   listener->start();
+
+   for(int i = 0; i < 32; i++)
+   {
+      NamedPipe *pipe = NamedPipe::connect(name);
+      AssertNotNull(pipe);
+      char buffer[16];
+      AssertEquals(RecvEx(pipe->handle(), buffer, sizeof(buffer), 0, 5000), static_cast<ssize_t>(0));   // listener closed the connection
+      delete pipe;
+   }
+   AssertFalse(handlerCalled);
+
+   listener->stop();
+   delete listener;
+
+   AssertEquals(CountOpenFileDescriptors(), fdCountBefore);
+   EndTest();
+}
+
+#endif

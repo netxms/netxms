@@ -41,6 +41,9 @@ void TestThreadCountAndMaxWaitTime();
 void TestThreadPoolStalledExpansion();
 void TestProcessExecutor(const char *procname);
 void TestProcessExecutorWorker();
+#ifndef _WIN32
+void TestNamedPipeRejectedConnections();
+#endif
 void TestStringConversion();
 void TestStringConversionSmallBuffers();
 void TestSubProcess(const char *procname, bool debug);
@@ -4178,6 +4181,10 @@ int main(int argc, char *argv[])
 #if defined(_WIN32) || (defined(__linux__) && (!WITH_ADDRESS_SANITIZER || (__GNUC__ > 8)))
    TestProcessExecutor(argv[0]);
    TestSubProcess(argv[0], debug);
+#endif
+
+#ifndef _WIN32
+   TestNamedPipeRejectedConnections();
 #endif
 
    TestThreadPool();
