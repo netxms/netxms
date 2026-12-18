@@ -21,6 +21,8 @@
 **/
 
 #include "jira.h"
+#include <openssl/crypto.h>
+#include <openssl/hmac.h>
 
 /**
  * Link registered for webhook processing
@@ -104,20 +106,58 @@ static int ProcessWebhookCall(json_t *request)
 }
 
 /**
+ * Check webhook call authentication. Signature of request body in X-Hub-Signature header (HMAC-SHA256 keyed with
+ * secret, sent by Jira when secret is set in webhook definition) takes precedence; secret in query parameter is
+ * accepted for Jira versions without webhook signing.
+ */
+static bool IsValidWebhookCall(Context *context, const char *secret)
+{
+   const char *signature = context->getRequestHeader("X-Hub-Signature");
+   if (signature != nullptr)
+   {
+      if (strnicmp(signature, "sha256=", 7))
+         return false;
+      const char *hex = &signature[7];
+      if (strlen(hex) != SHA256_DIGEST_SIZE * 2)
+         return false;
+      for(const char *p = hex; *p != 0; p++)
+         if (!isxdigit(static_cast<unsigned char>(*p)))
+            return false;
+      uint8_t received[SHA256_DIGEST_SIZE];
+      StrToBinA(hex, received, SHA256_DIGEST_SIZE);
+
+      const char *data = context->getRequestData();
+      uint8_t expected[SHA256_DIGEST_SIZE];
+      unsigned int size = SHA256_DIGEST_SIZE;
+      if (HMAC(EVP_sha256(), secret, static_cast<int>(strlen(secret)), reinterpret_cast<const unsigned char*>((data != nullptr) ? data : ""),
+               context->getRequestDataSize(), expected, &size) == nullptr)
+         return false;
+      return CRYPTO_memcmp(received, expected, SHA256_DIGEST_SIZE) == 0;
+   }
+
+   const char *s = context->getQueryParameter("secret");
+   if (s == nullptr)
+      return false;
+   size_t len = strlen(s);
+   return (len == strlen(secret)) && (CRYPTO_memcmp(s, secret, len) == 0);
+}
+
+/**
  * Webhook route handler
  */
 static int H_JiraWebhook(Context *context)
 {
    char secret[256];
    ConfigReadStrUTF8(L"Jira.Webhook.Secret", secret, sizeof(secret), "");
-   if (secret[0] != 0)
+   if (secret[0] == 0)
    {
-      const char *s = context->getQueryParameter("secret");
-      if ((s == nullptr) || strcmp(s, secret))
-      {
-         nxlog_debug_tag(JIRA_DEBUG_TAG, 5, L"Jira webhook call from %s rejected (missing or invalid secret)", context->getClientAddress().toString().cstr());
-         return 403;
-      }
+      nxlog_debug_tag(JIRA_DEBUG_TAG, 5, L"Jira webhook call from %s rejected (webhook secret is not set)", context->getClientAddress().toString().cstr());
+      return 403;
+   }
+   if (!IsValidWebhookCall(context, secret))
+   {
+      nxlog_debug_tag(JIRA_DEBUG_TAG, 5, L"Jira webhook call from %s rejected (missing or invalid signature or secret)", context->getClientAddress().toString().cstr());
+      return 403;
    }
 
    json_t *request = context->getRequestDocument();
@@ -145,5 +185,5 @@ void RegisterJiraWebhook(JiraLink *link)
    wchar_t secret[256];
    ConfigReadStr(L"Jira.Webhook.Secret", secret, 256, L"");
    if (secret[0] == 0)
-      nxlog_write_tag(NXLOG_WARNING, JIRA_DEBUG_TAG, L"Jira webhook secret is not set (Jira.Webhook.Secret), webhook calls are accepted without validation");
+      nxlog_write_tag(NXLOG_WARNING, JIRA_DEBUG_TAG, L"Jira webhook secret is not set (Jira.Webhook.Secret), webhook calls are rejected until it is set");
 }
