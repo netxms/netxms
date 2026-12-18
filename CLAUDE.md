@@ -202,6 +202,10 @@ Do not insert a new field into the middle of an existing NXCP record layout (for
 
 Console PO files live in `src/client/nxmc/java/src/main/resources/po/`. Use `msgfmt --statistics` to check completeness and `msgfmt -c` to validate format specifiers. Technical terms (SNMP, SSH, DCI) stay untranslated.
 
+## Filing Bugs
+
+A bug in a feature that is still in development (code only on master, not in a release) goes to `docs/backlog/` only. Do not open a GitHub issue for it.
+
 ## Commits
 
 Commit subjects reference the tracked issue at the end: `fixed incorrect handling of ... (issue #3781)`.
