@@ -3107,6 +3107,35 @@ if (g_flags & AF_SHUTDOWN) \
 }
 
 /**
+ * Get list of instances for given instance discovery DCI, filtered by DCI's instance filter.
+ * Returns nullptr on failure.
+ */
+StringObjectMap<InstanceDiscoveryData> *DataCollectionTarget::discoverInstances(DCObject *root)
+{
+   StringMap *instances = (root->getInstanceDiscoveryData() != nullptr) ? getInstanceList(root) : nullptr;
+   if (instances == nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::doInstanceDiscovery(%s [%u]): failed to get instance list for DCO %s [%u]"),
+                m_name, m_id, root->getName().cstr(), root->getId());
+      sendPollerMsg(POLLER_ERROR _T("      Failed to get instance list\r\n"));
+      return nullptr;
+   }
+
+   nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::doInstanceDiscovery(%s [%u]): read %d values"), m_name, m_id, instances->size());
+   if (g_flags & AF_SHUTDOWN)
+   {
+      delete instances;
+      return nullptr;
+   }
+
+   StringObjectMap<InstanceDiscoveryData> *filteredInstances = root->filterInstanceList(instances);
+   delete instances;
+   if (filteredInstances == nullptr)
+      sendPollerMsg(POLLER_ERROR _T("      Error while filtering instance list\r\n"));
+   return filteredInstances;
+}
+
+/**
  * Do instance discovery
  */
 void DataCollectionTarget::doInstanceDiscovery(uint32_t requestId)
@@ -3114,12 +3143,16 @@ void DataCollectionTarget::doInstanceDiscovery(uint32_t requestId)
    sendPollerMsg(_T("Running DCI instance discovery\r\n"));
 
    // collect instance discovery DCIs
+   // Instances of push and OTLP DCIs are created when data arrives, but cluster takes instances
+   // of all instance discovery DCIs from member nodes
+   bool isCluster = (getObjectClass() == OBJECT_CLUSTER);
    SharedObjectArray<DCObject> rootObjects;
    readLockDciAccess();
    for(int i = 0; i < m_dcObjects.size(); i++)
    {
       shared_ptr<DCObject> object = m_dcObjects.getShared(i);
-      if ((object->getInstanceDiscoveryMethod() != IDM_NONE) && (object->getInstanceDiscoveryMethod() != IDM_PUSH) && (object->getInstanceDiscoveryMethod() != IDM_OTLP) && (object->getStatus() != ITEM_STATUS_DISABLED))
+      int method = object->getInstanceDiscoveryMethod();
+      if ((method != IDM_NONE) && (isCluster || ((method != IDM_PUSH) && (method != IDM_OTLP))) && (object->getStatus() != ITEM_STATUS_DISABLED))
       {
          object->setBusyFlag();
          rootObjects.add(object);
@@ -3136,30 +3169,16 @@ void DataCollectionTarget::doInstanceDiscovery(uint32_t requestId)
       nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::doInstanceDiscovery(%s [%u]): Updating instances for instance discovery DCO %s [%d]"),
                 m_name, m_id, object->getName().cstr(), object->getId());
       sendPollerMsg(_T("   Updating instances for %s [%d]\r\n"), object->getName().cstr(), object->getId());
-      StringMap *instances = (object->getInstanceDiscoveryData() != nullptr) ? getInstanceList(object) : nullptr;
+      StringObjectMap<InstanceDiscoveryData> *instances = discoverInstances(object);
       INSTANCE_DISCOVERY_CANCELLATION_CHECKPOINT;
       if (instances != nullptr)
       {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::doInstanceDiscovery(%s [%u]): read %d values"), m_name, m_id, instances->size());
-         StringObjectMap<InstanceDiscoveryData> *filteredInstances = object->filterInstanceList(instances);
-         if (filteredInstances != nullptr)
+         if (updateInstances(object, instances, requestId))
          {
-            INSTANCE_DISCOVERY_CANCELLATION_CHECKPOINT;
-            if (updateInstances(object, filteredInstances, requestId))
-               changed = true;
-            delete filteredInstances;
-         }
-         else
-         {
-            sendPollerMsg(POLLER_ERROR _T("      Error while filtering instance list\r\n"));
+            changed = true;
+            ScheduleClusterInstanceDiscovery(*object);
          }
          delete instances;
-      }
-      else
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::doInstanceDiscovery(%s [%u]): failed to get instance list for DCO %s [%u]"),
-                   m_name, m_id, object->getName().cstr(), object->getId());
-         sendPollerMsg(POLLER_ERROR _T("      Failed to get instance list\r\n"));
       }
       object->clearBusyFlag();
    }
@@ -3362,6 +3381,7 @@ shared_ptr<DCObject> DataCollectionTarget::createPushDciInstance(const wchar_t *
                   CreateInstanceDCOData data(object.get(), self());
                   filteredInstances->forEach(CreateInstanceDCI, &data);
                   created = true;
+                  ScheduleClusterInstanceDiscovery(*object);
                }
                else
                {

@@ -349,6 +349,7 @@ shared_ptr<DCObject> ResolveOTelInstance(const shared_ptr<Node>& node,
       newDco->setRelatedObject(idd->getRelatedObject());
       newDco->changeBinding(CreateUniqueId(IDG_ITEM), static_pointer_cast<DataCollectionOwner>(node), false);
       node->addDCObject(newDco, false, true);
+      ScheduleClusterInstanceDiscovery(*proto);
 
       delete filtered;
 
