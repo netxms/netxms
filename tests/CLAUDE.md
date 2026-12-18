@@ -71,7 +71,8 @@ There is **no external framework** (no GoogleTest/Catch). Tests are hand-rolled:
 - `SetTestFailureHook(fn)` registers a function that `ExitTestProcess()` calls
   before exiting on a failed assert; `test-server` uses it to `FastShutdown()`
   the live server so the database is unlocked and the log flushed.
-- Use `_T()` for literals and `TCHAR` throughout, same as production code.
+- Literals follow the code under test: `L"..."` in server tests (`test-server`, `test-libnxcore`),
+  `_T()` and `TCHAR` in tests of libraries built in either mode.
 
 ## Building and running
 

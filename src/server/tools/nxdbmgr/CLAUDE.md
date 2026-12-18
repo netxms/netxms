@@ -32,7 +32,7 @@ range, baseline objects 990xxx.
 
 ## Schema versioning model
 
-Schema version is `major.minor`, stored in the `metadata` table (`SchemaVersionMajor`, `SchemaVersionMinor`). The version the code expects is compiled in from `include/netxmsdb.h`:
+Schema version is `major.minor`, stored in the `metadata` table (`SchemaVersionMajor`, `SchemaVersionMinor`). The version the code expects is compiled in from `include/netxmsdb.h`. The values below and in the next paragraphs are an example from stable-7.0 (major 70, older major 62); read the real ones from the file on your branch:
 
 ```cpp
 #define DB_LEGACY_SCHEMA_VERSION       700     // frozen pre-2.1 single-number version; never touch
