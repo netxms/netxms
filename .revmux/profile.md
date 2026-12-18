@@ -63,11 +63,10 @@ Concretely, in this codebase:
 
 These are house style, argued and settled. Flag a **violation** of them; never propose replacing them.
 
-- **C++14 is a hard ceiling.** Must build with GCC 5+, Clang 3.4+, xlclang++ 16.1 (AIX) and Oracle
-  Developer Studio 12.6 (Solaris). Proposing C++17/20 features — structured bindings, `std::optional`,
+- **C++14 is a hard ceiling.** Must build with GCC 5+, Clang 3.4+ and xlclang++ 16.1 (AIX).
+  Proposing C++17/20 features — structured bindings, `std::optional`,
   `if constexpr`, `std::string_view`, designated initializers — is wrong, not modern. Guarded C++17 in
-  libnetxms is an existing exception, not a precedent to extend. Capturing a move-only object in a
-  lambda (`[p = std::move(uniquePtr)]`) is a violation: Developer Studio cannot compile it.
+  libnetxms is an existing exception, not a precedent to extend.
 - **In-house primitives are the standard library here.** `MemAlloc`/`MemFree`/`MemCopyString`,
   `String`/`StringBuffer`/`StringList`/`StringMap`, `ObjectArray`/`IntegerArray`/`HashMap`/
   `ObjectQueue`, `Mutex`/`RWLock`/`Condition`, `ThreadPoolExecute`. Do not suggest `std::vector`,

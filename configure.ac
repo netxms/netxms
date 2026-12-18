@@ -42,25 +42,6 @@ find_existing_dir()
 # Macros
 #--------------------------------------------------------------------
 
-AC_DEFUN([AC_C_CHECK_OPTION],[
-	AC_MSG_CHECKING(whether C compiler accepts $1)
-	OLD_CFLAGS="$CFLAGS"
-	if test "x$ac_compiler_gnu" = "xyes" ; then
-		CFLAGS="$CFLAGS -Werror $1"
-	else
-		CFLAGS="$CFLAGS $1"
-	fi
-	AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[ ]], [[ ]])],
-		[
-			CFLAGS="$OLD_CFLAGS $1"
-			AC_MSG_RESULT(yes)
-		],
-		[
-			CFLAGS="$OLD_CFLAGS"
-			AC_MSG_RESULT(no)
-		])
-])
-
 AC_DEFUN([AC_CPP_CHECK_OPTION],[
 	AC_MSG_CHECKING(whether C compiler accepts $1)
 	OLD_CPPFLAGS="$CPPFLAGS"
@@ -1448,10 +1429,6 @@ if test "x$PLATFORM" = "xAIX"; then
 	AC_CHECK_PROG([CC], [xlclang], [xlclang])
 	AC_CHECK_PROG([CCC], [xlclang++], [xlclang++])
 fi
-if test "x$PLATFORM" = "xSunOS"; then
-	AC_CHECK_PROG([CC], [cc], [cc])
-	AC_CHECK_PROG([CCC], [CC], [CC])
-fi
 if test "x$PLATFORM" = "xLinux" -a "x$ALLOW_CLANG" = "xyes"; then
 	AC_CHECK_PROG([CC], [clang], [clang])
 	AC_CHECK_PROG([CCC], [clang++], [clang++])
@@ -1459,13 +1436,9 @@ fi
 AC_PROG_CC
 AC_PROG_CPP
 AC_PROG_CXX
-# autoconf 2.70 and later adds language level option to $CXX for Oracle Developer Studio;
-# remove it, because language level is selected below and $CXX is compared with "CC" in other checks
-case "$CXX" in
-	"CC -std="*)
-		CXX="CC"
-		;;
-esac
+if test "x$PLATFORM" = "xSunOS" -a "x$ac_compiler_gnu" != "xyes"; then
+	AC_MSG_ERROR([*** FATAL: GCC is required on Solaris (Oracle Developer Studio is not supported)])
+fi
 if test "x$CXX" = "xg++"; then
 	AC_CHECK_PROG([GPLUSPLUS], [g++], [yes], [no])
 	if test "x$GPLUSPLUS" = "xno"; then
@@ -1505,7 +1478,6 @@ case "$PLATFORM" in
    SunOS)
       CPPFLAGS="$CPPFLAGS -D_REENTRANT -D_POSIX_PTHREAD_SEMANTICS -D__EXTENSIONS__"
       AC_CPP_CHECK_OPTION(-O2)
-      AC_C_CHECK_OPTION(-features=extensions)
       ;;
    Linux)
       CPPFLAGS="$CPPFLAGS -D_GNU_SOURCE -O2"
@@ -1523,8 +1495,7 @@ esac
 #  * Set correct language level
 #  * Disable C++ exceptions and RTTI
 #  * Turn on 64bit mode on AIX
-#  * Turn on 64bit mode on Solaris
-#  * Disable inconsistent C/C++ linkage warnings for Solaris Studio
+#  * Turn on 64bit mode and select target CPU on Solaris
 #--------------------------------------------------------------------
 
 AC_C_BIGENDIAN
@@ -1707,6 +1678,11 @@ if test "x$ac_compiler_gnu" = "xyes" ; then
 					AC_MSG_RESULT(no)
 				])
 		fi
+
+		# Generic SPARC V9 code runs on all supported SPARC CPUs
+		if test "x$CPUTYPE" = "xsparc"; then
+			AC_CPP_CHECK_OPTION(-mcpu=v9)
+		fi
 	fi
 
 
@@ -1732,93 +1708,6 @@ if test "x$ac_compiler_gnu" = "xyes" ; then
 	if test "x$ENABLE_DEBUG" = "xyes"; then
 		AC_CPP_CHECK_OPTION(-ggdb3)
 		AC_CPP_CHECK_OPTION(-fno-omit-frame-pointer)
-	fi
-fi
-
-if test "x$CXX" = "xCC" ; then
-	SQLFLAGS="-Qn"
-	CPPFLAGS="$CPPFLAGS -mt"
-	CXXFLAGS="$CXXFLAGS -erroff=badargtype2w,wbadinit,wbadlkginit -errwarn=voidretw"
-
-	TEST_XARCH="no"
-	if test "x$FORCE_32BIT_BUILD" = "xyes"; then
-		AC_MSG_CHECKING(whether C compiler accepts -m32)
-		count=`$CC -flags | grep '^\-m32 ' | wc -l`
-		if test $count -eq 1; then
-			AC_MSG_RESULT(yes)
-			CPPFLAGS="$CPPFLAGS -m32"
-			LDFLAGS="-m32 $LDFLAGS"
-		else
-			AC_MSG_RESULT(no)
-		fi
-	else
-		AC_MSG_CHECKING(whether C compiler accepts -m64)
-		count=`$CC -flags | grep '^\-m64 ' | wc -l`
-		if test $count -eq 1; then
-			AC_MSG_RESULT(yes)
-			CPPFLAGS="$CPPFLAGS -m64"
-			LDFLAGS="-m64 $LDFLAGS"
-		else
-			AC_MSG_RESULT(no)
-			TEST_XARCH="yes"
-		fi
-		if test "x$TEST_XARCH" = "xyes"; then
-			if test "x$CPUTYPE" = "xsparc"; then
-				ARCH="-xarch=v9"
-			else
-				ARCH="-xarch=amd64"
-			fi
-			AC_MSG_CHECKING(whether C compiler accepts $ARCH)
-			OLD_CPPFLAGS="$CPPFLAGS"
-			CPPFLAGS="$CPPFLAGS $ARCH"
-			AC_RUN_IFELSE([AC_LANG_PROGRAM([[ ]], [[ ]])],
-				[
-					LDFLAGS="$ARCH $LDFLAGS"
-					AC_MSG_RESULT(yes)
-				],
-				[
-					CPPFLAGS="$OLD_CPPFLAGS"
-					AC_MSG_RESULT(no)
-				])
-		fi
-	fi
-
-	# Check for -xarch=sparc if -xarch was not set already
-	if test "x$TEST_XARCH" = "xno" -a "x$CPUTYPE" = "xsparc"; then
-		AC_MSG_CHECKING(whether C compiler accepts -xarch=sparc)
-		OLD_CPPFLAGS="$CPPFLAGS"
-		CPPFLAGS="$CPPFLAGS -xarch=sparc"
-		AC_RUN_IFELSE([AC_LANG_PROGRAM([[ ]], [[ ]])],
-			[
-				LDFLAGS="-xarch=sparc $LDFLAGS"
-				AC_MSG_RESULT(yes)
-			],
-			[
-				CPPFLAGS="$OLD_CPPFLAGS"
-				AC_MSG_RESULT(no)
-			])
-	fi
-
-	AC_CXX_CHECK_OPTION(-std=c++14)
-	AC_CXX_CHECK_OPTION(-features=no%except)
-	AC_LD_CHECK_OPTION(-xatomic=studio)
-	if test "x$ENABLE_RTTI" != "xyes"; then
-		AC_CXX_CHECK_OPTION(-features=no%rtti)
-	fi
-
-	if test "x$DISABLE_VISIBILITY_CONTROL" != "xyes"; then
-		AC_MSG_CHECKING(whether C compiler supports symbol visibility control)
-		OLD_CPPFLAGS="$CPPFLAGS"
-		CPPFLAGS="$CPPFLAGS -xldscope=hidden"
-		AC_RUN_IFELSE([AC_LANG_PROGRAM([[ int __global z = 0; ]], [[ ]])],
-			[
-				AC_DEFINE(GLOBAL_SPECIFIER_SUPPORTED, 1, Define to 1 if compiler supports scoping specifier __global)
-				AC_MSG_RESULT(yes)
-			],
-			[
-				CPPFLAGS="$OLD_CPPFLAGS"
-				AC_MSG_RESULT(no)
-			])
 	fi
 fi
 
@@ -2848,105 +2737,100 @@ AC_CHECK_DECLS([va_copy, __va_copy],,,[
 
 #--------------------------------------------------------------------
 # GCC __sync and __atomic builtins
-# Exclude Oracle Developer Studio C++ because it can have those
-# built-ins but they are incompatible with -xatomic=studio and
-# breaks build of bundled libjansson
 #--------------------------------------------------------------------
 
-if test "$CXX" != "CC"; then
-	AC_MSG_CHECKING([for gcc __sync builtins])
-	AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
-		[[unsigned long val; __sync_bool_compare_and_swap(&val, 0, 1);]])],
-		[have_sync_builtins=yes],
-		[have_sync_builtins=no])
-	if test "x$have_sync_builtins" = "xyes"; then
-		AC_DEFINE([HAVE_SYNC_BUILTINS], [1], [Define to 1 if gcc __sync builtins are available])
-	fi
-	AC_MSG_RESULT([$have_sync_builtins])
+AC_MSG_CHECKING([for gcc __sync builtins])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
+	[[unsigned long val; __sync_bool_compare_and_swap(&val, 0, 1);]])],
+	[have_sync_builtins=yes],
+	[have_sync_builtins=no])
+if test "x$have_sync_builtins" = "xyes"; then
+	AC_DEFINE([HAVE_SYNC_BUILTINS], [1], [Define to 1 if gcc __sync builtins are available])
+fi
+AC_MSG_RESULT([$have_sync_builtins])
 
-	AC_MSG_CHECKING([for gcc __atomic builtins])
+AC_MSG_CHECKING([for gcc __atomic builtins])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
+	[[
+		unsigned long v;
+		__atomic_exchange_n(&v, 1, __ATOMIC_SEQ_CST);
+		__atomic_store_n(&v, 1, __ATOMIC_RELEASE);
+		__atomic_load_n(&v, __ATOMIC_ACQUIRE);
+		__atomic_fetch_add(&v, 1, __ATOMIC_SEQ_CST);
+	]])],
+	[have_atomic_builtins=yes],
+	[have_atomic_builtins=no])
+if test "x$have_atomic_builtins" = "xyes"; then
+	AC_DEFINE([HAVE_ATOMIC_BUILTINS], [1], [Define to 1 if gcc __atomic builtins are available])
+fi
+AC_MSG_RESULT([$have_atomic_builtins])
+
+if test "x$ac_compiler_gnu" = "xyes" -a "$have_sync_builtins" = "yes"; then
+	AC_MSG_CHECKING([if 64 bit __atomic builtins require libatomic])
 	AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
 		[[
-			unsigned long v;
-			__atomic_exchange_n(&v, 1, __ATOMIC_SEQ_CST);
-			__atomic_store_n(&v, 1, __ATOMIC_RELEASE);
-			__atomic_load_n(&v, __ATOMIC_ACQUIRE);
-			__atomic_fetch_add(&v, 1, __ATOMIC_SEQ_CST);
+#if SIZEOF_LONG == 8
+			unsigned long val;
+#else
+			unsigned long long val;
+#endif
+			__atomic_fetch_add(&val, 1, __ATOMIC_SEQ_CST);
 		]])],
-		[have_atomic_builtins=yes],
-		[have_atomic_builtins=no])
-	if test "x$have_atomic_builtins" = "xyes"; then
-		AC_DEFINE([HAVE_ATOMIC_BUILTINS], [1], [Define to 1 if gcc __atomic builtins are available])
-	fi
-	AC_MSG_RESULT([$have_atomic_builtins])
+		[ AC_MSG_RESULT(no) ],
+		[
+			AC_MSG_RESULT(yes)
+			AC_MSG_CHECKING([for libatomic])
+			OLD_LIBS="$LIBS"
+			LIBS="$LIBS -latomic"
+			AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
+				[[
+#if SIZEOF_LONG == 8
+					unsigned long val;
+#else
+					unsigned long long val;
+#endif
+					__atomic_fetch_add(&val, 1, __ATOMIC_SEQ_CST);
+				]])],
+				[ AC_MSG_RESULT(yes) ],
+				[
+					AC_MSG_RESULT(no)
+					LIBS="$OLD_LIBS"
+				])
+		])
+fi
 
-	if test "x$ac_compiler_gnu" = "xyes" -a "$have_sync_builtins" = "yes"; then
-		AC_MSG_CHECKING([if 64 bit __atomic builtins require libatomic])
-		AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
-			[[
+if test "x$ac_compiler_gnu" = "xyes" -a "$have_sync_builtins" = "yes" -a "$have_atomic_builtins" != "yes"; then
+	AC_MSG_CHECKING([if 64 bit __sync builtins require libatomic])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
+		[[
 #if SIZEOF_LONG == 8
-				unsigned long val;
+			unsigned long val;
 #else
-				unsigned long long val;
+			unsigned long long val;
 #endif
-				__atomic_fetch_add(&val, 1, __ATOMIC_SEQ_CST);
-			]])],
-			[ AC_MSG_RESULT(no) ],
-			[
-				AC_MSG_RESULT(yes)
-				AC_MSG_CHECKING([for libatomic])
-				OLD_LIBS="$LIBS"
-				LIBS="$LIBS -latomic"
-				AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
-					[[
+			__sync_fetch_and_add(&val, 1);
+		]])],
+		[ AC_MSG_RESULT(no) ],
+		[
+			AC_MSG_RESULT(yes)
+			AC_MSG_CHECKING([for libatomic])
+			OLD_LIBS="$LIBS"
+			LIBS="$LIBS -latomic"
+			AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
+				[[
 #if SIZEOF_LONG == 8
-						unsigned long val;
+					unsigned long val;
 #else
-						unsigned long long val;
+					unsigned long long val;
 #endif
-						__atomic_fetch_add(&val, 1, __ATOMIC_SEQ_CST);
-					]])],
-					[ AC_MSG_RESULT(yes) ],
-					[
-						AC_MSG_RESULT(no)
-						LIBS="$OLD_LIBS"
-					])
-			])
-	fi
-
-	if test "x$ac_compiler_gnu" = "xyes" -a "$have_sync_builtins" = "yes" -a "$have_atomic_builtins" != "yes"; then
-		AC_MSG_CHECKING([if 64 bit __sync builtins require libatomic])
-		AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
-			[[
-#if SIZEOF_LONG == 8
-				unsigned long val;
-#else
-				unsigned long long val;
-#endif
-				__sync_fetch_and_add(&val, 1);
-			]])],
-			[ AC_MSG_RESULT(no) ],
-			[
-				AC_MSG_RESULT(yes)
-				AC_MSG_CHECKING([for libatomic])
-				OLD_LIBS="$LIBS"
-				LIBS="$LIBS -latomic"
-				AC_LINK_IFELSE([AC_LANG_PROGRAM([[]],
-					[[
-#if SIZEOF_LONG == 8
-						unsigned long val;
-#else
-						unsigned long long val;
-#endif
-						__sync_fetch_and_add(&val, 1);
-					]])],
-					[ AC_MSG_RESULT(yes) ],
-					[
-						AC_MSG_RESULT(no)
-						LIBS="$OLD_LIBS"
-					])
-			])
-	fi
+					__sync_fetch_and_add(&val, 1);
+				]])],
+				[ AC_MSG_RESULT(yes) ],
+				[
+					AC_MSG_RESULT(no)
+					LIBS="$OLD_LIBS"
+				])
+		])
 fi
 
 
@@ -4500,14 +4384,6 @@ if test "x$ENABLE_DEBUG" = "xno"; then
 	CPPFLAGS="$CPPFLAGS -DNDEBUG"
 fi
 
-if test "x$CXX" = "xCC" ; then
-	# The following is needed to avoid load errors for modules (subagents, drivers, etc.)
-	# Add it here to avoid breaking configure tests
-	# Preserve original libs for libjansson build
-	JANSSON_LIBS="$LIBS"
-	LIBS="$LIBS -lCrunG3"
-fi
-
 AM_CONDITIONAL([ENABLE_FUZZER], [test "x$ENABLE_FUZZER" = "xyes"])
 AM_CONDITIONAL([ALL_STATIC], [test "x$ALL_STATIC" = "xyes"])
 AM_CONDITIONAL([HAVE_SDBUS], [test "x$HAVE_SDBUS" = "xyes"])
@@ -4527,21 +4403,14 @@ AM_CONDITIONAL([WITH_PRIVATE_EXTENSIONS], [test "x$WITH_PRIVATE_EXTENSIONS" = "x
 #--------------------------------------------------------------------
 
 COMPILER_VERSION=""
-if test "$CXX" = "CC" ; then
-	v=`$CXX -V 2>&1 | head -1`
+for opt in -qversion --version -v -V; do
+	v=`$CXX $opt 2>/dev/null | head -1`
 	if test $? = 0; then
-		COMPILER_VERSION="$v"
-	fi
-else
-	for opt in -qversion --version -v -V; do
-		v=`$CXX $opt 2>/dev/null | head -1`
-		if test $? = 0; then
-			if test "x$v" != "x" -a "x$COMPILER_VERSION" = "x"; then
-				COMPILER_VERSION="$v"
-			fi
+		if test "x$v" != "x" -a "x$COMPILER_VERSION" = "x"; then
+			COMPILER_VERSION="$v"
 		fi
-	done
-fi
+	fi
+done
 AC_DEFINE_UNQUOTED([CPP_COMPILER_VERSION], "$COMPILER_VERSION", [C++ compiler version information])
 
 
@@ -4582,7 +4451,6 @@ AC_SUBST(INFORMIX_CPPFLAGS)
 AC_SUBST(INFORMIX_LDFLAGS)
 AC_SUBST(INFORMIX_LIBS)
 AC_SUBST(INSTALL_LIBPATH)
-AC_SUBST(JANSSON_LIBS)
 AC_SUBST(LIBNXAGENT_LIBS)
 AC_SUBST(LIBNXSRV_LIBS)
 AC_SUBST(LIBLLDPCTL_CPPFLAGS)

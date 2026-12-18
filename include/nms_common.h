@@ -624,7 +624,7 @@ typedef struct hostent HOSTENT;
 /**
  * Wrappers for 64-bit integer constants
  */
-#if defined(__GNUC__) || defined(__IBMC__) || defined(__IBMCPP__) || defined(__SUNPRO_C) || defined(__SUNPRO_CC)
+#if defined(__GNUC__) || defined(__IBMC__) || defined(__IBMCPP__)
 #ifdef INT64_C
 #define _LL(x) INT64_C(x)
 #else
@@ -1029,7 +1029,7 @@ enum class Ownership : bool
 /**
  * "unused" attribute
  */
-#if defined(__GNUC__) || defined(__clang__) || defined(__SUNPRO_C) || defined(__SUNPRO_CC)
+#if defined(__GNUC__) || defined(__clang__)
 #define __UNUSED__ __attribute__((unused))
 #else
 #define __UNUSED__
@@ -1055,11 +1055,8 @@ enum class Ownership : bool
  *    __PACK_END__
  *
  * On MSVC this expands to #pragma pack(push,1) / #pragma pack(pop), which MSVC
- * honors correctly. On GCC, Clang and Oracle Developer Studio it emits no pragma
- * at all and relies solely on the per-struct __attribute__((packed)). This is
- * required because Oracle Studio 12.6 never lifts a "#pragma pack(1)" - it stays
- * in effect for the rest of the translation unit and silently packs every
- * structure defined after it (see issue #3328).
+ * honors correctly. On GCC and Clang it emits no pragma at all and relies
+ * solely on the per-struct __attribute__((packed)).
  */
 #if defined(_MSC_VER)
 #define __PACK_BEGIN__ __pragma(pack(push,1))
