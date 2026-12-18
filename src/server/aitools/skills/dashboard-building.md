@@ -158,8 +158,8 @@ an ID or silently dropping the metric.
 ## Element categories
 
 - **Reference elements** display an existing object or a URL: network maps, rack diagrams,
-  geo maps, status maps, status indicators, alarm viewers, service component views, embedded
-  web pages, and embedded dashboards. Their configuration is mostly an object ID or URL.
+  geo maps, status maps, status indicators, alarm viewers, service component views, switch
+  port views, embedded web pages, and embedded dashboards. Their configuration is mostly an object ID or URL.
 
   **Status map and status indicator are different elements.** A `status-map` takes one
   container and shows all its child objects; the content changes together with the container.
@@ -173,7 +173,8 @@ an ID or silently dropping the metric.
   indicators.
 - **Chart elements** visualize collected data: line, bar, and pie charts (each takes a
   `dciList` of `{nodeId, dciId}` references), dial/gauge charts, availability
-  charts (a business service), table-value grids (a table DCI), and DCI summary tables.
+  charts (a business service), table-value grids (a table DCI), DCI summary tables, and
+  status charts (number of nodes in each status below an object; no DCIs needed).
   A dial-chart accepts a `dciList` of one or more DCIs, with a single shared scale
   (`minValue`/`maxValue`) and zones. **Combine every gauge that shares the same scale into
   one dial-chart element** with multiple data sources rather than creating one element per

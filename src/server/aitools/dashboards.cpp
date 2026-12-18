@@ -66,6 +66,7 @@ struct ElementTypeDescriptor
 #define DCE_WEB_PAGE             14
 #define DCE_SEPARATOR            18
 #define DCE_TUBE_CHART           4
+#define DCE_STATUS_CHART         5
 #define DCE_TABLE_BAR_CHART      15
 #define DCE_TABLE_TUBE_CHART     17
 #define DCE_TABLE_VALUE          19
@@ -73,6 +74,7 @@ struct ElementTypeDescriptor
 #define DCE_DCI_SUMMARY_TABLE    21
 #define DCE_SERVICE_COMPONENTS   25
 #define DCE_RACK_DIAGRAM         26
+#define DCE_PORT_VIEW            29
 
 /**
  * Get table of supported element type descriptors (curated set for v1, see issue #3344)
@@ -98,6 +100,16 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
             { "objectId", "ID of rack object to display", true }
          },
          "{\"objectId\":118}"
+      },
+      {
+         "port-view", DCE_PORT_VIEW, "reference",
+         "Front panel view of switch ports showing status of each port, for one switch or all switches below an object",
+         {
+            { "rootObjectId", "ID of a node with bridge (switch) capability, or of a container, rack, or other object whose switches "
+                              "(nodes with bridge capability anywhere below it) are shown sorted by name; nodes without bridge capability are not shown", true },
+            { "portScale", "size of port images in percent, 25 to 400 (default 100)", false }
+         },
+         "{\"title\":\"Access switches\",\"rootObjectId\":120}"
       },
       {
          "geo-map", DCE_GEO_MAP, "reference",
@@ -240,6 +252,18 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
          "{\"objectId\":215,\"period\":4}"
       },
       {
+         "status-chart", DCE_STATUS_CHART, "chart",
+         "Bar chart of the number of nodes, mobile devices, sensors, and access points below an object in each status (normal, warning, minor, major, critical, unknown)",
+         {
+            { "rootObject", "ID of object whose descendants are counted (for example a container or a zone)", true },
+            { "showLegend", "show legend (default true)", false },
+            { "transposed", "draw horizontal bars (default true)", false },
+            { "translucent", "draw translucent bars (default false)", false },
+            { "refreshRate", "refresh interval in seconds (default 30)", false }
+         },
+         "{\"title\":\"Server status\",\"rootObject\":15}"
+      },
+      {
          "table-value", DCE_TABLE_VALUE, "chart",
          "Show the last value of a table DCI as a grid",
          {
@@ -343,8 +367,6 @@ static const char *GetElementTypeName(int typeCode)
    {
       case DCE_TUBE_CHART:
          return "tube-chart";
-      case 5:
-         return "status-chart";
       case DCE_TABLE_BAR_CHART:
          return "table-bar-chart";
       case 16:
@@ -361,8 +383,6 @@ static const char *GetElementTypeName(int typeCode)
          return "object-tools";
       case 28:
          return "object-query";
-      case 29:
-         return "port-view";
       case 30:
          return "scripted-bar-chart";
       case 31:
@@ -655,7 +675,7 @@ static std::string ValidateReferences(json_t *node, uint32_t userId)
    }
 
    // Validate object references
-   static const char *objectRefKeys[] = { "objectId", "nodeId", "baseObjectId", "rootObjectId", "contextObjectId", "scriptContextObjectId", "drillDownObjectId", nullptr };
+   static const char *objectRefKeys[] = { "objectId", "nodeId", "baseObjectId", "rootObjectId", "rootObject", "contextObjectId", "scriptContextObjectId", "drillDownObjectId", nullptr };
    for(int i = 0; objectRefKeys[i] != nullptr; i++)
    {
       json_t *value = json_object_get(node, objectRefKeys[i]);
@@ -839,6 +859,13 @@ static std::string ValidateElementConfig(const ElementTypeDescriptor& d, json_t 
    std::string error = ValidateRequiredFields(d, config);
    if (error.empty() && (d.typeCode == DCE_TABLE_VALUE))
       error = ValidateTableValueDciSelection(config);
+   if (error.empty() && (d.typeCode == DCE_PORT_VIEW))
+   {
+      // Management console accepts port scale from 25% to 400%
+      json_t *portScale = json_object_get(config, "portScale");
+      if ((portScale != nullptr) && (!json_is_integer(portScale) || (json_integer_value(portScale) < 25) || (json_integer_value(portScale) > 400)))
+         error = "Field \"portScale\" must be an integer from 25 to 400";
+   }
    if (error.empty())
       error = ValidateReferences(config, userId);
    return error;

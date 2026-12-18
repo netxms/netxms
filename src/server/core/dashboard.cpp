@@ -318,7 +318,8 @@ void DashboardBase::updateObjectAndDciList(DashboardElement *e)
             if (json_is_integer(value))
             {
                if (!strcmp(key, "nodeId") || !strcmp(key, "objectId") || !strcmp(key, "baseObjectId") ||
-                   !strcmp(key, "rootObjectId") || !strcmp(key, "contextObjectId") || !strcmp(key, "scriptContextObjectId"))
+                   !strcmp(key, "rootObjectId") || !strcmp(key, "rootObject") || !strcmp(key, "contextObjectId") ||
+                   !strcmp(key, "scriptContextObjectId"))
                {
                   m_objectSet.put(static_cast<uint32_t>(json_integer_value(value)));
                }
