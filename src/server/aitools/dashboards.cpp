@@ -68,6 +68,7 @@ struct ElementTypeDescriptor
 #define DCE_TUBE_CHART           4
 #define DCE_STATUS_CHART         5
 #define DCE_TABLE_BAR_CHART      15
+#define DCE_TABLE_PIE_CHART      16
 #define DCE_TABLE_TUBE_CHART     17
 #define DCE_TABLE_VALUE          19
 #define DCE_STATUS_MAP           20
@@ -269,6 +270,49 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
          "{\"title\":\"Server status\",\"rootObject\":15}"
       },
       {
+         "table-bar-chart", DCE_TABLE_BAR_CHART, "chart",
+         "Bar chart of current values of one column of a table DCI, with one bar for each table row (for example used space of each file system)",
+         {
+            { "nodeId", "ID of object owning the table DCI", true },
+            { "dciId", "ID of the table DCI", true },
+            { "instanceColumn", "name of the table column whose values label the bars (usually the instance column, for example file system name)", true },
+            { "dataColumn", "name of the numeric table column shown by the bars", true },
+            { "ignoreZeroValues", "skip rows whose value is 0 (default false)", false },
+            { "sortOnDataColumn", "sort bars by value (default false, table order)", false },
+            { "sortDescending", "sort in descending order when sortOnDataColumn is true (default false)", false },
+            { "showLegend", "show legend (default true)", false },
+            { "legendPosition", "legend position: 1=left, 2=right, 4=top, 8=bottom (default 2)", false },
+            { "translucent", "draw translucent bars (default false)", false },
+            { "refreshRate", "refresh interval in seconds (default 30)", false },
+            { "drillDownObjectId", "ID of dashboard or network map to open on click", false },
+            { "transposed", "draw horizontal bars (default false)", false },
+            { "autoScale", "scale value axis automatically (default true)", false },
+            { "minYScaleValue", "value axis minimum when autoScale is false (default 0)", false },
+            { "maxYScaleValue", "value axis maximum when autoScale is false (default 100)", false },
+            { "yAxisLabel", "label of value axis", false }
+         },
+         "{\"title\":\"File system usage\",\"nodeId\":342,\"dciId\":4001,\"instanceColumn\":\"MOUNTPOINT\",\"dataColumn\":\"PCT_USED\",\"sortOnDataColumn\":true,\"sortDescending\":true}"
+      },
+      {
+         "table-pie-chart", DCE_TABLE_PIE_CHART, "chart",
+         "Pie chart of current values of one column of a table DCI, with one slice for each table row",
+         {
+            { "nodeId", "ID of object owning the table DCI", true },
+            { "dciId", "ID of the table DCI", true },
+            { "instanceColumn", "name of the table column whose values label the pie slices (usually the instance column, for example file system name)", true },
+            { "dataColumn", "name of the numeric table column shown by the pie slices", true },
+            { "ignoreZeroValues", "skip rows whose value is 0 (default false)", false },
+            { "sortOnDataColumn", "sort slices by value (default false, table order)", false },
+            { "sortDescending", "sort in descending order when sortOnDataColumn is true (default false)", false },
+            { "showLegend", "show legend (default true)", false },
+            { "legendPosition", "legend position: 1=left, 2=right, 4=top, 8=bottom (default 2)", false },
+            { "translucent", "draw translucent slices (default false)", false },
+            { "refreshRate", "refresh interval in seconds (default 30)", false },
+            { "drillDownObjectId", "ID of dashboard or network map to open on click", false }
+         },
+         "{\"title\":\"Used space\",\"nodeId\":342,\"dciId\":4001,\"instanceColumn\":\"MOUNTPOINT\",\"dataColumn\":\"USED\"}"
+      },
+      {
          "table-value", DCE_TABLE_VALUE, "chart",
          "Show the last value of a table DCI as a grid",
          {
@@ -426,10 +470,6 @@ static const char *GetElementTypeName(int typeCode)
    {
       case DCE_TUBE_CHART:
          return "tube-chart";
-      case DCE_TABLE_BAR_CHART:
-         return "table-bar-chart";
-      case 16:
-         return "table-pie-chart";
       case DCE_TABLE_TUBE_CHART:
          return "table-tube-chart";
       case 27:
@@ -611,6 +651,51 @@ static std::string ValidateTableValueDciSelection(json_t *config)
          return std::string();
    }
    return "Table value element on dashboard context object requires templateConfig with non-empty dciName, dciDescription, or dciTag";
+}
+
+/**
+ * Check that DCI referenced by element configuration (owner in nodeId or objectId, DCI in dciId) is a table DCI and that columns
+ * named by given configuration fields exist in its last value (columns are not checked while DCI has no value). Missing object or DCI
+ * is reported by reference validation. Returns empty string on success or an error message.
+ */
+static std::string ValidateTableDci(json_t *config, uint32_t userId, std::initializer_list<const char*> columnKeys)
+{
+   uint32_t ownerId = json_object_get_uint32(config, "nodeId");
+   if (ownerId == 0)
+      ownerId = json_object_get_uint32(config, "objectId");
+   shared_ptr<NetObj> owner = FindObjectById(ownerId);
+   if ((owner == nullptr) || !owner->isDataCollectionTarget())
+      return std::string();
+
+   uint32_t dciId = json_object_get_uint32(config, "dciId");
+   shared_ptr<DCObject> dci = static_cast<DataCollectionTarget&>(*owner).getDCObjectById(dciId, userId);
+   if (dci == nullptr)
+      return std::string();
+
+   char dciBuffer[64];
+   snprintf(dciBuffer, sizeof(dciBuffer), "%u", dciId);
+   if (dci->getType() != DCO_TYPE_TABLE)
+      return std::string("DCI [") + dciBuffer + "] on object \"" + ToUtf8(owner->getName()) + "\" is not a table DCI";
+
+   shared_ptr<Table> value = static_cast<DCTable&>(*dci).getLastValue();
+   if (value == nullptr)
+      return std::string();
+
+   for(const char *key : columnKeys)
+   {
+      const char *column = json_object_get_string_utf8(config, key, "");
+      if (value->getColumnIndex(String(column, "utf-8")) == -1)
+      {
+         std::string error = std::string("Column \"") + column + "\" (" + key + ") does not exist in table DCI [" + dciBuffer + "]; available columns:";
+         for(int i = 0; i < value->getNumColumns(); i++)
+         {
+            error.append((i == 0) ? " " : ", ");
+            error.append(ToUtf8(value->getColumnName(i)));
+         }
+         return error;
+      }
+   }
+   return std::string();
 }
 
 /**
@@ -985,8 +1070,14 @@ static std::string ValidateElementConfig(const ElementTypeDescriptor& d, json_t 
          case DCE_PORT_VIEW:
             error = ValidatePortScale(config);
             break;
+         case DCE_TABLE_BAR_CHART:
+         case DCE_TABLE_PIE_CHART:
+            error = ValidateTableDci(config, userId, { "instanceColumn", "dataColumn" });
+            break;
          case DCE_TABLE_VALUE:
             error = ValidateTableValueDciSelection(config);
+            if (error.empty() && (json_object_get_uint32(config, "objectId") != BUILTIN_OID_CONTEXT_OBJECT))
+               error = ValidateTableDci(config, userId, {});
             break;
       }
    }

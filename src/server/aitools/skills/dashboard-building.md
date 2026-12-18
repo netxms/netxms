@@ -173,8 +173,10 @@ an ID or silently dropping the metric.
   indicators.
 - **Chart elements** visualize collected data: line, bar, and pie charts (each takes a
   `dciList` of `{nodeId, dciId}` references), dial/gauge charts, availability
-  charts (a business service), table-value grids (a table DCI), DCI summary tables, and
-  status charts (number of nodes in each status below an object; no DCIs needed).
+  charts (a business service), table-value grids (a table DCI), table bar and pie charts (one
+  column of a table DCI, one bar or slice per table row), DCI summary tables, and status
+  charts (number of nodes in each status below an object; no DCIs needed). Table charts name
+  their columns by column name; when a name is wrong, the error lists the available columns.
   A dial-chart accepts a `dciList` of one or more DCIs, with a single shared scale
   (`minValue`/`maxValue`) and zones. **Combine every gauge that shares the same scale into
   one dial-chart element** with multiple data sources rather than creating one element per
