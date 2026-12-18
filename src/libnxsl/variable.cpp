@@ -121,8 +121,6 @@ NXSL_VariableSystem::~NXSL_VariableSystem()
    clear();
    if (m_variables != m_inlineVariableList)
       MemFree(m_variables);
-   for(int i = 0; i < m_restorePointCount; i++)
-      m_vm->destroyIdentifier(m_restorePoints[i].identifier);
    if (m_restorePoints != m_inlineRestorePoints)
       MemFree(m_restorePoints);
 }

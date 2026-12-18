@@ -247,10 +247,38 @@ void NXSL_SecurityContext::writeAuditLog(const TCHAR *subsystem, bool success, u
 
 
 /**
+ * Get constant used by given instruction. Constant owned by program code is shared with other VMs, so it is replaced with
+ * a copy when instruction is executed for the first time.
+ */
+inline NXSL_Value *NXSL_VM::getConstantOperand(NXSL_Instruction *instruction)
+{
+   if (!instruction->m_constantCopied)
+   {
+      instruction->m_operand.m_constant = createValue(instruction->m_operand.m_constant);
+      instruction->m_constantCopied = true;
+      m_constantCopies.add(instruction->m_operand.m_constant);
+   }
+   return instruction->m_operand.m_constant;
+}
+
+/**
+ * Release code of loaded program and all modules
+ */
+void NXSL_VM::releaseCode()
+{
+   m_instructionSet.clear();
+   for(int i = 0; i < m_constantCopies.size(); i++)
+      destroyValue(m_constantCopies.get(i));
+   m_constantCopies.clear();
+   m_modules.clear();
+   m_code.reset();
+}
+
+/**
  * Constructor
  */
 NXSL_VM::NXSL_VM(NXSL_Environment *env, NXSL_Storage *storage) : NXSL_ValueManager(), m_objectClassData(64), m_objects(64),
-         m_instructionSet(256, 256), m_stopCondition(true), m_functions(0, 16), m_modules(0, 16, Ownership::True)
+         m_instructionSet(0, 16), m_constantCopies(0, 64), m_stopCondition(true), m_functions(0, 16), m_modules(0, 16, Ownership::True)
 {
    m_cp = INVALID_ADDRESS;
    m_stopFlag.store(0, std::memory_order_relaxed);
@@ -311,8 +339,7 @@ NXSL_VM::~NXSL_VM()
       m_registryNext->m_registryPrev = m_registryPrev;
    list->lock.unlock();
 
-   for(int i = 0; i < m_instructionSet.size(); i++)
-      m_instructionSet.get(i)->dispose(this);
+   releaseCode();
 
    delete m_constants;
    delete m_globalVariables;
@@ -387,12 +414,10 @@ bool NXSL_VM::load(const NXSL_Program *program)
    m_metadata.clear();
    m_metadata.addAll(program->m_metadata);
 
-   // Copy instructions
-   for(int i = 0; i < m_instructionSet.size(); i++)
-      m_instructionSet.get(i)->dispose(this);
-   m_instructionSet.clear();
-   for(int i = 0; i < program->m_instructionSet.size(); i++)
-      m_instructionSet.addPlaceholder()->copyFrom(program->m_instructionSet.get(i), this);
+   // Copy instructions (identifiers and constants are shared with the program)
+   releaseCode();
+   m_code = program->m_code;
+   m_instructionSet.addAll(m_code->m_instructionSet);
 
    // Copy function information
    m_functions.clear();
@@ -414,8 +439,6 @@ bool NXSL_VM::load(const NXSL_Program *program)
    }
 
    // Load modules
-   m_modules.clear();
-
    m_env->loadStdlib(this);
 
    for(int i = 0; i < program->m_requiredModules.size(); i++)
@@ -922,7 +945,7 @@ void NXSL_VM::execute()
       switch(cp->m_opCode)
       {
          case OPCODE_PUSH_CONSTANT:
-            m_dataStack.push(createValueRef(cp->m_operand.m_constant));
+            m_dataStack.push(createValueRef(getConstantOperand(cp)));
             break;
          case OPCODE_PUSH_NULL:
             m_dataStack.push(createValue());
@@ -1719,7 +1742,6 @@ void NXSL_VM::execute()
             {
                // convert to direct call using pointer
                cp->m_opCode = OPCODE_CALL_EXTPTR;
-               destroyIdentifier(cp->m_operand.m_identifier);
                cp->m_operand.m_function = pFunc;
 
                if (callExternalFunction(pFunc, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
@@ -1732,7 +1754,6 @@ void NXSL_VM::execute()
                {
                   // convert to CALL
                   cp->m_opCode = OPCODE_CALL;
-                  destroyIdentifier(cp->m_operand.m_identifier);
                   cp->m_operand.m_addr = addr;
 
                   dwNext = addr;
@@ -1752,7 +1773,6 @@ void NXSL_VM::execute()
                      {
                         // convert to direct call using pointer
                         cp->m_opCode = OPCODE_CALL_EXTPTR;
-                        destroyIdentifier(cp->m_operand.m_identifier);
                         cp->m_operand.m_function = pFunc;
 
                         if (callExternalFunction(pFunc, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0))
@@ -1769,7 +1789,6 @@ void NXSL_VM::execute()
 
                            // convert to push null
                            cp->m_opCode = OPCODE_PUSH_NULL;
-                           destroyIdentifier(cp->m_operand.m_identifier);
                         }
                         else
                         {
@@ -2711,7 +2730,7 @@ void NXSL_VM::doBinaryOperation(int nOpCode, bool *comparisonResult)
       case OPCODE_CASE:
       case OPCODE_CASE_LT:
       case OPCODE_CASE_GT:
-         pVal1 = createValueRef(m_instructionSet.get(m_cp)->m_operand.m_constant);
+         pVal1 = createValueRef(getConstantOperand(m_instructionSet.get(m_cp)));
          pVal2 = m_dataStack.peek();
          if (pVal2 != nullptr)
             pVal2->incRefCount();
@@ -3173,11 +3192,11 @@ bool NXSL_VM::loadModule(NXSL_Program *module, const NXSL_ModuleImport *importIn
       if (!_tcsicmp(importInfo->name, m_modules.get(i)->m_name))
          return true;  // Already loaded
 
-   // Add code from module
+   // Add code from module (identifiers and constants are shared with the module)
    int start = m_instructionSet.size();
-   for(int i = 0; i < module->m_instructionSet.size(); i++)
-      m_instructionSet.addPlaceholder()->copyFrom(module->m_instructionSet.get(i), this);
-   relocateCode(start, module->m_instructionSet.size(), start);
+   int codeSize = module->m_code->m_instructionSet.size();
+   m_instructionSet.addAll(module->m_code->m_instructionSet);
+   relocateCode(start, codeSize, start);
 
    // Add function names from module
    int fnstart = m_functions.size();
@@ -3233,9 +3252,10 @@ bool NXSL_VM::loadModule(NXSL_Program *module, const NXSL_ModuleImport *importIn
 
    // Register module as loaded
    auto m = new NXSL_Module;
+   m->m_code = module->m_code;
    _tcslcpy(m->m_name, importInfo->name, MAX_IDENTIFIER_LENGTH);
    m->m_codeStart = static_cast<uint32_t>(start);
-   m->m_codeSize = module->m_instructionSet.size();
+   m->m_codeSize = codeSize;
    m->m_functionStart = fnstart;
    m->m_numFunctions = m_functions.size() - fnstart;
    m_modules.add(m);

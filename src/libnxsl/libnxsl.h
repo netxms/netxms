@@ -244,11 +244,40 @@ struct NXSL_Instruction
       uint64_t m_valueUInt64;
    } m_operand;
    int32_t m_sourceLine;
+   bool m_constantCopied;  // True if constant operand is a copy created by VM and not the value shared by all VMs
 
    OperandType getOperandType() const;
    void copyFrom(const NXSL_Instruction *src, NXSL_ValueManager *vm);
    void dispose(NXSL_ValueManager *vm);
    void restoreVariableReference(NXSL_Identifier *identifier);
+};
+
+/**
+ * Program code. It is not changed after creation, and can be used by multiple VMs at the same time. Each VM has its own copy
+ * of the instructions, but operands of those instructions still point to identifiers and constants owned by this object.
+ * VM can read and copy shared constant, but should not use it in any other way (value object can change its internal state
+ * on reading and is not thread safe).
+ */
+class NXSL_ProgramCode : public NXSL_ValueManager
+{
+public:
+   StructArray<NXSL_Instruction> m_instructionSet;
+
+   NXSL_ProgramCode(size_t valueRegionSize, size_t identifierRegionSize, int codeSize) :
+            NXSL_ValueManager(valueRegionSize, identifierRegionSize), m_instructionSet(codeSize, 256) { }
+   virtual ~NXSL_ProgramCode()
+   {
+      for(int i = 0; i < m_instructionSet.size(); i++)
+         m_instructionSet.get(i)->dispose(this);
+   }
+
+   size_t getValueCount() const { return m_values.getElementCount(); }
+   size_t getIdentifierCount() const { return m_identifiers.getElementCount(); }
+
+   virtual uint64_t getMemoryUsage() const override
+   {
+      return NXSL_ValueManager::getMemoryUsage() + sizeof(NXSL_ProgramCode) + m_instructionSet.memoryUsage();
+   }
 };
 
 /**

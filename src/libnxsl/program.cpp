@@ -461,7 +461,13 @@ void NXSL_ProgramBuilder::dump(FILE *fp, uint32_t addr, const NXSL_Instruction& 
          else if (instruction.m_operand.m_constant->isHashMap())
             _ftprintf(fp, _T("<hash map>\n"));
          else
-            _ftprintf(fp, _T("\"%s\"\n"), instruction.m_operand.m_constant->getValueAsCString());
+         {
+            // Use copy because constant can be shared between VMs, and conversion to string changes value object
+            NXSL_ValueManager vm(1, 1);
+            NXSL_Value *v = vm.createValue(instruction.m_operand.m_constant);
+            _ftprintf(fp, _T("\"%s\"\n"), v->getValueAsCString());
+            vm.destroyValue(v);
+         }
          break;
       case OPCODE_FSTRING:
       case OPCODE_POP:
@@ -991,8 +997,8 @@ uint64_t NXSL_ProgramBuilder::getMemoryUsage() const
 /**
  * Create empty compiled script
  */
-NXSL_Program::NXSL_Program(size_t valueRegionSize, size_t identifierRegionSize) : NXSL_ValueManager(valueRegionSize, identifierRegionSize),
-         m_instructionSet(0, 256), m_requiredModules(0, 16), m_constants(this, Ownership::True), m_functions(0, 64)
+NXSL_Program::NXSL_Program(size_t valueRegionSize, size_t identifierRegionSize) : NXSL_ValueManager(16, 16),
+         m_code(make_shared<NXSL_ProgramCode>(valueRegionSize, identifierRegionSize, 0)), m_requiredModules(0, 16), m_constants(this, Ownership::True), m_functions(0, 64)
 {
 }
 
@@ -1010,8 +1016,8 @@ EnumerationCallbackResult CopyConstantsCallback(const void *key, void *value, vo
  * Create compiled script object from code builder
  */
 NXSL_Program::NXSL_Program(NXSL_ProgramBuilder *builder) :
-         NXSL_ValueManager(builder->m_values.getElementCount(), builder->m_identifiers.getElementCount()),
-         m_instructionSet(builder->m_instructionSet.size(), 256),
+         NXSL_ValueManager(16, 16),
+         m_code(make_shared<NXSL_ProgramCode>(builder->m_values.getElementCount(), builder->m_identifiers.getElementCount(), builder->m_instructionSet.size())),
          m_requiredModules(builder->m_requiredModules),
          m_importedFunctions(builder->m_importedFunctions),
          m_constants(this, Ownership::True),
@@ -1019,7 +1025,7 @@ NXSL_Program::NXSL_Program(NXSL_ProgramBuilder *builder) :
          m_metadata(builder->m_metadata)
 {
    for(int i = 0; i < builder->m_instructionSet.size(); i++)
-      m_instructionSet.addPlaceholder()->copyFrom(builder->m_instructionSet.get(i), this);
+      m_code->m_instructionSet.addPlaceholder()->copyFrom(builder->m_instructionSet.get(i), m_code.get());
    builder->m_constants.forEach(CopyConstantsCallback, &m_constants);
 }
 
@@ -1028,8 +1034,14 @@ NXSL_Program::NXSL_Program(NXSL_ProgramBuilder *builder) :
  */
 NXSL_Program::~NXSL_Program()
 {
-   for(int i = 0; i < m_instructionSet.size(); i++)
-      m_instructionSet.get(i)->dispose(this);
+}
+
+/**
+ * Get code size (number of instructions)
+ */
+uint32_t NXSL_Program::getCodeSize() const
+{
+   return static_cast<uint32_t>(m_code->m_instructionSet.size());
 }
 
 /**
@@ -1037,7 +1049,7 @@ NXSL_Program::~NXSL_Program()
  */
 bool NXSL_Program::isEmpty() const
 {
-   return m_instructionSet.isEmpty() || ((m_instructionSet.size() == 1) && (m_instructionSet.get(0)->m_opCode == OPCODE_RET_NULL));
+   return m_code->m_instructionSet.isEmpty() || ((m_code->m_instructionSet.size() == 1) && (m_code->m_instructionSet.get(0)->m_opCode == OPCODE_RET_NULL));
 }
 
 /**
@@ -1091,8 +1103,7 @@ StringList *NXSL_Program::getRequiredModules(bool withFlags) const
  */
 uint64_t NXSL_Program::getMemoryUsage() const
 {
-   uint64_t mem = NXSL_ValueManager::getMemoryUsage();
-   mem += m_instructionSet.size() * sizeof(NXSL_Instruction) + sizeof(m_instructionSet);
+   uint64_t mem = NXSL_ValueManager::getMemoryUsage() + m_code->getMemoryUsage();
    mem += m_requiredModules.size() * sizeof(NXSL_ModuleImport) + sizeof(m_requiredModules);
    mem += m_functions.size() * sizeof(NXSL_Function) + sizeof(m_functions);
    return mem;
@@ -1103,7 +1114,7 @@ uint64_t NXSL_Program::getMemoryUsage() const
  */
 void NXSL_Program::dump(FILE *fp) const
 {
-   NXSL_ProgramBuilder::dump(fp, m_instructionSet);
+   NXSL_ProgramBuilder::dump(fp, m_code->m_instructionSet);
 }
 
 /**
@@ -1117,16 +1128,16 @@ void NXSL_Program::serialize(ByteStream& s) const
    memset(&header, 0, sizeof(header));
    memcpy(header.magic, "NXSL", 4);
    header.version = NXSL_BIN_FORMAT_VERSION;
-   header.valueRegionSizeHint = htonl(static_cast<uint32_t>(m_values.getElementCount()));
-   header.identifierRegionSizeHint = htonl(static_cast<uint32_t>(m_identifiers.getElementCount()));
+   header.valueRegionSizeHint = htonl(static_cast<uint32_t>(m_code->getValueCount()));
+   header.identifierRegionSizeHint = htonl(static_cast<uint32_t>(m_code->getIdentifierCount()));
    s.write(&header, sizeof(header));
 
    // Serialize instructions
    header.codeSectionOffset = htonl((UINT32)s.pos());
    int i;
-   for(i = 0; i < m_instructionSet.size(); i++)
+   for(i = 0; i < m_code->m_instructionSet.size(); i++)
    {
-      NXSL_Instruction *instr = m_instructionSet.get(i);
+      NXSL_Instruction *instr = m_code->m_instructionSet.get(i);
       s.writeB(instr->m_opCode);
       s.writeB(instr->m_stackItems);
       s.writeB(instr->m_sourceLine);
@@ -1233,13 +1244,14 @@ NXSL_Program *NXSL_Program::load(ByteStream& s, TCHAR *errMsg, size_t errMsgSize
    header.identifierRegionSizeHint = ntohl(header.identifierRegionSizeHint);
 
    NXSL_Program *p = new NXSL_Program(MAX(header.valueRegionSizeHint, 4), MAX(header.identifierRegionSizeHint, 4));
+   NXSL_ProgramCode *code = p->m_code.get();
 
    // Load constants
    ObjectRefArray<NXSL_Value> constants(64, 64);
    s.seek(header.constSectionOffset);
    while(!s.eos() && (s.pos() < header.moduleSectionOffset))
    {
-      NXSL_Value *v = NXSL_Value::load(p, s);
+      NXSL_Value *v = NXSL_Value::load(code, s);
       if (v == nullptr)
       {
          _tcslcpy(errMsg, _T("Binary file read error (constants section)"), errMsgSize);
@@ -1255,7 +1267,9 @@ NXSL_Program *NXSL_Program::load(ByteStream& s, TCHAR *errMsg, size_t errMsgSize
       int16_t opcode = s.readInt16B();
       int16_t stackItems = s.readInt16B();
       int32_t line = s.readInt32B();
-      NXSL_Instruction *instr = p->m_instructionSet.addPlaceholder();
+      NXSL_Instruction *instr = code->m_instructionSet.addPlaceholder();
+      memset(instr, 0, sizeof(NXSL_Instruction));
+      instr->m_addr2 = INVALID_ADDRESS;
       instr->m_sourceLine = line;
       instr->m_opCode = opcode;
       instr->m_stackItems = stackItems;
@@ -1270,19 +1284,19 @@ NXSL_Program *NXSL_Program::load(ByteStream& s, TCHAR *errMsg, size_t errMsgSize
                NXSL_Value *v = constants.get(idx);
                if (v == nullptr)
                {
-                  _sntprintf(errMsg, errMsgSize, _T("Binary file read error (instruction %04X)"), p->m_instructionSet.size());
+                  _sntprintf(errMsg, errMsgSize, _T("Binary file read error (instruction %04X)"), code->m_instructionSet.size());
                   delete instr;
                   goto failure;
                }
-               instr->m_operand.m_constant = p->createValue(v);
+               instr->m_operand.m_constant = code->createValue(v);
             }
             break;
          case OP_TYPE_IDENTIFIER:
-            instr->m_operand.m_identifier = p->createIdentifier();
+            instr->m_operand.m_identifier = code->createIdentifier();
             instr->m_operand.m_identifier->length = s.readByte();
             if ((instr->m_operand.m_identifier->length == 0) || (instr->m_operand.m_identifier->length > MAX_IDENTIFIER_LENGTH))
             {
-               _sntprintf(errMsg, errMsgSize, _T("Binary file read error (instruction %04X)"), p->m_instructionSet.size());
+               _sntprintf(errMsg, errMsgSize, _T("Binary file read error (instruction %04X)"), code->m_instructionSet.size());
                delete instr;
                goto failure;
             }
@@ -1340,13 +1354,13 @@ NXSL_Program *NXSL_Program::load(ByteStream& s, TCHAR *errMsg, size_t errMsgSize
    }
 
    for(int i = 0; i < constants.size(); i++)
-      p->destroyValue(constants.get(i));
+      code->destroyValue(constants.get(i));
 
    return p;
 
 failure:
    for(int i = 0; i < constants.size(); i++)
-      p->destroyValue(constants.get(i));
+      code->destroyValue(constants.get(i));
 
    delete p;
    return nullptr;

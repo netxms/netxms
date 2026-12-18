@@ -1238,11 +1238,14 @@ public:
  */
 #define MAX_SPARE_VARIABLE_SYSTEMS  16
 
+class NXSL_ProgramCode;
+
 /**
  * NXSL module information
  */
 struct NXSL_Module
 {
+   shared_ptr<NXSL_ProgramCode> m_code;   // Owner of identifiers and constants used by module's instructions (not set for external module)
    TCHAR m_name[MAX_IDENTIFIER_LENGTH];
    uint32_t m_codeStart;
    int m_codeSize;
@@ -1274,7 +1277,7 @@ class LIBNXSL_EXPORTABLE NXSL_Program : public NXSL_ValueManager
    friend class NXSL_VM;
 
 private:
-   StructArray<NXSL_Instruction> m_instructionSet;
+   shared_ptr<NXSL_ProgramCode> m_code;   // Shared with VMs created from this program, so they can outlive it
    StructArray<NXSL_ModuleImport> m_requiredModules;
    StructArray<NXSL_FunctionImport> m_importedFunctions;
    NXSL_ValueHashMap<NXSL_Identifier> m_constants;
@@ -1286,7 +1289,7 @@ public:
    NXSL_Program(NXSL_ProgramBuilder *builder);
    ~NXSL_Program();
 
-   uint32_t getCodeSize() const { return m_instructionSet.size(); }
+   uint32_t getCodeSize() const;
    bool isEmpty() const;
    StringList *getRequiredModules(bool withFlags = false) const;
    const TCHAR *getMetadataEntry(const TCHAR *key) const { return m_metadata.get(key); }
@@ -1448,7 +1451,9 @@ protected:
    NXSL_VM *m_registryNext;   // Next and previous VM in list of all VMs
    NXSL_VM *m_registryPrev;
 
+   shared_ptr<NXSL_ProgramCode> m_code;         // Owner of identifiers and constants used by instructions of main program
    StructArray<NXSL_Instruction> m_instructionSet;
+   ObjectRefArray<NXSL_Value> m_constantCopies; // Copies of shared constants used by instructions executed so far
    uint32_t m_cp;
    std::atomic<int32_t> m_stopFlag;  // Non-zero if stop was requested (can be set from any thread)
    Condition m_stopCondition;
@@ -1519,6 +1524,8 @@ protected:
 	NXSL_Variable *createVariable(const NXSL_Identifier& name);
 	bool isDefinedConstant(const NXSL_Identifier& name);
 
+   NXSL_Value *getConstantOperand(NXSL_Instruction *instruction);
+   void releaseCode();
    void relocateCode(uint32_t startOffset, uint32_t len, uint32_t shift);
    uint32_t getFunctionAddress(const NXSL_Identifier& name);
    const NXSL_ExtFunction *findExternalFunction(const NXSL_Identifier& name);

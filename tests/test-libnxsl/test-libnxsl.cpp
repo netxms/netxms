@@ -991,6 +991,177 @@ static void TestRegexpInMultipleThreads()
 }
 
 /**
+ * Text constant used in test of program code shared by multiple VMs (should not fit into internal buffer of value object)
+ */
+#define SHARED_CODE_TEST_TEXT "text constant that is long enough to be kept in memory block allocated separately from value object"
+
+/**
+ * Script for test of program code shared by multiple VMs. Changes values that were set from constants
+ * and converts numeric constants to strings. Returns value calculated by function GetSharedCodeTestResult.
+ */
+static const char *s_sharedCodeScript =
+   "import SharedCodeTest;\n"
+   "total = 0;\n"
+   "for(i = 0; i < 3; i++)\n"
+   "{\n"
+   "   text = \"" SHARED_CODE_TEST_TEXT "\";\n"
+   "   text .= $1;\n"
+   "   number = 0.5;\n"
+   "   number += $1;\n"
+   "   switch(number)\n"
+   "   {\n"
+   "      case 1.5: total += 1000; break;\n"
+   "      case 2.5: total += 2000; break;\n"
+   "      case 3.5 ... 4.5: total += $1 * 1000; break;\n"
+   "   }\n"
+   "   switch(\"key\" .. $1)\n"
+   "   {\n"
+   "      case \"key1\": total += 100; break;\n"
+   "      case \"key2\": total += 200; break;\n"
+   "      default: total += $1 * 100; break;\n"
+   "   }\n"
+   "   if ((2.25 .. \"\") like \"2.25*\")\n"
+   "      total += text.length + SharedCodeTest::calculate($1);\n"
+   "}\n"
+   "return total;\n";
+
+/**
+ * Get expected result of script for test of program code shared by multiple VMs
+ */
+static int32_t GetSharedCodeTestResult(int32_t argument)
+{
+   return (argument * 1100 + static_cast<int32_t>(strlen(SHARED_CODE_TEST_TEXT)) + 1 + 16) * 3;
+}
+
+/**
+ * Add script imported by script for test of program code shared by multiple VMs
+ */
+static void AddSharedCodeTestModule(NXSL_Library *library)
+{
+   AddLibraryScript(library, 1, _T("SharedCodeTest"),
+      _T("function calculate(x) { s = \"module constant\"; s .= x; return ((0.25 .. \"\") like \"0.25*\") ? s.length : -1000; }\n"));
+}
+
+/**
+ * Create VM for test of program code shared by multiple VMs
+ */
+static NXSL_VM *CreateSharedCodeTestVM(NXSL_Library *library)
+{
+   NXSL_Environment *env = new NXSL_Environment();
+   env->setLibrary(library);
+   return new NXSL_VM(env);
+}
+
+/**
+ * Run script for test of program code shared by multiple VMs and check result
+ */
+static bool RunSharedCodeTestVM(NXSL_VM *vm, int32_t argument)
+{
+   NXSL_Value *v = vm->createValue(argument);
+   return vm->run(1, &v) && (vm->getResult() != nullptr) && (vm->getResult()->getValueAsInt32() == GetSharedCodeTestResult(argument));
+}
+
+/**
+ * Data for thread in test of program code shared by multiple VMs
+ */
+struct SharedCodeTestData
+{
+   NXSL_Library *library;
+   const NXSL_Program *program;
+   int32_t threadNumber;
+   std::atomic<int32_t> failures;
+};
+
+/**
+ * Thread that runs same program as other threads, each time in new VM
+ */
+static void SharedCodeUserThread(SharedCodeTestData *data)
+{
+   for(int i = 0; i < 200; i++)
+   {
+      NXSL_VM *vm = CreateSharedCodeTestVM(data->library);
+      if (!vm->load(data->program) || !RunSharedCodeTestVM(vm, data->threadNumber))
+         data->failures++;
+      delete vm;
+   }
+}
+
+/**
+ * Test program code shared by multiple VMs
+ */
+static void TestSharedCode()
+{
+   NXSL_Library library;
+   AddSharedCodeTestModule(&library);
+
+   NXSL_Environment env;
+   NXSL_CompilationDiagnostic diag;
+   NXSL_Program *program = NXSLCompile(s_sharedCodeScript, &env, &diag);
+   AssertNotNull(program);
+
+   StartTest(_T("Shared program code - multiple threads"));
+   SharedCodeTestData data[4];
+   THREAD threads[4];
+   for(int i = 0; i < 4; i++)
+   {
+      data[i].library = &library;
+      data[i].program = program;
+      data[i].threadNumber = i + 1;
+      data[i].failures = 0;
+      threads[i] = ThreadCreateEx(SharedCodeUserThread, &data[i]);
+   }
+   for(int i = 0; i < 4; i++)
+   {
+      ThreadJoin(threads[i]);
+      AssertEquals(data[i].failures.load(), 0);
+   }
+   EndTest();
+
+   StartTest(_T("Shared program code - program is deleted before VM"));
+   NXSL_VM *vms[4];
+   for(int i = 0; i < 4; i++)
+   {
+      vms[i] = CreateSharedCodeTestVM(&library);
+      AssertTrue(vms[i]->load(program));
+   }
+   AssertTrue(RunSharedCodeTestVM(vms[0], 1));
+   AssertTrue(RunSharedCodeTestVM(vms[1], 2));
+   delete program;
+   library.deleteScript(1);
+   AssertTrue(RunSharedCodeTestVM(vms[0], 3));
+   delete vms[0];
+   AssertTrue(RunSharedCodeTestVM(vms[1], 4));
+   AssertTrue(RunSharedCodeTestVM(vms[2], 1));
+   delete vms[2];
+   AssertTrue(RunSharedCodeTestVM(vms[3], 2));
+   delete vms[3];
+   EndTest();
+
+   // Result of previous run and global variable refer to constants of replaced program
+   StartTest(_T("Shared program code - load another program into VM"));
+   program = NXSLCompile("value = \"text\"; list = [value, \"" SHARED_CODE_TEST_TEXT "\"]; return list;", &env, &diag);
+   AssertNotNull(program);
+   AssertTrue(vms[1]->load(program));
+   delete program;
+   AssertTrue(vms[1]->run());
+   AssertTrue(vms[1]->getResult()->isArray());
+   vms[1]->setGlobalVariable("previous", vms[1]->createValue(vms[1]->getResult()));
+
+   StringBuffer expectedResult(_T("text:"));
+   expectedResult.appendUtf8String(SHARED_CODE_TEST_TEXT);
+   program = NXSLCompile("return previous[0] .. \":\" .. previous[1];", &env, &diag);
+   AssertNotNull(program);
+   AssertTrue(vms[1]->load(program));
+   delete program;
+   AssertTrue(vms[1]->run());
+   AssertEquals(vms[1]->getResult()->getValueAsCString(), expectedResult);
+   AssertTrue(vms[1]->run());
+   AssertEquals(vms[1]->getResult()->getValueAsCString(), expectedResult);
+   delete vms[1];
+   EndTest();
+}
+
+/**
  * Number of variables in variable system test (should be well above number of variables
  * that variable system keeps within the object and searches sequentially)
  */
@@ -1458,6 +1629,7 @@ int main(int argc, char *argv[])
    TestLibrary();
    TestLibraryConcurrentAccess();
    TestRegexpInMultipleThreads();
+   TestSharedCode();
    TestVariableSystem();
    TestLocalVariables();
    TestGlobalVariablesAndConstants();
