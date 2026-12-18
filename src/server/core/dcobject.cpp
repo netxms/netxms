@@ -85,7 +85,7 @@ CodeLookupElement g_dciPollingScheduleTypeNames[] =
 };
 CodeLookupElement g_dciRetentionTypeNames[] =
 {
-   { DC_RETENTION_DEFAULT, L"default" }, { DC_RETENTION_CUSTOM, L"custom" },
+   { DC_RETENTION_POLICY, L"policy" }, { DC_RETENTION_CUSTOM, L"custom" },
    { DC_RETENTION_NONE, L"none" }, { 0, nullptr }
 };
 CodeLookupElement g_dciInstanceDiscoveryMethodNames[] =
@@ -131,7 +131,6 @@ CodeLookupElement g_dctColumnAggregationNames[] =
 /**
  * Default retention time for collected data
  */
-int __EXPORT DCObject::m_defaultRetentionTime = 40;
 
 /**
  * Default data collection polling interval
@@ -157,6 +156,27 @@ DCObjectStorageClass DCObject::storageClassFromRetentionTime(int retentionTime)
 }
 
 /**
+ * Resolve retention policy reference from imported JSON by name ("retentionPolicy"). Returns default policy and logs
+ * a warning when policy does not exist.
+ */
+static uint32_t ResolveImportedRetentionPolicyId(json_t *json, ImportContext *context)
+{
+   String name = json_object_get_string(json, "retentionPolicy", L"");
+   if (name.isEmpty())
+      return DEFAULT_RETENTION_POLICY_ID;
+
+   uint32_t id = FindRetentionPolicyByName(name);
+   if (id == 0)
+   {
+      context->log(NXLOG_WARNING, L"ImportConfigFromJson()",
+         L"Retention policy \"%s\" referenced by data collection item \"%s\" not found - default retention policy used",
+         name.cstr(), json_object_get_string(json, "description", L"").cstr());
+      return DEFAULT_RETENTION_POLICY_ID;
+   }
+   return id;
+}
+
+/**
  * Get name of storage class
  */
 const wchar_t *DCObject::getStorageClassName(DCObjectStorageClass storageClass)
@@ -179,8 +199,9 @@ DCObject::DCObject(const shared_ptr<DataCollectionOwner>& owner) : m_owner(owner
 	m_scheduledForDeletion = 0;
 	m_pollingScheduleType = DC_POLLING_SCHEDULE_DEFAULT;
    m_pollingInterval = 0;
-   m_retentionType = DC_RETENTION_DEFAULT;
+   m_retentionType = DC_RETENTION_POLICY;
    m_retentionTime = 0;
+   m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
    m_source = DS_INTERNAL;
    m_status = ITEM_STATUS_NOT_SUPPORTED;
    m_lastPollTime = Timestamp::fromMilliseconds(0);
@@ -230,6 +251,7 @@ DCObject::DCObject(const DCObject *src, bool shadowCopy) :
    m_pollingInterval = src->m_pollingInterval;
    m_retentionType = src->m_retentionType;
    m_retentionTime = src->m_retentionTime;
+   m_retentionPolicyId = src->m_retentionPolicyId;
    m_source = src->m_source;
    m_status = src->m_status;
    m_lastPollTime = shadowCopy ? src->m_lastPollTime : Timestamp::fromMilliseconds(0);
@@ -275,6 +297,7 @@ DCObject::DCObject(uint32_t id, const TCHAR *name, int source, BYTE scheduleType
    m_source = source;
    m_pollingScheduleType = scheduleType;
    m_retentionType = retentionType;
+   m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
    m_status = ITEM_STATUS_ACTIVE;
    m_busy = 0;
    m_scheduledForDeletion = 0;
@@ -340,10 +363,11 @@ DCObject::DCObject(ConfigEntry *config, const shared_ptr<DataCollectionOwner>& o
    }
    else
    {
-      m_retentionType = (m_retentionTimeSrc.isEmpty() || !_tcscmp(m_retentionTimeSrc, _T("0"))) ? DC_RETENTION_DEFAULT : DC_RETENTION_CUSTOM;
+      m_retentionType = (m_retentionTimeSrc.isEmpty() || !_tcscmp(m_retentionTimeSrc, _T("0"))) ? DC_RETENTION_POLICY : DC_RETENTION_CUSTOM;
       if (m_flags & 0x200) // for compatibility with old format
          m_retentionType = DC_RETENTION_NONE;
    }
+   m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
    m_status = config->getSubEntryValueAsBoolean(_T("isDisabled")) ? ITEM_STATUS_DISABLED : ITEM_STATUS_ACTIVE;
    m_busy = 0;
    m_scheduledForDeletion = 0;
@@ -440,7 +464,8 @@ DCObject::DCObject(json_t *json, const shared_ptr<DataCollectionOwner>& owner, I
    m_pollingIntervalSrc = json_object_get_string(json, "interval", _T(""));
    m_pollingScheduleType = json_object_get_int32(json, "scheduleType", (m_pollingIntervalSrc.isEmpty() || !_tcscmp(m_pollingIntervalSrc, _T("0"))) ? DC_POLLING_SCHEDULE_DEFAULT : DC_POLLING_SCHEDULE_CUSTOM);
    m_retentionTimeSrc = json_object_get_string(json, "retention", _T(""));
-   m_retentionType = json_object_get_int32(json, "retentionType", (m_retentionTimeSrc.isEmpty() || !_tcscmp(m_retentionTimeSrc, _T("0"))) ? DC_RETENTION_DEFAULT : DC_RETENTION_CUSTOM);
+   m_retentionType = json_object_get_int32(json, "retentionType", (m_retentionTimeSrc.isEmpty() || !_tcscmp(m_retentionTimeSrc, _T("0"))) ? DC_RETENTION_POLICY : DC_RETENTION_CUSTOM);
+   m_retentionPolicyId = (m_retentionType == DC_RETENTION_POLICY) ? ResolveImportedRetentionPolicyId(json, context) : DEFAULT_RETENTION_POLICY_ID;
    m_status = json_object_get_int32(json, "isDisabled") ? ITEM_STATUS_DISABLED : ITEM_STATUS_ACTIVE;
    m_busy = 0;
    m_scheduledForDeletion = 0;
@@ -809,10 +834,45 @@ void DCObject::setPollingInterval(const TCHAR *interval)
 void DCObject::setRetentionType(BYTE retentionType)
 {
    lock();
+   DCObjectStorageClass oldStorageClass = getStorageClass();
    m_retentionType = retentionType;
    if (m_retentionType != DC_RETENTION_CUSTOM)
       m_retentionTimeSrc.reset();
+   updateTimeIntervalsInternal();
+   queueStorageClassMigration(oldStorageClass);
    unlock();
+}
+
+/**
+ * Update retention policy
+ */
+void DCObject::setRetentionPolicyId(uint32_t policyId)
+{
+   lock();
+   DCObjectStorageClass oldStorageClass = getStorageClass();
+   m_retentionPolicyId = policyId;
+   updateTimeIntervalsInternal();
+   queueStorageClassMigration(oldStorageClass);
+   unlock();
+}
+
+/**
+ * Re-read retention values from given policy after it was changed or deleted. Returns true if DCI was moved to default policy.
+ */
+bool DCObject::reapplyRetentionPolicy(uint32_t policyId)
+{
+   lock();
+   if ((m_retentionPolicyId != policyId) || (m_retentionType == DC_RETENTION_CUSTOM))
+   {
+      unlock();
+      return false;
+   }
+   DCObjectStorageClass oldStorageClass = getStorageClass();
+   updateRetentionFromPolicy();
+   queueStorageClassMigration(oldStorageClass);
+   bool moved = (m_retentionPolicyId != policyId);
+   unlock();
+   return moved;
 }
 
 /**
@@ -821,8 +881,10 @@ void DCObject::setRetentionType(BYTE retentionType)
 void DCObject::setRetention(const TCHAR *retention)
 {
    lock();
+   DCObjectStorageClass oldStorageClass = getStorageClass();
    m_retentionTimeSrc = retention;
    updateTimeIntervalsInternal();
+   queueStorageClassMigration(oldStorageClass);
    unlock();
 }
 
@@ -1027,6 +1089,7 @@ void DCObject::createMessage(NXCPMessage *msg)
    msg->setField(VID_POLLING_INTERVAL, m_pollingIntervalSrc);
    msg->setField(VID_RETENTION_TYPE, static_cast<int16_t>(m_retentionType));
    msg->setField(VID_RETENTION_TIME, m_retentionTimeSrc);
+   msg->setField(VID_RETENTION_POLICY_ID, m_retentionPolicyId);
    msg->setField(VID_DCI_SOURCE_TYPE, static_cast<uint16_t>(m_source));
    msg->setField(VID_DCI_STATUS, static_cast<uint16_t>(m_status));
 	msg->setField(VID_RESOURCE_ID, m_resourceId);
@@ -1105,23 +1168,9 @@ void DCObject::updateFromMessage(const NXCPMessage& msg)
    {
       m_retentionTimeSrc.reset();
    }
+   m_retentionPolicyId = msg.getFieldAsUInt32(VID_RETENTION_POLICY_ID);
    updateTimeIntervalsInternal();
-
-   // Check if storage class changed (only for TimescaleDB with single table mode)
-   // Skip migration for template items - templates do not collect data
-   // Skip migration if instance discovery method is configured - instance discovery DCIs do not collect data
-   if ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA) && (m_instanceDiscoveryMethod == IDM_NONE))
-   {
-      auto owner = m_owner.lock();
-      if ((owner != nullptr) && owner->isDataCollectionTarget())
-      {
-         DCObjectStorageClass newStorageClass = getStorageClass();
-         if (oldStorageClass != newStorageClass)
-         {
-            QueueStorageClassMigration(m_id, (getType() == DCO_TYPE_ITEM) ? 'I' : 'T', oldStorageClass, newStorageClass);
-         }
-      }
-   }
+   queueStorageClassMigration(oldStorageClass);
 
    TCHAR *tmp = msg.getFieldAsString(VID_TRANSFORMATION_SCRIPT);
    setTransformationScriptInternal(tmp);
@@ -1314,17 +1363,9 @@ void DCObject::updateFromTemplate(DCObject *src)
    m_pollingIntervalSrc = src->m_pollingIntervalSrc;
    m_retentionType = src->m_retentionType;
    m_retentionTimeSrc = src->m_retentionTimeSrc;
+   m_retentionPolicyId = src->m_retentionPolicyId;
    updateTimeIntervalsInternal();
-
-   // Check if storage class changed (only for TimescaleDB with single table mode)
-   if ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA) && (m_instanceDiscoveryMethod == IDM_NONE))
-   {
-      DCObjectStorageClass newStorageClass = getStorageClass();
-      if (oldStorageClass != newStorageClass)
-      {
-         QueueStorageClassMigration(m_id, (getType() == DCO_TYPE_ITEM) ? 'I' : 'T', oldStorageClass, newStorageClass);
-      }
-   }
+   queueStorageClassMigration(oldStorageClass);
 
    m_source = src->m_source;
    m_flags = src->m_flags & ~DCF_TEMPLATE_OVERRIDE;   // override flag is meaningful only on target side
@@ -1491,10 +1532,11 @@ void DCObject::updateFromImport(ConfigEntry *config, bool nxslV5, ImportContext 
    }
    else
    {
-      m_retentionType = (m_retentionTimeSrc.isEmpty() || !_tcscmp(m_retentionTimeSrc, _T("0"))) ? DC_RETENTION_DEFAULT : DC_RETENTION_CUSTOM;
+      m_retentionType = (m_retentionTimeSrc.isEmpty() || !_tcscmp(m_retentionTimeSrc, _T("0"))) ? DC_RETENTION_POLICY : DC_RETENTION_CUSTOM;
       if (m_flags & 0x200) // for compatibility with old format
          m_retentionType = DC_RETENTION_NONE;
    }
+   m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
 
    updateTimeIntervalsInternal();
 
@@ -1807,18 +1849,61 @@ void DCObject::setInstanceFilter(const TCHAR *script)
 }
 
 /**
+ * Take raw data retention time from DCI's retention policy, switching to default policy if it does not exist
+ */
+void DCObject::updateRetentionFromPolicy()
+{
+   m_retentionTime = GetRetentionPolicyValue(m_retentionPolicyId, RetentionPolicyValue::RAW_DATA);
+   if (m_retentionTime == 0)
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_CONFIG, 4, L"DCObject::updateRetentionFromPolicy(%s [%u]): retention policy [%u] does not exist, using default policy",
+               m_name.cstr(), m_id, m_retentionPolicyId);
+      m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
+      m_retentionTime = GetRetentionPolicyValue(DEFAULT_RETENTION_POLICY_ID, RetentionPolicyValue::RAW_DATA);
+   }
+}
+
+/**
+ * Queue migration of collected data if storage class has changed (TimescaleDB with single table only). Templates and
+ * instance discovery prototypes do not collect data.
+ */
+void DCObject::queueStorageClassMigration(DCObjectStorageClass oldStorageClass)
+{
+   if ((g_dbSyntax != DB_SYNTAX_TSDB) || !(g_flags & AF_SINGLE_TABLE_PERF_DATA) || (m_instanceDiscoveryMethod != IDM_NONE))
+      return;
+
+   DCObjectStorageClass newStorageClass = getStorageClass();
+   if (oldStorageClass == newStorageClass)
+      return;
+
+   auto owner = m_owner.lock();
+   if ((owner != nullptr) && owner->isDataCollectionTarget())
+      QueueStorageClassMigration(m_id, (getType() == DCO_TYPE_ITEM) ? 'I' : 'T', oldStorageClass, newStorageClass);
+}
+
+/**
  * Update time intervals (polling and retention) from sources
  */
 void DCObject::updateTimeIntervalsInternal()
 {
-   if (!m_retentionTimeSrc.isEmpty())
+   if (m_retentionType == DC_RETENTION_CUSTOM)
    {
-      StringBuffer exp = m_owner.lock()->expandText(m_retentionTimeSrc, nullptr, nullptr, createDescriptorInternal(), nullptr, nullptr, m_instanceName, nullptr, nullptr);
-      m_retentionTime = _tcstol(exp, nullptr, 10);
+      m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
+      if (!m_retentionTimeSrc.isEmpty())
+      {
+         StringBuffer exp = m_owner.lock()->expandText(m_retentionTimeSrc, nullptr, nullptr, createDescriptorInternal(), nullptr, nullptr, m_instanceName, nullptr, nullptr);
+         m_retentionTime = wcstol(exp, nullptr, 10);
+      }
+      else
+      {
+         m_retentionTime = 0;
+      }
    }
    else
    {
-      m_retentionTime = 0;
+      if (m_retentionType == DC_RETENTION_NONE)
+         m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
+      updateRetentionFromPolicy();
    }
 
    if (!m_pollingIntervalSrc.isEmpty())
@@ -1874,8 +1959,9 @@ json_t *DCObject::toJson()
    json_object_set_new(root, "lastPollTime", m_lastPollTime.asJson());
    json_object_set_new(root, "pollingScheduleType", json_string_w(CodeToText(m_pollingScheduleType, g_dciPollingScheduleTypeNames, L"default")));
    json_object_set_new(root, "pollingInterval", json_string_w(m_pollingIntervalSrc));
-   json_object_set_new(root, "retentionType", json_string_w(CodeToText(m_retentionType, g_dciRetentionTypeNames, L"default")));
+   json_object_set_new(root, "retentionType", json_string_w(CodeToText(m_retentionType, g_dciRetentionTypeNames, L"policy")));
    json_object_set_new(root, "retentionTime", json_string_w(m_retentionTimeSrc));
+   json_object_set_new(root, "retentionPolicyId", json_integer(m_retentionPolicyId));
    json_object_set_new(root, "origin", json_string_w(CodeToText(m_source, g_dciOriginNames, L"unknown")));
    json_object_set_new(root, "status", json_string_w(CodeToText(m_status, g_dciStatusNames, L"active")));
    json_object_set_new(root, "busy", json_integer(m_busy));
@@ -2024,19 +2110,23 @@ uint32_t DCObject::updateFromJSON(json_t *json, bool create)
    {
       m_retentionTimeSrc.reset();
    }
-   updateTimeIntervalsInternal();
-
-   // Check if storage class changed (TimescaleDB single table mode); skip for instance discovery DCIs
-   if ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA) && (m_instanceDiscoveryMethod == IDM_NONE))
+   uint32_t retentionPolicyId = m_retentionPolicyId;
+   if (!json_object_update_integer(json, "retentionPolicyId", &retentionPolicyId))
    {
-      auto owner = m_owner.lock();
-      if ((owner != nullptr) && owner->isDataCollectionTarget())
-      {
-         DCObjectStorageClass newStorageClass = getStorageClass();
-         if (oldStorageClass != newStorageClass)
-            QueueStorageClassMigration(m_id, (getType() == DCO_TYPE_ITEM) ? 'I' : 'T', oldStorageClass, newStorageClass);
-      }
+      unlock();
+      return RCC_INVALID_ARGUMENT;
    }
+   if ((m_retentionType == DC_RETENTION_POLICY) && (retentionPolicyId != m_retentionPolicyId))
+   {
+      if (!IsRetentionPolicyExist(retentionPolicyId))
+      {
+         unlock();
+         return RCC_INVALID_RETENTION_POLICY_ID;
+      }
+      m_retentionPolicyId = retentionPolicyId;
+   }
+   updateTimeIntervalsInternal();
+   queueStorageClassMigration(oldStorageClass);
 
    value = json_object_get(json, "transformationScript");
    if (value != nullptr)
@@ -2364,6 +2454,11 @@ SharedString DCObject::getAttribute(const TCHAR *attribute) const
    {
       value = String::toString(m_retentionTime);
    }
+   else if (!wcsicmp(attribute, L"retentionPolicy"))
+   {
+      unique_ptr<RetentionPolicy> policy = (m_retentionType == DC_RETENTION_POLICY) ? FindRetentionPolicyById(m_retentionPolicyId) : unique_ptr<RetentionPolicy>();
+      value = (policy != nullptr) ? policy->getName() : L"";
+   }
    else if (!_tcsicmp(attribute, _T("sourceNode")))
    {
       shared_ptr<DataCollectionOwner> owner = m_owner.lock();
@@ -2411,6 +2506,9 @@ DCObjectInfo::DCObjectInfo(const DCObject& object) : m_pollingSchedules(object.g
    m_errorCount = object.m_errorCount;
    m_pollingInterval = object.getEffectivePollingInterval();
    m_pollingScheduleType = object.m_pollingScheduleType;
+   m_retentionTime = object.getEffectiveRetentionTime();
+   m_retentionType = object.m_retentionType;
+   m_retentionPolicyId = object.m_retentionPolicyId;
    m_lastPollTime = object.m_lastPollTime;
    m_lastCollectionTime = object.m_lastValueTimestamp;
    m_hasActiveThreshold = false;
@@ -2456,6 +2554,9 @@ DCObjectInfo::DCObjectInfo(const NXCPMessage& msg, const DCObject *object) : m_p
    m_status = msg.getFieldAsInt16(VID_DCI_STATUS);
    m_pollingInterval = (object != nullptr) ? object->getEffectivePollingInterval() : 0;
    m_pollingScheduleType = (object != nullptr) ? object->getPollingScheduleType() : 0;
+   m_retentionTime = (object != nullptr) ? object->getEffectiveRetentionTime() : 0;
+   m_retentionType = (object != nullptr) ? object->getRetentionType() : DC_RETENTION_POLICY;
+   m_retentionPolicyId = (object != nullptr) ? object->getRetentionPolicyId() : DEFAULT_RETENTION_POLICY_ID;
    m_errorCount = (object != nullptr) ? object->getErrorCount() : 0;
    m_lastPollTime = (object != nullptr) ? object->getLastPollTime() : Timestamp::fromMilliseconds(0);
    m_lastCollectionTime = (object != nullptr) ? object->getLastValueTimestamp() : Timestamp::fromMilliseconds(0);
@@ -2531,10 +2632,11 @@ void DCObject::updateFromImport(json_t *json, ImportContext *context)
    }
    else
    {
-      m_retentionType = (m_retentionTimeSrc.isEmpty() || !wcscmp(m_retentionTimeSrc, L"0")) ? DC_RETENTION_DEFAULT : DC_RETENTION_CUSTOM;
+      m_retentionType = (m_retentionTimeSrc.isEmpty() || !wcscmp(m_retentionTimeSrc, L"0")) ? DC_RETENTION_POLICY : DC_RETENTION_CUSTOM;
       if (m_flags & 0x200) // for compatibility with old format
          m_retentionType = DC_RETENTION_NONE;
    }
+   m_retentionPolicyId = (m_retentionType == DC_RETENTION_POLICY) ? ResolveImportedRetentionPolicyId(json, context) : DEFAULT_RETENTION_POLICY_ID;
 
    updateTimeIntervalsInternal();
 

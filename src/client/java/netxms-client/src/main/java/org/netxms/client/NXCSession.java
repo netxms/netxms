@@ -152,6 +152,7 @@ import org.netxms.client.datacollection.GraphFolder;
 import org.netxms.client.datacollection.InterfaceTrafficDcis;
 import org.netxms.client.datacollection.NetconfQueryDefinition;
 import org.netxms.client.datacollection.PerfTabDci;
+import org.netxms.client.datacollection.RetentionPolicy;
 import org.netxms.client.datacollection.ReconciliationStatus;
 import org.netxms.client.datacollection.RemoteChangeListener;
 import org.netxms.client.datacollection.SimpleDciValue;
@@ -342,6 +343,7 @@ public class NXCSession
    public static final int CFG_IMPORT_REPLACE_MAPPING_TABLES            = 0x00008000;
    public static final int CFG_IMPORT_REPLACE_OTEL_LOG_PARSERS          = 0x00010000;
    public static final int CFG_IMPORT_REPLACE_NETCONF_QUERIES           = 0x00020000;
+   public static final int CFG_IMPORT_REPLACE_RETENTION_POLICIES        = 0x00040000;
    public static final int CFG_IMPORT_IGNORE_MISSING_EPP_ACTIONS        = 0x00100000;
    public static final int CFG_IMPORT_IGNORE_MISSING_EPP_EVENTS         = 0x00200000;
 
@@ -460,7 +462,6 @@ public class NXCSession
    private String dateFormat;
    private String timeFormat;
    private String shortTimeFormat;
-   private int defaultDciRetentionTime;
    private int defaultDciPollingInterval;
    private int templateRemovalGracePeriod;
    private boolean strictAlarmStatusFlow;
@@ -509,6 +510,10 @@ public class NXCSession
    // Alarm categories
    private Map<Long, AlarmCategory> alarmCategories = new HashMap<Long, AlarmCategory>();
    private boolean alarmCategoriesSynchronized = false;
+
+   // DCI retention policies
+   private Map<Integer, RetentionPolicy> retentionPolicies = new HashMap<Integer, RetentionPolicy>();
+   private boolean retentionPoliciesSynchronized = false;
 
    // Message of the day
    private String messageOfTheDay;
@@ -1117,6 +1122,19 @@ public class NXCSession
                break;
             case SessionNotification.OBJECT_RIGHTS_CHANGED:
                acceptObjectRightsGeneration(data);
+               break;
+            case SessionNotification.DCI_RETENTION_POLICY_CHANGED:
+               if (retentionPoliciesSynchronized)
+               {
+                  resyncRetentionPolicies(code, data);
+                  return;  // notification is sent after cache update
+               }
+               break;
+            case SessionNotification.DCI_RETENTION_POLICY_DELETED:
+               synchronized(retentionPolicies)
+               {
+                  retentionPolicies.remove((int)data);
+               }
                break;
          }
 
@@ -2917,10 +2935,6 @@ public class NXCSession
       if (defaultDciPollingInterval == 0)
          defaultDciPollingInterval = 60;
 
-      defaultDciRetentionTime = response.getFieldAsInt32(NXCPCodes.VID_RETENTION_TIME);
-      if (defaultDciRetentionTime == 0)
-         defaultDciRetentionTime = 30;
-
       templateRemovalGracePeriod = response.getFieldAsInt32(NXCPCodes.VID_TEMPLATE_REMOVAL_GP);
 
       minViewRefreshInterval = response.getFieldAsInt32(NXCPCodes.VID_VIEW_REFRESH_INTERVAL);
@@ -3281,6 +3295,7 @@ public class NXCSession
       userDatabase.clear();
       userDatabaseGUID.clear();
       alarmCategories.clear();
+      retentionPolicies.clear();
       tcpProxies.clear();
 
       if (ouiCache != null)
@@ -14746,13 +14761,134 @@ public class NXCSession
    }
 
    /**
-    * Get the default DCI retention time
+    * Get list of DCI retention policies.
     *
-    * @return the default DCI retention time in days
+    * @return list of retention policies
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
     */
-   public final int getDefaultDciRetentionTime()
+   public List<RetentionPolicy> getRetentionPolicies() throws IOException, NXCException
    {
-      return defaultDciRetentionTime;
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_LIST_DCI_RETENTION_POLICIES);
+      sendMessage(msg);
+      final NXCPMessage response = waitForRCC(msg.getMessageId());
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      final List<RetentionPolicy> list = new ArrayList<RetentionPolicy>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 10)
+         list.add(new RetentionPolicy(response, fieldId));
+      return list;
+   }
+
+   /**
+    * Create (policy ID 0) or modify DCI retention policy.
+    *
+    * @param policy retention policy
+    * @return ID of created or modified policy
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public int modifyRetentionPolicy(RetentionPolicy policy) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_UPDATE_DCI_RETENTION_POLICY);
+      policy.fillMessage(msg);
+      sendMessage(msg);
+      return waitForRCC(msg.getMessageId()).getFieldAsInt32(NXCPCodes.VID_RETENTION_POLICY_ID);
+   }
+
+   /**
+    * Delete DCI retention policy.
+    *
+    * @param id policy ID
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void deleteRetentionPolicy(int id) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_DELETE_DCI_RETENTION_POLICY);
+      msg.setFieldUInt32(NXCPCodes.VID_RETENTION_POLICY_ID, id);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
+    * Synchronize local copy of DCI retention policies with server. Local copy is updated on policy change notifications
+    * after first synchronization.
+    *
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void syncRetentionPolicies() throws IOException, NXCException
+   {
+      List<RetentionPolicy> policies = getRetentionPolicies();
+      synchronized(retentionPolicies)
+      {
+         retentionPolicies.clear();
+         for(RetentionPolicy p : policies)
+            retentionPolicies.put(p.getId(), p);
+         retentionPoliciesSynchronized = true;
+      }
+   }
+
+   /**
+    * Synchronize retention policies in background and send given notification when done.
+    *
+    * @param code notification code
+    * @param data notification data
+    */
+   private void resyncRetentionPolicies(final int code, final long data)
+   {
+      new Thread(() -> {
+         try
+         {
+            syncRetentionPolicies();
+         }
+         catch(Exception e)
+         {
+            logger.error("Cannot synchronize DCI retention policies", e);
+         }
+         sendNotification(new SessionNotification(code, data));
+      }, "RetentionPolicySync").start();
+   }
+
+   /**
+    * Check if DCI retention policies are synchronized.
+    *
+    * @return true if DCI retention policies are synchronized
+    */
+   public boolean isRetentionPoliciesSynchronized()
+   {
+      return retentionPoliciesSynchronized;
+   }
+
+   /**
+    * Find DCI retention policy in local copy (requires prior call to syncRetentionPolicies()).
+    *
+    * @param id policy ID
+    * @return policy or null if not found
+    */
+   public RetentionPolicy findRetentionPolicyById(int id)
+   {
+      synchronized(retentionPolicies)
+      {
+         return retentionPolicies.get(id);
+      }
+   }
+
+   /**
+    * Get local copy of DCI retention policies (requires prior call to syncRetentionPolicies()), sorted by name.
+    *
+    * @return list of retention policies
+    */
+   public List<RetentionPolicy> getCachedRetentionPolicies()
+   {
+      List<RetentionPolicy> list;
+      synchronized(retentionPolicies)
+      {
+         list = new ArrayList<RetentionPolicy>(retentionPolicies.values());
+      }
+      list.sort((p1, p2) -> p1.getName().compareToIgnoreCase(p2.getName()));
+      return list;
    }
 
    /**

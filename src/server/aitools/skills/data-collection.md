@@ -48,7 +48,7 @@ The `edit-metric` tool supports modifying nearly all DCI properties. Always use 
 
 Editable properties include:
 - **Basic**: name, description, status, comments, tags
-- **Collection**: origin, polling interval, retention time, delta calculation, sample count
+- **Collection**: origin, polling interval, retention time or retention policy, delta calculation, sample count
 - **Display**: unit name, multiplier, anomaly detection mode and settings
 - **Processing**: transformation script, data type
 - **Network**: source node (proxy), SNMP port

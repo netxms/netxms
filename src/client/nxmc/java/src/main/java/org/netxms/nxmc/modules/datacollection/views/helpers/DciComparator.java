@@ -22,6 +22,8 @@ import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.jface.viewers.ViewerComparator;
 import org.eclipse.swt.SWT;
 import org.netxms.client.datacollection.DataCollectionObject;
+import org.netxms.client.datacollection.RetentionPolicy;
+import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.widgets.SortableViewer;
 import org.netxms.nxmc.modules.datacollection.views.DataCollectionView;
 
@@ -71,7 +73,7 @@ public class DciComparator extends ViewerComparator
 				result = (int)(dci1.getComparablePollingInterval() - dci2.getComparablePollingInterval());
 				break;
 			case DataCollectionView.DC_COLUMN_RETENTION:
-				result = (int)(dci1.getComparableRetentionTime() - dci2.getComparableRetentionTime());
+				result = Integer.compare(getRetentionSortKey(dci1), getRetentionSortKey(dci2));
 				break;
 			case DataCollectionView.DC_COLUMN_ORIGIN:
          case DataCollectionView.DC_COLUMN_DATAUNIT:
@@ -113,4 +115,18 @@ public class DciComparator extends ViewerComparator
 		}
 		return (((SortableViewer)viewer).getSortDirection() == SWT.UP) ? result : -result;
 	}
+
+   /**
+    * Get retention time in days for sorting (retention time of the policy for DCIs using retention policy).
+    *
+    * @param dco data collection object
+    * @return retention time in days, -1 if values are not stored
+    */
+   private static int getRetentionSortKey(DataCollectionObject dco)
+   {
+      if (dco.getRetentionType() != DataCollectionObject.RETENTION_POLICY)
+         return dco.getComparableRetentionTime();
+      RetentionPolicy policy = Registry.getSession().findRetentionPolicyById(dco.getRetentionPolicyId());
+      return (policy != null) ? policy.getRetentionTime() : 0;
+   }
 }

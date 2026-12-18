@@ -694,7 +694,7 @@ void DailyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& param
  * table. Honors per-DCI retention overrides by grouping DCIs with the same retention
  * into partitioned DELETE statements.
  */
-static void PruneAggregateTable(DB_HANDLE hdb, DataCollectionTarget *target, bool hourly, int32_t defaultRetentionDays, int64_t nowMs)
+static void PruneAggregateTable(DB_HANDLE hdb, DataCollectionTarget *target, bool hourly, int64_t nowMs)
 {
    uint32_t runtimeFlag = hourly ? ODF_HAS_IDATA_1H_TABLE : ODF_HAS_IDATA_1D_TABLE;
    if (!(target->getRuntimeFlags() & runtimeFlag))
@@ -707,8 +707,7 @@ static void PruneAggregateTable(DB_HANDLE hdb, DataCollectionTarget *target, boo
    for(int i = 0; i < items.size(); i++)
    {
       DCItem *dci = static_cast<DCItem*>(items.get(i));
-      int32_t override = hourly ? dci->getHourlyRetention() : dci->getDailyRetention();
-      int32_t retentionDays = (override > 0) ? override : defaultRetentionDays;
+      int32_t retentionDays = hourly ? dci->getEffectiveHourlyRetention() : dci->getEffectiveDailyRetention();
 
       StringBuffer *group = groups.get(retentionDays);
       if (group == nullptr)
@@ -763,8 +762,6 @@ void CleanDCIAggregates(DB_HANDLE hdb)
    if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
       return;
 
-   int32_t hourlyRetention = ConfigReadInt(L"DataCollection.Aggregation.DefaultHourlyRetentionTime", 365);
-   int32_t dailyRetention = ConfigReadInt(L"DataCollection.Aggregation.DefaultDailyRetentionTime", 1825);
    int64_t nowMs = GetCurrentTimeMs();
 
    SharedObjectArray<NetObj> objects(1024, 1024);
@@ -773,8 +770,8 @@ void CleanDCIAggregates(DB_HANDLE hdb)
    for(int i = 0; (i < objects.size()) && !IsShutdownInProgress(); i++)
    {
       DataCollectionTarget *target = static_cast<DataCollectionTarget*>(objects.get(i));
-      PruneAggregateTable(hdb, target, true, hourlyRetention, nowMs);
-      PruneAggregateTable(hdb, target, false, dailyRetention, nowMs);
+      PruneAggregateTable(hdb, target, true, nowMs);
+      PruneAggregateTable(hdb, target, false, nowMs);
       ThrottleHousekeeper();
    }
 }
@@ -811,6 +808,36 @@ static void DetachTSDBRefreshPolicies(DB_HANDLE hdb)
 }
 
 /**
+ * Attach retention policies of default DCI retention policy to all TSDB continuous aggregates
+ */
+static void AttachTSDBRetentionPolicies(DB_HANDLE hdb)
+{
+   int hourlyRetention = GetRetentionPolicyValue(DEFAULT_RETENTION_POLICY_ID, RetentionPolicyValue::HOURLY_AGGREGATES);
+   int dailyRetention = GetRetentionPolicyValue(DEFAULT_RETENTION_POLICY_ID, RetentionPolicyValue::DAILY_AGGREGATES);
+
+   wchar_t query[512];
+   for(size_t i = 0; i < sizeof(s_tsdbStorageClasses) / sizeof(s_tsdbStorageClasses[0]); i++)
+   {
+      const wchar_t *cls = DCObject::getStorageClassName(s_tsdbStorageClasses[i]);
+
+      nx_swprintf(query, 512, L"SELECT remove_retention_policy('idata_1h_sc_%ls', if_exists => true)", cls);
+      DBQuery(hdb, query);
+      nx_swprintf(query, 512,
+         L"SELECT add_retention_policy('idata_1h_sc_%ls', drop_after => INTERVAL '%d days')",
+         cls, hourlyRetention);
+      DBQuery(hdb, query);
+
+      nx_swprintf(query, 512, L"SELECT remove_retention_policy('idata_1d_sc_%ls', if_exists => true)", cls);
+      DBQuery(hdb, query);
+      nx_swprintf(query, 512,
+         L"SELECT add_retention_policy('idata_1d_sc_%ls', drop_after => INTERVAL '%d days')",
+         cls, dailyRetention);
+      DBQuery(hdb, query);
+   }
+   nxlog_debug_tag(DEBUG_TAG, 4, L"TSDB continuous aggregate retention set to %d days (hourly) and %d days (daily)", hourlyRetention, dailyRetention);
+}
+
+/**
  * Attach refresh and retention policies to all TSDB continuous aggregates,
  * picking up current configuration values. Always remove-then-add so changes
  * to the relevant config variables land on the next server restart.
@@ -819,8 +846,6 @@ static void AttachTSDBPolicies(DB_HANDLE hdb)
 {
    int refreshStartOffset = ConfigReadInt(L"DataCollection.Aggregation.TSDB.RefreshStartOffset", 30);
    int refreshSchedule = ConfigReadInt(L"DataCollection.Aggregation.TSDB.RefreshScheduleInterval", 600);
-   int hourlyRetention = ConfigReadInt(L"DataCollection.Aggregation.DefaultHourlyRetentionTime", 365);
-   int dailyRetention = ConfigReadInt(L"DataCollection.Aggregation.DefaultDailyRetentionTime", 1825);
 
    wchar_t query[512];
    for(size_t i = 0; i < sizeof(s_tsdbStorageClasses) / sizeof(s_tsdbStorageClasses[0]); i++)
@@ -846,21 +871,22 @@ static void AttachTSDBPolicies(DB_HANDLE hdb)
          L"schedule_interval => INTERVAL '%d seconds')",
          cls, refreshStartOffset, refreshSchedule);
       DBQuery(hdb, query);
-
-      nx_swprintf(query, 512, L"SELECT remove_retention_policy('idata_1h_sc_%ls', if_exists => true)", cls);
-      DBQuery(hdb, query);
-      nx_swprintf(query, 512,
-         L"SELECT add_retention_policy('idata_1h_sc_%ls', drop_after => INTERVAL '%d days')",
-         cls, hourlyRetention);
-      DBQuery(hdb, query);
-
-      nx_swprintf(query, 512, L"SELECT remove_retention_policy('idata_1d_sc_%ls', if_exists => true)", cls);
-      DBQuery(hdb, query);
-      nx_swprintf(query, 512,
-         L"SELECT add_retention_policy('idata_1d_sc_%ls', drop_after => INTERVAL '%d days')",
-         cls, dailyRetention);
-      DBQuery(hdb, query);
    }
+
+   AttachTSDBRetentionPolicies(hdb);
+}
+
+/**
+ * Apply changed aggregate retention of default DCI retention policy to TSDB continuous aggregates
+ */
+void UpdateTSDBAggregateRetention()
+{
+   if ((g_dbSyntax != DB_SYNTAX_TSDB) || !ConfigReadBoolean(L"DataCollection.Aggregation.Enabled", false))
+      return;
+
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   AttachTSDBRetentionPolicies(hdb);
+   DBConnectionPoolReleaseConnection(hdb);
 }
 
 /**

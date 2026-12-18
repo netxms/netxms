@@ -70,7 +70,7 @@ public abstract class DataCollectionObject
    public static final int POLLING_SCHEDULE_ADVANCED = 2;
 
    // Retention types
-   public static final int RETENTION_DEFAULT = 0;
+   public static final int RETENTION_POLICY = 0;
    public static final int RETENTION_CUSTOM  = 1;
    public static final int RETENTION_NONE    = 2;
 
@@ -87,6 +87,7 @@ public abstract class DataCollectionObject
 	protected String pollingInterval;
    protected int retentionType;
 	protected String retentionTime;
+   protected int retentionPolicyId;
    protected DataOrigin origin;
    protected DataCollectionObjectStatus status;
    protected int flags;
@@ -132,6 +133,7 @@ public abstract class DataCollectionObject
 		pollingInterval = msg.getFieldAsString(NXCPCodes.VID_POLLING_INTERVAL);
 		retentionType = msg.getFieldAsInt32(NXCPCodes.VID_RETENTION_TYPE);
 		retentionTime = msg.getFieldAsString(NXCPCodes.VID_RETENTION_TIME);
+      retentionPolicyId = msg.getFieldAsInt32(NXCPCodes.VID_RETENTION_POLICY_ID);
       origin = DataOrigin.getByValue(msg.getFieldAsInt32(NXCPCodes.VID_DCI_SOURCE_TYPE));
       status = DataCollectionObjectStatus.getByValue(msg.getFieldAsInt32(NXCPCodes.VID_DCI_STATUS));
 		flags = msg.getFieldAsInt32(NXCPCodes.VID_FLAGS);
@@ -190,8 +192,9 @@ public abstract class DataCollectionObject
 		sourceNode = 0;
 		pollingScheduleType = POLLING_SCHEDULE_DEFAULT;
 		pollingInterval = null;
-		retentionType = RETENTION_DEFAULT;
+		retentionType = RETENTION_POLICY;
 		retentionTime = null;
+      retentionPolicyId = RetentionPolicy.DEFAULT_POLICY_ID;
       origin = DataOrigin.AGENT;
       status = DataCollectionObjectStatus.ACTIVE;
 		flags = 0;
@@ -262,6 +265,7 @@ public abstract class DataCollectionObject
 	   pollingInterval = src.pollingInterval;
 	   retentionType = src.retentionType;
 	   retentionTime = src.retentionTime;
+      retentionPolicyId = src.retentionPolicyId;
 	   origin = src.origin;
 	   status = src.status;
 	   flags = src.flags;
@@ -300,6 +304,7 @@ public abstract class DataCollectionObject
 		msg.setField(NXCPCodes.VID_POLLING_INTERVAL, pollingInterval);
       msg.setFieldInt16(NXCPCodes.VID_RETENTION_TYPE, retentionType);
 		msg.setField(NXCPCodes.VID_RETENTION_TIME, retentionTime);
+      msg.setFieldInt32(NXCPCodes.VID_RETENTION_POLICY_ID, retentionPolicyId);
       msg.setFieldInt16(NXCPCodes.VID_DCI_SOURCE_TYPE, origin.getValue());
       msg.setFieldInt16(NXCPCodes.VID_DCI_STATUS, status.getValue());
 		msg.setField(NXCPCodes.VID_NAME, name);
@@ -460,7 +465,7 @@ public abstract class DataCollectionObject
 	{
 	   switch(retentionType)
 	   {
-	      case RETENTION_DEFAULT:
+	      case RETENTION_POLICY:
 	         return 0;
 	      case RETENTION_NONE:
 	         return -1;
@@ -482,6 +487,26 @@ public abstract class DataCollectionObject
    public void setRetentionTime(String retentionTime)
    {
       this.retentionTime = retentionTime;
+   }
+
+   /**
+    * Get ID of retention policy used when retention type is RETENTION_POLICY.
+    *
+    * @return retention policy ID
+    */
+   public int getRetentionPolicyId()
+   {
+      return retentionPolicyId;
+   }
+
+   /**
+    * Set ID of retention policy used when retention type is RETENTION_POLICY.
+    *
+    * @param retentionPolicyId retention policy ID
+    */
+   public void setRetentionPolicyId(int retentionPolicyId)
+   {
+      this.retentionPolicyId = retentionPolicyId;
    }
 
 	/**

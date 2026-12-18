@@ -31,7 +31,10 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.netxms.base.NXCPCodes;
 import org.netxms.client.datacollection.DataCollectionObject;
+import org.netxms.client.datacollection.RetentionPolicy;
+import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.datacollection.dialogs.helpers.BulkDciRetentionPolicyElement;
 import org.netxms.nxmc.modules.datacollection.dialogs.helpers.BulkDciUpdateElementUI;
 import org.netxms.nxmc.modules.datacollection.dialogs.helpers.BulkUpdateLabelProvider;
 import org.netxms.nxmc.modules.datacollection.dialogs.helpers.BulkValueEditSupport;
@@ -53,9 +56,10 @@ public class BulkUpdateDialog extends Dialog
     * 
     * @param parentShell shell
     * @param isCustomRetention true if all DCIs have custom retention time
+    * @param isPolicyRetention true if all DCIs use retention policy
     * @param isCustomInterval true if all DCIs have custom interval
     */
-   public BulkUpdateDialog(Shell parentShell, boolean isCustomRetention, boolean isCustomInterval)
+   public BulkUpdateDialog(Shell parentShell, boolean isCustomRetention, boolean isPolicyRetention, boolean isCustomInterval)
    {      
       super(parentShell);
 
@@ -72,9 +76,21 @@ public class BulkUpdateDialog extends Dialog
          }
       }));
 
-      String[] retentionTypes = {i18n.tr("No change"), i18n.tr("Use default retention time"), i18n.tr("Use custom retention time"), i18n.tr("Do not save collected data to database")};
+      String[] retentionTypes = {i18n.tr("No change"), i18n.tr("Use retention policy"), i18n.tr("Use custom retention time"), i18n.tr("Do not save collected data to database")};
       BulkDciUpdateElementUI retentionType = new BulkDciUpdateElementUI(i18n.tr("Retention mode"), NXCPCodes.VID_RETENTION_TYPE, retentionTypes);
       elements.add(retentionType);
+      List<RetentionPolicy> policies = Registry.getSession().getCachedRetentionPolicies();
+      String[] policyNames = new String[policies.size() + 1];
+      policyNames[0] = i18n.tr("No change");
+      for(int i = 0; i < policies.size(); i++)
+         policyNames[i + 1] = policies.get(i).getName();
+      elements.add(new BulkDciRetentionPolicyElement(i18n.tr("Retention policy"), policyNames, policies, new BulkDciUpdateElementUI.EditModeSelector() {
+         @Override
+         public boolean isEditable()
+         {
+            return (isPolicyRetention && retentionType.getSelectionValue() == -1) || (retentionType.getSelectionValue() == DataCollectionObject.RETENTION_POLICY);
+         }
+      }));
       elements.add(new BulkDciUpdateElementUI(i18n.tr("Retention time (days)"), NXCPCodes.VID_RETENTION_TIME, null, new BulkDciUpdateElementUI.EditModeSelector() {
          @Override
          public boolean isEditable()

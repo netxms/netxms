@@ -815,18 +815,19 @@ static int s_storageClassNumbers[6] = { 0, 1, 2, 3, 4, 5 };
  */
 static bool LoadDCIStorageClasses(DB_HANDLE hSource, const wchar_t *table)
 {
-   wchar_t query[256];
-   _sntprintf(query, 256, _T("SELECT item_id,retention_time FROM %s"), table);
+   wchar_t query[512];
+   nx_swprintf(query, 512, L"SELECT d.item_id,d.retention_type,d.retention_policy_id,d.retention_time,p.retention_time "
+         L"FROM %s d LEFT OUTER JOIN dci_retention_policies p ON p.id=d.retention_policy_id", table);
 
    DB_RESULT hResult = DBSelect(hSource, query);
-   if (hResult == NULL)
+   if (hResult == nullptr)
       return false;
 
    int count = DBGetNumRows(hResult);
    for(int i = 0; i < count; i++)
    {
-      UINT32 id = DBGetFieldULong(hResult, i, 0);
-      int days = DBGetFieldLong(hResult, i, 1);
+      uint32_t id = DBGetFieldULong(hResult, i, 0);
+      int days = GetStorageClassRetentionTime(hResult, i, 1);
       if (days == 0)
          s_dciStorageClasses.set(id, &s_storageClassNumbers[0]);
       else if (days <= 7)

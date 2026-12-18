@@ -74,6 +74,7 @@ public class SummaryDataCollectionView extends BaseDataCollectionView
          new SearchQueryAttribute("Name:"),
          new SearchQueryAttribute("NOT"),
          new SearchQueryAttribute("PollingInterval:"),
+         new SearchQueryAttribute("RetentionPolicy:"),
          new SearchQueryAttribute("RetentionTime:"),
          new SearchQueryAttribute("SourceNode:")
    };

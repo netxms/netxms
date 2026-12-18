@@ -470,6 +470,7 @@ static void ActivationThread(int64_t term)
    LoadScripts();
    LoadPersistentStorage();
    LoadWellKnownPortList();
+   LoadRetentionPolicies();
 
    // Rebase in-memory ID allocators seeded during passive bring-up - they are
    // stale by however long this node was standing by (docs/design/HA_Design.md 7.2).

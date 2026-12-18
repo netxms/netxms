@@ -162,3 +162,5 @@ INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_daily_records WHERE facility_id=999155)=0 AND (SELECT count(*) FROM kpi_daily_diagnostics WHERE facility_id=999156)=0 THEN 195 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
 /* 211: ledger entries and annual snapshots retained */
 INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT count(*) FROM kpi_ledger_entries WHERE facility_id=999250)=1 AND (SELECT count(*) FROM kpi_annual_snapshots WHERE facility_id=999251)=1 THEN 211 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;
+/* 212: retention policy references reset to policy 1, valid reference of DCI 990005 untouched */
+INSERT INTO nxdbmgr_check_assert (id) SELECT CASE WHEN (SELECT retention_policy_id FROM items WHERE item_id=990010)=1 AND (SELECT retention_policy_id FROM dc_tables WHERE item_id=990011)=1 AND (SELECT retention_policy_id FROM items WHERE item_id=990005)=990098 THEN 212 ELSE 0 END FROM nxdbmgr_check_assert WHERE id=0;

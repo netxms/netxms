@@ -1134,6 +1134,7 @@ CREATE TABLE items
   retention_type char(1) not null,
   retention_time integer not null,
   retention_time_src varchar(255) null,
+  retention_policy_id integer not null, // retention policy for retention_type 0; 1 (default) for other types
   status integer not null,      // ACTIVE, DISABLED or NOT_SUPPORTED
   snmp_raw_value_type integer not null,
   delta_calculation integer not null,
@@ -1232,6 +1233,7 @@ CREATE TABLE dc_tables
   retention_type char(1) not null,
   retention_time integer not null,
   retention_time_src varchar(255) null,
+  retention_policy_id integer not null, // retention policy for retention_type 0; 1 (default) for other types
   status integer not null,      // ACTIVE, DISABLED or NOT_SUPPORTED
   system_tag varchar(63) null,   // System tag
   user_tag varchar(63) null,     // User tag
@@ -3200,6 +3202,21 @@ CREATE TABLE licenses
   guid varchar(36) not null,
   content varchar(2000) null,
   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/*
+** DCI retention policies
+*/
+CREATE TABLE dci_retention_policies
+(
+  id integer not null,
+  name varchar(63) not null,
+  description varchar(255) null,
+  retention_time integer not null,   // raw data retention (days)
+  hourly_retention integer not null, // hourly aggregate retention (days)
+  daily_retention integer not null,  // daily aggregate retention (days)
+  PRIMARY KEY(id),
+  UNIQUE(name)
 ) TABLE_TYPE;
 
 /*

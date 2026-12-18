@@ -61,7 +61,8 @@ DCTable::DCTable(uint32_t id, const TCHAR *name, int source, BYTE scheduleType, 
  *    transformation_script,comments,guid,instd_method,instd_data,
  *    instd_filter,instance,instance_retention_time,grace_period_start,
  *    related_object,polling_schedule_type,retention_type,polling_interval_src,
- *    retention_time_src,snmp_version,state_flags,user_tag,thresholds_disable_end_time,snmp_context,snmp_agent_name
+ *    retention_time_src,snmp_version,state_flags,user_tag,thresholds_disable_end_time,snmp_context,snmp_agent_name,
+ *    retention_policy_id
  */
 DCTable::DCTable(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hResult, int row, const shared_ptr<DataCollectionOwner>& owner, bool useStartupDelay) : DCObject(owner)
 {
@@ -100,6 +101,7 @@ DCTable::DCTable(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hRes
    m_thresholdDisableEndTime = DBGetFieldTime(hResult, row, 32);
    m_snmpContext = DBGetFieldAsSharedString(hResult, row, 33);
    m_snmpAgentName = DBGetFieldAsSharedString(hResult, row, 34);
+   m_retentionPolicyId = DBGetFieldUInt32(hResult, row, 35);
 
    int effectivePollingInterval = getEffectivePollingInterval();
    m_startTime = (useStartupDelay && (effectivePollingInterval >= 10)) ? time(nullptr) + rand() % (effectivePollingInterval / 2) : 0;
@@ -618,7 +620,7 @@ bool DCTable::saveToDatabase(DB_HANDLE hdb)
       L"instd_method", L"instd_data", L"instd_filter", L"instance", L"instance_retention_time",
       L"grace_period_start", L"related_object", L"polling_interval_src", L"retention_time_src",
       L"polling_schedule_type", L"retention_type", L"snmp_version", L"state_flags", L"user_tag",
-      L"thresholds_disable_end_time", L"snmp_context", L"snmp_agent_name", nullptr
+      L"thresholds_disable_end_time", L"snmp_context", L"snmp_agent_name", L"retention_policy_id", nullptr
    };
 
 	DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"dc_tables", L"item_id", m_id, columns);
@@ -667,7 +669,8 @@ bool DCTable::saveToDatabase(DB_HANDLE hdb)
    DBBind(hStmt, 33, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(m_thresholdDisableEndTime));
    DBBind(hStmt, 34, DB_SQLTYPE_VARCHAR, m_snmpContext, DB_BIND_STATIC);
    DBBind(hStmt, 35, DB_SQLTYPE_VARCHAR, m_snmpAgentName, DB_BIND_STATIC, MAX_OBJECT_NAME - 1);
-   DBBind(hStmt, 36, DB_SQLTYPE_INTEGER, m_id);
+   DBBind(hStmt, 36, DB_SQLTYPE_INTEGER, m_retentionPolicyId);
+   DBBind(hStmt, 37, DB_SQLTYPE_INTEGER, m_id);
 
 	bool result = DBExecute(hStmt);
 	DBFreeStatement(hStmt);
@@ -1324,6 +1327,12 @@ json_t *DCTable::createExportRecord() const
    json_object_set_new(root, "interval", json_string_t(m_pollingIntervalSrc));
    json_object_set_new(root, "retentionType", json_integer(m_retentionType));
    json_object_set_new(root, "retention", json_string_t(m_retentionTimeSrc));
+   if (m_retentionType == DC_RETENTION_POLICY)
+   {
+      unique_ptr<RetentionPolicy> policy = FindRetentionPolicyById(m_retentionPolicyId);
+      if (policy != nullptr)
+         json_object_set_new(root, "retentionPolicy", json_string_t(policy->getName()));
+   }
    json_object_set_new(root, "systemTag", json_string_t(m_systemTag));
    json_object_set_new(root, "userTag", json_string_t(m_userTag));
    json_object_set_new(root, "flags", json_integer(m_flags));

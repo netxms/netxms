@@ -158,10 +158,17 @@ AIToolResult F_GetMetricDetails(json_t *arguments, uint32_t userId)
       json_object_set_new(output, "pollingInterval", json_integer(dco->getEffectivePollingInterval()));
 
    // Retention settings
-   if (dco->getEffectiveRetentionTime() == 0 && !dco->isDataStorageEnabled())
+   if (!dco->isDataStorageEnabled())
+   {
       json_object_set_new(output, "retentionTime", json_string("none"));
+   }
    else
+   {
       json_object_set_new(output, "retentionTime", json_integer(dco->getEffectiveRetentionTime()));
+      unique_ptr<RetentionPolicy> policy = (dco->getRetentionType() == DC_RETENTION_POLICY) ? FindRetentionPolicyById(dco->getRetentionPolicyId()) : unique_ptr<RetentionPolicy>();
+      if (policy != nullptr)
+         json_object_set_new(output, "retentionPolicy", json_string_t(policy->getName()));
+   }
 
    // Comments, tags
    SharedString comments = dco->getComments();
@@ -490,7 +497,7 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
       }
    }
 
-   BYTE retentionType = DC_RETENTION_DEFAULT;
+   BYTE retentionType = DC_RETENTION_POLICY;
    TCHAR retentionTime[64] = _T("");
    if (retentionTimeJson != nullptr)
    {
@@ -502,6 +509,17 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
          String retention(json_string_value(retentionTimeJson), "utf-8");
          _tcslcpy(retentionTime, retention, 64);
       }
+   }
+
+   uint32_t retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
+   const char *retentionPolicy = json_object_get_string_utf8(arguments, "retentionPolicy", nullptr);
+   if (retentionPolicy != nullptr)
+   {
+      if (retentionTimeJson != nullptr)
+         return AIToolResult::error("Specify either retentionTime or retentionPolicy, not both");
+      retentionPolicyId = FindRetentionPolicyByName(String(retentionPolicy, "utf-8"));
+      if (retentionPolicyId == 0)
+         return AIToolResult::error("Retention policy not found");
    }
 
    int deltaCalculation = CodeFromText(String(json_object_get_string_utf8(arguments, "deltaCalculation", "none"), "utf-8"), g_dciDeltaCalculationNames, -1);
@@ -544,6 +562,8 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
          static_pointer_cast<DataCollectionOwner>(object), metricDescription);
 
    // Set additional properties
+   if (retentionPolicyId != DEFAULT_RETENTION_POLICY_ID)
+      dci->setRetentionPolicyId(retentionPolicyId);
    dci->setStatus(status, false);
    if (deltaCalculation != DCM_ORIGINAL_VALUE)
       dci->setDeltaCalculation(static_cast<BYTE>(deltaCalculation));
@@ -645,11 +665,22 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
    uint32_t anomalyFlags = 0;
    if ((anomalyStr != nullptr) && !ParseAnomalyDetectionMode(anomalyStr, &anomalyFlags))
       return AIToolResult::error(s_invalidAnomalyDetectionMode);
+   const char *retentionPolicy = json_object_get_string_utf8(arguments, "retentionPolicy", nullptr);
+   uint32_t retentionPolicyId = 0;
+   if (retentionPolicy != nullptr)
+   {
+      if (json_object_get(arguments, "retentionTime") != nullptr)
+         return AIToolResult::error("Specify either retentionTime or retentionPolicy, not both");
+      retentionPolicyId = FindRetentionPolicyByName(String(retentionPolicy, "utf-8"));
+      if (retentionPolicyId == 0)
+         return AIToolResult::error("Retention policy not found");
+   }
+
    json_t *storeChangesOnly = json_object_get(arguments, "storeChangesOnly");
    if ((anomalyFlags != 0) || ((anomalyStr == nullptr) && dci->isAnomalyDetectionEnabled() && json_is_true(storeChangesOnly)))
    {
       const char *error = CheckAnomalyDetectionStorage(
-         dci->isDataStorageEnabled() || (json_object_get(arguments, "retentionTime") != nullptr),
+         dci->isDataStorageEnabled() || (json_object_get(arguments, "retentionTime") != nullptr) || (retentionPolicyId != 0),
          (storeChangesOnly != nullptr) ? json_is_true(storeChangesOnly) : dci->isStoreChangesOnly());
       if (error != nullptr)
          return AIToolResult::error(error);
@@ -696,6 +727,12 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
       }
       dci->setRetentionType(DC_RETENTION_CUSTOM);
       dci->setRetention(retention);
+   }
+
+   if (retentionPolicyId != 0)
+   {
+      dci->setRetentionType(DC_RETENTION_POLICY);
+      dci->setRetentionPolicyId(retentionPolicyId);
    }
 
    const char *statusStr = json_object_get_string_utf8(arguments, "status", nullptr);
@@ -1241,4 +1278,12 @@ AIToolResult F_DeleteThreshold(json_t *arguments, uint32_t userId)
    char buffer[128];
    snprintf(buffer, 128, "Threshold with ID %u deleted from metric %u", thresholdId, dci->getId());
    return std::string(buffer);
+}
+
+/**
+ * Get DCI retention policies
+ */
+AIToolResult F_GetRetentionPolicies(json_t *arguments, uint32_t userId)
+{
+   return JsonToString(GetRetentionPoliciesAsJson());
 }

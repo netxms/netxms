@@ -258,6 +258,7 @@ public class LoginJob implements IRunnableWithProgress
             if (e.getErrorCode() != RCC.ACCESS_DENIED)
                throw e;
          }
+         session.syncRetentionPolicies();
          monitor.worked(1);
 
          monitor.setTaskName(i18n.tr("Subscribing to notifications..."));

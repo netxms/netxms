@@ -69,6 +69,7 @@ void TestKpiLedgerStore();
 void TestKpiSnapshots();
 void TestObjectHierarchy();
 void TestRecommission();
+void TestRetentionPolicies();
 void TestSampleAttributes();
 void TestSshKeys();
 void TestSubnetBinding();
@@ -367,6 +368,7 @@ int main(int argc, char *argv[])
    TestNodeIPChange();
    TestObjectHierarchy();
    TestRecommission();
+   TestRetentionPolicies();
    TestSampleAttributes();
    TestKpiBindingResolution();
    TestKpiFacilityDeclarations();

@@ -21,6 +21,8 @@ package org.netxms.nxmc.modules.datacollection.views.helpers;
 import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.jface.viewers.ViewerFilter;
 import org.netxms.client.datacollection.DataCollectionObject;
+import org.netxms.client.datacollection.RetentionPolicy;
+import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.helpers.TokenizedFilter;
 import org.netxms.nxmc.base.views.AbstractViewerFilter;
 
@@ -45,7 +47,8 @@ public class DciFilter extends ViewerFilter implements AbstractViewerFilter
       if (hideTemplateItems && dci.getTemplateId() != 0)
          return false;
 
-      return filter.matches(dci.getDescription(), dci.getName(), Long.toString(dci.getId()), dci.getUserTag());
+      RetentionPolicy policy = (dci.getRetentionType() == DataCollectionObject.RETENTION_POLICY) ? Registry.getSession().findRetentionPolicyById(dci.getRetentionPolicyId()) : null;
+      return filter.matches(dci.getDescription(), dci.getName(), Long.toString(dci.getId()), dci.getUserTag(), (policy != null) ? policy.getName() : "");
 	}
 
 	/**

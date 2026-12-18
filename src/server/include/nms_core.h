@@ -83,6 +83,7 @@
 #define IDG_NETCONF_QUERY           39
 #define IDG_ROOM_ELEMENT            40
 #define IDG_AI_CHAT                 41
+#define IDG_RETENTION_POLICY        42
 
 /**** Common includes ****/
 #include <nms_util.h>
@@ -924,6 +925,9 @@ private:
 	void getMappingTable(const NXCPMessage& request);
 	void updateMappingTable(const NXCPMessage& request);
 	void deleteMappingTable(const NXCPMessage& request);
+   void listRetentionPolicies(const NXCPMessage& request);
+   void updateRetentionPolicy(const NXCPMessage& request);
+   void deleteRetentionPolicy(const NXCPMessage& request);
 	void getWirelessStations(const NXCPMessage& request);
    void getDhcpScopes(const NXCPMessage& request);
    void getDhcpLeases(const NXCPMessage& request);

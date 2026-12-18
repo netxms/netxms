@@ -31,6 +31,7 @@ import org.netxms.client.constants.DataCollectionObjectStatus;
 import org.netxms.client.datacollection.DataCollectionItem;
 import org.netxms.client.datacollection.DataCollectionObject;
 import org.netxms.client.datacollection.DataCollectionTable;
+import org.netxms.client.datacollection.RetentionPolicy;
 import org.netxms.client.datacollection.TableThreshold;
 import org.netxms.client.datacollection.Threshold;
 import org.netxms.client.objects.AbstractObject;
@@ -129,8 +130,11 @@ public class DciLabelProvider extends LabelProvider implements ITableLabelProvid
 			case DataCollectionView.DC_COLUMN_RETENTION:
 			   if (dci.getRetentionType() == DataCollectionObject.RETENTION_NONE)
 			      return i18n.tr("none");
-			   if (dci.getRetentionType() == DataCollectionObject.RETENTION_DEFAULT)
-               return i18n.tr("default");
+			   if (dci.getRetentionType() == DataCollectionObject.RETENTION_POLICY)
+			   {
+			      RetentionPolicy policy = session.findRetentionPolicyById(dci.getRetentionPolicyId());
+               return (policy != null) ? policy.getName() : "[" + dci.getRetentionPolicyId() + "]";
+			   }
 			   try
 			   {
    				int days = Integer.parseInt(dci.getRetentionTime());

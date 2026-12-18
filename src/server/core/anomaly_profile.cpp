@@ -614,8 +614,7 @@ static bool TrainAnomalyModel(const shared_ptr<DCItem>& dci, const shared_ptr<Da
    bool insufficientHistory = false;
    if (model->isLearning(settings))
    {
-      int32_t retentionTime = !hourlyTier ? dci->getEffectiveRetentionTime() :
-         ((dci->getHourlyRetention() > 0) ? dci->getHourlyRetention() : ConfigReadInt(L"DataCollection.Aggregation.DefaultHourlyRetentionTime", 365));
+      int32_t retentionTime = !hourlyTier ? dci->getEffectiveRetentionTime() : dci->getEffectiveHourlyRetention();
       time_t historyRange = std::min(static_cast<time_t>(TRAINING_LAG + (hourlyTier ? HOURLY_TRAINING_RANGE : RAW_TRAINING_RANGE)), static_cast<time_t>(retentionTime) * 86400);
       insufficientHistory = (historyRange < static_cast<time_t>(settings.minTrainingDays) * 86400) || (hourly.front().timestamp < now - historyRange + 86400);
    }

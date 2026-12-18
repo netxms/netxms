@@ -3800,7 +3800,7 @@ uint32_t CreateObjectFromJSON(json_t *json, GenericClientSession *session, share
          nx_swprintf(dciName, MAX_DB_STRING, L"ChildStatus(%d)", object->getId());
          nx_swprintf(dciDescription, MAX_DB_STRING, L"Status of network service %s", object->getName());
          static_cast<Node&>(*parent).addDCObject(new DCItem(CreateUniqueId(IDG_ITEM), dciName, DS_INTERNAL, DCI_DT_INT,
-               DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_DEFAULT, nullptr, static_pointer_cast<Node>(parent), dciDescription));
+               DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr, static_pointer_cast<Node>(parent), dciDescription));
       }
       else if (object->getObjectClass() == OBJECT_ASSET)
       {

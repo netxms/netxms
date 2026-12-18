@@ -38,6 +38,7 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId);
 AIToolResult F_EditMetric(json_t *arguments, uint32_t userId);
 AIToolResult F_DeleteMetric(json_t *arguments, uint32_t userId);
 AIToolResult F_GetMetricDetails(json_t *arguments, uint32_t userId);
+AIToolResult F_GetRetentionPolicies(json_t *arguments, uint32_t userId);
 AIToolResult F_GetThresholds(json_t *arguments, uint32_t userId);
 AIToolResult F_GetObjectThresholds(json_t *arguments, uint32_t userId);
 AIToolResult F_AddThreshold(json_t *arguments, uint32_t userId);
@@ -397,7 +398,8 @@ static void CreateAISkillList()
                { "origin", "data collection origin: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed (default: agent)" },
                { "dataType", "data type: int32, uint32, int64, uint64, counter32, counter64, float, string (default: string)" },
                { "pollingInterval", "polling interval in seconds (optional, uses system default if not specified)" },
-               { "retentionTime", "retention time in days (optional, uses system default if not specified)" },
+               { "retentionTime", "custom retention time in days (optional, cannot be combined with retentionPolicy; retention policy \"default\" is used if neither is specified)" },
+               { "retentionPolicy", "name of retention policy (optional, see get-retention-policies)" },
                { "deltaCalculation", "delta calculation: none, simple, averagePerSecond, averagePerMinute (default: none)" },
                { "sampleCount", "number of samples for threshold functions (default: 1)", "integer" },
                { "multiplier", "value multiplier (default: 0)", "integer" },
@@ -428,7 +430,8 @@ static void CreateAISkillList()
                { "origin", "new data collection origin: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed (optional)" },
                { "dataType", "new data type: int32, uint32, int64, uint64, counter32, counter64, float, string (optional)" },
                { "pollingInterval", "new polling interval in seconds (optional)" },
-               { "retentionTime", "new retention time in days (optional)" },
+               { "retentionTime", "new custom retention time in days (optional, cannot be combined with retentionPolicy)" },
+               { "retentionPolicy", "name of retention policy to use instead of custom retention time (optional, see get-retention-policies)" },
                { "deltaCalculation", "new delta calculation: none, simple, averagePerSecond, averagePerMinute (optional)" },
                { "sampleCount", "new number of samples for threshold functions (optional)", "integer" },
                { "multiplier", "new value multiplier (optional)", "integer" },
@@ -474,6 +477,11 @@ static void CreateAISkillList()
                { "filter", "optional filter to select specific metrics by name or description (partial match, case insensitive)" }
             },
             F_GetMetrics, AI_TOOL_READ_ONLY),
+         AITool(
+            "get-retention-policies",
+            "Get named data retention policies with raw data, hourly aggregate and daily aggregate retention time in days. Metrics with retention policy keep data as long as their policy says; policy \"default\" is used by metrics without explicit retention settings.",
+            {},
+            F_GetRetentionPolicies, AI_TOOL_READ_ONLY),
          AITool(
             "get-historical-data",
             "Get historical time series data for analysis and anomaly detection. Returns data points with timestamps and values for specified time period.",

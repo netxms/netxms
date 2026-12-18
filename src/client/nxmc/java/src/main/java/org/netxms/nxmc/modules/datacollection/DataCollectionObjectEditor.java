@@ -50,6 +50,7 @@ public class DataCollectionObjectEditor
 	private long sourceNode;
    private int retentionType;
    private String retentionTime;
+   private int retentionPolicyId;
    private int sampleSaveInterval;
    private boolean storeChangesOnly;
 	private Runnable timer;
@@ -69,6 +70,7 @@ public class DataCollectionObjectEditor
       this.sourceNode = object.getSourceNode();
       this.retentionType = object.getRetentionType();
       this.retentionTime = object.getRetentionTime();
+      this.retentionPolicyId = object.getRetentionPolicyId();
       this.sampleSaveInterval = (object instanceof DataCollectionItem) ? ((DataCollectionItem)object).getSampleSaveInterval() : 1;
       this.storeChangesOnly = (object instanceof DataCollectionItem) && ((DataCollectionItem)object).isStoreChangesOnly();
 		timer = new Runnable() {
@@ -304,6 +306,26 @@ public class DataCollectionObjectEditor
    public void setRetentionTime(String retentionTime)
    {
       this.retentionTime = retentionTime;
+   }
+
+   /**
+    * Get retention policy ID as currently selected in editor.
+    *
+    * @return retention policy ID as currently selected in editor
+    */
+   public int getRetentionPolicyId()
+   {
+      return retentionPolicyId;
+   }
+
+   /**
+    * Set retention policy ID currently selected in editor.
+    *
+    * @param retentionPolicyId retention policy ID currently selected in editor
+    */
+   public void setRetentionPolicyId(int retentionPolicyId)
+   {
+      this.retentionPolicyId = retentionPolicyId;
    }
 
    /**

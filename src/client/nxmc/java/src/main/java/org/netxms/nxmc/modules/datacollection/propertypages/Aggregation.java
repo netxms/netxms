@@ -31,6 +31,9 @@ import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Text;
 import org.netxms.client.datacollection.DataCollectionItem;
+import org.netxms.client.datacollection.DataCollectionObject;
+import org.netxms.client.datacollection.RetentionPolicy;
+import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.datacollection.DataCollectionObjectEditor;
 import org.netxms.nxmc.tools.WidgetHelper;
@@ -48,12 +51,12 @@ public class Aggregation extends AbstractDCIPropertyPage
 
    private Button disableAggregation;
 
-   private Button hourlyDefault;
+   private Button hourlyPolicy;
    private Button hourlyCustom;
    private Composite hourlyValueComposite;
    private Text hourlyRetention;
 
-   private Button dailyDefault;
+   private Button dailyPolicy;
    private Button dailyCustom;
    private Composite dailyValueComposite;
    private Text dailyRetention;
@@ -88,6 +91,7 @@ public class Aggregation extends AbstractDCIPropertyPage
       createHourlyGroup(dialogArea);
       createDailyGroup(dialogArea);
       createTsdbNotice(dialogArea);
+      updatePolicyButtons();
 
       return dialogArea;
    }
@@ -104,7 +108,7 @@ public class Aggregation extends AbstractDCIPropertyPage
    }
 
    /**
-    * Hourly retention group: Server default radio + Custom radio with days input.
+    * Hourly retention group: Retention policy radio + Custom radio with days input.
     */
    private void createHourlyGroup(Composite dialogArea)
    {
@@ -128,13 +132,12 @@ public class Aggregation extends AbstractDCIPropertyPage
          }
       };
 
-      hourlyDefault = new Button(group, SWT.RADIO);
-      hourlyDefault.setText(i18n.tr("Server default"));
-      hourlyDefault.setSelection(dci.getHourlyRetention() <= 0);
-      hourlyDefault.addSelectionListener(buttons);
+      hourlyPolicy = new Button(group, SWT.RADIO);
+      hourlyPolicy.setSelection(dci.getHourlyRetention() <= 0);
+      hourlyPolicy.addSelectionListener(buttons);
       GridData gd = new GridData();
       gd.horizontalSpan = 2;
-      hourlyDefault.setLayoutData(gd);
+      hourlyPolicy.setLayoutData(gd);
 
       hourlyCustom = new Button(group, SWT.RADIO);
       hourlyCustom.setText(i18n.tr("Custom"));
@@ -146,7 +149,7 @@ public class Aggregation extends AbstractDCIPropertyPage
    }
 
    /**
-    * Daily retention group: Server default radio + Custom radio with days input.
+    * Daily retention group: Retention policy radio + Custom radio with days input.
     */
    private void createDailyGroup(Composite dialogArea)
    {
@@ -170,13 +173,12 @@ public class Aggregation extends AbstractDCIPropertyPage
          }
       };
 
-      dailyDefault = new Button(group, SWT.RADIO);
-      dailyDefault.setText(i18n.tr("Server default"));
-      dailyDefault.setSelection(dci.getDailyRetention() <= 0);
-      dailyDefault.addSelectionListener(buttons);
+      dailyPolicy = new Button(group, SWT.RADIO);
+      dailyPolicy.setSelection(dci.getDailyRetention() <= 0);
+      dailyPolicy.addSelectionListener(buttons);
       GridData gd = new GridData();
       gd.horizontalSpan = 2;
-      dailyDefault.setLayoutData(gd);
+      dailyPolicy.setLayoutData(gd);
 
       dailyCustom = new Button(group, SWT.RADIO);
       dailyCustom.setText(i18n.tr("Custom"));
@@ -268,17 +270,42 @@ public class Aggregation extends AbstractDCIPropertyPage
       super.performDefaults();
       disableAggregation.setSelection(false);
 
-      hourlyDefault.setSelection(true);
+      hourlyPolicy.setSelection(true);
       hourlyCustom.setSelection(false);
       hourlyRetention.setText("");
       hourlyRetention.setEnabled(false);
       hourlyValueComposite.setVisible(false);
 
-      dailyDefault.setSelection(true);
+      dailyPolicy.setSelection(true);
       dailyCustom.setSelection(false);
       dailyRetention.setText("");
       dailyRetention.setEnabled(false);
       dailyValueComposite.setVisible(false);
+   }
+
+   /**
+    * Show aggregate retention of the policy currently selected on "General" page (policy "default" for other
+    * retention types).
+    */
+   private void updatePolicyButtons()
+   {
+      int policyId = (editor.getRetentionType() == DataCollectionObject.RETENTION_POLICY) ? editor.getRetentionPolicyId() : RetentionPolicy.DEFAULT_POLICY_ID;
+      RetentionPolicy policy = Registry.getSession().findRetentionPolicyById(policyId);
+      hourlyPolicy.setText((policy != null) ? String.format(i18n.tr("From retention policy (%d days)"), policy.getHourlyRetention()) : i18n.tr("From retention policy"));
+      dailyPolicy.setText((policy != null) ? String.format(i18n.tr("From retention policy (%d days)"), policy.getDailyRetention()) : i18n.tr("From retention policy"));
+      hourlyPolicy.getParent().layout(true, true);
+      dailyPolicy.getParent().layout(true, true);
+   }
+
+   /**
+    * @see org.eclipse.jface.dialogs.DialogPage#setVisible(boolean)
+    */
+   @Override
+   public void setVisible(boolean visible)
+   {
+      super.setVisible(visible);
+      if (visible && (hourlyPolicy != null) && !hourlyPolicy.isDisposed())
+         updatePolicyButtons();
    }
 
    /**

@@ -66,6 +66,8 @@ tags:
     description: Object category management
   - name: Image Library
     description: Image library management
+  - name: DCI Retention Policies
+    description: Named DCI data retention policies
   - name: DCI Summary Tables
     description: DCI summary table operations
   - name: Events
@@ -16322,6 +16324,156 @@ paths:
         - BearerAuth: []
       tags:
         - Event Templates
+  /v1/dci-retention-policies:
+    get:
+      operationId: listDciRetentionPolicies
+      tags:
+        - DCI Retention Policies
+      summary: Get all DCI retention policies
+      description: |
+        Retrieve all DCI retention policies. Policies are needed for configuring and displaying DCIs, so no
+        system access right is required. Policy with ID 1 is the built-in policy `default`.
+      responses:
+        '200':
+          description: List of retention policies.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DciRetentionPolicy'
+        '401':
+          description: Unauthorized.
+      security:
+        - BearerAuth: []
+    post:
+      operationId: createDciRetentionPolicy
+      tags:
+        - DCI Retention Policies
+      summary: Create DCI retention policy
+      description: |
+        Create a new DCI retention policy. Requires SERVER_CONFIG system access right. Policy name must be
+        unique (comparison is case-insensitive); all retention values must be at least 1 day.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/DciRetentionPolicyCreateUpdate'
+                - type: object
+                  required:
+                    - name
+                    - retentionTime
+                    - hourlyRetention
+                    - dailyRetention
+      responses:
+        '201':
+          description: Retention policy created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DciRetentionPolicy'
+        '400':
+          description: Invalid request (empty name, invalid field type, or retention value less than 1).
+        '401':
+          description: Unauthorized.
+        '403':
+          description: Access denied.
+        '409':
+          description: Retention policy with same name already exists.
+        '500':
+          description: Database failure.
+      security:
+        - BearerAuth: []
+  /v1/dci-retention-policies/{policy-id}:
+    parameters:
+      - name: policy-id
+        in: path
+        required: true
+        description: Retention policy ID.
+        schema:
+          type: integer
+    get:
+      operationId: getDciRetentionPolicy
+      tags:
+        - DCI Retention Policies
+      summary: Get DCI retention policy
+      description: Retrieve DCI retention policy. No system access right is required.
+      responses:
+        '200':
+          description: Retention policy details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DciRetentionPolicy'
+        '400':
+          description: Invalid policy ID.
+        '401':
+          description: Unauthorized.
+        '404':
+          description: Retention policy not found.
+      security:
+        - BearerAuth: []
+    put:
+      operationId: updateDciRetentionPolicy
+      tags:
+        - DCI Retention Policies
+      summary: Update DCI retention policy
+      description: |
+        Update an existing DCI retention policy. Requires SERVER_CONFIG system access right. Only fields
+        present in the request are changed. The built-in policy `default` (ID 1) cannot be renamed. DCIs
+        using the policy get the new retention values without being modified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DciRetentionPolicyCreateUpdate'
+      responses:
+        '200':
+          description: Retention policy updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DciRetentionPolicy'
+        '400':
+          description: Invalid request (empty name, invalid field type, retention value less than 1, or rename of policy `default`).
+        '401':
+          description: Unauthorized.
+        '403':
+          description: Access denied.
+        '404':
+          description: Retention policy not found.
+        '409':
+          description: Other retention policy with same name already exists.
+        '500':
+          description: Database failure.
+      security:
+        - BearerAuth: []
+    delete:
+      operationId: deleteDciRetentionPolicy
+      tags:
+        - DCI Retention Policies
+      summary: Delete DCI retention policy
+      description: |
+        Delete DCI retention policy. Requires SERVER_CONFIG system access right. DCIs using the policy are
+        switched to the built-in policy `default`, which cannot be deleted.
+      responses:
+        '204':
+          description: Retention policy deleted successfully.
+        '400':
+          description: Invalid policy ID or attempt to delete policy `default`.
+        '401':
+          description: Unauthorized.
+        '403':
+          description: Access denied.
+        '404':
+          description: Retention policy not found.
+        '500':
+          description: Database failure.
+      security:
+        - BearerAuth: []
   /v1/dci-summary-tables:
     get:
       operationId: listDciSummaryTables
@@ -18424,6 +18576,36 @@ components:
         isProtected:
           type: boolean
           description: Whether the image is a system-protected image that cannot be modified or deleted.
+    DciRetentionPolicy:
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: integer
+              description: Policy ID. Built-in policy `default` has ID 1.
+        - $ref: '#/components/schemas/DciRetentionPolicyCreateUpdate'
+    DciRetentionPolicyCreateUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 63
+          description: Unique policy name (case-insensitive).
+        description:
+          type: string
+          maxLength: 255
+        retentionTime:
+          type: integer
+          minimum: 1
+          description: Raw data retention time in days.
+        hourlyRetention:
+          type: integer
+          minimum: 1
+          description: Hourly aggregate retention time in days.
+        dailyRetention:
+          type: integer
+          minimum: 1
+          description: Daily aggregate retention time in days.
     MappingTableSummary:
       type: object
       properties:
@@ -25591,11 +25773,16 @@ components:
           description: Polling interval expression (used when pollingScheduleType is custom)
         retentionType:
           type: string
-          enum: [default, custom, none]
+          enum: [policy, custom, none]
           description: Data retention type
         retentionTime:
           type: string
           description: Retention time expression (used when retentionType is custom)
+        retentionPolicyId:
+          type: integer
+          description: |
+            ID of DCI retention policy (used when retentionType is policy). DCIs with other retention types
+            report 1 (built-in policy `default`, which provides their aggregate retention).
         systemTag:
           type: string
         userTag:

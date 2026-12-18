@@ -329,7 +329,7 @@ static void CleanTimescaleData(DB_HANDLE hdb, CutoffTimes *usedCutoffTimes)
    g_idxObservationPointById.forEach(CalculateDciCutoffTimes, &cutoffTimes);
 
    // Always run on default storage class
-   time_t defaultCutoffTime = time(nullptr) - DCObject::m_defaultRetentionTime * 86400;
+   time_t defaultCutoffTime = time(nullptr) - GetRetentionPolicyValue(DEFAULT_RETENTION_POLICY_ID, RetentionPolicyValue::RAW_DATA) * 86400;
    cutoffTimes.cutoffTimeDefault = defaultCutoffTime;
    DropChunksForStorageClass(hdb, defaultCutoffTime, 'i', DCObjectStorageClass::DEFAULT);
    DropChunksForStorageClass(hdb, defaultCutoffTime, 't', DCObjectStorageClass::DEFAULT);

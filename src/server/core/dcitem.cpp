@@ -265,7 +265,7 @@ DCItem::DCItem(const DCItem *src, bool shadowCopy, bool copyThresholds) : DCObje
  *    all_rearmed_event,transformed_datatype,user_tag,thresholds_disable_end_time,snmp_context,
  *    anomaly_profile,anomaly_profile_timestamp,ai_hint,
  *    aggregation_disabled,hourly_retention,daily_retention,aggregation_watermark,
- *    mapping_table_id,snmp_agent_name,anomaly_settings,anomaly_baseline_start
+ *    mapping_table_id,snmp_agent_name,anomaly_settings,anomaly_baseline_start,retention_policy_id
  */
 DCItem::DCItem(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hResult, int row, const shared_ptr<DataCollectionOwner>& owner, bool useStartupDelay) : DCObject(owner)
 {
@@ -339,6 +339,7 @@ DCItem::DCItem(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hResul
    m_anomalySettings = AnomalySettings(anomalySettings);
    json_decref(anomalySettings);
    m_anomalyBaselineStart = static_cast<time_t>(DBGetFieldInt64(hResult, row, 54));
+   m_retentionPolicyId = DBGetFieldUInt32(hResult, row, 55);
    m_anomalyTuning = nullptr;
    clearAnomalyScore();
    json_t *anomalyProfile = DBGetFieldJson(hResult, row, 44);
@@ -664,7 +665,7 @@ bool DCItem::saveToDatabase(DB_HANDLE hdb)
       L"transformed_datatype", L"user_tag", L"thresholds_disable_end_time", L"snmp_context",
       L"anomaly_settings", L"anomaly_baseline_start", L"anomaly_profile", L"anomaly_profile_timestamp", L"ai_hint",
       L"aggregation_disabled", L"hourly_retention", L"daily_retention", L"aggregation_watermark",
-      L"mapping_table_id", L"snmp_agent_name", nullptr
+      L"mapping_table_id", L"snmp_agent_name", L"retention_policy_id", nullptr
    };
 
 	DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"items", L"item_id", m_id, columns);
@@ -736,7 +737,8 @@ bool DCItem::saveToDatabase(DB_HANDLE hdb)
    DBBind(hStmt, 53, DB_SQLTYPE_BIGINT, m_aggregationWatermark);
    DBBind(hStmt, 54, DB_SQLTYPE_INTEGER, m_mappingTableId);
    DBBind(hStmt, 55, DB_SQLTYPE_VARCHAR, m_snmpAgentName, DB_BIND_STATIC, MAX_OBJECT_NAME - 1);
-   DBBind(hStmt, 56, DB_SQLTYPE_INTEGER, m_id);
+   DBBind(hStmt, 56, DB_SQLTYPE_INTEGER, m_retentionPolicyId);
+   DBBind(hStmt, 57, DB_SQLTYPE_INTEGER, m_id);
 
    bool success = DBExecute(hStmt);
 	DBFreeStatement(hStmt);
@@ -3306,6 +3308,12 @@ json_t *DCItem::createExportRecord() const
    json_object_set_new(root, "interval", json_string_t(m_pollingIntervalSrc));
    json_object_set_new(root, "retentionType", json_integer(m_retentionType));
    json_object_set_new(root, "retention", json_string_t(m_retentionTimeSrc));
+   if (m_retentionType == DC_RETENTION_POLICY)
+   {
+      unique_ptr<RetentionPolicy> policy = FindRetentionPolicyById(m_retentionPolicyId);
+      if (policy != nullptr)
+         json_object_set_new(root, "retentionPolicy", json_string_t(policy->getName()));
+   }
    json_object_set_new(root, "systemTag", json_string_t(m_systemTag));
    json_object_set_new(root, "userTag", json_string_t(m_userTag));
    json_object_set_new(root, "delta", json_integer(m_deltaCalculation));

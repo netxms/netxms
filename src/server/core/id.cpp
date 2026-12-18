@@ -40,7 +40,7 @@ void LoadLastEventId(DB_HANDLE hdb);
 /**
  * Constants
  */
-#define NUMBER_OF_GROUPS   42
+#define NUMBER_OF_GROUPS   43
 
 /**
  * Static data
@@ -58,7 +58,7 @@ static uint32_t s_freeIdTable[NUMBER_OF_GROUPS] =
       1, 1, 1, 1,
       1, 1, 1, 1,
       1, 1, 1, 1,
-      1, 1
+      1, 1, 1
    };
 static uint32_t s_idLimits[NUMBER_OF_GROUPS] =
    {
@@ -72,7 +72,7 @@ static uint32_t s_idLimits[NUMBER_OF_GROUPS] =
       0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE,
       0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE,
       0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE,
-      0xFFFFFFFE, 0xFFFFFFFE
+      0xFFFFFFFE, 0xFFFFFFFE, 0xFFFFFFFE
    };
 static const wchar_t *s_groupNames[NUMBER_OF_GROUPS] =
 {
@@ -117,7 +117,8 @@ static const wchar_t *s_groupNames[NUMBER_OF_GROUPS] =
    L"AI Saved Prompts",
    L"NETCONF Queries",
    L"Passive Room Elements",
-   L"AI Chats"
+   L"AI Chats",
+   L"DCI Retention Policies"
 };
 
 /**
@@ -381,6 +382,15 @@ bool InitIdTable()
    {
       if (DBGetNumRows(hResult) > 0)
          s_freeIdTable[IDG_NETCONF_QUERY] = std::max(s_freeIdTable[IDG_NETCONF_QUERY], DBGetFieldULong(hResult, 0, 0) + 1);
+      DBFreeResult(hResult);
+   }
+
+   // Get first available DCI retention policy id
+   hResult = DBSelect(hdb, _T("SELECT max(id) FROM dci_retention_policies"));
+   if (hResult != nullptr)
+   {
+      if (DBGetNumRows(hResult) > 0)
+         s_freeIdTable[IDG_RETENTION_POLICY] = std::max(s_freeIdTable[IDG_RETENTION_POLICY], DBGetFieldULong(hResult, 0, 0) + 1);
       DBFreeResult(hResult);
    }
 

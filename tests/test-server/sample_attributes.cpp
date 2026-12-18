@@ -36,7 +36,7 @@
 static shared_ptr<DCItem> CreateItem(const shared_ptr<Collector>& owner, const wchar_t *name, int origin)
 {
    DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), name, origin, DCI_DT_FLOAT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
-         DC_RETENTION_DEFAULT, nullptr, owner, name);
+         DC_RETENTION_POLICY, nullptr, owner, name);
    AssertTrue(owner->addDCObject(dci));
    shared_ptr<DCObject> object = owner->getDCObjectById(dci->getId(), 0);
    AssertNotNull(object.get());

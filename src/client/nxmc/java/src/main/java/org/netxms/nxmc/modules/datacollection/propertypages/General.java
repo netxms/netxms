@@ -46,6 +46,7 @@ import org.netxms.client.constants.DataType;
 import org.netxms.client.datacollection.DataCollectionItem;
 import org.netxms.client.datacollection.DataCollectionObject;
 import org.netxms.client.datacollection.DataCollectionTable;
+import org.netxms.client.datacollection.RetentionPolicy;
 import org.netxms.client.mt.MappingTableDescriptor;
 import org.netxms.client.objects.Node;
 import org.netxms.client.snmp.SnmpObjectId;
@@ -129,7 +130,9 @@ public class General extends AbstractDCIPropertyPage
    private Button scheduleAdvanced;
    private Composite pollingIntervalComposite;
    private Hyperlink scheduleLink;
-   private Button storageDefault;
+   private Button storagePolicy;
+   private Combo retentionPolicySelector;
+   private List<RetentionPolicy> retentionPolicies;
    private Button storageFixed;
    private Button storageNoStorage;
    private Composite retentionTimeComposite;
@@ -406,6 +409,7 @@ public class General extends AbstractDCIPropertyPage
          @Override
          public void widgetSelected(SelectionEvent e)
          {
+            retentionPolicySelector.setEnabled(storagePolicy.getSelection());
             retentionTime.setEnabled(storageFixed.getSelection());
             if (storageFixed.getSelection())
                retentionTime.setFocus();
@@ -415,13 +419,36 @@ public class General extends AbstractDCIPropertyPage
          }
       };
 
-      storageDefault = new Button(groupRetention, SWT.RADIO);
-      storageDefault.setText(String.format(i18n.tr("Server default (%d days)"), session.getDefaultDciRetentionTime()));
-      storageDefault.setSelection(dco.getRetentionType() == DataCollectionObject.RETENTION_DEFAULT);
-      storageDefault.addSelectionListener(storageButtons);
-      gd = new GridData(SWT.LEFT, SWT.CENTER, false, false);
-      gd.horizontalSpan = 2;
-      storageDefault.setLayoutData(gd);
+      storagePolicy = new Button(groupRetention, SWT.RADIO);
+      storagePolicy.setText(i18n.tr("Policy"));
+      storagePolicy.setSelection(dco.getRetentionType() == DataCollectionObject.RETENTION_POLICY);
+      storagePolicy.addSelectionListener(storageButtons);
+
+      retentionPolicySelector = new Combo(groupRetention, SWT.READ_ONLY | SWT.DROP_DOWN);
+      retentionPolicies = session.getCachedRetentionPolicies();
+      if (session.findRetentionPolicyById(dco.getRetentionPolicyId()) == null)
+      {
+         RetentionPolicy unknown = new RetentionPolicy("[" + dco.getRetentionPolicyId() + "]", 0, 0, 0);
+         unknown.setId(dco.getRetentionPolicyId());
+         retentionPolicies.add(unknown);
+      }
+      for(RetentionPolicy p : retentionPolicies)
+      {
+         retentionPolicySelector.add((p.getRetentionTime() > 0) ? String.format(i18n.tr("%s (%d days)"), p.getName(), p.getRetentionTime()) : p.getName());
+         if (p.getId() == dco.getRetentionPolicyId())
+            retentionPolicySelector.select(retentionPolicySelector.getItemCount() - 1);
+      }
+      retentionPolicySelector.setEnabled(dco.getRetentionType() == DataCollectionObject.RETENTION_POLICY);
+      retentionPolicySelector.addSelectionListener(new SelectionAdapter() {
+         @Override
+         public void widgetSelected(SelectionEvent e)
+         {
+            editor.setRetentionPolicyId(getSelectedRetentionPolicyId());
+         }
+      });
+      gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
+      gd.horizontalIndent = SUB_ELEMENT_INDENT;
+      retentionPolicySelector.setLayoutData(gd);
 
       storageFixed = new Button(groupRetention, SWT.RADIO);
       storageFixed.setText("Custom");
@@ -566,6 +593,7 @@ public class General extends AbstractDCIPropertyPage
       dco.setPollingInterval(scheduleFixed.getSelection() ? pollingInterval.getText() : null);
       dco.setRetentionType(getRetentionType());
       dco.setRetentionTime(storageFixed.getSelection() ? retentionTime.getText() : null);
+      dco.setRetentionPolicyId(storagePolicy.getSelection() ? getSelectedRetentionPolicyId() : RetentionPolicy.DEFAULT_POLICY_ID);
       if (checkTemplateOverride != null)
          dco.setTemplateOverride(checkTemplateOverride.getSelection());
 
@@ -627,6 +655,17 @@ public class General extends AbstractDCIPropertyPage
    }
 
    /**
+    * Get ID of retention policy selected in policy selector.
+    *
+    * @return ID of selected retention policy
+    */
+   private int getSelectedRetentionPolicyId()
+   {
+      int index = retentionPolicySelector.getSelectionIndex();
+      return (index >= 0) ? retentionPolicies.get(index).getId() : RetentionPolicy.DEFAULT_POLICY_ID;
+   }
+
+   /**
     * @see org.eclipse.jface.preference.PreferencePage#performDefaults()
     */
 	@Override
@@ -638,11 +677,23 @@ public class General extends AbstractDCIPropertyPage
 		scheduleFixed.setSelection(false);
 		scheduleAdvanced.setSelection(false);
 		pollingInterval.setText(Integer.toString(session.getDefaultDciPollingInterval()));
-      storageDefault.setSelection(true);
+      storagePolicy.setSelection(true);
       storageFixed.setSelection(false);
       storageNoStorage.setSelection(false);
-      editor.setRetentionType(DataCollectionObject.RETENTION_DEFAULT);
-		retentionTime.setText(Integer.toString(session.getDefaultDciRetentionTime()));
+      editor.setRetentionType(DataCollectionObject.RETENTION_POLICY);
+      for(int i = 0; i < retentionPolicies.size(); i++)
+      {
+         if (retentionPolicies.get(i).isDefault())
+         {
+            retentionPolicySelector.select(i);
+            break;
+         }
+      }
+      retentionPolicySelector.setEnabled(true);
+      editor.setRetentionPolicyId(RetentionPolicy.DEFAULT_POLICY_ID);
+      retentionTime.setText("");
+      retentionTime.setEnabled(false);
+      retentionTimeComposite.setVisible(false);
       if (dco instanceof DataCollectionItem)
       {
          dataUnit.setText("");

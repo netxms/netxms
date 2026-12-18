@@ -807,7 +807,7 @@ static int F_CreateDCI(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM
    BYTE retentionType = DC_RETENTION_CUSTOM;
    if (type.isEmpty())
    {
-      retentionType = DC_RETENTION_DEFAULT;
+      retentionType = DC_RETENTION_POLICY;
    }
    else if (type.equals(_T("0")))
    {

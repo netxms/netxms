@@ -24,6 +24,45 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.47 to 71.48
+ */
+static bool H_UpgradeFromV47()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE dci_retention_policies ("
+      L"   id integer not null,"
+      L"   name varchar(63) not null,"
+      L"   description varchar(255) null,"
+      L"   retention_time integer not null,"
+      L"   hourly_retention integer not null,"
+      L"   daily_retention integer not null,"
+      L"   PRIMARY KEY(id),"
+      L"   UNIQUE(name))"));
+
+   int32_t retentionTime = std::max(DBMgrConfigReadInt32(L"DataCollection.DefaultDCIRetentionTime", 40), 1);
+   int32_t hourlyRetention = std::max(DBMgrConfigReadInt32(L"DataCollection.Aggregation.DefaultHourlyRetentionTime", 365), 1);
+   int32_t dailyRetention = std::max(DBMgrConfigReadInt32(L"DataCollection.Aggregation.DefaultDailyRetentionTime", 1825), 1);
+   CHK_EXEC(SQLQueryFormatted(L"INSERT INTO dci_retention_policies (id,name,description,retention_time,hourly_retention,daily_retention) "
+         L"VALUES (1,'default','Built-in retention policy',%d,%d,%d)",
+         retentionTime, hourlyRetention, dailyRetention));
+
+   static const wchar_t *batch =
+      L"ALTER TABLE items ADD retention_policy_id integer\n"
+      L"UPDATE items SET retention_policy_id=1\n"
+      L"ALTER TABLE dc_tables ADD retention_policy_id integer\n"
+      L"UPDATE dc_tables SET retention_policy_id=1\n"
+      L"<END>";
+   CHK_EXEC(SQLBatch(batch));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"items", L"retention_policy_id"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"dc_tables", L"retention_policy_id"));
+
+   CHK_EXEC(SQLQuery(L"DELETE FROM config WHERE var_name IN ('DataCollection.DefaultDCIRetentionTime','DataCollection.Aggregation.DefaultHourlyRetentionTime','DataCollection.Aggregation.DefaultDailyRetentionTime')"));
+
+   CHK_EXEC(SetMinorSchemaVersion(48));
+   return true;
+}
+
+/**
  * Upgrade from 71.46 to 71.47
  */
 static bool H_UpgradeFromV46()
@@ -1445,6 +1484,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 47, 71, 48, H_UpgradeFromV47 },
    { 46, 71, 47, H_UpgradeFromV46 },
    { 45, 71, 46, H_UpgradeFromV45 },
    { 44, 71, 45, H_UpgradeFromV44 },

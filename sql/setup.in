@@ -131,8 +131,6 @@ INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_rest
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DBWriter.UpdateParallelismDegree','1','1',1,1,'I','Degree of parallelism for UPDATE statements executed by raw DCI data writer.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.BackfillOnEnable','1','1',1,0,'B','When enabling aggregation, initialize per-DCI watermarks to the earliest retained raw timestamp so existing history is backfilled on the next rollup pass.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.DailyCloseWindow','1800','1800',1,0,'I','Lag in seconds before a closed day is rolled up into the daily aggregate, giving late samples time to arrive.','seconds');
-INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.DefaultDailyRetentionTime','1825','1825',1,0,'I','Default retention time for daily DCI aggregates. Individual DCIs can override this setting.','days');
-INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.DefaultHourlyRetentionTime','365','365',1,0,'I','Default retention time for hourly DCI aggregates. Individual DCIs can override this setting.','days');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.Enabled','0','0',1,1,'B','Master switch for DCI data aggregation. When enabled, the server rolls up raw DCI values into hourly and daily aggregates for eligible items.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.HourlyCloseWindow','300','300',1,0,'I','Lag in seconds before a closed hour is rolled up into the hourly aggregate, giving late samples time to arrive.','seconds');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.MaxAutoSelectPoints','5000','5000',1,0,'I','Upper bound on the number of points returned by auto-selected aggregate tier when serving DCI history queries.','');
@@ -140,7 +138,6 @@ INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_rest
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.Aggregation.TSDB.RefreshStartOffset','30','30',1,0,'I','TimescaleDB continuous aggregate refresh lookback window. Caps the outage length that can be recovered via late-arriving data on TSDB backends.','days');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.ApplyDCIFromTemplateToDisabledDCI','1','1',1,1,'B','Enable applying all DCIs from a template to the node, including disabled ones.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.DefaultDCIPollingInterval','60','60',1,0,'I','Polling interval (in seconds) for DCIs with collection schedule set to server default.','seconds');
-INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.DefaultDCIRetentionTime','40','40',1,0,'I','Retention time (in days) for DCIs with history retention set to server default. Anomaly detection needs at least 37 days of history to work correctly.','days');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.InstancePollingInterval','600','600',1,0,'I','Instance polling interval (in seconds).','seconds');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.InstanceRetentionTime','7','7',1,0,'I','Default retention time (in days) for missing DCI instances','days');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('DataCollection.OfflineDataRelevanceTime','86400','86400',1,1,'I','Time period in seconds within which received offline data still relevant for threshold validation.','seconds');
@@ -698,6 +695,11 @@ INSERT INTO snmp_communities (id,community,zone) VALUES(1,'public',-1);
 INSERT INTO otlp_matching_rules (id,sequence_number,otel_attribute,regex_transform,node_property,custom_attr_name) VALUES (1,1,'host.name',NULL,0,NULL);
 INSERT INTO otlp_matching_rules (id,sequence_number,otel_attribute,regex_transform,node_property,custom_attr_name) VALUES (2,2,'host.name',NULL,1,NULL);
 INSERT INTO otlp_matching_rules (id,sequence_number,otel_attribute,regex_transform,node_property,custom_attr_name) VALUES (3,3,'host.ip',NULL,2,NULL);
+
+/*
+** Built-in DCI retention policy
+*/
+INSERT INTO dci_retention_policies (id,name,description,retention_time,hourly_retention,daily_retention) VALUES (1,'default','Built-in retention policy',40,365,1825);
 
 /*
 **Notification channels

@@ -42,6 +42,7 @@ import org.netxms.client.constants.AnomalyDetectionMode;
 import org.netxms.client.constants.AnomalyDirection;
 import org.netxms.client.datacollection.DataCollectionItem;
 import org.netxms.client.datacollection.DataCollectionObject;
+import org.netxms.client.datacollection.RetentionPolicy;
 import org.netxms.client.datacollection.Threshold;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.widgets.DateTimeSelector;
@@ -567,8 +568,11 @@ public class Thresholds extends AbstractDCIPropertyPage
     */
    private int getRetentionTime()
    {
-      if (editor.getRetentionType() == DataCollectionObject.RETENTION_DEFAULT)
-         return Registry.getSession().getDefaultDciRetentionTime();
+      if (editor.getRetentionType() == DataCollectionObject.RETENTION_POLICY)
+      {
+         RetentionPolicy policy = Registry.getSession().findRetentionPolicyById(editor.getRetentionPolicyId());
+         return (policy != null) ? policy.getRetentionTime() : 0;
+      }
       try
       {
          return Math.max(Integer.parseInt(editor.getRetentionTime().trim()), 1);

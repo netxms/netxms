@@ -2829,6 +2829,7 @@ enum class OrphanFix
 {
    DeleteRow,     // DELETE FROM child WHERE key=X
    ResetToZero,   // UPDATE child SET key=0 WHERE key=X
+   ResetToOne,    // UPDATE child SET key=1 WHERE key=X, for references whose built-in default entry has ID 1
    ReportOnly
 };
 
@@ -2969,6 +2970,8 @@ static const OrphanRelation s_orphanRelations[] =
    { OrphanStage::Object, L"dashboard context object references", L"dashboards", L"forced_context_object_id", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, nullptr },
    { OrphanStage::DataCollection, L"related object references of DCIs", L"items", L"related_object", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, nullptr },
    { OrphanStage::DataCollection, L"related object references of table DCIs", L"dc_tables", L"related_object", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, nullptr },
+   { OrphanStage::DataCollection, L"retention policy references of DCIs", L"items", L"retention_policy_id", L"dci_retention_policies", L"id", L"retention policy", OrphanFix::ResetToOne, false, L"history retention may change" },
+   { OrphanStage::DataCollection, L"retention policy references of table DCIs", L"dc_tables", L"retention_policy_id", L"dci_retention_policies", L"id", L"retention policy", OrphanFix::ResetToOne, false, L"history retention may change" },
 
    // Report only: no repair is safe without knowing the operator's intent
    { OrphanStage::ReportOnly, L"zone assignments of nodes", L"nodes", L"zone_guid", L"zones", L"zone_guid", L"zone", OrphanFix::ReportOnly, true, nullptr },
@@ -3099,6 +3102,12 @@ static void CheckOrphanRelation(const OrphanRelation& r)
             case OrphanFix::ResetToZero:
                message.append(L". Reset them?");
                fix.append(L"UPDATE ").append(r.childTable).append(L" SET ").append(r.childKey).append(L"=0 WHERE ").append(r.childKey).append(L"=").append(id);
+               if (r.childFilter != nullptr)
+                  fix.append(L" AND ").append(r.childFilter);
+               break;
+            case OrphanFix::ResetToOne:
+               message.append(L". Reset them to [1]?");
+               fix.append(L"UPDATE ").append(r.childTable).append(L" SET ").append(r.childKey).append(L"=1 WHERE ").append(r.childKey).append(L"=").append(id);
                if (r.childFilter != nullptr)
                   fix.append(L" AND ").append(r.childFilter);
                break;

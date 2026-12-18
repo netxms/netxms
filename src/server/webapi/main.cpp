@@ -207,6 +207,11 @@ int H_MappingTableCreate(Context *context);
 int H_MappingTableDelete(Context *context);
 int H_MappingTableDetails(Context *context);
 int H_MappingTableUpdate(Context *context);
+int H_RetentionPolicies(Context *context);
+int H_RetentionPolicyCreate(Context *context);
+int H_RetentionPolicyDelete(Context *context);
+int H_RetentionPolicyDetails(Context *context);
+int H_RetentionPolicyUpdate(Context *context);
 int H_PersistentStorage(Context *context);
 int H_PersistentStorageEntry(Context *context);
 int H_PersistentStorageEntryDelete(Context *context);
@@ -713,6 +718,15 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/data-collection/current-values")
       .POST(H_DataCollectionCurrentValuesBulk)
+      .build();
+   RouteBuilder("v1/dci-retention-policies")
+      .GET(H_RetentionPolicies)
+      .POST(H_RetentionPolicyCreate)
+      .build();
+   RouteBuilder("v1/dci-retention-policies/:policy-id")
+      .GET(H_RetentionPolicyDetails)
+      .PUT(H_RetentionPolicyUpdate)
+      .DELETE(H_RetentionPolicyDelete)
       .build();
    RouteBuilder("v1/dci-summary-tables")
       .GET(H_SummaryTables)

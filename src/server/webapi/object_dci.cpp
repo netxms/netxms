@@ -111,12 +111,12 @@ int H_DataCollectionConfigCreate(Context *context)
    if (!_tcsicmp(type, L"item"))
    {
       dcObject = new DCItem(CreateUniqueId(IDG_ITEM), L"unnamed", DS_INTERNAL, DCI_DT_INT,
-            DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_DEFAULT, nullptr, owner);
+            DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr, owner);
    }
    else if (!_tcsicmp(type, L"table"))
    {
       dcObject = new DCTable(CreateUniqueId(IDG_ITEM), L"unnamed", DS_INTERNAL,
-            DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_DEFAULT, nullptr, owner);
+            DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr, owner);
    }
    else
    {
@@ -128,7 +128,7 @@ int H_DataCollectionConfigCreate(Context *context)
    if (rcc != RCC_SUCCESS)
    {
       delete dcObject;
-      context->setErrorResponse("Invalid data collection item definition");
+      context->setErrorResponse((rcc == RCC_INVALID_RETENTION_POLICY_ID) ? "Retention policy not found" : "Invalid data collection item definition");
       return 400;
    }
 
@@ -195,7 +195,7 @@ int H_DataCollectionConfigUpdate(Context *context)
    if (rcc != RCC_SUCCESS)
    {
       json_decref(oldValue);
-      context->setErrorResponse("Invalid data collection item definition");
+      context->setErrorResponse((rcc == RCC_INVALID_RETENTION_POLICY_ID) ? "Retention policy not found" : "Invalid data collection item definition");
       return (rcc == RCC_ACCESS_DENIED) ? 403 : 400;
    }
 

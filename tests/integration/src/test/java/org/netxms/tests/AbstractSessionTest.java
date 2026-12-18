@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.netxms.client.NXCSession;
 import org.netxms.client.ProtocolVersion;
 import org.netxms.client.constants.DataOrigin;
+import org.netxms.client.datacollection.RetentionPolicy;
 import org.netxms.client.objects.Node;
 import org.netxms.utilities.TestHelper;
 import org.slf4j.Logger;
@@ -60,7 +61,14 @@ public abstract class AbstractSessionTest
       if (s.isPasswordExpired())
       {
          s.setUserPassword(session.getUserId(), TestConstants.SERVER_PASSWORD, TestConstants.SERVER_PASSWORD);
-         s.setServerVariable("DataCollection.DefaultDCIRetentionTime", "3");
+         for(RetentionPolicy p : s.getRetentionPolicies())
+         {
+            if (p.isDefault())
+            {
+               p.setRetentionTime(3);
+               s.modifyRetentionPolicy(p);
+            }
+         }
          s.setServerVariable("Events.LogRetentionTime", "3");
          s.setServerVariable("Alarms.HistoryRetentionTime", "3");
          s.setServerVariable("AuditLog.RetentionTime", "3");

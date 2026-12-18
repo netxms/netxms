@@ -241,6 +241,16 @@ public class DataCollectionView extends BaseDataCollectionView
       createContextMenu();
 
       final Display display = viewer.getControl().getDisplay();
+      final SessionListener retentionPolicyListener = (n) -> {
+         if ((n.getCode() == SessionNotification.DCI_RETENTION_POLICY_CHANGED) || (n.getCode() == SessionNotification.DCI_RETENTION_POLICY_DELETED))
+            display.asyncExec(() -> {
+               if (!viewer.getControl().isDisposed())
+                  viewer.refresh();
+            });
+      };
+      session.addListener(retentionPolicyListener);
+      viewer.getControl().addDisposeListener((e) -> session.removeListener(retentionPolicyListener));
+
       changeListener = new RemoteChangeListener() {
          @Override
          public void onUpdate(DataCollectionObject object)
@@ -1125,6 +1135,7 @@ public class DataCollectionView extends BaseDataCollectionView
       final Set<Long> dciList = new HashSet<Long>(selection.size());
 
       boolean isCustomRetention = true;
+      boolean isPolicyRetention = true;
       boolean isCustomInterval = true;
       Iterator<?> it = selection.iterator();
       while(it.hasNext())
@@ -1133,11 +1144,13 @@ public class DataCollectionView extends BaseDataCollectionView
          dciList.add(dco.getId());
          if (dco.getRetentionType() != DataCollectionObject.RETENTION_CUSTOM)
             isCustomRetention = false;
+         if (dco.getRetentionType() != DataCollectionObject.RETENTION_POLICY)
+            isPolicyRetention = false;
          if (dco.getPollingScheduleType() != DataCollectionObject.POLLING_SCHEDULE_CUSTOM)
             isCustomInterval = false;
       }
 
-      BulkUpdateDialog dlg = new BulkUpdateDialog(getWindow().getShell(), isCustomRetention, isCustomInterval);
+      BulkUpdateDialog dlg = new BulkUpdateDialog(getWindow().getShell(), isCustomRetention, isPolicyRetention, isCustomInterval);
       if (dlg.open() != Window.OK)
          return;
 

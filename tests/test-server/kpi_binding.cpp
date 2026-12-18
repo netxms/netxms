@@ -61,7 +61,7 @@ static uint32_t CreateItem(const shared_ptr<DataCollectionTarget>& owner, const 
       int deltaCalculation = DCM_ORIGINAL_VALUE, uint32_t relatedObject = 0, int origin = DS_INTERNAL)
 {
    DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), L"Dummy", origin, DCI_DT_FLOAT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
-         DC_RETENTION_DEFAULT, nullptr, owner, tag, tag);
+         DC_RETENTION_POLICY, nullptr, owner, tag, tag);
    dci->setUnitName(unit);
    dci->setDeltaCalculation(static_cast<BYTE>(deltaCalculation));
    dci->setRelatedObject(relatedObject);

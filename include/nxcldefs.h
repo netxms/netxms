@@ -740,6 +740,8 @@ enum SessionState
 #define NX_NOTIFY_AI_CHAT_CHANGED             74
 #define NX_NOTIFY_AI_CHAT_DELETED             75
 #define NX_NOTIFY_ADVISORY_DATA_CHANGED       76
+#define NX_NOTIFY_DCI_RETENTION_POLICY_CHANGED 77
+#define NX_NOTIFY_DCI_RETENTION_POLICY_DELETED 78
 
 /**
  * Request completion codes
@@ -953,6 +955,7 @@ enum SessionState
 #define RCC_INVALID_POLICY_DEFINITION     ((uint32_t)206)
 #define RCC_INVALID_ADVISORY_RULE         ((uint32_t)207)
 #define RCC_KEY_ALREADY_EXISTS            ((uint32_t)208)
+#define RCC_INVALID_RETENTION_POLICY_ID   ((uint32_t)209)
 
 /**
  * Mask bits for NXCModifyEventTemplate()
@@ -1641,7 +1644,8 @@ enum class MapInitialViewMode
 #define CFG_IMPORT_REPLACE_MAPPING_TABLES             0x00008000
 #define CFG_IMPORT_REPLACE_OTEL_LOG_PARSERS           0x00010000
 #define CFG_IMPORT_REPLACE_NETCONF_QUERIES            0x00020000
-#define CFG_IMPORT_REPLACE_EVERYTHING                 0x0003FFFF
+#define CFG_IMPORT_REPLACE_RETENTION_POLICIES         0x00040000
+#define CFG_IMPORT_REPLACE_EVERYTHING                 0x0007FFFF
 #define CFG_IMPORT_IGNORE_MISSING_EPP_ACTIONS         0x00100000
 #define CFG_IMPORT_IGNORE_MISSING_EPP_EVENTS          0x00200000
 

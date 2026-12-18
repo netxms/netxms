@@ -1409,7 +1409,7 @@ uint32_t ImportConfigFromJson(const char* content, uint32_t flags, StringBuffer 
    nxlog_debug_tag(DEBUG_TAG, 4, _T("ImportConfigFromJson() called, flags=0x%04X"), flags);
 
    uint32_t rcc = RCC_SUCCESS;
-   json_t *events, *traps, *templates, *actions, *rules, *scripts, *objectTools, *summaryTables, *mappingTables, *webServices, *netconfQueries, *assets, *syslog, *winlog, *opentelemetry;
+   json_t *events, *traps, *templates, *actions, *rules, *scripts, *objectTools, *summaryTables, *mappingTables, *retentionPolicies, *webServices, *netconfQueries, *assets, *syslog, *winlog, *opentelemetry;
 
    // Import events
    events = json_object_get(root, "events");
@@ -1449,6 +1449,20 @@ uint32_t ImportConfigFromJson(const char* content, uint32_t flags, StringBuffer 
          }
       }
       context->log(NXLOG_INFO, _T("ImportConfigFromJson()"), _T("Mapping tables import completed"));
+   }
+
+   // Import retention policies before templates so that data collection items can resolve retention policy references by name
+   retentionPolicies = json_object_get(root, "retentionPolicies");
+   if (json_is_array(retentionPolicies))
+   {
+      context->log(NXLOG_INFO, L"ImportConfigFromJson()", L"%d retention policies to import", static_cast<int>(json_array_size(retentionPolicies)));
+      size_t index;
+      json_t *policy;
+      json_array_foreach(retentionPolicies, index, policy)
+      {
+         if (json_is_object(policy))
+            ImportRetentionPolicy(policy, (flags & CFG_IMPORT_REPLACE_RETENTION_POLICIES) != 0, context);
+      }
    }
 
    // Import templates

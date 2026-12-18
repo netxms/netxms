@@ -147,7 +147,7 @@ CREATE MATERIALIZED VIEW idata_1d_sc_<S> WITH (timescaledb.continuous) AS
   WITH NO DATA;
 ```
 
-Refresh and retention policies are attached at server startup by `ReconcileTSDBAggregation()` when `Aggregation.Enabled = 1` (using `add_continuous_aggregate_policy` / `add_retention_policy`). The CAGGs themselves are created `WITH NO DATA` and produce nothing while the master switch is off, so they are cheap to keep around when the feature is disabled.
+Refresh and retention policies are attached at server startup by `ReconcileTSDBAggregation()` when `Aggregation.Enabled = 1` (using `add_continuous_aggregate_policy` / `add_retention_policy`). Retention policies are attached again by `UpdateTSDBAggregateRetention()` when hourly or daily retention of the `default` DCI retention policy changes. The CAGGs themselves are created `WITH NO DATA` and produce nothing while the master switch is off, so they are cheap to keep around when the feature is disabled.
 
 ### Late-data correctness
 
@@ -236,8 +236,6 @@ All new server configuration variables live under `DataCollection.Aggregation.*`
 | Variable | Type | Default | Purpose |
 |---|---|---|---|
 | `Enabled` | boolean | false | Master switch |
-| `DefaultHourlyRetentionTime` | days | 365 | Global hourly retention |
-| `DefaultDailyRetentionTime` | days | 1825 | Global daily retention |
 | `HourlyCloseWindow` | seconds | 300 | Lag before rolling up a closed hour |
 | `DailyCloseWindow` | seconds | 1800 | Lag before rolling up a closed day |
 | `BackfillOnEnable` | boolean | true | Initialize watermarks to earliest raw timestamp |
@@ -245,14 +243,19 @@ All new server configuration variables live under `DataCollection.Aggregation.*`
 | `TSDB.RefreshStartOffset` | days | 30 | CAGG refresh lookback (caps recoverable outage) |
 | `TSDB.RefreshScheduleInterval` | seconds | 600 | CAGG refresh cadence |
 
+Hourly and daily retention come from the DCI's retention policy (table `dci_retention_policies`, built-in policy `default`
+with ID 1, default values 365 and 1825 days). DCIs with custom or no raw retention use the `default` policy. A per-DCI
+override greater than 0 wins over the policy value. On TSDB, the continuous aggregates use the values of the `default`
+policy; changing them re-attaches the retention policies without a server restart.
+
 ## User Interface
 
 ### DCI properties (nxmc desktop + web)
 
 New section in the **General** tab:
 - **Disable data aggregation for this DCI**: checkbox, default unchecked. When unchecked, the DCI aggregates whenever the server-wide `DataCollection.Aggregation.Enabled` switch is on. There is no per-DCI force-enable — the global switch is the only way to turn aggregation on.
-- **Hourly retention**: *Default / Override (days)*
-- **Daily retention**: *Default / Override (days)*
+- **Hourly retention**: *From retention policy / Override (days)*
+- **Daily retention**: *From retention policy / Override (days)*
 
 Info lines shown when DCI is ineligible:
 - *"Aggregation not applicable: data type is STRING"*

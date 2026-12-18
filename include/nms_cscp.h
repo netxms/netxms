@@ -799,6 +799,9 @@ __PACK_END__
 #define CMD_SET_TRUSTED_BUNDLE_KEY_STATE  0x024F
 #define CMD_DELETE_TRUSTED_BUNDLE_KEY     0x0250
 #define CMD_GET_AUTH_TOKEN_SCOPES         0x0251
+#define CMD_LIST_DCI_RETENTION_POLICIES   0x0252
+#define CMD_UPDATE_DCI_RETENTION_POLICY   0x0253
+#define CMD_DELETE_DCI_RETENTION_POLICY   0x0254
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101
@@ -1927,6 +1930,7 @@ __PACK_END__
 #define VID_NUM_PLATFORMS           ((uint32_t)1113)
 #define VID_FORCE_IMPORT            ((uint32_t)1114)
 #define VID_AUTH_TOKEN_SCOPE        ((uint32_t)1115)
+#define VID_RETENTION_POLICY_ID     ((uint32_t)1116)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)

@@ -33,7 +33,7 @@
 static shared_ptr<DCItem> CreateItem(const shared_ptr<Collector>& owner, const wchar_t *tag, const wchar_t *unit, uint32_t relatedObject)
 {
    DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), L"Dummy", DS_INTERNAL, DCI_DT_FLOAT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
-         DC_RETENTION_DEFAULT, nullptr, owner, tag, tag);
+         DC_RETENTION_POLICY, nullptr, owner, tag, tag);
    dci->setUnitName(unit);
    dci->setRelatedObject(relatedObject);
    dci->setStatus(ITEM_STATUS_DISABLED, false);

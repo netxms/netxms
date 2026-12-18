@@ -304,11 +304,29 @@ enum DCObjectPollingScheduleType
 };
 
 /**
+ * ID of built-in "default" DCI retention policy
+ */
+#define DEFAULT_RETENTION_POLICY_ID ((uint32_t)1)
+
+/**
+ * Retention value of DCI retention policy
+ */
+enum class RetentionPolicyValue
+{
+   RAW_DATA,
+   HOURLY_AGGREGATES,
+   DAILY_AGGREGATES
+};
+
+bool NXCORE_EXPORTABLE IsRetentionPolicyExist(uint32_t id);
+int32_t NXCORE_EXPORTABLE GetRetentionPolicyValue(uint32_t id, RetentionPolicyValue value);
+
+/**
  * Data collection object retention types
  */
 enum DCObjectRetentionType
 {
-   DC_RETENTION_DEFAULT = 0,
+   DC_RETENTION_POLICY = 0,
    DC_RETENTION_CUSTOM = 1,
    DC_RETENTION_NONE = 2
 };
@@ -360,10 +378,11 @@ protected:
    time_t m_nextPollTime;       // If set, do not poll earlier than given time
    int32_t m_pollingInterval;   // Polling interval in seconds
    int32_t m_retentionTime;     // Retention time in days
+   uint32_t m_retentionPolicyId;
    StringContainer<6> m_pollingIntervalSrc;
    StringContainer<6> m_retentionTimeSrc;
    BYTE m_pollingScheduleType;   // Polling schedule type - default, custom fixed, advanced
-   BYTE m_retentionType;         // Retention type - default, custom, do not store
+   BYTE m_retentionType;         // Retention type - policy, custom, do not store
    BYTE m_source;                // origin: SNMP, agent, etc.
    BYTE m_status;                // Item status: active, disabled or not supported
    BYTE m_busy;                  // 1 when item is queued for polling or processed by instance discovery, 0 if not
@@ -411,6 +430,8 @@ protected:
 	String expandSchedule(const TCHAR *schedule);
 
    void updateTimeIntervalsInternal();
+   void updateRetentionFromPolicy();
+   void queueStorageClassMigration(DCObjectStorageClass oldStorageClass);
 
 	StringBuffer expandMacros(const TCHAR *src, size_t dstLen);
 
@@ -498,8 +519,14 @@ public:
    bool isTemplateOverride() const { return (m_flags & DCF_TEMPLATE_OVERRIDE) ? true : false; }
    bool isAdvancedSchedule() const { return m_pollingScheduleType == DC_POLLING_SCHEDULE_ADVANCED; }
    int getAggregationFunction() const { return DCF_GET_AGGREGATION_FUNCTION(m_flags); }
-   DCObjectStorageClass getStorageClass() const { return (m_retentionType == DC_RETENTION_CUSTOM) ? storageClassFromRetentionTime(m_retentionTime) : DCObjectStorageClass::DEFAULT; }
-   int getEffectiveRetentionTime() const { return (m_retentionType == DC_RETENTION_CUSTOM) ? std::max(m_retentionTime, 1) : m_defaultRetentionTime; }
+   DCObjectStorageClass getStorageClass() const
+   {
+      return ((m_retentionType == DC_RETENTION_CUSTOM) || ((m_retentionType == DC_RETENTION_POLICY) && (m_retentionPolicyId != DEFAULT_RETENTION_POLICY_ID))) ?
+               storageClassFromRetentionTime(m_retentionTime) : DCObjectStorageClass::DEFAULT;
+   }
+   int getEffectiveRetentionTime() const { return std::max(m_retentionTime, 1); }
+   int getRetentionType() const { return m_retentionType; }
+   uint32_t getRetentionPolicyId() const { return m_retentionPolicyId; }
    bool isDataStorageEnabled() const { return m_retentionType != DC_RETENTION_NONE; }
    int16_t getAgentCacheMode();
    bool hasValue();
@@ -576,6 +603,8 @@ public:
    void setPollingIntervalType(BYTE pollingScheduleType);
    void setPollingInterval(const TCHAR *interval);
    void setRetentionType(BYTE retentionType);
+   void setRetentionPolicyId(uint32_t policyId);
+   bool reapplyRetentionPolicy(uint32_t policyId);
    void setRetention(const TCHAR *retention);
    void setThresholdDisableEndTime(time_t thresholdDisableEndTime);
    uint32_t getFlags() const { return m_flags; }
@@ -584,7 +613,6 @@ public:
    SharedString getTransformationScriptSource() const { return GetAttributeWithLock(m_transformationScriptSource, m_mutex); }
    void setTransformationScript(const wchar_t *source) { lock(); setTransformationScriptInternal(source); unlock(); }
 
-	static int m_defaultRetentionTime;
 	static int m_defaultPollingInterval;
 
    static DCObjectStorageClass storageClassFromRetentionTime(int retentionTime);
@@ -762,6 +790,8 @@ public:
 	bool isAggregationDisabled() const { return m_aggregationDisabled; }
 	int32_t getHourlyRetention() const { return m_hourlyRetention; }
 	int32_t getDailyRetention() const { return m_dailyRetention; }
+   int32_t getEffectiveHourlyRetention() const { return (m_hourlyRetention > 0) ? m_hourlyRetention : GetRetentionPolicyValue(m_retentionPolicyId, RetentionPolicyValue::HOURLY_AGGREGATES); }
+   int32_t getEffectiveDailyRetention() const { return (m_dailyRetention > 0) ? m_dailyRetention : GetRetentionPolicyValue(m_retentionPolicyId, RetentionPolicyValue::DAILY_AGGREGATES); }
 	int64_t getAggregationWatermark() const { return m_aggregationWatermark; }
 	bool isAggregationEligible() const;
 	bool isHourlyAggregationEligible() const;
@@ -1146,6 +1176,9 @@ private:
    int32_t m_pollingInterval;
    int32_t m_pollingScheduleType;
    StringList m_pollingSchedules;
+   int32_t m_retentionTime;
+   int m_retentionType;
+   uint32_t m_retentionPolicyId;
    Timestamp m_lastPollTime;
    Timestamp m_lastCollectionTime;
    bool m_hasActiveThreshold;
@@ -1179,6 +1212,9 @@ public:
    int32_t getPollingInterval() const { return m_pollingInterval; }
    int32_t getPollingScheduleType() const { return m_pollingScheduleType; }
    const StringList& getPollingSchedules() const { return m_pollingSchedules; }
+   int32_t getRetentionTime() const { return m_retentionTime; }
+   int getRetentionType() const { return m_retentionType; }
+   uint32_t getRetentionPolicyId() const { return m_retentionPolicyId; }
    Timestamp getLastPollTime() const { return m_lastPollTime; }
    Timestamp getLastCollectionTime() const { return m_lastCollectionTime; }
    uint32_t getOwnerId() const { return m_ownerId; }
@@ -1318,11 +1354,58 @@ void GetV5DataMigrationStatus(V5DataMigrationStatus *status);
  */
 bool ReloadThresholdStates();
 
+class GenericClientSession;
+
+
+/**
+ * Named DCI retention policy (all retention values are in days)
+ */
+class NXCORE_EXPORTABLE RetentionPolicy
+{
+private:
+   uint32_t m_id;
+   wchar_t m_name[64];
+   wchar_t m_description[256];
+   int32_t m_retentionTime;
+   int32_t m_hourlyRetention;
+   int32_t m_dailyRetention;
+
+public:
+   RetentionPolicy(DB_RESULT hResult, int row);
+   RetentionPolicy(const NXCPMessage& msg);
+   RetentionPolicy();
+
+   uint32_t getId() const { return m_id; }
+   const wchar_t *getName() const { return m_name; }
+   const wchar_t *getDescription() const { return m_description; }
+   int32_t getRetentionTime() const { return m_retentionTime; }
+   int32_t getHourlyRetention() const { return m_hourlyRetention; }
+   int32_t getDailyRetention() const { return m_dailyRetention; }
+
+   void setId(uint32_t id) { m_id = id; }
+   void setName(const wchar_t *name) { wcslcpy(m_name, name, 64); }
+
+   void fillMessage(NXCPMessage *msg, uint32_t baseId) const;
+   json_t *toJson() const;
+   bool updateFromJson(json_t *json);
+   bool saveToDatabase() const;
+};
+
+void LoadRetentionPolicies();
+uint32_t NXCORE_EXPORTABLE ModifyRetentionPolicy(const RetentionPolicy& policy, uint32_t *policyId, GenericClientSession *session);
+uint32_t NXCORE_EXPORTABLE DeleteRetentionPolicy(uint32_t id, GenericClientSession *session);
+void NXCORE_EXPORTABLE FillRetentionPolicyListMessage(NXCPMessage *msg);
+json_t NXCORE_EXPORTABLE *GetRetentionPoliciesAsJson();
+unique_ptr<RetentionPolicy> NXCORE_EXPORTABLE FindRetentionPolicyById(uint32_t id);
+uint32_t NXCORE_EXPORTABLE FindRetentionPolicyByName(const wchar_t *name);
+bool ImportRetentionPolicy(json_t *config, bool overwrite, ImportContext *context);
+
 /**
  * DCI data aggregation
  */
 void CleanDCIAggregates(DB_HANDLE hdb);
 void ReconcileTSDBAggregation();
+void UpdateTSDBAggregateRetention();
 void ReconcileNonTSDBAggregation();
 
 /**

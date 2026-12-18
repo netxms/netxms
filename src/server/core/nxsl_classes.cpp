@@ -2112,7 +2112,7 @@ NXSL_METHOD_DEFINITION(DataCollectionTarget, createDCI)
    retentionTypeArg.trim();
    BYTE retentionType = DC_RETENTION_CUSTOM;
    if (retentionTypeArg.isEmpty())
-      retentionType = DC_RETENTION_DEFAULT;
+      retentionType = DC_RETENTION_POLICY;
    else if (retentionTypeArg.equals(L"0"))
       retentionType = DC_RETENTION_NONE;
 
@@ -9292,6 +9292,19 @@ NXSL_Value *NXSL_DciClass::getAttr(NXSL_Object *object, const NXSL_Identifier& a
       {
          value = vm->createValue();
       }
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("retentionPolicy"))
+   {
+      unique_ptr<RetentionPolicy> policy = (dci->getRetentionType() == DC_RETENTION_POLICY) ? FindRetentionPolicyById(dci->getRetentionPolicyId()) : unique_ptr<RetentionPolicy>();
+      value = (policy != nullptr) ? vm->createValue(policy->getName()) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("retentionTime"))
+   {
+      value = vm->createValue(dci->getRetentionTime());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("retentionType"))
+   {
+      value = vm->createValue(dci->getRetentionType());
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("status"))
    {

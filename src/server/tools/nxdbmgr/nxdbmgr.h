@@ -103,6 +103,7 @@ bool IsMillisecondTimestampColumn(const TCHAR *table, const char *name);
 bool IsTimestampConversionNeeded(const TCHAR* table);
 
 bool LoadDataCollectionObjects();
+int GetStorageClassRetentionTime(DB_RESULT hResult, int row, int column);
 const wchar_t *GetDCObjectStorageClass(uint32_t id);
 
 /**

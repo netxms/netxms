@@ -1892,6 +1892,15 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_DELETE_MAPPING_TABLE:
          deleteMappingTable(*request);
          break;
+      case CMD_LIST_DCI_RETENTION_POLICIES:
+         listRetentionPolicies(*request);
+         break;
+      case CMD_UPDATE_DCI_RETENTION_POLICY:
+         updateRetentionPolicy(*request);
+         break;
+      case CMD_DELETE_DCI_RETENTION_POLICY:
+         deleteRetentionPolicy(*request);
+         break;
       case CMD_GET_WIRELESS_STATIONS:
          getWirelessStations(*request);
          break;
@@ -3187,7 +3196,6 @@ uint32_t ClientSession::finalizeLogin(const NXCPMessage& request, NXCPMessage *r
       response->setField(VID_DBCONN_STATUS, (g_flags & AF_DB_CONNECTION_LOST) != 0);
       response->setField(VID_ZONING_ENABLED, (g_flags & AF_ENABLE_ZONING) != 0);
       response->setField(VID_POLLING_INTERVAL, (int32_t)DCObject::m_defaultPollingInterval);
-      response->setField(VID_RETENTION_TIME, (int32_t)DCObject::m_defaultRetentionTime);
       response->setField(VID_TEMPLATE_REMOVAL_GP, ConfigReadInt(L"DataCollection.TemplateRemovalGracePeriod", 0));
       response->setField(VID_ALARM_STATUS_FLOW_STATE, ConfigReadBoolean(L"Alarms.StrictStatusFlow", false));
       response->setField(VID_TIMED_ALARM_ACK_ENABLED, ConfigReadBoolean(L"Alarms.EnableTimedAck", true));
@@ -5171,6 +5179,11 @@ void ClientSession::modifyNodeDCI(const NXCPMessage& request)
             switch(request.getCode())
             {
                case CMD_MODIFY_NODE_DCI:
+                  if ((request.getFieldAsUInt16(VID_RETENTION_TYPE) == DC_RETENTION_POLICY) && !IsRetentionPolicyExist(request.getFieldAsUInt32(VID_RETENTION_POLICY_ID)))
+                  {
+                     response.setField(VID_RCC, RCC_INVALID_RETENTION_POLICY_ID);
+                     break;
+                  }
                   itemId = request.getFieldAsUInt32(VID_DCI_ID);
                   if (itemId == 0) // create new if id is 0
                   {
@@ -5181,12 +5194,12 @@ void ClientSession::modifyNodeDCI(const NXCPMessage& request)
                      {
                         case DCO_TYPE_ITEM:
                            dcObject = new DCItem(CreateUniqueId(IDG_ITEM), _T("no name"), DS_INTERNAL, DCI_DT_INT,
-                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_DEFAULT, nullptr,
+                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr,
                                  static_pointer_cast<DataCollectionOwner>(object));
                            break;
                         case DCO_TYPE_TABLE:
                            dcObject = new DCTable(CreateUniqueId(IDG_ITEM), _T("no name"), DS_INTERNAL,
-                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_DEFAULT, nullptr,
+                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr,
                                  static_pointer_cast<DataCollectionOwner>(object));
                            break;
                         default:
@@ -5795,7 +5808,11 @@ void ClientSession::bulkDCIUpdate(const NXCPMessage& request)
    {
       if (object->isDataCollectionTarget() || (object->getObjectClass() == OBJECT_TEMPLATE))
       {
-         if (object->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY))
+         if (request.isFieldExist(VID_RETENTION_POLICY_ID) && !IsRetentionPolicyExist(request.getFieldAsUInt32(VID_RETENTION_POLICY_ID)))
+         {
+            response.setField(VID_RCC, RCC_INVALID_RETENTION_POLICY_ID);
+         }
+         else if (object->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY))
          {
             response.setField(VID_NUM_ITEMS, static_cast<DataCollectionOwner&>(*object).updateMultipleDCObjects(request, m_userId));
             if (!static_cast<DataCollectionOwner&>(*object).isDCIChangeProcessingDeferred() ||
@@ -7615,7 +7632,7 @@ void ClientSession::createObject(const NXCPMessage& request)
                      _sntprintf(dciName, MAX_DB_STRING, _T("ChildStatus(%d)"), object->getId());
                      _sntprintf(dciDescription, MAX_DB_STRING, _T("Status of network service %s"), object->getName());
                      static_cast<Node&>(*parent).addDCObject(new DCItem(CreateUniqueId(IDG_ITEM), dciName, DS_INTERNAL, DCI_DT_INT,
-                           DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_DEFAULT, nullptr, static_pointer_cast<Node>(parent),
+                           DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr, static_pointer_cast<Node>(parent),
                            dciDescription));
                   }
                   else if (object->getObjectClass() == OBJECT_ASSET)
@@ -12051,18 +12068,35 @@ void ClientSession::exportConfiguration(const NXCPMessage& request)
             }
             json_object_set_new(root, "events", events);
 
-            // Export templates
+            // Export templates and non-default retention policies referenced by their data collection objects
             json_t *templates = json_array();
             StringList exportErrors;
+            IntegerArray<uint32_t> retentionPolicyList;
             for(int i = 0; i < templateList.size(); i++)
             {
                shared_ptr<NetObj> object = FindObjectById(templateList.get(i));
                if ((object != nullptr) && (object->getObjectClass() == OBJECT_TEMPLATE))
                {
                   static_cast<Template*>(object.get())->createExportRecord(templates, &exportErrors);
+                  SharedObjectArray<DCObject> dcObjects = static_cast<Template*>(object.get())->getDCObjectsByFilter(
+                     [] (DCObject *dco) -> bool { return (dco->getRetentionType() == DC_RETENTION_POLICY) && (dco->getRetentionPolicyId() != DEFAULT_RETENTION_POLICY_ID); });
+                  for(int j = 0; j < dcObjects.size(); j++)
+                  {
+                     if (!retentionPolicyList.contains(dcObjects.get(j)->getRetentionPolicyId()))
+                        retentionPolicyList.add(dcObjects.get(j)->getRetentionPolicyId());
+                  }
                }
             }
             json_object_set_new(root, "templates", templates);
+
+            json_t *retentionPolicies = json_array();
+            for(int i = 0; i < retentionPolicyList.size(); i++)
+            {
+               unique_ptr<RetentionPolicy> policy = FindRetentionPolicyById(retentionPolicyList.get(i));
+               if (policy != nullptr)
+                  json_array_append_new(retentionPolicies, policy->toJson());
+            }
+            json_object_set_new(root, "retentionPolicies", retentionPolicies);
 
             // Export traps
             json_t *traps = json_array();
@@ -15589,6 +15623,56 @@ void ClientSession::deleteMappingTable(const NXCPMessage& request)
 		response.setField(VID_RCC, RCC_ACCESS_DENIED);
       writeAuditLog(AUDIT_SYSCFG, false, 0, _T("Access denied on deleting mapping table [%d]"), tableId);
 	}
+   sendMessage(response);
+}
+
+/**
+ * List DCI retention policies
+ */
+void ClientSession::listRetentionPolicies(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   FillRetentionPolicyListMessage(&response);
+   response.setField(VID_RCC, RCC_SUCCESS);
+   sendMessage(response);
+}
+
+/**
+ * Create or modify DCI retention policy
+ */
+void ClientSession::updateRetentionPolicy(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   if (m_systemAccessRights & SYSTEM_ACCESS_SERVER_CONFIG)
+   {
+      uint32_t policyId = 0;
+      response.setField(VID_RCC, ModifyRetentionPolicy(RetentionPolicy(request), &policyId, this));
+      response.setField(VID_RETENTION_POLICY_ID, policyId);
+   }
+   else
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on modifying DCI retention policy [%u]", request.getFieldAsUInt32(VID_RETENTION_POLICY_ID));
+   }
+   sendMessage(response);
+}
+
+/**
+ * Delete DCI retention policy
+ */
+void ClientSession::deleteRetentionPolicy(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   uint32_t policyId = request.getFieldAsUInt32(VID_RETENTION_POLICY_ID);
+   if (m_systemAccessRights & SYSTEM_ACCESS_SERVER_CONFIG)
+   {
+      response.setField(VID_RCC, DeleteRetentionPolicy(policyId, this));
+   }
+   else
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on deleting DCI retention policy [%u]", policyId);
+   }
    sendMessage(response);
 }
 

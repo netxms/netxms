@@ -88,6 +88,8 @@ Found threshold configuration for non-existing DCI [999002]. Delete?
 1 dashboard context object references refer to non-existing object [999215] (dashboards.forced_context_object_id). Reset them?
 1 related object references of DCIs refer to non-existing object [999216] (items.related_object). Reset them?
 1 related object references of table DCIs refer to non-existing object [999217] (dc_tables.related_object). Reset them?
+1 retention policy references of DCIs refer to non-existing retention policy [999310] (items.retention_policy_id, history retention may change). Reset them to [1]?
+1 retention policy references of table DCIs refer to non-existing retention policy [999311] (dc_tables.retention_policy_id, history retention may change). Reset them to [1]?
 1 zone assignments of nodes refer to non-existing zone [999230] (nodes.zone_guid)
 1 zone assignments of subnets refer to non-existing zone [999231] (subnets.zone_guid)
 1 deleted DCI list entries refer to non-existing object [999232] (dci_delete_list.node_id)

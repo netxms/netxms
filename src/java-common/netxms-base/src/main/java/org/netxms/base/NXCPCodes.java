@@ -609,6 +609,9 @@ public class NXCPCodes
    public static final int CMD_SET_TRUSTED_BUNDLE_KEY_STATE = 0x024F;
    public static final int CMD_DELETE_TRUSTED_BUNDLE_KEY = 0x0250;
    public static final int CMD_GET_AUTH_TOKEN_SCOPES = 0x0251;
+   public static final int CMD_LIST_DCI_RETENTION_POLICIES = 0x0252;
+   public static final int CMD_UPDATE_DCI_RETENTION_POLICY = 0x0253;
+   public static final int CMD_DELETE_DCI_RETENTION_POLICY = 0x0254;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;
@@ -1729,6 +1732,7 @@ public class NXCPCodes
    public static final long VID_NUM_PLATFORMS = 1113;
    public static final long VID_FORCE_IMPORT = 1114;
    public static final long VID_AUTH_TOKEN_SCOPE = 1115;
+   public static final long VID_RETENTION_POLICY_ID = 1116;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;

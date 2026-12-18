@@ -636,7 +636,10 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_ADD_TRUSTED_BUNDLE_KEY"),
       _T("CMD_SET_TRUSTED_BUNDLE_KEY_STATE"),
       _T("CMD_DELETE_TRUSTED_BUNDLE_KEY"),
-      _T("CMD_GET_AUTH_TOKEN_SCOPES")
+      _T("CMD_GET_AUTH_TOKEN_SCOPES"),
+      _T("CMD_LIST_DCI_RETENTION_POLICIES"),
+      _T("CMD_UPDATE_DCI_RETENTION_POLICY"),
+      _T("CMD_DELETE_DCI_RETENTION_POLICY")
    };
    static const TCHAR *reportingMessageNames[] =
    {
@@ -652,7 +655,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_RS_DEPLOY_REPORT_PACKAGE")
    };
 
-   if ((code >= CMD_LOGIN) && (code <= CMD_GET_AUTH_TOKEN_SCOPES))
+   if ((code >= CMD_LOGIN) && (code <= CMD_DELETE_DCI_RETENTION_POLICY))
    {
       _tcscpy(buffer, messageNames[code - CMD_LOGIN]);
    }

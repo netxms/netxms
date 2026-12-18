@@ -31,7 +31,7 @@ struct DCObjectInfo
    uint32_t ownerId;
    uint32_t templateId;
    bool isTable;
-   int retentionTime;
+   int retentionTime;   // retention time that selects storage class, 0 for default class
 };
 
 /**
@@ -40,13 +40,32 @@ struct DCObjectInfo
 static HashMap<uint32_t, DCObjectInfo> s_dcObjects(Ownership::True);
 
 /**
- * Load data collection objects
+ * Get retention time (in days) that selects DCI storage class, 0 selects default class. Expects columns retention_type,
+ * retention_policy_id, retention_time and retention_time of the referenced policy (null if policy does not exist),
+ * starting at given column. Mirrors DCObject::getStorageClass() in the server.
  */
-bool LoadDataCollectionObjects()
+int GetStorageClassRetentionTime(DB_RESULT hResult, int row, int column)
 {
-   s_dcObjects.clear();
+   switch(DBGetFieldLong(hResult, row, column))
+   {
+      case 0:  // retention policy; built-in policy 1 and non-existing policies use default class
+         return (DBGetFieldULong(hResult, row, column + 1) == 1) ? 0 : DBGetFieldLong(hResult, row, column + 3);
+      case 1:  // custom retention time
+         return DBGetFieldLong(hResult, row, column + 2);
+      default:
+         return 0;
+   }
+}
 
-   DB_RESULT hResult = SQLSelect(L"SELECT item_id,node_id,template_id,retention_time FROM items");
+/**
+ * Load data collection objects from given table
+ */
+static bool LoadDataCollectionObjects(const wchar_t *table, bool isTable)
+{
+   wchar_t query[512];
+   nx_swprintf(query, 512, L"SELECT d.item_id,d.node_id,d.template_id,d.retention_type,d.retention_policy_id,d.retention_time,p.retention_time "
+         L"FROM %s d LEFT OUTER JOIN dci_retention_policies p ON p.id=d.retention_policy_id", table);
+   DB_RESULT hResult = SQLSelect(query);
    if (hResult == nullptr)
       return false;
 
@@ -54,33 +73,24 @@ bool LoadDataCollectionObjects()
    for(int i = 0; i < count; i++)
    {
       DCObjectInfo *object = new DCObjectInfo;
-      object->isTable = false;
+      object->isTable = isTable;
       object->id = DBGetFieldULong(hResult, i, 0);
       object->ownerId = DBGetFieldULong(hResult, i, 1);
       object->templateId = DBGetFieldULong(hResult, i, 2);
-      object->retentionTime = DBGetFieldULong(hResult, i, 3);
+      object->retentionTime = GetStorageClassRetentionTime(hResult, i, 3);
       s_dcObjects.set(object->id, object);
    }
    DBFreeResult(hResult);
-
-   hResult = SQLSelect(L"SELECT item_id,node_id,template_id,retention_time FROM dc_tables");
-   if (hResult == nullptr)
-      return false;
-
-   count = DBGetNumRows(hResult);
-   for(int i = 0; i < count; i++)
-   {
-      DCObjectInfo *object = new DCObjectInfo;
-      object->isTable = true;
-      object->id = DBGetFieldULong(hResult, i, 0);
-      object->ownerId = DBGetFieldULong(hResult, i, 1);
-      object->templateId = DBGetFieldULong(hResult, i, 2);
-      object->retentionTime = DBGetFieldULong(hResult, i, 3);
-      s_dcObjects.set(object->id, object);
-   }
-   DBFreeResult(hResult);
-
    return true;
+}
+
+/**
+ * Load data collection objects
+ */
+bool LoadDataCollectionObjects()
+{
+   s_dcObjects.clear();
+   return LoadDataCollectionObjects(L"items", false) && LoadDataCollectionObjects(L"dc_tables", true);
 }
 
 /**

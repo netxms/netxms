@@ -178,10 +178,10 @@ public class CreateInterfaceDciDialog extends Dialog
       });
 
       retentionTypeSelector = WidgetHelper.createLabeledCombo(optionsGroup, SWT.BORDER | SWT.READ_ONLY, i18n.tr("Retention time"), WidgetHelper.DEFAULT_LAYOUT_DATA);
-      retentionTypeSelector.add(i18n.tr("Use default retention time"));
+      retentionTypeSelector.add(i18n.tr("Use retention policy \"default\""));
       retentionTypeSelector.add(i18n.tr("Use custom retention time"));
       retentionTypeSelector.add(i18n.tr("Do not save collected data to database"));
-      retentionTypeSelector.select(settings.getAsInteger("CreateInterfaceDciDialog.retentionType", DataCollectionObject.RETENTION_DEFAULT));
+      retentionTypeSelector.select(settings.getAsInteger("CreateInterfaceDciDialog.retentionType", DataCollectionObject.RETENTION_POLICY));
       retentionTypeSelector.addSelectionListener(new SelectionAdapter() {
          @Override
          public void widgetSelected(SelectionEvent e)
