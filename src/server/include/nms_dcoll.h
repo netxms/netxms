@@ -1115,7 +1115,7 @@ public:
 /**
  * Data collection object information (for NXSL)
  */
-class DCObjectInfo
+class NXCORE_EXPORTABLE DCObjectInfo
 {
    friend class DCObject;
    friend class DCItem;

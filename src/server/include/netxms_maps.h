@@ -396,7 +396,7 @@ enum class MapLinkStyle
 /**
  * Link on map
  */
-class NetworkMapLink
+class NXCORE_EXPORTABLE NetworkMapLink
 {
 protected:
    uint32_t m_id;
@@ -692,7 +692,7 @@ public:
  * Provides fields and updates fields
  * Used also for NXSL
  */
-class NetworkMapLinkContainer
+class NXCORE_EXPORTABLE NetworkMapLinkContainer
 {
 protected:
    NetworkMapLink *m_link;

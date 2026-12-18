@@ -194,9 +194,10 @@ bool NetworkMapLink::update(const ObjLink& src, bool updateNames)
    {
       json_error_t error;
       json = json_loads(m_config, 0, &error);
-      if (json == nullptr)
+      if (!json_is_object(json))
       {
-         nxlog_debug_tag(_T("netmap"), 6, _T("NetworkMapLink::update(%u): Failed to load JSON"), m_id);
+         nxlog_debug_tag(_T("netmap"), 6, _T("NetworkMapLink::update(%u): link configuration is not a valid JSON object"), m_id);
+         json_decref(json);
          json = json_object();
          json_object_set_new(json, "routing", json_integer(0));
          json_object_set_new(json, "dciList", json_array());
@@ -349,10 +350,11 @@ json_t *NetworkMapLinkContainer::getConfigInstance()
    {
       json_error_t error;
       m_config = json_loads(m_link->getConfig(), 0, &error);
-      if (m_config == nullptr)
+      if (!json_is_object(m_config))
       {
          if (*m_link->getConfig() != 0)
-            nxlog_debug_tag(_T("netmap"), 6, _T("Cannot parse response JSON: %hs"), m_link->getConfig());
+            nxlog_debug_tag(_T("netmap"), 6, _T("Link configuration is not a valid JSON object: %hs"), m_link->getConfig());
+         json_decref(m_config);
          m_config = json_object();
          json_object_set_new(m_config, "routing", json_integer(0));
          json_object_set_new(m_config, "dciList", json_array());

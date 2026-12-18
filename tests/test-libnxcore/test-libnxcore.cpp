@@ -43,6 +43,7 @@ void TestKpiInputDigest();
 void TestKpiDerivation();
 void TestKpiEngineDays();
 void TestKpiLedger();
+void TestNetworkMapLinkConfig();
 void TestObjectToolMasking();
 void TestPhysicalPlacement();
 void TestSplitCommandLine();
@@ -120,6 +121,7 @@ int main(int argc, char *argv[])
    TestKpiEngineDays();
    TestKpiLedger();
    TestAccessChangeStamp();
+   TestNetworkMapLinkConfig();
    TestObjectToolMasking();
    TestPhysicalPlacement();
    TestSplitCommandLine();
