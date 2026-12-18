@@ -24,6 +24,61 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.48 to 71.49
+ */
+static bool H_UpgradeFromV48()
+{
+   CHK_EXEC(SQLBatch(
+      L"ALTER TABLE images ADD width integer\n"
+      L"ALTER TABLE images ADD height integer\n"
+      L"ALTER TABLE images ADD content_hash varchar(64)\n"
+      L"UPDATE images SET width=0,height=0\n"
+      L"<END>"));
+
+   DB_RESULT hResult = SQLSelect(L"SELECT guid,image_data FROM images");
+   if (hResult != nullptr)
+   {
+      DB_STATEMENT hStmt = DBPrepare(g_dbHandle, L"UPDATE images SET width=?,height=?,content_hash=? WHERE guid=?");
+      if (hStmt == nullptr)
+      {
+         DBFreeResult(hResult);
+         return false;
+      }
+
+      int count = DBGetNumRows(hResult);
+      for(int i = 0; i < count; i++)
+      {
+         size_t size = 0;
+         BYTE *data = DBGetFieldBinary(hResult, i, 1, &size);
+         if (data == nullptr)
+            continue;
+         ImageDataAttributes attributes(data, size);
+         MemFree(data);
+
+         DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, attributes.width);
+         DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, attributes.height);
+         DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
+         DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, DBGetFieldGUID(hResult, i, 0));
+         if (!SQLExecute(hStmt) && !g_ignoreErrors)
+         {
+            DBFreeStatement(hStmt);
+            DBFreeResult(hResult);
+            return false;
+         }
+      }
+      DBFreeStatement(hStmt);
+      DBFreeResult(hResult);
+   }
+   else if (!g_ignoreErrors)
+   {
+      return false;
+   }
+
+   CHK_EXEC(SetMinorSchemaVersion(49));
+   return true;
+}
+
+/**
  * Upgrade from 71.47 to 71.48
  */
 static bool H_UpgradeFromV47()
@@ -1484,6 +1539,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 48, 71, 49, H_UpgradeFromV48 },
    { 47, 71, 48, H_UpgradeFromV47 },
    { 46, 71, 47, H_UpgradeFromV46 },
    { 45, 71, 46, H_UpgradeFromV45 },

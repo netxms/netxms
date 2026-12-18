@@ -3964,6 +3964,79 @@ static void TestDebugTags()
 }
 
 /**
+ * Check dimensions reported by GetImageDimensions
+ */
+static bool CheckImageDimensions(const char *data, size_t size, int32_t expectedWidth, int32_t expectedHeight)
+{
+   int32_t width, height;
+   bool success = GetImageDimensions(data, size, &width, &height);
+   return (success == (expectedWidth != 0)) && (width == expectedWidth) && (height == expectedHeight);
+}
+
+/**
+ * Check dimensions reported by GetImageDimensions for SVG document
+ */
+static bool CheckSVGDimensions(const char *svg, int32_t expectedWidth, int32_t expectedHeight)
+{
+   return CheckImageDimensions(svg, strlen(svg), expectedWidth, expectedHeight);
+}
+
+/**
+ * Test GetImageDimensions and ImageDataAttributes
+ */
+static void TestImageDimensions()
+{
+   StartTest(_T("GetImageDimensions"));
+
+   static const char png[] = "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x01\x2c\x00\x00\x00\x30\x08\x06\x00\x00\x00";
+   AssertTrue(CheckImageDimensions(png, sizeof(png) - 1, 300, 48));
+   AssertTrue(CheckImageDimensions(png, 20, 0, 0));
+
+   static const char gif[] = "GIF89a\x20\x00\x10\x00\x80\x00\x00";
+   AssertTrue(CheckImageDimensions(gif, sizeof(gif) - 1, 32, 16));
+
+   // SOI, APP0 segment, fill byte, SOF2 segment
+   static const char jpeg[] = "\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xff\xc2\x00\x0b\x08\x00\x40\x01\x00\x01\x01\x11\x00";
+   AssertTrue(CheckImageDimensions(jpeg, sizeof(jpeg) - 1, 256, 64));
+   // DHT segment is not a frame header; SOS before frame header
+   static const char jpegNoFrame[] = "\xff\xd8\xff\xc4\x00\x04\x00\x00\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00";
+   AssertTrue(CheckImageDimensions(jpegNoFrame, sizeof(jpegNoFrame) - 1, 0, 0));
+
+   // BITMAPINFOHEADER, top-down bitmap with negative height
+   static const char bmp[] = "BM\x00\x00\x00\x00\x00\x00\x00\x00\x36\x00\x00\x00\x28\x00\x00\x00\x18\x00\x00\x00\xf4\xff\xff\xff\x01\x00\x20\x00";
+   AssertTrue(CheckImageDimensions(bmp, sizeof(bmp) - 1, 24, 12));
+   // BITMAPCOREHEADER
+   static const char bmpCore[] = "BM\x00\x00\x00\x00\x00\x00\x00\x00\x1a\x00\x00\x00\x0c\x00\x00\x00\x10\x00\x08\x00\x01\x00\x18\x00";
+   AssertTrue(CheckImageDimensions(bmpCore, sizeof(bmpCore) - 1, 16, 8));
+
+   AssertTrue(CheckSVGDimensions("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"24px\"/>", 48, 24));
+   AssertTrue(CheckSVGDimensions("\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- icon -->\n<svg width=\" 31.6 \" height=\"16\"></svg>", 32, 16));
+   AssertTrue(CheckSVGDimensions("<svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"20\"/>", 10, 20));
+   AssertTrue(CheckSVGDimensions("<svg width=\"64\" viewBox=\"0 0 32,16\"/>", 64, 32));
+   AssertTrue(CheckSVGDimensions("<svg height=\"64\" viewBox=\"0 0 32 16\"/>", 128, 64));
+   AssertTrue(CheckSVGDimensions("<svg viewBox=\"0 0 32 16\"/>", 0, 0));
+   AssertTrue(CheckSVGDimensions("<svg width=\"100%\" height=\"100%\"/>", 0, 0));
+   AssertTrue(CheckSVGDimensions("<svg width=\"2em\" height=\"2em\"/>", 0, 0));
+   AssertTrue(CheckSVGDimensions("<svg width=\"64\"/>", 0, 0));
+   AssertTrue(CheckSVGDimensions("<html width=\"10\" height=\"10\"/>", 0, 0));
+   AssertTrue(CheckSVGDimensions("<svg width=\"10\" height=\"10\"", 0, 0));
+   AssertTrue(CheckSVGDimensions("not an image", 0, 0));
+
+   ImageDataAttributes attributes(gif, sizeof(gif) - 1);
+   AssertEquals(attributes.width, 32);
+   AssertEquals(attributes.height, 16);
+   BYTE digest[SHA256_DIGEST_SIZE];
+   CalculateSHA256Hash(gif, sizeof(gif) - 1, digest);
+   wchar_t expectedHash[SHA256_DIGEST_SIZE * 2 + 1];
+   BinToStrExWL(digest, SHA256_DIGEST_SIZE, expectedHash, 0, 0);
+   AssertTrue(!wcscmp(attributes.hash, expectedHash));
+   AssertEquals(wcslen(attributes.hash), static_cast<size_t>(SHA256_DIGEST_SIZE * 2));
+   AssertTrue(wcsspn(attributes.hash, L"0123456789abcdef") == SHA256_DIGEST_SIZE * 2);
+
+   EndTest();
+}
+
+/**
  * Test ShortenFilePathForDisplay
  */
 static void TestShortenFilePathForDisplay()
@@ -4144,6 +4217,7 @@ int main(int argc, char *argv[])
    TestUnicodeCase();
    TestPatternMatching();
    TestShortenFilePathForDisplay();
+   TestImageDimensions();
    TestMessageClass();
    TestNXCPMessageCodeName();
    TestSendFileOverEncryptedChannel();

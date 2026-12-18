@@ -350,15 +350,19 @@ static uuid ImportObjectToolIcon(DB_HANDLE hdb, uint32_t toolId, const TCHAR *to
          // UPDATE in place — matching UUID + Object Tools category is strong identity signal.
          wchar_t mimeBuf[64];
          const wchar_t *mimeType = ResolveIconMimeType(mimeTypeUtf8, binData, binSize, mimeBuf, 64);
-         DB_STATEMENT hUpdate = DBPrepare(hdb, L"UPDATE images SET mimetype=?,image_data=? WHERE guid=?");
+         DB_STATEMENT hUpdate = DBPrepare(hdb, L"UPDATE images SET mimetype=?,image_data=?,width=?,height=?,content_hash=? WHERE guid=?");
          if (hUpdate == nullptr)
          {
             MemFree(binData);
             return uuid::NULL_UUID;
          }
+         ImageDataAttributes attributes(binData, binSize);
          DBBind(hUpdate, 1, DB_SQLTYPE_VARCHAR, mimeType, DB_BIND_STATIC);
          DBBind(hUpdate, 2, DB_SQLTYPE_TEXT, binData, binSize, DB_BIND_DYNAMIC);
-         DBBind(hUpdate, 3, DB_SQLTYPE_VARCHAR, incomingIconGuid);
+         DBBind(hUpdate, 3, DB_SQLTYPE_INTEGER, attributes.width);
+         DBBind(hUpdate, 4, DB_SQLTYPE_INTEGER, attributes.height);
+         DBBind(hUpdate, 5, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
+         DBBind(hUpdate, 6, DB_SQLTYPE_VARCHAR, incomingIconGuid);
          bool ok = DBExecute(hUpdate);
          DBFreeStatement(hUpdate);
          return ok ? incomingIconGuid : uuid::NULL_UUID;
@@ -378,16 +382,20 @@ static uuid ImportObjectToolIcon(DB_HANDLE hdb, uint32_t toolId, const TCHAR *to
       BuildObjectToolImageName(toolId, toolName, imageName, 64, hdb);
 
       DB_STATEMENT hInsert = DBPrepare(hdb,
-            L"INSERT INTO images (guid,name,category,mimetype,protected,image_data) VALUES (?,?,'Object Tools',?,0,?)");
+            L"INSERT INTO images (guid,name,category,mimetype,protected,image_data,width,height,content_hash) VALUES (?,?,'Object Tools',?,0,?,?,?,?)");
       if (hInsert == nullptr)
       {
          MemFree(binData);
          return uuid::NULL_UUID;
       }
+      ImageDataAttributes attributes(binData, binSize);
       DBBind(hInsert, 1, DB_SQLTYPE_VARCHAR, incomingIconGuid);
       DBBind(hInsert, 2, DB_SQLTYPE_VARCHAR, imageName, DB_BIND_STATIC);
       DBBind(hInsert, 3, DB_SQLTYPE_VARCHAR, mimeType, DB_BIND_STATIC);
       DBBind(hInsert, 4, DB_SQLTYPE_TEXT, binData, binSize, DB_BIND_DYNAMIC);
+      DBBind(hInsert, 5, DB_SQLTYPE_INTEGER, attributes.width);
+      DBBind(hInsert, 6, DB_SQLTYPE_INTEGER, attributes.height);
+      DBBind(hInsert, 7, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
       bool ok = DBExecute(hInsert);
       DBFreeStatement(hInsert);
       return ok ? incomingIconGuid : uuid::NULL_UUID;
@@ -447,15 +455,19 @@ static uuid ImportObjectToolIcon(DB_HANDLE hdb, uint32_t toolId, const TCHAR *to
             {
                wchar_t mimeBuf[64];
                const wchar_t *mimeType = ResolveIconMimeType(mimeTypeUtf8, binData, binSize, mimeBuf, 64);
-               DB_STATEMENT hUpdate = DBPrepare(hdb, L"UPDATE images SET mimetype=?,image_data=? WHERE guid=?");
+               DB_STATEMENT hUpdate = DBPrepare(hdb, L"UPDATE images SET mimetype=?,image_data=?,width=?,height=?,content_hash=? WHERE guid=?");
                if (hUpdate == nullptr)
                {
                   MemFree(binData);
                   return uuid::NULL_UUID;
                }
+               ImageDataAttributes attributes(binData, binSize);
                DBBind(hUpdate, 1, DB_SQLTYPE_VARCHAR, mimeType, DB_BIND_STATIC);
                DBBind(hUpdate, 2, DB_SQLTYPE_TEXT, binData, binSize, DB_BIND_DYNAMIC);
-               DBBind(hUpdate, 3, DB_SQLTYPE_VARCHAR, existingIconGuid);
+               DBBind(hUpdate, 3, DB_SQLTYPE_INTEGER, attributes.width);
+               DBBind(hUpdate, 4, DB_SQLTYPE_INTEGER, attributes.height);
+               DBBind(hUpdate, 5, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
+               DBBind(hUpdate, 6, DB_SQLTYPE_VARCHAR, existingIconGuid);
                bool ok = DBExecute(hUpdate);
                DBFreeStatement(hUpdate);
                return ok ? existingIconGuid : uuid::NULL_UUID;
@@ -478,16 +490,20 @@ static uuid ImportObjectToolIcon(DB_HANDLE hdb, uint32_t toolId, const TCHAR *to
 
    uuid imageGuid = uuid::generate();
    DB_STATEMENT hInsert = DBPrepare(hdb,
-         L"INSERT INTO images (guid,name,category,mimetype,protected,image_data) VALUES (?,?,'Object Tools',?,0,?)");
+         L"INSERT INTO images (guid,name,category,mimetype,protected,image_data,width,height,content_hash) VALUES (?,?,'Object Tools',?,0,?,?,?,?)");
    if (hInsert == nullptr)
    {
       MemFree(binData);
       return uuid::NULL_UUID;
    }
+   ImageDataAttributes attributes(binData, binSize);
    DBBind(hInsert, 1, DB_SQLTYPE_VARCHAR, imageGuid);
    DBBind(hInsert, 2, DB_SQLTYPE_VARCHAR, imageName, DB_BIND_STATIC);
    DBBind(hInsert, 3, DB_SQLTYPE_VARCHAR, mimeType, DB_BIND_STATIC);
    DBBind(hInsert, 4, DB_SQLTYPE_TEXT, binData, binSize, DB_BIND_DYNAMIC);
+   DBBind(hInsert, 5, DB_SQLTYPE_INTEGER, attributes.width);
+   DBBind(hInsert, 6, DB_SQLTYPE_INTEGER, attributes.height);
+   DBBind(hInsert, 7, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
    bool ok = DBExecute(hInsert);
    DBFreeStatement(hInsert);
    return ok ? imageGuid : uuid::NULL_UUID;

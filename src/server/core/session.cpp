@@ -14400,7 +14400,7 @@ void ClientSession::updateImage(const NXCPMessage& request)
       else
       {
          // not found in DB, create
-         _sntprintf(query, MAX_DB_STRING, _T("INSERT INTO images (guid, name, category, mimetype, protected) VALUES ('%s', %s, %s, %s, 0)"),
+         _sntprintf(query, MAX_DB_STRING, _T("INSERT INTO images (guid, name, category, mimetype, protected, width, height) VALUES ('%s', %s, %s, %s, 0, 0, 0)"),
                guidText,
                (const TCHAR *)DBPrepareString(hdb, name),
                (const TCHAR *)DBPrepareString(hdb, category),
@@ -14430,13 +14430,15 @@ void ClientSession::updateImage(const NXCPMessage& request)
                      if (data != nullptr)
                      {
                         DB_HANDLE cbHdb = DBConnectionPoolAcquireConnection();
-                        DB_STATEMENT cbStmt = DBPrepare(cbHdb, L"UPDATE images SET image_data=? WHERE guid=?");
+                        DB_STATEMENT cbStmt = DBPrepare(cbHdb, L"UPDATE images SET image_data=?,width=?,height=?,content_hash=? WHERE guid=?");
                         if (cbStmt != nullptr)
                         {
-                           wchar_t guidStr[64];
-                           guid.toString(guidStr);
+                           ImageDataAttributes attributes(data, fileSize);
                            DBBind(cbStmt, 1, DB_SQLTYPE_TEXT, data, fileSize, DB_BIND_DYNAMIC);
-                           DBBind(cbStmt, 2, DB_SQLTYPE_VARCHAR, guidStr, DB_BIND_STATIC);
+                           DBBind(cbStmt, 2, DB_SQLTYPE_INTEGER, attributes.width);
+                           DBBind(cbStmt, 3, DB_SQLTYPE_INTEGER, attributes.height);
+                           DBBind(cbStmt, 4, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
+                           DBBind(cbStmt, 5, DB_SQLTYPE_VARCHAR, guid);
                            DBExecute(cbStmt);
                            DBFreeStatement(cbStmt);
                         }

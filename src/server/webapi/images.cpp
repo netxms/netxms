@@ -33,9 +33,11 @@ static void NotifyImageLibraryChange(const uuid& guid, bool removed)
 }
 
 /**
- * Build JSON metadata document for image library entry.
+ * Build JSON metadata document for image library entry. Pixel dimensions are omitted when not known
+ * (0), content hash when image has no data.
  */
-static json_t *BuildImageMetadata(const uuid& guid, const wchar_t *name, const wchar_t *category, const wchar_t *mimeType, bool isProtected)
+static json_t *BuildImageMetadata(const uuid& guid, const wchar_t *name, const wchar_t *category, const wchar_t *mimeType, bool isProtected,
+         int32_t width, int32_t height, const wchar_t *contentHash)
 {
    json_t *output = json_object();
    json_object_set_new(output, "guid", guid.toJson());
@@ -43,6 +45,13 @@ static json_t *BuildImageMetadata(const uuid& guid, const wchar_t *name, const w
    json_object_set_new(output, "category", json_string_t(category));
    json_object_set_new(output, "mimeType", json_string_t(mimeType));
    json_object_set_new(output, "isProtected", json_boolean(isProtected));
+   if ((width > 0) && (height > 0))
+   {
+      json_object_set_new(output, "width", json_integer(width));
+      json_object_set_new(output, "height", json_integer(height));
+   }
+   if (*contentHash != 0)
+      json_object_set_new(output, "contentHash", json_string_t(contentHash));
    return output;
 }
 
@@ -55,7 +64,7 @@ int H_ImageLibrary(Context *context)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
-   StringBuffer query(L"SELECT guid,name,category,mimetype,protected FROM images");
+   StringBuffer query(L"SELECT guid,name,category,mimetype,protected,width,height,content_hash FROM images");
    const char *categoryFilter = context->getQueryParameter("category");
    if ((categoryFilter != nullptr) && (*categoryFilter != 0))
    {
@@ -75,7 +84,7 @@ int H_ImageLibrary(Context *context)
 
    int count = DBGetNumRows(result);
    json_t *output = json_array();
-   wchar_t name[256], category[256], mimeType[256];
+   wchar_t name[256], category[256], mimeType[256], contentHash[SHA256_DIGEST_SIZE * 2 + 1];
    for (int i = 0; i < count; i++)
    {
       uuid guid = DBGetFieldGUID(result, i, 0);
@@ -83,7 +92,9 @@ int H_ImageLibrary(Context *context)
       DBGetField(result, i, 2, category, 256);
       DBGetField(result, i, 3, mimeType, 256);
       bool isProtected = DBGetFieldLong(result, i, 4) != 0;
-      json_array_append_new(output, BuildImageMetadata(guid, name, category, mimeType, isProtected));
+      DBGetField(result, i, 7, contentHash, SHA256_DIGEST_SIZE * 2 + 1);
+      json_array_append_new(output, BuildImageMetadata(guid, name, category, mimeType, isProtected,
+            DBGetFieldInt32(result, i, 5), DBGetFieldInt32(result, i, 6), contentHash));
    }
 
    DBFreeResult(result);
@@ -111,7 +122,7 @@ int H_ImageLibraryDetails(Context *context)
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    TCHAR query[256];
-   _sntprintf(query, 256, L"SELECT name,category,mimetype,protected FROM images WHERE guid='%s'", guidText);
+   _sntprintf(query, 256, L"SELECT name,category,mimetype,protected,width,height,content_hash FROM images WHERE guid='%s'", guidText);
    DB_RESULT result = DBSelect(hdb, query);
    if (result == nullptr)
    {
@@ -126,12 +137,14 @@ int H_ImageLibraryDetails(Context *context)
       return 404;
    }
 
-   wchar_t name[256], category[256], mimeType[256];
+   wchar_t name[256], category[256], mimeType[256], contentHash[SHA256_DIGEST_SIZE * 2 + 1];
    DBGetField(result, 0, 0, name, 256);
    DBGetField(result, 0, 1, category, 256);
    DBGetField(result, 0, 2, mimeType, 256);
    bool isProtected = DBGetFieldLong(result, 0, 3) != 0;
-   json_t *output = BuildImageMetadata(guid, name, category, mimeType, isProtected);
+   DBGetField(result, 0, 6, contentHash, SHA256_DIGEST_SIZE * 2 + 1);
+   json_t *output = BuildImageMetadata(guid, name, category, mimeType, isProtected,
+         DBGetFieldInt32(result, 0, 4), DBGetFieldInt32(result, 0, 5), contentHash);
 
    DBFreeResult(result);
    DBConnectionPoolReleaseConnection(hdb);
@@ -302,10 +315,11 @@ int H_ImageLibraryCreate(Context *context)
       }
       imageBytes = sanitizedBuf;
    }
+   ImageDataAttributes attributes(imageBytes, imageSize);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO images (guid,name,category,mimetype,protected,image_data) VALUES (?,?,?,?,0,?)");
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO images (guid,name,category,mimetype,protected,image_data,width,height,content_hash) VALUES (?,?,?,?,0,?,?,?,?)");
    if (hStmt == nullptr)
    {
       MemFree(sanitizedBuf);
@@ -317,6 +331,9 @@ int H_ImageLibraryCreate(Context *context)
    DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, category, DB_BIND_STATIC);
    DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, mimeType, DB_BIND_STATIC, 32);
    DBBind(hStmt, 5, DB_SQLTYPE_TEXT, imageBytes, imageSize, (sanitizedBuf != nullptr) ? DB_BIND_DYNAMIC : DB_BIND_STATIC);
+   DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, attributes.width);
+   DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, attributes.height);
+   DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
    bool dbSuccess = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    DBConnectionPoolReleaseConnection(hdb);
@@ -331,7 +348,7 @@ int H_ImageLibraryCreate(Context *context)
 
    context->writeAuditLog(AUDIT_SYSCFG, true, 0, L"Library image \"%s\" [%s] created via REST API", name, guidText);
 
-   json_t *output = BuildImageMetadata(guid, name, category, mimeType, false);
+   json_t *output = BuildImageMetadata(guid, name, category, mimeType, false, attributes.width, attributes.height, attributes.hash);
    context->setResponseData(output);
    json_decref(output);
    return 201;
@@ -361,7 +378,7 @@ int H_ImageLibraryUpdate(Context *context)
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    wchar_t query[MAX_DB_STRING];
-   _sntprintf(query, MAX_DB_STRING, L"SELECT name,category,mimetype,protected FROM images WHERE guid='%s'", guidText);
+   _sntprintf(query, MAX_DB_STRING, L"SELECT name,category,mimetype,protected,width,height,content_hash FROM images WHERE guid='%s'", guidText);
    DB_RESULT result = DBSelect(hdb, query);
    if (result == nullptr)
    {
@@ -375,11 +392,14 @@ int H_ImageLibraryUpdate(Context *context)
       return 404;
    }
 
-   wchar_t name[MAX_OBJECT_NAME], category[MAX_OBJECT_NAME], mimeType[MAX_DB_STRING];
+   wchar_t name[MAX_OBJECT_NAME], category[MAX_OBJECT_NAME], mimeType[MAX_DB_STRING], contentHash[SHA256_DIGEST_SIZE * 2 + 1];
    DBGetField(result, 0, 0, name, MAX_OBJECT_NAME);
    DBGetField(result, 0, 1, category, MAX_OBJECT_NAME);
    DBGetField(result, 0, 2, mimeType, MAX_DB_STRING);
    bool isProtected = DBGetFieldLong(result, 0, 3) != 0;
+   int32_t width = DBGetFieldInt32(result, 0, 4);
+   int32_t height = DBGetFieldInt32(result, 0, 5);
+   DBGetField(result, 0, 6, contentHash, SHA256_DIGEST_SIZE * 2 + 1);
    DBFreeResult(result);
 
    if (isProtected)
@@ -422,10 +442,14 @@ int H_ImageLibraryUpdate(Context *context)
          }
          imageBytes = sanitizedBuf;
       }
+      ImageDataAttributes attributes(imageBytes, imageSize);
+      width = attributes.width;
+      height = attributes.height;
+      wcscpy(contentHash, attributes.hash);
    }
 
    DB_STATEMENT hStmt = hasBody
-      ? DBPrepare(hdb, L"UPDATE images SET name=?,category=?,mimetype=?,image_data=? WHERE guid=? AND protected=0")
+      ? DBPrepare(hdb, L"UPDATE images SET name=?,category=?,mimetype=?,image_data=?,width=?,height=?,content_hash=? WHERE guid=? AND protected=0")
       : DBPrepare(hdb, L"UPDATE images SET name=?,category=?,mimetype=? WHERE guid=? AND protected=0");
    if (hStmt == nullptr)
    {
@@ -439,7 +463,10 @@ int H_ImageLibraryUpdate(Context *context)
    if (hasBody)
    {
       DBBind(hStmt, 4, DB_SQLTYPE_TEXT, imageBytes, imageSize, (sanitizedBuf != nullptr) ? DB_BIND_DYNAMIC : DB_BIND_STATIC);
-      DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, guid);
+      DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, width);
+      DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, height);
+      DBBind(hStmt, 7, DB_SQLTYPE_VARCHAR, contentHash, DB_BIND_STATIC);
+      DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, guid);
    }
    else
    {
@@ -459,7 +486,7 @@ int H_ImageLibraryUpdate(Context *context)
 
    context->writeAuditLog(AUDIT_SYSCFG, true, 0, L"Library image \"%s\" [%s] modified via REST API", name, guidText);
 
-   json_t *output = BuildImageMetadata(guid, name, category, mimeType, false);
+   json_t *output = BuildImageMetadata(guid, name, category, mimeType, false, width, height, contentHash);
    context->setResponseData(output);
    json_decref(output);
    return 200;

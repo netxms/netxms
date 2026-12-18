@@ -6378,6 +6378,26 @@ struct LIBNETXMS_EXPORTABLE Color
 };
 
 /**
+ * Get pixel dimensions of image from its data (PNG, GIF, JPEG, BMP or SVG). For SVG only width and height of
+ * root element given in pixels count (one of them can be derived from viewBox). Returns false and sets both
+ * dimensions to 0 if format is not recognized or image has no intrinsic size.
+ */
+bool LIBNETXMS_EXPORTABLE GetImageDimensions(const void *data, size_t size, int32_t *width, int32_t *height);
+
+/**
+ * Attributes of library image derived from its data: pixel dimensions (0 when not known) and SHA-256 hash of
+ * data as lowercase hex string
+ */
+struct LIBNETXMS_EXPORTABLE ImageDataAttributes
+{
+   int32_t width;
+   int32_t height;
+   wchar_t hash[SHA256_DIGEST_SIZE * 2 + 1];
+
+   ImageDataAttributes(const void *data, size_t size);
+};
+
+/**
  * Token bucket rate limiter
  */
 class LIBNETXMS_EXPORTABLE TokenBucket

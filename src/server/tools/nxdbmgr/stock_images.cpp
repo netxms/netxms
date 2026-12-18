@@ -87,7 +87,7 @@ const char *FindStockImageData(const wchar_t *guid)
  */
 bool SeedStockImages()
 {
-   DB_STATEMENT hStmt = DBPrepare(g_dbHandle, L"INSERT INTO images (guid,name,category,mimetype,protected,image_data) VALUES (?,?,?,?,1,?)");
+   DB_STATEMENT hStmt = DBPrepare(g_dbHandle, L"INSERT INTO images (guid,name,category,mimetype,protected,image_data,width,height,content_hash) VALUES (?,?,?,?,1,?,?,?,?)");
    if (hStmt == nullptr)
       return false;
 
@@ -103,11 +103,15 @@ bool SeedStockImages()
          break;
       }
 
+      ImageDataAttributes attributes(data, size);
       DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, s_stockImages[i].guid, DB_BIND_STATIC);
       DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, s_stockImages[i].name, DB_BIND_STATIC);
       DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, s_stockImages[i].category, DB_BIND_STATIC);
       DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, DB_CTYPE_UTF8_STRING, s_stockImages[i].mimetype, DB_BIND_STATIC);
       DBBind(hStmt, 5, DB_SQLTYPE_TEXT, reinterpret_cast<BYTE*>(data), size, DB_BIND_DYNAMIC);
+      DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, attributes.width);
+      DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, attributes.height);
+      DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, attributes.hash, DB_BIND_STATIC);
       success = SQLExecute(hStmt);
    }
 

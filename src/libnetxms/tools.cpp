@@ -32,6 +32,7 @@
 #include <nxstat.h>
 #include <nxcpapi.h>
 #include <nxproc.h>
+#include <pugixml.h>
 
 #ifdef _WIN32
 #include <psapi.h>
@@ -6091,4 +6092,224 @@ double TokenBucket::rateFromUnit(int rate, const TCHAR *unit)
    if (!_tcsicmp(unit, _T("hour")))
       return static_cast<double>(rate) / 3600.0;
    return static_cast<double>(rate);
+}
+
+/**
+ * Read big endian 16 bit value from byte stream
+ */
+static inline uint32_t ReadImageUInt16BE(const BYTE *p)
+{
+   return (static_cast<uint32_t>(p[0]) << 8) | p[1];
+}
+
+/**
+ * Read little endian 16 bit value from byte stream
+ */
+static inline uint32_t ReadImageUInt16LE(const BYTE *p)
+{
+   return (static_cast<uint32_t>(p[1]) << 8) | p[0];
+}
+
+/**
+ * Read big endian 32 bit value from byte stream
+ */
+static inline uint32_t ReadImageUInt32BE(const BYTE *p)
+{
+   return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) | (static_cast<uint32_t>(p[2]) << 8) | p[3];
+}
+
+/**
+ * Read little endian 32 bit value from byte stream
+ */
+static inline uint32_t ReadImageUInt32LE(const BYTE *p)
+{
+   return (static_cast<uint32_t>(p[3]) << 24) | (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[1]) << 8) | p[0];
+}
+
+/**
+ * Get dimensions of JPEG image from first SOFn segment
+ */
+static bool GetJPEGDimensions(const BYTE *data, size_t size, uint32_t *width, uint32_t *height)
+{
+   size_t pos = 2;   // Skip SOI marker
+   while (pos + 4 <= size)
+   {
+      if (data[pos] != 0xFF)
+         return false;
+      BYTE marker = data[pos + 1];
+      if (marker == 0xFF)  // Fill byte
+      {
+         pos++;
+         continue;
+      }
+      if ((marker == 0x01) || ((marker >= 0xD0) && (marker <= 0xD8)))  // Markers without segment
+      {
+         pos += 2;
+         continue;
+      }
+      if ((marker == 0xD9) || (marker == 0xDA))  // EOI or SOS before frame header
+         return false;
+
+      uint32_t length = ReadImageUInt16BE(&data[pos + 2]);
+      if (length < 2)
+         return false;
+      if ((marker >= 0xC0) && (marker <= 0xCF) && (marker != 0xC4) && (marker != 0xC8) && (marker != 0xCC))
+      {
+         // Frame header: length (2), sample precision (1), number of lines (2), samples per line (2)
+         if ((length < 7) || (pos + 9 > size))
+            return false;
+         *height = ReadImageUInt16BE(&data[pos + 5]);
+         *width = ReadImageUInt16BE(&data[pos + 7]);
+         return true;
+      }
+      pos += 2 + length;
+   }
+   return false;
+}
+
+/**
+ * Parse SVG length given in pixels (number without unit or with "px" unit). Returns 0 for any other value.
+ */
+static double ParseSVGPixelLength(const char *value)
+{
+   if (value == nullptr)
+      return 0;
+   char *eptr;
+   double v = strtod(value, &eptr);
+   if ((eptr == value) || !(v > 0) || (v > 2147483647.0))
+      return 0;
+   while (isspace(static_cast<unsigned char>(*eptr)))
+      eptr++;
+   if ((eptr[0] == 'p') && (eptr[1] == 'x'))
+   {
+      eptr += 2;
+      while (isspace(static_cast<unsigned char>(*eptr)))
+         eptr++;
+   }
+   return (*eptr == 0) ? v : 0;
+}
+
+/**
+ * Get dimensions of SVG image from width and height attributes of root element. When only one of them is set,
+ * the other one is derived from aspect ratio given by viewBox attribute.
+ */
+static bool GetSVGDimensions(const BYTE *data, size_t size, uint32_t *width, uint32_t *height)
+{
+   pugi::xml_document xml;
+   if (!xml.load_buffer(data, size, pugi::parse_minimal))
+      return false;
+
+   pugi::xml_node root = xml.document_element();
+   const char *name = root.name();
+   const char *localName = strrchr(name, ':');
+   if (strcmp((localName != nullptr) ? localName + 1 : name, "svg"))
+      return false;
+
+   double w = ParseSVGPixelLength(root.attribute("width").as_string(nullptr));
+   double h = ParseSVGPixelLength(root.attribute("height").as_string(nullptr));
+   if ((w == 0) != (h == 0))
+   {
+      const char *viewBox = root.attribute("viewBox").as_string(nullptr);
+      if (viewBox != nullptr)
+      {
+         double vb[4];
+         const char *p = viewBox;
+         int count;
+         for(count = 0; count < 4; count++)
+         {
+            while (isspace(static_cast<unsigned char>(*p)) || (*p == ','))
+               p++;
+            char *eptr;
+            vb[count] = strtod(p, &eptr);
+            if (eptr == p)
+               break;
+            p = eptr;
+         }
+         if ((count == 4) && (vb[2] > 0) && (vb[3] > 0))
+         {
+            if (w == 0)
+               w = h * vb[2] / vb[3];
+            else
+               h = w * vb[3] / vb[2];
+         }
+      }
+   }
+
+   if (!(w >= 0.5) || !(h >= 0.5) || (w > 2147483647.0) || (h > 2147483647.0))
+      return false;
+   *width = static_cast<uint32_t>(w + 0.5);
+   *height = static_cast<uint32_t>(h + 0.5);
+   return true;
+}
+
+/**
+ * Get pixel dimensions of image from its data (PNG, GIF, JPEG, BMP or SVG). For SVG only width and height of
+ * root element given in pixels count (one of them can be derived from viewBox). Returns false and sets both
+ * dimensions to 0 if format is not recognized or image has no intrinsic size.
+ */
+bool LIBNETXMS_EXPORTABLE GetImageDimensions(const void *data, size_t size, int32_t *width, int32_t *height)
+{
+   *width = 0;
+   *height = 0;
+   if (data == nullptr)
+      return false;
+
+   const BYTE *bytes = static_cast<const BYTE*>(data);
+   uint32_t w = 0, h = 0;
+   bool success;
+   if ((size >= 24) && !memcmp(bytes, "\x89PNG\r\n\x1a\n", 8) && !memcmp(&bytes[12], "IHDR", 4))
+   {
+      w = ReadImageUInt32BE(&bytes[16]);
+      h = ReadImageUInt32BE(&bytes[20]);
+      success = true;
+   }
+   else if ((size >= 10) && (!memcmp(bytes, "GIF87a", 6) || !memcmp(bytes, "GIF89a", 6)))
+   {
+      w = ReadImageUInt16LE(&bytes[6]);
+      h = ReadImageUInt16LE(&bytes[8]);
+      success = true;
+   }
+   else if ((size >= 3) && !memcmp(bytes, "\xff\xd8\xff", 3))
+   {
+      success = GetJPEGDimensions(bytes, size, &w, &h);
+   }
+   else if ((size >= 26) && !memcmp(bytes, "BM", 2))
+   {
+      if (ReadImageUInt32LE(&bytes[14]) == 12)   // BITMAPCOREHEADER
+      {
+         w = ReadImageUInt16LE(&bytes[18]);
+         h = ReadImageUInt16LE(&bytes[20]);
+      }
+      else
+      {
+         w = ReadImageUInt32LE(&bytes[18]);
+         int32_t sh = static_cast<int32_t>(ReadImageUInt32LE(&bytes[22]));   // Negative for top-down bitmap
+         h = (sh < 0) ? static_cast<uint32_t>(-static_cast<int64_t>(sh)) : static_cast<uint32_t>(sh);
+      }
+      success = true;
+   }
+   else
+   {
+      size_t pos = ((size >= 3) && !memcmp(bytes, "\xef\xbb\xbf", 3)) ? 3 : 0;
+      while ((pos < size) && isspace(bytes[pos]))
+         pos++;
+      success = (pos < size) && (bytes[pos] == '<') && GetSVGDimensions(bytes, size, &w, &h);
+   }
+
+   if (!success || (w == 0) || (h == 0) || (w > 0x7FFFFFFF) || (h > 0x7FFFFFFF))
+      return false;
+   *width = static_cast<int32_t>(w);
+   *height = static_cast<int32_t>(h);
+   return true;
+}
+
+/**
+ * Calculate attributes of library image from its data
+ */
+ImageDataAttributes::ImageDataAttributes(const void *data, size_t size)
+{
+   GetImageDimensions(data, size, &width, &height);
+   BYTE digest[SHA256_DIGEST_SIZE];
+   CalculateSHA256Hash(data, size, digest);
+   BinToStrExWL(digest, SHA256_DIGEST_SIZE, hash, 0, 0);
 }

@@ -18576,6 +18576,15 @@ components:
         isProtected:
           type: boolean
           description: Whether the image is a system-protected image that cannot be modified or deleted.
+        width:
+          type: integer
+          description: Image width in pixels. Omitted, together with height, when the size is not known - format not recognized, or SVG image without width and height in pixels on its root element (one of them may be given if viewBox sets the aspect ratio).
+        height:
+          type: integer
+          description: Image height in pixels. Omitted, together with width, when the size is not known.
+        contentHash:
+          type: string
+          description: SHA-256 hash of image data as lowercase hex string. Changes whenever image data is replaced with different content, so it can be used together with guid as a cache key. Omitted when image has no data.
     DciRetentionPolicy:
       allOf:
         - type: object

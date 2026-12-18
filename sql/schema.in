@@ -3008,6 +3008,9 @@ CREATE TABLE images
   mimetype varchar(32) not null,
   protected integer default 0,
   image_data SQL_TEXT null,
+  width integer null,              // pixel width, 0 if not known
+  height integer null,             // pixel height, 0 if not known
+  content_hash varchar(64) null,   // SHA-256 of image_data as lowercase hex string
   PRIMARY KEY(guid),
   UNIQUE(name, category)
 ) TABLE_TYPE;
