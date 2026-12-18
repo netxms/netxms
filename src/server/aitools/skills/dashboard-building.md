@@ -133,6 +133,9 @@ different type as a substitute.
 
 Object ID `4294967295` in a configuration means the dashboard context object (the object the
 dashboard is opened for). It is a valid reference; keep it unless the user asks to change it.
+A DCI on the context object cannot be referenced by ID, because the object is known only when
+the dashboard is opened: the element selects it by name, description, or tag instead (for
+example `templateConfig` of a `table-value` element).
 
 ## Validation and error handling
 

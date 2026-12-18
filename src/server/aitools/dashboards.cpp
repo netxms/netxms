@@ -240,8 +240,13 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
          "table-value", DCE_TABLE_VALUE, "chart",
          "Show the last value of a table DCI as a grid",
          {
-            { "objectId", "ID of object owning the table DCI", true },
-            { "dciId", "ID of the table DCI", true }
+            { "objectId", "ID of object owning the table DCI, or 4294967295 to show a table DCI of dashboard context object", true },
+            { "dciId", "ID of the table DCI; required unless objectId is dashboard context object, must be omitted for context object", false },
+            { "templateConfig", "selection of the table DCI on dashboard context object: {dciName, dciDescription, dciTag, regexMatch}; "
+                                "the first table DCI whose name, description, or tag matches the corresponding non-empty pattern is shown. "
+                                "Patterns are substrings, or regular expressions when regexMatch is true. Required when objectId is dashboard context object. "
+                                "Example: {\"objectId\":4294967295,\"templateConfig\":{\"dciName\":\"FileSystem.Volumes\"}}", false },
+            { "refreshRate", "refresh interval in seconds (default 30)", false }
          },
          "{\"objectId\":342,\"dciId\":4001}"
       },
@@ -486,6 +491,37 @@ static std::string ValidateRequiredFields(const ElementTypeDescriptor& d, json_t
          return std::string("Missing required configuration field \"") + f.key + "\" for element type \"" + d.name + "\"";
    }
    return std::string();
+}
+
+/**
+ * Check that table value element selects its DCI either by ID or, on dashboard context object, by name, description, or tag.
+ * Returns empty string on success or an error message.
+ */
+static std::string ValidateTableValueDciSelection(json_t *config)
+{
+   if (json_object_get_uint32(config, "objectId") != BUILTIN_OID_CONTEXT_OBJECT)
+   {
+      if (json_object_get_uint32(config, "dciId") == 0)
+         return "Missing required configuration field \"dciId\" for element type \"table-value\"";
+      return std::string();
+   }
+
+   if (json_object_get_uint32(config, "dciId") != 0)
+      return "Field \"dciId\" must be omitted when objectId is dashboard context object (select the table DCI with templateConfig)";
+
+   // Management console uses top-level patterns (older configuration format) when templateConfig is absent
+   json_t *templateConfig = json_object_get(config, "templateConfig");
+   if ((templateConfig != nullptr) && !json_is_object(templateConfig))
+      return "Field \"templateConfig\" must be a JSON object";
+   json_t *patterns = (templateConfig != nullptr) ? templateConfig : config;
+   static const char *patternKeys[] = { "dciName", "dciDescription", "dciTag" };
+   for(const char *key : patternKeys)
+   {
+      const char *pattern = json_object_get_string_utf8(patterns, key, nullptr);
+      if ((pattern != nullptr) && (*pattern != 0))
+         return std::string();
+   }
+   return "Table value element on dashboard context object requires templateConfig with non-empty dciName, dciDescription, or dciTag";
 }
 
 /**
@@ -768,6 +804,20 @@ static json_t *GetDashboardElement(Dashboard& dashboard, const uuid& guid)
 }
 
 /**
+ * Validate element configuration: required fields, type-specific rules, and object and DCI references.
+ * Returns empty string on success or an error message.
+ */
+static std::string ValidateElementConfig(const ElementTypeDescriptor& d, json_t *config, uint32_t userId)
+{
+   std::string error = ValidateRequiredFields(d, config);
+   if (error.empty() && (d.typeCode == DCE_TABLE_VALUE))
+      error = ValidateTableValueDciSelection(config);
+   if (error.empty())
+      error = ValidateReferences(config, userId);
+   return error;
+}
+
+/**
  * Resolve dashboard from arguments, enforcing object class and access rights.
  * On failure, sets errorOut and returns nullptr.
  */
@@ -985,9 +1035,7 @@ AIToolResult F_AddDashboardElement(json_t *arguments, uint32_t userId)
    if (config == nullptr)
       config = json_object();   // static elements may have empty configuration
 
-   error = ValidateRequiredFields(*d, config);
-   if (error.empty())
-      error = ValidateReferences(config, userId);
+   error = ValidateElementConfig(*d, config, userId);
    if (!error.empty())
    {
       json_decref(config);
@@ -1061,9 +1109,7 @@ AIToolResult F_UpdateDashboardElement(json_t *arguments, uint32_t userId)
          json_t *config = json_object();
          json_object_merge_patch(config, json_object_get(oldElement, "config"));
          json_object_merge_patch(config, configChanges);
-         error = ValidateRequiredFields(*d, config);
-         if (error.empty())
-            error = ValidateReferences(config, userId);
+         error = ValidateElementConfig(*d, config, userId);
          json_decref(config);
       }
       else
