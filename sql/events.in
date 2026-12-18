@@ -2530,6 +2530,20 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'   5) supersededSnapshotId - ID of superseded snapshot' CONCAT CRLF CONCAT
 		'   6) reason - Reason given for new version'
 	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_TUNNEL_ADDRESS_MISMATCH, 'SYS_TUNNEL_ADDRESS_MISMATCH', 'd83f0a66-ac33-401e-89b8-3a89516ebb55',
+		EVENT_SEVERITY_WARNING, 1,
+		'Agent tunnel source address %<ipAddress> does not match node primary IP address %<nodeIPAddress>',
+		'Generated when agent connects with certificate of the node from address that differs from primary IP address of the node and server configuration variable AgentTunnels.CheckSourceAddress is on. Tunnel is not bound to the node. Usually indicates cloned system with copy of agent certificate, but can also be caused by legitimate change of IP address; in that case primary IP address of the node should be corrected. After that tunnel is bound to the node when agent reconnects, or it can be bound manually.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) tunnelId - Tunnel ID' CONCAT CRLF CONCAT
+		'   2) ipAddress - Remote system IP address' CONCAT CRLF CONCAT
+		'   3) systemName - Remote system name' CONCAT CRLF CONCAT
+		'   4) hostName - Remote system FQDN' CONCAT CRLF CONCAT
+		'   5) nodeIPAddress - Primary IP address of the node' CONCAT CRLF CONCAT
+		'   6) agentId - Agent ID'
+	);
 
 /*
 ** SNMP traps
