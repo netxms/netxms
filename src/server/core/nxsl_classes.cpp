@@ -2178,7 +2178,7 @@ NXSL_METHOD_DEFINITION(DataCollectionTarget, deleteDCI)
 
 /**
  * pushDCIData(dciId, value, [timestamp]) method.
- * Returns true on success, false if the DCI is not eligible or push failed.
+ * Returns true on success, false if access is denied, the DCI is not eligible or push failed.
  */
 NXSL_METHOD_DEFINITION(DataCollectionTarget, pushDCIData)
 {
@@ -2193,8 +2193,14 @@ NXSL_METHOD_DEFINITION(DataCollectionTarget, pushDCIData)
       return NXSL_ERR_NOT_INTEGER;
 
    shared_ptr<DataCollectionTarget> target = *static_cast<shared_ptr<DataCollectionTarget>*>(object->getData());
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_PUSH_DATA, target.get()))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
+
    bool success = false;
-   shared_ptr<DCObject> dci = target->getDCObjectById(argv[0]->getValueAsUInt32(), 0);
+   shared_ptr<DCObject> dci = target->getDCObjectById(argv[0]->getValueAsUInt32(), vm->getUserId());
    if ((dci != nullptr) && ((dci->getDataSource() == DS_PUSH_AGENT) || (dci->getDataSource() == DS_OTLP)) && (dci->getType() == DCO_TYPE_ITEM))
    {
       Timestamp t = (argc < 3) ? Timestamp::now() : Timestamp::fromMilliseconds(argv[2]->getValueAsInt64());

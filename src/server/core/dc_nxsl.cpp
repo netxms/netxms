@@ -756,7 +756,7 @@ static int F_GetDCIValuesEx(int argc, NXSL_Value **argv, NXSL_Value **ppResult, 
  * Possible origin values: "agent", "snmp", "internal", "push", "websvc", "winperf", "smclp", "script", "ssh", "mqtt", "driver", "modbus", "ethernetip",
  *    "cloud", "otlp", "trafficobserver", "netconf", "computed"
  * Possible dataType values: "int32", "uint32", "int64", "uint64", "counter32", "counter64", "float", "string"
- * Returns DCI object on success and NULL of failure
+ * Returns DCI object on success and NULL on failure or if script has no modify access to the object
  */
 static int F_CreateDCI(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM *vm)
 {
@@ -771,6 +771,11 @@ static int F_CreateDCI(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM
    if (!object->getClass()->instanceOf(_T("DataCollectionTarget")))
 		return NXSL_ERR_BAD_CLASS;
 	shared_ptr<DataCollectionTarget> node = *static_cast<shared_ptr<DataCollectionTarget>*>(object->getData());
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, node.get()))
+   {
+      *result = vm->createValue();
+      return NXSL_ERR_SUCCESS;
+   }
 
 	// Origin
 	int origin = -1;
@@ -833,8 +838,8 @@ static int F_CreateDCI(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM
 
 /**
  * Push DCI value
- * Format: PushDCIData(node, dciId, value)
- * No return value
+ * Format: PushDCIData(node, dciId, value, [timestamp])
+ * Returns 1 on success and 0 on failure or if script has no push data access to the object
  */
 static int F_PushDCIData(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM *vm)
 {
@@ -857,6 +862,11 @@ static int F_PushDCIData(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_
 	if (!object->getClass()->instanceOf(_T("DataCollectionTarget")))
 		return NXSL_ERR_BAD_CLASS;
    shared_ptr<DataCollectionTarget> node = *static_cast<shared_ptr<DataCollectionTarget>*>(object->getData());
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_PUSH_DATA, node.get()))
+   {
+      *result = vm->createValue(0);
+      return NXSL_ERR_SUCCESS;
+   }
 
    bool success = false;
 	shared_ptr<DCObject> dci = node->getDCObjectById(argv[1]->getValueAsUInt32(), vm->getUserId());
