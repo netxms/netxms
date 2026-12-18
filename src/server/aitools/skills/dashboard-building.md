@@ -126,7 +126,9 @@ The result contains the updated element; check it instead of reading the dashboa
 
 Each element returned by `get-dashboard` has a `typeName` and a `configUpdateSupported` flag.
 Call `describe-dashboard-element-type` with that type name to learn the configuration fields.
-When `configUpdateSupported` is `false`, only the layout and the title fields (see **Titles and
+An element of a deprecated type (`deprecated` is `true`, for example `tube-chart`) is displayed
+as the type given in `displayedAs` and has its configuration fields; describe that type instead,
+and keep the element's own type. When `configUpdateSupported` is `false`, only the layout and the title fields (see **Titles and
 styling**) can be updated, and the element can be moved or removed. Tell the user that the rest
 of its configuration has to be changed in the management console. Do not add an element of a
 different type as a substitute.

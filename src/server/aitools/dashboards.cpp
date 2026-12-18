@@ -65,6 +65,9 @@ struct ElementTypeDescriptor
 #define DCE_DIAL_CHART           13
 #define DCE_WEB_PAGE             14
 #define DCE_SEPARATOR            18
+#define DCE_TUBE_CHART           4
+#define DCE_TABLE_BAR_CHART      15
+#define DCE_TABLE_TUBE_CHART     17
 #define DCE_TABLE_VALUE          19
 #define DCE_STATUS_MAP           20
 #define DCE_DCI_SUMMARY_TABLE    21
@@ -310,6 +313,23 @@ static const ElementTypeDescriptor *FindElementTypeDescriptorByCode(int typeCode
 }
 
 /**
+ * Get type the management console displays elements of given type as. Deprecated types that cannot be created anymore are displayed
+ * as another type with the same configuration; for other types the type itself is returned.
+ */
+static int GetDisplayedElementType(int typeCode)
+{
+   switch(typeCode)
+   {
+      case DCE_TUBE_CHART:
+         return DCE_BAR_CHART;
+      case DCE_TABLE_TUBE_CHART:
+         return DCE_TABLE_BAR_CHART;
+      default:
+         return typeCode;
+   }
+}
+
+/**
  * Get name of any dashboard element type, including types without descriptor (those cannot be added by the assistant).
  * Returns nullptr if type code is unknown.
  */
@@ -321,15 +341,15 @@ static const char *GetElementTypeName(int typeCode)
 
    switch(typeCode)
    {
-      case 4:
+      case DCE_TUBE_CHART:
          return "tube-chart";
       case 5:
          return "status-chart";
-      case 15:
+      case DCE_TABLE_BAR_CHART:
          return "table-bar-chart";
       case 16:
          return "table-pie-chart";
-      case 17:
+      case DCE_TABLE_TUBE_CHART:
          return "table-tube-chart";
       case 22:
          return "syslog-monitor";
@@ -770,7 +790,8 @@ static json_t *ParseLayoutArguments(json_t *arguments, int numColumns, StringBuf
 }
 
 /**
- * Add type name to dashboard element document and indicate if its type-specific configuration can be updated
+ * Add type name to dashboard element document and indicate if its type-specific configuration can be updated. Elements of deprecated
+ * types are marked as such, with the name of the type they are displayed as (its configuration fields apply).
  */
 static void AddElementTypeInformation(json_t *element)
 {
@@ -778,7 +799,13 @@ static void AddElementTypeInformation(json_t *element)
    const char *typeName = GetElementTypeName(typeCode);
    if (typeName != nullptr)
       json_object_set_new(element, "typeName", json_string(typeName));
-   json_object_set_new(element, "configUpdateSupported", json_boolean(FindElementTypeDescriptorByCode(typeCode) != nullptr));
+   int displayedType = GetDisplayedElementType(typeCode);
+   if (displayedType != typeCode)
+   {
+      json_object_set_new(element, "deprecated", json_true());
+      json_object_set_new(element, "displayedAs", json_string(GetElementTypeName(displayedType)));
+   }
+   json_object_set_new(element, "configUpdateSupported", json_boolean(FindElementTypeDescriptorByCode(displayedType) != nullptr));
 }
 
 /**
@@ -1101,7 +1128,7 @@ AIToolResult F_UpdateDashboardElement(json_t *arguments, uint32_t userId)
       error = "Nothing to update: provide changed configuration fields or layout properties";
 
    int typeCode = json_object_get_int32(oldElement, "type");
-   const ElementTypeDescriptor *d = FindElementTypeDescriptorByCode(typeCode);
+   const ElementTypeDescriptor *d = FindElementTypeDescriptorByCode(GetDisplayedElementType(typeCode));
    if (error.empty() && !IsTitleOnlyChange(d, configChanges))
    {
       if (d != nullptr)
