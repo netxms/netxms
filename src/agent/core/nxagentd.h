@@ -481,10 +481,11 @@ public:
    virtual bool isMasterServer() override { return m_masterServer; }
    virtual bool isControlServer() override { return m_controlServer; }
    bool isUpgradeServer() const { return m_upgradeServer; }
-   virtual bool canAcceptData() override { return m_acceptData; }
-   virtual bool canAcceptTraps() override { return m_acceptTraps; }
+   bool isDisconnected() const { return m_disconnected; }
+   virtual bool canAcceptData() override { return m_acceptData && !m_disconnected; }
+   virtual bool canAcceptTraps() override { return m_acceptTraps && !m_disconnected; }
    bool serverAcksTraps() const { return m_serverAcksTraps; }
-   virtual bool canAcceptFileUpdates() override { return m_acceptFileUpdates; }
+   virtual bool canAcceptFileUpdates() override { return m_acceptFileUpdates && !m_disconnected; }
    virtual bool isBulkReconciliationSupported() override { return m_bulkReconciliationSupported; }
    virtual bool isIPv6Aware() override { return m_ipv6Aware; }
 

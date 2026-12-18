@@ -37,7 +37,7 @@ uint32_t RemoveUserAgentNotification(uint64_t serverId, NXCPMessage *request);
 uint32_t UpdateUserAgentNotifications(uint64_t serverId, NXCPMessage *request);
 void RegisterSessionForNotifications(const shared_ptr<CommSession>& session);
 void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId);
-void FlushPendingNotifications(uint64_t serverId);
+void FlushPendingNotifications(uint64_t serverId, uint32_t sessionId);
 void SetLocalSystemTime(int64_t newTime);
 uint32_t InstallSoftwarePackage(CommSession *session, const char *packageType, const TCHAR *packageFile, const TCHAR *command, uint32_t timeout, uint32_t *exitCode);
 void NotifyExtSubagentsOnComponentToken(const AgentComponentToken *token);
@@ -524,10 +524,10 @@ void CommSession::readThread()
 
    debugPrintf(4, _T("Session with %s closed"), m_serverAddr.toString().cstr());
 
-   // Persist traps that were sent to this server but not yet acknowledged, so they are
-   // resynchronized (and deduplicated server-side) after reconnect instead of being lost.
+   // Persist traps that were sent to this server but not yet acknowledged, so they are sent again
+   // over another session instead of being lost.
    if (m_acceptTraps && m_serverAcksTraps)
-      FlushPendingNotifications(m_serverId);
+      FlushPendingNotifications(m_serverId, m_id);
 
    UnregisterSession(m_id);
    m_channel->close();
@@ -720,9 +720,7 @@ void CommSession::processCommand(NXCPMessage *request)
             getAgentLogFile(*request, &response);
             break;
          case CMD_ENABLE_AGENT_TRAPS:
-            m_acceptTraps = true;
             m_serverAcksTraps = request->getFieldAsBoolean(VID_TRAP_ACK_SUPPORTED);
-            RegisterSessionForNotifications(self());
             response.setField(VID_RCC, ERR_SUCCESS);
             response.setField(VID_TRAP_ACK_SUPPORTED, true);  // Indicate that agent supports trap acknowledgements
             break;
@@ -922,6 +920,14 @@ void CommSession::processCommand(NXCPMessage *request)
 
    sendMessage(response);
    setResponseSentCondition(response.getId());
+
+   // Server starts to acknowledge traps after receiving response, so nothing should be sent before it
+   if ((command == CMD_ENABLE_AGENT_TRAPS) && (response.getFieldAsUInt32(VID_RCC) == ERR_SUCCESS))
+   {
+      m_acceptTraps = true;
+      RegisterSessionForNotifications(self());
+   }
+
    InterlockedDecrement(&m_pendingRequests);
 }
 
