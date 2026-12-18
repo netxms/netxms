@@ -159,7 +159,11 @@ an ID or silently dropping the metric.
 
 - **Reference elements** display an existing object or a URL: network maps, rack diagrams,
   geo maps, status maps, status indicators, alarm viewers, service component views, switch
-  port views, embedded web pages, and embedded dashboards. Their configuration is mostly an object ID or URL.
+  port views, object query tables, object tool buttons, embedded web pages, and embedded
+  dashboards. Their configuration is mostly an object ID or URL. An `object-query` element
+  selects objects with an NXSL object query (load the `nxsl` skill, if it is available, for
+  anything beyond a simple attribute comparison); the query is compiled before the element is
+  saved. For `object-tools` buttons, find tool IDs with `list-object-tools`.
 
   **Status map and status indicator are different elements.** A `status-map` takes one
   container and shows all its child objects; the content changes together with the container.

@@ -23,6 +23,7 @@
 **/
 
 #include "aitools.h"
+#include <nms_users.h>
 #include <vector>
 
 /**
@@ -78,6 +79,8 @@ struct ElementTypeDescriptor
 #define DCE_EVENT_MONITOR        24
 #define DCE_SERVICE_COMPONENTS   25
 #define DCE_RACK_DIAGRAM         26
+#define DCE_OBJECT_TOOLS         27
+#define DCE_OBJECT_QUERY         28
 #define DCE_PORT_VIEW            29
 #define DCE_FILE_MONITOR         32
 #define DCE_AI_OBSERVATION_MONITOR 34
@@ -106,6 +109,35 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
             { "objectId", "ID of rack object to display", true }
          },
          "{\"objectId\":118}"
+      },
+      {
+         "object-query", DCE_OBJECT_QUERY, "reference",
+         "Table of objects selected by an NXSL object query, with one row per object and configurable columns",
+         {
+            { "query", "NXSL object query: boolean expression evaluated for each object, with object attributes available directly "
+                       "(for example: type == NODE and status >= 2 and status <= 4) and the object itself as $object; values computed for each object "
+                       "are declared before the expression with \"with name = { code }, ...\" and can be shown as columns", true },
+            { "rootObjectId", "ID of root object: only objects below it are queried (default 0 = all objects)", false },
+            { "properties", "array of columns in display order, each {name, displayName?, type?}: name is an object attribute (for example name, ipAddress, status) "
+                            "or a variable declared with \"with\"; type is used for sorting: 0=string, 1=integer, 2=float (default 0). "
+                            "When omitted, the variables declared with \"with\" are shown", false },
+            { "orderingProperties", "array of column names to sort rows by; a \"-\" prefix sorts in descending order (for example [\"-status\", \"name\"])", false },
+            { "recordLimit", "maximum number of rows (default 0 = no limit)", false },
+            { "refreshRate", "refresh interval in seconds (default 60)", false }
+         },
+         "{\"title\":\"Nodes with problems\",\"query\":\"type == NODE and status >= 2 and status <= 4\",\"properties\":[{\"name\":\"name\",\"displayName\":\"Node\"},{\"name\":\"status\",\"displayName\":\"Status\",\"type\":1}],\"orderingProperties\":[\"-status\",\"name\"]}"
+      },
+      {
+         "object-tools", DCE_OBJECT_TOOLS, "reference",
+         "Grid of buttons, each running an object tool (for example ping or agent restart) on a given object",
+         {
+            { "tools", "array of buttons in display order, each {toolId, objectId, name, color?}: toolId is ID of object tool (from list-object-tools); "
+                       "objectId is ID of the node the tool runs on (for a container, subnet, cluster, or service root the tool runs on all nodes below it); "
+                       "name is button text; color is button background color as integer 0xBBGGRR - blue in the high byte, red in the low byte "
+                       "(for example 255 = red, 32768 = dark green, 16711680 = blue; default 0 = theme color)", true },
+            { "numColumns", "number of button columns (default 1)", false }
+         },
+         "{\"title\":\"Actions\",\"tools\":[{\"toolId\":1,\"objectId\":342,\"name\":\"Restart agent\"},{\"toolId\":2,\"objectId\":342,\"name\":\"Ping\"}],\"numColumns\":2}"
       },
       {
          "port-view", DCE_PORT_VIEW, "reference",
@@ -472,10 +504,6 @@ static const char *GetElementTypeName(int typeCode)
          return "tube-chart";
       case DCE_TABLE_TUBE_CHART:
          return "table-tube-chart";
-      case 27:
-         return "object-tools";
-      case 28:
-         return "object-query";
       case 30:
          return "scripted-bar-chart";
       case 31:
@@ -694,6 +722,100 @@ static std::string ValidateTableDci(json_t *config, uint32_t userId, std::initia
          }
          return error;
       }
+   }
+   return std::string();
+}
+
+/**
+ * Check query and column definitions of object query element. Returns empty string on success or an error message.
+ */
+static std::string ValidateObjectQuery(json_t *config)
+{
+   NXSL_ServerEnv env;
+   NXSL_CompilationDiagnostic diag;
+   NXSL_Program *program = NXSLCompile(json_object_get_string_utf8(config, "query", ""), &env, &diag);
+   if (program == nullptr)
+      return std::string("Object query cannot be compiled: ") + ToUtf8(diag.errorText);
+   delete program;
+
+   json_t *properties = json_object_get(config, "properties");
+   if (properties != nullptr)
+   {
+      if (!json_is_array(properties))
+         return "Field \"properties\" must be an array of {name, displayName?, type?} objects";
+      size_t i;
+      json_t *p;
+      json_array_foreach(properties, i, p)
+      {
+         const char *name = json_object_get_string_utf8(p, "name", nullptr);
+         if (!json_is_object(p) || (name == nullptr) || (*name == 0))
+            return "Each entry of \"properties\" must be an object with non-empty \"name\"";
+         json_t *displayName = json_object_get(p, "displayName");
+         if ((displayName != nullptr) && !json_is_string(displayName))
+            return "Field \"displayName\" of column \"" + std::string(name) + "\" must be a string";
+         json_t *type = json_object_get(p, "type");
+         if ((type != nullptr) && (!json_is_integer(type) || (json_integer_value(type) < 0) || (json_integer_value(type) > 2)))
+            return "Field \"type\" of column \"" + std::string(name) + "\" must be 0 (string), 1 (integer), or 2 (float)";
+      }
+   }
+
+   json_t *ordering = json_object_get(config, "orderingProperties");
+   if (ordering != nullptr)
+   {
+      bool valid = json_is_array(ordering);
+      size_t i;
+      json_t *p;
+      json_array_foreach(ordering, i, p)
+      {
+         if (!json_is_string(p) || (json_string_value(p)[0] == 0))
+            valid = false;
+      }
+      if (!valid)
+         return "Field \"orderingProperties\" must be an array of column names (for example [\"-status\", \"name\"])";
+   }
+   return std::string();
+}
+
+/**
+ * Check buttons of object tools element: each button needs text, an object, and an existing object tool available to the user.
+ * Object references are checked by reference validation. Returns empty string on success or an error message.
+ */
+static std::string ValidateObjectToolButtons(json_t *config, uint32_t userId)
+{
+   json_t *tools = json_object_get(config, "tools");
+   if (!json_is_array(tools))
+      return "Field \"tools\" must be an array of {toolId, objectId, name, color?} objects";
+
+   bool fullAccess = (GetEffectiveSystemRights(userId) & SYSTEM_ACCESS_MANAGE_TOOLS) != 0;
+   size_t i;
+   json_t *button;
+   json_array_foreach(tools, i, button)
+   {
+      char index[32];
+      snprintf(index, sizeof(index), "%u", static_cast<unsigned int>(i + 1));
+      if (!json_is_object(button))
+         return std::string("Button ") + index + " must be an object {toolId, objectId, name, color?}";
+
+      const char *name = json_object_get_string_utf8(button, "name", nullptr);
+      if ((name == nullptr) || (*name == 0))
+         return std::string("Button ") + index + " has no text (field \"name\")";
+      if (json_object_get_uint32(button, "objectId") == 0)
+         return std::string("Button \"") + name + "\" has no object (field \"objectId\")";
+      json_t *color = json_object_get(button, "color");
+      if ((color != nullptr) && (!json_is_integer(color) || (json_integer_value(color) < 0) || (json_integer_value(color) > 0xFFFFFF)))
+         return std::string("Color of button \"") + name + "\" must be an integer from 0 to 16777215 (0xBBGGRR)";
+
+      uint32_t toolId = json_object_get_uint32(button, "toolId");
+      json_t *tool = (toolId != 0) ? GetObjectToolIntoJSON(toolId, userId, fullAccess) : nullptr;
+      if (tool == nullptr)
+         return std::string("Object tool for button \"") + name + "\" does not exist (use list-object-tools to find tool ID)";
+      bool accessDenied = json_is_null(tool);
+      bool disabled = json_object_get_boolean(json_object_get(tool, "flags"), "disabled", false);
+      json_decref(tool);
+      if (accessDenied)
+         return std::string("Access denied to object tool for button \"") + name + "\"";
+      if (disabled)
+         return std::string("Object tool for button \"") + name + "\" is disabled";
    }
    return std::string();
 }
@@ -1067,6 +1189,12 @@ static std::string ValidateElementConfig(const ElementTypeDescriptor& d, json_t 
          case DCE_FILE_MONITOR:
             error = ValidateFileMonitorNode(config);
             break;
+         case DCE_OBJECT_QUERY:
+            error = ValidateObjectQuery(config);
+            break;
+         case DCE_OBJECT_TOOLS:
+            error = ValidateObjectToolButtons(config, userId);
+            break;
          case DCE_PORT_VIEW:
             error = ValidatePortScale(config);
             break;
@@ -1277,6 +1405,36 @@ AIToolResult F_UpdateDashboard(json_t *arguments, uint32_t userId)
    json_object_set_new(output, "name", json_string_t(dashboard->getName()));
    json_object_set_new(output, "numColumns", json_integer(dashboard->getColumnCount()));
    json_object_set_new(output, "scrollable", json_boolean((dashboard->getFlags() & DBF_SCROLLABLE) != 0));
+   return JsonToString(output);
+}
+
+/**
+ * List object tools available to the user (for object tools dashboard element)
+ */
+AIToolResult F_ListObjectTools(json_t *arguments, uint32_t userId)
+{
+   json_t *tools = GetObjectToolsIntoJSON(userId, (GetEffectiveSystemRights(userId) & SYSTEM_ACCESS_MANAGE_TOOLS) != 0, nullptr);
+   if (tools == nullptr)
+      return AIToolResult::error("Cannot read object tool list");
+
+   const char *filter = json_object_get_string_utf8(arguments, "filter", "");
+   json_t *output = json_array();
+   size_t i;
+   json_t *tool;
+   json_array_foreach(tools, i, tool)
+   {
+      const char *name = json_object_get_string_utf8(tool, "name", "");
+      if ((*filter != 0) && (strcasestr(name, filter) == nullptr))
+         continue;
+      json_t *entry = json_object();
+      json_object_set(entry, "id", json_object_get(tool, "id"));
+      json_object_set(entry, "name", json_object_get(tool, "name"));
+      json_object_set(entry, "type", json_object_get(tool, "type"));
+      if (json_object_get_boolean(json_object_get(tool, "flags"), "disabled", false))
+         json_object_set_new(entry, "disabled", json_true());
+      json_array_append_new(output, entry);
+   }
+   json_decref(tools);
    return JsonToString(output);
 }
 

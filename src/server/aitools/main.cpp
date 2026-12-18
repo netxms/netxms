@@ -115,6 +115,7 @@ AIToolResult F_StartBackup(json_t *arguments, uint32_t userId);
 AIToolResult F_CompareBackups(json_t *arguments, uint32_t userId);
 AIToolResult F_ListDashboardElementTypes(json_t *arguments, uint32_t userId);
 AIToolResult F_DescribeDashboardElementType(json_t *arguments, uint32_t userId);
+AIToolResult F_ListObjectTools(json_t *arguments, uint32_t userId);
 AIToolResult F_CreateDashboard(json_t *arguments, uint32_t userId);
 AIToolResult F_GetDashboard(json_t *arguments, uint32_t userId);
 AIToolResult F_UpdateDashboard(json_t *arguments, uint32_t userId);
@@ -1246,6 +1247,14 @@ static void CreateAISkillList()
                { "type", "element type name as returned by list-dashboard-element-types (mandatory)" }
             },
             F_DescribeDashboardElementType, AI_TOOL_READ_ONLY),
+         AITool(
+            "list-object-tools",
+            "List object tools available to the user, with their IDs, for buttons of object-tools dashboard element. "
+            "Tool name is a menu path: \"->\" separates submenus and \"&\" marks a keyboard shortcut.",
+            {
+               { "filter", "optional text to search for in tool names (case insensitive)" }
+            },
+            F_ListObjectTools, AI_TOOL_READ_ONLY),
          AITool(
             "create-dashboard",
             "Create a new empty dashboard. Returns the new dashboard ID used by the other dashboard tools.",
