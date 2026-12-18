@@ -33,8 +33,9 @@
 #define SYNC_RETRY_DELAY      10000
 
 /**
- * Maximum number of unacknowledged traps held in memory per server before oldest
- * entries are spilled to local database (backpressure safety valve)
+ * Maximum number of unacknowledged traps held in memory per server. New trap added over the limit
+ * pushes the oldest one to local database. Traps read from local database are not held when limit
+ * is reached.
  */
 #define MAX_PENDING_TRAPS     100000
 
@@ -74,8 +75,8 @@ struct PendingTrap
 
 /**
  * Server synchronization status. All attributes except server ID are protected by lock, which is not
- * held while message is being sent. Live notifications are sent only in ONLINE status, when there are
- * no stored ones.
+ * held while message is being sent. Live notifications are sent only in ONLINE status, which is set
+ * when all stored ones are sent.
  */
 struct ServerRegistration
 {
@@ -111,6 +112,25 @@ struct ServerRegistration
    bool isAcknowledged(uint64_t trapId) const
    {
       return isFromAcknowledgedRun(trapId) && (trapId <= acknowledgedTrapId);
+   }
+
+   /**
+    * Count acknowledged traps in list of traps in the order they were sent: last trap covered by high
+    * water mark reported by server and all traps before it. Upper 32 bits of trap ID identify agent process run, so
+    * high water mark is compared only with traps from the same run.
+    */
+   int countAcknowledged(const ObjectArray<PendingTrap>& traps) const
+   {
+      int count = 0;
+      for(int i = 0; i < traps.size(); i++)
+      {
+         uint64_t trapId = traps.get(i)->trapId;
+         if (isAcknowledged(trapId))
+            count = i + 1;
+         else if (isFromAcknowledgedRun(trapId))
+            break;
+      }
+      return count;
    }
 
    bool hasPendingTrapsFromOtherSession(uint32_t sessionId) const
@@ -230,22 +250,11 @@ static bool SavePendingTraps(DB_HANDLE hdb, ServerRegistration *server)
 }
 
 /**
- * Release last pending trap covered by high water mark reported by the server and all traps sent before
- * it. Upper 32 bits of trap ID identify agent process run, so high water mark is compared only with traps
- * from the same run. Should be called with server locked.
+ * Release pending traps acknowledged by server. Should be called with server locked.
  */
 static void ReleaseAcknowledgedTraps(ServerRegistration *server)
 {
-   int count = 0;
-   for(int i = 0; i < server->pendingTraps.size(); i++)
-   {
-      uint64_t trapId = server->pendingTraps.get(i)->trapId;
-      if (server->isAcknowledged(trapId))
-         count = i + 1;
-      else if (server->isFromAcknowledgedRun(trapId))
-         break;
-   }
-
+   int count = server->countAcknowledged(server->pendingTraps);
    for(int i = 0; i < count; i++)
       server->pendingTraps.remove(0);   // owned entry is destroyed, releasing serialized message
    if (count > 0)
@@ -321,11 +330,12 @@ static void SendNotification(const shared_ptr<ServerRegistration>& server, const
    if (sent && (server->status == SyncStatus::ONLINE) && (FindNotificationSession(server->serverId) == session))
    {
       nxlog_debug_tag(DEBUG_TAG, 8, _T("NotificationSender: Notification message successfully forwarded to server"));
-      if (!session->serverAcksTraps() || (hdb == nullptr))
+      // Messages without trap ID (syslog records, SNMP traps) are not acknowledged by server
+      uint64_t trapId = msg->getFieldAsUInt64(VID_TRAP_ID);
+      if ((trapId == 0) || !session->serverAcksTraps() || (hdb == nullptr))
          return;
 
-      // Retain a copy until server acknowledges; flushed to database on disconnect if still unacknowledged
-      uint64_t trapId = msg->getFieldAsUInt64(VID_TRAP_ID);
+      // Retain a copy until server acknowledges; saved to database if session is closed or replaced before that
       server->addPendingTrap(session->getId(), new PendingTrap(trapId, 0, msg->serialize(true)));
       if (server->isAcknowledged(trapId))
          ReleaseAcknowledgedTraps(server.get());   // acknowledgement was received before trap was added
@@ -482,7 +492,6 @@ static SyncResult SendStoredNotifications(DB_HANDLE hdb, const shared_ptr<Server
       if (msg != nullptr)
       {
          success = session->sendMessage(msg);
-         // Messages without trap ID (syslog records, SNMP traps) are not acknowledged by server
          uint64_t trapId = msg->getFieldAsUInt64(VID_TRAP_ID);
          if (success && session->serverAcksTraps() && (trapId != 0))
             sentTraps.add(new PendingTrap(trapId, DBGetFieldULong(result, i, 1), msg->serialize(true)));
@@ -490,7 +499,7 @@ static SyncResult SendStoredNotifications(DB_HANDLE hdb, const shared_ptr<Server
       }
       else
       {
-         // Record cannot be sent, delete it together with sent ones
+         // Record cannot be sent and is skipped
          nxlog_debug_tag(DEBUG_TAG, 1, _T("NotificationSync: failed to deserialize message"));
       }
    }
@@ -498,17 +507,26 @@ static SyncResult SendStoredNotifications(DB_HANDLE hdb, const shared_ptr<Server
 
    LockGuard lockGuard(server->lock);
 
-   // Records stay in database if session was replaced during send, next block will start from them
-   if (FindNotificationSession(server->serverId) != session)
-      return SyncResult::MORE_RECORDS;
+   // After send failure or session change only records up to last trap acknowledged by server are
+   // deleted, next block will start from remaining ones
+   bool sessionReplaced = (FindNotificationSession(server->serverId) != session);
+   if (!success || sessionReplaced)
+   {
+      int acknowledgedCount = server->countAcknowledged(sentTraps);
+      lastId = (acknowledgedCount > 0) ? sentTraps.get(acknowledgedCount - 1)->recordId : 0;
+   }
 
-   if (success)
+   if (lastId != 0)
    {
       // Records with lower IDs could be added by SavePendingTraps() during send
       nxlog_debug_tag(DEBUG_TAG, 7, _T("NotificationSync: Delete records with ID from %u to %u for server ") UINT64X_FMT(_T("016")), firstId, lastId, server->serverId);
       _sntprintf(query, 256, _T("DELETE FROM notification_data WHERE server_id=") UINT64_FMT _T(" AND id BETWEEN %u AND %u"), server->serverId, firstId, lastId);
-      success = DBQuery(hdb, query);
+      if (!DBQuery(hdb, query))
+         success = false;
    }
+
+   if (sessionReplaced)
+      return SyncResult::MORE_RECORDS;
 
    if (!success)
    {
@@ -521,6 +539,8 @@ static SyncResult SendStoredNotifications(DB_HANDLE hdb, const shared_ptr<Server
       server->addPendingTrap(session->getId(), sentTraps.get(0));
       sentTraps.unlink(0);
    }
+   if (!sentTraps.isEmpty())
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("NotificationSync: %d trap(s) sent to server ") UINT64X_FMT(_T("016")) _T(" will not be sent again if lost, limit of unacknowledged traps is reached"), sentTraps.size(), server->serverId);
    ReleaseAcknowledgedTraps(server.get());   // acknowledgement could be received before traps were added
    return SyncResult::MORE_RECORDS;
 }
@@ -689,7 +709,7 @@ void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId)
 /**
  * Persist traps that were delivered to a server but not yet acknowledged. Called when the
  * session is closing. Unacknowledged traps are sent again over another connected session of the
- * same server, or after reconnect (server-side deduplication drops any that were actually processed).
+ * same server, or after reconnect (server drops those already received from the same agent run).
  */
 void FlushPendingNotifications(uint64_t serverId, uint32_t sessionId)
 {

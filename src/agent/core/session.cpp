@@ -525,7 +525,7 @@ void CommSession::readThread()
    debugPrintf(4, _T("Session with %s closed"), m_serverAddr.toString().cstr());
 
    // Persist traps that were sent to this server but not yet acknowledged, so they are sent again
-   // over another session (and deduplicated server-side) instead of being lost.
+   // over another session instead of being lost.
    if (m_acceptTraps && m_serverAcksTraps)
       FlushPendingNotifications(m_serverId, m_id);
 
