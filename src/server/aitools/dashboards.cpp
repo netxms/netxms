@@ -42,7 +42,7 @@ struct ElementTypeDescriptor
 {
    const char *name;          // kebab-case type name used by the assistant
    int typeCode;              // internal element type code (see DashboardElement type constants)
-   const char *category;      // "reference", "chart", or "static"
+   const char *category;      // "reference", "chart", "monitor", or "static"
    const char *description;   // one-line description
    std::vector<ElementFieldSchema> fields;
    const char *example;       // filled JSON configuration example
@@ -72,9 +72,14 @@ struct ElementTypeDescriptor
 #define DCE_TABLE_VALUE          19
 #define DCE_STATUS_MAP           20
 #define DCE_DCI_SUMMARY_TABLE    21
+#define DCE_SYSLOG_MONITOR       22
+#define DCE_SNMP_TRAP_MONITOR    23
+#define DCE_EVENT_MONITOR        24
 #define DCE_SERVICE_COMPONENTS   25
 #define DCE_RACK_DIAGRAM         26
 #define DCE_PORT_VIEW            29
+#define DCE_FILE_MONITOR         32
+#define DCE_AI_OBSERVATION_MONITOR 34
 
 /**
  * Get table of supported element type descriptors (curated set for v1, see issue #3344)
@@ -287,6 +292,60 @@ static const std::vector<ElementTypeDescriptor>& GetElementTypeDescriptors()
          "{\"baseObjectId\":15,\"tableId\":3}"
       },
 
+      // Live monitors
+      {
+         "event-monitor", DCE_EVENT_MONITOR, "monitor",
+         "Live list of events, starting with recent events loaded from the event log",
+         {
+            { "objectId", "ID of root object: only events from this object and objects below it are shown (default 0 = all objects)", false },
+            { "eventCodes", "string with comma-separated codes of events to show, for example \"4,17\" (default empty = all events)", false },
+            { "filter", "text filter: only events whose message, event name, or source object name contains every given word are shown "
+                        "(case-insensitive; text in double quotes is matched as one phrase)", false },
+            { "maxEvents", "number of past events loaded from the event log when the element opens, 0 to 1000 (default 100; 0 = only new events)", false },
+            { "timeRangeMinutes", "how far back past events are loaded, in minutes, 0 to 10080 (default 60; 0 = no limit)", false }
+         },
+         "{\"title\":\"Interface events\",\"objectId\":15,\"eventCodes\":\"4,5\"}"
+      },
+      {
+         "syslog-monitor", DCE_SYSLOG_MONITOR, "monitor",
+         "Live list of syslog messages received after the element opens",
+         {
+            { "objectId", "ID of root object: only messages from this object and objects below it are shown (default 0 = all objects)", false }
+         },
+         "{\"title\":\"Syslog\",\"objectId\":15}"
+      },
+      {
+         "snmp-trap-monitor", DCE_SNMP_TRAP_MONITOR, "monitor",
+         "Live list of SNMP traps received after the element opens",
+         {
+            { "objectId", "ID of root object: only traps from this object and objects below it are shown (default 0 = all objects)", false }
+         },
+         "{\"title\":\"SNMP traps\",\"objectId\":15}"
+      },
+      {
+         "file-monitor", DCE_FILE_MONITOR, "monitor",
+         "Live tail of a text file on a node with NetXMS agent, like \"tail -f\"",
+         {
+            { "objectId", "ID of the node the file is read from (agent must allow access to the file)", true },
+            { "fileName", "full path of the file on the node", true },
+            { "filter", "regular expression: only lines matching it are shown (default: all lines)", false },
+            { "historyLimit", "maximum number of lines kept in the element (default 1000)", false }
+         },
+         "{\"title\":\"Agent log\",\"objectId\":342,\"fileName\":\"/var/log/nxagentd\",\"filter\":\"error|warning\"}"
+      },
+      {
+         "ai-observation-monitor", DCE_AI_OBSERVATION_MONITOR, "monitor",
+         "List of observations recorded by AI operators about objects",
+         {
+            { "objectId", "ID of root object: only observations about this object and objects below it are shown (default 0 = all objects)", false },
+            { "instanceId", "ID of AI operator instance whose observations are shown (default 0 = all instances)", false },
+            { "newOnly", "show only new observations (default true)", false },
+            { "maxRecords", "number of observations shown, 1 to 500 (default 50)", false },
+            { "refreshInterval", "refresh interval in seconds, 5 to 3600 (default 60)", false }
+         },
+         "{\"title\":\"AI observations\",\"objectId\":15}"
+      },
+
       // Static elements
       {
          "label", DCE_LABEL, "static",
@@ -373,12 +432,6 @@ static const char *GetElementTypeName(int typeCode)
          return "table-pie-chart";
       case DCE_TABLE_TUBE_CHART:
          return "table-tube-chart";
-      case 22:
-         return "syslog-monitor";
-      case 23:
-         return "snmp-trap-monitor";
-      case 24:
-         return "event-monitor";
       case 27:
          return "object-tools";
       case 28:
@@ -387,12 +440,8 @@ static const char *GetElementTypeName(int typeCode)
          return "scripted-bar-chart";
       case 31:
          return "scripted-pie-chart";
-      case 32:
-         return "file-monitor";
       case 33:
          return "scripted-gauge";
-      case 34:
-         return "ai-observation-monitor";
       case 35:
          return "scripted-status-indicator";
       default:
@@ -562,6 +611,72 @@ static std::string ValidateTableValueDciSelection(json_t *config)
          return std::string();
    }
    return "Table value element on dashboard context object requires templateConfig with non-empty dciName, dciDescription, or dciTag";
+}
+
+/**
+ * Check port scale of port view element (management console accepts port scale from 25% to 400%).
+ * Returns empty string on success or an error message.
+ */
+static std::string ValidatePortScale(json_t *config)
+{
+   json_t *portScale = json_object_get(config, "portScale");
+   if ((portScale != nullptr) && (!json_is_integer(portScale) || (json_integer_value(portScale) < 25) || (json_integer_value(portScale) > 400)))
+      return "Field \"portScale\" must be an integer from 25 to 400";
+   return std::string();
+}
+
+/**
+ * Check event code list of event monitor element: string with comma-separated codes of existing events.
+ * Returns empty string on success or an error message.
+ */
+static std::string ValidateEventCodes(json_t *config)
+{
+   json_t *eventCodes = json_object_get(config, "eventCodes");
+   if (eventCodes == nullptr)
+      return std::string();
+   if (!json_is_string(eventCodes))
+      return "Field \"eventCodes\" must be a string with comma-separated event codes (for example \"4,17\")";
+
+   const char *p = json_string_value(eventCodes);
+   while(*p != 0)
+   {
+      while(isspace(static_cast<unsigned char>(*p)))
+         p++;
+      char *end;
+      unsigned long code = strtoul(p, &end, 10);
+      if (end == p)
+         return std::string("Field \"eventCodes\" must be a string with comma-separated event codes (invalid value \"") + json_string_value(eventCodes) + "\")";
+      p = end;
+      while(isspace(static_cast<unsigned char>(*p)))
+         p++;
+      if ((*p != 0) && (*p != ','))
+         return std::string("Field \"eventCodes\" must be a string with comma-separated event codes (invalid value \"") + json_string_value(eventCodes) + "\")";
+      if (*p == ',')
+         p++;
+
+      if (FindEventTemplateByCode(static_cast<uint32_t>(code)) == nullptr)
+      {
+         char buffer[64];
+         snprintf(buffer, sizeof(buffer), "%lu", code);
+         return std::string("Event with code ") + buffer + " does not exist";
+      }
+   }
+   return std::string();
+}
+
+/**
+ * Check that file monitor element reads file from a node (or from dashboard context object, which is expected to be a node).
+ * Returns empty string on success or an error message.
+ */
+static std::string ValidateFileMonitorNode(json_t *config)
+{
+   uint32_t objectId = json_object_get_uint32(config, "objectId");
+   if (objectId == BUILTIN_OID_CONTEXT_OBJECT)
+      return std::string();
+   shared_ptr<NetObj> object = FindObjectById(objectId);
+   if ((object != nullptr) && (object->getObjectClass() != OBJECT_NODE))
+      return std::string("Object \"") + ToUtf8(object->getName()) + "\" is not a node (file monitor reads file from NetXMS agent on a node)";
+   return std::string();   // Missing object is reported by reference validation
 }
 
 /**
@@ -857,14 +972,23 @@ static json_t *GetDashboardElement(Dashboard& dashboard, const uuid& guid)
 static std::string ValidateElementConfig(const ElementTypeDescriptor& d, json_t *config, uint32_t userId)
 {
    std::string error = ValidateRequiredFields(d, config);
-   if (error.empty() && (d.typeCode == DCE_TABLE_VALUE))
-      error = ValidateTableValueDciSelection(config);
-   if (error.empty() && (d.typeCode == DCE_PORT_VIEW))
+   if (error.empty())
    {
-      // Management console accepts port scale from 25% to 400%
-      json_t *portScale = json_object_get(config, "portScale");
-      if ((portScale != nullptr) && (!json_is_integer(portScale) || (json_integer_value(portScale) < 25) || (json_integer_value(portScale) > 400)))
-         error = "Field \"portScale\" must be an integer from 25 to 400";
+      switch(d.typeCode)
+      {
+         case DCE_EVENT_MONITOR:
+            error = ValidateEventCodes(config);
+            break;
+         case DCE_FILE_MONITOR:
+            error = ValidateFileMonitorNode(config);
+            break;
+         case DCE_PORT_VIEW:
+            error = ValidatePortScale(config);
+            break;
+         case DCE_TABLE_VALUE:
+            error = ValidateTableValueDciSelection(config);
+            break;
+      }
    }
    if (error.empty())
       error = ValidateReferences(config, userId);

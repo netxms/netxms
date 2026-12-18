@@ -190,6 +190,11 @@ an ID or silently dropping the metric.
   layout. If a gauge row ends up over-tall or sparse next to other content, pass
   `grabVerticalSpace: false` (optionally with a modest `height`) to keep it compact;
   otherwise the default is fine.
+- **Monitor elements** show live data as it arrives: events (with recent events from the
+  event log), syslog messages, SNMP traps, lines appended to a file on a node, and AI operator
+  observations. Monitors of events, syslog messages, SNMP traps, and observations take an
+  optional root `objectId` that limits them to that object and the objects below it. In
+  `event-monitor`, `eventCodes` is a string of comma-separated codes, not an array.
 - **Static elements** are layout aids: text labels (useful as section headings) and
   separators. For a label the common title fields (see **Titles and styling** below) *are*
   the rendered content: `title` is the text and the title colors/font style it — so a colored
