@@ -3096,6 +3096,29 @@ static void TestSharedObjectArray()
    AssertEquals((int)s.use_count(), 1);
    AssertEquals(s->cstr(), _T("value 2"));
    EndTest();
+
+   StartTest(_T("SharedObjectArray: remove by pointer"));
+   array = new SharedObjectArray<String>(16, 16);
+   array->add(new String(_T("value 1")));
+   array->add(s);
+   array->add(new String(_T("value 3")));
+   AssertEquals((int)s.use_count(), 2);
+   AssertEquals(array->indexOf(s.get()), 1);
+   AssertTrue(array->contains(s.get()));
+   String other(_T("value 2"));
+   AssertEquals(array->indexOf(&other), -1);
+   AssertFalse(array->remove(&other));
+   AssertEquals(array->size(), 3);
+   AssertTrue(array->remove(s.get()));
+   AssertEquals(array->size(), 2);
+   AssertEquals((int)s.use_count(), 1);
+   AssertFalse(array->contains(s.get()));
+   AssertFalse(array->remove(s.get()));
+   AssertEquals(array->get(0)->cstr(), _T("value 1"));
+   AssertEquals(array->get(1)->cstr(), _T("value 3"));
+   delete array;
+   AssertEquals(s->cstr(), _T("value 2"));
+   EndTest();
 }
 
 /**

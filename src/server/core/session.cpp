@@ -211,7 +211,7 @@ void ClientSession::terminate(ClientSession *session)
  * Client session class constructor
  */
 ClientSession::ClientSession(SOCKET hSocket, const InetAddress& addr) : m_downloadFileMap(Ownership::True), m_encryptionLock(MutexType::FAST), m_condEncryptionSetup(false),
-         m_subscriptions(true), m_subscriptionLock(MutexType::FAST), m_tcpProxyConnections(0, 16, Ownership::True),
+         m_subscriptions(true), m_subscriptionLock(MutexType::FAST), m_tcpProxyConnections(0, 16),
          m_pendingObjectNotificationsLock(MutexType::FAST), m_scriptExecutorsLock(MutexType::FAST)
 {
    m_id = -1;
@@ -665,13 +665,9 @@ void ClientSession::finalize()
    // for callback invocation in progress on agent connection receiver thread, which acquires m_tcpProxyLock,
    // so they are called without holding it. TCP proxy callback that has already removed its record holds session
    // reference instead, and is also covered by reference count check in destructor.
-   ObjectArray<TcpProxy> proxyChannels(0, 16, Ownership::True);
    m_tcpProxyLock.lock();
-   while(!m_tcpProxyConnections.isEmpty())
-   {
-      proxyChannels.add(m_tcpProxyConnections.get(0));
-      m_tcpProxyConnections.unlink(0);
-   }
+   SharedObjectArray<TcpProxy> proxyChannels(m_tcpProxyConnections);
+   m_tcpProxyConnections.clear();
    m_tcpProxyLock.unlock();
    for(int i = 0; i < proxyChannels.size(); i++)
    {
@@ -16840,11 +16836,24 @@ void ClientSession::setupTcpProxy(const NXCPMessage& request)
                      sendMessage(msg);
                      msg.deleteAllFields();
                   }
-                  auto proxy = new TcpProxy(conn, 0, clientChannelId, proxyNode->getId(), false);
+                  // Record is shared with this thread, so it stays valid while setup waits for agent response
+                  // even if channel is closed by client or agent connection is lost in the meantime
+                  auto proxy = make_shared<TcpProxy>(conn, 0, clientChannelId, proxyNode->getId(), false);
                   m_tcpProxyLock.lock();
                   m_tcpProxyConnections.add(proxy);
                   m_tcpProxyLock.unlock();
                   rcc = conn->setupTcpProxy(ipAddr, port, &proxy->agentChannelId);
+                  if (rcc == ERR_SUCCESS)
+                  {
+                     m_tcpProxyLock.lock();
+                     bool active = m_tcpProxyConnections.contains(proxy.get());
+                     m_tcpProxyLock.unlock();
+                     if (!active)
+                     {
+                        debugPrintf(4, L"TCP proxy channel %u was closed during setup", clientChannelId);
+                        rcc = ERR_CONNECTION_BROKEN;
+                     }
+                  }
                   if (rcc == ERR_SUCCESS)
                   {
                      msg.setField(VID_RCC, RCC_SUCCESS);
@@ -16857,7 +16866,7 @@ void ClientSession::setupTcpProxy(const NXCPMessage& request)
                   else
                   {
                      m_tcpProxyLock.lock();
-                     m_tcpProxyConnections.remove(proxy);
+                     m_tcpProxyConnections.remove(proxy.get());
                      m_tcpProxyLock.unlock();
                      conn->setTcpProxyCallback(nullptr);
                      msg.setField(VID_RCC, AgentErrorToRCC(rcc));

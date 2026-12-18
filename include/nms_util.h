@@ -2554,7 +2554,24 @@ public:
          *p = new(m_pool.allocate()) shared_ptr<T>(element);
    }
 
+   int indexOf(const T *element) const
+   {
+      for(int i = 0; i < m_data.size(); i++)
+         if (static_cast<shared_ptr<T>*>(m_data.get(i))->get() == element)
+            return i;
+      return -1;
+   }
+   bool contains(const T *element) const { return indexOf(element) >= 0; }
+
    void remove(int index) { m_data.remove(index); }
+   bool remove(const T *element)
+   {
+      int index = indexOf(element);
+      if (index < 0)
+         return false;
+      m_data.remove(index);
+      return true;
+   }
    void clear() { m_data.clear(); }
 
    int size() const { return m_data.size(); }

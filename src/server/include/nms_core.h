@@ -634,7 +634,7 @@ private:
 	StringSet m_subscriptions;
 	Mutex m_subscriptionLock;
 	SharedPointerIndex<ProcessExecutor> m_serverCommands;
-	ObjectArray<TcpProxy> m_tcpProxyConnections;
+	SharedObjectArray<TcpProxy> m_tcpProxyConnections;
 	Mutex m_tcpProxyLock;
 	VolatileCounter m_tcpProxyChannelId;
 	SynchronizedSharedHashMap<uint32_t, RealTimeDciFeed> m_rtDciFeeds;
