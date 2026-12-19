@@ -27,6 +27,13 @@ static json_t *GetCachedInterfaceData(json_t *credentials, const char *ifid);
 static Mutex s_cacheLock(MutexType::FAST);
 
 /**
+ * Buffer size for URL encoded point ID or host key (each is at most 127 characters, and percent
+ * encoding triples the length). Both come from stored objects and DCI instances, so they are
+ * encoded before going into a query string.
+ */
+#define ENCODED_ID_BUFFER_SIZE   384
+
+/**
  * Locate a field addressed by a "/"-separated spec, tolerating ntopng's
  * inconsistent shapes: a field may be a flat simple key, a nested object
  * traversed by "/", or a flat key that literally contains dots (host/data.lua
@@ -231,12 +238,13 @@ DataCollectionError NtopngGetPointMetric(const char *pointId, const wchar_t *met
  */
 DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metric, shared_ptr<Table> *value, json_t *credentials)
 {
-   char url[160];
+   char ifid[ENCODED_ID_BUFFER_SIZE], url[512];
+   URLEncode(pointId, ifid, sizeof(ifid));
    auto table = make_shared<Table>();
 
    if (!wcscmp(metric, L"L7Breakdown"))
    {
-      snprintf(url, sizeof(url), "/lua/rest/v2/get/interface/l7/data.lua?ifid=%s", pointId);
+      snprintf(url, sizeof(url), "/lua/rest/v2/get/interface/l7/data.lua?ifid=%s", ifid);
       json_t *response = NtopngApiGet(credentials, url);
       if (response == nullptr)
          return DCE_COMM_ERROR;
@@ -273,7 +281,7 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
    }
    else if (!wcscmp(metric, L"TopTalkers"))
    {
-      snprintf(url, sizeof(url), "/lua/rest/v2/get/interface/top/hosts.lua?ifid=%s", pointId);
+      snprintf(url, sizeof(url), "/lua/rest/v2/get/interface/top/hosts.lua?ifid=%s", ifid);
       json_t *response = NtopngApiGet(credentials, url);
       if (response == nullptr)
          return DCE_COMM_ERROR;
@@ -297,7 +305,7 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
    }
    else if (!wcscmp(metric, L"DSCPBreakdown"))
    {
-      snprintf(url, sizeof(url), "/lua/rest/v2/get/interface/dscp/stats.lua?ifid=%s", pointId);
+      snprintf(url, sizeof(url), "/lua/rest/v2/get/interface/dscp/stats.lua?ifid=%s", ifid);
       json_t *response = NtopngApiGet(credentials, url);
       if (response == nullptr)
          return DCE_COMM_ERROR;
@@ -416,15 +424,18 @@ static json_t *FetchActiveHosts(json_t *credentials, const char *ifid)
    // forever must not exhaust server memory
    size_t maxHosts = GetMaxHosts(credentials);
 
+   char encodedIfid[ENCODED_ID_BUFFER_SIZE];
+   URLEncode(ifid, encodedIfid, sizeof(encodedIfid));
+
    json_t *hosts = json_object();
    bool truncated = true;   // cleared when the end of the list is seen
    for (int page = 1; page <= 100000; page++)
    {
       // Deterministic order so paging under host churn skips or duplicates as little as possible.
       // Sort key name follows ntopng's internal column naming (column_ip); verify against the target version.
-      char path[256];
+      char path[640];
       snprintf(path, sizeof(path), "/lua/rest/v2/get/host/active.lua?ifid=%s&perPage=%d&currentPage=%d&sortColumn=column_ip&sortOrder=asc",
-         ifid, pageSize, page);
+         encodedIfid, pageSize, page);
       json_t *response = NtopngApiGet(credentials, path);
       if (response == nullptr)
       {
@@ -571,8 +582,9 @@ static json_t *GetCachedInterfaceData(json_t *credentials, const char *ifid)
    return GetCachedDocument(&s_interfaceDataCache, credentials, key,
       [credentials, ifid]() -> json_t*
       {
-         char path[128];
-         snprintf(path, sizeof(path), "/lua/rest/v2/get/interface/data.lua?ifid=%s", ifid);
+         char encodedIfid[ENCODED_ID_BUFFER_SIZE], path[512];
+         URLEncode(ifid, encodedIfid, sizeof(encodedIfid));
+         snprintf(path, sizeof(path), "/lua/rest/v2/get/interface/data.lua?ifid=%s", encodedIfid);
          json_t *response = NtopngApiGet(credentials, path);
          json_t *data = (response != nullptr) ? json_incref(json_object_get(response, "rsp")) : nullptr;
          json_decref(response);
@@ -619,8 +631,10 @@ static json_t *GetCachedHostDetail(json_t *credentials, const char *ifid, const 
    return GetCachedDocument(&s_hostDetailCache, credentials, key,
       [credentials, ifid, hostKey]() -> json_t*
       {
-         char path[256];
-         snprintf(path, sizeof(path), "/lua/rest/v2/get/host/data.lua?ifid=%s&host=%s", ifid, hostKey);
+         char encodedIfid[ENCODED_ID_BUFFER_SIZE], encodedHostKey[ENCODED_ID_BUFFER_SIZE], path[1024];
+         URLEncode(ifid, encodedIfid, sizeof(encodedIfid));
+         URLEncode(hostKey, encodedHostKey, sizeof(encodedHostKey));
+         snprintf(path, sizeof(path), "/lua/rest/v2/get/host/data.lua?ifid=%s&host=%s", encodedIfid, encodedHostKey);
          json_t *response = NtopngApiGet(credentials, path);
          json_t *data = (response != nullptr) ? json_incref(json_object_get(response, "rsp")) : nullptr;
          json_decref(response);
@@ -816,13 +830,17 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
       table->addColumn(L"BYTES_RCVD", DCI_DT_UINT64, L"Bytes received");
       table->addColumn(L"FLOWS", DCI_DT_UINT64, L"Flows");
 
+      char encodedIfid[ENCODED_ID_BUFFER_SIZE], encodedHostKey[ENCODED_ID_BUFFER_SIZE];
+      URLEncode(pointId, encodedIfid, sizeof(encodedIfid));
+      URLEncode(hostKey, encodedHostKey, sizeof(encodedHostKey));
+
       static const char *criteria[] = { "client", "server" };
       int failures = 0;
       for (int c = 0; c < 2; c++)
       {
-         char path[256];
+         char path[1024];
          snprintf(path, sizeof(path), "/lua/rest/v2/get/flow/aggregated_live_flows.lua?ifid=%s&host=%s&aggregation_criteria=%s",
-            pointId, hostKey, criteria[c]);
+            encodedIfid, encodedHostKey, criteria[c]);
          json_t *response = NtopngApiGet(credentials, path);
          if (response == nullptr)
          {

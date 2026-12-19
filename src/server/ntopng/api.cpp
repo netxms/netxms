@@ -91,6 +91,12 @@ static bool NtopngHttpRequest(json_t *credentials, const char *path, const char 
 #if HAVE_DECL_CURLOPT_NOSIGNAL
    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, (long)1);
 #endif
+   // The URL comes from observer credentials - only HTTP(S) may carry the API token
+#if HAVE_DECL_CURLOPT_PROTOCOLS_STR
+   curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+#else
+   curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+#endif
    curl_easy_setopt(curl, CURLOPT_HEADER, (long)0);
    uint32_t timeout = json_object_get_uint32(credentials, "timeout", 30);
    curl_easy_setopt(curl, CURLOPT_TIMEOUT, (long)((timeout > 0) ? timeout : 1));   // 0 would disable the timeout
