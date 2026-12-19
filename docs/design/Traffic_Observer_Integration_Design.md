@@ -640,9 +640,15 @@ semantically not a poll):
 - Aliases pushed: node name for every matched record in `observation_point_hosts`
   across the observer's points (hostKey → node name, deduplicated by hostKey).
   NetXMS is authoritative for matched hosts — a manually set ntopng alias for a
-  matched host is overwritten on the next run. Aliases are not cleared when a match
-  disappears (records age out of the index; a stale alias in the analyzer is
-  cosmetic and self-corrects if the host is re-matched).
+  matched host is overwritten on the next full push. The observer remembers the
+  aliases pushed by successful runs (in memory) and pushes only changes; a full push
+  runs daily, after server restart and after a connector or credentials change, to
+  restore aliases edited or lost in the analyzer. Aliases pushed earlier for hosts no
+  longer matched are cleared (empty name) — a stale alias is not cosmetic: after a
+  node is deleted or its address moves to an unmonitored device, the analyzer would
+  label that address with the wrong name. A failed run leaves the remembered set
+  unchanged and the next run repeats the same changes (idempotent). Not persisted:
+  an alias whose match disappeared while the server was down is not cleared.
 
 ## 8. UI
 

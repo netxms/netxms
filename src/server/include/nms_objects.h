@@ -3874,6 +3874,10 @@ protected:
    time_t m_aliasSyncLastRun;    // host alias sync status - runtime state, not persisted
    uint32_t m_aliasSyncRecords;
    uint32_t m_aliasSyncErrors;
+   bool m_aliasSyncReset;        // connector or credentials changed - pushed aliases refer to another backend (guarded by properties lock)
+   Mutex m_aliasSyncMutex;       // one host alias sync run at a time; guards m_pushedAliases and m_aliasFullSyncTime
+   StringMap m_pushedAliases;    // host key -> alias pushed to the backend by successful runs
+   time_t m_aliasFullSyncTime;   // time of last successful full push
 
    void parseCredentials();
    void setCredentials(char *credentials, TrafficConnectorInterface *connector);

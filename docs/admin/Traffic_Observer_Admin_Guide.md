@@ -186,8 +186,14 @@ sync* (ntopng: admin token).
   immediately (interval and connection-state gates bypassed). The task owner
   needs *Control* access to the observer object.
 - NetXMS is authoritative for matched hosts: a manually set analyzer alias
-  for a matched host is overwritten on the next run. Aliases are not cleared
-  when a match disappears.
+  for a matched host is overwritten on the next full push.
+- Each run pushes only aliases that are new or changed since the last
+  successful run; all aliases are pushed again once a day, after a server
+  restart, and after the observer's connector or credentials change.
+- An alias NetXMS pushed is cleared when its host is no longer matched (node
+  deleted, match lost, host record aged out, observation point removed).
+  Pushed aliases are remembered in memory only: an alias whose match
+  disappeared while the server was down stays in the analyzer.
 - Status is visible in the observer view header ("Host alias sync" line) and
   collectable via the `Sync.HostAliases.*` metrics; failures raise
   `SYS_TRAFFIC_SYNC_FAILED`.

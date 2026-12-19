@@ -54,6 +54,8 @@ TrafficObserver::TrafficObserver() : super(Pollable::STATUS | Pollable::CONFIGUR
    m_aliasSyncLastRun = 0;
    m_aliasSyncRecords = 0;
    m_aliasSyncErrors = 0;
+   m_aliasSyncReset = false;
+   m_aliasFullSyncTime = 0;
    m_status = STATUS_NORMAL;
 }
 
@@ -79,6 +81,8 @@ TrafficObserver::TrafficObserver(const wchar_t *name, const NXCPMessage& request
    m_aliasSyncLastRun = 0;
    m_aliasSyncRecords = 0;
    m_aliasSyncErrors = 0;
+   m_aliasSyncReset = false;
+   m_aliasFullSyncTime = 0;
    m_status = STATUS_NORMAL;
 }
 
@@ -137,6 +141,8 @@ TrafficObserver::TrafficObserver(const wchar_t *name, json_t *json) : super(name
    m_aliasSyncLastRun = 0;
    m_aliasSyncRecords = 0;
    m_aliasSyncErrors = 0;
+   m_aliasSyncReset = false;
+   m_aliasFullSyncTime = 0;
    m_status = STATUS_NORMAL;
 }
 
@@ -439,6 +445,7 @@ uint32_t TrafficObserver::modifyFromMessageInternal(const NXCPMessage& msg, Clie
    {
       m_connectorName = msg.getFieldAsSharedString(VID_CONNECTOR_NAME);
       m_runtimeFlags |= ODF_FORCE_CONFIGURATION_POLL;
+      m_aliasSyncReset = true;
    }
    if (msg.isFieldExist(VID_CLOUD_CREDENTIALS))
    {
@@ -447,6 +454,7 @@ uint32_t TrafficObserver::modifyFromMessageInternal(const NXCPMessage& msg, Clie
       {
          setCredentials(msg.getFieldAsUtf8String(VID_CLOUD_CREDENTIALS), connector);
          m_runtimeFlags |= ODF_FORCE_CONFIGURATION_POLL;
+         m_aliasSyncReset = true;
       }
       else
       {
@@ -513,6 +521,7 @@ uint32_t TrafficObserver::modifyFromJSONInternal(json_t *json, GenericClientSess
          return RCC_INVALID_ARGUMENT;
       m_connectorName = json_object_get_string(json, "connectorName", L"");
       m_runtimeFlags |= ODF_FORCE_CONFIGURATION_POLL;   // refresh capability set and points at once
+      m_aliasSyncReset = true;
    }
 
    value = json_object_get(json, "credentials");
@@ -526,6 +535,7 @@ uint32_t TrafficObserver::modifyFromJSONInternal(json_t *json, GenericClientSess
       {
          setCredentials(credentials, connector);
          m_runtimeFlags |= ODF_FORCE_CONFIGURATION_POLL;   // refresh capability set and points at once
+         m_aliasSyncReset = true;
       }
       else
       {
@@ -1057,8 +1067,17 @@ bool TrafficObserver::isHostAliasSyncEnabled(uint32_t *interval) const
 }
 
 /**
- * Push aliases (names of matched nodes) for all matched host records of this
- * observer's observation points to the analyzer backend
+ * Interval between full pushes of host aliases. Runs in between push only changes, so aliases
+ * edited in the analyzer or lost by it are restored within this interval.
+ */
+#define HOST_ALIAS_FULL_SYNC_INTERVAL  86400
+
+/**
+ * Synchronize host aliases (names of matched nodes for matched host records of this observer's
+ * observation points) to the analyzer backend. Only changes since the last successful run are
+ * pushed, except for a periodic full push; aliases pushed earlier for hosts that are no longer
+ * matched are cleared. Pushed aliases are remembered in memory only, so an alias whose match
+ * disappeared while the server was down is not cleared.
  */
 void TrafficObserver::syncHostAliases()
 {
@@ -1074,6 +1093,18 @@ void TrafficObserver::syncHostAliases()
       nxlog_debug_tag(DEBUG_TAG_TRAFFIC_SYNC, 6, L"TrafficObserver::syncHostAliases(%s [%u]): backend does not support host alias sync", m_name, m_id);
       return;
    }
+
+   LockGuard syncLockGuard(m_aliasSyncMutex);
+
+   lockProperties();
+   if (m_aliasSyncReset)
+   {
+      // Aliases pushed so far went to another backend or through another user - nothing to compare with
+      m_pushedAliases.clear();
+      m_aliasFullSyncTime = 0;
+      m_aliasSyncReset = false;
+   }
+   unlockProperties();
 
    StringMap aliases;
    unique_ptr<SharedObjectArray<NetObj>> points = getChildren(OBJECT_OBSERVATIONPOINT);
@@ -1093,14 +1124,53 @@ void TrafficObserver::syncHostAliases()
       }
    }
 
-   json_t *credentials = getCredentials();
-   TrafficConnectorStatus status = connector->SyncHostAliases(aliases, credentials);
-   json_decref(credentials);
+   // Changes against pushed aliases; empty name clears an alias that is no longer wanted
+   time_t now = time(nullptr);
+   bool fullSync = (now - m_aliasFullSyncTime >= HOST_ALIAS_FULL_SYNC_INTERVAL);
+   StringMap changes;
+   int cleared = 0;
+   for (KeyValuePair<const wchar_t> *alias : aliases)
+   {
+      const wchar_t *pushed = m_pushedAliases.get(alias->key);
+      if (fullSync || (pushed == nullptr) || wcscmp(pushed, alias->value))
+         changes.set(alias->key, alias->value);
+   }
+   for (KeyValuePair<const wchar_t> *alias : m_pushedAliases)
+   {
+      if (!aliases.contains(alias->key))
+      {
+         changes.set(alias->key, L"");
+         cleared++;
+      }
+   }
+
+   TrafficConnectorStatus status = TrafficConnectorStatus::SUCCESS;
+   if (!changes.isEmpty())
+   {
+      json_t *credentials = getCredentials();
+      status = connector->SyncHostAliases(changes, credentials);
+      json_decref(credentials);
+   }
+
+   // Pushed aliases are updated only by a successful run: after a failure the next run sends the same
+   // changes again (setting an alias is idempotent, so changes applied before the failure do no harm)
+   if (status == TrafficConnectorStatus::SUCCESS)
+   {
+      for (KeyValuePair<const wchar_t> *change : changes)
+      {
+         if (*change->value != 0)
+            m_pushedAliases.set(change->key, change->value);
+         else
+            m_pushedAliases.remove(change->key);
+      }
+      if (fullSync)
+         m_aliasFullSyncTime = now;
+   }
 
    lockProperties();
-   m_aliasSyncLastRun = time(nullptr);
+   m_aliasSyncLastRun = now;
    if (status == TrafficConnectorStatus::SUCCESS)
-      m_aliasSyncRecords = aliases.size();
+      m_aliasSyncRecords = m_pushedAliases.size();
    else
       m_aliasSyncErrors++;
    unlockProperties();
@@ -1108,7 +1178,8 @@ void TrafficObserver::syncHostAliases()
 
    if (status == TrafficConnectorStatus::SUCCESS)
    {
-      nxlog_debug_tag(DEBUG_TAG_TRAFFIC_SYNC, 5, L"TrafficObserver::syncHostAliases(%s [%u]): %d host aliases synchronized", m_name, m_id, aliases.size());
+      nxlog_debug_tag(DEBUG_TAG_TRAFFIC_SYNC, 5, L"TrafficObserver::syncHostAliases(%s [%u]): %d host aliases in sync (%d set, %d cleared%s)",
+         m_name, m_id, m_pushedAliases.size(), changes.size() - cleared, cleared, fullSync ? L", full push" : L"");
    }
    else
    {

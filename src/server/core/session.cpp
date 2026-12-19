@@ -23228,7 +23228,7 @@ void ClientSession::getTrafficMetricDefinitions(const NXCPMessage& request)
       } syncMetrics[] =
       {
          { L"Sync.HostAliases.LastRun", L"Host alias sync: last run", L"Timestamp of the last host alias synchronization run" },
-         { L"Sync.HostAliases.RecordsSynced", L"Host alias sync: records synced", L"Number of host aliases pushed by the last successful synchronization run" },
+         { L"Sync.HostAliases.RecordsSynced", L"Host alias sync: records synced", L"Number of host aliases in sync with the analyzer after the last successful synchronization run" },
          { L"Sync.HostAliases.Errors", L"Host alias sync: errors", L"Number of failed host alias synchronization runs since server start" }
       };
       for (size_t i = 0; i < sizeof(syncMetrics) / sizeof(syncMetrics[0]); i++)
