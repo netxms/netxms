@@ -39,7 +39,6 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
-import org.eclipse.swt.widgets.Text;
 import org.netxms.client.SessionListener;
 import org.netxms.client.SessionNotification;
 import org.netxms.client.assess.AssessmentFinding;
@@ -52,13 +51,13 @@ import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.helpers.TokenizedFilter;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.AbstractViewerFilter;
-import org.netxms.nxmc.base.widgets.JsonViewer;
 import org.netxms.nxmc.base.widgets.SortableTableViewer;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.assess.AssessmentLabels;
 import org.netxms.nxmc.modules.assess.FindingActions;
 import org.netxms.nxmc.modules.assess.dialogs.AdvisoryRuleEditDialog;
 import org.netxms.nxmc.modules.assess.dialogs.VulnerabilityDetailsDialog;
+import org.netxms.nxmc.modules.assess.widgets.VulnerabilityDetailsForm;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.resources.StatusDisplayInfo;
@@ -92,8 +91,7 @@ public class ObjectVulnerabilitiesView extends ObjectView
    private Map<Long, String> installedVersions = new HashMap<>();
    private SortableTableViewer viewer;
    private FindingFilter filter = new FindingFilter();
-   private Text description;
-   private JsonViewer evidence;
+   private VulnerabilityDetailsForm details;
    private SessionListener sessionListener;
    private boolean refreshPending = false;
    private Action actionSuppress;
@@ -150,12 +148,8 @@ public class ObjectVulnerabilitiesView extends ObjectView
       viewer.addSelectionChangedListener((event) -> onSelectionChange());
       viewer.addDoubleClickListener((event) -> showDetails());
 
-      SashForm detailsArea = new SashForm(sashForm, SWT.HORIZONTAL);
-      description = new Text(detailsArea, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP | SWT.V_SCROLL);
-      evidence = new JsonViewer(detailsArea, SWT.NONE);
-      detailsArea.setWeights(new int[] { 50, 50 });
-
-      sashForm.setWeights(new int[] { 60, 40 });
+      details = new VulnerabilityDetailsForm(sashForm, SWT.NONE, this);
+      sashForm.setWeights(new int[] { 50, 50 });
 
       createActions();
 
@@ -282,29 +276,16 @@ public class ObjectVulnerabilitiesView extends ObjectView
    }
 
    /**
-    * Handle change of selection: show description of the vulnerability and evidence of selected finding
+    * Handle change of selection: show details of the vulnerability and of selected finding
     */
    private void onSelectionChange()
    {
       updateActionState();
 
       IStructuredSelection selection = viewer.getStructuredSelection();
-      if (selection.size() != 1)
-      {
-         description.setText("");
-         evidence.setContent("", false);
-         return;
-      }
-
-      AssessmentFinding f = (AssessmentFinding)selection.getFirstElement();
-      StringBuilder sb = new StringBuilder();
-      if (f.getVulnerability() != null)
-         sb.append(AssessmentLabels.getVulnerabilityDescription(f.getVulnerability()));
-      else
-         sb.append(f.getSourceId());
-      sb.append("\n\n").append(AssessmentLabels.getExposureDescription(f));
-      description.setText(sb.toString());
-      evidence.setContent(f.getEvidence(), true);
+      AssessmentFinding f = (selection.size() == 1) ? (AssessmentFinding)selection.getFirstElement() : null;
+      details.setVulnerability((f != null) ? f.getVulnerability() : null);
+      details.setFinding(f, null);
    }
 
    /**

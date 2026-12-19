@@ -148,7 +148,7 @@ public abstract class Card extends DashboardComposite
    @Override
    public Point computeSize(int wHint, int hHint, boolean changed)
    {
-      if ((clientArea == null) || clientArea.isDisposed() || !clientArea.isVisible())
+      if ((clientArea == null) || clientArea.isDisposed() || !clientArea.getVisible())
          return new Point(wHint == SWT.DEFAULT ? headerSize.x + 1 : wHint, hHint == SWT.DEFAULT ? headerSize.y + 1 : hHint);
       return super.computeSize(wHint, hHint, changed);
    }
@@ -163,7 +163,7 @@ public abstract class Card extends DashboardComposite
       Rectangle rect = getFullClientArea();
 	   gc.setAntialias(SWT.ON);
 
-      if (clientArea.isVisible())
+      if (clientArea.getVisible())
       {
          gc.setForeground(getBorderOuterColor());
          gc.drawLine(rect.x, headerSize.y, rect.x + rect.width, headerSize.y);
