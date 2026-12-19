@@ -33,6 +33,7 @@
 #include <sys/types.h>
 #include <sys/ipc.h>
 #include <sys/msg.h>
+#include <utmpx.h>
 
 #ifdef __sparc
 #include <libdevinfo.h>
@@ -592,6 +593,40 @@ static bool GetPrettyOSName(char *buffer, size_t size)
 }
 
 /**
+ * Read value from /etc/os-release (available since Solaris 11.4)
+ */
+static bool ReadOSReleaseValue(const char *key, char *buffer, size_t size)
+{
+   FILE *f = fopen("/etc/os-release", "r");
+   if (f == nullptr)
+      return false;
+
+   size_t keyLen = strlen(key);
+   bool found = false;
+   char line[1024];
+   while(fgets(line, sizeof(line), f) != nullptr)
+   {
+      if (strncmp(line, key, keyLen) || (line[keyLen] != '='))
+         continue;
+      char *v = &line[keyLen + 1];
+      char *eol = strchr(v, '\n');
+      if (eol != nullptr)
+         *eol = 0;
+      size_t len = strlen(v);
+      if ((len >= 2) && ((v[0] == '"') || (v[0] == '\'')) && (v[len - 1] == v[0]))
+      {
+         v[len - 1] = 0;
+         v++;
+      }
+      strlcpy(buffer, v, size);
+      found = true;
+      break;
+   }
+   fclose(f);
+   return found;
+}
+
+/**
  * Handler for System.OS.* parameters
  */
 LONG H_OSInfo(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
@@ -615,8 +650,177 @@ LONG H_OSInfo(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSess
          }
          ret_mbstring(value, buffer);
          break;
+      case 'B': // Build
+         if (!ReadOSReleaseValue("BUILD_ID", buffer, sizeof(buffer)))
+            return SYSINFO_RC_UNSUPPORTED;
+         ret_mbstring(value, buffer);
+         break;
       default:
          return SYSINFO_RC_UNSUPPORTED;
    }
    return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * User session information
+ */
+struct UserSessionInfo
+{
+   uint32_t id;   // utmpx ut_pid
+   char user[64];
+   char terminal[64];
+   char remoteHost[260];
+   time_t loginTime;
+};
+
+/**
+ * Copy fixed size utmpx field (may be not terminated)
+ */
+static void CopyUtmpxField(char *dst, size_t dstSize, const char *src, size_t srcSize)
+{
+   size_t len = strnlen(src, srcSize);
+   if (len >= dstSize)
+      len = dstSize - 1;
+   memcpy(dst, src, len);
+   dst[len] = 0;
+}
+
+/**
+ * Read user sessions from utmpx database
+ */
+static void ReadUserSessions(StructArray<UserSessionInfo> *sessions)
+{
+   // utmpx functions use static state, so access is serialized
+   static Mutex utmpLock(MutexType::FAST);
+   LockGuard lockGuard(utmpLock);
+
+   setutxent();
+   struct utmpx *rec;
+   while((rec = getutxent()) != nullptr)
+   {
+      if (rec->ut_type != USER_PROCESS)
+         continue;
+
+      UserSessionInfo *info = sessions->addPlaceholder();
+      info->id = static_cast<uint32_t>(rec->ut_pid);
+      CopyUtmpxField(info->user, sizeof(info->user), rec->ut_user, sizeof(rec->ut_user));
+      CopyUtmpxField(info->terminal, sizeof(info->terminal), rec->ut_line, sizeof(rec->ut_line));
+      CopyUtmpxField(info->remoteHost, sizeof(info->remoteHost), rec->ut_host, sizeof(rec->ut_host));
+      info->loginTime = rec->ut_tv.tv_sec;
+   }
+   endutxent();
+}
+
+/**
+ * Handler for System.ConnectedUsers parameter
+ */
+LONG H_ConnectedUsers(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+   ret_int(value, sessions.size());
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.ActiveUserSessions list
+ */
+LONG H_UserSessionList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+   for(int i = 0; i < sessions.size(); i++)
+   {
+      const UserSessionInfo *s = sessions.get(i);
+      TCHAR buffer[1024];
+      _sntprintf(buffer, 1024, _T("\"%hs\" \"%hs\" \"%hs\""), s->user, s->terminal, s->remoteHost);
+      value->add(buffer);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.ActiveUserSessions table
+ */
+LONG H_UserSessionTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   StructArray<UserSessionInfo> sessions;
+   ReadUserSessions(&sessions);
+
+   value->addColumn(_T("ID"), DCI_DT_UINT, _T("ID"), true);
+   value->addColumn(_T("USER_NAME"), DCI_DT_STRING, _T("User name"));
+   value->addColumn(_T("TERMINAL"), DCI_DT_STRING, _T("Terminal"));
+   value->addColumn(_T("STATE"), DCI_DT_STRING, _T("State"));
+   value->addColumn(_T("CLIENT_NAME"), DCI_DT_STRING, _T("Client name"));
+   value->addColumn(_T("CLIENT_ADDRESS"), DCI_DT_STRING, _T("Client address"));
+   value->addColumn(_T("CLIENT_DISPLAY"), DCI_DT_STRING, _T("Client display"));
+   value->addColumn(_T("CONNECT_TIMESTAMP"), DCI_DT_UINT64, _T("Connect time"));
+   value->addColumn(_T("LOGON_TIMESTAMP"), DCI_DT_UINT64, _T("Logon time"));
+   value->addColumn(_T("IDLE_TIME"), DCI_DT_UINT, _T("Idle for"));
+
+   for(int i = 0; i < sessions.size(); i++)
+   {
+      const UserSessionInfo *s = sessions.get(i);
+      value->addRow();
+      value->set(0, s->id);
+      value->set(1, s->user);
+      value->set(2, s->terminal);
+      value->set(3, _T("Active"));
+      value->set(4, s->remoteHost);
+
+      InetAddress addr = InetAddress::parse(s->remoteHost);
+      if (addr.isValid())
+         value->set(5, addr.toString());
+
+      value->set(8, static_cast<int64_t>(s->loginTime));
+
+      if (s->terminal[0] != 0)
+      {
+         char tty[128];
+         snprintf(tty, sizeof(tty), "/dev/%s", s->terminal);
+         struct stat st;
+         if (stat(tty, &st) == 0)
+            value->set(9, static_cast<int64_t>(time(nullptr) - st.st_atime));
+      }
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Shutdown/restart thread. Command is executed after short delay to allow sending response to server.
+ */
+static void ShutdownThread(const TCHAR *command)
+{
+   nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Executing system shutdown command \"%s\" in 2 seconds"), command);
+   ThreadSleep(2);
+   if (!ProcessExecutor::execute(command))
+      nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, _T("Cannot execute system shutdown command \"%s\""), command);
+}
+
+/**
+ * Handler for System.Restart, System.Shutdown, System.HardRestart, and System.HardShutdown actions.
+ * Hard variants (reboot -q, poweroff -q) do not run shutdown scripts and do not stop services.
+ */
+uint32_t H_SystemShutdown(const shared_ptr<ActionExecutionContext>& context)
+{
+   const TCHAR *command;
+   switch(*context->getData<TCHAR>())
+   {
+      case 'R':
+         command = _T("/usr/sbin/shutdown -y -g0 -i6");
+         break;
+      case 'S':
+         command = _T("/usr/sbin/shutdown -y -g0 -i5");
+         break;
+      case 'r':
+         command = _T("/usr/sbin/reboot -q");
+         break;
+      case 's':
+         command = _T("/usr/sbin/poweroff -q");
+         break;
+      default:
+         return ERR_BAD_ARGUMENTS;
+   }
+   ThreadCreate(ShutdownThread, command);
+   return ERR_SUCCESS;
 }

@@ -52,6 +52,8 @@ struct CpuUsageData
    kstat_t *kstat;               // cpu_stat kstat in collector's chain (valid until chain changes)
    bool hasPrevious;
    uint_t previous[CPU_STATES];
+   uint_t previousContextSwitches;
+   uint_t previousInterrupts;
    uint16_t history[HISTORY_SIZE][CPU_STATES];
    uint64_t sums[3][CPU_STATES]; // sums of last 60, 300, and 900 history entries
 
@@ -61,6 +63,8 @@ struct CpuUsageData
       kstat = nullptr;
       hasPrevious = false;
       memset(previous, 0, sizeof(previous));
+      previousContextSwitches = 0;
+      previousInterrupts = 0;
       memset(history, 0, sizeof(history));
       memset(sums, 0, sizeof(sums));
 
@@ -102,6 +106,8 @@ struct CpuUsageData
 static ObjectArray<CpuUsageData> s_cpus(64, 64, Ownership::True);
 static CpuUsageData *s_total = nullptr;
 static int s_historyPos = 0;
+static uint32_t s_contextSwitches = 0;   // context switches during last second
+static uint32_t s_interrupts = 0;        // interrupts during last second
 static Mutex s_dataLock(MutexType::FAST);
 
 /**
@@ -184,6 +190,7 @@ static void CollectUsage(kstat_ctl_t *kc)
    uint64_t totalDelta[CPU_STATES];
    memset(totalDelta, 0, sizeof(totalDelta));
    uint64_t totalSum = 0;
+   uint32_t contextSwitches = 0, interrupts = 0;
 
    uint16_t sample[CPU_STATES];
    for(int i = 0; i < s_cpus.size(); i++)
@@ -191,10 +198,13 @@ static void CollectUsage(kstat_ctl_t *kc)
       CpuUsageData *cpu = s_cpus.get(i);
 
       bool success = false;
-      uint_t curr[CPU_STATES];
+      uint_t curr[CPU_STATES], currContextSwitches = 0, currInterrupts = 0;
       if ((cpu->kstat != nullptr) && (kstat_read(kc, cpu->kstat, nullptr) != -1))
       {
-         memcpy(curr, static_cast<cpu_stat_t*>(cpu->kstat->ks_data)->cpu_sysinfo.cpu, sizeof(uint_t) * CPU_STATES);
+         const cpu_sysinfo_t *si = &static_cast<cpu_stat_t*>(cpu->kstat->ks_data)->cpu_sysinfo;
+         memcpy(curr, si->cpu, sizeof(uint_t) * CPU_STATES);
+         currContextSwitches = si->pswitch;
+         currInterrupts = si->intr;
          success = true;
       }
       else
@@ -211,6 +221,8 @@ static void CollectUsage(kstat_ctl_t *kc)
             delta[state] = curr[state] - cpu->previous[state];
             sum += delta[state];
          }
+         contextSwitches += currContextSwitches - cpu->previousContextSwitches;
+         interrupts += currInterrupts - cpu->previousInterrupts;
       }
 
       if (sum > 0)
@@ -233,6 +245,8 @@ static void CollectUsage(kstat_ctl_t *kc)
       if (success)
       {
          memcpy(cpu->previous, curr, sizeof(curr));
+         cpu->previousContextSwitches = currContextSwitches;
+         cpu->previousInterrupts = currInterrupts;
          cpu->hasPrevious = true;
       }
       else
@@ -252,6 +266,8 @@ static void CollectUsage(kstat_ctl_t *kc)
       sample[CPU_IDLE] = FP_FULL_SCALE;
    }
    s_total->addSample(s_historyPos, sample);
+   s_contextSwitches = contextSwitches;
+   s_interrupts = interrupts;
 
    s_historyPos++;
    if (s_historyPos == HISTORY_SIZE)
@@ -402,4 +418,84 @@ LONG H_CPUUsage(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
       usage = 0;
    _sntprintf(value, MAX_RESULT_LENGTH, _T("%.2f"), usage);
    return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.CPU.ContextSwitches and System.CPU.Interrupts (events during last second)
+ */
+LONG H_CpuEventRate(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   LockGuard lockGuard(s_dataLock);
+   ret_uint(value, (*arg == _T('C')) ? s_contextSwitches : s_interrupts);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.CPU.CountOnline and System.CPU.CountOffline
+ */
+LONG H_CpuCountOnlineOffline(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   long online = sysconf(_SC_NPROCESSORS_ONLN);
+   long configured = sysconf(_SC_NPROCESSORS_CONF);
+   if ((online < 0) || (configured < 0))
+      return SYSINFO_RC_ERROR;
+   ret_uint(value, static_cast<uint32_t>((*arg == _T('N')) ? online : std::max(configured - online, 0L)));
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.CPU.Model(*), System.CPU.Frequency(*), System.CPU.CoreId(*), System.CPU.PhysicalId(*)
+ * (from cpu_info kstat)
+ */
+LONG H_CpuInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   char buffer[32] = "";
+   AgentGetParameterArgA(param, 1, buffer, sizeof(buffer));
+   char *eptr;
+   int instance = static_cast<int>(strtol(buffer, &eptr, 10));
+   if ((buffer[0] == 0) || (*eptr != 0) || (instance < 0))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   char name[32];
+   snprintf(name, sizeof(name), "cpu_info%d", instance);
+   switch(*arg)
+   {
+      case 'C':
+         return ReadKStatValue("cpu_info", instance, name, "core_id", value, nullptr);
+      case 'F':
+      {
+         kstat_named_t kn;
+         LONG rc = ReadKStatValue("cpu_info", instance, name, "current_clock_Hz", nullptr, &kn);
+         if (rc != SYSINFO_RC_SUCCESS)
+            return rc;
+         uint64_t hz = (kn.data_type == KSTAT_DATA_UINT64) ? kn.value.ui64 : ((kn.data_type == KSTAT_DATA_INT64) ? kn.value.i64 : kn.value.ui32);
+         _sntprintf(value, MAX_RESULT_LENGTH, _T("%u.%03u"), static_cast<uint32_t>(hz / 1000000), static_cast<uint32_t>((hz / 1000) % 1000));
+         return SYSINFO_RC_SUCCESS;
+      }
+      case 'M':
+         return ReadKStatValue("cpu_info", instance, name, "brand", value, nullptr);
+      case 'P':
+         return ReadKStatValue("cpu_info", instance, name, "chip_id", value, nullptr);
+      default:
+         return SYSINFO_RC_UNSUPPORTED;
+   }
+}
+
+/**
+ * Handler for System.CPU.VendorId (reported on x86 only)
+ */
+LONG H_CpuVendorId(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   // Collector locks kstat before data lock, so kstat cannot be read while data lock is held
+   int instance;
+   {
+      LockGuard lockGuard(s_dataLock);
+      if (s_cpus.isEmpty())
+         return SYSINFO_RC_ERROR;
+      instance = s_cpus.get(0)->instance;
+   }
+   char name[32];
+   snprintf(name, sizeof(name), "cpu_info%d", instance);
+   LONG rc = ReadKStatValue("cpu_info", instance, name, "vendor_id", value, nullptr);
+   return (rc == SYSINFO_RC_NO_SUCH_INSTANCE) ? SYSINFO_RC_UNSUPPORTED : rc;
 }

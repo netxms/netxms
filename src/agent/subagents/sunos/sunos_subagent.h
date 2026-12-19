@@ -28,6 +28,7 @@
 #include <nms_threads.h>
 #include <fcntl.h>
 #include <kstat.h>
+#include <map>
 
 #define AGENT_NAME _T("SunOS")
 
@@ -106,6 +107,7 @@ enum
    PROCINFO_SYSCALLS,
    PROCINFO_THREADS,
    PROCINFO_UTIME,
+   PROCINFO_VMREGIONS,
    PROCINFO_VMSIZE
 };
 
@@ -127,14 +129,26 @@ enum
    IOSTAT_NUM_WBYTES_MIN,
    IOSTAT_NUM_WBYTES_MAX,
    IOSTAT_IO_TIME,
+   IOSTAT_WAIT_TIME,
    IOSTAT_QUEUE,
    IOSTAT_QUEUE_MIN,
    IOSTAT_QUEUE_MAX
 };
 
+/**
+ * Main process of process contract
+ */
+struct ContractProcess
+{
+   pid_t pid;
+   char user[256];
+   char binary[256];
+};
+
 //
 // Functions
 //
+void GetContractMainProcesses(std::map<int, ContractProcess> *processes);
 LONG ReadKStatValue(const char *module, int instance, const char *name, const char *stat, TCHAR *value, kstat_named_t *rawValue);
 
 void InitCPUUsageData();

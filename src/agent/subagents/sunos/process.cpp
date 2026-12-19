@@ -160,6 +160,21 @@ static bool CountProcessHandles(pid_t pid, uint64_t *count)
 }
 
 /**
+ * Count memory regions (mappings) of a process. Size of /proc/<pid>/map is number of mappings
+ * multiplied by size of mapping descriptor.
+ */
+static bool CountProcessMemoryRegions(pid_t pid, uint64_t *count)
+{
+   char path[MAX_PATH];
+   snprintf(path, MAX_PATH, "/proc/%d/map", static_cast<int>(pid));
+   struct stat st;
+   if (stat(path, &st) != 0)
+      return false;
+   *count = static_cast<uint64_t>(st.st_size) / sizeof(prmap_t);
+   return true;
+}
+
+/**
  * Check if directory entry name is a process ID
  */
 static bool IsProcessDirectory(const char *name)
@@ -399,6 +414,8 @@ static bool GetProcessAttribute(const ProcessEntry *p, int attr, uint64_t *value
          return true;
       case PROCINFO_HANDLES:
          return CountProcessHandles(p->pid, value);
+      case PROCINFO_VMREGIONS:
+         return CountProcessMemoryRegions(p->pid, value);
       case PROCINFO_PF:
          if (!ReadProcInfo("usage", p->pid, &usage))
             return false;
@@ -595,4 +612,130 @@ LONG H_HandleCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
    }
    ret_uint64(value, sum);
    return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.ThreadCount
+ */
+LONG H_ThreadCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   ObjectArray<ProcessEntry> list(256, 256, Ownership::True);
+   if (ProcRead(&list, nullptr, nullptr, nullptr, 0, false) == -1)
+      return SYSINFO_RC_ERROR;
+
+   uint32_t count = 0;
+   for (int i = 0; i < list.size(); i++)
+      count += list.get(i)->info.pr_nlwp;
+   ret_uint(value, count);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Get name of file open by process. Path is available for files and directories, for other
+ * descriptors type of object is returned.
+ */
+static void GetOpenFileName(pid_t pid, const char *fd, char *name, size_t size)
+{
+   char path[MAX_PATH];
+   snprintf(path, MAX_PATH, "/proc/%d/path/%s", static_cast<int>(pid), fd);
+   ssize_t len = readlink(path, name, size - 1);
+   if (len > 0)
+   {
+      name[len] = 0;
+      return;
+   }
+
+   snprintf(path, MAX_PATH, "/proc/%d/fd/%s", static_cast<int>(pid), fd);
+   struct stat st;
+   if (stat(path, &st) != 0)
+      strlcpy(name, "", size);
+   else if (S_ISSOCK(st.st_mode))
+      strlcpy(name, "socket", size);
+   else if (S_ISFIFO(st.st_mode))
+      strlcpy(name, "pipe", size);
+   else if (S_ISDOOR(st.st_mode))
+      strlcpy(name, "door", size);
+   else
+      strlcpy(name, "", size);
+}
+
+/**
+ * Handler for System.OpenFiles table
+ */
+LONG H_OpenFilesTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   ObjectArray<ProcessEntry> list(256, 256, Ownership::True);
+   if (ProcRead(&list, nullptr, nullptr, nullptr, 0, false) == -1)
+      return SYSINFO_RC_ERROR;
+
+   value->addColumn(_T("PID"), DCI_DT_UINT, _T("PID"), true);
+   value->addColumn(_T("PROCNAME"), DCI_DT_STRING, _T("Process"));
+   value->addColumn(_T("HANDLE"), DCI_DT_UINT, _T("Handle"), true);
+   value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"));
+
+   for (int i = 0; i < list.size(); i++)
+   {
+      ProcessEntry *p = list.get(i);
+      char path[MAX_PATH];
+      snprintf(path, MAX_PATH, "/proc/%d/fd", static_cast<int>(p->pid));
+      DIR *dir = opendir(path);
+      if (dir == nullptr)
+         continue;   // process exited or agent has no access to its descriptors
+
+      struct dirent *e;
+      while((e = readdir(dir)) != nullptr)
+      {
+         if (!IsProcessDirectory(e->d_name))   // descriptor entries are numbers as well
+            continue;
+         char name[MAX_PATH];
+         GetOpenFileName(p->pid, e->d_name, name, sizeof(name));
+         value->addRow();
+         value->set(0, static_cast<uint32_t>(p->pid));
+         value->set(1, p->info.pr_fname);
+         value->set(2, static_cast<uint32_t>(strtoul(e->d_name, nullptr, 10)));
+         value->set(3, name);
+      }
+      closedir(dir);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Get main process of each process contract. Main process is the process with lowest PID among
+ * processes in the contract whose parent is not in the same contract. Used to find processes of
+ * SMF service instances.
+ */
+void GetContractMainProcesses(std::map<int, ContractProcess> *processes)
+{
+   ObjectArray<ProcessEntry> list(256, 256, Ownership::True);
+   if (ProcRead(&list, nullptr, nullptr, nullptr, 0, false) == -1)
+      return;
+
+   std::map<pid_t, int> contracts;
+   for (int i = 0; i < list.size(); i++)
+      contracts[list.get(i)->pid] = static_cast<int>(list.get(i)->info.pr_contract);
+
+   for (int i = 0; i < list.size(); i++)
+   {
+      ProcessEntry *p = list.get(i);
+      int contract = static_cast<int>(p->info.pr_contract);
+      auto parent = contracts.find(p->info.pr_ppid);
+      if ((parent != contracts.end()) && (parent->second == contract))
+         continue;
+
+      auto it = processes->find(contract);
+      if ((it != processes->end()) && (it->second.pid < p->pid))
+         continue;
+
+      ContractProcess& cp = (*processes)[contract];
+      cp.pid = p->pid;
+      if (!ReadProcUser(p->info.pr_euid, cp.user))
+         snprintf(cp.user, sizeof(cp.user), "%u", static_cast<unsigned int>(p->info.pr_euid));
+
+      // Executable is first element of argument list
+      strlcpy(cp.binary, p->info.pr_psargs, sizeof(cp.binary));
+      char *s = strchr(cp.binary, ' ');
+      if (s != nullptr)
+         *s = 0;
+   }
 }

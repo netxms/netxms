@@ -49,6 +49,8 @@ struct IOStatDevice
    uint32_t histWriteOps[HISTORY_SIZE];
    double histQueue[HISTORY_SIZE];     // average number of requests in wait and run queues
    double histBusy[HISTORY_SIZE];      // percentage of time with requests in run queue
+   double histQueueTime[HISTORY_SIZE]; // time spent by requests in wait and run queues (nanoseconds)
+   uint32_t histOps[HISTORY_SIZE];     // number of completed requests
 
    IOStatDevice(const char *_name, bool _isDisk)
    {
@@ -116,6 +118,8 @@ static void ProcessSample(IOStatDevice *d, const IOStatSample *sample)
       d->histQueue[s_currSlot] = static_cast<double>((curr->wlentime - prev->wlentime) + (curr->rlentime - prev->rlentime)) / elapsed;
       double busy = static_cast<double>(curr->rtime - prev->rtime) * 100.0 / elapsed;
       d->histBusy[s_currSlot] = (busy > 100.0) ? 100.0 : busy;
+      d->histQueueTime[s_currSlot] = static_cast<double>((curr->wlentime - prev->wlentime) + (curr->rlentime - prev->rlentime));
+      d->histOps[s_currSlot] = (curr->reads - prev->reads) + (curr->writes - prev->writes);
    }
    memcpy(&d->previous, &sample->data, sizeof(kstat_io_t));
    d->previousSnapTime = sample->snapTime;
@@ -159,8 +163,8 @@ static void UpdateData(IOStatSample *samples, int count)
 
    // Calculate totals (whole disks only)
    uint64_t br = 0, bw = 0;
-   uint32_t r = 0, w = 0;
-   double q = 0, busy = 0;
+   uint32_t r = 0, w = 0, ops = 0;
+   double q = 0, busy = 0, qtime = 0;
    for(int i = 0; i < s_devices.size(); i++)
    {
       IOStatDevice *d = s_devices.get(i);
@@ -171,6 +175,8 @@ static void UpdateData(IOStatSample *samples, int count)
       r += d->histReadOps[s_currSlot];
       w += d->histWriteOps[s_currSlot];
       q += d->histQueue[s_currSlot];
+      qtime += d->histQueueTime[s_currSlot];
+      ops += d->histOps[s_currSlot];
       if (d->histBusy[s_currSlot] > busy)
          busy = d->histBusy[s_currSlot];
    }
@@ -180,6 +186,8 @@ static void UpdateData(IOStatSample *samples, int count)
    s_total.histWriteOps[s_currSlot] = w;
    s_total.histQueue[s_currSlot] = q;
    s_total.histBusy[s_currSlot] = busy;
+   s_total.histQueueTime[s_currSlot] = qtime;
+   s_total.histOps[s_currSlot] = ops;
 
    s_currSlot++;
    if (s_currSlot == HISTORY_SIZE)
@@ -339,6 +347,18 @@ static LONG GetDeviceValue(const IOStatDevice *d, int type, TCHAR *value)
       case IOSTAT_IO_TIME:
          ret_double(value, CalculateAverage(d->histBusy));
          break;
+      case IOSTAT_WAIT_TIME:
+      {
+         // Average time of request in wait and run queues during last minute (milliseconds)
+         double queueTime = 0, ops = 0;
+         for(int i = 0; i < HISTORY_SIZE; i++)
+         {
+            queueTime += d->histQueueTime[i];
+            ops += d->histOps[i];
+         }
+         ret_uint(value, (ops > 0) ? static_cast<uint32_t>(queueTime / ops / 1000000.0 + 0.5) : 0);
+         break;
+      }
       default:
          return SYSINFO_RC_UNSUPPORTED;
    }
@@ -386,4 +406,20 @@ LONG H_IOStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSes
    if (d == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
    return GetDeviceValue(d, CAST_FROM_POINTER(arg, int), value);
+}
+
+/**
+ * Handler for System.IO.Devices (disks) and System.IO.LogicalDevices (partitions) lists
+ */
+LONG H_IODevices(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   bool disks = (*arg == _T('D'));
+   LockGuard lockGuard(s_dataLock);
+   for(int i = 0; i < s_devices.size(); i++)
+   {
+      IOStatDevice *d = s_devices.get(i);
+      if (d->isDisk == disks)
+         value->addMBString(d->name);
+   }
+   return SYSINFO_RC_SUCCESS;
 }

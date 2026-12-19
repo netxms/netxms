@@ -162,6 +162,10 @@ static bool AddIPSPackages(Table *value)
             value->set(1, formattedVersion);
             value->set(2, publisher);
 
+            char uninstallKey[1024];
+            snprintf(uninstallKey, sizeof(uninstallKey), "ips:%s", stem);
+            value->set(6, uninstallKey);
+
             json_t *metadata = json_object_get(v, "metadata");
             const char *lastInstall = (metadata != nullptr) ? json_object_get_string_utf8(metadata, "last-install", nullptr) : nullptr;
             value->set(3, static_cast<int64_t>((lastInstall != nullptr) ? ParseIPSTimestamp(lastInstall) : 0));
@@ -259,6 +263,10 @@ static void AddSVR4Packages(Table *value, bool skipLegacy)
       value->set(2, vendor);
       value->set(3, static_cast<int64_t>(installTime));
       value->set(5, name);
+
+      char uninstallKey[512];
+      snprintf(uninstallKey, sizeof(uninstallKey), "svr4:%s", pkgInst);
+      value->set(6, uninstallKey);
    }
    closedir(dir);
 }
@@ -274,9 +282,55 @@ LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, Abstr
    value->addColumn(_T("DATE"), DCI_DT_INT64, _T("Install Date"));
    value->addColumn(_T("URL"), DCI_DT_STRING, _T("URL"));
    value->addColumn(_T("DESCRIPTION"), DCI_DT_STRING, _T("Description"));
+   value->addColumn(_T("UNINSTALL_KEY"), DCI_DT_STRING, _T("Uninstall key"));
 
    // On systems with IPS, SVR4 database contains mostly compatibility records for IPS packages
    bool hasIPS = AddIPSPackages(value);
    AddSVR4Packages(value, hasIPS);
    return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for System.UninstallProduct action. Argument is uninstall key from System.InstalledProducts table
+ * (ips:<package> or svr4:<package instance>).
+ */
+uint32_t H_UninstallProduct(const shared_ptr<ActionExecutionContext>& context)
+{
+   if (!context->hasArgs())
+      return ERR_BAD_ARGUMENTS;
+
+   const TCHAR *uninstallKey = context->getArg(0);
+   if (uninstallKey == nullptr)
+      return ERR_BAD_ARGUMENTS;
+
+   const TCHAR *name;
+   StringBuffer command;
+   if (!_tcsncmp(uninstallKey, _T("ips:"), 4))
+   {
+      name = &uninstallKey[4];
+      command.append(_T("['/usr/bin/pkg','uninstall','"));
+   }
+   else if (!_tcsncmp(uninstallKey, _T("svr4:"), 5))
+   {
+      name = &uninstallKey[5];
+      command.append(_T("['/usr/sbin/pkgrm','-n','"));
+   }
+   else
+   {
+      return ERR_BAD_ARGUMENTS;
+   }
+
+   if ((name[0] == 0) || (name[0] == _T('-')) || (_tcschr(name, _T('\'')) != nullptr))
+      return ERR_BAD_ARGUMENTS;
+
+   command.append(name);
+   command.append(_T("']"));
+
+   nxlog_debug_tag(DEBUG_TAG, 4, _T("Executing uninstall command \"%s\" for product key \"%s\""), command.cstr(), uninstallKey);
+   ProcessExecutor executor(command);
+   if (!executor.execute())
+      return ERR_EXEC_FAILED;
+   if (!executor.waitForCompletion(600000))
+      return ERR_REQUEST_TIMEOUT;
+   return (executor.getExitCode() == 0) ? ERR_SUCCESS : ERR_EXEC_FAILED;
 }
