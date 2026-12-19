@@ -30,6 +30,7 @@
 #include <sys/tihdr.h>
 #include <inet/mib2.h>
 #include <libdlpi.h>
+#include <initializer_list>
 
 #ifndef LIFC_ALLZONES
 #define LIFC_ALLZONES 0
@@ -282,21 +283,51 @@ static int GetPrefixLength(int fd, const char *name, int family)
 }
 
 /**
- * Interface list
+ * Address of IP interface
  */
-LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, AbstractCommSession *session)
+struct InterfaceAddress
+{
+   char name[LIFNAMSIZ];   // logical interface name
+   InetAddress address;
+   InetAddress peer;
+   uint32_t mtu;
+};
+
+/**
+ * IP interface (all logical interfaces with same index)
+ */
+struct InterfaceInfo
+{
+   int index;
+   char name[LIFNAMSIZ];   // first logical interface name
+   int type;
+   uint32_t mtu;
+   BYTE macAddr[MAC_ADDR_LENGTH];
+   ObjectArray<InterfaceAddress> addresses;
+
+   InterfaceInfo(int _index, const char *_name, int _type, uint32_t _mtu, const BYTE *_macAddr) : addresses(4, 4, Ownership::True)
+   {
+      index = _index;
+      strlcpy(name, _name, LIFNAMSIZ);
+      type = _type;
+      mtu = _mtu;
+      memcpy(macAddr, _macAddr, MAC_ADDR_LENGTH);
+   }
+};
+
+/**
+ * Get list of IP interfaces. Interfaces plumbed without address are included with empty address list.
+ */
+static ObjectArray<InterfaceInfo> *GetInterfaces(bool includeIPv6)
 {
    struct lifreq *ifList;
    int count = GetLogicalInterfaces(AF_UNSPEC, (g_flags & SF_IF_ALL_ZONES) != 0, &ifList);
    if (count < 0)
-      return SYSINFO_RC_ERROR;
+      return nullptr;
 
+   auto interfaces = new ObjectArray<InterfaceInfo>(16, 16, Ownership::True);
    int fd4 = socket(AF_INET, SOCK_DGRAM, 0);
    int fd6 = socket(AF_INET6, SOCK_DGRAM, 0);
-   bool includeIPv6 = (session == nullptr) || session->isIPv6Aware();
-   IntegerArray<int> reportedIndexes;
-   StringList unnumberedInterfaces;   // interfaces without address, reported if they have no other entries
-   IntegerArray<int> unnumberedIndexes;
    for (int i = 0; i < count; i++)
    {
       struct lifreq *ifr = &ifList[i];
@@ -313,7 +344,7 @@ LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, A
       strlcpy(rq.lifr_name, ifr->lifr_name, LIFNAMSIZ);
       if (ioctl(fd, SIOCGLIFINDEX, &rq) != 0)
       {
-         nxlog_debug_tag(DEBUG_TAG, 6, _T("H_NetIfList: SIOCGLIFINDEX failed for %hs (%s)"), ifr->lifr_name, _tcserror(errno));
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("GetInterfaces: SIOCGLIFINDEX failed for %hs (%s)"), ifr->lifr_name, _tcserror(errno));
          continue;
       }
       int ifIndex = rq.lifr_index;
@@ -326,37 +357,37 @@ LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, A
       if (ioctl(fd, SIOCGLIFMTU, &rq) == 0)
          mtu = rq.lifr_mtu;
 
-      BYTE macAddr[MAC_ADDR_LENGTH];
-      int ifType;
-      GetInterfaceHardwareInfo(fd, ifr->lifr_name, flags, macAddr, &ifType);
-
-      TCHAR macAddrText[32], line[256];
-      BinToStr(macAddr, MAC_ADDR_LENGTH, macAddrText);
+      InterfaceInfo *iface = nullptr;
+      for(int j = 0; j < interfaces->size(); j++)
+      {
+         if (interfaces->get(j)->index == ifIndex)
+         {
+            iface = interfaces->get(j);
+            break;
+         }
+      }
+      if (iface == nullptr)
+      {
+         BYTE macAddr[MAC_ADDR_LENGTH];
+         int ifType;
+         GetInterfaceHardwareInfo(fd, ifr->lifr_name, flags, macAddr, &ifType);
+         iface = new InterfaceInfo(ifIndex, ifr->lifr_name, ifType, mtu, macAddr);
+         interfaces->add(iface);
+      }
 
       // Interfaces plumbed without address have unspecified address
       InetAddress addr = InetAddress::createFromSockaddr(reinterpret_cast<struct sockaddr*>(&ifr->lifr_addr));
       if (!addr.isValid() || addr.isAnyLocal())
-      {
-         if (!unnumberedIndexes.contains(ifIndex))
-         {
-            _sntprintf(line, 256, _T("%d 0.0.0.0/0 %d(%u) %s %hs"), ifIndex, ifType, mtu, macAddrText, ifr->lifr_name);
-            unnumberedInterfaces.add(line);
-            unnumberedIndexes.add(ifIndex);
-         }
          continue;
-      }
+      addr.setMaskBits(GetPrefixLength(fd, ifr->lifr_name, family));
 
-      TCHAR ipAddrText[64];
-      _sntprintf(line, 256, _T("%d %s/%d %d(%u) %s %hs"), ifIndex, addr.toString(ipAddrText),
-            GetPrefixLength(fd, ifr->lifr_name, family), ifType, mtu, macAddrText, ifr->lifr_name);
-      pValue->add(line);
-      reportedIndexes.add(ifIndex);
-   }
-
-   for(int i = 0; i < unnumberedIndexes.size(); i++)
-   {
-      if (!reportedIndexes.contains(unnumberedIndexes.get(i)))
-         pValue->add(unnumberedInterfaces.get(i));
+      auto ia = new InterfaceAddress();
+      strlcpy(ia->name, ifr->lifr_name, LIFNAMSIZ);
+      ia->address = addr;
+      ia->mtu = mtu;
+      if ((flags & IFF_POINTOPOINT) && (ioctl(fd, SIOCGLIFDSTADDR, &rq) == 0))
+         ia->peer = InetAddress::createFromSockaddr(reinterpret_cast<struct sockaddr*>(&rq.lifr_addr));
+      iface->addresses.add(ia);
    }
 
    if (fd4 >= 0)
@@ -364,6 +395,39 @@ LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, A
    if (fd6 >= 0)
       close(fd6);
    MemFree(ifList);
+   return interfaces;
+}
+
+/**
+ * Interface list
+ */
+LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, AbstractCommSession *session)
+{
+   ObjectArray<InterfaceInfo> *interfaces = GetInterfaces((session == nullptr) || session->isIPv6Aware());
+   if (interfaces == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   for(int i = 0; i < interfaces->size(); i++)
+   {
+      InterfaceInfo *iface = interfaces->get(i);
+      TCHAR macAddrText[32], line[256];
+      BinToStr(iface->macAddr, MAC_ADDR_LENGTH, macAddrText);
+      if (iface->addresses.isEmpty())
+      {
+         _sntprintf(line, 256, _T("%d 0.0.0.0/0 %d(%u) %s %hs"), iface->index, iface->type, iface->mtu, macAddrText, iface->name);
+         pValue->add(line);
+         continue;
+      }
+      for(int j = 0; j < iface->addresses.size(); j++)
+      {
+         InterfaceAddress *ia = iface->addresses.get(j);
+         TCHAR ipAddrText[64];
+         _sntprintf(line, 256, _T("%d %s/%d %d(%u) %s %hs"), iface->index, ia->address.toString(ipAddrText),
+               ia->address.getMaskBits(), iface->type, ia->mtu, macAddrText, ia->name);
+         pValue->add(line);
+      }
+   }
+   delete interfaces;
    return SYSINFO_RC_SUCCESS;
 }
 
@@ -559,6 +623,241 @@ LONG H_NetInterfaceStats(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue
 }
 
 /**
+ * Mapping of physical data links to devices (link name -> device name)
+ */
+static StringMap s_linkDevices;
+static time_t s_linkDevicesTimestamp = 0;
+static Mutex s_linkDevicesLock(MutexType::FAST);
+
+/**
+ * Get device (driver and instance) for physical data link. Mapping is read from "dladm show-phys" (libdladm
+ * is a private interface) and cached for one minute.
+ */
+static bool GetLinkDevice(const char *linkName, char *device, size_t size)
+{
+   LockGuard lockGuard(s_linkDevicesLock);
+
+   time_t now = time(nullptr);
+   if (now - s_linkDevicesTimestamp > 60)
+   {
+      LineOutputProcessExecutor executor(_T("['/usr/sbin/dladm','show-phys','-p','-o','link,device']"));
+      if (executor.execute() && executor.waitForCompletion(10000) && (executor.getExitCode() == 0))
+      {
+         s_linkDevices.clear();
+         const StringList& output = executor.getData();
+         for(int i = 0; i < output.size(); i++)
+         {
+            // Line format: link:device
+            const TCHAR *line = output.get(i);
+            const TCHAR *separator = _tcschr(line, _T(':'));
+            if (separator == nullptr)
+               continue;
+            s_linkDevices.set(String(line, separator - line), separator + 1);
+         }
+      }
+      else
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("GetLinkDevice: cannot execute dladm command"));
+      }
+      s_linkDevicesTimestamp = now;
+   }
+
+#ifdef UNICODE
+   WCHAR wname[LIFNAMSIZ];
+   mb_to_wchar(linkName, -1, wname, LIFNAMSIZ);
+   wname[LIFNAMSIZ - 1] = 0;
+   const TCHAR *d = s_linkDevices.get(wname);
+   if (d == nullptr)
+      return false;
+   wchar_to_mb(d, -1, device, size);
+   device[size - 1] = 0;
+#else
+   const TCHAR *d = s_linkDevices.get(linkName);
+   if (d == nullptr)
+      return false;
+   strlcpy(device, d, size);
+#endif
+   return true;
+}
+
+/**
+ * Get speed (bits per second) from link capability statistic name (like cap_1000fdx or cap_10gfdx).
+ * Returns 0 if name is not a speed capability.
+ */
+static uint64_t SpeedFromCapabilityName(const char *name)
+{
+   if (strncmp(name, "cap_", 4) || !isdigit(name[4]))
+      return 0;
+   char *eptr;
+   uint64_t speed = strtoull(&name[4], &eptr, 10);
+   if (*eptr == 'g')
+   {
+      speed *= _ULL(1000000000);
+      eptr++;
+   }
+   else
+   {
+      speed *= 1000000;
+   }
+   return (!strcmp(eptr, "fdx") || !strcmp(eptr, "hdx") || !strcmp(eptr, "T4")) ? speed : 0;
+}
+
+/**
+ * Get maximum speed of network interface from capabilities reported by device driver
+ */
+static LONG GetInterfaceMaxSpeed(const char *ifName, uint64_t *maxSpeed)
+{
+   char physName[LIFNAMSIZ], device[LIFNAMSIZ];
+   GetPhysicalInterfaceName(ifName, physName);
+   if (!GetLinkDevice(physName, device, LIFNAMSIZ))
+      return SYSINFO_RC_UNSUPPORTED;   // not a physical link
+
+   // Driver name and instance number from device name
+   char *p = device + strlen(device);
+   while((p > device) && isdigit(*(p - 1)))
+      p--;
+   if ((p == device) || (*p == 0))
+      return SYSINFO_RC_UNSUPPORTED;
+   int instance = atoi(p);
+   *p = 0;
+
+   LONG rc = SYSINFO_RC_UNSUPPORTED;
+   *maxSpeed = 0;
+   kstat_lock();
+   kstat_ctl_t *kc = GetSharedKStatHandle();
+   if (kc != nullptr)
+   {
+      for(kstat_t *kp = kc->kc_chain; kp != nullptr; kp = kp->ks_next)
+      {
+         if ((kp->ks_type != KSTAT_TYPE_NAMED) || (kp->ks_instance != instance) || strcmp(kp->ks_module, device))
+            continue;
+         if (kstat_read(kc, kp, nullptr) == -1)
+            continue;
+         auto kn = static_cast<kstat_named_t*>(kp->ks_data);
+         for(uint_t i = 0; i < kp->ks_ndata; i++, kn++)
+         {
+            uint64_t speed = SpeedFromCapabilityName(kn->name);
+            if (speed == 0)
+               continue;
+            bool supported;
+            switch(kn->data_type)
+            {
+               case KSTAT_DATA_INT32:
+               case KSTAT_DATA_UINT32:
+                  supported = (kn->value.ui32 != 0);
+                  break;
+               case KSTAT_DATA_INT64:
+               case KSTAT_DATA_UINT64:
+                  supported = (kn->value.ui64 != 0);
+                  break;
+               default:
+                  supported = false;
+                  break;
+            }
+            if (supported && (speed > *maxSpeed))
+            {
+               *maxSpeed = speed;
+               rc = SYSINFO_RC_SUCCESS;
+            }
+         }
+      }
+   }
+   kstat_unlock();
+   return rc;
+}
+
+/**
+ * Handler for Net.Interface.MaxSpeed(*)
+ */
+LONG H_NetIfMaxSpeed(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   char ifName[LIFNAMSIZ];
+   if (!GetInterfaceNameFromArgument(param, ifName))
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
+
+   uint64_t speed;
+   LONG rc = GetInterfaceMaxSpeed(ifName, &speed);
+   if (rc == SYSINFO_RC_SUCCESS)
+      ret_uint64(value, speed);
+   return rc;
+}
+
+/**
+ * Handler for Net.Interfaces table
+ */
+LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   ObjectArray<InterfaceInfo> *interfaces = GetInterfaces(true);
+   if (interfaces == nullptr)
+      return SYSINFO_RC_ERROR;
+
+   value->addColumn(_T("INDEX"), DCI_DT_UINT, _T("Index"), true);
+   value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"));
+   value->addColumn(_T("ALIAS"), DCI_DT_STRING, _T("Alias"));
+   value->addColumn(_T("TYPE"), DCI_DT_UINT, _T("Type"));
+   value->addColumn(_T("MTU"), DCI_DT_UINT, _T("MTU"));
+   value->addColumn(_T("MAC_ADDRESS"), DCI_DT_STRING, _T("MAC address"));
+   value->addColumn(_T("IP_ADDRESSES"), DCI_DT_STRING, _T("IP addresses"));
+   value->addColumn(_T("PEER_IP"), DCI_DT_STRING, _T("Peer IP addresses"));
+   value->addColumn(_T("SPEED"), DCI_DT_UINT64, _T("Speed"));
+   value->addColumn(_T("MAX_SPEED"), DCI_DT_UINT64, _T("Max speed"));
+   value->addColumn(_T("AGGREGATE"), DCI_DT_UINT, _T("Aggregate interface index"));
+
+   for(int i = 0; i < interfaces->size(); i++)
+   {
+      InterfaceInfo *iface = interfaces->get(i);
+      value->addRow();
+      value->set(0, iface->index);
+      char physName[LIFNAMSIZ];
+      GetPhysicalInterfaceName(iface->name, physName);
+      value->set(1, physName);
+      value->set(3, iface->type);
+      value->set(4, iface->mtu);
+      TCHAR macAddrText[32];
+      value->set(5, BinToStr(iface->macAddr, MAC_ADDR_LENGTH, macAddrText));
+
+      StringBuffer addresses, peers;
+      bool havePeer = false;
+      for(int j = 0; j < iface->addresses.size(); j++)
+      {
+         if (j > 0)
+         {
+            addresses.append(_T(", "));
+            peers.append(_T(", "));
+         }
+         InterfaceAddress *ia = iface->addresses.get(j);
+         addresses.append(ia->address.toString());
+         addresses.append(_T('/'));
+         addresses.append(ia->address.getMaskBits());
+         if (ia->peer.isValid())
+         {
+            peers.append(ia->peer.toString());
+            havePeer = true;
+         }
+         else
+         {
+            peers.append(_T('-'));
+         }
+      }
+      value->set(6, addresses);
+      if (havePeer)
+         value->set(7, peers);
+
+      kstat_named_t kn;
+      if ((ReadInterfaceKStat(physName, "ifspeed", &kn) == SYSINFO_RC_SUCCESS) && (kn.data_type == KSTAT_DATA_UINT64))
+         value->set(8, static_cast<uint64_t>(kn.value.ui64));
+
+      uint64_t maxSpeed;
+      if (GetInterfaceMaxSpeed(physName, &maxSpeed) == SYSINFO_RC_SUCCESS)
+         value->set(9, maxSpeed);
+
+      value->set(10, 0);
+   }
+   delete interfaces;
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
  * Parse TCP state name to MIB-II state code
  */
 static int TCPStateFromName(const TCHAR *name)
@@ -640,21 +939,66 @@ struct MIB2Table
 };
 
 /**
- * Read TCP MIB2 tables from STREAMS. On success returns true and fills list of tables with
- * levels MIB2_TCP and MIB2_TCP6 (caller must free data of each table).
+ * Set of MIB2 tables read from STREAMS
  */
-static bool ReadTCPMIB2Tables(StructArray<MIB2Table> *tables)
+class MIB2Tables
+{
+private:
+   StructArray<MIB2Table> m_tables;
+
+public:
+   ~MIB2Tables()
+   {
+      for(int i = 0; i < m_tables.size(); i++)
+         MemFree(m_tables.get(i)->data);
+   }
+
+   bool read(const char *module, std::initializer_list<int> levels);
+
+   int size() const { return m_tables.size(); }
+   const MIB2Table *get(int index) const { return m_tables.get(index); }
+
+   const MIB2Table *find(int level, int name) const
+   {
+      for(int i = 0; i < m_tables.size(); i++)
+      {
+         const MIB2Table *t = m_tables.get(i);
+         if ((t->level == level) && (t->name == name))
+            return t;
+      }
+      return nullptr;
+   }
+
+   /**
+    * Copy beginning of table into given structure (missing part is filled with zeroes)
+    */
+   template<typename T> bool getHeader(int level, int name, T *header) const
+   {
+      memset(header, 0, sizeof(T));
+      const MIB2Table *t = find(level, name);
+      if (t == nullptr)
+         return false;
+      memcpy(header, t->data, std::min(t->size, sizeof(T)));
+      return true;
+   }
+};
+
+/**
+ * Read MIB2 tables from STREAMS. IP tables are provided by /dev/arp itself, transport tables
+ * require corresponding module to be pushed. Only tables with given levels are kept.
+ */
+bool MIB2Tables::read(const char *module, std::initializer_list<int> levels)
 {
    int sd = open("/dev/arp", O_RDWR);
    if (sd < 0)
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: cannot open /dev/arp (%s)"), _tcserror(errno));
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMIB2Tables: cannot open /dev/arp (%s)"), _tcserror(errno));
       return false;
    }
 
-   if (ioctl(sd, I_PUSH, "tcp") < 0)
+   if ((module != nullptr) && (ioctl(sd, I_PUSH, module) < 0))
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: cannot push tcp module (%s)"), _tcserror(errno));
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMIB2Tables: cannot push %hs module (%s)"), module, _tcserror(errno));
       close(sd);
       return false;
    }
@@ -683,7 +1027,7 @@ static bool ReadTCPMIB2Tables(StructArray<MIB2Table> *tables)
    ctl.len = sizeof(struct T_optmgmt_req) + sizeof(struct opthdr);
    if (putmsg(sd, &ctl, nullptr, 0) < 0)
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: putmsg failed (%s)"), _tcserror(errno));
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMIB2Tables: putmsg failed (%s)"), _tcserror(errno));
       close(sd);
       return false;
    }
@@ -701,7 +1045,7 @@ static bool ReadTCPMIB2Tables(StructArray<MIB2Table> *tables)
       int rc = getmsg(sd, &ctl, nullptr, &flags);
       if (rc == -1)
       {
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: getmsg(control) failed (%s)"), _tcserror(errno));
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMIB2Tables: getmsg(control) failed (%s)"), _tcserror(errno));
          break;
       }
 
@@ -715,7 +1059,7 @@ static bool ReadTCPMIB2Tables(StructArray<MIB2Table> *tables)
 
       if ((ctl.len >= static_cast<int>(sizeof(struct T_error_ack))) && (ctlBuffer.err.PRIM_type == T_ERROR_ACK))
       {
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: T_ERROR_ACK received (TLI error %d, UNIX error %d)"),
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMIB2Tables: T_ERROR_ACK received (TLI error %d, UNIX error %d)"),
                static_cast<int>(ctlBuffer.err.TLI_error), static_cast<int>(ctlBuffer.err.UNIX_error));
          break;
       }
@@ -723,7 +1067,7 @@ static bool ReadTCPMIB2Tables(StructArray<MIB2Table> *tables)
       if ((rc != MOREDATA) || (ctl.len < static_cast<int>(sizeof(struct T_optmgmt_ack) + sizeof(struct opthdr))) ||
           (ctlBuffer.ack.PRIM_type != T_OPTMGMT_ACK) || (ctlBuffer.ack.MGMT_flags != T_SUCCESS))
       {
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: unexpected message (rc=%d len=%d)"), rc, ctl.len);
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMIB2Tables: unexpected message (rc=%d len=%d)"), rc, ctl.len);
          break;
       }
 
@@ -746,14 +1090,23 @@ static bool ReadTCPMIB2Tables(StructArray<MIB2Table> *tables)
       rc = getmsg(sd, nullptr, &data, &flags);
       if (rc != 0)
       {
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: getmsg(data) failed (rc=%d, %s)"), rc, _tcserror(errno));
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMIB2Tables: getmsg(data) failed (rc=%d, %s)"), rc, _tcserror(errno));
          MemFree(table.data);
          break;
       }
       table.size = (data.len > 0) ? data.len : 0;
 
-      if ((table.level == MIB2_TCP) || (table.level == MIB2_TCP6))
-         tables->add(table);
+      bool keep = false;
+      for(int level : levels)
+      {
+         if (table.level == level)
+         {
+            keep = true;
+            break;
+         }
+      }
+      if (keep)
+         m_tables.add(table);
       else
          MemFree(table.data);
    }
@@ -794,47 +1147,425 @@ LONG H_NetTCPConnections(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abs
       }
    }
 
-   StructArray<MIB2Table> tables;
-   bool success = ReadTCPMIB2Tables(&tables);
+   MIB2Tables tables;
+   if (!tables.read("tcp", { MIB2_TCP, MIB2_TCP6 }))
+      return SYSINFO_RC_ERROR;
 
-   if (success)
+   // Entry sizes are provided by kernel in TCP statistics group and can differ from compile time sizes
+   size_t connEntrySize = sizeof(mib2_tcpConnEntry_t);
+   size_t conn6EntrySize = sizeof(mib2_tcp6ConnEntry_t);
+   const MIB2Table *t = tables.find(MIB2_TCP, 0);
+   if (t != nullptr)
    {
-      // Entry sizes are provided by kernel in TCP statistics group and can differ from compile time sizes
-      size_t connEntrySize = sizeof(mib2_tcpConnEntry_t);
-      size_t conn6EntrySize = sizeof(mib2_tcp6ConnEntry_t);
-      for(int i = 0; i < tables.size(); i++)
-      {
-         MIB2Table *t = tables.get(i);
-         if ((t->level == MIB2_TCP) && (t->name == 0))
-         {
-            mib2_tcp_t stats;
-            memset(&stats, 0, sizeof(stats));
-            memcpy(&stats, t->data, std::min(t->size, sizeof(stats)));
-            if ((t->size >= offsetof(mib2_tcp_t, tcpConnTableSize) + sizeof(int)) && (stats.tcpConnTableSize > 0))
-               connEntrySize = stats.tcpConnTableSize;
-            if ((t->size >= offsetof(mib2_tcp_t, tcp6ConnTableSize) + sizeof(int)) && (stats.tcp6ConnTableSize > 0))
-               conn6EntrySize = stats.tcp6ConnTableSize;
-         }
-      }
-
-      int count = 0;
-      for(int i = 0; i < tables.size(); i++)
-      {
-         MIB2Table *t = tables.get(i);
-         if ((t->level == MIB2_TCP) && (t->name == MIB2_TCP_CONN) && (ipVersion != 6))
-         {
-            count += CountTCPConnections(t->data, t->size, connEntrySize, offsetof(mib2_tcpConnEntry_t, tcpConnState), targetState);
-         }
-         else if ((t->level == MIB2_TCP6) && (t->name == MIB2_TCP6_CONN) && (ipVersion != 4))
-         {
-            count += CountTCPConnections(t->data, t->size, conn6EntrySize, offsetof(mib2_tcp6ConnEntry_t, tcp6ConnState), targetState);
-         }
-      }
-      ret_int(value, count);
+      mib2_tcp_t stats;
+      tables.getHeader(MIB2_TCP, 0, &stats);
+      if ((t->size >= offsetof(mib2_tcp_t, tcpConnTableSize) + sizeof(int)) && (stats.tcpConnTableSize > 0))
+         connEntrySize = stats.tcpConnTableSize;
+      if ((t->size >= offsetof(mib2_tcp_t, tcp6ConnTableSize) + sizeof(int)) && (stats.tcp6ConnTableSize > 0))
+         conn6EntrySize = stats.tcp6ConnTableSize;
    }
 
+   int count = 0;
    for(int i = 0; i < tables.size(); i++)
-      MemFree(tables.get(i)->data);
+   {
+      t = tables.get(i);
+      if ((t->level == MIB2_TCP) && (t->name == MIB2_TCP_CONN) && (ipVersion != 6))
+      {
+         count += CountTCPConnections(t->data, t->size, connEntrySize, offsetof(mib2_tcpConnEntry_t, tcpConnState), targetState);
+      }
+      else if ((t->level == MIB2_TCP6) && (t->name == MIB2_TCP6_CONN) && (ipVersion != 4))
+      {
+         count += CountTCPConnections(t->data, t->size, conn6EntrySize, offsetof(mib2_tcp6ConnEntry_t, tcp6ConnState), targetState);
+      }
+   }
+   ret_int(value, count);
+   return SYSINFO_RC_SUCCESS;
+}
 
-   return success ? SYSINFO_RC_SUCCESS : SYSINFO_RC_ERROR;
+/**
+ * Flags of ARP cache entries (from inet/arp.h)
+ */
+#ifndef ACE_F_RESOLVED
+#define ACE_F_RESOLVED     0x0008
+#endif
+#ifndef ACE_F_MAPPING
+#define ACE_F_MAPPING      0x0010
+#endif
+#ifndef ACE_F_MYADDR
+#define ACE_F_MYADDR       0x0020
+#endif
+
+/**
+ * Types of routing table entries (from inet/ip.h)
+ */
+#ifndef IRE_BROADCAST
+#define IRE_BROADCAST      0x0001
+#endif
+#ifndef IRE_LOCAL
+#define IRE_LOCAL          0x0004
+#endif
+#ifndef IRE_CACHE
+#define IRE_CACHE          0x0020
+#endif
+#ifndef IRE_IF_CLONE
+#define IRE_IF_CLONE       0x0400
+#endif
+#ifndef IRE_MULTICAST
+#define IRE_MULTICAST      0x0800
+#endif
+#ifndef IRE_NOROUTE
+#define IRE_NOROUTE        0x1000
+#endif
+
+/**
+ * Get interface index from MIB2 device name
+ */
+static uint32_t DeviceNameToIndex(const DeviceName& name)
+{
+   if (name.o_length <= 0)
+      return 0;
+   char ifName[LIFNAMSIZ];
+   size_t len = std::min(static_cast<size_t>(name.o_length), static_cast<size_t>(LIFNAMSIZ - 1));
+   memcpy(ifName, name.o_bytes, len);
+   ifName[len] = 0;
+   char *p = strchr(ifName, ':');
+   if (p != nullptr)
+      *p = 0;
+   return if_nametoindex(ifName);
+}
+
+/**
+ * Get entry size for MIB2 table. Entry sizes are reported by kernel in IP statistics groups
+ * and can differ from compile time sizes.
+ */
+static size_t GetMIB2EntrySize(int reportedSize, size_t compiledSize)
+{
+   return (reportedSize > 0) ? static_cast<size_t>(reportedSize) : compiledSize;
+}
+
+/**
+ * Iterate over entries of MIB2 table. Each entry is copied into aligned structure of given type
+ * (if entry reported by kernel is shorter, missing part is filled with zeroes).
+ */
+template<typename T, typename C> static void ForEachMIB2Entry(const MIB2Tables& tables, int level, int name, size_t entrySize, C callback)
+{
+   if (entrySize == 0)
+      return;
+   for(int i = 0; i < tables.size(); i++)
+   {
+      const MIB2Table *t = tables.get(i);
+      if ((t->level != level) || (t->name != name))
+         continue;
+      size_t count = t->size / entrySize;
+      for(size_t j = 0; j < count; j++)
+      {
+         T entry;
+         memset(&entry, 0, sizeof(T));
+         memcpy(&entry, t->data + j * entrySize, std::min(entrySize, sizeof(T)));
+         callback(entry);
+      }
+   }
+}
+
+/**
+ * Entry sizes and global settings from IPv4 and IPv6 statistics groups
+ */
+struct MIB2IPInfo
+{
+   bool hasIPv4;
+   bool hasIPv6;
+   int ipForwarding;
+   int ipv6Forwarding;
+   size_t routeEntrySize;
+   size_t mediaEntrySize;
+   size_t route6EntrySize;
+   size_t media6EntrySize;
+
+   MIB2IPInfo(const MIB2Tables& tables)
+   {
+      mib2_ip_t ip;
+      hasIPv4 = tables.getHeader(MIB2_IP, 0, &ip);
+      ipForwarding = ip.ipForwarding;
+      routeEntrySize = GetMIB2EntrySize(ip.ipRouteEntrySize, sizeof(mib2_ipRouteEntry_t));
+      mediaEntrySize = GetMIB2EntrySize(ip.ipNetToMediaEntrySize, sizeof(mib2_ipNetToMediaEntry_t));
+
+      // IPv6 statistics group contains one entry per interface, global settings are the same in each entry
+      mib2_ipv6IfStatsEntry_t ip6;
+      hasIPv6 = tables.getHeader(MIB2_IP6, 0, &ip6);
+      ipv6Forwarding = ip6.ipv6Forwarding;
+      route6EntrySize = GetMIB2EntrySize(ip6.ipv6RouteEntrySize, sizeof(mib2_ipv6RouteEntry_t));
+      media6EntrySize = GetMIB2EntrySize(ip6.ipv6NetToMediaEntrySize, sizeof(mib2_ipv6NetToMediaEntry_t));
+   }
+};
+
+/**
+ * Handler for Net.IP.Forwarding and Net.IP6.Forwarding
+ */
+LONG H_NetIpForwarding(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   MIB2Tables tables;
+   if (!tables.read(nullptr, { MIB2_IP, MIB2_IP6 }))
+      return SYSINFO_RC_ERROR;
+
+   MIB2IPInfo info(tables);
+   if (*arg == _T('6'))
+   {
+      if (!info.hasIPv6)
+         return SYSINFO_RC_UNSUPPORTED;
+      ret_int(value, (info.ipv6Forwarding == 1) ? 1 : 0);
+   }
+   else
+   {
+      if (!info.hasIPv4)
+         return SYSINFO_RC_ERROR;
+      ret_int(value, (info.ipForwarding == 1) ? 1 : 0);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * IP neighbor
+ */
+struct IPNeighbor
+{
+   InetAddress ipAddress;
+   MacAddress macAddress;
+   uint32_t ifIndex;
+
+   IPNeighbor(const InetAddress& ip, const MacAddress& mac, uint32_t index) : ipAddress(ip), macAddress(mac)
+   {
+      ifIndex = index;
+   }
+};
+
+/**
+ * Read IP neighbors (resolved ARP and NDP entries, excluding own addresses)
+ */
+static bool ReadIPNeighbors(ObjectArray<IPNeighbor> *neighbors, bool includeIPv6)
+{
+   MIB2Tables tables;
+   if (!tables.read(nullptr, { MIB2_IP, MIB2_IP6 }))
+      return false;
+
+   MIB2IPInfo info(tables);
+   ForEachMIB2Entry<mib2_ipNetToMediaEntry_t>(tables, MIB2_IP, MIB2_IP_MEDIA, info.mediaEntrySize,
+      [neighbors] (const mib2_ipNetToMediaEntry_t& e) -> void
+      {
+         int flags = e.ipNetToMediaInfo.ntm_flags;
+         if ((flags & (ACE_F_MYADDR | ACE_F_MAPPING)) || !(flags & ACE_F_RESOLVED) || (e.ipNetToMediaPhysAddress.o_length != MAC_ADDR_LENGTH))
+            return;
+         MacAddress mac(reinterpret_cast<const BYTE*>(e.ipNetToMediaPhysAddress.o_bytes), MAC_ADDR_LENGTH);
+         if (mac.isNull())
+            return;
+         InetAddress ipAddr(ntohl(e.ipNetToMediaNetAddress));
+         if (ipAddr.isMulticast())
+            return;  // static multicast mapping
+         neighbors->add(new IPNeighbor(ipAddr, mac, DeviceNameToIndex(e.ipNetToMediaIfIndex)));
+      });
+
+   if (includeIPv6)
+   {
+      ForEachMIB2Entry<mib2_ipv6NetToMediaEntry_t>(tables, MIB2_IP6, MIB2_IP6_MEDIA, info.media6EntrySize,
+         [neighbors] (const mib2_ipv6NetToMediaEntry_t& e) -> void
+         {
+            // Type 4 is local address
+            if ((e.ipv6NetToMediaType == 4) || (e.ipv6NetToMediaPhysAddress.o_length != MAC_ADDR_LENGTH))
+               return;
+            MacAddress mac(reinterpret_cast<const BYTE*>(e.ipv6NetToMediaPhysAddress.o_bytes), MAC_ADDR_LENGTH);
+            if (mac.isNull())
+               return;
+            InetAddress ipAddr(e.ipv6NetToMediaNetAddress.s6_addr);
+            if (ipAddr.isMulticast())
+               return;
+            neighbors->add(new IPNeighbor(ipAddr, mac, e.ipv6NetToMediaIfIndex));
+         });
+   }
+   return true;
+}
+
+/**
+ * Add IP neighbors to list in "MAC IP ifIndex" format
+ */
+static LONG IPNeighborsToList(StringList *value, bool includeIPv6)
+{
+   ObjectArray<IPNeighbor> neighbors(64, 64, Ownership::True);
+   if (!ReadIPNeighbors(&neighbors, includeIPv6))
+      return SYSINFO_RC_ERROR;
+
+   for(int i = 0; i < neighbors.size(); i++)
+   {
+      IPNeighbor *n = neighbors.get(i);
+      StringBuffer sb(n->macAddress.toString(MacAddressNotation::FLAT_STRING));
+      sb.append(_T(' '));
+      sb.append(n->ipAddress.toString());
+      sb.append(_T(' '));
+      sb.append(n->ifIndex);
+      value->add(sb);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Handler for Net.ArpCache list
+ */
+LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   return IPNeighborsToList(value, false);
+}
+
+/**
+ * Handler for Net.IP.Neighbors list
+ */
+LONG H_NetIpNeighborsList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   return IPNeighborsToList(value, true);
+}
+
+/**
+ * Handler for Net.IP.Neighbors table
+ */
+LONG H_NetIpNeighborsTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   ObjectArray<IPNeighbor> neighbors(64, 64, Ownership::True);
+   if (!ReadIPNeighbors(&neighbors, true))
+      return SYSINFO_RC_ERROR;
+
+   value->addColumn(_T("IP_ADDRESS"), DCI_DT_STRING, _T("IP Address"), true);
+   value->addColumn(_T("MAC_ADDRESS"), DCI_DT_STRING, _T("MAC Address"));
+   value->addColumn(_T("IF_INDEX"), DCI_DT_UINT, _T("Interface index"));
+   for(int i = 0; i < neighbors.size(); i++)
+   {
+      IPNeighbor *n = neighbors.get(i);
+      value->addRow();
+      value->set(0, n->ipAddress.toString());
+      value->set(1, n->macAddress.toString());
+      value->set(2, n->ifIndex);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Check if route of given internal type should be reported (only forwarding routes, as in "netstat -rn")
+ */
+static inline bool IsReportedRoute(int ireType)
+{
+   return (ireType & (IRE_BROADCAST | IRE_LOCAL | IRE_CACHE | IRE_IF_CLONE | IRE_MULTICAST | IRE_NOROUTE)) == 0;
+}
+
+/**
+ * Convert IPv6 route protocol (RFC 2465) to IPv4 route protocol (RFC 1213)
+ */
+static int IPv6RouteProtocolToIPv4(int protocol)
+{
+   switch(protocol)
+   {
+      case 2:  // local
+         return 2;
+      case 3:  // netmgmt
+         return 3;
+      case 4:  // ndisc
+         return 4;   // icmp
+      case 5:  // rip
+         return 8;
+      case 6:  // ospf
+         return 13;
+      case 7:  // bgp
+         return 14;
+      case 9:  // igrp
+         return 11;
+      default:
+         return 1;   // other
+   }
+}
+
+/**
+ * Route
+ */
+struct Route
+{
+   InetAddress destination;
+   InetAddress nextHop;
+   uint32_t ifIndex;
+   int type;
+   int metric;
+   int protocol;  // 0 if unknown
+};
+
+/**
+ * Handler for Net.IP.RoutingTable list. Line format is "destination/bits next_hop ifIndex type metric [protocol]".
+ * IPv6 routes are reported only to sessions that support IPv6.
+ */
+LONG H_NetRoutingTable(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
+{
+   MIB2Tables tables;
+   if (!tables.read(nullptr, { MIB2_IP, MIB2_IP6 }))
+      return SYSINFO_RC_ERROR;
+
+   MIB2IPInfo info(tables);
+   ObjectArray<Route> routes(64, 64, Ownership::True);
+   ForEachMIB2Entry<mib2_ipRouteEntry_t>(tables, MIB2_IP, MIB2_IP_ROUTE, info.routeEntrySize,
+      [&routes] (const mib2_ipRouteEntry_t& e) -> void
+      {
+         if (!IsReportedRoute(e.ipRouteInfo.re_ire_type))
+            return;
+         auto r = new Route();
+         r->destination = InetAddress(ntohl(e.ipRouteDest), ntohl(e.ipRouteMask));
+         r->nextHop = InetAddress(ntohl(e.ipRouteNextHop));
+         r->ifIndex = DeviceNameToIndex(e.ipRouteIfIndex);
+         r->type = e.ipRouteType;
+         r->metric = std::max(e.ipRouteMetric1, 0);
+         r->protocol = (e.ipRouteProto > 0) ? e.ipRouteProto : 0;   // not provided by Solaris (-1)
+         routes.add(r);
+      });
+
+   if ((session == nullptr) || session->isIPv6Aware())
+   {
+      ForEachMIB2Entry<mib2_ipv6RouteEntry_t>(tables, MIB2_IP6, MIB2_IP6_ROUTE, info.route6EntrySize,
+         [&routes] (const mib2_ipv6RouteEntry_t& e) -> void
+         {
+            if (!IsReportedRoute(e.ipv6RouteInfo.re_ire_type))
+               return;
+            auto r = new Route();
+            r->destination = InetAddress(e.ipv6RouteDest.s6_addr, e.ipv6RoutePfxLength);
+            r->nextHop = InetAddress(e.ipv6RouteNextHop.s6_addr);
+            r->ifIndex = DeviceNameToIndex(e.ipv6RouteIfIndex);
+            // IPv6 route types are other(1), discard(2), local(3), remote(5); IPv4 types are other(1), invalid(2), direct(3), indirect(4)
+            r->type = (e.ipv6RouteType == 5) ? 4 : e.ipv6RouteType;
+            r->metric = static_cast<int>(e.ipv6RouteMetric);
+            r->protocol = IPv6RouteProtocolToIPv4(e.ipv6RouteProtocol);
+            routes.add(r);
+         });
+   }
+
+   // Routes via gateway (like default route) have no interface, find it from route to gateway's subnet
+   for(int i = 0; i < routes.size(); i++)
+   {
+      Route *r = routes.get(i);
+      if ((r->ifIndex != 0) || !r->nextHop.isValidUnicast())
+         continue;
+      int bestMatch = -1;
+      for(int j = 0; j < routes.size(); j++)
+      {
+         Route *d = routes.get(j);
+         if ((d->ifIndex != 0) && (d->type == 3) && d->destination.contains(r->nextHop) && (d->destination.getMaskBits() > bestMatch))
+         {
+            r->ifIndex = d->ifIndex;
+            bestMatch = d->destination.getMaskBits();
+         }
+      }
+   }
+
+   for(int i = 0; i < routes.size(); i++)
+   {
+      Route *r = routes.get(i);
+      TCHAR dest[64], nextHop[64], line[256];
+      if (r->protocol != 0)
+         _sntprintf(line, 256, _T("%s/%d %s %u %d %d %d"), r->destination.toString(dest), r->destination.getMaskBits(),
+               r->nextHop.toString(nextHop), r->ifIndex, r->type, r->metric, r->protocol);
+      else
+         _sntprintf(line, 256, _T("%s/%d %s %u %d %d"), r->destination.toString(dest), r->destination.getMaskBits(),
+               r->nextHop.toString(nextHop), r->ifIndex, r->type, r->metric);
+      value->add(line);
+   }
+   return SYSINFO_RC_SUCCESS;
 }

@@ -55,6 +55,13 @@ LONG H_KStat(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCo
 LONG H_LoadAvg(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
 LONG H_MemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
 LONG H_MountPoints(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_NetArpCache(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_NetIfMaxSpeed(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_NetIfTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_NetIpForwarding(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_NetIpNeighborsList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_NetIpNeighborsTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_NetRoutingTable(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session);
 LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, AbstractCommSession *session);
 LONG H_NetIfNames(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, AbstractCommSession *session);
 LONG H_NetIfAdminStatus(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
@@ -284,16 +291,23 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("Net.Interface.BytesOut64(*)"), H_NetInterfaceStats, (const TCHAR*)"obytes64", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_BYTESOUT },
    { _T("Net.Interface.Description(*)"), H_NetIfDescription, nullptr, DCI_DT_STRING, DCIDESC_NET_INTERFACE_DESCRIPTION },
    { _T("Net.Interface.InErrors(*)"), H_NetInterfaceStats, (const TCHAR*)"ierrors", DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_INERRORS },
+   { _T("Net.Interface.InErrors64(*)"), H_NetInterfaceStats, (const TCHAR*)"ierrors", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_INERRORS },
    { _T("Net.Interface.Link(*)"), H_NetInterfaceLink, nullptr, DCI_DT_DEPRECATED, DCIDESC_DEPRECATED },
+   { _T("Net.Interface.MaxSpeed(*)"), H_NetIfMaxSpeed, nullptr, DCI_DT_UINT64, DCIDESC_NET_INTERFACE_MAXSPEED },
    { _T("Net.Interface.OperStatus(*)"), H_NetInterfaceLink, nullptr, DCI_DT_INT, DCIDESC_NET_INTERFACE_OPERSTATUS },
    { _T("Net.Interface.OutErrors(*)"), H_NetInterfaceStats, (const TCHAR*)"oerrors", DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_OUTERRORS },
+   { _T("Net.Interface.OutErrors64(*)"), H_NetInterfaceStats, (const TCHAR*)"oerrors", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_OUTERRORS },
    { _T("Net.Interface.InDrops(*)"), H_NetInterfaceStats, (const TCHAR*)"norcvbuf", DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_INDROPS },
+   { _T("Net.Interface.InDrops64(*)"), H_NetInterfaceStats, (const TCHAR*)"norcvbuf", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_INDROPS },
    { _T("Net.Interface.OutDrops(*)"), H_NetInterfaceStats, (const TCHAR*)"noxmtbuf", DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_OUTDROPS },
+   { _T("Net.Interface.OutDrops64(*)"), H_NetInterfaceStats, (const TCHAR*)"noxmtbuf", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_OUTDROPS },
    { _T("Net.Interface.PacketsIn(*)"), H_NetInterfaceStats, (const TCHAR*)"ipackets", DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSIN },
    { _T("Net.Interface.PacketsIn64(*)"), H_NetInterfaceStats, (const TCHAR*)"ipackets64", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_PACKETSIN },
    { _T("Net.Interface.PacketsOut(*)"), H_NetInterfaceStats, (const TCHAR*)"opackets", DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSOUT },
    { _T("Net.Interface.PacketsOut64(*)"), H_NetInterfaceStats, (const TCHAR*)"opackets64", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_PACKETSOUT },
    { _T("Net.Interface.Speed(*)"), H_NetInterfaceStats, (const TCHAR*)"ifspeed", DCI_DT_UINT64, DCIDESC_NET_INTERFACE_SPEED },
+   { _T("Net.IP.Forwarding"), H_NetIpForwarding, _T("4"), DCI_DT_INT, DCIDESC_NET_IP_FORWARDING },
+   { _T("Net.IP6.Forwarding"), H_NetIpForwarding, _T("6"), DCI_DT_INT, DCIDESC_NET_IP6_FORWARDING },
    { _T("Net.IP.Stats.TCPConnections"), H_NetTCPConnections, _T("T"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS },
    { _T("Net.IP.Stats.TCPConnections(*)"), H_NetTCPConnections, _T("O"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS_F },
 
@@ -452,8 +466,11 @@ static NETXMS_SUBAGENT_LIST m_lists[] =
    { _T("Hardware.MemoryDevices"), SMBIOS_ListHandler, _T("M"), _T("List of memory devices") },
    { _T("Hardware.Processors"), SMBIOS_ListHandler, _T("P"), _T("List of processors") },
 #endif
+   { _T("Net.ArpCache"), H_NetArpCache, nullptr, _T("ARP cache") },
    { _T("Net.InterfaceList"), H_NetIfList, nullptr, _T("List of network interfaces") },
    { _T("Net.InterfaceNames"), H_NetIfNames, nullptr, _T("List of network interface names") },
+   { _T("Net.IP.Neighbors"), H_NetIpNeighborsList, nullptr, _T("List of IP neighbors") },
+   { _T("Net.IP.RoutingTable"), H_NetRoutingTable, nullptr, _T("IP routing table") },
    { _T("System.CPU.Instances"), H_CpuInstanceList, nullptr, _T("List of CPU instances") },
    { _T("System.Processes"), H_ProcessList, _T("2"), _T("List of processes (detailed)") },
    { _T("System.ProcessList"), H_ProcessList, _T("1"), _T("List of processes") }
@@ -470,6 +487,8 @@ static NETXMS_SUBAGENT_TABLE m_tables[] =
    { _T("Hardware.MemoryDevices"), SMBIOS_TableHandler, _T("M"), _T("HANDLE"), DCTDESC_HARDWARE_MEMORY_DEVICES },
    { _T("Hardware.Processors"), SMBIOS_TableHandler, _T("P"), _T("HANDLE"), DCTDESC_HARDWARE_PROCESSORS },
 #endif
+   { _T("Net.Interfaces"), H_NetIfTable, nullptr, _T("INDEX"), DCTDESC_NETWORK_INTERFACES },
+   { _T("Net.IP.Neighbors"), H_NetIpNeighborsTable, nullptr, _T("IP_ADDRESS"), DCTDESC_NET_IP_NEIGHBORS },
    { _T("System.InstalledProducts"), H_InstalledProducts, nullptr, _T("NAME"), DCTDESC_SYSTEM_INSTALLED_PRODUCTS },
    { _T("System.Processes"), H_ProcessTable, nullptr, _T("PID"), DCTDESC_SYSTEM_PROCESSES }
 };
@@ -516,7 +535,7 @@ extern "C" BOOL __EXPORT __NxSubAgentGetIfList(StringList *pValue)
 /**
  * Entry point for server: arp cache
  */
-extern "C" BOOL __EXPORT __NxSubAgentGetArpCache(StringList *pValue)
+extern "C" BOOL __EXPORT __NxSubAgentGetArpCache(StringList *value)
 {
-   return FALSE;
+   return H_NetArpCache(_T("Net.ArpCache"), nullptr, value, nullptr) == SYSINFO_RC_SUCCESS;
 }
