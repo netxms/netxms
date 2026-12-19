@@ -107,6 +107,97 @@ for(i = 0; i < 2000; i++)
 }
 assert(max(1, 2) == 2);
 
+// Error in calculation of expression variable
+for(i = 0; i < 4; i++)
+{
+	local marker = "marker" .. i;
+	wr = -1;
+	try
+	{
+		with
+			wa = { failAbove(i, 1) },
+			wb = { wa + 1 }
+		wr = wa + wb;
+	}
+	catch
+	{
+		wr = -2;
+	}
+	assert(wr == ((i > 1) ? -2 : i * 20 + 1));
+	assert(wa == null);
+	assert(wb == null);
+	assert(marker == "marker" .. i);
+}
+
+// Expression variables calculated before the error are not available after it
+try
+{
+	with
+		wa = { 5 },
+		wb = { failAbove(wa, 1) }
+	wr = wa + wb;
+	assert(false);
+}
+catch
+{
+	wr = -3;
+}
+assert(wr == -3);
+assert(wa == null);
+with
+	wa = { 7 }
+wr = wa;
+assert(wr == 7);
+
+// Error in calculation of expression variable within function called from "try" block
+function useExpressionVariable(n)
+{
+	local own = n + 100;
+	with
+		x = { failAbove(n, 1) }
+	r = x + own;
+	return r;
+}
+for(i = 0; i < 3; i++)
+{
+	try
+	{
+		wr = useExpressionVariable(3);
+		assert(false);
+	}
+	catch
+	{
+		wr = -4;
+	}
+	assert(wr == -4);
+	assert(useExpressionVariable(1) == 111);
+}
+
+// Error handled within calculation of expression variable
+with
+	wa = {
+		t = 0;
+		try
+		{
+			t = failAbove(9, 1);
+		}
+		catch
+		{
+			t = 99;
+		}
+		return t;
+	}
+wr = wa + 1;
+assert(wr == 100);
+assert(i == 3);
+
+function failAbove(n, limit)
+{
+	if (n > limit)
+		abort("failure");
+	return n * 10;
+}
+
 function argError(a, b)
 {
 	assert(false);

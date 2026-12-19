@@ -698,11 +698,19 @@ bool NXSL_VM::unwind()
       delete m_expressionVariables;
       m_expressionVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
 
-      destroyVariableSystem(m_localVariables);
-      setLocalVariables(static_cast<NXSL_VariableSystem*>(m_codeStack.pop()));
+      // Calculation of expression variable is executed with local variables of the code that uses that variable
+      NXSL_VariableSystem *savedLocals = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
+      if (savedLocals != nullptr)
+      {
+         destroyVariableSystem(m_localVariables);
+         setLocalVariables(savedLocals);
+      }
 
       m_codeStack.pop();
    }
+
+   // Expression variables that are left belong to "with" statement interrupted by the error
+   delete_and_null(m_expressionVariables);
 
    while(m_dataStack.getPosition() > p->dataStackSize)
       destroyValue(m_dataStack.pop());
