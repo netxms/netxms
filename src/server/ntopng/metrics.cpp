@@ -98,7 +98,9 @@ static DataCollectionError FormatNumericField(json_t *root, const char *path, wc
 }
 
 /**
- * Base URL for cache keys (without trailing slashes)
+ * Cache key prefix: base URL (without trailing slashes) and token hash. ntopng tokens belong to
+ * users that can be limited to some interfaces and networks, so observers that point to the same
+ * instance with different tokens must not share cached documents.
  */
 static void GetCacheKeyPrefix(json_t *credentials, char *buffer, size_t size)
 {
@@ -106,7 +108,14 @@ static void GetCacheKeyPrefix(json_t *credentials, char *buffer, size_t size)
    size_t len = strlen(baseUrl);
    while ((len > 0) && (baseUrl[len - 1] == '/'))
       len--;
-   snprintf(buffer, size, "%.*s", static_cast<int>(len), baseUrl);
+
+   const char *token = json_object_get_string_utf8(credentials, "token", "");
+   BYTE hash[SHA256_DIGEST_SIZE];
+   CalculateSHA256Hash(token, strlen(token), hash);
+   char hashText[33];
+   BinToStrA(hash, 16, hashText);
+
+   snprintf(buffer, size, "%.*s|%s", static_cast<int>(len), baseUrl, hashText);
 }
 
 /**
@@ -384,9 +393,18 @@ static void EvictStaleEntries(time_t now, time_t ttl)
 }
 
 /**
+ * Get host limit for active host sweep (from credentials, default 100000)
+ */
+static inline uint32_t GetMaxHosts(json_t *credentials)
+{
+   return json_object_get_uint32(credentials, "maxHosts", 100000);
+}
+
+/**
  * Fetch the full active host list for an interface, paging until exhausted.
- * Returns a new JSON object mapping hostKey ("ip@vlan") to the host row, or
- * nullptr on hard failure. Called without s_cacheLock held.
+ * Returns a new JSON object {"hosts":{hostKey:row,...},"truncated":bool} where
+ * hostKey is "ip@vlan" and "truncated" is set when the sweep stopped at the host
+ * limit, or nullptr on failure. Called without s_cacheLock held.
  */
 static json_t *FetchActiveHosts(json_t *credentials, const char *ifid)
 {
@@ -396,16 +414,12 @@ static json_t *FetchActiveHosts(json_t *credentials, const char *ifid)
 
    // Hard ceiling on accumulated hosts - a misbehaving backend streaming full pages
    // forever must not exhaust server memory
-   size_t maxHosts = json_object_get_uint32(credentials, "maxHosts", 100000);
+   size_t maxHosts = GetMaxHosts(credentials);
 
-   json_t *result = json_object();
+   json_t *hosts = json_object();
+   bool truncated = true;   // cleared when the end of the list is seen
    for (int page = 1; page <= 100000; page++)
    {
-      if (json_object_size(result) >= maxHosts)
-      {
-         nxlog_debug_tag(DEBUG_TAG, 3, L"FetchActiveHosts(%hs): host limit reached (%u), list truncated", ifid, static_cast<uint32_t>(maxHosts));
-         break;
-      }
       // Deterministic order so paging under host churn skips or duplicates as little as possible.
       // Sort key name follows ntopng's internal column naming (column_ip); verify against the target version.
       char path[256];
@@ -417,7 +431,7 @@ static json_t *FetchActiveHosts(json_t *credentials, const char *ifid)
          // A truncated sweep must not be served as the authoritative host set (hosts past the
          // failed page would be reported absent); the previous complete sweep stays in cache instead
          nxlog_debug_tag(DEBUG_TAG, 5, L"FetchActiveHosts(%hs): page %d retrieval failed, sweep discarded", ifid, page);
-         json_decref(result);
+         json_decref(hosts);
          return nullptr;
       }
 
@@ -425,8 +439,11 @@ static json_t *FetchActiveHosts(json_t *credentials, const char *ifid)
       json_t *data = json_is_array(rsp) ? rsp : json_object_get(rsp, "data");
       if (!json_is_array(data))
       {
+         // Changed response format, not an empty list - an empty sweep would report every host absent
+         nxlog_debug_tag(DEBUG_TAG, 5, L"FetchActiveHosts(%hs): page %d does not contain host list, sweep discarded", ifid, page);
          json_decref(response);
-         break;
+         json_decref(hosts);
+         return nullptr;
       }
 
       // ntopng may cap the page size; the effective value is echoed in the response
@@ -435,6 +452,7 @@ static json_t *FetchActiveHosts(json_t *credentials, const char *ifid)
          effectivePageSize = pageSize;
 
       size_t count = json_array_size(data);
+      size_t sizeBefore = json_object_size(hosts);
       size_t i;
       json_t *row;
       json_array_foreach(data, i, row)
@@ -444,13 +462,35 @@ static json_t *FetchActiveHosts(json_t *credentials, const char *ifid)
             continue;
          char hostKey[128];
          snprintf(hostKey, sizeof(hostKey), "%s@%d", ip, json_object_get_int32(row, "vlan", 0));
-         json_object_set(result, hostKey, row);   // increments reference
+         json_object_set(hosts, hostKey, row);   // increments reference
       }
       json_decref(response);
 
       if ((count == 0) || (static_cast<int>(count) < effectivePageSize))
+      {
+         truncated = false;
+         break;
+      }
+
+      // A full page without new hosts means the backend answers a page past the end with an earlier
+      // page (possible when the host count is a multiple of the page size) - the list is complete
+      if (json_object_size(hosts) == sizeBefore)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 6, L"FetchActiveHosts(%hs): page %d contains no new hosts, end of list assumed", ifid, page);
+         truncated = false;
+         break;
+      }
+
+      if (json_object_size(hosts) >= maxHosts)
          break;
    }
+
+   if (truncated)
+      nxlog_debug_tag(DEBUG_TAG, 3, L"FetchActiveHosts(%hs): sweep stopped before end of list (host limit %u), list truncated", ifid, static_cast<uint32_t>(maxHosts));
+
+   json_t *result = json_object();
+   json_object_set_new(result, "hosts", hosts);
+   json_object_set_new(result, "truncated", json_boolean(truncated));
    return result;
 }
 
@@ -481,16 +521,18 @@ static json_t *GetCachedDocument(StringObjectMap<JsonCacheEntry> *cache, json_t 
 
    if (ce->processing)
    {
-      // Another thread is fetching this document - wait for it. The borrowed entry pointer stays
-      // valid across the unlock because entries are only deleted by EvictStaleEntries (which skips
-      // entries in flight and those attempted recently) and by NtopngClearCache (module shutdown,
-      // after data collection has stopped).
+      // Another thread is fetching this document - wait for it. Once the fetch completes and the
+      // lock is released, EvictStaleEntries (run by a caller with a different TTL) can delete the
+      // entry, so it is looked up again after each wait.
       do
       {
          s_cacheLock.unlock();
          ThreadSleepMs(200);
          s_cacheLock.lock();
-      } while (ce->processing);
+         ce = cache->get(wkey);
+      } while ((ce != nullptr) && ce->processing);
+      if (ce == nullptr)
+         return nullptr;
    }
    else if (ce->lastAttempt < now - ttl)
    {
@@ -539,15 +581,31 @@ static json_t *GetCachedInterfaceData(json_t *credentials, const char *ifid)
 }
 
 /**
- * Get active host list for a point from cache
+ * Get active host list document for a point from cache (see FetchActiveHosts for format)
  */
 static json_t *GetCachedActiveHosts(json_t *credentials, const char *ifid)
 {
    char key[512], prefix[384];
    GetCacheKeyPrefix(credentials, prefix, sizeof(prefix));
-   snprintf(key, sizeof(key), "%s|%s", prefix, ifid);
+   snprintf(key, sizeof(key), "%s|%s|%u", prefix, ifid, GetMaxHosts(credentials));
    return GetCachedDocument(&s_pointHostCache, credentials, key,
       [credentials, ifid]() { return FetchActiveHosts(credentials, ifid); });
+}
+
+/**
+ * Find host in cached active host list. On success row is set to the host row, or to nullptr
+ * when the host is not active. A host missing from a list truncated at the host limit may still
+ * be active, so that is a collection error rather than absence. Assumes s_cacheLock is held.
+ */
+static DataCollectionError FindActiveHost(json_t *credentials, const char *ifid, const char *hostKey, json_t **row)
+{
+   json_t *document = GetCachedActiveHosts(credentials, ifid);
+   if (document == nullptr)
+      return DCE_COMM_ERROR;
+   *row = json_object_get(json_object_get(document, "hosts"), hostKey);
+   if ((*row == nullptr) && json_is_true(json_object_get(document, "truncated")))
+      return DCE_COLLECTION_ERROR;
+   return DCE_SUCCESS;
 }
 
 /**
@@ -577,9 +635,10 @@ static json_t *GetCachedHostDetail(json_t *credentials, const char *ifid, const 
 ObjectArray<TrafficHostEntry> *NtopngGetActiveHosts(const char *pointId, json_t *credentials)
 {
    LockGuard lockGuard(s_cacheLock);
-   json_t *hosts = GetCachedActiveHosts(credentials, pointId);
-   if (hosts == nullptr)
+   json_t *document = GetCachedActiveHosts(credentials, pointId);
+   if (document == nullptr)
       return nullptr;
+   json_t *hosts = json_object_get(document, "hosts");
 
    auto result = new ObjectArray<TrafficHostEntry>(json_object_size(hosts), 64, Ownership::True);
    const char *hostKey;
@@ -624,10 +683,10 @@ DataCollectionError NtopngGetHostMetric(const char *pointId, const char *hostKey
    // Presence and byte/flow counters come from the active-host list
    if (!wcscmp(metric, L"Present") || !wcscmp(metric, L"BytesIn") || !wcscmp(metric, L"BytesOut") || !wcscmp(metric, L"ActiveFlows"))
    {
-      json_t *hosts = GetCachedActiveHosts(credentials, pointId);
-      if (hosts == nullptr)
-         return DCE_COMM_ERROR;
-      json_t *row = json_object_get(hosts, hostKey);
+      json_t *row;
+      DataCollectionError rc = FindActiveHost(credentials, pointId, hostKey, &row);
+      if (rc != DCE_SUCCESS)
+         return rc;
 
       if (!wcscmp(metric, L"Present"))
       {
@@ -645,10 +704,11 @@ DataCollectionError NtopngGetHostMetric(const char *pointId, const char *hostKey
 
    // Everything else needs the detail document (host/data.lua uses flat dotted keys).
    // The active list decides whether the host still exists; a failed detail fetch is a communication error.
-   json_t *hosts = GetCachedActiveHosts(credentials, pointId);
-   if (hosts == nullptr)
-      return DCE_COMM_ERROR;
-   if (json_object_get(hosts, hostKey) == nullptr)
+   json_t *row;
+   DataCollectionError rc = FindActiveHost(credentials, pointId, hostKey, &row);
+   if (rc != DCE_SUCCESS)
+      return rc;
+   if (row == nullptr)
       return DCE_NO_SUCH_INSTANCE;
    json_t *detail = GetCachedHostDetail(credentials, pointId, hostKey);
    if (detail == nullptr)
@@ -691,10 +751,11 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
    if (!wcscmp(metric, L"L7Breakdown"))
    {
       LockGuard lockGuard(s_cacheLock);
-      json_t *hosts = GetCachedActiveHosts(credentials, pointId);
-      if (hosts == nullptr)
-         return DCE_COMM_ERROR;
-      if (json_object_get(hosts, hostKey) == nullptr)
+      json_t *row;
+      DataCollectionError rc = FindActiveHost(credentials, pointId, hostKey, &row);
+      if (rc != DCE_SUCCESS)
+         return rc;
+      if (row == nullptr)
          return DCE_NO_SUCH_INSTANCE;
       json_t *detail = GetCachedHostDetail(credentials, pointId, hostKey);
       if (detail == nullptr)
@@ -736,6 +797,17 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
 
    if (!wcscmp(metric, L"Peers"))
    {
+      // The active list decides whether the host still exists; the lock is not held during the flow queries
+      {
+         LockGuard lockGuard(s_cacheLock);
+         json_t *row;
+         DataCollectionError rc = FindActiveHost(credentials, pointId, hostKey, &row);
+         if (rc != DCE_SUCCESS)
+            return rc;
+         if (row == nullptr)
+            return DCE_NO_SUCH_INSTANCE;
+      }
+
       auto table = make_shared<Table>();
       table->addColumn(L"PEER", DCI_DT_STRING, L"Peer", true);
       table->addColumn(L"VLAN", DCI_DT_INT, L"VLAN", true);
@@ -745,6 +817,7 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
       table->addColumn(L"FLOWS", DCI_DT_UINT64, L"Flows");
 
       static const char *criteria[] = { "client", "server" };
+      int failures = 0;
       for (int c = 0; c < 2; c++)
       {
          char path[256];
@@ -752,7 +825,10 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
             pointId, hostKey, criteria[c]);
          json_t *response = NtopngApiGet(credentials, path);
          if (response == nullptr)
+         {
+            failures++;
             continue;
+         }
          json_t *data = json_object_get(response, "rsp");
          if (json_is_object(data))
             data = json_object_get(data, "data");
@@ -785,6 +861,10 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
          }
          json_decref(response);
       }
+
+      // Peers seen from one side only are still a useful answer; nothing at all is an outage, not an idle host
+      if (failures == 2)
+         return DCE_COMM_ERROR;
       *value = table;
       return DCE_SUCCESS;
    }
