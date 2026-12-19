@@ -153,22 +153,22 @@ void ProductMap::clearProducts(const std::string& platform)
  */
 bool ProductMap::loadBuiltIn(std::string *error)
 {
-   size_t count;
-   const FirmwarePlatform *platforms = GetFirmwarePlatforms(&count);
-   for(size_t i = 0; i < count; i++)
+   StructArray<FirmwarePlatform> platforms = GetFirmwarePlatforms();
+   for(int i = 0; i < platforms.size(); i++)
    {
+      const FirmwarePlatform *p = platforms.get(i);
       MappedPlatform platform;
-      char *id = UTF8StringFromWideString(platforms[i].id);
-      char *vendor = UTF8StringFromWideString(platforms[i].vendor);
+      char *id = UTF8StringFromWideString(p->id);
+      char *vendor = UTF8StringFromWideString(p->vendor);
       platform.vendor = vendor;
-      platform.scheme = platforms[i].scheme;
+      platform.scheme = p->scheme;
       platform.json = json_object();
       json_object_set_new(platform.json, "id", json_string(id));
       json_object_set_new(platform.json, "vendor", json_string(vendor));
-      json_object_set_new(platform.json, "name", json_string_w(platforms[i].name));
-      json_object_set_new(platform.json, "scheme", json_string_w(FirmwareVersionSchemeName(platforms[i].scheme)));
-      if (platforms[i].configDialect != ConfigDialect::NONE)
-         json_object_set_new(platform.json, "config_dialect", json_string_w(ConfigDialectName(platforms[i].configDialect)));
+      json_object_set_new(platform.json, "name", json_string_w(p->name));
+      json_object_set_new(platform.json, "scheme", json_string_w(FirmwareVersionSchemeName(p->scheme)));
+      if (p->configDialect != ConfigDialect::NONE)
+         json_object_set_new(platform.json, "config_dialect", json_string_w(ConfigDialectName(p->configDialect)));
       m_platforms[id] = platform;
       MemFree(id);
       MemFree(vendor);

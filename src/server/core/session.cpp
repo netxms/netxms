@@ -15864,23 +15864,23 @@ void ClientSession::getDhcpScopes(const NXCPMessage& request)
 }
 
 /**
- * Get firmware platform registry
+ * Get firmware platform registry (built-in platforms and platforms of imported advisory data)
  */
 void ClientSession::getFirmwarePlatforms(const NXCPMessage& request)
 {
    NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
-   size_t count;
-   const FirmwarePlatform *platforms = GetFirmwarePlatforms(&count);
+   StructArray<FirmwarePlatform> platforms = GetFirmwarePlatforms();
    uint32_t fieldId = VID_ELEMENT_LIST_BASE;
-   for(size_t i = 0; i < count; i++, fieldId += 10)
+   for(int i = 0; i < platforms.size(); i++, fieldId += 10)
    {
-      response.setField(fieldId, platforms[i].id);
-      response.setField(fieldId + 1, platforms[i].vendor);
-      response.setField(fieldId + 2, platforms[i].name);
-      response.setField(fieldId + 3, static_cast<int16_t>(platforms[i].scheme));
-      response.setField(fieldId + 4, static_cast<int16_t>(platforms[i].configDialect));
+      const FirmwarePlatform *p = platforms.get(i);
+      response.setField(fieldId, p->id);
+      response.setField(fieldId + 1, p->vendor);
+      response.setField(fieldId + 2, p->name);
+      response.setField(fieldId + 3, static_cast<int16_t>(p->scheme));
+      response.setField(fieldId + 4, static_cast<int16_t>(p->configDialect));
    }
-   response.setField(VID_NUM_ELEMENTS, static_cast<uint32_t>(count));
+   response.setField(VID_NUM_ELEMENTS, static_cast<uint32_t>(platforms.size()));
    response.setField(VID_RCC, RCC_SUCCESS);
    sendMessage(response);
 }

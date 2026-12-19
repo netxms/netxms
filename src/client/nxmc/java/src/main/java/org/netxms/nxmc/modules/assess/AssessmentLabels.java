@@ -382,6 +382,8 @@ public final class AssessmentLabels
             return i18n.tr("Vulnerability depends on feature or configuration of the device, and there is no rule to check that");
          case RULE_NOT_SUPPORTED:
             return i18n.tr("Advisory rule has condition that this version of the server cannot evaluate");
+         case UNKNOWN_PLATFORM:
+            return i18n.tr("Firmware platform named in condition is not known to the server, so versions cannot be compared");
          default:
             return "";
       }

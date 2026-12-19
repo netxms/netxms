@@ -25160,7 +25160,7 @@ components:
         reason:
           type: string
           nullable: true
-          enum: [no-firmware, version-not-comparable, attribute-not-available, no-backup, binary-backup, no-config-dialect, block-not-supported, script-error, script-no-result, script-timeout, no-rule, rule-not-supported]
+          enum: [no-firmware, version-not-comparable, attribute-not-available, no-backup, binary-backup, no-config-dialect, block-not-supported, script-error, script-no-result, script-timeout, no-rule, rule-not-supported, unknown-platform]
           description: Why the result is `unknown`; null otherwise.
         severity:
           type: string

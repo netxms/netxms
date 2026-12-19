@@ -116,8 +116,8 @@ static inline void GetObjectKey(uint32_t objectId, wchar_t *key)
 }
 
 /**
- * Calculate current state of the node. Firmware hash covers firmware list and device properties that conditions
- * and selections can refer to; configuration hash covers latest stored configuration; advisories hash covers
+ * Calculate current state of the node. Firmware hash covers firmware list with definitions of its platforms and
+ * device properties that conditions and selections can refer to; configuration hash covers latest stored configuration; advisories hash covers
  * affects entries of given advisory dataset on platforms of node's firmware (empty if there are none) and
  * rules that target those entries.
  */
@@ -128,7 +128,13 @@ static void GetCurrentState(const Node& node, const AdvisoryDataset& dataset, co
    for(int i = 0; i < firmware.size(); i++)
    {
       const FirmwareInfo *fw = firmware.get(i);
-      identity.appendFormattedString(L"%d/%d/%s/%s/%s\n", static_cast<int>(fw->role), fw->componentIndex, fw->platform, fw->version, fw->raw);
+      identity.appendFormattedString(L"%d/%d/%s/%s/%s", static_cast<int>(fw->role), fw->componentIndex, fw->platform, fw->version, fw->raw);
+      // Definition of the platform decides how versions are compared and configuration is read
+      const FirmwarePlatform *platform = FindFirmwarePlatform(fw->platform);
+      if (platform != nullptr)
+         identity.appendFormattedString(L"/%d/%d\n", static_cast<int>(platform->scheme), static_cast<int>(platform->configDialect));
+      else
+         identity.append(L"/-\n");
    }
    identity.appendFormattedString(L"%s\n%s\n%s\n" UINT64X_FMT(L"016") L"\n%u/%u", node.getProductCode().cstr(), node.getProductName().cstr(),
       node.getSNMPObjectId().toString().cstr(), node.getCapabilities(), node.getCipVendorCode(), node.getCipDeviceType());
@@ -358,7 +364,7 @@ void RequestEvaluationForPlatforms(const StringSet& platforms)
          }
       }
    }
-   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Evaluation requested for %d nodes with firmware on platforms with changed advisories or advisory rules", count);
+   nxlog_debug_tag(DEBUG_TAG_ASSESS, 4, L"Evaluation requested for %d nodes with firmware on platforms with changed definition, advisories or advisory rules", count);
 }
 
 /**

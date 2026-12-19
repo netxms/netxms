@@ -289,8 +289,13 @@ PolicyOperationResult UpdatePolicy(json_t *definition, bool enabled, StringBuffe
 
    LockGuard lockGuard(s_registryLock);
    shared_ptr<Policy> current = s_policies.getShared(parsed->getId());
-   if ((current != nullptr) && (current->isEnabled() == enabled) && json_equal(current->getDefinition().getJson(), definition))
+   bool sameDefinition = (current != nullptr) && json_equal(current->getDefinition().getJson(), definition);
+   if (sameDefinition && (current->isEnabled() == enabled))
       return PolicyOperationResult::SUCCESS;
+
+   // Stored definition can refer to a platform that is not known anymore; that does not prevent change of its state
+   if (!sameDefinition && !parsed->checkPlatforms(error))
+      return PolicyOperationResult::INVALID_DEFINITION;
    if (!SavePolicy(*parsed, enabled, current == nullptr))
       return PolicyOperationResult::DB_FAILURE;
 
@@ -375,6 +380,13 @@ PolicyOperationResult UpdateAssignment(uint32_t id, const wchar_t *policyId, jso
    {
       delete parsed;
       return PolicyOperationResult::NOT_FOUND;
+   }
+
+   // Stored selection can refer to a platform that is not known anymore; that does not prevent other changes
+   if (((index == -1) || !json_equal(current->getAssignments().get(index)->selectionJson, selection)) && !parsed->checkPlatforms(error))
+   {
+      delete parsed;
+      return PolicyOperationResult::INVALID_DEFINITION;
    }
 
    bool isNew = (id == 0);

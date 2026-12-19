@@ -35,7 +35,8 @@ public enum AssessmentReason
    SCRIPT_NO_RESULT(9),
    SCRIPT_TIMEOUT(10),
    NO_RULE(11),
-   RULE_NOT_SUPPORTED(12);
+   RULE_NOT_SUPPORTED(12),
+   UNKNOWN_PLATFORM(13);
 
    private int value;
 

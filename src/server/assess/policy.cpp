@@ -65,6 +65,14 @@ public:
 
    void add(AssessmentSelection *s) { m_children.add(s); }
 
+   virtual bool checkPlatforms(StringBuffer *error) const override
+   {
+      for(int i = 0; i < m_children.size(); i++)
+         if (!m_children.get(i)->checkPlatforms(error))
+            return false;
+      return true;
+   }
+
    virtual bool matches(const AssessmentSubject& subject) const override
    {
       for(int i = 0; i < m_children.size(); i++)
@@ -89,10 +97,12 @@ public:
    virtual ~NotSelection() { delete m_child; }
 
    virtual bool matches(const AssessmentSubject& subject) const override { return !m_child->matches(subject); }
+   virtual bool checkPlatforms(StringBuffer *error) const override { return m_child->checkPlatforms(error); }
 };
 
 /**
- * Selector "platform": object has firmware entry on any of listed platforms
+ * Selector "platform": object has firmware entry on any of listed platforms. Platforms are not looked up when
+ * selection is parsed (see AssessmentSelection::checkPlatforms); platform that is not known selects nothing.
  */
 class PlatformSelection : public AssessmentSelection
 {
@@ -111,6 +121,19 @@ public:
             return true;
       }
       return false;
+   }
+
+   virtual bool checkPlatforms(StringBuffer *error) const override
+   {
+      for(int i = 0; i < m_platforms.size(); i++)
+      {
+         if (FindFirmwarePlatform(m_platforms.get(i)) == nullptr)
+         {
+            error->appendFormattedString(L"unknown firmware platform \"%s\"", m_platforms.get(i));
+            return false;
+         }
+      }
+      return true;
    }
 };
 
@@ -223,9 +246,9 @@ AssessmentSelection *AssessmentSelection::parse(json_t *definition, StringBuffer
       json_array_foreach(body, i, element)
       {
          String platform(json_is_string(element) ? json_string_value(element) : "", "utf8");
-         if (FindFirmwarePlatform(platform) == nullptr)
+         if (platform.isEmpty() || (platform.length() >= 64))
          {
-            error->appendFormattedString(L"unknown firmware platform \"%s\"", platform.cstr());
+            error->append(L"\"platform\" must be a non-empty array of firmware platform IDs");
             delete selection;
             return nullptr;
          }

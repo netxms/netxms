@@ -244,6 +244,7 @@ bool AdvisoryDataset::addPlatform(json_t *json, StringBuffer *error)
    platform->schemeName = String(scheme, "utf8");
    platform->configDialectName = String(json_object_get_string_utf8(json, "config_dialect", ""), "utf8");
    platform->enabled = ParseFirmwareVersionSchemeName(platform->schemeName, &platform->scheme);
+   ParseConfigDialectName(platform->configDialectName, &platform->configDialect);
    platform->json = json_incref(json);
    m_platforms.set(platform->id, platform);
    return true;

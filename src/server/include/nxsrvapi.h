@@ -1929,10 +1929,12 @@ struct FirmwarePlatform
 };
 
 const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *id);
-const FirmwarePlatform LIBNXSRV_EXPORTABLE *GetFirmwarePlatforms(size_t *count);
+StructArray<FirmwarePlatform> LIBNXSRV_EXPORTABLE GetFirmwarePlatforms();
+void LIBNXSRV_EXPORTABLE SetImportedFirmwarePlatforms(const StructArray<FirmwarePlatform>& platforms, StringSet *changed);
 bool LIBNXSRV_EXPORTABLE ParseFirmwareVersionSchemeName(const wchar_t *name, FirmwareVersionScheme *scheme);
 const wchar_t LIBNXSRV_EXPORTABLE *FirmwareVersionSchemeName(FirmwareVersionScheme scheme);
 const wchar_t LIBNXSRV_EXPORTABLE *ConfigDialectName(ConfigDialect dialect);
+bool LIBNXSRV_EXPORTABLE ParseConfigDialectName(const wchar_t *name, ConfigDialect *dialect);
 
 bool LIBNXSRV_EXPORTABLE IsValidFirmwareVersion(FirmwareVersionScheme scheme, const wchar_t *version);
 FirmwareVersionOrder LIBNXSRV_EXPORTABLE CompareFirmwareVersions(FirmwareVersionScheme scheme, const wchar_t *a, const wchar_t *b);

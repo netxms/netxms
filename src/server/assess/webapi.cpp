@@ -776,7 +776,7 @@ static int H_PolicyDryRun(Context *context)
       if (!CheckDefinitionId(context, definitionJson, "policy_id", id))
          return 400;
       parsedDefinition.reset(PolicyDefinition::parse(definitionJson, &error));
-      if (parsedDefinition == nullptr)
+      if ((parsedDefinition == nullptr) || !parsedDefinition->checkPlatforms(&error))
       {
          context->setErrorResponse(error);
          return 400;
@@ -795,7 +795,7 @@ static int H_PolicyDryRun(Context *context)
    if (selectionJson != nullptr)
    {
       selection.reset(AssessmentSelection::parse(selectionJson, &error));
-      if (selection == nullptr)
+      if ((selection == nullptr) || !selection->checkPlatforms(&error))
       {
          context->setErrorResponse(error);
          return 400;

@@ -64,6 +64,32 @@ AdvisoryData GetAdvisoryData()
 }
 
 /**
+ * Make enabled platforms defined by advisory dataset known to the server, in place of built-in platforms with the
+ * same IDs, so that policies, device drivers and clients see them. Platforms with version scheme not known to this
+ * server are left out. IDs of platforms whose definition in use has changed are added to given set if it is not null.
+ */
+static void PublishPlatforms(const AdvisoryDataset& dataset, StringSet *changed)
+{
+   StructArray<FirmwarePlatform> platforms(0, 64);
+   dataset.getPlatforms().forEach(
+      [&platforms] (const wchar_t *id, const AdvisoryPlatform *p) -> EnumerationCallbackResult
+      {
+         if (p->enabled)
+         {
+            FirmwarePlatform platform;
+            platform.id = p->id;
+            platform.vendor = p->vendor;
+            platform.name = p->name;
+            platform.scheme = p->scheme;
+            platform.configDialect = p->configDialect;
+            platforms.add(platform);
+         }
+         return _CONTINUE;
+      });
+   SetImportedFirmwarePlatforms(platforms, changed);
+}
+
+/**
  * Put advisory dataset and enrichment data to use (either can be the one already in use), together with
  * rule set built for the dataset from stored rules. Nodes with firmware on platforms whose affects entries
  * or rules did change are evaluated; change of enrichment data evaluates nothing, priority of existing
@@ -84,7 +110,10 @@ static void ActivateAdvisoryData(const shared_ptr<AdvisoryDataset>& dataset, con
 
    StringSet changedPlatforms;
    if (dataset != previousDataset)
+   {
       dataset->getChangedPlatforms(*previousDataset, &changedPlatforms);
+      PublishPlatforms(*dataset, &changedPlatforms);
+   }
    rules->getChangedPlatforms(*previousRules, &changedPlatforms);
    if (changedPlatforms.size() > 0)
       RequestEvaluationForPlatforms(changedPlatforms);
@@ -184,6 +213,8 @@ void LoadAdvisoryData()
       nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_ASSESS, L"%d stored vendors, firmware platforms, vulnerability records and advisory rules were not loaded", rejected);
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Advisory data loaded (%d vulnerability records with %d affects entries, %d firmware platforms, %d advisory rules with %d active, enrichment of %d vulnerabilities)",
       dataset->getRecords().size(), dataset->getEntryCount(), dataset->getPlatforms().size(), rules->getMembers().size(), rules->getActiveCount(), enrichment->size());
+
+   PublishPlatforms(*dataset, nullptr);
 
    LockGuard lockGuard(s_datasetLock);
    s_dataset = dataset;
@@ -872,6 +903,12 @@ PolicyOperationResult UpdateLocalRule(json_t *definition, uint32_t userId, Strin
    }
 
    LockGuard lockGuard(s_updateLock);
+
+   // Stored rule can refer to a platform that is not known anymore; that does not prevent saving it unchanged
+   int index = FindStoredRule(s_localRules, rule->getId());
+   if (((index == -1) || !json_equal(s_localRules.get(index)->getJson(), definition)) && !rule->checkPlatforms(error))
+      return PolicyOperationResult::INVALID_DEFINITION;
+
    return StoreLocalRule(rule, userId);
 }
 

@@ -99,9 +99,49 @@ static const FirmwarePlatform s_platforms[] =
 };
 
 /**
- * Find firmware platform in built-in registry. Returns nullptr if platform is not known.
+ * Firmware platform defined outside of built-in registry (by imported advisory data). Entries are kept until the
+ * process ends, so that pointers returned by FindFirmwarePlatform() stay valid when the set of imported platforms
+ * is replaced; an entry is reused when the same definition is imported again.
  */
-const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *id)
+struct ImportedPlatform
+{
+   FirmwarePlatform platform;
+
+   ImportedPlatform(const FirmwarePlatform& p)
+   {
+      platform.id = MemCopyStringW(p.id);
+      platform.vendor = MemCopyStringW(p.vendor);
+      platform.name = MemCopyStringW(p.name);
+      platform.scheme = p.scheme;
+      platform.configDialect = p.configDialect;
+   }
+
+   ~ImportedPlatform()
+   {
+      MemFree(const_cast<wchar_t*>(platform.id));
+      MemFree(const_cast<wchar_t*>(platform.vendor));
+      MemFree(const_cast<wchar_t*>(platform.name));
+   }
+};
+
+static Mutex s_importedPlatformsLock(MutexType::FAST);
+static ObjectArray<ImportedPlatform> s_importedPlatformStore(0, 16, Ownership::True);   // All definitions ever imported
+static StringObjectMap<ImportedPlatform> s_importedPlatforms(Ownership::False);         // Definitions in use, by ID
+
+/**
+ * Check if two platform definitions are the same (either can be null)
+ */
+static bool IsSamePlatform(const FirmwarePlatform *a, const FirmwarePlatform *b)
+{
+   if ((a == nullptr) || (b == nullptr))
+      return a == b;
+   return !wcscmp(a->id, b->id) && !wcscmp(a->vendor, b->vendor) && !wcscmp(a->name, b->name) && (a->scheme == b->scheme) && (a->configDialect == b->configDialect);
+}
+
+/**
+ * Find firmware platform in built-in registry
+ */
+static const FirmwarePlatform *FindBuiltInPlatform(const wchar_t *id)
 {
    for (size_t i = 0; i < sizeof(s_platforms) / sizeof(FirmwarePlatform); i++)
       if (!wcscmp(s_platforms[i].id, id))
@@ -110,12 +150,100 @@ const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *
 }
 
 /**
- * Get built-in firmware platform registry (ordered by platform ID)
+ * Find firmware platform (imported lock must be held)
  */
-const FirmwarePlatform LIBNXSRV_EXPORTABLE *GetFirmwarePlatforms(size_t *count)
+static const FirmwarePlatform *FindPlatform(const wchar_t *id)
 {
-   *count = sizeof(s_platforms) / sizeof(FirmwarePlatform);
-   return s_platforms;
+   ImportedPlatform *imported = s_importedPlatforms.get(id);
+   return (imported != nullptr) ? &imported->platform : FindBuiltInPlatform(id);
+}
+
+/**
+ * Find firmware platform: imported platform, or platform from built-in registry if no platform with that ID was
+ * imported. Returns nullptr if platform is not known. Returned definition remains valid until the process ends.
+ */
+const FirmwarePlatform LIBNXSRV_EXPORTABLE *FindFirmwarePlatform(const wchar_t *id)
+{
+   LockGuard lockGuard(s_importedPlatformsLock);
+   return FindPlatform(id);
+}
+
+/**
+ * Get all known firmware platforms (built-in and imported, ordered by platform ID). Strings of returned
+ * definitions remain valid until the process ends.
+ */
+StructArray<FirmwarePlatform> LIBNXSRV_EXPORTABLE GetFirmwarePlatforms()
+{
+   StructArray<FirmwarePlatform> platforms(0, 64);
+   LockGuard lockGuard(s_importedPlatformsLock);
+   for (size_t i = 0; i < sizeof(s_platforms) / sizeof(FirmwarePlatform); i++)
+   {
+      if (!s_importedPlatforms.contains(s_platforms[i].id))
+         platforms.add(s_platforms[i]);
+   }
+   s_importedPlatforms.forEach(
+      [&platforms] (const wchar_t *id, ImportedPlatform *imported) -> EnumerationCallbackResult
+      {
+         platforms.add(imported->platform);
+         return _CONTINUE;
+      });
+   platforms.sort(
+      [] (const FirmwarePlatform *a, const FirmwarePlatform *b) -> int
+      {
+         return wcscmp(a->id, b->id);
+      });
+   return platforms;
+}
+
+/**
+ * Replace set of imported firmware platforms. Imported platform is used in place of built-in platform with the same
+ * ID. If changed is not null, IDs of platforms whose definition in use has changed (including platforms that were
+ * added or removed) are added to it.
+ */
+void LIBNXSRV_EXPORTABLE SetImportedFirmwarePlatforms(const StructArray<FirmwarePlatform>& platforms, StringSet *changed)
+{
+   LockGuard lockGuard(s_importedPlatformsLock);
+
+   // Definitions in use before the change, for platforms that are imported now or will be imported
+   StringList ids = s_importedPlatforms.keys();
+   for(int i = 0; i < platforms.size(); i++)
+   {
+      if (!ids.contains(platforms.get(i)->id))
+         ids.add(platforms.get(i)->id);
+   }
+   ObjectArray<const FirmwarePlatform> previous(ids.size(), 16, Ownership::False);
+   for(int i = 0; i < ids.size(); i++)
+      previous.add(FindPlatform(ids.get(i)));
+
+   s_importedPlatforms.clear();
+   for(int i = 0; i < platforms.size(); i++)
+   {
+      const FirmwarePlatform *p = platforms.get(i);
+      ImportedPlatform *imported = nullptr;
+      for(int j = 0; j < s_importedPlatformStore.size(); j++)
+      {
+         if (IsSamePlatform(&s_importedPlatformStore.get(j)->platform, p))
+         {
+            imported = s_importedPlatformStore.get(j);
+            break;
+         }
+      }
+      if (imported == nullptr)
+      {
+         imported = new ImportedPlatform(*p);
+         s_importedPlatformStore.add(imported);
+      }
+      s_importedPlatforms.set(p->id, imported);
+   }
+
+   if (changed != nullptr)
+   {
+      for(int i = 0; i < ids.size(); i++)
+      {
+         if (!IsSamePlatform(previous.get(i), FindPlatform(ids.get(i))))
+            changed->add(ids.get(i));
+      }
+   }
 }
 
 /**
@@ -136,6 +264,23 @@ const wchar_t LIBNXSRV_EXPORTABLE *ConfigDialectName(ConfigDialect dialect)
       default:
          return L"none";
    }
+}
+
+/**
+ * Get configuration dialect by name. Returns false if dialect is not known.
+ */
+bool LIBNXSRV_EXPORTABLE ParseConfigDialectName(const wchar_t *name, ConfigDialect *dialect)
+{
+   static const ConfigDialect dialects[] = { ConfigDialect::NONE, ConfigDialect::INDENT, ConfigDialect::JUNOS, ConfigDialect::ROUTEROS, ConfigDialect::FLAT };
+   for (size_t i = 0; i < sizeof(dialects) / sizeof(dialects[0]); i++)
+   {
+      if (!wcscmp(ConfigDialectName(dialects[i]), name))
+      {
+         *dialect = dialects[i];
+         return true;
+      }
+   }
+   return false;
 }
 
 /**

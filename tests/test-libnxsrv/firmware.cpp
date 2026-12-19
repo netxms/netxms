@@ -251,6 +251,73 @@ void TestFirmwareVersions(const char *vectorFile)
    AssertNull(FindFirmwarePlatform(L""));
    EndTest();
 
+   StartTest(L"Firmware versions - imported platforms");
+   int builtInCount = GetFirmwarePlatforms().size();
+   const FirmwarePlatform *builtInJunos = FindFirmwarePlatform(L"junos");
+
+   // New platform is added, platform with ID of built-in one replaces it
+   StructArray<FirmwarePlatform> imported;
+   FirmwarePlatform p = { L"test-os", L"test-vendor", L"Test OS", FirmwareVersionScheme::SEMVER, ConfigDialect::FLAT };
+   imported.add(p);
+   p = { L"junos", L"juniper", L"Junos OS (imported)", FirmwareVersionScheme::JUNOS, ConfigDialect::JUNOS };
+   imported.add(p);
+   StringSet changed;
+   SetImportedFirmwarePlatforms(imported, &changed);
+   AssertEquals(changed.size(), 2);
+   AssertTrue(changed.contains(L"test-os"));
+   AssertTrue(changed.contains(L"junos"));
+   const FirmwarePlatform *testOs = FindFirmwarePlatform(L"test-os");
+   AssertNotNull(testOs);
+   AssertEquals(testOs->vendor, L"test-vendor");
+   AssertEquals(testOs->name, L"Test OS");
+   AssertTrue(testOs->scheme == FirmwareVersionScheme::SEMVER);
+   AssertTrue(testOs->configDialect == ConfigDialect::FLAT);
+   AssertEquals(FindFirmwarePlatform(L"junos")->name, L"Junos OS (imported)");
+   StructArray<FirmwarePlatform> all = GetFirmwarePlatforms();
+   AssertEquals(all.size(), builtInCount + 1);
+   for(int i = 1; i < all.size(); i++)
+      AssertTrue(wcscmp(all.get(i - 1)->id, all.get(i)->id) < 0);
+
+   // Same definitions again change nothing and reuse the stored entries
+   changed.clear();
+   SetImportedFirmwarePlatforms(imported, &changed);
+   AssertEquals(changed.size(), 0);
+   AssertTrue(FindFirmwarePlatform(L"test-os") == testOs);
+
+   // Definitions that are not imported anymore are removed; returned definitions stay valid
+   imported.clear();
+   p = { L"test-os", L"test-vendor", L"Test OS", FirmwareVersionScheme::INTDOT, ConfigDialect::FLAT };
+   imported.add(p);
+   changed.clear();
+   SetImportedFirmwarePlatforms(imported, &changed);
+   AssertEquals(changed.size(), 2);
+   AssertTrue(FindFirmwarePlatform(L"test-os")->scheme == FirmwareVersionScheme::INTDOT);
+   AssertTrue(FindFirmwarePlatform(L"junos") == builtInJunos);
+   AssertTrue(testOs->scheme == FirmwareVersionScheme::SEMVER);
+   AssertEquals(testOs->name, L"Test OS");
+
+   // Imported definition identical to built-in one is not a change
+   imported.clear();
+   imported.add(*builtInJunos);
+   changed.clear();
+   SetImportedFirmwarePlatforms(imported, &changed);
+   AssertEquals(changed.size(), 1);
+   AssertTrue(changed.contains(L"test-os"));
+   AssertNull(FindFirmwarePlatform(L"test-os"));
+
+   SetImportedFirmwarePlatforms(StructArray<FirmwarePlatform>(), nullptr);
+   AssertEquals(GetFirmwarePlatforms().size(), builtInCount);
+   AssertTrue(FindFirmwarePlatform(L"junos") == builtInJunos);
+
+   ConfigDialect dialect;
+   AssertTrue(ParseConfigDialectName(L"routeros", &dialect));
+   AssertTrue(dialect == ConfigDialect::ROUTEROS);
+   AssertTrue(ParseConfigDialectName(L"none", &dialect));
+   AssertTrue(dialect == ConfigDialect::NONE);
+   AssertFalse(ParseConfigDialectName(L"Junos", &dialect));
+   AssertFalse(ParseConfigDialectName(L"", &dialect));
+   EndTest();
+
    StartTest(L"Firmware versions - normalizer output buffer");
    wchar_t version[VERSION_BUFFER_SIZE];
    bool evolved;

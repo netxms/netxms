@@ -78,12 +78,14 @@ struct AdvisoryPlatform
    MutableString schemeName;
    MutableString configDialectName;
    FirmwareVersionScheme scheme;
+   ConfigDialect configDialect;   // NONE if dialect is not given or is not known to this server
    bool enabled;
    json_t *json;
 
    AdvisoryPlatform()
    {
       scheme = FirmwareVersionScheme::EXACT;
+      configDialect = ConfigDialect::NONE;
       enabled = false;
       json = nullptr;
    }
@@ -314,6 +316,7 @@ public:
    AdvisoryRuleOrigin getOrigin() const { return m_origin; }
    bool isLocal() const { return m_origin != AdvisoryRuleOrigin::BUNDLE; }   // Stored on this server, used in place of bundle rule with the same ID
    bool isSupported() const { return m_condition != nullptr; }
+   bool checkPlatforms(StringBuffer *error) const { return m_condition->checkPlatforms(error); }   // Only for supported rule
    const wchar_t *getConditionError() const { return m_conditionError; }
    json_t *getJson() const { return m_json; }
    const BYTE *getDigest() const { return m_digest; }

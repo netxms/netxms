@@ -62,7 +62,8 @@ enum class AssessmentReason
    SCRIPT_NO_RESULT = 9,            // Script returned null
    SCRIPT_TIMEOUT = 10,             // Script execution was stopped on timeout
    NO_RULE = 11,                    // Vulnerability depends on feature or configuration of the device and there is no rule to check that
-   RULE_NOT_SUPPORTED = 12          // Advisory rule has condition that this server cannot evaluate
+   RULE_NOT_SUPPORTED = 12,         // Advisory rule has condition that this server cannot evaluate
+   UNKNOWN_PLATFORM = 13            // Firmware platform named in condition is not known to the server, so versions cannot be compared
 };
 
 /**
@@ -238,6 +239,14 @@ public:
    virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const = 0;
 
    /**
+    * Check that firmware platforms the condition refers to are known to the server and that versions are valid for
+    * their version schemes. Parsing accepts any platform ID, so that stored definitions are loaded whatever platforms
+    * are known at that moment (platforms of advisory data come and go with imports); definitions made by users are
+    * checked with this method before they are accepted.
+    */
+   virtual bool checkPlatforms(StringBuffer *error) const { return true; }
+
+   /**
     * Parse condition definition. Leaf "nxsl" is accepted only if scripts are allowed: definitions that come from
     * signed bundles cannot refer to executable code.
     */
@@ -254,6 +263,12 @@ public:
    virtual ~AssessmentSelection() { }
 
    virtual bool matches(const AssessmentSubject& subject) const = 0;
+
+   /**
+    * Check that firmware platforms the selection refers to are known to the server (see
+    * AssessmentCondition::checkPlatforms)
+    */
+   virtual bool checkPlatforms(StringBuffer *error) const { return true; }
 
    static AssessmentSelection *parse(json_t *definition, StringBuffer *error);
 };
@@ -296,6 +311,7 @@ public:
 
    bool isApplicable(const AssessmentSubject& subject) const { return (m_appliesTo == nullptr) || m_appliesTo->matches(subject); }
    ConditionOutcome check(const AssessmentSubject& subject, json_t *evidence) const { return m_check->evaluate(subject, evidence); }
+   bool checkPlatforms(StringBuffer *error) const { return ((m_appliesTo == nullptr) || m_appliesTo->checkPlatforms(error)) && m_check->checkPlatforms(error); }
 
    static PolicyDefinition *parse(json_t *definition, StringBuffer *error);
 };

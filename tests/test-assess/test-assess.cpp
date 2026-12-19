@@ -279,6 +279,45 @@ static void TestPolicies(json_t *root)
 
    EndTest();
 
+   StartTest(L"Check of referenced firmware platforms");
+
+   vectors = json_object_get(root, "platformChecks");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      StringBuffer error;
+      bool parsed, valid = false;
+      if (json_object_get(vector, "condition") != nullptr)
+      {
+         AssessmentCondition *condition = AssessmentCondition::parse(json_object_get(vector, "condition"), true, &error);
+         parsed = (condition != nullptr);
+         valid = parsed && condition->checkPlatforms(&error);
+         delete condition;
+      }
+      else if (json_object_get(vector, "selection") != nullptr)
+      {
+         AssessmentSelection *selection = AssessmentSelection::parse(json_object_get(vector, "selection"), &error);
+         parsed = (selection != nullptr);
+         valid = parsed && selection->checkPlatforms(&error);
+         delete selection;
+      }
+      else
+      {
+         PolicyDefinition *policy = PolicyDefinition::parse(json_object_get(vector, "policy"), &error);
+         parsed = (policy != nullptr);
+         valid = parsed && policy->checkPlatforms(&error);
+         delete policy;
+      }
+      if (!parsed)
+         FailVector(L"Platform check", i, vector, StringBuffer(L"definition rejected by parser: ").append(error));
+      if (valid != json_is_true(json_object_get(vector, "valid")))
+         FailVector(L"Platform check", i, vector, valid ? L"check passed" : StringBuffer(L"check failed: ").append(error).cstr());
+      if (!valid && error.isEmpty())
+         FailVector(L"Platform check", i, vector, L"no error message");
+   }
+
+   EndTest();
+
    StartTest(L"Policy definitions");
 
    vectors = json_object_get(root, "policies");
@@ -1693,8 +1732,7 @@ static void TestIngestSources(json_t *root)
    AssertTrue(builtIn.getProductCount() > 0);
 
    // Every platform of the registry is in the bundle, and the server takes all of them with their vendors
-   size_t platformCount;
-   GetFirmwarePlatforms(&platformCount);
+   size_t platformCount = GetFirmwarePlatforms().size();
    std::string vendorRecords = builtIn.getVendorRecords();
    std::string platformRecords = builtIn.getPlatformRecords();
    ByteStream vendorContent(0), platformContent(0), noRecords(0);

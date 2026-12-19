@@ -70,6 +70,8 @@ const char *AssessmentReasonName(AssessmentReason reason)
          return "no-rule";
       case AssessmentReason::RULE_NOT_SUPPORTED:
          return "rule-not-supported";
+      case AssessmentReason::UNKNOWN_PLATFORM:
+         return "unknown-platform";
       default:
          return "none";
    }
@@ -99,6 +101,14 @@ public:
    }
 
    void add(AssessmentCondition *c) { m_children.add(c); }
+
+   virtual bool checkPlatforms(StringBuffer *error) const override
+   {
+      for(int i = 0; i < m_children.size(); i++)
+         if (!m_children.get(i)->checkPlatforms(error))
+            return false;
+      return true;
+   }
 
    virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const override
    {
@@ -137,6 +147,8 @@ private:
 public:
    NotCondition(AssessmentCondition *child) { m_child = child; }
    virtual ~NotCondition() { delete m_child; }
+
+   virtual bool checkPlatforms(StringBuffer *error) const override { return m_child->checkPlatforms(error); }
 
    virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const override
    {
@@ -203,41 +215,44 @@ static bool ParseOperation(json_t *leaf, ConditionOperation *op)
 }
 
 /**
- * Leaf condition "firmware": comparison of object's firmware version on given platform with version from condition
+ * Leaf condition "firmware": comparison of object's firmware version on given platform with version from condition.
+ * Platform is looked up in the registry on every evaluation, because platforms of advisory data can be added,
+ * changed or removed by an import after the condition was parsed.
  */
 class FirmwareCondition : public AssessmentCondition
 {
 private:
-   const FirmwarePlatform *m_platform;
+   String m_platformId;
    ConditionOperation m_op;
-   MutableString m_version;
+   String m_version;
 
-   ConditionOutcome compare(const wchar_t *version) const;
+   bool isComparison() const { return (m_op != ConditionOperation::EXISTS) && (m_op != ConditionOperation::ABSENT); }
+   ConditionOutcome compare(FirmwareVersionScheme scheme, const wchar_t *version) const;
 
 public:
-   FirmwareCondition(const FirmwarePlatform *platform, ConditionOperation op, const String& version) : m_version(version)
+   FirmwareCondition(const String& platformId, ConditionOperation op, const String& version) : m_platformId(platformId), m_version(version)
    {
-      m_platform = platform;
       m_op = op;
    }
 
    virtual ConditionOutcome evaluate(const AssessmentSubject& subject, json_t *evidence) const override;
+   virtual bool checkPlatforms(StringBuffer *error) const override;
 };
 
 /**
  * Compare firmware version of the object with version from condition
  */
-ConditionOutcome FirmwareCondition::compare(const wchar_t *version) const
+ConditionOutcome FirmwareCondition::compare(FirmwareVersionScheme scheme, const wchar_t *version) const
 {
    ConditionOutcome notComparable(ConditionResult::UNKNOWN, AssessmentReason::VERSION_NOT_COMPARABLE);
-   if (!IsValidFirmwareVersion(m_platform->scheme, version))
+   if (!IsValidFirmwareVersion(scheme, version) || !IsValidFirmwareVersion(scheme, m_version))
       return notComparable;
 
    // Scheme without ordering reports different versions as incomparable, but they are still not equal
-   if ((m_platform->scheme == FirmwareVersionScheme::EXACT) && ((m_op == ConditionOperation::EQ) || (m_op == ConditionOperation::NE)))
+   if ((scheme == FirmwareVersionScheme::EXACT) && ((m_op == ConditionOperation::EQ) || (m_op == ConditionOperation::NE)))
       return ToOutcome((wcscmp(version, m_version) == 0) == (m_op == ConditionOperation::EQ));
 
-   FirmwareVersionOrder order = CompareFirmwareVersions(m_platform->scheme, version, m_version);
+   FirmwareVersionOrder order = CompareFirmwareVersions(scheme, version, m_version);
    if (order == FirmwareVersionOrder::INCOMPARABLE)
       return notComparable;
 
@@ -264,24 +279,25 @@ ConditionOutcome FirmwareCondition::compare(const wchar_t *version) const
  */
 ConditionOutcome FirmwareCondition::evaluate(const AssessmentSubject& subject, json_t *evidence) const
 {
+   const FirmwarePlatform *platform = isComparison() ? FindFirmwarePlatform(m_platformId) : nullptr;
    StructArray<FirmwareInfo> firmware = subject.getFirmware();
    int count = 0;
    bool failed = false, unknown = false;
    for(int i = 0; i < firmware.size(); i++)
    {
       const FirmwareInfo *fw = firmware.get(i);
-      if (wcscmp(fw->platform, m_platform->id) != 0)
+      if (wcscmp(fw->platform, m_platformId) != 0)
          continue;
       count++;
 
       json_t *e = json_object();
       json_object_set_new(e, "type", json_string("firmware"));
-      json_object_set_new(e, "platform", json_string_w(m_platform->id));
+      json_object_set_new(e, "platform", json_string_w(m_platformId));
       json_object_set_new(e, "componentIndex", json_integer(fw->componentIndex));
       json_object_set_new(e, "version", json_string_w(fw->version));
-      if ((m_op != ConditionOperation::EXISTS) && (m_op != ConditionOperation::ABSENT))
+      if (isComparison())
       {
-         ConditionOutcome o = compare(fw->version);
+         ConditionOutcome o = (platform != nullptr) ? compare(platform->scheme, fw->version) : ConditionOutcome(ConditionResult::UNKNOWN, AssessmentReason::UNKNOWN_PLATFORM);
          if (o.result == ConditionResult::NOT_MET)
             failed = true;
          else if (o.result == ConditionResult::UNKNOWN)
@@ -301,17 +317,36 @@ ConditionOutcome FirmwareCondition::evaluate(const AssessmentSubject& subject, j
    else if (failed)
       outcome = ConditionOutcome(ConditionResult::NOT_MET);
    else if (unknown)
-      outcome = ConditionOutcome(ConditionResult::UNKNOWN, AssessmentReason::VERSION_NOT_COMPARABLE);
+      outcome = ConditionOutcome(ConditionResult::UNKNOWN, (platform != nullptr) ? AssessmentReason::VERSION_NOT_COMPARABLE : AssessmentReason::UNKNOWN_PLATFORM);
 
    if (count == 0)
    {
       json_t *e = json_object();
       json_object_set_new(e, "type", json_string("firmware"));
-      json_object_set_new(e, "platform", json_string_w(m_platform->id));
+      json_object_set_new(e, "platform", json_string_w(m_platformId));
       json_object_set_new(e, "result", json_string(ConditionResultName(outcome.result)));
       json_array_append_new(evidence, e);
    }
    return outcome;
+}
+
+/**
+ * Check that platform is known and version is valid for its version scheme
+ */
+bool FirmwareCondition::checkPlatforms(StringBuffer *error) const
+{
+   const FirmwarePlatform *platform = FindFirmwarePlatform(m_platformId);
+   if (platform == nullptr)
+   {
+      error->appendFormattedString(L"unknown firmware platform \"%s\"", m_platformId.cstr());
+      return false;
+   }
+   if (isComparison() && !IsValidFirmwareVersion(platform->scheme, m_version))
+   {
+      error->appendFormattedString(L"\"%s\" is not a valid version for firmware platform \"%s\"", m_version.cstr(), m_platformId.cstr());
+      return false;
+   }
+   return true;
 }
 
 /**
@@ -678,11 +713,11 @@ static AssessmentCondition *ParseFirmwareCondition(json_t *leaf, StringBuffer *e
       return nullptr;
    }
 
+   // Platform is not looked up here: see AssessmentCondition::checkPlatforms
    String platformId = json_object_get_string(leaf, "platform", L"");
-   const FirmwarePlatform *platform = FindFirmwarePlatform(platformId);
-   if (platform == nullptr)
+   if (platformId.isEmpty() || (platformId.length() >= 64))
    {
-      error->appendFormattedString(L"unknown firmware platform \"%s\"", platformId.cstr());
+      error->append(L"missing or invalid firmware platform in \"firmware\" condition");
       return nullptr;
    }
 
@@ -694,13 +729,13 @@ static AssessmentCondition *ParseFirmwareCondition(json_t *leaf, StringBuffer *e
    }
 
    String version = json_object_get_string(leaf, "version", L"");
-   if ((op != ConditionOperation::EXISTS) && (op != ConditionOperation::ABSENT) && !IsValidFirmwareVersion(platform->scheme, version))
+   if ((op != ConditionOperation::EXISTS) && (op != ConditionOperation::ABSENT) && version.isEmpty())
    {
-      error->appendFormattedString(L"\"%s\" is not a valid version for firmware platform \"%s\"", version.cstr(), platformId.cstr());
+      error->append(L"missing version in \"firmware\" condition");
       return nullptr;
    }
 
-   return new FirmwareCondition(platform, op, version);
+   return new FirmwareCondition(platformId, op, version);
 }
 
 /**

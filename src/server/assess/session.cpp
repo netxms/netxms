@@ -533,6 +533,8 @@ static void EvaluatePolicy(const NXCPMessage& request, NXCPMessage *response, Cl
    StringBuffer error;
    unique_ptr<PolicyDefinition> definition(PolicyDefinition::parse(definitionJson, &error));
    json_decref(definitionJson);
+   if ((definition != nullptr) && !definition->checkPlatforms(&error))
+      definition.reset();
 
    unique_ptr<AssessmentSelection> selection;
    if ((definition != nullptr) && request.isFieldExist(VID_SELECTION))
@@ -542,7 +544,7 @@ static void EvaluatePolicy(const NXCPMessage& request, NXCPMessage *response, Cl
          return;
       selection.reset(AssessmentSelection::parse(selectionJson, &error));
       json_decref(selectionJson);
-      if (selection == nullptr)
+      if ((selection == nullptr) || !selection->checkPlatforms(&error))
          definition.reset();
    }
 
