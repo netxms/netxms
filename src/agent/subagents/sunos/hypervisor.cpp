@@ -283,3 +283,25 @@ LONG H_HypervisorVersion(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abs
 #endif
    return SYSINFO_RC_UNSUPPORTED;
 }
+
+#ifdef __sparc
+
+/**
+ * Handler for Hardware.System.MachineId parameter (UUID of logical domain)
+ */
+LONG H_MachineId(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   if (!IsLogicalDomain(true))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   uuid_t domainId;
+   if (v12n_domain_uuid(domainId) != 0)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("H_MachineId: v12n_domain_uuid failed (%s)"), _tcserror(errno));
+      return SYSINFO_RC_ERROR;
+   }
+   uuid(domainId).toString(value);
+   return SYSINFO_RC_SUCCESS;
+}
+
+#endif

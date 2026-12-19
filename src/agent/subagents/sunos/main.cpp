@@ -56,6 +56,16 @@ LONG H_UserSessionTable(const TCHAR *param, const TCHAR *arg, Table *value, Abst
 uint32_t H_ServiceControl(const shared_ptr<ActionExecutionContext>& context);
 uint32_t H_SystemShutdown(const shared_ptr<ActionExecutionContext>& context);
 uint32_t H_UninstallProduct(const shared_ptr<ActionExecutionContext>& context);
+LONG H_NetworkAdaptersTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_StorageDevicesTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
+#ifdef __sparc
+LONG H_BIOSInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_MachineId(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_MemoryDevicesList(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_MemoryDevicesTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
+LONG H_ProcessorsList(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_ProcessorsTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
+#endif
 LONG H_CPUCount(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
 LONG H_CpuInstanceList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session);
 LONG H_CPUUsage(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
@@ -252,6 +262,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("FileSystem.UsedPerc(*)"), H_DiskInfo, (TCHAR*)DISK_USED_PERC, DCI_DT_FLOAT, DCIDESC_FS_USEDPERC },
 
 #ifdef __sparc
+   { _T("Hardware.System.MachineId"), H_MachineId, nullptr, DCI_DT_STRING, DCIDESC_HARDWARE_SYSTEM_MACHINEID },
    { _T("Hardware.System.Manufacturer"), H_SystemHardwareInfo, _T("M"), DCI_DT_STRING, DCIDESC_HARDWARE_SYSTEM_MANUFACTURER },
    { _T("Hardware.System.Product"), H_SystemHardwareInfo, _T("P"), DCI_DT_STRING, DCIDESC_HARDWARE_SYSTEM_PRODUCT },
 #else
@@ -346,7 +357,10 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    {_T("Process.VMSize(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_VMSIZE, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_VMSIZE },
    {_T("Process.WkSet(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_RSS, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_WKSET },
 
-#ifndef __sparc
+#ifdef __sparc
+   { _T("System.BIOS.Date"), H_BIOSInfo, _T("D"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_DATE },
+   { _T("System.BIOS.Version"), H_BIOSInfo, _T("V"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VERSION },
+#else
    { _T("System.BIOS.Date"), SMBIOS_ParameterHandler, _T("BD"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_DATE },
    { _T("System.BIOS.Vendor"), SMBIOS_ParameterHandler, _T("Bv"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VENDOR },
    { _T("System.BIOS.Version"), SMBIOS_ParameterHandler, _T("BV"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VERSION },
@@ -494,7 +508,10 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 static NETXMS_SUBAGENT_LIST m_lists[] =
 {
    { _T("FileSystem.MountPoints"), H_MountPoints, nullptr, _T("List of file system mount points") },
-#ifndef __sparc
+#ifdef __sparc
+   { _T("Hardware.MemoryDevices"), H_MemoryDevicesList, nullptr, _T("List of memory devices") },
+   { _T("Hardware.Processors"), H_ProcessorsList, nullptr, _T("List of processors") },
+#else
    { _T("Hardware.Batteries"), SMBIOS_ListHandler, _T("B"), _T("List of hardware batteries") },
    { _T("Hardware.MemoryDevices"), SMBIOS_ListHandler, _T("M"), _T("List of memory devices") },
    { _T("Hardware.Processors"), SMBIOS_ListHandler, _T("P"), _T("List of processors") },
@@ -519,11 +536,16 @@ static NETXMS_SUBAGENT_LIST m_lists[] =
 static NETXMS_SUBAGENT_TABLE m_tables[] =
 {
    { _T("FileSystem.Volumes"), H_FileSystems, nullptr, _T("MOUNTPOINT"), DCTDESC_FILESYSTEM_VOLUMES },
-#ifndef __sparc
+#ifdef __sparc
+   { _T("Hardware.MemoryDevices"), H_MemoryDevicesTable, nullptr, _T("HANDLE"), DCTDESC_HARDWARE_MEMORY_DEVICES },
+   { _T("Hardware.Processors"), H_ProcessorsTable, nullptr, _T("HANDLE"), DCTDESC_HARDWARE_PROCESSORS },
+#else
    { _T("Hardware.Batteries"), SMBIOS_TableHandler, _T("B"), _T("HANDLE"), DCTDESC_HARDWARE_BATTERIES },
    { _T("Hardware.MemoryDevices"), SMBIOS_TableHandler, _T("M"), _T("HANDLE"), DCTDESC_HARDWARE_MEMORY_DEVICES },
    { _T("Hardware.Processors"), SMBIOS_TableHandler, _T("P"), _T("HANDLE"), DCTDESC_HARDWARE_PROCESSORS },
 #endif
+   { _T("Hardware.NetworkAdapters"), H_NetworkAdaptersTable, nullptr, _T("INDEX"), DCTDESC_HARDWARE_NETWORK_ADAPTERS },
+   { _T("Hardware.StorageDevices"), H_StorageDevicesTable, nullptr, _T("NUMBER"), DCTDESC_HARDWARE_STORAGE_DEVICES },
    { _T("Net.Interfaces"), H_NetIfTable, nullptr, _T("INDEX"), DCTDESC_NETWORK_INTERFACES },
    { _T("Net.IP.Neighbors"), H_NetIpNeighborsTable, nullptr, _T("IP_ADDRESS"), DCTDESC_NET_IP_NEIGHBORS },
    { _T("System.ActiveUserSessions"), H_UserSessionTable, nullptr, _T("ID"), DCTDESC_SYSTEM_ACTIVE_USER_SESSIONS },
