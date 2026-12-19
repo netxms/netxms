@@ -342,6 +342,7 @@ static inline bool IsVariableSlotUser(int16_t opCode)
 {
    switch(opCode)
    {
+      case OPCODE_BIND:
       case OPCODE_CONCAT_VAR:
       case OPCODE_DEC:
       case OPCODE_DECP:
@@ -356,33 +357,65 @@ static inline bool IsVariableSlotUser(int16_t opCode)
 }
 
 /**
- * Assign variable slots to instructions that access variables by name
+ * Check if given name is a name of function argument given by position ($1, $2, ...)
+ */
+static inline bool IsPositionalArgumentName(const NXSL_Identifier *name)
+{
+   if ((name->length < 2) || (name->value[0] != '$'))
+      return false;
+   for(int i = 1; i < name->length; i++)
+      if ((name->value[i] < '0') || (name->value[i] > '9'))
+         return false;
+   return true;
+}
+
+/**
+ * Mark BIND instructions at the start of function body
+ */
+static void MarkParameterBindings(StructArray<NXSL_Instruction> *instructionSet, uint32_t start, uint32_t end)
+{
+   for(uint32_t i = start; (i < end) && (instructionSet->get(i)->m_opCode == OPCODE_BIND); i++)
+      instructionSet->get(i)->m_stackItems = 1;
+}
+
+/**
+ * Assign variable slots to instructions that access variables by name and mark BIND instructions
+ * of functions where arguments can be bound to parameters by function call
  */
 uint32_t NXSLAssignVariableSlots(StructArray<NXSL_Instruction> *instructionSet, const IntegerArray<uint32_t>& functionBounds)
 {
    std::map<std::string, uint16_t> topLevelScope, functionScope;
    uint32_t slotCount = 1;
    int boundIndex = 0;  // Position of start address of current or next function body in function bounds list
+   bool bindByCall = true;    // True if arguments of current function can be bound to parameters by function call
    for(int i = 0; i < instructionSet->size(); i++)
    {
       while((boundIndex + 1 < functionBounds.size()) && (static_cast<uint32_t>(i) >= functionBounds.get(boundIndex + 1)))
       {
+         if (bindByCall)
+            MarkParameterBindings(instructionSet, functionBounds.get(boundIndex), functionBounds.get(boundIndex + 1));
          boundIndex += 2;
          functionScope.clear();
+         bindByCall = true;
       }
 
       NXSL_Instruction *instr = instructionSet->get(i);
+      bool insideFunction = (boundIndex + 1 < functionBounds.size()) && (static_cast<uint32_t>(i) >= functionBounds.get(boundIndex));
+      if (insideFunction && (instr->getOperandType() == OP_TYPE_IDENTIFIER) && IsPositionalArgumentName(instr->m_operand.m_identifier))
+         bindByCall = false;
+
       if (!IsVariableSlotUser(instr->m_opCode))
       {
          instr->m_slot = 0;
          continue;
       }
 
-      bool insideFunction = (boundIndex + 1 < functionBounds.size()) && (static_cast<uint32_t>(i) >= functionBounds.get(boundIndex));
       std::map<std::string, uint16_t>& scope = insideFunction ? functionScope : topLevelScope;
 
       std::string key(instr->m_operand.m_identifier->value, instr->m_operand.m_identifier->length);
       auto it = scope.find(key);
+      if ((instr->m_opCode == OPCODE_BIND) && ((it != scope.end()) || (key[0] == '$')))
+         bindByCall = false;  // Another parameter with same name, or name that can be a name of variable created for named argument
       if (it != scope.end())
       {
          instr->m_slot = it->second;
@@ -400,6 +433,8 @@ uint32_t NXSLAssignVariableSlots(StructArray<NXSL_Instruction> *instructionSet, 
          instr->m_slot = 0;   // Too many names in one scope, variable will be searched by name on each access
       }
    }
+   if (bindByCall && (boundIndex + 1 < functionBounds.size()))
+      MarkParameterBindings(instructionSet, functionBounds.get(boundIndex), functionBounds.get(boundIndex + 1));
    return slotCount;
 }
 

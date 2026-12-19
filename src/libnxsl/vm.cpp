@@ -1775,8 +1775,7 @@ void NXSL_VM::execute()
             }
             break;
          case OPCODE_CALL:
-            dwNext = cp->m_operand.m_addr;
-            callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
+            dwNext = callFunction(cp->m_operand.m_addr, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
             if (cp->m_stackItems > 0)
                m_argvIndex--;
             break;
@@ -1800,8 +1799,7 @@ void NXSL_VM::execute()
                   cp->m_opCode = OPCODE_CALL;
                   cp->m_operand.m_addr = addr;
 
-                  dwNext = addr;
-                  callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
+                  dwNext = callFunction(addr, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
                }
                else
                {
@@ -1872,8 +1870,7 @@ void NXSL_VM::execute()
                      uint32_t addr = getFunctionAddress(pValue->getValueAsMBString());
                      if (addr != INVALID_ADDRESS)
                      {
-                        dwNext = addr;
-                        callFunction((cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
+                        dwNext = callFunction(addr, (cp->m_stackItems > 0) ? cp->m_stackItems + m_spreadCounts[m_argvIndex] : 0);
                      }
                      else
                      {
@@ -3403,9 +3400,71 @@ bool NXSL_VM::callExternalFunction(const NXSL_ExtFunction *function, int stackIt
 }
 
 /**
- * Call function at given address
+ * Create local variable for function parameter with given value and save it in variable slot of BIND instruction
+ * of that parameter. Slot is left empty if there is a constant with same name, because that constant is what
+ * should be found by that name.
  */
-void NXSL_VM::callFunction(int nArgCount)
+inline void NXSL_VM::bindParameter(const NXSL_Instruction *instruction, NXSL_Value *value)
+{
+   NXSL_Variable *var = m_localVariables->create(*instruction->m_operand.m_identifier, value);
+   if ((m_constants == nullptr) || (m_constants->find(*instruction->m_operand.m_identifier) == nullptr))
+      m_localVariables->setSlot(instruction->m_slot, var);
+}
+
+/**
+ * Bind arguments of function call to parameters of function that starts at given address with BIND instructions
+ * marked by compiler. Local variable is created for each parameter and saved in variable slot of its BIND instruction
+ * (same slot is used by all instructions of the function that use that name). Variables for arguments given by
+ * position ($1, $2, ...) are not created, because compiler marks BIND instructions only if function does not use
+ * such names. Returns address of first instruction after BIND instructions.
+ */
+uint32_t NXSL_VM::bindArguments(uint32_t addr, int argumentCount)
+{
+   const uint32_t codeSize = static_cast<uint32_t>(m_instructionSet.size());
+   const NXSL_Instruction *parameters = m_instructionSet.getBuffer() + addr;
+   int parameterCount = 1;
+   while((addr + parameterCount < codeSize) && (parameters[parameterCount].m_opCode == OPCODE_BIND))
+      parameterCount++;
+
+   for(int i = argumentCount; i > 0; i--)
+   {
+      NXSL_Value *value = m_dataStack.pop();
+      if (value == nullptr)
+      {
+         error(NXSL_ERR_DATA_STACK_UNDERFLOW);
+         return addr;
+      }
+
+      if (value->getName() != nullptr)
+      {
+         // Named argument
+         char varName[MAX_IDENTIFIER_LENGTH];
+         varName[0] = '$';
+         strlcpy(&varName[1], value->getName(), MAX_IDENTIFIER_LENGTH - 1);
+         m_localVariables->create(varName, createValueRef(value));
+      }
+
+      if (i <= parameterCount)
+         bindParameter(&parameters[i - 1], value);
+      else
+         destroyValue(value);
+   }
+
+   // Parameters without arguments
+   for(int i = argumentCount; i < parameterCount; i++)
+      bindParameter(&parameters[i], createValue());
+
+   return addr + parameterCount;
+}
+
+/**
+ * Call function at given address. Returns address of first instruction of the function to be executed.
+ *
+ * If function starts with BIND instruction marked by compiler, arguments are bound to parameters here and BIND
+ * instructions are skipped. For other functions, variables are created for arguments given by position
+ * ($1, $2, ...), and parameters are set from them by BIND instructions.
+ */
+uint32_t NXSL_VM::callFunction(uint32_t addr, int nArgCount)
 {
    if (m_subLevel < CONTROL_STACK_LIMIT)
    {
@@ -3416,6 +3475,13 @@ void NXSL_VM::callFunction(int nArgCount)
       m_codeStack.push(m_expressionVariables);
       m_expressionVariables = nullptr;
       m_nBindPos = 1;
+
+      if (addr < static_cast<uint32_t>(m_instructionSet.size()))
+      {
+         const NXSL_Instruction *entry = m_instructionSet.getBuffer() + addr;
+         if ((entry->m_opCode == OPCODE_BIND) && (entry->m_stackItems != 0))
+            return bindArguments(addr, nArgCount);
+      }
 
       // Bind arguments
       for(int i = nArgCount; i > 0; i--)
@@ -3444,6 +3510,7 @@ void NXSL_VM::callFunction(int nArgCount)
    {
       error(NXSL_ERR_CONTROL_STACK_OVERFLOW);
    }
+   return addr;
 }
 
 /**

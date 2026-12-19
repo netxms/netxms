@@ -141,6 +141,149 @@ for(i = 0; i < 3; i++)
 }
 assert(shared == "global");
 
+// Parameters are separate from variables of the caller
+function scale(value, factor)
+{
+	value = value * factor;
+	factor++;
+	return value + factor;
+}
+x = 5;
+y = 2;
+assert(scale(x, y) == 13);
+assert(scale(x, y) == 13);
+assert(x == 5);
+assert(y == 2);
+assert(value == null);
+assert(factor == null);
+
+function countdown(n, text)
+{
+	if (n == 0)
+		return text;
+	text ..= n;
+	return countdown(n - 1, text);
+}
+assert(countdown(5, "") == "54321");
+assert(countdown(3, ">") == ">321");
+
+// Less or more arguments than parameters
+function optional(a, b)
+{
+	return (b == null) ? a : a + b;
+}
+assert(optional(1) == 1);
+assert(optional(1, 2) == 3);
+assert(optional(1, 2, 3) == 3);
+
+function noParameters()
+{
+	return 7;
+}
+assert(noParameters() == 7);
+assert(noParameters(1, 2) == 7);
+
+// Array or hash map changed through parameter is not changed for the caller
+function addElement(list, element)
+{
+	list.append(element);
+	return list.size;
+}
+numbers = [1, 2, 3];
+assert(addElement(numbers, 4) == 4);
+assert(numbers.size == 3);
+assert(addElement([1], 2) == 2);
+
+function setKey(map, key)
+{
+	map[key] = 1;
+	return map.size;
+}
+keys = %{ "a": 1 };
+assert(setKey(keys, "b") == 2);
+assert(keys.size == 1);
+
+function changeFirst(list)
+{
+	list[0] = "changed";
+	return list[0];
+}
+function passOn(list)
+{
+	r = changeFirst(list);
+	return r .. "/" .. list[0];
+}
+assert(passOn(["original"]) == "changed/original");
+
+// Parameters and arguments given by position in same function
+function positional(a, b)
+{
+	$1 = $1 + 10;
+	return a .. "/" .. $1 .. "/" .. b .. "/" .. $2;
+}
+assert(positional(1, 2) == "1/11/2/2");
+assert(positional(1, 2) == "1/11/2/2");
+
+function secondArgument()
+{
+	return $2;
+}
+assert(secondArgument(1, 2) == 2);
+
+// Parameter with same name as constant, global variable, or another parameter
+function constantName(LIMIT)
+{
+	return LIMIT;
+}
+assert(constantName(3) == 10);
+
+function globalName(total)
+{
+	total ..= "?";
+	return total;
+}
+total = 42;
+assert(globalName("p") == "p?");
+assert(total == 42);
+
+function sameName(p, p)
+{
+	return p;
+}
+assert(sameName(1, 2) == 2);
+
+// Arguments passed by spread operator
+function join(a, b, c)
+{
+	return a .. b .. c;
+}
+values = [1, 2, 3];
+assert(join(...values) == "123");
+assert(join(0, ...[8, 9]) == "089");
+
+// Parameters, capture groups, and named arguments in same function
+function hasWord(text)
+{
+	if (text ~= "^([a-z]+) ")
+		return true;
+	return false;
+}
+assert(hasWord("hello world"));
+assert(!hasWord("HELLO"));
+
+function mixedArguments(a, b)
+{
+	return a .. "/" .. b .. "/" .. $first .. "/" .. $second;
+}
+assert(mixedArguments(first: 1, second: 2) == "1/2/1/2");
+
+function sameAsNamed(a)
+{
+	a ..= "!";
+	return a .. "/" .. $a;
+}
+assert(sameAsNamed(a: 4) == "4!/4");
+
 // Arguments by position and by name
 function arguments(first, second)
 {

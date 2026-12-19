@@ -257,6 +257,10 @@ struct NXSL_Instruction
  * functions are separate scopes: instructions that use same name within one scope get same slot, and slots are
  * numbered from 1 within each scope. Function bodies are given as list of start and end (first instruction
  * after the body) addresses, in order of their location in the code. Returns required size of variable slot array.
+ *
+ * BIND instructions at the start of function body are marked (stackItems set to 1) if function call can bind
+ * arguments to parameters without creating variables for arguments given by position ($1, $2, ...). This is the
+ * case if function does not use such names, and parameter names are different and do not start with $.
  */
 uint32_t NXSLAssignVariableSlots(StructArray<NXSL_Instruction> *instructionSet, const IntegerArray<uint32_t>& functionBounds);
 

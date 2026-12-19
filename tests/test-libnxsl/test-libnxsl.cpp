@@ -1522,8 +1522,9 @@ static void RunVariableSlotsTestVM(NXSL_VM *vm)
 }
 
 /**
- * Test variable slots: script loaded from compiled form (where location of function bodies is not known), and
- * imported script that needs more variable slots than script that imports it
+ * Test variable slots: script loaded from compiled form (where location of function bodies is not known),
+ * imported script that needs more variable slots than script that imports it, and function with parameters
+ * used as entry point
  */
 static void TestVariableSlots()
 {
@@ -1580,6 +1581,31 @@ static void TestVariableSlots()
    delete vm;
    delete importProgram;
    delete program;
+   EndTest();
+
+   // Parameters of function called by script are bound by the call, parameters of entry point are bound by BIND instructions
+   StartTest(_T("Variable slots - parameters of entry point"));
+   program = NXSLCompile("function main(a, b) { a++; return combine(a, b); }\nfunction combine(first, second) { first *= 10; return first + second; }\n", &env, &diag);
+   AssertNotNull(program);
+   vm = new NXSL_VM(new NXSL_Environment());
+   AssertTrue(vm->load(program));
+   delete program;
+   for(int32_t n = 1; n <= 3; n++)
+   {
+      NXSL_Value *args[2] = { vm->createValue(n), vm->createValue(n + 5) };
+      AssertTrue(vm->run(2, args));
+      AssertEquals(vm->getResult()->getValueAsInt32(), (n + 1) * 10 + n + 5);
+
+      args[0] = vm->createValue(n);
+      args[1] = vm->createValue(n + 7);
+      AssertTrue(vm->run(2, args, nullptr, nullptr, nullptr, "combine"));
+      AssertEquals(vm->getResult()->getValueAsInt32(), n * 10 + n + 7);
+
+      // Second parameter is not set
+      NXSL_Value *arg = vm->createValue(n);
+      AssertFalse(vm->run(1, &arg, nullptr, nullptr, nullptr, "combine"));
+   }
+   delete vm;
    EndTest();
 }
 

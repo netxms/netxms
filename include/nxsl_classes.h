@@ -1529,7 +1529,9 @@ protected:
 
    void execute();
    bool unwind();
-   void callFunction(int nArgCount);
+   uint32_t callFunction(uint32_t addr, int nArgCount);
+   void bindParameter(const NXSL_Instruction *instruction, NXSL_Value *value);
+   uint32_t bindArguments(uint32_t addr, int argumentCount);
    bool callExternalFunction(const NXSL_ExtFunction *function, int stackItems);
    uint32_t callSelector(const NXSL_Identifier& name, int numElements);
    void pushProperty(const NXSL_Identifier& name);
@@ -1747,9 +1749,10 @@ public:
 };
 
 /**
- * Inline implementation of NXSL_Variable::setValue
+ * Inline implementation of NXSL_Variable::setValue. Inlining is forced, because it is used for every assignment
+ * to variable, and compiler can stop inlining it into instruction execution loop when other code in same file changes.
  */
-inline void NXSL_Variable::setValue(NXSL_Value *value)
+__attribute__((always_inline)) inline void NXSL_Variable::setValue(NXSL_Value *value)
 {
    m_vm->destroyValue(m_value);
    if (value->isValidForVariableStorage())
