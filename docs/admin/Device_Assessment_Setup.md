@@ -78,6 +78,20 @@ The file is read by the server process, so give an absolute path on the server
 that the server can read. In the management client the bundle is uploaded from
 the local machine: Configuration, "Assessment bundles".
 
+From another machine, for example in a scheduled job, the bundle can be uploaded
+over the web API (request body up to 10 MB), with the token of a user that has the
+right "manage compliance policies":
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" \
+   --data-binary @full.nxab http://<server>:8000/v1/assessment-bundles
+```
+
+Response code 201 means the bundle was imported, 409 that it was rejected (the
+reason and the import report are in the response) and 400 that the file is not a
+bundle signed with a trusted key. Keys, advisory rules and compliance policies can
+be managed over the web API as well; see `openapi.yaml`.
+
 The tool lists source records that it could not convert. This is normal, the rest
 of the data is used. Run `nxbundle build` without arguments for all options.
 

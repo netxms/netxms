@@ -117,9 +117,11 @@ tags:
   - name: OTLP
     description: OpenTelemetry (OTLP) receiver data. Available only when the OTLP module is loaded.
   - name: Compliance
-    description: Compliance policies (read-only) and assessment findings. Available only when the ASSESS module is loaded.
+    description: Compliance policies, their assignments and assessment findings. Available only when the ASSESS module is loaded.
   - name: Vulnerabilities
-    description: Vulnerabilities from imported advisory data (read-only) and their findings on objects. Available only when the ASSESS module is loaded.
+    description: >-
+      Vulnerabilities from imported advisory data and their findings on objects, advisory rules, import of
+      assessment bundles and keys trusted for their signatures. Available only when the ASSESS module is loaded.
 paths:
   /:
     get:
@@ -11355,6 +11357,54 @@ paths:
           description: Database failure
       security:
         - BearerAuth: []
+    post:
+      operationId: createCompliancePolicy
+      summary: Create compliance policy
+      description: >-
+        Create a compliance policy from its definition. The policy has no assignments when created, so no
+        object is in its scope until an assignment is added. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Compliance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - definition
+              properties:
+                definition:
+                  type: object
+                  description: >-
+                    Policy definition document: `policy_id`, `rev`, `title`, `severity`, `check` (condition tree)
+                    and optional `description`, `remediation`, `applies_to`, `tags` and `links`. Policy ID is made
+                    of ASCII letters, digits, dot, underscore, colon and hyphen.
+                enabled:
+                  type: boolean
+                  default: true
+                  description: Disabled policy has no objects in scope.
+      responses:
+        '201':
+          description: Policy created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompliancePolicy'
+        '400':
+          description: Request document or policy definition is not valid; reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: The ASSESS module is not loaded
+        '409':
+          description: Policy with the same ID already exists
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
   /v1/compliance-policies/{policy-id}:
     get:
       operationId: getCompliancePolicy
@@ -11380,6 +11430,82 @@ paths:
                 $ref: '#/components/schemas/CompliancePolicy'
         '401':
           description: Unauthorized
+        '404':
+          description: Policy does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    put:
+      operationId: updateCompliancePolicy
+      summary: Update compliance policy
+      description: >-
+        Replace definition of the policy, enable or disable it, or both. A property that is not given is left
+        as it is. Assignments and suppressions of findings are kept. Objects in scope of the policy are
+        evaluated again after the change. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                definition:
+                  type: object
+                  description: New policy definition document; its `policy_id` should be the ID given in the path.
+                enabled:
+                  type: boolean
+                  description: Disabled policy has no objects in scope.
+      responses:
+        '200':
+          description: Policy updated; response is the policy after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompliancePolicy'
+        '400':
+          description: Request document or policy definition is not valid; reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Policy does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    delete:
+      operationId: deleteCompliancePolicy
+      summary: Delete compliance policy
+      description: >-
+        Delete the policy with its assignments and suppressions of its findings. Findings are deleted by the
+        evaluation that follows, so open violations are reported as resolved. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+      responses:
+        '204':
+          description: Policy deleted
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
         '404':
           description: Policy does not exist or the ASSESS module is not loaded
         '500':
@@ -11415,6 +11541,206 @@ paths:
           description: Unauthorized
         '404':
           description: Policy does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/compliance-policies/{policy-id}/dry-run:
+    post:
+      operationId: dryRunCompliancePolicy
+      summary: Dry run of compliance policy
+      description: >-
+        Evaluate the policy against objects the user has read access to without storing anything. The
+        definition given in the request is used when present, so that changes can be checked before they are
+        saved (the policy does not have to exist then); otherwise the stored definition is used. Objects are
+        taken from the selection given in the request, or are all objects the policy applies to. Evaluation
+        stops when its time limit is reached; objects left out are counted as not evaluated. Requires system access right "manage compliance policies". Provided
+        by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                definition:
+                  type: object
+                  description: Policy definition document to evaluate; its `policy_id` should be the ID given in the path.
+                selection:
+                  type: object
+                  description: Selection of objects, in the form used by policy assignments.
+      responses:
+        '200':
+          description: Dry run completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyDryRunResult'
+        '400':
+          description: Request document, policy definition or selection is not valid; reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: >-
+            No definition was given and the policy does not exist, or the ASSESS module is not loaded
+      security:
+        - BearerAuth: []
+  /v1/compliance-policies/{policy-id}/assignments:
+    post:
+      operationId: createPolicyAssignment
+      summary: Create assignment of compliance policy
+      description: >-
+        Add an assignment to the policy: a selection of objects where the policy is enforced. Objects selected
+        by the assignment are evaluated after the change. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - selection
+              properties:
+                selection:
+                  type: object
+                  description: Selection of objects (tree of `all`, `any` and `not` over `platform`, `attribute`, `container` and `filter_script`).
+                severityOverride:
+                  type: string
+                  nullable: true
+                  enum: [normal, warning, minor, major, critical]
+                  description: Severity used instead of severity of the policy for objects selected by this assignment; null or absent to use policy severity.
+                enabled:
+                  type: boolean
+                  default: true
+                  description: Disabled assignment selects no objects.
+      responses:
+        '201':
+          description: Assignment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyAssignment'
+        '400':
+          description: Request document or selection is not valid; reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Policy does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/compliance-policies/{policy-id}/assignments/{assignment-id}:
+    put:
+      operationId: updatePolicyAssignment
+      summary: Update assignment of compliance policy
+      description: >-
+        Change selection, severity override or state of the assignment. A property that is not given is left
+        as it is; null severity override removes the override. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+        - name: assignment-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Assignment ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                selection:
+                  type: object
+                  description: Selection of objects.
+                severityOverride:
+                  type: string
+                  nullable: true
+                  enum: [normal, warning, minor, major, critical]
+                  description: Severity used instead of severity of the policy; null to use policy severity.
+                enabled:
+                  type: boolean
+                  description: Disabled assignment selects no objects.
+      responses:
+        '200':
+          description: Assignment updated; response is the assignment after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyAssignment'
+        '400':
+          description: Request document or selection is not valid; reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Policy does not exist, it has no assignment with given ID, or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    delete:
+      operationId: deletePolicyAssignment
+      summary: Delete assignment of compliance policy
+      description: >-
+        Delete the assignment. Findings of objects that are not in scope of the policy anymore are deleted by
+        the evaluation that follows. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Compliance
+      parameters:
+        - name: policy-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Policy ID
+        - name: assignment-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Assignment ID
+      responses:
+        '204':
+          description: Assignment deleted
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Policy does not exist, it has no assignment with given ID, or the ASSESS module is not loaded
         '500':
           description: Database failure
       security:
@@ -11543,6 +11869,485 @@ paths:
           description: Unauthorized
         '404':
           description: Vulnerability record does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/advisory-rules:
+    get:
+      operationId: listAdvisoryRules
+      summary: List advisory rules
+      description: >-
+        List all advisory rules: rules of the advisory bundle in use and local rules, with their state. A local
+        rule and the bundle rule it replaces are both listed. Provided by the ASSESS module; when the module is not loaded the route does not exist and every request returns 404.
+      tags:
+        - Vulnerabilities
+      responses:
+        '200':
+          description: Rules retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdvisoryRule'
+        '401':
+          description: Unauthorized
+        '404':
+          description: The ASSESS module is not loaded
+      security:
+        - BearerAuth: []
+    post:
+      operationId: createAdvisoryRule
+      summary: Create local advisory rule
+      description: >-
+        Create a local advisory rule. A local rule with the ID of a rule of the bundle is used in place of that
+        rule. Local rules may use the `nxsl` condition. The affects entry the rule targets does not have to
+        exist: the rule takes effect when an import brings the entry. Objects running firmware of the platform
+        of the targeted entry are evaluated again after the change. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - definition
+              properties:
+                definition:
+                  type: object
+                  description: >-
+                    Rule definition document: `rule_id`, `rev`, `vuln`, `aid`, `effect` (`require`), `condition`
+                    and optional `enabled` and `description`. Rule ID is made of ASCII letters, digits, dot,
+                    underscore, colon and hyphen.
+      responses:
+        '201':
+          description: Rule created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdvisoryRule'
+        '400':
+          description: >-
+            Request document or rule definition is not valid, or the server cannot evaluate its condition;
+            reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: The ASSESS module is not loaded
+        '409':
+          description: Local rule with the same ID already exists
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/advisory-rules/{rule-id}:
+    get:
+      operationId: getAdvisoryRule
+      summary: Get advisory rule
+      description: >-
+        Get the advisory rule with given ID: the local rule when there is one, otherwise the rule of the
+        bundle. Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: rule-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Rule ID (case sensitive)
+      responses:
+        '200':
+          description: Rule retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdvisoryRule'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Rule does not exist or the ASSESS module is not loaded
+      security:
+        - BearerAuth: []
+    put:
+      operationId: updateAdvisoryRule
+      summary: Update advisory rule
+      description: >-
+        Replace definition of a local rule, enable or disable a rule, or both. Only state can be changed for a
+        rule of the bundle: a local copy of it is made with the requested state, and deleting that copy brings
+        the rule of the bundle back. When both are given, `enabled` takes precedence over the state in the
+        definition; a definition without `enabled` makes the rule enabled. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: rule-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Rule ID (case sensitive)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                definition:
+                  type: object
+                  description: New rule definition document; its `rule_id` should be the ID given in the path.
+                enabled:
+                  type: boolean
+                  description: Disabled rule is not used.
+      responses:
+        '200':
+          description: Rule updated; response is the rule in effect after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdvisoryRule'
+        '400':
+          description: >-
+            Request document or rule definition is not valid, or the server cannot evaluate its condition;
+            reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Rule does not exist or the ASSESS module is not loaded
+        '409':
+          description: Definition was given for a rule of the bundle; create a local rule with the same ID instead
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    delete:
+      operationId: deleteAdvisoryRule
+      summary: Delete local advisory rule
+      description: >-
+        Delete the local rule (or local copy of a bundle rule) with given ID. The rule of the bundle with the
+        same ID is in effect again. Rules of the bundle cannot be deleted, only disabled. Requires system access right "manage compliance policies". Provided by the
+        ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: rule-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Rule ID (case sensitive)
+      responses:
+        '204':
+          description: Rule deleted
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: There is no local rule with given ID, or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/advisory-data:
+    get:
+      operationId: getAdvisoryDataStatus
+      summary: Get status of advisory data
+      description: >-
+        Get the bundles advisory data in use came from, the size of that data and the firmware platforms it
+        covers. Provided by the ASSESS module; when the module is not loaded the route does not exist and every request returns 404.
+      tags:
+        - Vulnerabilities
+      responses:
+        '200':
+          description: Status retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdvisoryDataStatus'
+        '401':
+          description: Unauthorized
+        '404':
+          description: The ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/assessment-bundles:
+    get:
+      operationId: listAssessmentBundles
+      summary: List import history of assessment bundles
+      description: >-
+        List records of import history, latest first. Every authentic bundle offered for import is recorded,
+        whether it was imported or rejected. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      responses:
+        '200':
+          description: Import history retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssessmentBundle'
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: The ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    post:
+      operationId: importAssessmentBundle
+      summary: Import assessment bundle
+      description: >-
+        Import an assessment bundle given as request body. The bundle should be signed with an enabled key from
+        the trust store that belongs to its publisher. A full bundle replaces advisory data and rules of the
+        bundle in one transaction; an enrichment bundle replaces enrichment data. A bundle with a sequence number
+        that is not greater than that of the bundle of the same publisher and type imported last is rejected
+        unless `force` is set. The response has the same form for every outcome; the response code tells it.
+        Request body is limited to 10 MB. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: force
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Import bundle with rollback protection turned off.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Bundle imported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentBundleImportResult'
+        '400':
+          description: >-
+            Request body is empty, or the file is not an authentic bundle (not an archive in accepted form, or
+            signature or trust store check failed); nothing is recorded in import history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentBundleImportResult'
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: The ASSESS module is not loaded
+        '409':
+          description: Bundle is authentic but was rejected (rollback protection, invalid content); the reason is in `message` and in the import report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentBundleImportResult'
+        '413':
+          description: Request body exceeds 10 MB
+        '415':
+          description: Content type of request body is not application/octet-stream
+        '500':
+          description: Database or file system failure
+      security:
+        - BearerAuth: []
+  /v1/assessment-bundles/{record-id}:
+    get:
+      operationId: getAssessmentBundle
+      summary: Get record of import history
+      description: >-
+        Get a record of import history of assessment bundles with its import report. Requires system access right "manage compliance policies". Provided by the
+        ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: record-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Record ID
+      responses:
+        '200':
+          description: Record retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentBundle'
+        '400':
+          description: Invalid record ID
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Record does not exist or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/assessment-bundle-keys:
+    get:
+      operationId: listAssessmentBundleKeys
+      summary: List keys trusted for signatures of assessment bundles
+      description: List keys in the trust store. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      responses:
+        '200':
+          description: Keys retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TrustedBundleKey'
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: The ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    post:
+      operationId: addAssessmentBundleKey
+      summary: Add key to trust store
+      description: >-
+        Add the public key of a bundle publisher to the trust store. Bundles signed with the key and issued by
+        that publisher are accepted for import while the key is enabled. A publisher can have several keys, a
+        key belongs to one publisher. Requires system access right "manage compliance policies". Provided by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - publisher
+                - publicKey
+              properties:
+                publisher:
+                  type: string
+                  description: Publisher name, as written in manifests of its bundles.
+                publicKey:
+                  type: string
+                  description: Ed25519 public key, base64 of its 32 raw bytes (as printed by `nxbundle pubkey`).
+      responses:
+        '201':
+          description: Key added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrustedBundleKey'
+        '400':
+          description: Request document, publisher name or public key is not valid; reason is in the response
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: The ASSESS module is not loaded
+        '409':
+          description: Key is already in the trust store
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+  /v1/assessment-bundle-keys/{key-id}:
+    put:
+      operationId: updateAssessmentBundleKey
+      summary: Enable or disable key in trust store
+      description: >-
+        Enable or disable the key. Bundles signed with a disabled key are not accepted for import. Requires system access right "manage compliance policies". Provided
+        by the ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: key-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Key ID (32 hexadecimal digits)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enabled
+              properties:
+                enabled:
+                  type: boolean
+                  description: Bundles signed with a disabled key are not accepted.
+      responses:
+        '200':
+          description: Key updated; response is the key after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrustedBundleKey'
+        '400':
+          description: Request document is not valid
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Key is not in the trust store, or the ASSESS module is not loaded
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+    delete:
+      operationId: deleteAssessmentBundleKey
+      summary: Delete key from trust store
+      description: >-
+        Delete the key from the trust store. Advisory data already imported is not affected. Requires system access right "manage compliance policies". Provided by
+        the ASSESS module.
+      tags:
+        - Vulnerabilities
+      parameters:
+        - name: key-id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Key ID (32 hexadecimal digits)
+      responses:
+        '204':
+          description: Key deleted
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have the right to manage compliance policies
+        '404':
+          description: Key is not in the trust store, or the ASSESS module is not loaded
         '500':
           description: Database failure
       security:
@@ -24580,25 +25385,7 @@ components:
           type: array
           description: Selections of objects where the policy is enforced.
           items:
-            type: object
-            properties:
-              id:
-                type: integer
-                description: Assignment ID.
-              selection:
-                type: object
-                description: Selection of objects (tree of `all`, `any` and `not` over `platform`, `attribute`, `container` and `filter_script`).
-              severityOverride:
-                type: string
-                nullable: true
-                enum: [normal, warning, minor, major, critical]
-                description: Severity used instead of severity of the policy for objects selected by this assignment; null to use policy severity.
-              enabled:
-                type: boolean
-                description: Disabled assignment selects no objects.
-              createdBy:
-                type: integer
-                description: ID of the user that created the assignment.
+            $ref: '#/components/schemas/PolicyAssignment'
         findings:
           type: object
           description: Number of findings of the policy by effective state, over all objects.
@@ -24614,6 +25401,239 @@ components:
               type: integer
             suppressed:
               type: integer
+    PolicyAssignment:
+      type: object
+      description: Assignment of compliance policy, a selection of objects where the policy is enforced.
+      properties:
+        id:
+          type: integer
+          description: Assignment ID.
+        selection:
+          type: object
+          description: Selection of objects (tree of `all`, `any` and `not` over `platform`, `attribute`, `container` and `filter_script`).
+        severityOverride:
+          type: string
+          nullable: true
+          enum: [normal, warning, minor, major, critical]
+          description: Severity used instead of severity of the policy for objects selected by this assignment; null to use policy severity.
+        enabled:
+          type: boolean
+          description: Disabled assignment selects no objects.
+        createdBy:
+          type: integer
+          description: ID of the user that created the assignment.
+    PolicyDryRunResult:
+      type: object
+      description: Result of dry run of compliance policy.
+      properties:
+        examined:
+          type: integer
+          description: Objects checked for being in scope.
+        inScope:
+          type: integer
+          description: Objects the policy applies to that match the selection.
+        passed:
+          type: integer
+        failed:
+          type: integer
+        notAssessable:
+          type: integer
+        notEvaluated:
+          type: integer
+          description: Objects in scope left out because the time limit was reached.
+        examples:
+          type: array
+          description: Evaluated objects with their result; the list may be shorter than the number of objects in scope.
+          items:
+            type: object
+            properties:
+              objectId:
+                type: integer
+              result:
+                type: string
+                enum: [pass, fail, unknown]
+              reason:
+                type: string
+                nullable: true
+                description: Why the result is `unknown` (for example `no-firmware`, `no-backup`, `script-error`); null when there is no such reason.
+              evidence:
+                type: array
+                description: Evidence collected by evaluation.
+                items:
+                  type: object
+    AssessmentBundle:
+      type: object
+      description: Record of import history of assessment bundles.
+      properties:
+        id:
+          type: integer
+          description: Record ID.
+        type:
+          type: string
+          enum: [full, enrichment, policy-pack]
+          description: Bundle type.
+        publisher:
+          type: string
+        packId:
+          type: string
+          nullable: true
+          description: ID of policy pack; null for other bundle types.
+        sequence:
+          type: integer
+          format: int64
+          description: Sequence number of the bundle.
+        keyId:
+          type: string
+          description: ID of the key the bundle is signed with.
+        creationTime:
+          type: string
+          format: date-time
+          description: When the bundle was created.
+        importTime:
+          type: string
+          format: date-time
+          description: When the bundle was offered for import.
+        userId:
+          type: integer
+          description: ID of the user that offered the bundle for import (0 for server console).
+        forced:
+          type: boolean
+          description: Offered for import with rollback protection turned off.
+        imported:
+          type: boolean
+          description: False when the bundle was rejected.
+        recordCount:
+          type: integer
+          description: Number of records in the bundle.
+        skippedRecordCount:
+          type: integer
+          description: Number of records left out as invalid.
+        enrichmentState:
+          type: string
+          enum: [none, imported, outdated]
+          description: >-
+            What was done with enrichment data of the bundle: none (no such data, or bundle rejected), put to
+            use, or left out because the bundle is older than the one enrichment data was imported from before.
+        report:
+          type: object
+          nullable: true
+          description: >-
+            Import report: number of vendors, platforms, records, rules and enrichment records, of those left
+            out, and messages on records that were left out. Present only in a single record and in the result of
+            import.
+    AssessmentBundleImportResult:
+      type: object
+      description: Result of import of assessment bundle.
+      properties:
+        verified:
+          type: boolean
+          description: File is an authentic bundle (accepted archive, signature checked against the trust store).
+        imported:
+          type: boolean
+          description: Bundle was imported.
+        message:
+          type: string
+          nullable: true
+          description: Why the file was not accepted or the bundle was rejected; null when imported without notes.
+        publisherChanged:
+          type: boolean
+          description: Imported bundle is from another publisher than the bundle imported before.
+        bundle:
+          type: object
+          nullable: true
+          description: Record made in import history, with import report; null when the file is not an authentic bundle.
+          allOf:
+            - $ref: '#/components/schemas/AssessmentBundle'
+    TrustedBundleKey:
+      type: object
+      description: Key trusted for signatures of assessment bundles.
+      properties:
+        id:
+          type: string
+          description: Key ID, first 16 bytes of SHA-256 over the public key as hexadecimal string.
+        publisher:
+          type: string
+          description: Publisher the key belongs to.
+        publicKey:
+          type: string
+          description: Ed25519 public key, base64 encoded.
+        enabled:
+          type: boolean
+          description: Bundles signed with a disabled key are not accepted.
+        createdBy:
+          type: integer
+          description: ID of the user that added the key.
+        creationTime:
+          type: string
+          format: date-time
+          description: When the key was added.
+    AdvisoryDataStatus:
+      type: object
+      description: Advisory data in use.
+      properties:
+        datasetBundle:
+          type: object
+          nullable: true
+          description: Full bundle advisory data came from; null when no bundle was imported.
+          allOf:
+            - $ref: '#/components/schemas/AssessmentBundle'
+        enrichmentBundle:
+          type: object
+          nullable: true
+          description: Bundle enrichment data came from; null when there is no enrichment data.
+          allOf:
+            - $ref: '#/components/schemas/AssessmentBundle'
+        vulnerabilities:
+          type: integer
+          description: Number of vulnerability records.
+        affectsEntries:
+          type: integer
+          description: Number of affects entries of the records.
+        vendors:
+          type: integer
+        rules:
+          type: integer
+          description: Number of advisory rules, of the bundle and local.
+        activeRules:
+          type: integer
+          description: Number of rules in use.
+        enrichmentRecords:
+          type: integer
+        knownExploited:
+          type: integer
+          description: Number of vulnerabilities listed as known exploited.
+        platforms:
+          type: array
+          description: Firmware platforms defined by the bundle, and built-in platforms that affects entries refer to.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                description: Platform ID.
+              name:
+                type: string
+                nullable: true
+                description: Display name; null for a platform the server does not know.
+              vendorId:
+                type: string
+                nullable: true
+              vendorName:
+                type: string
+                nullable: true
+              definedByBundle:
+                type: boolean
+                description: Platform is defined by the bundle (built-in platform otherwise).
+              enabled:
+                type: boolean
+                description: False when version scheme of the platform is not known to this server, so nothing is matched.
+              versionScheme:
+                type: string
+                nullable: true
+                description: Name of version scheme.
+              affectsEntries:
+                type: integer
+                description: Number of affects entries for the platform.
     OtlpMetric:
       type: object
       description: OpenTelemetry metric received for a node by the OTLP receiver.
