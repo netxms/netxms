@@ -36,8 +36,6 @@ TrafficConnectorStatus NtopngTestConnection(json_t *credentials, TrafficBackendI
    strlcpy(info->version, json_object_get_string_utf8(about, "version", ""), sizeof(info->version));
    strlcpy(info->edition, json_object_get_string_utf8(about, "release", ""), sizeof(info->edition));
    json_decref(response);
-
-   info->capabilities = NtopngGetCapabilities(credentials);
    return TrafficConnectorStatus::SUCCESS;
 }
 
@@ -49,11 +47,19 @@ TrafficConnectorStatus NtopngTestConnection(json_t *credentials, TrafficBackendI
 /**
  * Check if endpoint exists and accepts the token. An error answer (for example to a
  * request without arguments) proves that as long as it is not an access refusal.
+ * Returns false when the instance did not answer, so availability is unknown.
  */
-static bool ProbeEndpoint(json_t *credentials, const char *path, json_t *body)
+static bool ProbeEndpoint(json_t *credentials, const char *path, json_t *body, bool *available)
 {
    int32_t rc;
-   return NtopngApiProbe(credentials, path, body, &rc) && (rc != NTOPNG_RC_NOT_GRANTED);
+   NtopngProbeResult result = NtopngApiProbe(credentials, path, body, &rc);
+   if (result == NtopngProbeResult::NO_ANSWER)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"ProbeEndpoint(%hs): no answer, capability set cannot be determined", path);
+      return false;
+   }
+   *available = (result == NtopngProbeResult::ENVELOPE) && (rc != NTOPNG_RC_NOT_GRANTED);
+   return true;
 }
 
 /**
@@ -74,31 +80,39 @@ static const struct
 };
 
 /**
- * Get capability set of ntopng instance
+ * Get capability set of ntopng instance. A probe without answer fails the whole call: reporting
+ * the endpoint as missing would drop a capability the instance has.
  */
-uint64_t NtopngGetCapabilities(json_t *credentials)
+TrafficConnectorStatus NtopngGetCapabilities(json_t *credentials, uint64_t *capabilities)
 {
    // Host level data comes from host/data.lua and the built-in "client"/"server" criteria of
    // flow/aggregated_live_flows.lua, available in every edition of all supported releases.
    // ntopng maintains an authoritative live active-host table (idle age-out, not a top-N
    // approximation), hence HOST_SET_AUTHORITATIVE.
-   uint64_t capabilities = TRAFFIC_CAPABILITY_HOST_L7 | TRAFFIC_CAPABILITY_HOST_PEERS | TRAFFIC_CAPABILITY_HOST_SET_AUTHORITATIVE;
+   uint64_t result = TRAFFIC_CAPABILITY_HOST_L7 | TRAFFIC_CAPABILITY_HOST_PEERS | TRAFFIC_CAPABILITY_HOST_SET_AUTHORITATIVE;
 
+   bool available;
    for (size_t i = 0; i < sizeof(s_pointCapabilityProbes) / sizeof(s_pointCapabilityProbes[0]); i++)
    {
-      if (ProbeEndpoint(credentials, s_pointCapabilityProbes[i].path, nullptr))
-         capabilities |= s_pointCapabilityProbes[i].capability;
+      if (!ProbeEndpoint(credentials, s_pointCapabilityProbes[i].path, nullptr, &available))
+         return TrafficConnectorStatus::API_ERROR;
+      if (available)
+         result |= s_pointCapabilityProbes[i].capability;
    }
 
    // set/host/alias.lua checks administrator rights before the arguments, so an empty request
    // changes nothing: an admin token gets "invalid arguments", any other token an access refusal
    json_t *body = json_object();
-   if (ProbeEndpoint(credentials, "/lua/rest/v2/set/host/alias.lua", body))
-      capabilities |= TRAFFIC_CAPABILITY_SYNC_HOST_ALIASES;
+   bool answered = ProbeEndpoint(credentials, "/lua/rest/v2/set/host/alias.lua", body, &available);
    json_decref(body);
+   if (!answered)
+      return TrafficConnectorStatus::API_ERROR;
+   if (available)
+      result |= TRAFFIC_CAPABILITY_SYNC_HOST_ALIASES;
 
-   nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngGetCapabilities: capability set 0x%08X", static_cast<uint32_t>(capabilities));
-   return capabilities;
+   nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngGetCapabilities: capability set 0x%08X", static_cast<uint32_t>(result));
+   *capabilities = result;
+   return TrafficConnectorStatus::SUCCESS;
 }
 
 /**

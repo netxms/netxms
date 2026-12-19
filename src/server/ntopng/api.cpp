@@ -226,13 +226,13 @@ json_t *NtopngApiPost(json_t *credentials, const char *path, json_t *body, Traff
 
 /**
  * Probe ntopng REST API v2 endpoint. GET when body is null, otherwise POST with
- * given JSON body. Returns true when the endpoint answered with the REST envelope,
- * whatever the HTTP status - an error answer to a request without arguments still
- * shows that the endpoint exists and passed its access check. Envelope return code
- * is stored in rc. Unknown endpoints and access refusals of endpoints that render
- * an HTML error page give no envelope.
+ * given JSON body. An answer with the REST envelope, whatever the HTTP status, shows
+ * that the endpoint exists - an error answer to a request without arguments still
+ * passed the access check. Envelope return code is stored in rc. Unknown endpoints
+ * and access refusals of endpoints that render an HTML error page give no envelope.
+ * A failed request or a server error without envelope tells nothing about the endpoint.
  */
-bool NtopngApiProbe(json_t *credentials, const char *path, json_t *body, int32_t *rc)
+NtopngProbeResult NtopngApiProbe(json_t *credentials, const char *path, json_t *body, int32_t *rc)
 {
    char *postFields = (body != nullptr) ? json_dumps(body, JSON_COMPACT) : nullptr;
    ByteStream responseData(1024);
@@ -240,15 +240,23 @@ bool NtopngApiProbe(json_t *credentials, const char *path, json_t *body, int32_t
    bool success = NtopngHttpRequest(credentials, path, postFields, &responseData, &httpCode, nullptr);
    free(postFields);
    if (!success)
-      return false;
+      return NtopngProbeResult::NO_ANSWER;
 
    responseData.write('\0');
    json_t *response = json_loads(reinterpret_cast<const char*>(responseData.buffer()), 0, nullptr);
    json_t *rcValue = json_object_get(response, "rc");
-   success = json_is_integer(rcValue);
-   if (success)
+   NtopngProbeResult result;
+   if (json_is_integer(rcValue))
+   {
       *rc = static_cast<int32_t>(json_integer_value(rcValue));
-   nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngApiProbe(%hs): HTTP %d, %hs", path, static_cast<int>(httpCode), success ? "REST envelope" : "no REST envelope");
+      result = NtopngProbeResult::ENVELOPE;
+   }
+   else
+   {
+      result = (httpCode >= 500) ? NtopngProbeResult::NO_ANSWER : NtopngProbeResult::NO_ENVELOPE;
+   }
    json_decref(response);
-   return success;
+   nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngApiProbe(%hs): HTTP %d, %hs", path, static_cast<int>(httpCode),
+      (result == NtopngProbeResult::ENVELOPE) ? "REST envelope" : ((result == NtopngProbeResult::NO_ENVELOPE) ? "no REST envelope" : "server error"));
+   return result;
 }

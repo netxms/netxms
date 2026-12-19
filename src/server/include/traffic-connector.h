@@ -92,14 +92,12 @@ struct TrafficBackendInfo
    char product[64];          // e.g. "ntopng"
    char version[64];          // e.g. "6.7.260504"
    char edition[64];          // e.g. "Community"
-   uint64_t capabilities;     // TRAFFIC_CAPABILITY_* bitmask
 
    TrafficBackendInfo()
    {
       product[0] = 0;
       version[0] = 0;
       edition[0] = 0;
-      capabilities = 0;
    }
 };
 
@@ -210,9 +208,11 @@ struct TrafficConnectorInterface
 {
    TrafficConnectorStatus (*Initialize)();   // cleanup, if needed, goes into the providing module's pfShutdown hook
 
-   // Instance level
+   // Instance level. TestConnection is the cheap health check run by every status poll. GetCapabilities
+   // (TRAFFIC_CAPABILITY_* bitmask) is called by the configuration poll after a successful connection test;
+   // status other than SUCCESS means the set could not be determined, and the stored set is kept.
    TrafficConnectorStatus (*TestConnection)(json_t *credentials, TrafficBackendInfo *info);
-   uint64_t (*GetCapabilities)(json_t *credentials);
+   TrafficConnectorStatus (*GetCapabilities)(json_t *credentials, uint64_t *capabilities);
 
    // Discovery
    // Points are returned as linked list (caller owns). Status other than SUCCESS is a discovery failure and

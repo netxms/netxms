@@ -217,7 +217,6 @@ struct TrafficBackendInfo
    char product[64];          // e.g. "ntopng"
    char version[64];          // e.g. "6.7.260504"
    char edition[64];          // e.g. "Community"
-   uint64_t capabilities;     // TRAFFIC_CAPABILITY_* bitmask
 };
 
 struct ObservationPointDescriptor
@@ -267,8 +266,9 @@ struct TrafficConnectorInterface
 
    // Instance level
    TrafficConnectorStatus (*TestConnection)(json_t *credentials, TrafficBackendInfo *info);
-      // fills backend version, edition/build string, capability set
-   uint64_t (*GetCapabilities)(json_t *credentials);
+      // cheap health check; fills backend product, version, edition/build string
+   TrafficConnectorStatus (*GetCapabilities)(json_t *credentials, uint64_t *capabilities);
+      // configuration poll only; failure keeps the stored capability set
 
    // Discovery
    ObservationPointDescriptor *(*DiscoverPoints)(json_t *credentials);   // linked list, caller owns
@@ -345,10 +345,12 @@ bit, presence-derived behavior must degrade (§6.5): `Host.Present` is not offer
 metric catalog, and absence from one poll must not be treated as a presence signal.
 
 **Edition gating and product gating are the same mechanism**: the ntopng connector reports
-different capability sets for Community vs Pro/Enterprise (detected in `TestConnection`),
+different capability sets for Community vs Pro/Enterprise (detected in `GetCapabilities`),
 exactly as a different product's connector would report its own set. Core and UI consume
 capabilities only — no ntopng edition logic outside the connector. The capability set is
-cached on the observer object and refreshed on each configuration poll; UI grays out or
+cached on the observer object and refreshed on each configuration poll (forced when the
+connector or credentials change); a probe that gets no answer fails `GetCapabilities` and
+the stored set is kept, so a transient error never drops a capability. UI grays out or
 hides features accordingly.
 
 Set reported for ntopng (validated on Community 6.7): `HOST_L7`, `HOST_PEERS`,

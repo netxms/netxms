@@ -50,17 +50,26 @@ json_t *NtopngApiGet(json_t *credentials, const char *path, TrafficConnectorStat
 json_t *NtopngApiPost(json_t *credentials, const char *path, json_t *body, TrafficConnectorStatus *status = nullptr);
 
 /**
- * Probe REST API v2 endpoint (GET when body is null, otherwise POST). Returns true
- * when the endpoint answered with the REST envelope, whatever the HTTP status, and
- * stores the envelope return code in rc.
+ * Result of endpoint probe
  */
-bool NtopngApiProbe(json_t *credentials, const char *path, json_t *body, int32_t *rc);
+enum class NtopngProbeResult
+{
+   NO_ANSWER,     // no HTTP response or server error - endpoint availability unknown
+   NO_ENVELOPE,   // answer without REST envelope - unknown endpoint or access refused
+   ENVELOPE       // answer with REST envelope (return code stored in rc)
+};
+
+/**
+ * Probe REST API v2 endpoint (GET when body is null, otherwise POST). Envelope
+ * return code is stored in rc when the result is ENVELOPE.
+ */
+NtopngProbeResult NtopngApiProbe(json_t *credentials, const char *path, json_t *body, int32_t *rc);
 
 /**
  * Traffic connector interface functions
  */
 TrafficConnectorStatus NtopngTestConnection(json_t *credentials, TrafficBackendInfo *info);
-uint64_t NtopngGetCapabilities(json_t *credentials);
+TrafficConnectorStatus NtopngGetCapabilities(json_t *credentials, uint64_t *capabilities);
 TrafficConnectorStatus NtopngDiscoverPoints(json_t *credentials, ObservationPointDescriptor **points);
 DataCollectionError NtopngGetObserverMetric(const wchar_t *metric, wchar_t *value, size_t size, json_t *credentials);
 DataCollectionError NtopngGetPointMetric(const char *pointId, const wchar_t *metric, wchar_t *value, size_t size, json_t *credentials);

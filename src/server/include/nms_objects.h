@@ -3879,6 +3879,7 @@ protected:
    void setCredentials(char *credentials, TrafficConnectorInterface *connector);
    json_t *sanitizedCredentials(TrafficConnectorInterface *connector) const;
    void updateBackendInfo(const TrafficBackendInfo& info);
+   void updateCapabilities(uint64_t capabilities);
    void updateConnectionState(int16_t newState, const wchar_t *details);
    bool isHostAliasSyncEnabled(uint32_t *interval) const;
    void syncHostAliases();
