@@ -1303,7 +1303,13 @@ NXSL_Value *NXSL_NetObjClass::getAttr(NXSL_Object *_object, const NXSL_Identifie
       alarms->setOwner(Ownership::False);
       NXSL_Array *array = new NXSL_Array(vm);
       for(int i = 0; i < alarms->size(); i++)
-         array->append(vm->createValue(vm->createObject(&g_nxslAlarmClass, alarms->get(i))));
+      {
+         Alarm *alarm = alarms->get(i);
+         if (alarm->checkScriptAccess(vm, OBJECT_ACCESS_READ_ALARMS))
+            array->append(vm->createValue(vm->createObject(&g_nxslAlarmClass, alarm)));
+         else
+            delete alarm;
+      }
       value = vm->createValue(array);
       delete alarms;
    }
@@ -2384,11 +2390,30 @@ NXSL_METHOD_DEFINITION(Node, createSNMPTransportForAgent)
 typedef std::pair<shared_ptr<WebServiceDefinition>, shared_ptr<Node>> WebServiceHandle;
 
 /**
+ * Check if script can send web service request with given method. GET requires access right to query web services
+ * on node, other methods require control access as well. If access is denied, result is set to response object with error message.
+ */
+static bool ValidateWebServiceAccess(WebServiceHandle *websvc, HttpRequestMethod requestMethod, NXSL_Value **result, NXSL_VM *vm)
+{
+   uint64_t requiredAccess = (requestMethod == HttpRequestMethod::_GET) ? OBJECT_ACCESS_QUERY_WEBSVC : (OBJECT_ACCESS_QUERY_WEBSVC | OBJECT_ACCESS_CONTROL);
+   if (vm->validateAccess(NXSL_AC_OBJECT, requiredAccess, websvc->second.get()))
+      return true;
+
+   WebServiceCallResult *response = new WebServiceCallResult();
+   wcslcpy(response->errorMessage, L"Access denied", WEBSVC_ERROR_TEXT_MAX_SIZE);
+   *result = vm->createValue(vm->createObject(&g_nxslWebServiceResponseClass, response));
+   return false;
+}
+
+/**
  * Web service custom request with data
  */
 static int BaseWebServiceRequestWithData(WebServiceHandle *websvc, int argc, NXSL_Value **argv,
       NXSL_Value **result, NXSL_VM *vm, const HttpRequestMethod requestMethod)
 {
+   if (!ValidateWebServiceAccess(websvc, requestMethod, result, vm))
+      return 0;
+
    // Mandatory first positional parameter:
    TCHAR *data = nullptr;
    // Optional second positional parameter:
@@ -2482,6 +2507,9 @@ static int BaseWebServiceRequestWithData(WebServiceHandle *websvc, int argc, NXS
 static int BaseWebServiceRequestWithoutData(WebServiceHandle *websvc, int argc, NXSL_Value **argv,
       NXSL_Value **result, NXSL_VM *vm, const HttpRequestMethod requestMethod)
 {
+   if (!ValidateWebServiceAccess(websvc, requestMethod, result, vm))
+      return 0;
+
    bool acceptCached = false;
    if (argc > 0 && argv[0]->getName() && !strcmp(argv[0]->getName(), "acceptCached"))
    {
@@ -3267,6 +3295,12 @@ NXSL_METHOD_DEFINITION(Node, readDriverParameter)
 {
    if (!argv[0]->isString())
       return NXSL_ERR_NOT_STRING;
+
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ_SNMP, static_cast<shared_ptr<NetObj>*>(object->getData())->get()))
+   {
+      *result = vm->createValue();
+      return 0;
+   }
 
    TCHAR buffer[MAX_RESULT_LENGTH];
    uint32_t rcc = static_cast<shared_ptr<Node>*>(object->getData())->get()->getMetricFromDeviceDriver(argv[0]->getValueAsCString(), buffer, MAX_RESULT_LENGTH);
@@ -7537,6 +7571,12 @@ NXSL_METHOD_DEFINITION(Template, applyTo)
       return NXSL_ERR_BAD_CLASS;
 
    const shared_ptr<DataCollectionTarget>& target = *static_cast<shared_ptr<DataCollectionTarget>*>(nxslTarget->getData());
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, target.get()))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
+
    shared_ptr<Template> conflictingTemplate = thisObject->findExclusionGroupConflict(*target);
    if (conflictingTemplate != nullptr)
    {
@@ -7578,6 +7618,12 @@ NXSL_METHOD_DEFINITION(Template, removeFrom)
       return NXSL_ERR_BAD_CLASS;
 
    DataCollectionTarget *target = static_cast<shared_ptr<DataCollectionTarget>*>(nxslTarget->getData())->get();
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, target))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
+
    NetObj::unlinkObjects(thisObject, target);
    thisObject->queueRemoveFromTarget(target->getId(), true);
    vm->writeAuditLog(AUDIT_OBJECTS, true, target->getId(), L"Template %s [%u] removed from %s %s [%u] by script",
@@ -8272,6 +8318,11 @@ NXSL_METHOD_DEFINITION(Alarm, acknowledge)
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
+   if (!alarm->checkScriptAccess(vm, OBJECT_ACCESS_UPDATE_ALARMS))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
    *result = AlarmMethodResult(vm, alarm, L"acknowledge", AckAlarmById(alarm->getAlarmId(), nullptr, false, 0, (argc == 1) ? argv[0]->getValueAsBoolean() : true));
    return 0;
 }
@@ -8285,6 +8336,11 @@ NXSL_METHOD_DEFINITION(Alarm, resolve)
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
+   if (!alarm->checkScriptAccess(vm, OBJECT_ACCESS_UPDATE_ALARMS))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
    *result = AlarmMethodResult(vm, alarm, L"resolve", ResolveAlarmById(alarm->getAlarmId(), nullptr, false, (argc == 1) ? argv[0]->getValueAsBoolean() : true));
    return 0;
 }
@@ -8298,6 +8354,11 @@ NXSL_METHOD_DEFINITION(Alarm, terminate)
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
+   if (!alarm->checkScriptAccess(vm, OBJECT_ACCESS_TERM_ALARMS))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
    *result = AlarmMethodResult(vm, alarm, L"terminate", ResolveAlarmById(alarm->getAlarmId(), nullptr, true, (argc == 1) ? argv[0]->getValueAsBoolean() : true));
    return 0;
 }
@@ -8316,6 +8377,12 @@ NXSL_METHOD_DEFINITION(Alarm, addComment)
    bool syncWithHelpdesk = (argc > 1) ? argv[1]->getValueAsBoolean() : true;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
+   if (!alarm->checkScriptAccess(vm, OBJECT_ACCESS_UPDATE_ALARMS))
+   {
+      *result = vm->createValue();
+      return 0;
+   }
+
    uint32_t id = 0;
    uint32_t rcc = UpdateAlarmComment(alarm->getAlarmId(), &id, argv[0]->getValueAsCString(), vm->getUserId(), syncWithHelpdesk);
    if (rcc == RCC_SUCCESS)
@@ -8361,6 +8428,11 @@ NXSL_METHOD_DEFINITION(Alarm, setHelpdeskReference)
       return NXSL_ERR_NOT_STRING;
 
    Alarm *alarm = static_cast<Alarm*>(object->getData());
+   if (!alarm->checkScriptAccess(vm, OBJECT_ACCESS_CREATE_ISSUE))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
    *result = AlarmMethodResult(vm, alarm, L"setHelpdeskReference", SetHelpdeskReference(alarm->getAlarmId(), argv[0]->getValueAsCString()));
    return 0;
 }
@@ -8371,6 +8443,11 @@ NXSL_METHOD_DEFINITION(Alarm, setHelpdeskReference)
 NXSL_METHOD_DEFINITION(Alarm, closeHelpdeskIssue)
 {
    Alarm *alarm = static_cast<Alarm*>(object->getData());
+   if (!alarm->checkScriptAccess(vm, OBJECT_ACCESS_UPDATE_ALARMS))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
    *result = AlarmMethodResult(vm, alarm, L"closeHelpdeskIssue", CloseHelpdeskIssue(alarm->getAlarmId()));
    return 0;
 }
@@ -8381,6 +8458,11 @@ NXSL_METHOD_DEFINITION(Alarm, closeHelpdeskIssue)
 NXSL_METHOD_DEFINITION(Alarm, unlinkFromHelpdesk)
 {
    Alarm *alarm = static_cast<Alarm*>(object->getData());
+   if (!alarm->checkScriptAccess(vm, OBJECT_ACCESS_UPDATE_ALARMS) || !vm->validateAccess(NXSL_AC_SYSTEM, SYSTEM_ACCESS_UNLINK_ISSUES))
+   {
+      *result = vm->createValue(false);
+      return 0;
+   }
    *result = AlarmMethodResult(vm, alarm, L"unlinkFromHelpdesk", UnlinkHelpdeskIssueById(alarm->getAlarmId(), nullptr));
    return 0;
 }

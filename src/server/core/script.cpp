@@ -94,7 +94,7 @@ bool NXSL_ReadOnlySecurityContext::validateAccess(int subsystem, uint64_t requir
 {
    if (subsystem != NXSL_AC_OBJECT)
       return false;
-   constexpr uint64_t allowed = OBJECT_ACCESS_READ | OBJECT_ACCESS_READ_ALARMS | OBJECT_ACCESS_READ_AGENT | OBJECT_ACCESS_READ_SNMP;
+   constexpr uint64_t allowed = OBJECT_ACCESS_READ | OBJECT_ACCESS_READ_ALARMS | OBJECT_ACCESS_READ_AGENT | OBJECT_ACCESS_READ_SNMP | OBJECT_ACCESS_QUERY_WEBSVC;
    if ((requiredAccess & ~allowed) == 0)
       return true;
    const NetObj *netObj = static_cast<const NetObj*>(object);

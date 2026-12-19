@@ -55,6 +55,7 @@ void TestNodeFirmware();
 void TestCustomAttributes();
 void TestDelegateObjects();
 void TestEPPFilterScriptFailure();
+void TestNXSLAccess();
 void TestNXSLAudit();
 void TestNXSLHttp();
 void TestNXSLParents();
@@ -362,6 +363,7 @@ int main(int argc, char *argv[])
    TestDelegateObjects();
    TestEPPFilterScriptFailure();
    TestNodeFirmware();
+   TestNXSLAccess();
    TestNXSLAudit();
    TestNXSLHttp();
    TestNXSLParents();

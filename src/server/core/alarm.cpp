@@ -861,6 +861,18 @@ bool Alarm::checkCategoryAccess(GenericClientSession *session) const
 }
 
 /**
+ * Check if script running in given VM has required access to source object of this alarm and access to alarm category
+ */
+bool Alarm::checkScriptAccess(NXSL_VM *vm, uint64_t requiredAccess) const
+{
+   shared_ptr<NetObj> object = FindObjectById(m_sourceObject);
+   if (!vm->validateAccess(NXSL_AC_OBJECT, requiredAccess, object.get()))
+      return false;
+   uint32_t userId = vm->getUserId();
+   return (userId == 0) || checkCategoryAccess(userId, GetEffectiveSystemRights(userId));
+}
+
+/**
  * Create a snapshot of alarm fields for asynchronous database write
  */
 AlarmDbWriteRequest *Alarm::createDbWriteSnapshot(int type)
@@ -3137,6 +3149,11 @@ int F_FindAlarmById(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM *v
 
    uint32_t alarmId = argv[0]->getValueAsUInt32();
    Alarm *alarm = FindAlarmById(alarmId);
+   if ((alarm != nullptr) && !alarm->checkScriptAccess(vm, OBJECT_ACCESS_READ_ALARMS))
+   {
+      delete alarm;
+      alarm = nullptr;
+   }
    *result = (alarm != nullptr) ? vm->createValue(vm->createObject(&g_nxslAlarmClass, alarm)) : vm->createValue();
    return 0;
 }
@@ -3157,6 +3174,12 @@ int F_FindAlarmByKey(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM *
       alarm = new Alarm(alarm, true);
    s_alarmList.unlock();
 
+   if ((alarm != nullptr) && !alarm->checkScriptAccess(vm, OBJECT_ACCESS_READ_ALARMS))
+   {
+      delete alarm;
+      alarm = nullptr;
+   }
+
    *result = (alarm != nullptr) ? vm->createValue(vm->createObject(&g_nxslAlarmClass, alarm)) : vm->createValue();
    return 0;
 }
@@ -3170,8 +3193,9 @@ int F_FindAlarmByKeyRegex(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL
       return NXSL_ERR_NOT_STRING;
 
    const TCHAR *keyPattern = argv[0]->getValueAsCString();
-   Alarm *alarm = nullptr;
 
+   // Access is checked after alarm list is unlocked, so copies of all matching alarms are collected first
+   ObjectArray<Alarm> matches(0, 16, Ownership::True);
    const char *errptr;
    int erroffset;
    PCRE *preg = _pcre_compile_t(reinterpret_cast<const PCRE_TCHAR*>(keyPattern), PCRE_COMMON_FLAGS, &errptr, &erroffset, nullptr);
@@ -3179,18 +3203,26 @@ int F_FindAlarmByKeyRegex(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL
    {
       s_alarmList.lock();
       s_alarmList.forEachKey(
-         [preg, &alarm] (const TCHAR *key, Alarm *a) -> EnumerationCallbackResult
+         [preg, &matches] (const TCHAR *key, Alarm *a) -> EnumerationCallbackResult
          {
             int ovector[60];
             if (_pcre_exec_t(preg, nullptr, reinterpret_cast<const PCRE_TCHAR*>(key), static_cast<int>(_tcslen(key)), 0, 0, ovector, 60) >= 0)
-            {
-               alarm = new Alarm(a, true);
-               return _STOP;
-            }
+               matches.add(new Alarm(a, true));
             return _CONTINUE;
          });
       s_alarmList.unlock();
       _pcre_free_t(preg);
+   }
+
+   Alarm *alarm = nullptr;
+   for(int i = 0; i < matches.size(); i++)
+   {
+      if (matches.get(i)->checkScriptAccess(vm, OBJECT_ACCESS_READ_ALARMS))
+      {
+         alarm = matches.get(i);
+         matches.unlink(i);
+         break;
+      }
    }
 
    *result = (alarm != nullptr) ? vm->createValue(vm->createObject(&g_nxslAlarmClass, alarm)) : vm->createValue();
