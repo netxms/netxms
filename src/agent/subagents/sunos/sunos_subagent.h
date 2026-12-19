@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for SunOS/Solaris
-** Copyright (C) 2004-2020 Raden Solutions
+** Copyright (C) 2004-2026 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -39,7 +39,6 @@
 
 #define SF_IF_ALL_ZONES 0x00000001
 #define SF_GLOBAL_ZONE  0x00000002
-#define SF_SOLARIS_11   0x00000004
 
 /**
  * File system info types
@@ -68,6 +67,10 @@ enum
  */
 enum
 {
+   MEMINFO_PHYSICAL_AVAILABLE,
+   MEMINFO_PHYSICAL_AVAILABLEPCT,
+   MEMINFO_PHYSICAL_CACHED,
+   MEMINFO_PHYSICAL_CACHEDPCT,
    MEMINFO_PHYSICAL_FREE,
    MEMINFO_PHYSICAL_FREEPCT,
    MEMINFO_PHYSICAL_TOTAL,
@@ -78,6 +81,8 @@ enum
    MEMINFO_SWAP_TOTAL,
    MEMINFO_SWAP_USED,
    MEMINFO_SWAP_USEDPCT,
+   MEMINFO_VIRTUAL_AVAILABLE,
+   MEMINFO_VIRTUAL_AVAILABLEPCT,
    MEMINFO_VIRTUAL_FREE,
    MEMINFO_VIRTUAL_FREEPCT,
    MEMINFO_VIRTUAL_TOTAL,
@@ -92,10 +97,6 @@ enum
 {
    PROCINFO_CPUTIME,
    PROCINFO_HANDLES,
-   PROCINFO_IO_READ_B,
-   PROCINFO_IO_READ_OP,
-   PROCINFO_IO_WRITE_B,
-   PROCINFO_IO_WRITE_OP,
    PROCINFO_KTIME,
    PROCINFO_MEMPERC,
    PROCINFO_PF,
@@ -112,7 +113,7 @@ enum
  * I/O stats request types
  */
 enum
-{	
+{
    IOSTAT_NUM_READS,
    IOSTAT_NUM_READS_MIN,
    IOSTAT_NUM_READS_MAX,
@@ -134,23 +135,22 @@ enum
 //
 // Functions
 //
-int mac_addr_dlpi(char *pszIfName, u_char *pMacAddr);
-LONG ReadKStatValue(const char *pszModule, LONG nInstance, const char *pszName,
-      const char *pszStat, TCHAR *pValue, kstat_named_t *pRawValue);
+LONG ReadKStatValue(const char *module, int instance, const char *name, const char *stat, TCHAR *value, kstat_named_t *rawValue);
 
+void InitCPUUsageData();
+void ReleaseCPUUsageData();
 void CPUStatCollector();
 void IOStatCollector();
 
 void kstat_lock();
 void kstat_unlock();
+kstat_ctl_t *GetSharedKStatHandle();
 
 void ReadCPUVendorId();
 
 //
 // Global variables
 //
-extern BOOL g_bShutdown;
-extern DWORD g_flags;
-
+extern uint32_t g_flags;
 
 #endif

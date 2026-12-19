@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for SunOS/Solaris
-** Copyright (C) 2004-2024 Victor Kirhenshtein
+** Copyright (C) 2004-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -21,6 +21,14 @@
 **/
 
 #include "sunos_subagent.h"
+
+// libv12n headers include conflicting declaration of struct uuid
+// the following define will hide it
+#define uuid ___uuid
+#include <libv12n.h>
+#undef uuid
+
+#ifndef __sparc
 
 /**
  * CPUID data structure
@@ -80,7 +88,7 @@ static bool GetVMwareVersionString(TCHAR *value)
       return false;
 
    const TCHAR *v = pe.getData().get(_T("version"));
-   if (v != NULL)
+   if (v != nullptr)
    {
       _tcslcpy(value, v, MAX_RESULT_LENGTH);
       return true;
@@ -102,7 +110,7 @@ static bool IsVirtualBox()
 static bool GetVirtualBoxVersionString(TCHAR *value)
 {
    const char * const *oemStrings = SMBIOS_GetOEMStrings();
-   for(int i = 0; oemStrings[i] != NULL; i++)
+   for(int i = 0; oemStrings[i] != nullptr; i++)
    {
       if (!strncmp(oemStrings[i], "vboxVer_", 8))
       {
@@ -113,6 +121,8 @@ static bool GetVirtualBoxVersionString(TCHAR *value)
    return false;
 }
 
+#endif
+
 /**
  * Check if running within container
  */
@@ -120,6 +130,22 @@ static bool IsContainer()
 {
    return (g_flags & SF_GLOBAL_ZONE) == 0;
 }
+
+#ifdef __sparc
+
+/**
+ * Check if running in logical domain (Oracle VM Server for SPARC). Control domain is not counted as
+ * virtual, same as host of other hypervisors.
+ */
+static bool IsLogicalDomain(bool includeControlDomain)
+{
+   int caps = v12n_capabilities();
+   if (!(caps & V12N_CAP_ENABLED) || !(caps & V12N_CAP_IMPL_LDOMS))
+      return false;
+   return includeControlDomain || !(v12n_domain_roles() & V12N_ROLE_CONTROL);
+}
+
+#endif
 
 /**
  * Check if running in virtual environment
@@ -130,6 +156,12 @@ static VirtualizationType IsVirtual()
    if (IsContainer())
       return VTYPE_CONTAINER;
 
+   if (v12n_is_current_env_kz())
+      return VTYPE_FULL;
+
+#ifdef __sparc
+   return IsLogicalDomain(false) ? VTYPE_FULL : VTYPE_NONE;
+#else
    // Check for hardware virtualization
    int fd = open("/dev/cpu/self/cpuid", O_RDONLY);
    if (fd == -1)
@@ -145,6 +177,7 @@ static VirtualizationType IsVirtual()
 
    close(fd);
    return type;
+#endif
 }
 
 /**
@@ -161,19 +194,34 @@ LONG H_IsVirtual(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCom
  */
 LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   if (!IsVirtual())
-      return SYSINFO_RC_UNSUPPORTED;
-
    if (IsContainer())
    {
       ret_mbstring(value, "Solaris Zones");
       return SYSINFO_RC_SUCCESS;
    }
 
+   if (v12n_is_current_env_kz())
+   {
+      ret_mbstring(value, "Solaris Kernel Zones");
+      return SYSINFO_RC_SUCCESS;
+   }
+
+#ifdef __sparc
+   // Every domain on LDoms enabled system, including control domain, runs on top of hypervisor
+   if (IsLogicalDomain(true))
+   {
+      ret_mbstring(value, "LDoms");
+      return SYSINFO_RC_SUCCESS;
+   }
+   return SYSINFO_RC_UNSUPPORTED;
+#else
+   if (!IsVirtual())
+      return SYSINFO_RC_UNSUPPORTED;
+
    const char *mf = SMBIOS_GetHardwareManufacturer();
    const char *prod = SMBIOS_GetHardwareProduct();
 
-   if ((!strcmp(mf, "Xen") && !strcmp(prod, "HVM domU")) || 
+   if ((!strcmp(mf, "Xen") && !strcmp(prod, "HVM domU")) ||
         !strncmp(s_cpuVendorId, "XenVMM", 6))
    {
       ret_mbstring(value, "XEN");
@@ -186,7 +234,7 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
       return SYSINFO_RC_SUCCESS;
    }
 
-   if ((!strcmp(mf, "Microsoft Corporation") && !strcmp(prod, "Virtual Machine")) || 
+   if ((!strcmp(mf, "Microsoft Corporation") && !strcmp(prod, "Virtual Machine")) ||
         !strcmp(s_cpuVendorId, "Microsoft Hv"))
    {
       ret_mbstring(value, "Hyper-V");
@@ -219,6 +267,7 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
    }
 
    return SYSINFO_RC_UNSUPPORTED;
+#endif
 }
 
 /**
@@ -226,9 +275,11 @@ LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstra
  */
 LONG H_HypervisorVersion(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
+#ifndef __sparc
    if (IsVMware() && GetVMwareVersionString(value))
       return SYSINFO_RC_SUCCESS;
    if (IsVirtualBox() && GetVirtualBoxVersionString(value))
       return SYSINFO_RC_SUCCESS;
+#endif
    return SYSINFO_RC_UNSUPPORTED;
 }

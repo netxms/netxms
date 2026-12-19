@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for SunOS/Solaris
-** Copyright (C) 2004-2014 Victor Kirhenshtein
+** Copyright (C) 2004-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -22,132 +22,216 @@
 
 #include "sunos_subagent.h"
 #include <net/if.h>
+#include <net/if_dl.h>
 #include <sys/sockio.h>
-#include <sys/utsname.h>
+#include <sys/dlpi.h>
 #include <stropts.h>
+#include <poll.h>
 #include <sys/tihdr.h>
 #include <inet/mib2.h>
+#include <libdlpi.h>
 
 #ifndef LIFC_ALLZONES
 #define LIFC_ALLZONES 0
 #endif
 
 /**
- * Determine interface type by it's name
+ * MAC address length
  */
-static int InterfaceTypeFromName(char *pszName)
-{
-   int iType = 0;
-
-   switch(pszName[0])
-   {
-      case 'l':   // le / lo / lane (ATM LAN Emulation)
-         switch(pszName[1])
-         {
-            case 'o':
-               iType = 24;
-               break;
-            case 'e':
-               iType = 6;
-               break;
-            case 'a':
-               iType = 37;
-               break;
-         }
-         break;
-      case 'g':   // (gigabit ethernet card)
-      case 'h':   // hme (SBus card)
-      case 'e':   // eri (PCI card)
-      case 'b':   // be
-      case 'd':   // dmfe -- found on netra X1
-         iType = 6;
-         break;
-      case 'f':   // fa (Fore ATM)
-         iType = 37;
-         break;
-      case 'q':   // qe (QuadEther)/qa (Fore ATM)/qfe (QuadFastEther)
-         switch(pszName[1])
-         {
-            case 'a':
-               iType = 37;
-               break;
-            case 'e':
-            case 'f':
-               iType = 6;
-               break;
-         }
-         break;
-   }
-   return iType;
-}
+#ifndef MAC_ADDR_LENGTH
+#define MAC_ADDR_LENGTH 6
+#endif
 
 /**
- * Get interface's hardware address
+ * Timeout for STREAMS MIB2 responses (milliseconds)
  */
-static BOOL GetInterfaceHWAddr(char *pszIfName, char *pszMacAddr)
-{
-   BYTE macAddr[6];
-   int i;
+#define MIB2_TIMEOUT    5000
 
-   if (mac_addr_dlpi(pszIfName, macAddr) == 0)
+/**
+ * Get list of logical interfaces for given address family (AF_INET, AF_INET6, or AF_UNSPEC for both).
+ * Returns number of entries or -1 on error. Caller must free returned buffer with MemFree.
+ */
+static int GetLogicalInterfaces(int family, bool allZones, struct lifreq **buffer)
+{
+   int fd = socket(AF_INET, SOCK_DGRAM, 0);
+   if (fd < 0)
+      return -1;
+
+   int count = -1;
+   struct lifnum ln;
+   ln.lifn_family = family;
+   ln.lifn_flags = allZones ? LIFC_ALLZONES : 0;
+   if (ioctl(fd, SIOCGLIFNUM, &ln) == 0)
    {
-      for(i = 0; i < 6; i++)
-         sprintf(&pszMacAddr[i << 1], "%02X", macAddr[i]);
+      // Allow for interfaces added between two ioctl calls
+      int allocated = ln.lifn_count + 8;
+      struct lifconf lc;
+      lc.lifc_family = family;
+      lc.lifc_flags = allZones ? LIFC_ALLZONES : 0;
+      lc.lifc_len = sizeof(struct lifreq) * allocated;
+      lc.lifc_buf = static_cast<caddr_t>(MemAlloc(lc.lifc_len));
+      if (ioctl(fd, SIOCGLIFCONF, &lc) == 0)
+      {
+         count = lc.lifc_len / sizeof(struct lifreq);
+         *buffer = lc.lifc_req;
+      }
+      else
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("GetLogicalInterfaces: SIOCGLIFCONF failed (%s)"), _tcserror(errno));
+         MemFree(lc.lifc_buf);
+      }
    }
    else
    {
-      strcpy(pszMacAddr, "000000000000");
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("GetLogicalInterfaces: SIOCGLIFNUM failed (%s)"), _tcserror(errno));
    }
-   return TRUE;
+   close(fd);
+   return count;
 }
 
 /**
- * Resolve interface index to name. Uses if_indextoname
- * if agent runs in global zone and custom method otherwise.
+ * Get physical interface name from logical interface name (strip ":N" suffix)
  */
-static BOOL IfIndexToName(int ifIndex, char *ifName)
+static void GetPhysicalInterfaceName(const char *name, char *physName)
+{
+   strlcpy(physName, name, LIFNAMSIZ);
+   char *p = strchr(physName, ':');
+   if (p != nullptr)
+      *p = 0;
+}
+
+/**
+ * Convert DLPI MAC type (as reported in sockaddr_dl.sdl_type) to SNMP interface type
+ */
+static int InterfaceTypeFromDLPIType(int dlType)
+{
+   switch(dlType)
+   {
+      case DL_CSMACD:
+      case DL_ETHER:
+      case DL_100VG:
+      case DL_ETH_CSMA:
+      case DL_100BT:
+         return 6;   // ethernetCsmacd
+      case DL_TPR:
+         return 9;   // iso88025TokenRing
+      case DL_FDDI:
+         return 15;  // fddi
+      case DL_ATM:
+      case DL_IPATM:
+         return 37;  // atm
+      case DL_IB:
+         return 199; // infiniband
+      case DL_LOOP:
+         return 24;  // softwareLoopback
+      default:
+         return 1;   // other
+   }
+}
+
+/**
+ * Get MAC address and interface type for given interface. MAC address is read with SIOCGLIFHWADDR,
+ * which does not require additional privileges (unlike DLPI access).
+ */
+static void GetInterfaceHardwareInfo(int fd, const char *name, uint64_t flags, BYTE *macAddr, int *ifType)
+{
+   memset(macAddr, 0, MAC_ADDR_LENGTH);
+
+   if (flags & IFF_LOOPBACK)
+   {
+      *ifType = 24;
+      return;
+   }
+
+   struct lifreq rq;
+   memset(&rq, 0, sizeof(rq));
+   GetPhysicalInterfaceName(name, rq.lifr_name);
+   if (ioctl(fd, SIOCGLIFHWADDR, &rq) == 0)
+   {
+      struct sockaddr_dl *sdl = reinterpret_cast<struct sockaddr_dl*>(&rq.lifr_addr);
+      if (sdl->sdl_alen == MAC_ADDR_LENGTH)
+         memcpy(macAddr, LLADDR(sdl), MAC_ADDR_LENGTH);
+      *ifType = InterfaceTypeFromDLPIType(sdl->sdl_type);
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG, 7, _T("GetInterfaceHardwareInfo: SIOCGLIFHWADDR failed for %hs (%s)"), rq.lifr_name, _tcserror(errno));
+      *ifType = (flags & IFF_POINTOPOINT) ? 131 : 1; // tunnel / other
+   }
+}
+
+/**
+ * Resolve interface index to name. Uses if_indextoname if agent runs in global zone and
+ * searches logical interfaces of the zone otherwise.
+ */
+static bool IfIndexToName(int ifIndex, char *ifName)
 {
    if (g_flags & SF_GLOBAL_ZONE)
-      return if_indextoname(ifIndex, ifName) != NULL;
+      return if_indextoname(ifIndex, ifName) != nullptr;
 
    char baseIfName[IF_NAMESIZE];
-   if (if_indextoname(ifIndex, baseIfName) == NULL)
-      return FALSE;
-   int baseIfNameLen = (int)strlen(baseIfName);
+   if (if_indextoname(ifIndex, baseIfName) == nullptr)
+      return false;
+   size_t baseIfNameLen = strlen(baseIfName);
 
-   struct lifnum ln;
-   struct lifconf lc;
-   BOOL success = FALSE;
+   struct lifreq *ifList;
+   int count = GetLogicalInterfaces(AF_UNSPEC, false, &ifList);
+   if (count < 0)
+      return false;
 
-   int nFd = socket(AF_INET, SOCK_DGRAM, 0);
-   if (nFd >= 0)
+   bool success = false;
+   for (int i = 0; i < count; i++)
    {
-      ln.lifn_family = AF_INET;
-      ln.lifn_flags = 0;
-      if (ioctl(nFd, SIOCGLIFNUM, &ln) == 0)
+      if (!strncmp(baseIfName, ifList[i].lifr_name, baseIfNameLen) &&
+          ((ifList[i].lifr_name[baseIfNameLen] == ':') || (ifList[i].lifr_name[baseIfNameLen] == 0)))
       {
-         lc.lifc_family = AF_INET;
-         lc.lifc_flags = 0;
-         lc.lifc_len = sizeof(struct lifreq) * ln.lifn_count;
-         lc.lifc_buf = (caddr_t)malloc(lc.lifc_len);
-         if (ioctl(nFd, SIOCGLIFCONF, &lc) == 0)
-         {
-            for (int i = 0; i < ln.lifn_count; i++)
-            {
-               if (!strncmp(baseIfName, lc.lifc_req[i].lifr_name, baseIfNameLen) &&
-                   ((lc.lifc_req[i].lifr_name[baseIfNameLen] == ':') || (lc.lifc_req[i].lifr_name[baseIfNameLen] == 0)))
-               {
-                  strcpy(ifName, lc.lifc_req[i].lifr_name);
-                  success = TRUE;
-                  break;
-               }
-            }
-         }
-         free(lc.lifc_buf);
+         strlcpy(ifName, ifList[i].lifr_name, IF_NAMESIZE);
+         success = true;
+         break;
       }
-      close(nFd);
    }
+   MemFree(ifList);
    return success;
+}
+
+/**
+ * Get interface name from metric argument (interface name or index)
+ */
+static bool GetInterfaceNameFromArgument(const TCHAR *param, char *ifName)
+{
+   if (!AgentGetParameterArgA(param, 1, ifName, LIFNAMSIZ) || (ifName[0] == 0))
+      return false;
+
+   char *eptr;
+   int ifIndex = static_cast<int>(strtol(ifName, &eptr, 10));
+   if (*eptr == 0)
+   {
+      if (!IfIndexToName(ifIndex, ifName))
+      {
+         nxlog_debug_tag(DEBUG_TAG, 7, _T("GetInterfaceNameFromArgument: cannot resolve interface index %d"), ifIndex);
+         return false;
+      }
+   }
+   return true;
+}
+
+/**
+ * Callback for dlpi_walk
+ */
+static boolean_t AddDataLinkName(const char *name, void *context)
+{
+   StringList *list = static_cast<StringList*>(context);
+#ifdef UNICODE
+   WCHAR wname[DLPI_LINKNAME_MAX];
+   mb_to_wchar(name, -1, wname, DLPI_LINKNAME_MAX);
+   wname[DLPI_LINKNAME_MAX - 1] = 0;
+   if (!list->contains(wname))
+      list->add(wname);
+#else
+   if (!list->contains(name))
+      list->add(name);
+#endif
+   return static_cast<boolean_t>(0);  // continue walk
 }
 
 /**
@@ -155,37 +239,46 @@ static BOOL IfIndexToName(int ifIndex, char *ifName)
  */
 LONG H_NetIfNames(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
-   int nRet = SYSINFO_RC_ERROR;
-   struct lifnum ln;
-   struct lifconf lc;
-   struct lifreq rq;
-   int i, nFd;
+   struct lifreq *ifList;
+   int count = GetLogicalInterfaces(AF_UNSPEC, (g_flags & SF_IF_ALL_ZONES) != 0, &ifList);
+   if (count < 0)
+      return SYSINFO_RC_ERROR;
 
-   nFd = socket(AF_INET, SOCK_DGRAM, 0);
-   if (nFd >= 0)
+   for (int i = 0; i < count; i++)
    {
-      ln.lifn_family = AF_INET;
-      ln.lifn_flags = (g_flags & SF_IF_ALL_ZONES) ? LIFC_ALLZONES : 0;
-      if (ioctl(nFd, SIOCGLIFNUM, &ln) == 0)
-      {
-         lc.lifc_family = AF_INET;
-         lc.lifc_flags = (g_flags & SF_IF_ALL_ZONES) ? LIFC_ALLZONES : 0;
-         lc.lifc_len = sizeof(struct lifreq) * ln.lifn_count;
-         lc.lifc_buf = (caddr_t)malloc(lc.lifc_len);
-         if (ioctl(nFd, SIOCGLIFCONF, &lc) == 0)
-         {
-            for (i = 0; i < ln.lifn_count; i++)
-            {
-               value->addMBString(lc.lifc_req[i].lifr_name);
-            }
-            nRet = SYSINFO_RC_SUCCESS;
-         }
-         free(lc.lifc_buf);
-      }
-      close(nFd);
+#ifdef UNICODE
+      WCHAR name[LIFNAMSIZ];
+      mb_to_wchar(ifList[i].lifr_name, -1, name, LIFNAMSIZ);
+      name[LIFNAMSIZ - 1] = 0;
+#else
+      const char *name = ifList[i].lifr_name;
+#endif
+      if (!value->contains(name))
+         value->add(name);
    }
+   MemFree(ifList);
 
-   return nRet;
+   // Add data links without IP interfaces
+   if (g_flags & SF_GLOBAL_ZONE)
+      dlpi_walk(AddDataLinkName, value, 0);
+
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Get prefix length for logical interface
+ */
+static int GetPrefixLength(int fd, const char *name, int family)
+{
+   struct lifreq rq;
+   memset(&rq, 0, sizeof(rq));
+   strlcpy(rq.lifr_name, name, LIFNAMSIZ);
+   if (ioctl(fd, SIOCGLIFNETMASK, &rq) != 0)
+      return (family == AF_INET) ? 32 : 128;
+   InetAddress mask = InetAddress::createFromSockaddr(reinterpret_cast<struct sockaddr*>(&rq.lifr_addr));
+   if (family == AF_INET)
+      return BitsInMask(mask.getAddressV4());
+   return BitsInMask(mask.getAddressV6(), 16);
 }
 
 /**
@@ -193,82 +286,177 @@ LONG H_NetIfNames(const TCHAR *param, const TCHAR *arg, StringList *value, Abstr
  */
 LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, AbstractCommSession *session)
 {
-   int nRet = SYSINFO_RC_ERROR;
-   struct lifnum ln;
-   struct lifconf lc;
-   struct lifreq rq;
-   int i, nFd;
+   struct lifreq *ifList;
+   int count = GetLogicalInterfaces(AF_UNSPEC, (g_flags & SF_IF_ALL_ZONES) != 0, &ifList);
+   if (count < 0)
+      return SYSINFO_RC_ERROR;
 
-   nFd = socket(AF_INET, SOCK_DGRAM, 0);
-   if (nFd >= 0)
+   int fd4 = socket(AF_INET, SOCK_DGRAM, 0);
+   int fd6 = socket(AF_INET6, SOCK_DGRAM, 0);
+   bool includeIPv6 = (session == nullptr) || session->isIPv6Aware();
+   IntegerArray<int> reportedIndexes;
+   StringList unnumberedInterfaces;   // interfaces without address, reported if they have no other entries
+   IntegerArray<int> unnumberedIndexes;
+   for (int i = 0; i < count; i++)
    {
-      ln.lifn_family = AF_INET;
-      ln.lifn_flags = (g_flags & SF_IF_ALL_ZONES) ? LIFC_ALLZONES : 0;
-      if (ioctl(nFd, SIOCGLIFNUM, &ln) == 0)
+      struct lifreq *ifr = &ifList[i];
+      int family = ifr->lifr_addr.ss_family;
+      if ((family != AF_INET) && ((family != AF_INET6) || !includeIPv6))
+         continue;
+
+      int fd = (family == AF_INET) ? fd4 : fd6;
+      if (fd < 0)
+         continue;
+
+      struct lifreq rq;
+      memset(&rq, 0, sizeof(rq));
+      strlcpy(rq.lifr_name, ifr->lifr_name, LIFNAMSIZ);
+      if (ioctl(fd, SIOCGLIFINDEX, &rq) != 0)
       {
-         lc.lifc_family = AF_INET;
-         lc.lifc_flags = (g_flags & SF_IF_ALL_ZONES) ? LIFC_ALLZONES : 0;
-         lc.lifc_len = sizeof(struct lifreq) * ln.lifn_count;
-         lc.lifc_buf = (caddr_t)malloc(lc.lifc_len);
-         if (ioctl(nFd, SIOCGLIFCONF, &lc) == 0)
-         {
-            for (i = 0; i < ln.lifn_count; i++)
-            {
-               char szIpAddr[32];
-               char szMacAddr[32];
-               int nMask;
-
-               nRet = SYSINFO_RC_SUCCESS;
-
-               strcpy(rq.lifr_name, lc.lifc_req[i].lifr_name);
-               if (ioctl(nFd, SIOCGLIFADDR, &rq) == 0)
-               {
-                  strlcpy(szIpAddr, inet_ntoa(((struct sockaddr_in *)&rq.lifr_addr)->sin_addr), sizeof(szIpAddr));
-               }
-               else
-               {
-                  nRet = SYSINFO_RC_ERROR;
-                  break;
-               }
-
-               if (ioctl(nFd, SIOCGLIFNETMASK, &rq) == 0)
-               {
-                  nMask = BitsInMask(htonl(((struct sockaddr_in *)&rq.lifr_addr)->sin_addr.s_addr));
-               }
-               else
-               {
-                  nRet = SYSINFO_RC_ERROR;
-                  break;
-               }
-
-               if (!GetInterfaceHWAddr(lc.lifc_req[i].lifr_name, szMacAddr))
-               {
-                  nRet = SYSINFO_RC_ERROR;
-                  break;
-               }
-
-               if (ioctl(nFd, SIOCGLIFINDEX, &rq) == 0)
-               {
-                  TCHAR szOut[256];
-                  _sntprintf(szOut, 256, _T("%d %hs/%d %d %hs %hs"),
-                        rq.lifr_index, szIpAddr, nMask,
-                        InterfaceTypeFromName(lc.lifc_req[i].lifr_name),
-                        szMacAddr, lc.lifc_req[i].lifr_name);
-                  pValue->add(szOut);
-               }
-               else
-               {
-                  nRet = SYSINFO_RC_ERROR;
-                  break;
-               }
-            }
-         }
-         free(lc.lifc_buf);
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("H_NetIfList: SIOCGLIFINDEX failed for %hs (%s)"), ifr->lifr_name, _tcserror(errno));
+         continue;
       }
-      close(nFd);
+      int ifIndex = rq.lifr_index;
+
+      uint64_t flags = 0;
+      if (ioctl(fd, SIOCGLIFFLAGS, &rq) == 0)
+         flags = rq.lifr_flags;
+
+      uint32_t mtu = 0;
+      if (ioctl(fd, SIOCGLIFMTU, &rq) == 0)
+         mtu = rq.lifr_mtu;
+
+      BYTE macAddr[MAC_ADDR_LENGTH];
+      int ifType;
+      GetInterfaceHardwareInfo(fd, ifr->lifr_name, flags, macAddr, &ifType);
+
+      TCHAR macAddrText[32], line[256];
+      BinToStr(macAddr, MAC_ADDR_LENGTH, macAddrText);
+
+      // Interfaces plumbed without address have unspecified address
+      InetAddress addr = InetAddress::createFromSockaddr(reinterpret_cast<struct sockaddr*>(&ifr->lifr_addr));
+      if (!addr.isValid() || addr.isAnyLocal())
+      {
+         if (!unnumberedIndexes.contains(ifIndex))
+         {
+            _sntprintf(line, 256, _T("%d 0.0.0.0/0 %d(%u) %s %hs"), ifIndex, ifType, mtu, macAddrText, ifr->lifr_name);
+            unnumberedInterfaces.add(line);
+            unnumberedIndexes.add(ifIndex);
+         }
+         continue;
+      }
+
+      TCHAR ipAddrText[64];
+      _sntprintf(line, 256, _T("%d %s/%d %d(%u) %s %hs"), ifIndex, addr.toString(ipAddrText),
+            GetPrefixLength(fd, ifr->lifr_name, family), ifType, mtu, macAddrText, ifr->lifr_name);
+      pValue->add(line);
+      reportedIndexes.add(ifIndex);
    }
 
-   return nRet;
+   for(int i = 0; i < unnumberedIndexes.size(); i++)
+   {
+      if (!reportedIndexes.contains(unnumberedIndexes.get(i)))
+         pValue->add(unnumberedInterfaces.get(i));
+   }
+
+   if (fd4 >= 0)
+      close(fd4);
+   if (fd6 >= 0)
+      close(fd6);
+   MemFree(ifList);
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
+ * Read kstat for given network interface. Data links on Solaris 11 are exposed as link:0:<name>,
+ * other interfaces (loopback, IPMP) as <driver>:<instance>:<name>. Must be called with kstat lock held.
+ */
+static kstat_t *FindInterfaceKStat(kstat_ctl_t *kc, const char *ifName)
+{
+   char physName[LIFNAMSIZ];
+   GetPhysicalInterfaceName(ifName, physName);
+
+   kstat_t *kp = kstat_lookup(kc, const_cast<char*>("link"), 0, physName);
+   if (kp != nullptr)
+      return kp;
+
+   // Driver name and instance number from interface name
+   char module[LIFNAMSIZ];
+   const char *p = physName;
+   while((*p != 0) && !isdigit(*p))
+      p++;
+   if (*p == 0)
+      return nullptr;
+   memcpy(module, physName, p - physName);
+   module[p - physName] = 0;
+   return kstat_lookup(kc, module, atoi(p), physName);
+}
+
+/**
+ * Read named statistic for network interface. Returns SYSINFO_RC_xxx code.
+ */
+static LONG ReadInterfaceKStat(const char *ifName, const char *stat, kstat_named_t *result)
+{
+   LONG rc = SYSINFO_RC_ERROR;
+   kstat_lock();
+   kstat_ctl_t *kc = GetSharedKStatHandle();
+   if (kc != nullptr)
+   {
+      kstat_t *kp = FindInterfaceKStat(kc, ifName);
+      if (kp != nullptr)
+      {
+         if (kstat_read(kc, kp, nullptr) != -1)
+         {
+            kstat_named_t *kn = static_cast<kstat_named_t*>(kstat_data_lookup(kp, const_cast<char*>(stat)));
+            if (kn != nullptr)
+            {
+               memcpy(result, kn, sizeof(kstat_named_t));
+               rc = SYSINFO_RC_SUCCESS;
+            }
+            else
+            {
+               nxlog_debug_tag(DEBUG_TAG, 7, _T("ReadInterfaceKStat(%hs): statistic %hs not provided"), ifName, stat);
+               rc = SYSINFO_RC_UNSUPPORTED;
+            }
+         }
+         else
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadInterfaceKStat(%hs): kstat_read failed (%s)"), ifName, _tcserror(errno));
+         }
+      }
+      else
+      {
+         nxlog_debug_tag(DEBUG_TAG, 7, _T("ReadInterfaceKStat(%hs): kstat not found"), ifName);
+         rc = SYSINFO_RC_NO_SUCH_INSTANCE;
+      }
+   }
+   kstat_unlock();
+   return rc;
+}
+
+/**
+ * Get interface flags using IPv4 or IPv6 socket. Returns false if interface is not plumbed.
+ */
+static bool GetInterfaceFlags(const char *ifName, uint64_t *flags)
+{
+   static const int families[] = { AF_INET, AF_INET6 };
+   for(int i = 0; i < 2; i++)
+   {
+      int fd = socket(families[i], SOCK_DGRAM, 0);
+      if (fd < 0)
+         continue;
+      struct lifreq rq;
+      memset(&rq, 0, sizeof(rq));
+      strlcpy(rq.lifr_name, ifName, LIFNAMSIZ);
+      bool success = (ioctl(fd, SIOCGLIFFLAGS, &rq) == 0);
+      close(fd);
+      if (success)
+      {
+         *flags = rq.lifr_flags;
+         return true;
+      }
+   }
+   return false;
 }
 
 /**
@@ -276,33 +464,11 @@ LONG H_NetIfList(const TCHAR *pszParam, const TCHAR *pArg, StringList *pValue, A
  */
 LONG H_NetIfDescription(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   char *eptr, szIfName[IF_NAMESIZE];
-   int nIndex, nFd;
-   struct lifreq rq;
-   LONG nRet = SYSINFO_RC_ERROR;
-
-   AgentGetParameterArgA(pszParam, 1, szIfName, IF_NAMESIZE);
-   if (szIfName[0] != 0)
-   {
-      // Determine if parameter is index or name
-      nIndex = strtol(szIfName, &eptr, 10);
-      if (*eptr == 0)
-      {
-         // It's an index, determine name
-         if (!IfIndexToName(nIndex, szIfName))
-         {
-            szIfName[0] = 0;
-         }
-      }
-   }
-
-   if (szIfName[0] != 0)
-   {
-      ret_mbstring(pValue, szIfName);
-      nRet = SYSINFO_RC_SUCCESS;
-   }
-
-   return nRet;
+   char ifName[LIFNAMSIZ];
+   if (!GetInterfaceNameFromArgument(pszParam, ifName))
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
+   ret_mbstring(pValue, ifName);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -310,51 +476,52 @@ LONG H_NetIfDescription(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue,
  */
 LONG H_NetIfAdminStatus(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   char *eptr, szIfName[IF_NAMESIZE];
-   int nIndex, nFd;
-   struct lifreq rq;
-   LONG nRet = SYSINFO_RC_ERROR;
+   char ifName[LIFNAMSIZ];
+   if (!GetInterfaceNameFromArgument(pszParam, ifName))
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
 
-   AgentGetParameterArgA(pszParam, 1, szIfName, IF_NAMESIZE);
-   if (szIfName[0] != 0)
+   uint64_t flags;
+   if (GetInterfaceFlags(ifName, &flags))
    {
-      // Determine if parameter is index or name
-      nIndex = strtol(szIfName, &eptr, 10);
-      if (*eptr == 0)
-      {
-         // It's an index, determine name
-         if (!IfIndexToName(nIndex, szIfName))
-         {
-            szIfName[0] = 0;
-            AgentWriteDebugLog(5, _T("SunOS: H_NetIfAdminStatus: call to IfIndexToName(%d) failed (%s)"), nIndex, _tcserror(errno));
-         }
-      }
+      ret_int(pValue, (flags & IFF_UP) ? 1 : 2);
+      return SYSINFO_RC_SUCCESS;
    }
 
-   if (szIfName[0] != 0)
+   // Data link without IP interface is administratively down
+   kstat_named_t kn;
+   if (ReadInterfaceKStat(ifName, "link_state", &kn) == SYSINFO_RC_SUCCESS)
    {
-      nFd = socket(AF_INET, SOCK_DGRAM, 0);
-      if (nFd >= 0)
-      {
-         strcpy(rq.lifr_name, szIfName);
-         if (ioctl(nFd, SIOCGLIFFLAGS, &rq) == 0)
-         {
-            ret_int(pValue, (rq.lifr_flags & IFF_UP) ? 1 : 2);
-            nRet = SYSINFO_RC_SUCCESS;
-         }
-         else
-         {
-            AgentWriteDebugLog(5, _T("SunOS: H_NetIfAdminStatus: call to ioctl() failed (%s)"), _tcserror(errno));
-         }
-         close(nFd);
-      }
-      else
-      {
-         AgentWriteDebugLog(5, _T("SunOS: H_NetIfAdminStatus: call to socket() failed (%s)"), _tcserror(errno));
-      }
+      ret_int(pValue, 2);
+      return SYSINFO_RC_SUCCESS;
+   }
+   return SYSINFO_RC_NO_SUCH_INSTANCE;
+}
+
+/**
+ * Get interface operational status
+ */
+LONG H_NetInterfaceLink(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
+{
+   char ifName[LIFNAMSIZ];
+   if (!GetInterfaceNameFromArgument(pszParam, ifName))
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
+
+   // link_state is 1 for up, 0 for down, and -1 if unknown
+   kstat_named_t kn;
+   if ((ReadInterfaceKStat(ifName, "link_state", &kn) == SYSINFO_RC_SUCCESS) && (kn.data_type == KSTAT_DATA_UINT32 || kn.data_type == KSTAT_DATA_INT32))
+   {
+      ret_int(pValue, (kn.value.i32 == 1) ? 1 : 0);
+      return SYSINFO_RC_SUCCESS;
    }
 
-   return nRet;
+   // Interfaces without data link (loopback, IPMP)
+   uint64_t flags;
+   if (GetInterfaceFlags(ifName, &flags))
+   {
+      ret_int(pValue, (flags & IFF_RUNNING) ? 1 : 0);
+      return SYSINFO_RC_SUCCESS;
+   }
+   return SYSINFO_RC_NO_SUCH_INSTANCE;
 }
 
 /**
@@ -362,160 +529,33 @@ LONG H_NetIfAdminStatus(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue,
  */
 LONG H_NetInterfaceStats(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   LONG nRet = SYSINFO_RC_ERROR;
+   char ifName[LIFNAMSIZ];
+   if (!GetInterfaceNameFromArgument(pszParam, ifName))
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
 
-   char ifName[IF_NAMESIZE];
-   AgentGetParameterArgA(pszParam, 1, ifName, IF_NAMESIZE);
-   if (ifName[0] != 0)
+   kstat_named_t kn;
+   LONG rc = ReadInterfaceKStat(ifName, reinterpret_cast<const char*>(pArg), &kn);
+   if (rc != SYSINFO_RC_SUCCESS)
+      return rc;
+
+   switch(kn.data_type)
    {
-      // Determine if parameter is index or name
-      char *eptr;
-      int ifIndex = strtol(ifName, &eptr, 10);
-      if (*eptr == 0)
-      {
-         // It's an index, determine name
-         if (!IfIndexToName(ifIndex, ifName))
-         {
-            ifName[0] = 0;
-         }
-      }
+      case KSTAT_DATA_INT32:
+         ret_int(pValue, kn.value.i32);
+         break;
+      case KSTAT_DATA_UINT32:
+         ret_uint(pValue, kn.value.ui32);
+         break;
+      case KSTAT_DATA_INT64:
+         ret_int64(pValue, kn.value.i64);
+         break;
+      case KSTAT_DATA_UINT64:
+         ret_uint64(pValue, kn.value.ui64);
+         break;
+      default:
+         return SYSINFO_RC_UNSUPPORTED;
    }
-
-   if (ifName[0] != 0)
-   {
-      // Parse interface name and create device name and instance number
-      char *ptr, *nptr, deviceName[IF_NAMESIZE];
-      for(ptr = ifName; (*ptr != 0) && (!isdigit(*ptr)); ptr++);
-      memcpy(deviceName, ifName, ptr - ifName);
-      deviceName[(int)(ptr - ifName)] = 0;
-      for(nptr = ptr; (*nptr != 0) && isdigit(*nptr); nptr++);
-      *nptr = 0;
-      int deviceNumber = atoi(ptr);
-
-      // Open kstat
-      kstat_lock();
-      kstat_ctl_t *kc = kstat_open();
-      if (kc != NULL)
-      {
-         static char link[] = "link";
-         char *module = ((g_flags & SF_SOLARIS_11) && strcmp(deviceName, "lo")) ? link : deviceName;
-         int instance = (g_flags & SF_SOLARIS_11) ? 0 : deviceNumber;
-         kstat_t *kp = kstat_lookup(kc, module, instance, ifName);
-         if (kp != NULL)
-         {
-            if (kstat_read(kc, kp, 0) != -1)
-            {
-               kstat_named_t *kn = (kstat_named_t *)kstat_data_lookup(kp, (char *)pArg);
-               if (kn != NULL)
-               {
-                  switch(kn->data_type)
-                  {
-                     case KSTAT_DATA_CHAR:
-                        ret_mbstring(pValue, kn->value.c);
-                        break;
-                     case KSTAT_DATA_INT32:
-                        ret_int(pValue, kn->value.i32);
-                        break;
-                     case KSTAT_DATA_UINT32:
-                        ret_uint(pValue, kn->value.ui32);
-                        break;
-                     case KSTAT_DATA_INT64:
-                        ret_int64(pValue, kn->value.i64);
-                        break;
-                     case KSTAT_DATA_UINT64:
-                        ret_uint64(pValue, kn->value.ui64);
-                        break;
-                     case KSTAT_DATA_FLOAT:
-                        ret_double(pValue, kn->value.f);
-                        break;
-                     case KSTAT_DATA_DOUBLE:
-                        ret_double(pValue, kn->value.d);
-                        break;
-                     default:
-                        ret_int(pValue, 0);
-                        break;
-                  }
-                  nRet = SYSINFO_RC_SUCCESS;
-               }
-               else
-               {
-                  AgentWriteDebugLog(5, _T("SunOS: H_NetInterfaceStats: call to kstat_data_lookup() failed (%s)"), _tcserror(errno));
-               }
-            }
-            else
-            {
-               AgentWriteDebugLog(5, _T("SunOS: H_NetInterfaceStats: call to kstat_read() failed (%s)"), _tcserror(errno));
-            }
-         }
-         else
-         {
-            AgentWriteDebugLog(7, _T("SunOS: H_NetInterfaceStats: call to kstat_lookup(%hs, %d, %hs) failed (%s)"),
-                  module, instance, ifName, _tcserror(errno));
-         }
-         kstat_close(kc);
-      }
-      else
-      {
-         AgentWriteDebugLog(7, _T("SunOS: H_NetInterfaceStats: call to kstat_open() failed (%s)"), _tcserror(errno));
-      }
-      kstat_unlock();
-   }
-   else
-   {
-      AgentWriteDebugLog(7, _T("SunOS: H_NetInterfaceStats: failed to find interface name"));
-   }
-
-   return nRet;
-}
-
-/**
- * Get Link status
- */
-LONG H_NetInterfaceLink(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
-{
-   char *eptr, szIfName[IF_NAMESIZE];
-   int nIndex, nFd;
-   struct lifreq rq;
-   LONG nRet = SYSINFO_RC_ERROR;
-
-   // try to get status using kstat()
-   nRet = H_NetInterfaceStats(pszParam, (const TCHAR *)"link_up", pValue, NULL);
-   if (nRet == SYSINFO_RC_SUCCESS)
-   {
-      return SYSINFO_RC_SUCCESS;
-   }
-
-   AgentGetParameterArgA(pszParam, 1, szIfName, IF_NAMESIZE);
-   if (szIfName[0] != 0)
-   {
-      // Determine if parameter is index or name
-      nIndex = strtol(szIfName, &eptr, 10);
-      if (*eptr == 0)
-      {
-         // It's an index, determine name
-         if (!IfIndexToName(nIndex, szIfName))
-         {
-            szIfName[0] = 0;
-         }
-      }
-
-      if (szIfName[0] != 0)
-      {
-         nFd = socket(AF_INET, SOCK_DGRAM, 0);
-         if (nFd >= 0)
-         {
-            strcpy(rq.lifr_name, szIfName);
-            if (ioctl(nFd, SIOCGLIFFLAGS, &rq) == 0)
-            {
-               ret_int(pValue, (rq.lifr_flags & IFF_RUNNING) ? 1 : 0);
-               nRet = SYSINFO_RC_SUCCESS;
-            }
-            close(nFd);
-         }
-      }
-   }
-
-   return nRet;
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -547,19 +587,179 @@ static int TCPStateFromName(const TCHAR *name)
 }
 
 /**
- * Count TCP connections in MIB2 response data buffer
+ * Count TCP connections in MIB2 connection table
  */
-static int CountTCPConnectionsInBuffer(const char *data, int dataLen, int entrySize, int stateOffset, int targetState)
+static int CountTCPConnections(const BYTE *data, size_t dataLen, size_t entrySize, size_t stateOffset, int targetState)
 {
+   if ((entrySize == 0) || (entrySize < stateOffset + sizeof(int)))
+      return 0;
+
    int count = 0;
-   int nEntries = dataLen / entrySize;
-   for (int i = 0; i < nEntries; i++)
+   size_t entries = dataLen / entrySize;
+   for (size_t i = 0; i < entries; i++)
    {
-      int state = *reinterpret_cast<const int*>(data + (i * entrySize) + stateOffset);
-      if (targetState == -1 || state == targetState)
+      int state;
+      memcpy(&state, data + i * entrySize + stateOffset, sizeof(int));
+      if ((targetState == -1) || (state == targetState))
          count++;
    }
    return count;
+}
+
+/**
+ * Wait for data on STREAMS device
+ */
+static bool WaitForStreamData(int fd)
+{
+   struct pollfd pfd;
+   pfd.fd = fd;
+   pfd.events = POLLIN | POLLRDNORM | POLLRDBAND | POLLPRI;
+   pfd.revents = 0;
+   int rc;
+   do
+   {
+      rc = poll(&pfd, 1, MIB2_TIMEOUT);
+   } while((rc == -1) && (errno == EINTR));
+   if (rc <= 0)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("WaitForStreamData: %s"), (rc == 0) ? _T("timeout") : _tcserror(errno));
+      return false;
+   }
+   return true;
+}
+
+/**
+ * MIB2 table
+ */
+struct MIB2Table
+{
+   int level;
+   int name;
+   BYTE *data;
+   size_t size;
+};
+
+/**
+ * Read TCP MIB2 tables from STREAMS. On success returns true and fills list of tables with
+ * levels MIB2_TCP and MIB2_TCP6 (caller must free data of each table).
+ */
+static bool ReadTCPMIB2Tables(StructArray<MIB2Table> *tables)
+{
+   int sd = open("/dev/arp", O_RDWR);
+   if (sd < 0)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: cannot open /dev/arp (%s)"), _tcserror(errno));
+      return false;
+   }
+
+   if (ioctl(sd, I_PUSH, "tcp") < 0)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: cannot push tcp module (%s)"), _tcserror(errno));
+      close(sd);
+      return false;
+   }
+
+   // Control buffer (aligned)
+   union
+   {
+      struct T_optmgmt_req req;
+      struct T_optmgmt_ack ack;
+      struct T_error_ack err;
+      long buffer[64];
+   } ctlBuffer;
+   memset(&ctlBuffer, 0, sizeof(ctlBuffer));
+
+   ctlBuffer.req.PRIM_type = T_SVR4_OPTMGMT_REQ;
+   ctlBuffer.req.OPT_offset = sizeof(struct T_optmgmt_req);
+   ctlBuffer.req.OPT_length = sizeof(struct opthdr);
+   ctlBuffer.req.MGMT_flags = T_CURRENT;
+   struct opthdr *reqOpt = reinterpret_cast<struct opthdr*>(reinterpret_cast<BYTE*>(&ctlBuffer) + sizeof(struct T_optmgmt_req));
+   reqOpt->level = MIB2_IP;   // any MIB2 level, all modules on stream reply with all their tables
+   reqOpt->name = 0;
+   reqOpt->len = 1;
+
+   struct strbuf ctl;
+   ctl.buf = reinterpret_cast<char*>(&ctlBuffer);
+   ctl.len = sizeof(struct T_optmgmt_req) + sizeof(struct opthdr);
+   if (putmsg(sd, &ctl, nullptr, 0) < 0)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: putmsg failed (%s)"), _tcserror(errno));
+      close(sd);
+      return false;
+   }
+
+   bool success = false;
+   const struct opthdr *ackOpt = reinterpret_cast<struct opthdr*>(reinterpret_cast<BYTE*>(&ctlBuffer) + sizeof(struct T_optmgmt_ack));
+   while(true)
+   {
+      if (!WaitForStreamData(sd))
+         break;
+
+      ctl.maxlen = sizeof(ctlBuffer);
+      ctl.len = 0;
+      int flags = 0;
+      int rc = getmsg(sd, &ctl, nullptr, &flags);
+      if (rc == -1)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: getmsg(control) failed (%s)"), _tcserror(errno));
+         break;
+      }
+
+      // Final acknowledgement has no data
+      if ((rc == 0) && (ctl.len >= static_cast<int>(sizeof(struct T_optmgmt_ack) + sizeof(struct opthdr))) &&
+          (ctlBuffer.ack.PRIM_type == T_OPTMGMT_ACK) && (ctlBuffer.ack.MGMT_flags == T_SUCCESS) && (ackOpt->len == 0))
+      {
+         success = true;
+         break;
+      }
+
+      if ((ctl.len >= static_cast<int>(sizeof(struct T_error_ack))) && (ctlBuffer.err.PRIM_type == T_ERROR_ACK))
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: T_ERROR_ACK received (TLI error %d, UNIX error %d)"),
+               static_cast<int>(ctlBuffer.err.TLI_error), static_cast<int>(ctlBuffer.err.UNIX_error));
+         break;
+      }
+
+      if ((rc != MOREDATA) || (ctl.len < static_cast<int>(sizeof(struct T_optmgmt_ack) + sizeof(struct opthdr))) ||
+          (ctlBuffer.ack.PRIM_type != T_OPTMGMT_ACK) || (ctlBuffer.ack.MGMT_flags != T_SUCCESS))
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: unexpected message (rc=%d len=%d)"), rc, ctl.len);
+         break;
+      }
+
+      MIB2Table table;
+      table.level = ackOpt->level;
+      table.name = ackOpt->name;
+      table.size = ackOpt->len;
+      table.data = static_cast<BYTE*>(MemAlloc(table.size));
+
+      struct strbuf data;
+      data.buf = reinterpret_cast<char*>(table.data);
+      data.maxlen = static_cast<int>(table.size);
+      data.len = 0;
+      flags = 0;
+      if (!WaitForStreamData(sd))
+      {
+         MemFree(table.data);
+         break;
+      }
+      rc = getmsg(sd, nullptr, &data, &flags);
+      if (rc != 0)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadTCPMIB2Tables: getmsg(data) failed (rc=%d, %s)"), rc, _tcserror(errno));
+         MemFree(table.data);
+         break;
+      }
+      table.size = (data.len > 0) ? data.len : 0;
+
+      if ((table.level == MIB2_TCP) || (table.level == MIB2_TCP6))
+         tables->add(table);
+      else
+         MemFree(table.data);
+   }
+
+   close(sd);
+   return success;
 }
 
 /**
@@ -594,99 +794,47 @@ LONG H_NetTCPConnections(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abs
       }
    }
 
-   int sd = open("/dev/arp", O_RDWR);
-   if (sd < 0)
-      return SYSINFO_RC_ERROR;
+   StructArray<MIB2Table> tables;
+   bool success = ReadTCPMIB2Tables(&tables);
 
-   // Push tcp module onto the stream
-   if (ioctl(sd, I_PUSH, "tcp") < 0)
+   if (success)
    {
-      close(sd);
-      return SYSINFO_RC_ERROR;
-   }
-
-   // Request MIB2 TCP data
-   struct {
-      struct T_optmgmt_req req;
-      struct opthdr opt;
-   } treq;
-
-   treq.req.PRIM_type = T_SVR4_OPTMGMT_REQ;
-   treq.req.OPT_offset = (char *)&treq.opt - (char *)&treq;
-   treq.req.OPT_length = sizeof(struct opthdr);
-   treq.req.MGMT_flags = T_CURRENT;
-   treq.opt.level = MIB2_TCP;
-   treq.opt.name = 0;
-   treq.opt.len = 0;
-
-   struct strbuf ctlbuf;
-   ctlbuf.buf = reinterpret_cast<char*>(&treq);
-   ctlbuf.len = sizeof(treq);
-
-   if (putmsg(sd, &ctlbuf, nullptr, 0) < 0)
-   {
-      close(sd);
-      return SYSINFO_RC_ERROR;
-   }
-
-   int count = 0;
-   bool success = false;
-
-   struct {
-      struct T_optmgmt_ack ack;
-      struct opthdr opt;
-   } tack;
-
-   struct strbuf ctlrsp;
-   ctlrsp.buf = reinterpret_cast<char*>(&tack);
-   ctlrsp.maxlen = sizeof(tack);
-
-   char *data = static_cast<char*>(MemAlloc(65536));
-   struct strbuf datarsp;
-   datarsp.buf = data;
-   datarsp.maxlen = 65536;
-
-   int flags = 0;
-   int rc;
-   while ((rc = getmsg(sd, &ctlrsp, &datarsp, &flags)) >= 0)
-   {
-      if (tack.ack.PRIM_type != T_OPTMGMT_ACK)
-         break;
-
-      if (tack.opt.level == MIB2_TCP && datarsp.len > 0)
+      // Entry sizes are provided by kernel in TCP statistics group and can differ from compile time sizes
+      size_t connEntrySize = sizeof(mib2_tcpConnEntry_t);
+      size_t conn6EntrySize = sizeof(mib2_tcp6ConnEntry_t);
+      for(int i = 0; i < tables.size(); i++)
       {
-         // IPv4 TCP connection entries
-         if (tack.opt.name == MIB2_TCP_CONN && ipVersion != 6)
+         MIB2Table *t = tables.get(i);
+         if ((t->level == MIB2_TCP) && (t->name == 0))
          {
-            count += CountTCPConnectionsInBuffer(data, datarsp.len,
-               sizeof(mib2_tcpConnEntry_t),
-               offsetof(mib2_tcpConnEntry_t, tcpConnState),
-               targetState);
-            success = true;
+            mib2_tcp_t stats;
+            memset(&stats, 0, sizeof(stats));
+            memcpy(&stats, t->data, std::min(t->size, sizeof(stats)));
+            if ((t->size >= offsetof(mib2_tcp_t, tcpConnTableSize) + sizeof(int)) && (stats.tcpConnTableSize > 0))
+               connEntrySize = stats.tcpConnTableSize;
+            if ((t->size >= offsetof(mib2_tcp_t, tcp6ConnTableSize) + sizeof(int)) && (stats.tcp6ConnTableSize > 0))
+               conn6EntrySize = stats.tcp6ConnTableSize;
          }
-#ifdef MIB2_TCP6_CONN
-         // IPv6 TCP connection entries
-         else if (tack.opt.name == MIB2_TCP6_CONN && ipVersion != 4)
-         {
-            count += CountTCPConnectionsInBuffer(data, datarsp.len,
-               sizeof(mib2_tcp6ConnEntry_t),
-               offsetof(mib2_tcp6ConnEntry_t, tcp6ConnState),
-               targetState);
-            success = true;
-         }
-#endif
       }
 
-      if (rc == 0)
-         flags = 0;
+      int count = 0;
+      for(int i = 0; i < tables.size(); i++)
+      {
+         MIB2Table *t = tables.get(i);
+         if ((t->level == MIB2_TCP) && (t->name == MIB2_TCP_CONN) && (ipVersion != 6))
+         {
+            count += CountTCPConnections(t->data, t->size, connEntrySize, offsetof(mib2_tcpConnEntry_t, tcpConnState), targetState);
+         }
+         else if ((t->level == MIB2_TCP6) && (t->name == MIB2_TCP6_CONN) && (ipVersion != 4))
+         {
+            count += CountTCPConnections(t->data, t->size, conn6EntrySize, offsetof(mib2_tcp6ConnEntry_t, tcp6ConnState), targetState);
+         }
+      }
+      ret_int(value, count);
    }
 
-   MemFree(data);
-   close(sd);
+   for(int i = 0; i < tables.size(); i++)
+      MemFree(tables.get(i)->data);
 
-   if (!success)
-      return SYSINFO_RC_ERROR;
-
-   ret_int(value, count);
-   return SYSINFO_RC_SUCCESS;
+   return success ? SYSINFO_RC_SUCCESS : SYSINFO_RC_ERROR;
 }

@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for SunOS/Solaris
-** Copyright (C) 2004-2011 Victor Kirhenshtein
+** Copyright (C) 2004-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -34,17 +34,38 @@
 #include <sys/ipc.h>
 #include <sys/msg.h>
 
+#ifdef __sparc
+#include <libdevinfo.h>
+#endif
+
 #undef uuid
+
+/**
+ * Get numeric value of named kstat as unsigned 64 bit integer
+ */
+static uint64_t KStatNamedToUInt64(const kstat_named_t *kn)
+{
+   switch(kn->data_type)
+   {
+      case KSTAT_DATA_INT32:
+         return static_cast<uint64_t>(kn->value.i32);
+      case KSTAT_DATA_UINT32:
+         return kn->value.ui32;
+      case KSTAT_DATA_INT64:
+         return static_cast<uint64_t>(kn->value.i64);
+      case KSTAT_DATA_UINT64:
+         return kn->value.ui64;
+      default:
+         return 0;
+   }
+}
 
 /**
  * Handler for System.Uname parameter
  */
 LONG H_Uname(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   char szSysStr[7][64];
-   int i;
-   LONG nRet = SYSINFO_RC_SUCCESS;
-   static int nSysCode[7] =
+   static int sysCodes[7] =
    {
       SI_SYSNAME,
       SI_HOSTNAME,
@@ -55,47 +76,31 @@ LONG H_Uname(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCo
       SI_PLATFORM
    };
 
-   for(i = 0; i < 7; i++)
-      if (sysinfo(nSysCode[i], szSysStr[i], 64) == -1)
-      {
-         nRet = SYSINFO_RC_ERROR;
-         break;
-      }
+   char sysStr[7][64];
+   for(int i = 0; i < 7; i++)
+      if (sysinfo(sysCodes[i], sysStr[i], 64) == -1)
+         return SYSINFO_RC_ERROR;
 
-   if (nRet == SYSINFO_RC_SUCCESS)
-   {
-      _sntprintf(pValue, MAX_RESULT_LENGTH, _T("%hs %hs %hs %hs %hs %hs %hs"),
-            szSysStr[0], szSysStr[1], szSysStr[2], szSysStr[3],
-            szSysStr[4], szSysStr[5], szSysStr[6]);
-   }
-
-   return nRet;
+   _sntprintf(pValue, MAX_RESULT_LENGTH, _T("%hs %hs %hs %hs %hs %hs %hs"),
+         sysStr[0], sysStr[1], sysStr[2], sysStr[3], sysStr[4], sysStr[5], sysStr[6]);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
- * Handler for System.Uptime parameter
+ * Handler for System.Uptime parameter. gethrtime() cannot be used because on sun4v it is not
+ * related to operating system boot time.
  */
 LONG H_Uptime(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   ret_uint(pValue, gethrtime()/1000000000);
-   return SYSINFO_RC_SUCCESS;
-}
-
-/**
- * Handler for System.Hostname parameter
- */
-LONG H_Hostname(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
-{
-#ifdef UNICODE
-   char buffer[MAX_RESULT_LENGTH];
-   if (sysinfo(SI_HOSTNAME, buffer, MAX_RESULT_LENGTH) == -1)
+   kstat_named_t kn;
+   LONG rc = ReadKStatValue("unix", 0, "system_misc", "boot_time", nullptr, &kn);
+   if (rc != SYSINFO_RC_SUCCESS)
       return SYSINFO_RC_ERROR;
-   ret_mbstring(pValue, buffer);
+
+   time_t bootTime = static_cast<time_t>(KStatNamedToUInt64(&kn));
+   time_t now = time(nullptr);
+   ret_uint(pValue, (now > bootTime) ? static_cast<uint32_t>(now - bootTime) : 0);
    return SYSINFO_RC_SUCCESS;
-#else
-   return (sysinfo(SI_HOSTNAME, pValue, MAX_RESULT_LENGTH) == -1) ?
-      SYSINFO_RC_ERROR : SYSINFO_RC_SUCCESS;
-#endif
 }
 
 /**
@@ -103,34 +108,15 @@ LONG H_Hostname(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstrac
  */
 LONG H_LoadAvg(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   kstat_ctl_t *kc;
-   kstat_t *kp;
-   kstat_named_t *kn;
-   LONG nRet = SYSINFO_RC_ERROR;
-   static char *szParam[] = { (char *)"avenrun_1min", (char *)"avenrun_5min", (char *)"avenrun_15min" };
+   static const char *statNames[] = { "avenrun_1min", "avenrun_5min", "avenrun_15min" };
 
-   kstat_lock();
-   kc = kstat_open();
-   if (kc != NULL)
-   {
-      kp = kstat_lookup(kc, (char *)"unix", 0, (char *)"system_misc");
-      if (kp != NULL)
-      {
-         if(kstat_read(kc, kp, 0) != -1)
-         {
-            kn = (kstat_named_t *)kstat_data_lookup(kp, szParam[CAST_FROM_POINTER(pArg, int)]);
-            if (kn != NULL)
-            {
-               _sntprintf(pValue, MAX_RESULT_LENGTH, _T("%0.02f"), (double)kn->value.ui32 / 256.0);
-               nRet = SYSINFO_RC_SUCCESS;
-            }
-         }
-      }
-      kstat_close(kc);
-   }
-   kstat_unlock();
+   kstat_named_t kn;
+   LONG rc = ReadKStatValue("unix", 0, "system_misc", statNames[CAST_FROM_POINTER(pArg, int)], nullptr, &kn);
+   if (rc != SYSINFO_RC_SUCCESS)
+      return SYSINFO_RC_ERROR;
 
-   return nRet;
+   _sntprintf(pValue, MAX_RESULT_LENGTH, _T("%0.02f"), static_cast<double>(KStatNamedToUInt64(&kn)) / 256.0);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -138,28 +124,27 @@ LONG H_LoadAvg(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abstract
  */
 LONG H_KStat(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   char *eptr, szModule[128], szName[128], szInstance[16], szStat[128];
-   LONG nInstance;
-
-   // Read parameters
-   if ((!AgentGetParameterArgA(pszParam, 1, szModule, 128)) ||
-         (!AgentGetParameterArgA(pszParam, 2, szInstance, 16)) ||
-         (!AgentGetParameterArgA(pszParam, 3, szName, 128)) ||
-         (!AgentGetParameterArgA(pszParam, 4, szStat, 128)))
+   char module[128], name[128], instanceText[16], stat[128];
+   if ((!AgentGetParameterArgA(pszParam, 1, module, sizeof(module))) ||
+       (!AgentGetParameterArgA(pszParam, 2, instanceText, sizeof(instanceText))) ||
+       (!AgentGetParameterArgA(pszParam, 3, name, sizeof(name))) ||
+       (!AgentGetParameterArgA(pszParam, 4, stat, sizeof(stat))))
       return SYSINFO_RC_UNSUPPORTED;
 
-   if (szInstance[0] != 0)
+   int instance;
+   if (instanceText[0] != 0)
    {
-      nInstance = strtol(szInstance, &eptr, 0);
+      char *eptr;
+      instance = static_cast<int>(strtol(instanceText, &eptr, 0));
       if (*eptr != 0)
          return SYSINFO_RC_UNSUPPORTED;
    }
    else
    {
-      nInstance = 0;
+      instance = 0;
    }
 
-   return ReadKStatValue(szModule, nInstance, szName, szStat, pValue, NULL);
+   return ReadKStatValue(module, instance, name, stat, pValue, nullptr);
 }
 
 /**
@@ -167,203 +152,190 @@ LONG H_KStat(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCo
  */
 LONG H_CPUCount(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   return ReadKStatValue("unix", 0, "system_misc", "ncpus", pValue, NULL);
+   return ReadKStatValue("unix", 0, "system_misc", "ncpus", pValue, nullptr);
 }
 
 /**
- * Handler for generic kstat parameter
+ * Read value of named kstat. Uses shared kstat handle.
  */
-LONG ReadKStatValue(const char *pszModule, LONG nInstance, const char *pszName,
-      const char *pszStat, TCHAR *pValue, kstat_named_t *pRawValue)
+LONG ReadKStatValue(const char *module, int instance, const char *name, const char *stat, TCHAR *value, kstat_named_t *rawValue)
 {
-   kstat_ctl_t *kc;
-   kstat_t *kp;
-   kstat_named_t *kn;
-   LONG nRet = SYSINFO_RC_ERROR;
+   LONG rc = SYSINFO_RC_ERROR;
 
    kstat_lock();
-   kc = kstat_open();
-   if (kc != NULL)
+   kstat_ctl_t *kc = GetSharedKStatHandle();
+   if (kc != nullptr)
    {
-      kp = kstat_lookup(kc, (char *)pszModule, nInstance, (char *)pszName);
-      if (kp != NULL)
+      kstat_t *kp = kstat_lookup(kc, const_cast<char*>(module), instance, const_cast<char*>(name));
+      if (kp != nullptr)
       {
-         if(kstat_read(kc, kp, 0) != -1)
+         if (kstat_read(kc, kp, nullptr) != -1)
          {
-            kn = (kstat_named_t *)kstat_data_lookup(kp, (char *)pszStat);
-            if (kn != NULL)
+            kstat_named_t *kn = static_cast<kstat_named_t*>(kstat_data_lookup(kp, const_cast<char*>(stat)));
+            if (kn != nullptr)
             {
-               if (pValue != NULL)
+               if (value != nullptr)
                {
                   switch(kn->data_type)
                   {
                      case KSTAT_DATA_CHAR:
-                        ret_mbstring(pValue, kn->value.c);
+                        ret_mbstring(value, kn->value.c);
                         break;
                      case KSTAT_DATA_INT32:
-                        ret_int(pValue, kn->value.i32);
+                        ret_int(value, kn->value.i32);
                         break;
                      case KSTAT_DATA_UINT32:
-                        ret_uint(pValue, kn->value.ui32);
+                        ret_uint(value, kn->value.ui32);
                         break;
                      case KSTAT_DATA_INT64:
-                        ret_int64(pValue, kn->value.i64);
+                        ret_int64(value, kn->value.i64);
                         break;
                      case KSTAT_DATA_UINT64:
-                        ret_uint64(pValue, kn->value.ui64);
+                        ret_uint64(value, kn->value.ui64);
                         break;
                      case KSTAT_DATA_FLOAT:
-                        ret_double(pValue, kn->value.f);
+                        ret_double(value, kn->value.f);
                         break;
                      case KSTAT_DATA_DOUBLE:
-                        ret_double(pValue, kn->value.d);
+                        ret_double(value, kn->value.d);
+                        break;
+                     case KSTAT_DATA_STRING:
+                        ret_mbstring(value, KSTAT_NAMED_STR_PTR(kn) != nullptr ? KSTAT_NAMED_STR_PTR(kn) : "");
                         break;
                      default:
-                        ret_int(pValue, 0);
+                        ret_int(value, 0);
                         break;
                   }
                }
 
-               if (pRawValue != NULL)
-               {
-                  memcpy(pRawValue, kn, sizeof(kstat_named_t));
-               }
+               if (rawValue != nullptr)
+                  memcpy(rawValue, kn, sizeof(kstat_named_t));
 
-               nRet = SYSINFO_RC_SUCCESS;
+               rc = SYSINFO_RC_SUCCESS;
             }
             else
             {
-               AgentWriteDebugLog(6, _T("SunOS::ReadKStatValue(%hs,%d,%hs,%hs): kstat_data_lookup failed (%hs)"), pszModule, nInstance, pszName, pszStat, strerror(errno));
+               nxlog_debug_tag(DEBUG_TAG, 6, _T("ReadKStatValue(%hs,%d,%hs,%hs): kstat_data_lookup failed (%s)"), module, instance, name, stat, _tcserror(errno));
+               rc = SYSINFO_RC_NO_SUCH_INSTANCE;
             }
          }
          else
          {
-            AgentWriteDebugLog(6, _T("SunOS::ReadKStatValue(%hs,%d,%hs,%hs): kstat_read failed (%hs)"), pszModule, nInstance, pszName, pszStat, strerror(errno));
+            nxlog_debug_tag(DEBUG_TAG, 6, _T("ReadKStatValue(%hs,%d,%hs,%hs): kstat_read failed (%s)"), module, instance, name, stat, _tcserror(errno));
          }
       }
       else
       {
-         AgentWriteDebugLog(6, _T("SunOS::ReadKStatValue(%hs,%d,%hs,%hs): kstat_lookup failed (%hs)"), pszModule, nInstance, pszName, pszStat, strerror(errno));
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("ReadKStatValue(%hs,%d,%hs,%hs): kstat_lookup failed (%s)"), module, instance, name, stat, _tcserror(errno));
+         rc = SYSINFO_RC_NO_SUCH_INSTANCE;
       }
-      kstat_close(kc);
    }
    kstat_unlock();
 
-   return nRet;
+   return rc;
 }
 
 /**
- * Read vminfo structure from kstat
+ * Swap information (all counters are in pages)
  */
-static bool ReadVMInfo(kstat_ctl_t *kc, struct vminfo *info)
-{
-   kstat_t *kp;
-   int i;
-   uint_t *pData;
-   bool success = false;
-
-   kstat_lock();
-   kp = kstat_lookup(kc, (char *)"unix", 0, (char *)"vminfo");
-   if (kp != NULL)
-   {
-      if (kstat_read(kc, kp, NULL) != -1)
-      {
-         memcpy(info, kp->ks_data, sizeof(struct vminfo));
-         success = true;
-      }
-      else
-      {
-         AgentWriteDebugLog(6, _T("SunOS: kstat_read failed in ReadVMInfo"));
-      }
-   }
-   else
-   {
-      AgentWriteDebugLog(6, _T("SunOS: kstat_lookup failed in ReadVMInfo"));
-   }
-   kstat_unlock();
-   return success;
-}
-
-/**
- * Last swap info update time
- */
-static time_t s_lastSwapInfoUpdate = 0;
 static Mutex s_swapInfoMutex;
-
-/**
- * All swap counters are in blocks
- */
-static uint64_t s_swapUsed = 0;
+static time_t s_lastSwapInfoUpdate = 0;
 static uint64_t s_swapFree = 0;
 static uint64_t s_swapTotal = 0;
 
 /**
- * Update swap info
+ * Update swap info. Must be called with swap info mutex locked.
  */
 static void UpdateSwapInfo()
 {
-   static TCHAR METHOD_NAME[] = _T("UpdateSwapInfo");
-
    int num = swapctl(SC_GETNSWP, nullptr);
    if (num == -1)
    {
-      AgentWriteDebugLog(6, _T("%s: %s: call to swapctl(SC_GETNSWP) failed"), AGENT_NAME, METHOD_NAME);
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("UpdateSwapInfo: call to swapctl(SC_GETNSWP) failed (%s)"), _tcserror(errno));
       return;
    }
 
-   swaptbl_t *swapTable = (swaptbl_t *)MemAlloc(num * sizeof(swapent_t) + sizeof(swaptbl_t));
-   if (swapTable == nullptr)
+   if (num == 0)
    {
-      AgentWriteDebugLog(6, _T("%s: %s: failed to allocate the swap table"), AGENT_NAME, METHOD_NAME);
+      s_swapTotal = 0;
+      s_swapFree = 0;
       return;
    }
+
+   // Allow for swap devices added between two swapctl calls
+   num += 4;
+   swaptbl_t *swapTable = static_cast<swaptbl_t*>(MemAlloc(num * sizeof(swapent_t) + sizeof(swaptbl_t)));
    swapTable->swt_n = num;
-   char buffer[MAXPATHLEN];
+   char path[MAXPATHLEN];
    for (int i = 0; i < num; i++)
-   {
-      swapTable->swt_ent[i].ste_path = buffer;
-   }
+      swapTable->swt_ent[i].ste_path = path;
 
-   int ret = swapctl(SC_LIST, swapTable);
-   if (ret == -1)
+   int count = swapctl(SC_LIST, swapTable);
+   if (count == -1)
    {
-      AgentWriteDebugLog(6, _T("%s: %s: call to swapctl(SC_LIST) failed"), AGENT_NAME, METHOD_NAME);
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("UpdateSwapInfo: call to swapctl(SC_LIST) failed (%s)"), _tcserror(errno));
       MemFree(swapTable);
       return;
    }
 
-   uint64_t totalBytes = 0;
-   uint64_t freeBytes = 0;
-
-   swapent *swapEntry = swapTable->swt_ent;
-   for(int i = 0; i < num; i++)
+   uint64_t totalPages = 0;
+   uint64_t freePages = 0;
+   for(int i = 0; (i < count) && (i < num); i++)
    {
-      totalBytes += static_cast<uint64_t>(swapEntry[i].ste_pages);
-      freeBytes += static_cast<uint64_t>(swapEntry[i].ste_free);
+      totalPages += static_cast<uint64_t>(swapTable->swt_ent[i].ste_pages);
+      freePages += static_cast<uint64_t>(swapTable->swt_ent[i].ste_free);
    }
-
    MemFree(swapTable);
 
-   s_swapTotal = totalBytes;
-   s_swapFree = freeBytes;
-   s_swapUsed = totalBytes - freeBytes;
+   s_swapTotal = totalPages;
+   s_swapFree = freePages;
 }
 
 /**
- * Get swap info counter, calling update if needed
+ * Get swap total and free size in bytes, updating cached information if needed
  */
-static uint64_t GetSwapCounter(uint64_t *cnt)
+static void GetSwapInfo(uint64_t *total, uint64_t *free)
 {
-   s_swapInfoMutex.lock();
+   uint64_t pageSize = sysconf(_SC_PAGESIZE);
+   LockGuard lockGuard(s_swapInfoMutex);
    time_t now = time(nullptr);
-   if (now - s_lastSwapInfoUpdate > 10)   // older then 10 seconds
+   if (now - s_lastSwapInfoUpdate > 10)   // older than 10 seconds
    {
       UpdateSwapInfo();
       s_lastSwapInfoUpdate = now;
    }
-   uint64_t result = *cnt;
-   s_swapInfoMutex.unlock();
-   return result;
+   *total = s_swapTotal * pageSize;
+   *free = s_swapFree * pageSize;
+}
+
+/**
+ * Read ZFS ARC size and minimal ARC size (both are 0 if ZFS is not in use)
+ */
+static void ReadArcSize(uint64_t *size, uint64_t *minSize)
+{
+   kstat_named_t kn;
+   *size = (ReadKStatValue("zfs", 0, "arcstats", "size", nullptr, &kn) == SYSINFO_RC_SUCCESS) ? KStatNamedToUInt64(&kn) : 0;
+   *minSize = (ReadKStatValue("zfs", 0, "arcstats", "c_min", nullptr, &kn) == SYSINFO_RC_SUCCESS) ? KStatNamedToUInt64(&kn) : 0;
+}
+
+/**
+ * Get amount of available physical memory. ZFS ARC is kernel memory not reported as free. Part of it
+ * above minimal ARC size is released under memory pressure and is counted as available.
+ */
+static uint64_t GetAvailableMemory(uint64_t freeMem, uint64_t total)
+{
+   uint64_t arcSize, arcMin;
+   ReadArcSize(&arcSize, &arcMin);
+   uint64_t available = freeMem + ((arcSize > arcMin) ? arcSize - arcMin : 0);
+   return std::min(available, total);
+}
+
+/**
+ * Calculate percentage
+ */
+static inline double Percentage(uint64_t value, uint64_t total)
+{
+   return (total > 0) ? static_cast<double>(value) * 100.0 / static_cast<double>(total) : 0;
 }
 
 /**
@@ -371,107 +343,94 @@ static uint64_t GetSwapCounter(uint64_t *cnt)
  */
 LONG H_MemoryInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   LONG nRet = SYSINFO_RC_SUCCESS;
-   kstat_named_t kn;
-   uint64_t pageSize = sysconf(_SC_PAGESIZE);
+   int type = CAST_FROM_POINTER(pArg, int);
 
-   switch(CAST_FROM_POINTER(pArg, int))
+   uint64_t pageSize = sysconf(_SC_PAGESIZE);
+   uint64_t total = static_cast<uint64_t>(sysconf(_SC_PHYS_PAGES)) * pageSize;
+
+   kstat_named_t kn;
+   if (ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn) != SYSINFO_RC_SUCCESS)
+      return SYSINFO_RC_ERROR;
+   uint64_t freeMem = std::min(KStatNamedToUInt64(&kn) * pageSize, total);
+
+   uint64_t swapTotal = 0, swapFree = 0;
+   if ((type >= MEMINFO_SWAP_FREE) && (type <= MEMINFO_VIRTUAL_USEDPCT))
+      GetSwapInfo(&swapTotal, &swapFree);
+
+   switch(type)
    {
-      case MEMINFO_PHYSICAL_TOTAL:
-         ret_uint64(pValue, static_cast<uint64_t>(sysconf(_SC_PHYS_PAGES)) * pageSize);
+      case MEMINFO_PHYSICAL_AVAILABLE:
+         ret_uint64(pValue, GetAvailableMemory(freeMem, total));
          break;
+      case MEMINFO_PHYSICAL_AVAILABLEPCT:
+         ret_double(pValue, Percentage(GetAvailableMemory(freeMem, total), total), 2);
+         break;
+      case MEMINFO_PHYSICAL_CACHED:
+      case MEMINFO_PHYSICAL_CACHEDPCT:
+      {
+         uint64_t arcSize, arcMin;
+         ReadArcSize(&arcSize, &arcMin);
+         if (type == MEMINFO_PHYSICAL_CACHED)
+            ret_uint64(pValue, arcSize);
+         else
+            ret_double(pValue, Percentage(arcSize, total), 2);
+         break;
+      }
       case MEMINFO_PHYSICAL_FREE:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            ret_uint64(pValue, (QWORD)kn.value.ul * pageSize);
-         }
+         ret_uint64(pValue, freeMem);
          break;
       case MEMINFO_PHYSICAL_FREEPCT:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            ret_double(pValue, (double)kn.value.ul * 100.0 / (double)sysconf(_SC_PHYS_PAGES), 2);
-         }
+         ret_double(pValue, Percentage(freeMem, total), 2);
+         break;
+      case MEMINFO_PHYSICAL_TOTAL:
+         ret_uint64(pValue, total);
          break;
       case MEMINFO_PHYSICAL_USED:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            ret_uint64(pValue, (QWORD)(sysconf(_SC_PHYS_PAGES) - kn.value.ul) * pageSize);
-         }
+         ret_uint64(pValue, total - freeMem);
          break;
       case MEMINFO_PHYSICAL_USEDPCT:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            ret_double(pValue, (double)(sysconf(_SC_PHYS_PAGES) - kn.value.ul) * 100.0 / sysconf(_SC_PHYS_PAGES), 2);
-         }
-         break;
-      case MEMINFO_SWAP_TOTAL:
-         ret_uint64(pValue, GetSwapCounter(&s_swapTotal) * pageSize);
+         ret_double(pValue, Percentage(total - freeMem, total), 2);
          break;
       case MEMINFO_SWAP_FREE:
-         ret_uint64(pValue, GetSwapCounter(&s_swapFree) * pageSize);
+         ret_uint64(pValue, swapFree);
          break;
       case MEMINFO_SWAP_FREEPCT:
-         {
-            GetSwapCounter(&s_swapTotal);
-            ret_double(pValue, s_swapTotal == 0 ? 0 : (double)GetSwapCounter(&s_swapFree) * 100.0 / s_swapTotal, 2);
-         }
+         ret_double(pValue, Percentage(swapFree, swapTotal), 2);
+         break;
+      case MEMINFO_SWAP_TOTAL:
+         ret_uint64(pValue, swapTotal);
          break;
       case MEMINFO_SWAP_USED:
-         ret_uint64(pValue, GetSwapCounter(&s_swapUsed) * pageSize);
+         ret_uint64(pValue, swapTotal - swapFree);
          break;
       case MEMINFO_SWAP_USEDPCT:
-         {
-            GetSwapCounter(&s_swapTotal);
-            ret_double(pValue, s_swapTotal == 0 ? 0 : (double)GetSwapCounter(&s_swapUsed) * 100.0 / s_swapTotal, 2);
-         }
+         ret_double(pValue, Percentage(swapTotal - swapFree, swapTotal), 2);
          break;
-      case MEMINFO_VIRTUAL_TOTAL:
-         ret_uint64(pValue, ((UINT64)sysconf(_SC_PHYS_PAGES) + GetSwapCounter(&s_swapTotal)) * pageSize);
+      case MEMINFO_VIRTUAL_AVAILABLE:
+         ret_uint64(pValue, GetAvailableMemory(freeMem, total) + swapFree);
+         break;
+      case MEMINFO_VIRTUAL_AVAILABLEPCT:
+         ret_double(pValue, Percentage(GetAvailableMemory(freeMem, total) + swapFree, total + swapTotal), 2);
          break;
       case MEMINFO_VIRTUAL_FREE:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            ret_uint64(pValue, ((UINT64)kn.value.ul + GetSwapCounter(&s_swapFree)) * pageSize);
-         }
+         ret_uint64(pValue, freeMem + swapFree);
          break;
       case MEMINFO_VIRTUAL_FREEPCT:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            UINT64 freeMem = (UINT64)kn.value.ul + GetSwapCounter(&s_swapFree);
-            UINT64 totalMem = (UINT64)sysconf(_SC_PHYS_PAGES) + GetSwapCounter(&s_swapTotal);
-
-            ret_double(pValue, (double)(freeMem * 100) / totalMem, 2);
-         }
+         ret_double(pValue, Percentage(freeMem + swapFree, total + swapTotal), 2);
+         break;
+      case MEMINFO_VIRTUAL_TOTAL:
+         ret_uint64(pValue, total + swapTotal);
          break;
       case MEMINFO_VIRTUAL_USED:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            ret_uint64(pValue, (UINT64)(sysconf(_SC_PHYS_PAGES) - kn.value.ul + GetSwapCounter(&s_swapUsed)) * pageSize);
-         }
+         ret_uint64(pValue, (total - freeMem) + (swapTotal - swapFree));
          break;
       case MEMINFO_VIRTUAL_USEDPCT:
-         nRet = ReadKStatValue("unix", 0, "system_pages", "freemem", nullptr, &kn);
-         if (nRet == SYSINFO_RC_SUCCESS)
-         {
-            UINT64 freeMem = (UINT64)kn.value.ul + GetSwapCounter(&s_swapFree);
-            UINT64 totalMem = (UINT64)sysconf(_SC_PHYS_PAGES) + GetSwapCounter(&s_swapTotal);
-
-            ret_double(pValue, (double)(totalMem - freeMem) * 100.0 / totalMem, 2);
-         }
+         ret_double(pValue, Percentage((total - freeMem) + (swapTotal - swapFree), total + swapTotal), 2);
          break;
       default:
-         nRet = SYSINFO_RC_UNSUPPORTED;
-         break;
+         return SYSINFO_RC_UNSUPPORTED;
    }
-
-   return nRet;
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -535,22 +494,74 @@ LONG H_SysMsgQueue(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
 #ifdef __sparc
 
 /**
- * Handler for hardware information parameters available via sysinfo on Sparc platform
+ * Read system model from OpenBoot PROM ("banner-name" property of root node, for example "SPARC T4-1").
+ * Falls back to root node name (for example "ORCL,SPARC-T4-1").
+ */
+static bool ReadSystemModel(char *buffer, size_t size)
+{
+   di_node_t root = di_init("/", DINFOPROP);
+   if (root == DI_NODE_NIL)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("ReadSystemModel: di_init failed (%s)"), _tcserror(errno));
+      return false;
+   }
+
+   bool success = false;
+   di_prom_handle_t ph = di_prom_init();
+   if (ph != DI_PROM_HANDLE_NIL)
+   {
+      unsigned char *data;
+      int len = di_prom_prop_lookup_bytes(ph, root, "banner-name", &data);
+      if ((len > 0) && (data[0] != 0))
+      {
+         size_t l = std::min(static_cast<size_t>(len), size - 1);
+         memcpy(buffer, data, l);
+         buffer[l] = 0;
+         success = true;
+      }
+      di_prom_fini(ph);
+   }
+
+   if (!success)
+   {
+      const char *name = di_node_name(root);
+      if ((name != nullptr) && (*name != 0))
+      {
+         strlcpy(buffer, name, size);
+         success = true;
+      }
+   }
+
+   di_fini(root);
+   return success;
+}
+
+/**
+ * Handler for hardware information parameters on SPARC platform
  */
 LONG H_SystemHardwareInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
    char buffer[256];
-   if (sysinfo(CAST_FROM_POINTER(arg, int), buffer, 256) >= 0)
+   if (*arg == 'M')
    {
-      ret_mbstring(value, buffer);
-      return SYSINFO_RC_SUCCESS;
+      if (sysinfo(SI_HW_PROVIDER, buffer, sizeof(buffer)) < 0)
+         return SYSINFO_RC_ERROR;
    }
-   return SYSINFO_RC_UNSUPPORTED;
+   else
+   {
+      if (!ReadSystemModel(buffer, sizeof(buffer)))
+         return SYSINFO_RC_ERROR;
+   }
+   ret_mbstring(value, buffer);
+   return SYSINFO_RC_SUCCESS;
 }
 
 #endif
 
-bool GetPrettyOSName(char* buff, size_t buflen)
+/**
+ * Get OS name from first line of /etc/release
+ */
+static bool GetPrettyOSName(char *buffer, size_t size)
 {
    int fd = open("/etc/release", O_RDONLY);
    if (fd == -1)
@@ -559,60 +570,53 @@ bool GetPrettyOSName(char* buff, size_t buflen)
       return false;
    }
 
-   ssize_t bytes = read(fd, buff, buflen - 1);
+   ssize_t bytes = read(fd, buffer, size - 1);
+   close(fd);
    if (bytes < 1)
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Failed to read from /etc/release file"));
-      close(fd);
       return false;
    }
+   buffer[bytes] = 0;
 
-   close(fd);
-
-   buff[bytes] = 0;
-
-   char* eol = strchr(buff, '\n');
+   char *eol = strchr(buffer, '\n');
    if (eol == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Failed to read OS name from /etc/release file - buffer too short"));
       return false;
    }
-
    *eol = 0;
 
-   TrimA(buff);
-
+   TrimA(buffer);
    return true;
 }
 
 /**
  * Handler for System.OS.* parameters
  */
-LONG H_OSInfo(const TCHAR* cmd, const TCHAR* arg, TCHAR* value, AbstractCommSession* session)
+LONG H_OSInfo(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   char buff[128];
+   char buffer[128];
    switch (*arg)
    {
       case 'N': // ProductName
-         if (!GetPrettyOSName(buff, 128) && sysinfo(SI_SYSNAME, buff, 128) == -1)
+         if (!GetPrettyOSName(buffer, sizeof(buffer)) && (sysinfo(SI_SYSNAME, buffer, sizeof(buffer)) == -1))
          {
             nxlog_debug_tag(DEBUG_TAG, 4, _T("Failed to get sysname from sysinfo"));
             return SYSINFO_RC_ERROR;
          }
-         ret_mbstring(value, buff);
+         ret_mbstring(value, buffer);
          break;
-
       case 'V': // Version
-         if (sysinfo(SI_VERSION, buff, 128) == -1)
+         if (sysinfo(SI_VERSION, buffer, sizeof(buffer)) == -1)
          {
             nxlog_debug_tag(DEBUG_TAG, 4, _T("Failed to get version from sysinfo"));
             return SYSINFO_RC_ERROR;
          }
-         ret_mbstring(value, buff);
+         ret_mbstring(value, buffer);
          break;
-
       default:
-         return SYSINFO_RC_ERROR;
+         return SYSINFO_RC_UNSUPPORTED;
    }
    return SYSINFO_RC_SUCCESS;
 }

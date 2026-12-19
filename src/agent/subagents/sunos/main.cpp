@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for SunOS/Solaris
-** Copyright (C) 2004-2024 Raden Solutions
+** Copyright (C) 2004-2026 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -32,7 +32,9 @@
 #undef uuid
 #endif
 
+#ifndef __sparc
 #include "../../smbios/solaris.cpp"
+#endif
 
 //
 // Hanlder functions
@@ -43,7 +45,6 @@ LONG H_CpuInstanceList(const TCHAR *param, const TCHAR *arg, StringList *value, 
 LONG H_CPUUsage(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
 LONG H_DiskInfo(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
 LONG H_FileSystems(const TCHAR *cmd, const TCHAR *arg, Table *table, AbstractCommSession *session);
-LONG H_Hostname(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session);
 LONG H_HypervisorType(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_HypervisorVersion(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_InstalledProducts(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
@@ -79,8 +80,7 @@ LONG H_SystemHardwareInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, Ab
 /**
  * Global variables
  */
-BOOL g_bShutdown = FALSE;
-DWORD g_flags = 0;
+uint32_t g_flags = 0;
 
 /**
  * Static data
@@ -88,6 +88,7 @@ DWORD g_flags = 0;
 static THREAD s_cpuStatThread = INVALID_THREAD_HANDLE;
 static THREAD s_ioStatThread = INVALID_THREAD_HANDLE;
 static Mutex s_kstatLock(MutexType::FAST);
+static kstat_ctl_t *s_kstatHandle = nullptr;
 
 /**
  * Lock access to kstat API
@@ -103,6 +104,25 @@ void kstat_lock()
 void kstat_unlock()
 {
    s_kstatLock.unlock();
+}
+
+/**
+ * Get kstat handle shared by metric handlers, with kstat chain updated. Caller must hold kstat lock.
+ * Returns nullptr if kstat cannot be opened.
+ */
+kstat_ctl_t *GetSharedKStatHandle()
+{
+   if (s_kstatHandle != nullptr)
+   {
+      if (kstat_chain_update(s_kstatHandle) != -1)
+         return s_kstatHandle;
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("GetSharedKStatHandle: kstat_chain_update failed (%s), re-opening kstat"), _tcserror(errno));
+      kstat_close(s_kstatHandle);
+   }
+   s_kstatHandle = kstat_open();
+   if (s_kstatHandle == nullptr)
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("GetSharedKStatHandle: kstat_open failed (%s)"), _tcserror(errno));
+   return s_kstatHandle;
 }
 
 /**
@@ -131,13 +151,6 @@ static bool SubAgentInit(Config *config)
    if (!config->parseTemplate(_T("SunOS"), s_cfgTemplate))
       return false;
 
-   char tmp[64];
-   if(sysinfo(SI_VERSION, tmp, 64) != -1)
-   {
-      if(!memcmp(tmp, "11", 2))
-         g_flags |= SF_SOLARIS_11;
-   }
-
    // try to determine if we are running in global zone
    if ((access("/dev/dump", F_OK) == 0)
 #if HAVE_GETZONEID
@@ -146,17 +159,20 @@ static bool SubAgentInit(Config *config)
       )
    {
       g_flags |= SF_GLOBAL_ZONE;
-      AgentWriteDebugLog(2, _T("SunOS: running in global zone"));
+      nxlog_debug_tag(DEBUG_TAG, 2, _T("Running in global zone"));
    }
    else
    {
       g_flags &= ~SF_GLOBAL_ZONE;
-      AgentWriteDebugLog(2, _T("SunOS: running in zone"));
+      nxlog_debug_tag(DEBUG_TAG, 2, _T("Running in non-global zone"));
    }
 
+#ifndef __sparc
    ReadCPUVendorId();
    SMBIOS_Parse(SMBIOS_Reader);
+#endif
 
+   InitCPUUsageData();
    s_cpuStatThread = ThreadCreateEx(CPUStatCollector);
    s_ioStatThread = ThreadCreateEx(IOStatCollector);
 
@@ -168,9 +184,17 @@ static bool SubAgentInit(Config *config)
  */
 static void SubAgentShutdown()
 {
-   g_bShutdown = TRUE;
    ThreadJoin(s_cpuStatThread);
    ThreadJoin(s_ioStatThread);
+   ReleaseCPUUsageData();
+
+   kstat_lock();
+   if (s_kstatHandle != nullptr)
+   {
+      kstat_close(s_kstatHandle);
+      s_kstatHandle = nullptr;
+   }
+   kstat_unlock();
 }
 
 /**
@@ -205,8 +229,8 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("FileSystem.UsedPerc(*)"), H_DiskInfo, (TCHAR*)DISK_USED_PERC, DCI_DT_FLOAT, DCIDESC_FS_USEDPERC },
 
 #ifdef __sparc
-   { _T("Hardware.System.Manufacturer"), H_SystemHardwareInfo, CAST_TO_POINTER(SI_HW_PROVIDER, TCHAR *), DCI_DT_STRING, DCIDESC_HARDWARE_SYSTEM_MANUFACTURER },
-   { _T("Hardware.System.Product"), H_SystemHardwareInfo, CAST_TO_POINTER(SI_PLATFORM, TCHAR *), DCI_DT_STRING, DCIDESC_HARDWARE_SYSTEM_PRODUCT },
+   { _T("Hardware.System.Manufacturer"), H_SystemHardwareInfo, _T("M"), DCI_DT_STRING, DCIDESC_HARDWARE_SYSTEM_MANUFACTURER },
+   { _T("Hardware.System.Product"), H_SystemHardwareInfo, _T("P"), DCI_DT_STRING, DCIDESC_HARDWARE_SYSTEM_PRODUCT },
 #else
    { _T("Hardware.Baseboard.Manufacturer"), SMBIOS_ParameterHandler, _T("bM"), DCI_DT_STRING, DCIDESC_HARDWARE_BASEBOARD_MANUFACTURER },
    { _T("Hardware.Baseboard.Product"), SMBIOS_ParameterHandler, _T("bP"), DCI_DT_STRING, DCIDESC_HARDWARE_BASEBOARD_PRODUCT },
@@ -269,7 +293,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("Net.Interface.PacketsIn64(*)"), H_NetInterfaceStats, (const TCHAR*)"ipackets64", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_PACKETSIN },
    { _T("Net.Interface.PacketsOut(*)"), H_NetInterfaceStats, (const TCHAR*)"opackets", DCI_DT_COUNTER32, DCIDESC_NET_INTERFACE_PACKETSOUT },
    { _T("Net.Interface.PacketsOut64(*)"), H_NetInterfaceStats, (const TCHAR*)"opackets64", DCI_DT_COUNTER64, DCIDESC_NET_INTERFACE_PACKETSOUT },
-   { _T("Net.Interface.Speed(*)"), H_NetInterfaceStats, (const TCHAR*)"ifspeed", DCI_DT_UINT, DCIDESC_NET_INTERFACE_SPEED },
+   { _T("Net.Interface.Speed(*)"), H_NetInterfaceStats, (const TCHAR*)"ifspeed", DCI_DT_UINT64, DCIDESC_NET_INTERFACE_SPEED },
    { _T("Net.IP.Stats.TCPConnections"), H_NetTCPConnections, _T("T"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS },
    { _T("Net.IP.Stats.TCPConnections(*)"), H_NetTCPConnections, _T("O"), DCI_DT_INT, DCIDESC_NET_IP_STATS_TCPCONNECTIONS_F },
 
@@ -291,9 +315,11 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    {_T("Process.VMSize(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_VMSIZE, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_VMSIZE },
    {_T("Process.WkSet(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_RSS, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_WKSET },
 
+#ifndef __sparc
    { _T("System.BIOS.Date"), SMBIOS_ParameterHandler, _T("BD"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_DATE },
    { _T("System.BIOS.Vendor"), SMBIOS_ParameterHandler, _T("Bv"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VENDOR },
    { _T("System.BIOS.Version"), SMBIOS_ParameterHandler, _T("BV"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VERSION },
+#endif
 
    { _T("System.CPU.Count"), H_CPUCount, nullptr, DCI_DT_UINT, DCIDESC_SYSTEM_CPU_COUNT },
    { _T("System.CPU.LoadAvg"), H_LoadAvg, (TCHAR*)0, DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_LOADAVG },
@@ -340,8 +366,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.CPU.Usage5.User(*)"), H_CPUUsage, _T("C1U"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE5_USER_EX },
    { _T("System.CPU.Usage15.User(*)"), H_CPUUsage, _T("C2U"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE15_USER_EX },
 
-   { _T("System.HandleCount"), H_HandleCount, NULL, DCI_DT_INT, DCIDESC_SYSTEM_HANDLECOUNT },
-   { _T("System.Hostname"), H_Hostname, nullptr, DCI_DT_STRING, DCIDESC_SYSTEM_HOSTNAME },
+   { _T("System.HandleCount"), H_HandleCount, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_HANDLECOUNT },
    { _T("System.KStat(*)"), H_KStat, nullptr, DCI_DT_STRING, _T("") },
 
    { _T("System.IO.ReadRate"), H_IOStatsTotal, (const TCHAR*)IOSTAT_NUM_READS, DCI_DT_FLOAT, DCIDESC_SYSTEM_IO_READS },
@@ -377,8 +402,12 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.IO.DiskQueue.Min(*)"), H_IOStats, (const TCHAR*)IOSTAT_QUEUE_MIN, DCI_DT_UINT, DCIDESC_SYSTEM_IO_DISKQUEUE_EX_MIN },
    { _T("System.IO.DiskQueue.Max(*)"), H_IOStats, (const TCHAR*)IOSTAT_QUEUE_MAX, DCI_DT_UINT, DCIDESC_SYSTEM_IO_DISKQUEUE_EX_MAX },
 
-   { _T("System.IsVirtual"), H_IsVirtual, NULL, DCI_DT_INT, DCIDESC_SYSTEM_IS_VIRTUAL },
+   { _T("System.IsVirtual"), H_IsVirtual, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_IS_VIRTUAL },
 
+   { _T("System.Memory.Physical.Available"), H_MemoryInfo, (const TCHAR*)MEMINFO_PHYSICAL_AVAILABLE, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_AVAILABLE },
+   { _T("System.Memory.Physical.AvailablePerc"), H_MemoryInfo, (const TCHAR*)MEMINFO_PHYSICAL_AVAILABLEPCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_AVAILABLE_PCT },
+   { _T("System.Memory.Physical.Cached"), H_MemoryInfo, (const TCHAR*)MEMINFO_PHYSICAL_CACHED, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_CACHED },
+   { _T("System.Memory.Physical.CachedPerc"), H_MemoryInfo, (const TCHAR*)MEMINFO_PHYSICAL_CACHEDPCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_CACHED_PCT },
    { _T("System.Memory.Physical.Free"), H_MemoryInfo, (const TCHAR*)MEMINFO_PHYSICAL_FREE, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_FREE },
    { _T("System.Memory.Physical.FreePerc"), H_MemoryInfo, (const TCHAR*)MEMINFO_PHYSICAL_FREEPCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_PHYSICAL_FREE_PCT },
    { _T("System.Memory.Physical.Total"), H_MemoryInfo, (const TCHAR*)MEMINFO_PHYSICAL_TOTAL, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_PHYSICAL_TOTAL },
@@ -389,6 +418,8 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.Memory.Swap.Total"), H_MemoryInfo, (const TCHAR*)MEMINFO_SWAP_TOTAL, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_SWAP_TOTAL },
    { _T("System.Memory.Swap.Used"), H_MemoryInfo, (const TCHAR*)MEMINFO_SWAP_USED, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_SWAP_USED },
    { _T("System.Memory.Swap.UsedPerc"), H_MemoryInfo, (const TCHAR*)MEMINFO_SWAP_USEDPCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_SWAP_USED_PCT },
+   { _T("System.Memory.Virtual.Available"), H_MemoryInfo, (const TCHAR*)MEMINFO_VIRTUAL_AVAILABLE, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_VIRTUAL_AVAILABLE },
+   { _T("System.Memory.Virtual.AvailablePerc"), H_MemoryInfo, (const TCHAR*)MEMINFO_VIRTUAL_AVAILABLEPCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_VIRTUAL_AVAILABLE_PCT },
    { _T("System.Memory.Virtual.Free"), H_MemoryInfo, (const TCHAR*)MEMINFO_VIRTUAL_FREE, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_VIRTUAL_FREE },
    { _T("System.Memory.Virtual.FreePerc"), H_MemoryInfo, (const TCHAR*)MEMINFO_VIRTUAL_FREEPCT, DCI_DT_FLOAT, DCIDESC_SYSTEM_MEMORY_VIRTUAL_FREE_PCT },
    { _T("System.Memory.Virtual.Total"), H_MemoryInfo, (const TCHAR*)MEMINFO_VIRTUAL_TOTAL, DCI_DT_UINT64, DCIDESC_SYSTEM_MEMORY_VIRTUAL_TOTAL },
@@ -416,9 +447,11 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 static NETXMS_SUBAGENT_LIST m_lists[] =
 {
    { _T("FileSystem.MountPoints"), H_MountPoints, nullptr, _T("List of file system mount points") },
+#ifndef __sparc
    { _T("Hardware.Batteries"), SMBIOS_ListHandler, _T("B"), _T("List of hardware batteries") },
    { _T("Hardware.MemoryDevices"), SMBIOS_ListHandler, _T("M"), _T("List of memory devices") },
    { _T("Hardware.Processors"), SMBIOS_ListHandler, _T("P"), _T("List of processors") },
+#endif
    { _T("Net.InterfaceList"), H_NetIfList, nullptr, _T("List of network interfaces") },
    { _T("Net.InterfaceNames"), H_NetIfNames, nullptr, _T("List of network interface names") },
    { _T("System.CPU.Instances"), H_CpuInstanceList, nullptr, _T("List of CPU instances") },
@@ -432,9 +465,11 @@ static NETXMS_SUBAGENT_LIST m_lists[] =
 static NETXMS_SUBAGENT_TABLE m_tables[] =
 {
    { _T("FileSystem.Volumes"), H_FileSystems, nullptr, _T("MOUNTPOINT"), DCTDESC_FILESYSTEM_VOLUMES },
+#ifndef __sparc
    { _T("Hardware.Batteries"), SMBIOS_TableHandler, _T("B"), _T("HANDLE"), DCTDESC_HARDWARE_BATTERIES },
    { _T("Hardware.MemoryDevices"), SMBIOS_TableHandler, _T("M"), _T("HANDLE"), DCTDESC_HARDWARE_MEMORY_DEVICES },
    { _T("Hardware.Processors"), SMBIOS_TableHandler, _T("P"), _T("HANDLE"), DCTDESC_HARDWARE_PROCESSORS },
+#endif
    { _T("System.InstalledProducts"), H_InstalledProducts, nullptr, _T("NAME"), DCTDESC_SYSTEM_INSTALLED_PRODUCTS },
    { _T("System.Processes"), H_ProcessTable, nullptr, _T("PID"), DCTDESC_SYSTEM_PROCESSES }
 };
@@ -483,5 +518,5 @@ extern "C" BOOL __EXPORT __NxSubAgentGetIfList(StringList *pValue)
  */
 extern "C" BOOL __EXPORT __NxSubAgentGetArpCache(StringList *pValue)
 {
-   return SYSINFO_RC_ERROR;
+   return FALSE;
 }

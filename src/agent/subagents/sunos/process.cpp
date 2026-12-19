@@ -1,6 +1,6 @@
 /*
 ** NetXMS subagent for SunOS/Solaris
-** Copyright (C) 2004-2024 Victor Kirhenshtein
+** Copyright (C) 2004-2026 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -34,39 +34,99 @@
 #define INFOTYPE_SUM 3
 
 /**
- * Maximum possible length of process name and user name
+ * Maximum length of user name
  */
-#define MAX_PROCESS_NAME_LEN PRFNSZ
 #define MAX_USER_NAME_LEN 256
-#define MAX_CMD_LINE_LEN PRARGSZ
 
 /**
- * Process list entry structure
+ * Maximum size of command line read from /proc/<pid>/cmdline
  */
-struct t_ProcEnt
+#define MAX_CMDLINE_SIZE   65536
+
+/**
+ * Process list entry
+ */
+struct ProcessEntry
 {
    pid_t pid;
-   char name[PRFNSZ];
+   psinfo_t info;
+   char *cmdLine;
+
+   ProcessEntry(pid_t _pid, const psinfo_t *_info, char *_cmdLine)
+   {
+      pid = _pid;
+      memcpy(&info, _info, sizeof(psinfo_t));
+      cmdLine = _cmdLine;
+   }
+
+   ~ProcessEntry()
+   {
+      MemFree(cmdLine);
+   }
 };
 
 /**
- * Reads process psinfo file from /proc
- * T = psinfo_t OR pstatus_t OR prusage_t
- * fileName = psinfo OR status OR usage
+ * Reads process information file from /proc
+ * T = psinfo_t OR prusage_t
+ * fileName = psinfo OR usage
  */
 template <typename T>
-static bool ReadProcInfo(const char *fileName, const char *pidAsChar, T *buff)
+static bool ReadProcInfo(const char *fileName, pid_t pid, T *buff)
 {
-   bool result = false;
    char fullFileName[MAX_PATH];
-   snprintf(fullFileName, MAX_PATH, "/proc/%s/%s", pidAsChar, fileName);
+   snprintf(fullFileName, MAX_PATH, "/proc/%d/%s", static_cast<int>(pid), fileName);
    int hFile = _open(fullFileName, O_RDONLY);
+   if (hFile == -1)
+      return false;
+   bool result = (_read(hFile, buff, sizeof(T)) == sizeof(T));
+   _close(hFile);
+   return result;
+}
+
+/**
+ * Read full command line of a process from /proc/<pid>/cmdline (arguments are separated by spaces).
+ * Falls back to psinfo.pr_psargs (first 80 characters) if command line file is not available.
+ */
+static char *ReadProcessCommandLine(pid_t pid, const psinfo_t *info)
+{
+   char fileName[MAX_PATH];
+   snprintf(fileName, MAX_PATH, "/proc/%d/cmdline", static_cast<int>(pid));
+   int hFile = _open(fileName, O_RDONLY);
    if (hFile != -1)
    {
-      result = _read(hFile, buff, sizeof(T)) == sizeof(T);
+      size_t allocated = 4096;
+      size_t size = 0;
+      char *buffer = static_cast<char*>(MemAlloc(allocated));
+      while(true)
+      {
+         ssize_t bytes = _read(hFile, &buffer[size], allocated - size - 1);
+         if (bytes <= 0)
+            break;
+         size += bytes;
+         if ((size == allocated - 1) && (allocated < MAX_CMDLINE_SIZE))
+         {
+            allocated *= 2;
+            buffer = static_cast<char*>(MemRealloc(buffer, allocated));
+         }
+         else if (size == allocated - 1)
+         {
+            break;
+         }
+      }
       _close(hFile);
+
+      // Arguments are separated by NUL characters
+      while((size > 0) && (buffer[size - 1] == 0))
+         size--;
+      for(size_t i = 0; i < size; i++)
+         if (buffer[i] == 0)
+            buffer[i] = ' ';
+      buffer[size] = 0;
+      if (size > 0)
+         return buffer;
+      MemFree(buffer);
    }
-   return result;
+   return MemCopyStringA(info->pr_psargs);
 }
 
 /**
@@ -75,10 +135,9 @@ static bool ReadProcInfo(const char *fileName, const char *pidAsChar, T *buff)
 static bool ReadProcUser(uid_t uid, char *userName)
 {
    passwd resultbuf;
-   char buffer[512];
-   passwd *userInfo;
-   getpwuid_r(uid, &resultbuf, buffer, sizeof(buffer), &userInfo);
-   if (userInfo != nullptr)
+   char buffer[4096];
+   passwd *userInfo = nullptr;
+   if ((getpwuid_r(uid, &resultbuf, buffer, sizeof(buffer), &userInfo) == 0) && (userInfo != nullptr))
    {
       strlcpy(userName, userInfo->pw_name, MAX_USER_NAME_LEN);
       return true;
@@ -89,129 +148,98 @@ static bool ReadProcUser(uid_t uid, char *userName)
 /**
  * Count handles
  */
-static uint32_t CountProcessHandles(pid_t pid)
+static bool CountProcessHandles(pid_t pid, uint64_t *count)
 {
    char path[MAX_PATH];
    snprintf(path, MAX_PATH, "/proc/%d/fd", static_cast<int>(pid));
    int result = CountFilesInDirectoryA(path);
    if (result < 0)
-      return 0;
-   return result;
+      return false;
+   *count = result;
+   return true;
 }
 
 /**
- * Filter for reading only pid directories from /proc
+ * Check if directory entry name is a process ID
  */
-static int ProcFilter(const struct dirent *d)
+static bool IsProcessDirectory(const char *name)
 {
-   const char *c = d->d_name;
-   while (*c != 0)
-   {
+   if (*name == 0)
+      return false;
+   for(const char *c = name; *c != 0; c++)
       if (!isdigit(*c))
-         return 0; // skip
-      c++;
-   }
-   return 1;
+         return false;
+   return true;
 }
 
 /**
- * Read process information from /proc system
+ * Read process information from /proc. Process name filter is an exact match if command line
+ * filter is nullptr and case-insensitive regular expression otherwise (same as on Linux).
  *
- * @param pEnt - If not NULL, ProcRead() will return pointer to dynamically
- *        allocated array of process information structures for
- *        matched processes. Caller should free it with MemFree().
- * @param extended - If FALSE, only process name filter will be used and will require exact
- *            match insted of regular expression.
- * @param procNameFilter - If not NULL, only processes with name matched to
- *                  regular expression will be counted and read.
- * @param cmdLineFilter - If not NULL, only processes with command line matched to
- *                 regular expression will be counted and read.
- * @param userNameFilter - If not NULL, only processes with user name matched to
- *                  regular expression will be counted and read.
- * @param state - If non-zero, only processes with pstatus_t.pr_lwp.pr_state
- *         (as defined in proc.h: SSLEEP, SRUN, SZOMB, SSTOP,
- *         SIDL, SONPROC) will be counted
- * @return number of matched processes or -1 in case of error.
+ * @param list - if not nullptr, matched processes will be added to this list
+ * @param procNameFilter - if not empty, only processes with matching name will be counted
+ * @param cmdLineFilter - if not nullptr, process name filter is a regular expression; if not empty,
+ *                        only processes with command line matching this regular expression will be counted
+ * @param userNameFilter - if not empty, only processes with user name matching this regular expression will be counted
+ * @param state - if non-zero, only processes in this state (pr_lwp.pr_state) will be counted
+ * @param readCmdLine - read command line of each matched process
+ * @return number of matched processes or -1 in case of error
  */
-static int ProcRead(t_ProcEnt **pEnt, bool extended, char *procNameFilter, char *cmdLineFilter, char *userNameFilter, int state)
+static int ProcRead(ObjectArray<ProcessEntry> *list, const char *procNameFilter, const char *cmdLineFilter,
+         const char *userNameFilter, int state, bool readCmdLine)
 {
-   if (pEnt != nullptr)
-      *pEnt = nullptr;
-
-   DIRHANDLEA *dir = OpenDirA("/proc");
+   DIR *dir = opendir("/proc");
    if (dir == nullptr)
       return -1;
 
-   int procFound = 0;
-   int procAllocated = 0;
+   bool hasNameFilter = (procNameFilter != nullptr) && (*procNameFilter != 0);
+   bool hasCmdLineFilter = (cmdLineFilter != nullptr) && (*cmdLineFilter != 0);
+   bool hasUserFilter = (userNameFilter != nullptr) && (*userNameFilter != 0);
+
+   int count = 0;
    struct dirent *entry;
-   while ((entry = ReadDirA(dir)) != nullptr)
+   while ((entry = readdir(dir)) != nullptr)
    {
-      // Process only PID directories (entries with numeric names)
-      if (!ProcFilter(entry))
+      if (!IsProcessDirectory(entry->d_name))
          continue;
 
+      pid_t pid = static_cast<pid_t>(strtol(entry->d_name, nullptr, 10));
       psinfo_t psi;
-      if (!ReadProcInfo<psinfo_t>("psinfo", entry->d_name, &psi))
+      if (!ReadProcInfo("psinfo", pid, &psi))
          continue;
 
-      if (extended)
+      if (hasNameFilter)
       {
-         // Match process name
-         if ((procNameFilter != nullptr) && (*procNameFilter != 0))
-         {
-            if (!RegexpMatchA(psi.pr_fname, procNameFilter, true))
-               continue;
-         }
-         // Match cmd line
-         if ((cmdLineFilter != nullptr) && (*cmdLineFilter != 0))
-         {
-            if (!RegexpMatchA(psi.pr_psargs, cmdLineFilter, true))
-               continue;
-         }
-         // Match user name
-         if ((userNameFilter != nullptr) && (*userNameFilter != 0))
-         {
-            char userName[MAX_USER_NAME_LEN];
-            if (!ReadProcUser(psi.pr_uid, userName) || !RegexpMatchA(userName, userNameFilter, true))
-            {
-               continue;
-            }
-         }
-      }
-      else
-      {
-         // Match process name
-         if ((procNameFilter != nullptr) && (*procNameFilter != 0))
-         {
-            if (strcmp(psi.pr_fname, procNameFilter))
-               continue;
-         }
-      }
-
-      // Match state
-      if (state != 0)
-      {
-         if (psi.pr_lwp.pr_state != state)
+         bool match = (cmdLineFilter == nullptr) ? (strcmp(psi.pr_fname, procNameFilter) == 0) : RegexpMatchA(psi.pr_fname, procNameFilter, false);
+         if (!match)
             continue;
       }
 
-      if (pEnt != nullptr)
-      {
-         if (procFound == procAllocated)
-         {
-            procAllocated += 64;
-            *pEnt = MemReallocArray(*pEnt, procAllocated);
-         }
-         (*pEnt)[procFound].pid = strtoul(entry->d_name, nullptr, 10);
-         strncpy((*pEnt)[procFound].name, psi.pr_fname, sizeof((*pEnt)[procFound].name));
-         (*pEnt)[procFound].name[sizeof((*pEnt)[procFound].name) - 1] = 0;
-      }
-      procFound++;
-   }
-   CloseDirA(dir);
+      if ((state != 0) && (psi.pr_lwp.pr_state != state))
+         continue;
 
-   return procFound;
+      if (hasUserFilter)
+      {
+         char userName[MAX_USER_NAME_LEN];
+         if (!ReadProcUser(psi.pr_uid, userName) || !RegexpMatchA(userName, userNameFilter, true))
+            continue;
+      }
+
+      char *cmdLine = (hasCmdLineFilter || readCmdLine) ? ReadProcessCommandLine(pid, &psi) : nullptr;
+      if (hasCmdLineFilter && !RegexpMatchA(cmdLine, cmdLineFilter, true))
+      {
+         MemFree(cmdLine);
+         continue;
+      }
+
+      if (list != nullptr)
+         list->add(new ProcessEntry(pid, &psi, cmdLine));
+      else
+         MemFree(cmdLine);
+      count++;
+   }
+   closedir(dir);
+   return count;
 }
 
 /**
@@ -219,75 +247,54 @@ static int ProcRead(t_ProcEnt **pEnt, bool extended, char *procNameFilter, char 
  */
 LONG H_ProcessList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
-   t_ProcEnt *pList;
-   int nProc = ProcRead(&pList, false, nullptr, nullptr, nullptr, 0);
-   if (nProc == -1)
+   bool useCmdLine = (*arg == '2');
+   ObjectArray<ProcessEntry> list(256, 256, Ownership::True);
+   if (ProcRead(&list, nullptr, nullptr, nullptr, 0, useCmdLine) == -1)
       return SYSINFO_RC_ERROR;
 
-   bool useCmdLine = (*arg == '2');
-   char buffer[4096];
-   for (int i = 0; i < nProc; i++)
+   for (int i = 0; i < list.size(); i++)
    {
-      if (useCmdLine)
-      {
-         char pid[16];
-         IntegerToString(pList[i].pid, pid);
-         psinfo_t pi;
-         if (ReadProcInfo<psinfo_t>("psinfo", pid, &pi) && (pi.pr_psargs[0] != 0))
-         {
-            snprintf(buffer, sizeof(buffer), "%d %s", pList[i].pid, pi.pr_psargs);
-         }
-         else
-         {
-            snprintf(buffer, sizeof(buffer), "%d %s", pList[i].pid, pList[i].name);
-         }
-      }
-      else
-      {
-         snprintf(buffer, sizeof(buffer), "%d %s", pList[i].pid, pList[i].name);
-      }
+      ProcessEntry *p = list.get(i);
+      const char *text = (useCmdLine && (p->cmdLine != nullptr) && (*p->cmdLine != 0)) ? p->cmdLine : p->info.pr_fname;
+      size_t len = strlen(text) + 32;
+      char *buffer = static_cast<char*>(MemAllocLocal(len));
+      snprintf(buffer, len, "%d %s", static_cast<int>(p->pid), text);
       value->addMBString(buffer);
+      MemFreeLocal(buffer);
    }
-   MemFree(pList);
    return SYSINFO_RC_SUCCESS;
 }
 
 /**
- * Handler for Process.Count(*) and Process.CountEx(*) parameters
+ * Handler for Process.Count(*), Process.CountEx(*), and Process.ZombieCount parameters
  */
 LONG H_ProcessCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   int nRet = SYSINFO_RC_ERROR;
-   int nCount;
-
-   char procName[256] = "";
+   char procName[MAX_PATH] = "";
    AgentGetParameterArgA(param, 1, procName, sizeof(procName));
 
+   int count;
    if (*arg == _T('Z')) // Process.ZombieCount
    {
-      nCount = ProcRead(nullptr, false, procName, nullptr, nullptr, SZOMB);
+      count = ProcRead(nullptr, procName, nullptr, nullptr, SZOMB, false);
    }
-   else
+   else if (*arg == _T('E')) // Process.CountEx()
    {
-      char cmdLine[256] = "", userName[256] = "";
-      if (*arg == _T('E')) // Process.CountEx()
-      {
-         AgentGetParameterArgA(param, 2, cmdLine, sizeof(cmdLine));
-         AgentGetParameterArgA(param, 3, userName, sizeof(userName));
-         nCount = ProcRead(nullptr, true, procName, cmdLine, userName, 0);
-      }
-      else // Process.Count()
-      {
-         nCount = ProcRead(nullptr, false, procName, nullptr, nullptr, 0);
-      }
+      char cmdLine[MAX_PATH] = "", userName[MAX_USER_NAME_LEN] = "";
+      AgentGetParameterArgA(param, 2, cmdLine, sizeof(cmdLine));
+      AgentGetParameterArgA(param, 3, userName, sizeof(userName));
+      count = ProcRead(nullptr, procName, cmdLine, userName, 0, false);
    }
-   if (nCount >= 0)
+   else // Process.Count()
    {
-      ret_int(value, nCount);
-      nRet = SYSINFO_RC_SUCCESS;
+      count = ProcRead(nullptr, procName, nullptr, nullptr, 0, false);
    }
 
-   return nRet;
+   if (count < 0)
+      return SYSINFO_RC_ERROR;
+
+   ret_int(value, count);
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -295,7 +302,7 @@ LONG H_ProcessCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, Abstract
  */
 LONG H_SysProcCount(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, AbstractCommSession *session)
 {
-   return ReadKStatValue("unix", 0, "system_misc", "nproc", pValue, NULL);
+   return ReadKStatValue("unix", 0, "system_misc", "nproc", pValue, nullptr);
 }
 
 /**
@@ -306,10 +313,10 @@ LONG H_SysProcCount(const TCHAR *pszParam, const TCHAR *pArg, TCHAR *pValue, Abs
  * (System V shared memory, MAP_SHARED|MAP_ANON areas) also report resident pages
  * in pr_anon but are mapped by every process using them, so they are skipped.
  */
-static bool ReadPrivateRSS(const char *pidAsChar, uint64_t *privateRss)
+static bool ReadPrivateRSS(pid_t pid, uint64_t *privateRss)
 {
    char fileName[MAX_PATH];
-   snprintf(fileName, MAX_PATH, "/proc/%s/xmap", pidAsChar);
+   snprintf(fileName, MAX_PATH, "/proc/%d/xmap", static_cast<int>(pid));
    int hFile = _open(fileName, O_RDONLY);
    if (hFile == -1)
       return false;
@@ -346,170 +353,80 @@ static bool ReadPrivateRSS(const char *pidAsChar, uint64_t *privateRss)
 }
 
 /**
- * Get specific process attribute
+ * Convert timestruc_t to milliseconds
  */
-static bool GetProcessAttribute(pid_t nPid, int nAttr, int nType, int nCount, uint64_t *pvalue)
+static inline uint64_t TimeToMs(const timestruc_t &t)
 {
-   uint64_t value = 0;
+   return static_cast<uint64_t>(t.tv_sec) * 1000 + t.tv_nsec / 1000000;
+}
 
-   char szFileName[MAX_PATH];
+/**
+ * Get total physical memory size in kilobytes
+ */
+static uint64_t GetTotalMemoryKB()
+{
+   return static_cast<uint64_t>(sysconf(_SC_PHYS_PAGES)) * sysconf(_SC_PAGESIZE) / 1024;
+}
+
+/**
+ * Get specific process attribute. Only files readable by any user (psinfo, usage) are used for attributes
+ * that do not require privileged access. Returns false if attribute cannot be read (process is gone or
+ * access is denied).
+ */
+static bool GetProcessAttribute(const ProcessEntry *p, int attr, uint64_t *value)
+{
    prusage_t usage;
-   pstatus_t status;
-   psinfo_t info;
-   uint64_t totalMemory = 0;
-   bool success = true;
-
-   char pidAsChar[10];
-   IntegerToString(static_cast<int32_t>(nPid), pidAsChar);
-
-   // Get value for current process instance
-   switch (nAttr)
+   switch (attr)
    {
       case PROCINFO_VMSIZE:
-         if (ReadProcInfo<psinfo_t>("psinfo", pidAsChar, &info))
-         {
-            value = info.pr_size * 1024;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
+         *value = static_cast<uint64_t>(p->info.pr_size) * 1024;
+         return true;
       case PROCINFO_RSS:
-         if (ReadProcInfo<psinfo_t>("psinfo", pidAsChar, &info))
-         {
-            value = info.pr_rssize * 1024;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
+         *value = static_cast<uint64_t>(p->info.pr_rssize) * 1024;
+         return true;
       case PROCINFO_MEMPERC:
-         if (ReadProcInfo<psinfo_t>("psinfo", pidAsChar, &info))
-         {
-            if (totalMemory == 0)
-               totalMemory = static_cast<uint64_t>(sysconf(_SC_PHYS_PAGES)) * sysconf(_SC_PAGESIZE) / 1024;
-            value = static_cast<uint64_t>(info.pr_rssize) * 10000 / totalMemory;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
+         // Returned as size in kilobytes and converted to percentage after aggregation
+         *value = static_cast<uint64_t>(p->info.pr_rssize);
+         return true;
       case PROCINFO_PRIVATE_RSS:
-         success = ReadPrivateRSS(pidAsChar, &value);
-         break;
       case PROCINFO_PRIVATE_MEMPERC:
          // Returned as bytes and converted to percentage after aggregation - converting per
          // process would truncate each process to whole hundredths of a percent, which rounds
          // down to zero for processes using little private memory
-         success = ReadPrivateRSS(pidAsChar, &value);
-         break;
-      case PROCINFO_PF:
-         if (ReadProcInfo<prusage_t>("usage", pidAsChar, &usage))
-         {
-            value = usage.pr_minf + usage.pr_majf;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
-      case PROCINFO_SYSCALLS:
-         if (ReadProcInfo<prusage_t>("usage", pidAsChar, &usage))
-         {
-            value = usage.pr_sysc;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
+         return ReadPrivateRSS(p->pid, value);
       case PROCINFO_THREADS:
-         if (ReadProcInfo<pstatus_t>("status", pidAsChar, &status))
-         {
-            value = status.pr_nlwp;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
-      case PROCINFO_KTIME:
-         if (ReadProcInfo<pstatus_t>("status", pidAsChar, &status))
-         {
-            value = status.pr_stime.tv_sec * 1000 + status.pr_stime.tv_nsec / 1000000;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
-      case PROCINFO_UTIME:
-         if (ReadProcInfo<pstatus_t>("status", pidAsChar, &status))
-         {
-            value = status.pr_utime.tv_sec * 1000 + status.pr_utime.tv_nsec / 1000000;
-         }
-         else
-         {
-            success = false;
-         }
-         break;
-      case PROCINFO_CPUTIME:
-         if (ReadProcInfo<pstatus_t>("status", pidAsChar, &status))
-         {
-            value = status.pr_utime.tv_sec * 1000 + status.pr_utime.tv_nsec / 1000000 +
-                      status.pr_stime.tv_sec * 1000 + status.pr_stime.tv_nsec / 1000000;
-         }
-         else
-         {
-            success = FALSE;
-         }
-         break;
+         *value = p->info.pr_nlwp;
+         return true;
       case PROCINFO_HANDLES:
-         value = CountProcessHandles(nPid);
-         break;
-      case PROCINFO_IO_READ_B:
-         break;
-      case PROCINFO_IO_READ_OP:
-         break;
-      case PROCINFO_IO_WRITE_B:
-         break;
-      case PROCINFO_IO_WRITE_OP:
-         break;
+         return CountProcessHandles(p->pid, value);
+      case PROCINFO_PF:
+         if (!ReadProcInfo("usage", p->pid, &usage))
+            return false;
+         *value = usage.pr_minf + usage.pr_majf;
+         return true;
+      case PROCINFO_SYSCALLS:
+         if (!ReadProcInfo("usage", p->pid, &usage))
+            return false;
+         *value = usage.pr_sysc;
+         return true;
+      case PROCINFO_KTIME:
+         if (!ReadProcInfo("usage", p->pid, &usage))
+            return false;
+         *value = TimeToMs(usage.pr_stime);
+         return true;
+      case PROCINFO_UTIME:
+         if (!ReadProcInfo("usage", p->pid, &usage))
+            return false;
+         *value = TimeToMs(usage.pr_utime);
+         return true;
+      case PROCINFO_CPUTIME:
+         if (!ReadProcInfo("usage", p->pid, &usage))
+            return false;
+         *value = TimeToMs(usage.pr_utime) + TimeToMs(usage.pr_stime);
+         return true;
       default:
-         success = false;
-         break;
+         return false;
    }
-
-   // Recalculate final value according to selected type
-   if (nCount == 0) // First instance
-   {
-      *pvalue = value;
-   }
-   else
-   {
-      switch (nType)
-      {
-         case INFOTYPE_MIN:
-            *pvalue = std::min(*pvalue, value);
-            break;
-         case INFOTYPE_MAX:
-            *pvalue = std::max(*pvalue, value);
-            break;
-         case INFOTYPE_AVG:
-            *pvalue = (*pvalue * nCount + value) / (nCount + 1);
-            break;
-         case INFOTYPE_SUM:
-            *pvalue = *pvalue + value;
-            break;
-         default:
-            success = false;
-            break;
-      }
-   }
-   return success;
 }
 
 /**
@@ -517,62 +434,85 @@ static bool GetProcessAttribute(pid_t nPid, int nAttr, int nType, int nCount, ui
  */
 LONG H_ProcessInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   int nRet = SYSINFO_RC_ERROR;
-   char buffer[256] = "", procName[256] = "", cmdLine[256] = "", userName[256] = "";
-   int i, nCount, nType;
-   t_ProcEnt *pList;
-   uint64_t qwValue;
+   static const char *typeList[] = { "min", "max", "avg", "sum", nullptr };
 
    // Get parameter type arguments
+   char buffer[256] = "";
    AgentGetParameterArgA(param, 2, buffer, sizeof(buffer));
+   int type;
    if (buffer[0] == 0) // Omited type
    {
-      nType = INFOTYPE_SUM;
+      type = INFOTYPE_SUM;
    }
    else
    {
-      static const char *typeList[] = { "min", "max", "avg", "sum", nullptr };
-      for (nType = 0; typeList[nType] != nullptr; nType++)
-         if (!stricmp(typeList[nType], buffer))
+      for (type = 0; typeList[type] != nullptr; type++)
+         if (!stricmp(typeList[type], buffer))
             break;
-      if (typeList[nType] == nullptr)
+      if (typeList[type] == nullptr)
          return SYSINFO_RC_UNSUPPORTED; // Unsupported type
    }
 
-   // Get process name
-   AgentGetParameterArgA(param, 1, procName, MAX_PATH);
-   AgentGetParameterArgA(param, 3, cmdLine, MAX_PATH);
-   AgentGetParameterArgA(param, 4, userName, MAX_PATH);
+   char procName[MAX_PATH] = "", cmdLine[MAX_PATH] = "", userName[MAX_USER_NAME_LEN] = "";
+   AgentGetParameterArgA(param, 1, procName, sizeof(procName));
+   AgentGetParameterArgA(param, 3, cmdLine, sizeof(cmdLine));
+   AgentGetParameterArgA(param, 4, userName, sizeof(userName));
    TrimA(cmdLine);
 
-   nCount = ProcRead(&pList, true, procName, cmdLine, userName, 0);
-   if (nCount > 0)
-   {
-      for (i = 0, qwValue = 0; i < nCount; i++)
-         if (!GetProcessAttribute(pList[i].pid, CAST_FROM_POINTER(arg, int), nType, i, &qwValue))
-            break;
-      if (i == nCount)
-      {
-         int attribute = CAST_FROM_POINTER(arg, int);
-         if (attribute == PROCINFO_PRIVATE_MEMPERC)
-         {
-            uint64_t totalMemory = static_cast<uint64_t>(sysconf(_SC_PHYS_PAGES)) * sysconf(_SC_PAGESIZE) / 1024;
-            qwValue = (totalMemory > 0) ? qwValue / 1024 * 10000 / totalMemory : 0;
-         }
-         if ((attribute == PROCINFO_MEMPERC) || (attribute == PROCINFO_PRIVATE_MEMPERC))
-         {
-            ret_double(value, static_cast<double>(qwValue) / 100, 2);
-         }
-         else
-         {
-            ret_uint64(value, qwValue);
-         }
-         nRet = SYSINFO_RC_SUCCESS;
-      }
-   }
-   MemFree(pList);
+   ObjectArray<ProcessEntry> list(64, 64, Ownership::True);
+   if (ProcRead(&list, procName, (cmdLine[0] != 0) ? cmdLine : nullptr, userName, 0, false) == -1)
+      return SYSINFO_RC_ERROR;
 
-   return nRet;
+   int attribute = CAST_FROM_POINTER(arg, int);
+   uint64_t result = 0;
+   int count = 0;
+   for (int i = 0; i < list.size(); i++)
+   {
+      uint64_t v;
+      if (!GetProcessAttribute(list.get(i), attribute, &v))
+         continue;   // process is gone or not accessible
+
+      if (count == 0)
+      {
+         result = v;
+      }
+      else
+      {
+         switch (type)
+         {
+            case INFOTYPE_MIN:
+               result = std::min(result, v);
+               break;
+            case INFOTYPE_MAX:
+               result = std::max(result, v);
+               break;
+            case INFOTYPE_AVG:
+            case INFOTYPE_SUM:
+               result += v;
+               break;
+         }
+      }
+      count++;
+   }
+
+   if ((type == INFOTYPE_AVG) && (count > 0))
+      result /= count;
+
+   if (attribute == PROCINFO_MEMPERC)
+   {
+      uint64_t totalMemory = GetTotalMemoryKB();
+      ret_double(value, (totalMemory > 0) ? static_cast<double>(result) * 100.0 / totalMemory : 0, 2);
+   }
+   else if (attribute == PROCINFO_PRIVATE_MEMPERC)
+   {
+      uint64_t totalMemory = GetTotalMemoryKB();
+      ret_double(value, (totalMemory > 0) ? static_cast<double>(result) * 100.0 / (totalMemory * 1024) : 0, 2);
+   }
+   else
+   {
+      ret_uint64(value, result);
+   }
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -580,6 +520,10 @@ LONG H_ProcessInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
  */
 LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session)
 {
+   ObjectArray<ProcessEntry> list(256, 256, Ownership::True);
+   if (ProcRead(&list, nullptr, nullptr, nullptr, 0, true) == -1)
+      return SYSINFO_RC_ERROR;
+
    value->addColumn(_T("PID"), DCI_DT_UINT, _T("PID"), true);
    value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"));
    value->addColumn(_T("USER"), DCI_DT_STRING, _T("User"));
@@ -593,79 +537,44 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
    value->addColumn(_T("PAGE_FAULTS"), DCI_DT_UINT64, _T("Page Faults"));
    value->addColumn(_T("CMDLINE"), DCI_DT_STRING, _T("Command Line"));
 
-   int rc = SYSINFO_RC_ERROR;
-
-   t_ProcEnt *procs;
-   int procCount = ProcRead(&procs, false, nullptr, nullptr, nullptr, 0);
-   if (procs != nullptr)
+   uint64_t totalMemory = GetTotalMemoryKB();
+   for (int i = 0; i < list.size(); i++)
    {
-      rc = SYSINFO_RC_SUCCESS;
-      uint64_t totalMemory = static_cast<uint64_t>(sysconf(_SC_PHYS_PAGES)) * sysconf(_SC_PAGESIZE) / 1024;
-      for (int i = 0; i < procCount; i++)
+      ProcessEntry *p = list.get(i);
+      value->addRow();
+      value->set(0, static_cast<uint32_t>(p->pid));
+      value->set(1, p->info.pr_fname);
+
+      char user[MAX_USER_NAME_LEN];
+      if (!ReadProcUser(p->info.pr_uid, user))
+         snprintf(user, MAX_USER_NAME_LEN, "%u", static_cast<unsigned int>(p->info.pr_uid));
+      value->set(2, user);
+
+      value->set(3, static_cast<uint32_t>(p->info.pr_nlwp));
+
+      uint64_t handles;
+      value->set(4, CountProcessHandles(p->pid, &handles) ? static_cast<uint32_t>(handles) : 0);
+
+      prusage_t usage;
+      if (ReadProcInfo("usage", p->pid, &usage))
       {
-         value->addRow();
-         value->set(0, procs[i].pid);
-
-         char pidAsChar[10];
-         IntegerToString(procs[i].pid, pidAsChar);
-
-         char user[MAX_USER_NAME_LEN];
-         psinfo_t pi;
-         if (ReadProcInfo<psinfo_t>("psinfo", pidAsChar, &pi))
-         {
-            if (!ReadProcUser(pi.pr_uid, user))
-               *user = 0;
-            value->set(7, pi.pr_size * 1024);
-            value->set(8, pi.pr_rssize * 1024);
-            value->set(9, static_cast<double>(static_cast<uint64_t>(pi.pr_rssize) * 10000 / totalMemory) / 100, 2);
-            value->set(11, pi.pr_psargs);
-         }
-         else
-         {
-            *user = 0;
-            value->set(7, 0);
-            value->set(8, 0);
-            value->set(9, _T("0.00"));
-            value->set(11, _T(""));
-         }
-
-#ifdef UNICODE
-         value->setPreallocated(1, WideStringFromMBString(procs[i].name));
-         value->setPreallocated(2, WideStringFromMBString(user));
-#else
-         value->set(1, procs[i].name);
-         value->set(2, user);
-#endif
-         value->set(4, CountProcessHandles(procs[i].pid));
-
-         pstatus_t ps;
-         if (ReadProcInfo<pstatus_t>("status", pidAsChar, &ps))
-         {
-            value->set(3, ps.pr_nlwp);
-            // tv_sec are seconds, tv_nsec are nanoseconds => converting both to milliseconds
-            value->set(5, (ps.pr_stime.tv_sec * 1000 + ps.pr_stime.tv_nsec / 1000000));
-            value->set(6, (ps.pr_utime.tv_sec * 1000 + ps.pr_utime.tv_nsec / 1000000));
-         }
-         else
-         {
-            value->set(3, 0);
-            value->set(5, 0);
-            value->set(6, 0);
-         }
-
-         prusage_t pu;
-         if (ReadProcInfo<prusage_t>("usage", pidAsChar, &pu))
-         {
-            value->set(10, pu.pr_majf + pu.pr_minf);
-         }
-         else
-         {
-            value->set(10, 0);
-         }
+         value->set(5, TimeToMs(usage.pr_stime));
+         value->set(6, TimeToMs(usage.pr_utime));
+         value->set(10, static_cast<uint64_t>(usage.pr_majf + usage.pr_minf));
       }
-      MemFree(procs);
+      else
+      {
+         value->set(5, static_cast<uint64_t>(0));
+         value->set(6, static_cast<uint64_t>(0));
+         value->set(10, static_cast<uint64_t>(0));
+      }
+
+      value->set(7, static_cast<uint64_t>(p->info.pr_size) * 1024);
+      value->set(8, static_cast<uint64_t>(p->info.pr_rssize) * 1024);
+      value->set(9, (totalMemory > 0) ? static_cast<double>(p->info.pr_rssize) * 100.0 / totalMemory : 0, 2);
+      value->set(11, CHECK_NULL_EX_A(p->cmdLine));
    }
-   return rc;
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
@@ -673,18 +582,17 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
  */
 LONG H_HandleCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
 {
-   int ret = SYSINFO_RC_ERROR;
-   t_ProcEnt *procs;
-   int procCount = ProcRead(&procs, false, nullptr, nullptr, nullptr, 0);
-   if (procs != nullptr)
+   ObjectArray<ProcessEntry> list(256, 256, Ownership::True);
+   if (ProcRead(&list, nullptr, nullptr, nullptr, 0, false) == -1)
+      return SYSINFO_RC_ERROR;
+
+   uint64_t sum = 0;
+   for (int i = 0; i < list.size(); i++)
    {
-      int sum = 0;
-      for (int i = 0; i < procCount; i++)
-      {
-         sum += CountProcessHandles(procs[i].pid);
-      }
-      ret_int(value, sum);
-      ret = SYSINFO_RC_SUCCESS;
+      uint64_t count;
+      if (CountProcessHandles(list.get(i)->pid, &count))
+         sum += count;
    }
-   return ret;
+   ret_uint64(value, sum);
+   return SYSINFO_RC_SUCCESS;
 }

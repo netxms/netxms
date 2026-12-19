@@ -17,10 +17,10 @@
 SUBAGENT = sunos
 
 pkglib_LTLIBRARIES = sunos.la
-sunos_la_SOURCES = cpu.cpp disk.cpp hypervisor.cpp iostat.cpp mac_dlpi.cpp main.cpp net.cpp packages.cpp process.cpp system.cpp
+sunos_la_SOURCES = cpu.cpp disk.cpp hypervisor.cpp iostat.cpp main.cpp net.cpp packages.cpp process.cpp system.cpp
 sunos_la_CPPFLAGS=-I@top_srcdir@/include -I@top_srcdir@/build
 sunos_la_LDFLAGS = -module -avoid-version -export-symbols ../platform-subagent.sym
-sunos_la_LIBADD = ../../libnxagent/libnxagent.la ../../../libnetxms/libnetxms.la -lkstat
+sunos_la_LIBADD = ../../libnxagent/libnxagent.la ../../../libnetxms/libnetxms.la -lkstat -ldlpi -lv12n -ldevinfo
 
 EXTRA_DIST = sunos_subagent.h
 
