@@ -286,6 +286,16 @@ public:
       return m_token;
    }
 
+   /**
+    * Set user of login request context after successful authentication (so login hook sees user's session)
+    */
+   void setLoginUser(uint32_t userId, const wchar_t *loginName, uint64_t systemAccessRights)
+   {
+      m_userId = userId;
+      wcslcpy(m_loginName, loginName, MAX_USER_NAME);
+      m_systemAccessRights = systemAccessRights;
+   }
+
    Method getMethod() const
    {
       return m_method;

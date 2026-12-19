@@ -675,7 +675,7 @@ bool NXCORE_EXPORTABLE IsLoggedIn(uint32_t userId)
    while(it.hasNext())
    {
       ClientSession *session = it.next();
-      if (session->getUserId() == userId)
+      if (session->isAuthenticated() && (session->getUserId() == userId))
       {
          result = true;
          break;

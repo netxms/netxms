@@ -32,11 +32,13 @@ class NXCORE_EXPORTABLE TwoFactorAuthenticationToken
 {
 private:
    TCHAR m_methodName[MAX_OBJECT_NAME];
+   time_t m_creationTime;
 
 public:
    TwoFactorAuthenticationToken(const TCHAR *methodName)
    {
       _tcslcpy(m_methodName, methodName, MAX_OBJECT_NAME);
+      m_creationTime = time(nullptr);
    }
    virtual ~TwoFactorAuthenticationToken() {}
 
@@ -44,6 +46,7 @@ public:
    virtual const TCHAR *getQRLabel() const { return nullptr; }
 
    const TCHAR *getMethodName() const { return m_methodName; }
+   time_t getCreationTime() const { return m_creationTime; }
 };
 
 /**

@@ -2851,6 +2851,14 @@ void ClientSession::login(const NXCPMessage& request)
 {
    NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
 
+   // Client information (including client address supplied by web server) is accepted only before login
+   if (isAuthenticated())
+   {
+      response.setField(VID_RCC, RCC_OUT_OF_STATE_REQUEST);
+      sendMessage(response);
+      return;
+   }
+
    // Get client info string
    if (request.isFieldExist(VID_CLIENT_INFO))
    {
@@ -2881,7 +2889,7 @@ void ClientSession::login(const NXCPMessage& request)
 	if ((m_clientType < 0) || (m_clientType > CLIENT_TYPE_APPLICATION))
 		m_clientType = CLIENT_TYPE_DESKTOP;
 
-   if (m_clientType == CLIENT_TYPE_WEB)
+   if ((m_clientType == CLIENT_TYPE_WEB) && (m_webServerAddress[0] == 0))
    {
       _tcscpy(m_webServerAddress, m_workstation);
       if (request.isFieldExist(VID_CLIENT_ADDRESS))
@@ -2896,108 +2904,105 @@ void ClientSession::login(const NXCPMessage& request)
       request.getFieldAsString(VID_LANGUAGE, m_language, 8);
    }
 
-   if (!isAuthenticated())
+   uint32_t rcc;
+   delete m_loginInfo;
+   m_loginInfo = new LoginInfo();
+   int authType = request.getFieldAsInt16(VID_AUTH_TYPE);
+   debugPrintf(4, L"Selected authentication type is %d", authType);
+   switch(authType)
    {
-      uint32_t rcc;
-      delete m_loginInfo;
-      m_loginInfo = new LoginInfo();
-      int authType = request.getFieldAsInt16(VID_AUTH_TYPE);
-      debugPrintf(4, _T("Selected authentication type is %d"), authType);
-		switch(authType)
-		{
-			case NETXMS_AUTH_TYPE_PASSWORD:
-            rcc = authenticateUserByPassword(request, m_loginInfo);
-				break;
-			case NETXMS_AUTH_TYPE_CERTIFICATE:
-            rcc = authenticateUserByCertificate(request, m_loginInfo);
-				break;
-         case NETXMS_AUTH_TYPE_SSO_TICKET:
-            rcc = authenticateUserBySSOTicket(request, m_loginInfo);
-            break;
-         case NETXMS_AUTH_TYPE_TOKEN:
-            rcc = authenticateUserByToken(request, m_loginInfo);
-            break;
-			default:
-				rcc = RCC_UNSUPPORTED_AUTH_TYPE;
-				break;
-		}
+      case NETXMS_AUTH_TYPE_PASSWORD:
+         rcc = authenticateUserByPassword(request, m_loginInfo);
+         break;
+      case NETXMS_AUTH_TYPE_CERTIFICATE:
+         rcc = authenticateUserByCertificate(request, m_loginInfo);
+         break;
+      case NETXMS_AUTH_TYPE_SSO_TICKET:
+         rcc = authenticateUserBySSOTicket(request, m_loginInfo);
+         break;
+      case NETXMS_AUTH_TYPE_TOKEN:
+         rcc = authenticateUserByToken(request, m_loginInfo);
+         break;
+      default:
+         rcc = RCC_UNSUPPORTED_AUTH_TYPE;
+         break;
+   }
 
-      if (rcc == RCC_SUCCESS)
+   if (rcc == RCC_SUCCESS)
+   {
+      unique_ptr<StringList> methods = GetUserConfigured2FAMethods(m_userId);
+      if (!methods->isEmpty())
       {
-         unique_ptr<StringList> methods = GetUserConfigured2FAMethods(m_userId);
-         if (!methods->isEmpty())
+         // User has 2FA configured - existing flow
+         size_t tokenSize;
+         const BYTE *token = request.getBinaryFieldPtr(VID_TRUSTED_DEVICE_TOKEN, &tokenSize);
+         if (Validate2FATrustedDeviceToken(token, tokenSize, m_userId))
          {
-            // User has 2FA configured - existing flow
-            size_t tokenSize;
-            const BYTE *token = request.getBinaryFieldPtr(VID_TRUSTED_DEVICE_TOKEN, &tokenSize);
-            if (Validate2FATrustedDeviceToken(token, tokenSize, m_userId))
-            {
-               debugPrintf(4, _T("Two-factor authentication is not required (valid trusted device token provided)"));
-               rcc = finalizeLogin(request, &response);
-               delete_and_null(m_loginInfo);
-            }
-            else
-            {
-               debugPrintf(4, _T("Two-factor authentication is required (%d methods available)"), methods->size());
-               rcc = RCC_NEED_2FA;
-               methods->fillMessage(&response, VID_2FA_METHOD_LIST_BASE, VID_2FA_METHOD_COUNT);
-               response.setField(VID_TRUSTED_DEVICES_ALLOWED, ConfigReadInt(L"Server.Security.2FA.TrustedDeviceTTL", 0) > 0);
-            }
+            debugPrintf(4, L"Two-factor authentication is not required (valid trusted device token provided)");
+            rcc = finalizeLogin(request, &response);
          }
-         else if (Is2FAEnforcedForUser(m_userId))
+         else
          {
-            // 2FA required but not configured - check grace logins
-            int graceLogins = Get2FAGraceLogins(m_userId);
-            if (graceLogins > 0)
+            debugPrintf(4, L"Two-factor authentication is required (%d methods available)", methods->size());
+            rcc = RCC_NEED_2FA;
+            methods->fillMessage(&response, VID_2FA_METHOD_LIST_BASE, VID_2FA_METHOD_COUNT);
+            response.setField(VID_TRUSTED_DEVICES_ALLOWED, ConfigReadInt(L"Server.Security.2FA.TrustedDeviceTTL", 0) > 0);
+         }
+      }
+      else if (Is2FAEnforcedForUser(m_userId))
+      {
+         // 2FA required but not configured - check grace logins
+         int graceLogins = Get2FAGraceLogins(m_userId);
+         if (graceLogins > 0)
+         {
+            debugPrintf(4, L"Two-factor authentication enforcement active but not configured, allowing grace login (%d remaining)", graceLogins - 1);
+            rcc = finalizeLogin(request, &response);
+            if (rcc == RCC_SUCCESS)
             {
+               // Grace login is spent only by login that passed all checks
                Decrease2FAGraceLogins(m_userId);
-               debugPrintf(4, _T("Two-factor authentication enforcement active but not configured, allowing grace login (%d remaining)"), graceLogins - 1);
-               rcc = finalizeLogin(request, &response);
-               delete_and_null(m_loginInfo);
                response.setField(VID_2FA_SETUP_REQUIRED, true);
                response.setField(VID_2FA_GRACE_LOGINS, static_cast<int32_t>(graceLogins - 1));
-            }
-            else
-            {
-               debugPrintf(4, _T("Two-factor authentication enforcement active, no 2FA configured, and no grace logins remaining - denying login"));
-               rcc = RCC_2FA_SETUP_MANDATORY;
             }
          }
          else
          {
-            debugPrintf(4, _T("Two-factor authentication is not required (not configured)"));
-            rcc = finalizeLogin(request, &response);
-            delete_and_null(m_loginInfo);
+            debugPrintf(4, L"Two-factor authentication enforcement active, no 2FA configured, and no grace logins remaining - denying login");
+            rcc = RCC_2FA_SETUP_MANDATORY;
          }
-      }
-      else if (rcc == RCC_RADIUS_ACCESS_CHALLENGE)
-      {
-         // RADIUS Access-Challenge - pass Reply-Message as challenge text and the
-         // configured 2FA token timeout to the client; client will collect the OTP
-         // and submit it via CMD_2FA_VALIDATE_RESPONSE without going through the
-         // method selection / prepare-challenge phase.
-         response.setFieldFromUtf8String(VID_CHALLENGE, m_loginInfo->radiusChallenge.replyMessage);
-         int32_t tokenTimeout = ConfigReadInt(_T("Server.Security.2FA.TokenTimeout"), 120);
-         if (tokenTimeout > 0)
-            response.setField(VID_TIMEOUT, static_cast<uint32_t>(tokenTimeout));
-         debugPrintf(4, _T("RADIUS Access-Challenge: presenting challenge to user (reply-message: \"%hs\")"),
-               m_loginInfo->radiusChallenge.replyMessage);
       }
       else
       {
-         writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" login failed with error code %d (client info: %s)"), m_loginInfo->loginName, rcc, m_clientInfo);
-         if (m_loginInfo->intruderLockout)
-         {
-            writeAuditLog(AUDIT_SECURITY, false, 0, _T("User account \"%s\" temporary disabled due to excess count of failed authentication attempts"), m_loginInfo->loginName);
-         }
-         m_userId = INVALID_INDEX;   // reset user ID to avoid incorrect count of logged in sessions for that user
+         debugPrintf(4, L"Two-factor authentication is not required (not configured)");
+         rcc = finalizeLogin(request, &response);
       }
-      response.setField(VID_RCC, rcc);
    }
-   else
+   else if (rcc == RCC_RADIUS_ACCESS_CHALLENGE)
    {
-      response.setField(VID_RCC, RCC_OUT_OF_STATE_REQUEST);
+      // RADIUS Access-Challenge - pass Reply-Message as challenge text and the
+      // configured 2FA token timeout to the client; client will collect the OTP
+      // and submit it via CMD_2FA_VALIDATE_RESPONSE without going through the
+      // method selection / prepare-challenge phase.
+      response.setFieldFromUtf8String(VID_CHALLENGE, m_loginInfo->radiusChallenge.replyMessage);
+      int32_t tokenTimeout = ConfigReadInt(L"Server.Security.2FA.TokenTimeout", 120);
+      if (tokenTimeout > 0)
+         response.setField(VID_TIMEOUT, static_cast<uint32_t>(tokenTimeout));
+      debugPrintf(4, L"RADIUS Access-Challenge: presenting challenge to user (reply-message: \"%hs\")",
+            m_loginInfo->radiusChallenge.replyMessage);
    }
+
+   if ((rcc != RCC_SUCCESS) && (rcc != RCC_NEED_2FA) && (rcc != RCC_RADIUS_ACCESS_CHALLENGE))
+   {
+      writeAuditLog(AUDIT_SECURITY, false, 0, L"User \"%s\" login failed with error code %d (client info: %s)", m_loginInfo->loginName, rcc, getClientInfoForAudit().cstr());
+      if (m_loginInfo->intruderLockout)
+      {
+         writeAuditLog(AUDIT_SECURITY, false, 0, L"User account \"%s\" temporary disabled due to excess count of failed authentication attempts", m_loginInfo->loginName);
+      }
+      m_userId = INVALID_INDEX;   // reset user ID to avoid incorrect count of logged in sessions for that user
+   }
+   if ((rcc != RCC_NEED_2FA) && (rcc != RCC_RADIUS_ACCESS_CHALLENGE))
+      delete_and_null(m_loginInfo);
+   response.setField(VID_RCC, rcc);
 
    sendMessage(response);
 }
@@ -3068,7 +3073,7 @@ void ClientSession::validate2FAResponse(const NXCPMessage& request)
             if (!ValidateUserId(m_userId, m_loginInfo->loginName, &m_systemAccessRights, &lookupRcc))
             {
                writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" RADIUS challenge-response succeeded but account validation failed with error code %d (client info: %s)"),
-                     m_loginInfo->loginName, lookupRcc, m_clientInfo);
+                     m_loginInfo->loginName, lookupRcc, getClientInfoForAudit().cstr());
                response.setField(VID_RCC, lookupRcc);
                m_userId = INVALID_INDEX;
             }
@@ -3080,12 +3085,12 @@ void ClientSession::validate2FAResponse(const NXCPMessage& request)
                if (rcc != RCC_SUCCESS)
                {
                   writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" RADIUS challenge-response succeeded but finalize login failed with error code %d (client info: %s)"),
-                        m_loginInfo->loginName, rcc, m_clientInfo);
+                        m_loginInfo->loginName, rcc, getClientInfoForAudit().cstr());
                }
                else
                {
                   writeAuditLog(AUDIT_SECURITY, true, 0, _T("User \"%s\" successfully authenticated via RADIUS challenge-response (client info: %s)"),
-                        m_loginInfo->loginName, m_clientInfo);
+                        m_loginInfo->loginName, getClientInfoForAudit().cstr());
                }
             }
          }
@@ -3094,7 +3099,9 @@ void ClientSession::validate2FAResponse(const NXCPMessage& request)
             const TCHAR *outcome = (radResult == RADIUS_RESULT_REJECT) ? _T("rejected by server") :
                   (radResult == RADIUS_RESULT_TIMEOUT) ? _T("timed out") : _T("failed");
             writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" RADIUS challenge-response %s (result=%d, client info: %s)"),
-                  m_loginInfo->loginName, outcome, radResult, m_clientInfo);
+                  m_loginInfo->loginName, outcome, radResult, getClientInfoForAudit().cstr());
+            if ((radResult == RADIUS_RESULT_REJECT) && RegisterAuthenticationFailure(m_userId))
+               writeAuditLog(AUDIT_SECURITY, false, 0, L"User account \"%s\" temporary disabled due to excess count of failed authentication attempts", m_loginInfo->loginName);
             response.setField(VID_RCC, RCC_ACCESS_DENIED);
             m_userId = INVALID_INDEX;
          }
@@ -3114,14 +3121,18 @@ void ClientSession::validate2FAResponse(const NXCPMessage& request)
             }
             if (rcc != RCC_SUCCESS)
             {
-               writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" 2FA response validation failed with error code %d (client info: %s)"), m_loginInfo->loginName, rcc, m_clientInfo);
+               writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" login failed after 2FA response validation with error code %d (client info: %s)"), m_loginInfo->loginName, rcc, getClientInfoForAudit().cstr());
+               m_userId = INVALID_INDEX;
             }
             MemFree(trustedDeviceToken);
          }
          else
          {
-            writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" 2FA response validation failed (client info: %s)"), m_loginInfo->loginName, m_clientInfo);
+            writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" 2FA response validation failed (client info: %s)"), m_loginInfo->loginName, getClientInfoForAudit().cstr());
+            if (RegisterAuthenticationFailure(m_userId))
+               writeAuditLog(AUDIT_SECURITY, false, 0, L"User account \"%s\" temporary disabled due to excess count of failed authentication attempts", m_loginInfo->loginName);
             response.setField(VID_RCC, RCC_FAILED_2FA_VALIDATION);
+            m_userId = INVALID_INDEX;
          }
          delete_and_null(m_loginInfo);
       }
@@ -3134,49 +3145,60 @@ void ClientSession::validate2FAResponse(const NXCPMessage& request)
 }
 
 /**
- * Finalize login
+ * Execute login hook script for user that passed authentication. Used for both NXCP and WebAPI logins.
+ * Returns false if login should be denied.
  */
-uint32_t ClientSession::finalizeLogin(const NXCPMessage& request, NXCPMessage *response)
+bool ExecuteLoginHook(GenericClientSession *session, uint32_t userId)
 {
-   uint32_t rcc = RCC_SUCCESS;
-
-   // Additional validation by loaded modules
-   ENUMERATE_MODULES(pfAdditionalLoginCheck)
-   {
-      rcc = CURRENT_MODULE.pfAdditionalLoginCheck(m_userId, request);
-      if (rcc != RCC_SUCCESS)
-      {
-         debugPrintf(4, _T("Login blocked by module %s (rcc=%u)"), CURRENT_MODULE.name, rcc);
-         break;
-      }
-   }
-
-   // Execute login hook script
-   ScriptVMHandle vm = CreateServerScriptVM(_T("Hook::Login"), shared_ptr<NetObj>());
+   bool allowed = true;
+   ScriptVMHandle vm = CreateServerScriptVM(L"Hook::Login", shared_ptr<NetObj>());
    if (vm.isValid())
    {
-      vm->setGlobalVariable("$session", vm->createValue(vm->createObject(&g_nxslClientSessionClass, this)));
-      vm->setGlobalVariable("$user", GetUserDBObjectForNXSL(m_userId, vm));
+      vm->setGlobalVariable("$session", vm->createValue(vm->createObject(&g_nxslClientSessionClass, session)));
+      vm->setGlobalVariable("$user", GetUserDBObjectForNXSL(userId, vm));
       if (vm->run())
       {
          NXSL_Value *result = vm->getResult();
          if (!result->isNull() && result->isFalse())
          {
-            debugPrintf(4, _T("Login blocked by hook script"));
-            rcc = RCC_ACCESS_DENIED;
+            nxlog_debug_tag(DEBUG_TAG, 4, L"Login of user [%u] from %s blocked by hook script", userId, session->getWorkstation());
+            allowed = false;
          }
       }
       else
       {
-         debugPrintf(4, _T("Login hook script execution error (%s)"), vm->getErrorText());
-         ReportScriptError(SCRIPT_CONTEXT_LOGIN, nullptr, 0, vm->getErrorText(), _T("Hook::Login"));
+         nxlog_debug_tag(DEBUG_TAG, 4, L"Login hook script execution error (%s)", vm->getErrorText());
+         ReportScriptError(SCRIPT_CONTEXT_LOGIN, nullptr, 0, vm->getErrorText(), L"Hook::Login");
       }
       vm.destroy();
    }
    else
    {
-      debugPrintf(4, _T("Login hook script %s"), (vm.failureReason() == ScriptVMFailureReason::SCRIPT_IS_EMPTY) ? _T("is empty") : _T("not found"));
+      nxlog_debug_tag(DEBUG_TAG, 6, L"Login hook script %s", (vm.failureReason() == ScriptVMFailureReason::SCRIPT_IS_EMPTY) ? L"is empty" : L"not found");
    }
+   return allowed;
+}
+
+/**
+ * Get client information for audit log records: client information string and, for web client sessions, address of web server
+ * (client address of such sessions is reported by web server)
+ */
+String ClientSession::getClientInfoForAudit() const
+{
+   if (m_webServerAddress[0] == 0)
+      return String(m_clientInfo);
+   StringBuffer info(m_clientInfo);
+   info.append(L"; web server: ");
+   info.append(m_webServerAddress);
+   return String(info);
+}
+
+/**
+ * Finalize login
+ */
+uint32_t ClientSession::finalizeLogin(const NXCPMessage& request, NXCPMessage *response)
+{
+   uint32_t rcc = ExecuteLoginHook(this, m_userId) ? RCC_SUCCESS : RCC_ACCESS_DENIED;
 
    // Grace login is spent only by login that passed all checks
    if ((rcc == RCC_SUCCESS) && m_loginInfo->changePassword)
@@ -3243,7 +3265,8 @@ uint32_t ClientSession::finalizeLogin(const NXCPMessage& request, NXCPMessage *r
       response->setField(VID_AI_ASSISTANT_AVAILABLE, IsComponentRegistered(AI_ASSISTANT_COMPONENT));
 
       debugPrintf(3, _T("User %s authenticated (language=%s clientInfo=\"%s\")"), m_sessionName, m_language, m_clientInfo);
-      writeAuditLog(AUDIT_SECURITY, true, 0, _T("User \"%s\" logged in (language: %s; client info: %s)"), m_loginInfo->loginName, m_language, m_clientInfo);
+      writeAuditLog(AUDIT_SECURITY, true, 0, _T("User \"%s\" logged in (language: %s; client info: %s)"), m_loginInfo->loginName, m_language, getClientInfoForAudit().cstr());
+      ResetAuthenticationFailures(m_userId);
 
       // Issue authentication token that client can use for re-login without re-authentication.
       // Absence of the token is not fatal for the session - client will have to re-authenticate.
@@ -3267,7 +3290,7 @@ uint32_t ClientSession::finalizeLogin(const NXCPMessage& request, NXCPMessage *r
    }
    else
    {
-      writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" login failed with error code %u (client info: %s)"), m_loginInfo->loginName, rcc, m_clientInfo);
+      writeAuditLog(AUDIT_SECURITY, false, 0, _T("User \"%s\" login failed with error code %u (client info: %s)"), m_loginInfo->loginName, rcc, getClientInfoForAudit().cstr());
       if (m_loginInfo->intruderLockout)
       {
          writeAuditLog(AUDIT_SECURITY, false, 0, _T("User account \"%s\" temporary disabled due to excess count of failed authentication attempts"), m_loginInfo->loginName);

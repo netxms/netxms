@@ -529,6 +529,7 @@ struct AgentFileTransfer
 };
 
 class BackgroundTask;
+class ClientSession;
 
 /**
  * Interface for all kinds of client sessions that provides minimal information about logged in user as well as audit logging functionality
@@ -544,6 +545,7 @@ protected:
 
    GenericClientSession()
    {
+      m_id = -1;
       m_userId = 0;
       m_systemAccessRights = 0;
       m_loginName[0] = 0;
@@ -567,6 +569,11 @@ public:
    }
 
    bool checkBackgroundTaskAccess(const BackgroundTask& task) const;
+
+   /**
+    * Get this session as NXCP client session (nullptr for other kinds of sessions)
+    */
+   virtual ClientSession *toClientSession() { return nullptr; }
 
    virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const = 0;
    virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const = 0;
@@ -678,6 +685,7 @@ private:
    void setupEncryption(const NXCPMessage& request);
    void login(const NXCPMessage& request);
    uint32_t finalizeLogin(const NXCPMessage& request, NXCPMessage *response);
+   String getClientInfoForAudit() const;
    uint32_t authenticateUserByPassword(const NXCPMessage& request, LoginInfo *loginInfo);
    uint32_t authenticateUserByCertificate(const NXCPMessage& request, LoginInfo *loginInfo);
    uint32_t authenticateUserBySSOTicket(const NXCPMessage& request, LoginInfo *loginInfo);
@@ -1160,6 +1168,8 @@ public:
    virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const override;
    virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const override;
    virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, json_t *oldValue, json_t *newValue, const wchar_t *format, ...) const override;
+
+   virtual ClientSession *toClientSession() override { return this; }
 
    void setSocketPoller(BackgroundSocketPollerHandle *p) { m_socketPoller = p; }
 
@@ -2475,6 +2485,7 @@ void NotifyClientsOnDCIUpdate(const NXCPMessage& msg, const NetObj& object);
 void NotifyClientsOnThresholdChange(UINT32 objectId, UINT32 dciId, UINT32 thresholdId, const TCHAR *instance, ThresholdCheckResult change);
 int GetSessionCount(bool includeSystemAccount, bool includeNonAuthenticated, int typeFilter, const TCHAR *loginFilter);
 bool NXCORE_EXPORTABLE IsLoggedIn(uint32_t userId);
+bool ExecuteLoginHook(GenericClientSession *session, uint32_t userId);
 bool NXCORE_EXPORTABLE KillClientSession(session_id_t id);
 void NXCORE_EXPORTABLE CloseOtherSessions(uint32_t userId, session_id_t thisSession);
 

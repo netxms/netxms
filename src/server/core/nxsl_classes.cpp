@@ -10183,20 +10183,23 @@ NXSL_Value *NXSL_ClientSessionClass::getAttr(NXSL_Object *object, const NXSL_Ide
    if (value != nullptr)
       return value;
 
+   // Object can wrap NXCP client session or other session type (WebAPI request context during login);
+   // attributes that exist only in NXCP sessions are null for other session types
    NXSL_VM *vm = object->vm();
-   ClientSession *session = static_cast<ClientSession*>(object->getData());
+   GenericClientSession *session = static_cast<GenericClientSession*>(object->getData());
+   ClientSession *nxcpSession = session->toClientSession();
 
    if (NXSL_COMPARE_ATTRIBUTE_NAME("clientInfo"))
    {
-      value = vm->createValue(session->getClientInfo());
+      value = (nxcpSession != nullptr) ? vm->createValue(nxcpSession->getClientInfo()) : vm->createValue();
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("clientType"))
    {
-      value = vm->createValue(session->getClientType());
+      value = (nxcpSession != nullptr) ? vm->createValue(nxcpSession->getClientType()) : vm->createValue();
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("flags"))
    {
-      value = vm->createValue(session->getFlags());
+      value = (nxcpSession != nullptr) ? vm->createValue(nxcpSession->getFlags()) : vm->createValue();
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("id"))
    {
@@ -10208,11 +10211,11 @@ NXSL_Value *NXSL_ClientSessionClass::getAttr(NXSL_Object *object, const NXSL_Ide
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("loginTime"))
    {
-      value = vm->createValue(static_cast<int64_t>(session->getLoginTime()));
+      value = (nxcpSession != nullptr) ? vm->createValue(static_cast<int64_t>(nxcpSession->getLoginTime())) : vm->createValue();
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("name"))
    {
-      value = vm->createValue(session->getSessionName());
+      value = (nxcpSession != nullptr) ? vm->createValue(nxcpSession->getSessionName()) : vm->createValue();
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("systemAccessRights"))
    {
@@ -10228,7 +10231,7 @@ NXSL_Value *NXSL_ClientSessionClass::getAttr(NXSL_Object *object, const NXSL_Ide
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("webServerAddress"))
    {
-      value = vm->createValue(session->getWebServerAddress());
+      value = (nxcpSession != nullptr) ? vm->createValue(nxcpSession->getWebServerAddress()) : vm->createValue();
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("workstation"))
    {

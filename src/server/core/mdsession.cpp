@@ -411,6 +411,7 @@ void MobileDeviceSession::login(const NXCPMessage& request)
 					msg.setField(VID_DBCONN_STATUS, (WORD)((g_flags & AF_DB_CONNECTION_LOST) ? 0 : 1));
 					msg.setField(VID_ZONING_ENABLED, (WORD)((g_flags & AF_ENABLE_ZONING) ? 1 : 0));
 					debugPrintf(3, _T("User %s authenticated as mobile device"), m_userName);
+					ResetAuthenticationFailures(m_userId);
 					WriteAuditLog(AUDIT_SECURITY, true, m_userId, m_hostName, m_id, 0,
 									  _T("Mobile device logged in as user \"%s\" (client info: %s)"), szLogin, m_clientInfo);
 				}

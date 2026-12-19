@@ -485,6 +485,10 @@ static bool AcquirePasswordVerificationSlot()
  * return RCC_RADIUS_ACCESS_CHALLENGE and populate radiusChallengeData for subsequent challenge-response.
  * Returns RCC_TIMEOUT if local password could not be verified because too many verifications are running;
  * such attempt is not counted as authentication failure.
+ * Credentials of disabled account (including account temporarily disabled by intruder lockout) are not checked,
+ * and attempt to log in to such account is not counted as authentication failure.
+ * Authentication failure counter is not reset here, because login may still require second factor or other checks:
+ * caller should call ResetAuthenticationFailures when login is completed.
  */
 uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLen, void *pCert,
          BYTE *pChallenge, uint32_t *pdwId, uint64_t *pdwSystemRights, bool *pbChangePasswd, bool *pbIntruderLockout,
@@ -509,7 +513,15 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
    }
 
    *closeOtherSessions = false;
+   *pbIntruderLockout = false;
    *pdwId = user->getId(); // always set user ID for caller so audit log will contain correct user ID on failures as well
+
+   if (user->isDisabled())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"User \"%s\" is disabled%s", user->getName(), user->isIntruderLockoutActive() ? L" (intruder lockout)" : L"");
+      delete user;
+      return RCC_ACCOUNT_DISABLED;
+   }
 
    if (!ssoAuth && (user->getFlags() & UF_TOKEN_AUTH_ONLY))
    {
@@ -564,12 +576,6 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
                int radResult = RadiusAuthEx(login, password, radiusChallengeData);
                if (radResult == RADIUS_RESULT_CHALLENGE)
                {
-                  if (user->isDisabled())
-                  {
-                     nxlog_debug_tag(DEBUG_TAG, 4, _T("User \"%s\" is disabled - denying RADIUS challenge"), user->getName());
-                     delete user;
-                     return RCC_ACCOUNT_DISABLED;
-                  }
                   // Challenge received - set user ID for audit log and return intermediate state
                   *pdwId = user->getId();
                   delete user;
@@ -641,7 +647,6 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
 
       if (!user->isDisabled())
       {
-         user->resetAuthFailures();
          if (!ssoAuth)
          {
             if ((authMethod == UserAuthenticationMethod::LOCAL) && (user->getFlags() & UF_CHANGE_PASSWORD))
@@ -695,15 +700,46 @@ uint32_t AuthenticateUser(const TCHAR *login, const char *password, size_t sigLe
       {
          rcc = RCC_ACCOUNT_DISABLED;
       }
-      *pbIntruderLockout = false;
    }
-   else
+   else if (!user->isDisabled())   // account could be disabled by concurrent login attempt while credentials were checked
    {
       user->increaseAuthFailures();
       *pbIntruderLockout = user->isIntruderLockoutActive();
    }
    s_userDatabaseLock.unlock();
    return rcc;
+}
+
+/**
+ * Reset authentication failure counter of given user. Should be called when login is completed.
+ */
+void NXCORE_EXPORTABLE ResetAuthenticationFailures(uint32_t userId)
+{
+   s_userDatabaseLock.writeLock();
+   UserDatabaseObject *object = s_userDatabase.get(userId);
+   if ((object != nullptr) && !object->isGroup() && !object->isDeleted())
+      static_cast<User*>(object)->resetAuthFailures();
+   s_userDatabaseLock.unlock();
+}
+
+/**
+ * Count authentication failure that happened after primary authentication (for example, wrong second factor
+ * response) for given user. Failures of disabled account are not counted, so they do not extend intruder lockout.
+ * Returns true if account is locked by intruder lockout after this failure.
+ */
+bool NXCORE_EXPORTABLE RegisterAuthenticationFailure(uint32_t userId)
+{
+   bool lockout = false;
+   s_userDatabaseLock.writeLock();
+   UserDatabaseObject *object = s_userDatabase.get(userId);
+   if ((object != nullptr) && !object->isGroup() && !object->isDeleted() && !object->isDisabled())
+   {
+      User *user = static_cast<User*>(object);
+      user->increaseAuthFailures();
+      lockout = user->isIntruderLockoutActive();
+   }
+   s_userDatabaseLock.unlock();
+   return lockout;
 }
 
 /**

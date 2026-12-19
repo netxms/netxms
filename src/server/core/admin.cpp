@@ -251,6 +251,8 @@ static void ProcessingThread(SOCKET sock)
                   if (changePassword)
                      rcc = SpendGraceLogin(userId, &graceLogins);
                   isAuthenticated = (rcc == RCC_SUCCESS);
+                  if (isAuthenticated)
+                     ResetAuthenticationFailures(userId);
                }
                else
                {

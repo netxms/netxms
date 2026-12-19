@@ -240,11 +240,36 @@ TwoFactorAuthenticationToken *TOTPAuthMethod::prepareChallenge(uint32_t userId)
 }
 
 /**
+ * Parse one-time code from user response. Response should contain exactly 6 decimal digits (leading and trailing spaces are ignored).
+ * Returns code or -1 if response is not valid.
+ */
+static int32_t ParseOneTimeCode(const wchar_t *response)
+{
+   while(*response == L' ')
+      response++;
+   int32_t code = 0;
+   int digits = 0;
+   for(; (*response >= L'0') && (*response <= L'9'); response++, digits++)
+   {
+      if (digits == 6)
+         return -1;
+      code = code * 10 + (*response - L'0');
+   }
+   while(*response == L' ')
+      response++;
+   return ((digits == 6) && (*response == 0)) ? code : -1;
+}
+
+/**
  * Validate response from user
  */
 bool TOTPAuthMethod::validateResponse(TwoFactorAuthenticationToken* token, const TCHAR* response, uint32_t userId)
 {
    if (_tcscmp(token->getMethodName(), m_methodName))
+      return false;
+
+   int32_t code = ParseOneTimeCode(response);
+   if (code < 0)
       return false;
 
    auto totpToken = static_cast<TOTPToken*>(token);
@@ -259,7 +284,7 @@ bool TOTPAuthMethod::validateResponse(TwoFactorAuthenticationToken* token, const
       uint32_t challenge;
       memcpy(&challenge, &hash[offset], sizeof(uint32_t));
       challenge = (ntohl(challenge) & 0x7FFFFFFF) % 1000000;
-      if (challenge == _tcstol(response, nullptr, 10))
+      if (challenge == static_cast<uint32_t>(code))
       {
          if (totpToken->isNewSecret())
          {
@@ -378,7 +403,8 @@ bool MessageAuthMethod::validateResponse(TwoFactorAuthenticationToken *token, co
    if (_tcscmp(token->getMethodName(), m_methodName))
       return false;
 
-   return static_cast<MessageToken*>(token)->getSecret() == _tcstol(response, nullptr, 10);
+   int32_t code = ParseOneTimeCode(response);
+   return (code >= 0) && (static_cast<MessageToken*>(token)->getSecret() == static_cast<uint32_t>(code));
 }
 
 /**
@@ -495,15 +521,22 @@ TwoFactorAuthenticationToken NXCORE_EXPORTABLE *Prepare2FAChallenge(const TCHAR 
  */
 bool NXCORE_EXPORTABLE Validate2FAResponse(TwoFactorAuthenticationToken *token, TCHAR *response, uint32_t userId, BYTE **trustedDeviceToken, size_t *trustedDeviceTokenSize)
 {
+   if (token == nullptr)
+      return false;
+
+   int32_t tokenTimeout = ConfigReadInt(L"Server.Security.2FA.TokenTimeout", 120);
+   if ((tokenTimeout > 0) && (time(nullptr) - token->getCreationTime() > tokenTimeout))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Two-factor authentication response from user [%u] rejected (challenge expired)", userId);
+      return false;
+   }
+
    bool success = false;
    s_authMethodListLock.lock();
-   if (token != nullptr)
+   TwoFactorAuthenticationMethod *am = s_methods.get(token->getMethodName());
+   if ((am != nullptr) && am->isValid())
    {
-      TwoFactorAuthenticationMethod *am = s_methods.get(token->getMethodName());
-      if ((am != nullptr) && am->isValid())
-      {
-         success = am->validateResponse(token, response, userId);
-      }
+      success = am->validateResponse(token, response, userId);
    }
    s_authMethodListLock.unlock();
 

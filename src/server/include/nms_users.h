@@ -586,6 +586,8 @@ uint32_t NXCORE_EXPORTABLE AuthenticateUser(const TCHAR *login, const char *pass
          BYTE *pChallenge, uint32_t *pdwId, uint64_t *pdwSystemRights, bool *pbChangePasswd, bool *pbIntruderLockout,
          bool *closeOtherSessions, bool ssoAuth, uint32_t *graceLogins, RADIUSChallengeData *radiusChallengeData = nullptr);
 uint32_t NXCORE_EXPORTABLE SpendGraceLogin(uint32_t userId, uint32_t *graceLogins);
+void NXCORE_EXPORTABLE ResetAuthenticationFailures(uint32_t userId);
+bool NXCORE_EXPORTABLE RegisterAuthenticationFailure(uint32_t userId);
 
 uint32_t NXCORE_EXPORTABLE ValidateUserPassword(uint32_t userId, const wchar_t *login, const char *password, bool *isValid);
 uint32_t NXCORE_EXPORTABLE SetUserPassword(uint32_t id, const char *newPassword, const char *oldPassword, bool changeOwnPassword);
