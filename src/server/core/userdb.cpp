@@ -1930,6 +1930,7 @@ uint32_t NXCORE_EXPORTABLE SetUserPassword(uint32_t id, const char *newPassword,
             if (phLen > passwordHistoryLength)
                phLen = passwordHistoryLength;
 
+            rcc = RCC_SUCCESS;
             for(int i = 0; i < phLen; i++)
             {
                BYTE hash[SHA1_DIGEST_SIZE];
@@ -1937,11 +1938,11 @@ uint32_t NXCORE_EXPORTABLE SetUserPassword(uint32_t id, const char *newPassword,
                if (!memcmp(hash, newPasswdHash, SHA1_DIGEST_SIZE))
                {
                   rcc = RCC_REUSED_PASSWORD;
-                  goto finish;
+                  break;
                }
             }
 
-            if (rcc != RCC_REUSED_PASSWORD)
+            if (rcc == RCC_SUCCESS)
             {
                if (phLen == passwordHistoryLength)
                {
@@ -1959,15 +1960,15 @@ uint32_t NXCORE_EXPORTABLE SetUserPassword(uint32_t id, const char *newPassword,
             }
 
             MemFree(ph);
-            if (rcc == RCC_REUSED_PASSWORD)
-               goto finish;
          }
          else
          {
             rcc = RCC_DB_FAILURE;
-            goto finish;
          }
+
          DBConnectionPoolReleaseConnection(hdb);
+         if (rcc != RCC_SUCCESS)
+            goto finish;
       }
 
       user->updatePasswordChangeTime();
