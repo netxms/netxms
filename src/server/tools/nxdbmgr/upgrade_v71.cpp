@@ -24,6 +24,33 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.49 to 71.50
+ */
+static bool H_UpgradeFromV49()
+{
+   CHK_EXEC(CreateConfigParam(L"Agent.EnableConfigDownload", L"0",
+         L"Enable/disable download of agent configuration file from server by agents started with option -M. Configuration is sent without authentication to any host for which filter script of agent configuration returns true.",
+         nullptr, 'B', true, false, false, false));
+
+   // Keep configuration download enabled on systems where agent configurations are defined
+   DB_RESULT hResult = SQLSelect(L"SELECT count(*) FROM agent_configs");
+   if (hResult != nullptr)
+   {
+      bool configsDefined = (DBGetFieldLong(hResult, 0, 0) > 0);
+      DBFreeResult(hResult);
+      if (configsDefined)
+         CHK_EXEC(SQLQuery(L"UPDATE config SET var_value='1' WHERE var_name='Agent.EnableConfigDownload'"));
+   }
+   else if (!g_ignoreErrors)
+   {
+      return false;
+   }
+
+   CHK_EXEC(SetMinorSchemaVersion(50));
+   return true;
+}
+
+/**
  * Upgrade from 71.48 to 71.49
  */
 static bool H_UpgradeFromV48()
@@ -1539,6 +1566,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 49, 71, 50, H_UpgradeFromV49 },
    { 48, 71, 49, H_UpgradeFromV48 },
    { 47, 71, 48, H_UpgradeFromV47 },
    { 46, 71, 47, H_UpgradeFromV46 },

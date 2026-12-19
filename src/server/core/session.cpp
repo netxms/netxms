@@ -259,6 +259,8 @@ ClientSession::ClientSession(SOCKET hSocket, const InetAddress& addr) : m_downlo
    m_sessionKeyMessage = nullptr;
    m_socketReadSuspended = false;
    m_loginDeadlinePoll = false;
+   m_messageReceived = false;
+   m_agentConfigRequested = false;
 	m_console = nullptr;
    m_loginTime = time(nullptr);
    m_soundFileTypes.add(_T("wav"));
@@ -529,6 +531,16 @@ MessageReceiverResult ClientSession::readMessage(bool allowSocketRead)
       return result;
    }
 
+   // Agent configuration request is the only request processed in a session; session is closed after response
+   if (m_agentConfigRequested)
+   {
+      debugPrintf(5, L"Message ignored: session is closing after agent configuration request");
+      delete msg;
+      return MSGRECV_SUCCESS;
+   }
+   bool firstMessage = !m_messageReceived;
+   m_messageReceived = true;
+
    // Skip raw dumps of authentication and password-change requests
    uint16_t code = msg->getCode();
    if ((nxlog_get_debug_level_tag_object(DEBUG_TAG, m_id) >= 8) && (code != CMD_LOGIN) && (code != CMD_SET_PASSWORD) &&
@@ -638,6 +650,23 @@ MessageReceiverResult ClientSession::readMessage(bool allowSocketRead)
          else
          {
             debugPrintf(5, L"Unexpected message CMD_SESSION_KEY ignored");
+            delete msg;
+         }
+      }
+      else if (msg->getCode() == CMD_GET_MY_CONFIG)
+      {
+         if (firstMessage)
+         {
+            m_agentConfigRequested = true;
+            incRefCount();
+            ThreadPoolExecute(g_clientThreadPool, this, &ClientSession::processRequest, msg);
+         }
+         else
+         {
+            debugPrintf(4, L"Agent configuration request from %s rejected: not first message in session", m_clientAddr.toString().cstr());
+            NXCPMessage response(CMD_REQUEST_COMPLETED, msg->getId());
+            response.setField(VID_RCC, RCC_OUT_OF_STATE_REQUEST);
+            postMessage(response);
             delete msg;
          }
       }
@@ -1211,6 +1240,9 @@ void ClientSession::processRequest(NXCPMessage *request)
          break;
       case CMD_GET_MY_CONFIG:
          sendConfigForAgent(*request);
+         // Agent configuration request is the only request of the session
+         InterlockedOr(&m_flags, CSF_TERMINATE_REQUESTED);
+         m_socketPoller->poller.cancel(m_socket);
          break;
       case CMD_GET_OBJECTS:
          getObjects(*request);
@@ -11345,6 +11377,14 @@ void ClientSession::swapAgentConfigurations(const NXCPMessage& request)
 void ClientSession::sendConfigForAgent(const NXCPMessage& request)
 {
    NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+
+   if (!ConfigReadBoolean(L"Agent.EnableConfigDownload", false))
+   {
+      debugPrintf(4, L"Agent configuration request from %s rejected: configuration download is disabled", m_clientAddr.toString().cstr());
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      sendMessage(response);
+      return;
+   }
 
    TCHAR platform[MAX_DB_STRING];
    request.getFieldAsString(VID_PLATFORM_NAME, platform, MAX_DB_STRING);

@@ -633,6 +633,8 @@ private:
    Condition m_condEncryptionSetup;
    bool m_socketReadSuspended;      // Accessed only by thread reading from socket (socket poller or encryption setup thread)
    bool m_loginDeadlinePoll;        // Socket poll timeout is set to login deadline; accessed only by thread reading from socket
+   bool m_messageReceived;          // At least one message was received; accessed only by thread reading from socket
+   bool m_agentConfigRequested;     // Agent configuration was requested, other messages are ignored; accessed only by thread reading from socket
 	ClientSessionConsole *m_console;			// Server console context
 	StringList m_soundFileTypes;
 	SharedPointerIndex<AgentFileTransfer> m_agentFileTransfers;
