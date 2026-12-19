@@ -1,0 +1,274 @@
+/* Test access to variables from script level code and from functions */
+
+const LIMIT = 10, PREFIX = "item";
+global total = 0, calls = 0, log = "";
+
+// Variables of the caller keep their values when functions are called from a loop
+function add(a, b)
+{
+	calls++;
+	return a + b;
+}
+
+sum = 0;
+count = 0;
+for(i = 0; i < 20; i++)
+{
+	sum = add(sum, i);
+	count++;
+}
+assert(sum == 190);
+assert(count == 20);
+assert(i == 20);
+assert(calls == 20);
+
+// Each function call has its own local variables
+function factorial(n)
+{
+	local result = 1;
+	if (n > 1)
+		result = n * factorial(n - 1);
+	depth = n;
+	return result;
+}
+assert(factorial(10) == 3628800);
+assert(depth == null);
+
+function fib(n)
+{
+	if (n < 2)
+		return n;
+	a = fib(n - 1);
+	b = fib(n - 2);
+	return a + b;
+}
+assert(fib(15) == 610);
+assert(a == null);
+assert(b == null);
+
+function isEven(n)
+{
+	if (n == 0)
+		return true;
+	return isOdd(n - 1);
+}
+function isOdd(n)
+{
+	if (n == 0)
+		return false;
+	return isEven(n - 1);
+}
+assert(isEven(20));
+assert(!isEven(7));
+assert(isOdd(7));
+
+// Function that keeps local variables used before and after calls to other functions and to itself
+function walk(level, path)
+{
+	local name = PREFIX .. level;
+	counter = 0;
+	for(j = 0; j < 3; j++)
+	{
+		counter += add(j, level);
+		if ((level < 3) && (j == 1))
+			walk(level + 1, path .. "/" .. name);
+		assert(name == PREFIX .. level);
+	}
+	assert(j == 3);
+	assert(counter == 3 + level * 3);
+	log ..= name .. ";";
+	return path .. "/" .. name;
+}
+assert(walk(1, "") == "/item1");
+assert(log == "item3;item2;item1;");
+assert(name == null);
+assert(counter == null);
+assert(j == null);
+
+// Global variables and constants are available in all function calls
+function accumulate(value)
+{
+	total += value;
+	if (value < LIMIT)
+		accumulate(value + 1);
+	return total;
+}
+assert(accumulate(1) == 55);
+assert(total == 55);
+total = 0;
+assert(accumulate(8) == 27);
+assert(total == 27);
+
+// Increment, decrement, and concatenation of global and local variables in functions
+global text = "";
+function update(s)
+{
+	n = 0;
+	n++;
+	++n;
+	n--;
+	text ..= s;
+	local t = "<";
+	t ..= s;
+	t ..= ">";
+	total++;
+	--total;
+	return t .. n;
+}
+total = 100;
+assert(update("a") == "<a>1");
+assert(update("b") == "<b>1");
+assert(text == "ab");
+assert(total == 100);
+assert(n == null);
+
+// Local variable with same name as global variable
+global shared = "global";
+function useLocal()
+{
+	local shared = "local";
+	shared ..= "!";
+	return shared;
+}
+function useGlobal()
+{
+	return shared;
+}
+for(i = 0; i < 3; i++)
+{
+	assert(useLocal() == "local!");
+	assert(useGlobal() == "global");
+}
+assert(shared == "global");
+
+// Arguments by position and by name
+function arguments(first, second)
+{
+	return $1 .. "/" .. $2 .. "/" .. first .. "/" .. second .. "/" .. ($3 == null);
+}
+assert(arguments(1, 2) == "1/2/1/2/true");
+assert(arguments("x", "y", "z") == "x/y/x/y/false");
+assert(arguments(5) == "5//5//true");
+
+function namedArguments()
+{
+	return $width * $height;
+}
+assert(namedArguments(width: 3, height: 4) == 12);
+assert(namedArguments(height: 5, width: 6) == 30);
+
+// Constants cannot be changed, also after they were read
+function changeConstant()
+{
+	v = LIMIT + 1;
+	try
+	{
+		LIMIT = 5;
+		v = -1;
+	}
+	catch
+	{
+		v = v + LIMIT;
+	}
+	try
+	{
+		LIMIT++;
+		v = -1;
+	}
+	catch
+	{
+		v = v + LIMIT;
+	}
+	return v;
+}
+assert(changeConstant() == 31);
+assert(changeConstant() == 31);
+assert(LIMIT == 10);
+
+// Variables are valid after error within nested function calls is handled
+function failAt(n)
+{
+	local marker = "level" .. n;
+	if (n == 0)
+		abort("failure");
+	r = failAt(n - 1);
+	return marker .. r;
+}
+before = "before";
+handled = 0;
+for(i = 0; i < 3; i++)
+{
+	local inLoop = i * 2;
+	try
+	{
+		failAt(4);
+		handled = -100;
+	}
+	catch
+	{
+		handled += inLoop + 1;
+	}
+	assert(before == "before");
+	assert(inLoop == i * 2);
+}
+assert(handled == 9);
+assert(i == 3);
+assert(fib(10) == 55);
+
+// Loop variable, capture groups, and array declaration within function
+function parse(list)
+{
+	array parts;
+	result = "";
+	foreach(element : list)
+	{
+		if (element ~= "^([a-z]+)=([0-9]+)$")
+		{
+			parts.append($2);
+			result ..= $1 .. ":" .. $2 .. ";";
+		}
+	}
+	return result .. parts.size .. ($2 != null);
+}
+assert(parse(["alpha=1", "wrong", "beta=22"]) == "alpha:1;beta:22;2true");
+assert(parse([]) == "0false");
+assert(element == null);
+
+// Function with more local variables than variable system keeps within the object itself
+function manyVariables(base)
+{
+	v01 = base + 1; v02 = v01 + 1; v03 = v02 + 1; v04 = v03 + 1; v05 = v04 + 1;
+	v06 = v05 + 1; v07 = v06 + 1; v08 = v07 + 1; v09 = v08 + 1; v10 = v09 + 1;
+	v11 = v10 + 1; v12 = v11 + 1; v13 = v12 + 1; v14 = v13 + 1; v15 = v14 + 1;
+	v16 = v15 + 1; v17 = v16 + 1; v18 = v17 + 1; v19 = v18 + 1; v20 = v19 + 1;
+	v21 = v20 + 1; v22 = v21 + 1; v23 = v22 + 1; v24 = v23 + 1; v25 = v24 + 1;
+	v26 = v25 + 1; v27 = v26 + 1; v28 = v27 + 1; v29 = v28 + 1; v30 = v29 + 1;
+	v31 = v30 + 1; v32 = v31 + 1; v33 = v32 + 1; v34 = v33 + 1; v35 = v34 + 1;
+	v36 = v35 + 1; v37 = v36 + 1; v38 = v37 + 1; v39 = v38 + 1; v40 = v39 + 1;
+	if (base < 200)
+		v40 += manyVariables(base + 100);
+	return v01 + v10 + v20 + v30 + v40;
+}
+assert(manyVariables(0) == 1803);
+assert(manyVariables(300) == 1601);
+assert(v40 == null);
+
+// Many references to global variables from one function
+global ga = 1, gb = 2, gc = 3;
+function manyReferences()
+{
+	r = 0;
+	for(k = 0; k < 3; k++)
+	{
+		r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc;
+		r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc;
+		r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc;
+		r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc; r += ga + gb + gc;
+		gc++;
+	}
+	return r;
+}
+assert(manyReferences() == 420);
+assert(gc == 6);
+
+return 0;

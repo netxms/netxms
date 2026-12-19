@@ -280,6 +280,10 @@ void NXSL_VM::releaseCode()
 NXSL_VM::NXSL_VM(NXSL_Environment *env, NXSL_Storage *storage) : NXSL_ValueManager(), m_objectClassData(64), m_objects(64),
          m_instructionSet(0, 16), m_constantCopies(0, 64), m_stopCondition(true), m_functions(0, 16), m_modules(0, 16, Ownership::True)
 {
+   m_variableSlotCount = 1;
+   m_restorePoints = m_inlineRestorePoints;
+   m_restorePointCount = 0;
+   m_restorePointCapacity = NXSL_VM_INLINE_RESTORE_POINTS;
    m_cp = INVALID_ADDRESS;
    m_stopFlag.store(0, std::memory_order_relaxed);
    m_instructionTraceFile = nullptr;
@@ -290,7 +294,7 @@ NXSL_VM::NXSL_VM(NXSL_Environment *env, NXSL_Storage *storage) : NXSL_ValueManag
    m_assertMessage = nullptr;
    m_constants = nullptr;
    m_globalVariables = new NXSL_VariableSystem(this, NXSL_VariableSystemType::GLOBAL);
-   m_localVariables = nullptr;
+   setLocalVariables(nullptr);
    m_expressionVariables = nullptr;
    m_exportedExpressionVariables = nullptr;
    m_contextVariables = nullptr;
@@ -340,6 +344,8 @@ NXSL_VM::~NXSL_VM()
    list->lock.unlock();
 
    releaseCode();
+   if (m_restorePoints != m_inlineRestorePoints)
+      MemFree(m_restorePoints);
 
    delete m_constants;
    delete m_globalVariables;
@@ -371,24 +377,32 @@ EnumerationCallbackResult NXSL_VM::createConstantsCallback(const void *key, void
 }
 
 /**
- * Get empty variable system of given type (one kept for reuse if available)
+ * Get empty variable system of given type (one kept for reuse if available). Variable system for local variables
+ * has enough variable slots for any of loaded instructions, so it can be used for local variables of any function.
  */
 NXSL_VariableSystem *NXSL_VM::createVariableSystem(NXSL_VariableSystemType type)
 {
+   NXSL_VariableSystem *variables;
    if (m_spareVariableSystemCount > 0)
    {
-      NXSL_VariableSystem *variables = m_spareVariableSystems[--m_spareVariableSystemCount];
+      variables = m_spareVariableSystems[--m_spareVariableSystemCount];
       variables->m_type = type;
-      return variables;
+      variables->clearSlots();
    }
-   return new NXSL_VariableSystem(this, type);
+   else
+   {
+      variables = new NXSL_VariableSystem(this, type);
+   }
+   if (type == NXSL_VariableSystemType::LOCAL)
+      variables->ensureSlotCapacity(m_variableSlotCount);
+   return variables;
 }
 
 /**
  * Destroy all variables in variable system that is no longer needed and keep it for reuse,
  * so that function call or script run does not need memory allocation for variable system.
- * Variable references in instructions should be already restored. Variable system is always
- * deleted if built with address sanitizer, so that use of variable after this call is detected.
+ * Variable system is always deleted if built with address sanitizer, so that use of variable
+ * after this call is detected.
  */
 void NXSL_VM::destroyVariableSystem(NXSL_VariableSystem *variables)
 {
@@ -418,6 +432,7 @@ bool NXSL_VM::load(const NXSL_Program *program)
    releaseCode();
    m_code = program->m_code;
    m_instructionSet.addAll(m_code->m_instructionSet);
+   m_variableSlotCount = m_code->m_variableSlotCount;
 
    // Copy function information
    m_functions.clear();
@@ -539,7 +554,7 @@ bool NXSL_VM::run(const ObjectRefArray<NXSL_Value>& args, NXSL_VariableSystem **
 
    // Create local variable system for main() and bind arguments
    NXSL_Array *argsArray = new NXSL_Array(this);
-   m_localVariables = createVariableSystem(NXSL_VariableSystemType::LOCAL);
+   setLocalVariables(createVariableSystem(NXSL_VariableSystemType::LOCAL));
    for(int i = 0; i < args.size(); i++)
    {
       argsArray->set(i + 1, createValue(args.get(i)));
@@ -620,13 +635,8 @@ resume:
    }
    s_recursionCounter--;
 
-   // Restore instructions replaced to direct variable pointers
-   m_localVariables->restoreVariableReferences(&m_instructionSet);
-   m_globalVariables->restoreVariableReferences(&m_instructionSet);
-   if (m_constants != nullptr)
-      m_constants->restoreVariableReferences(&m_instructionSet);
-   if (m_expressionVariables != nullptr)
-      m_expressionVariables->restoreVariableReferences(&m_instructionSet);
+   // Global variables and constants used in this run will be destroyed or passed to caller
+   restoreVariableReferences();
 
    // Restore global variables
    if (globals == nullptr)
@@ -651,19 +661,12 @@ resume:
 
       // Expression variables
       auto variableSystem = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
-      if (variableSystem != nullptr)
-      {
-         variableSystem->restoreVariableReferences(&m_instructionSet);
-         delete variableSystem;
-      }
+      delete variableSystem;
 
       // Local variables
       variableSystem = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
       if (variableSystem != nullptr)
-      {
-         variableSystem->restoreVariableReferences(&m_instructionSet);
          destroyVariableSystem(variableSystem);
-      }
 
       m_codeStack.pop();
    }
@@ -673,7 +676,7 @@ resume:
       delete p;
 
    destroyVariableSystem(m_localVariables);
-   m_localVariables = nullptr;
+   setLocalVariables(nullptr);
    delete_and_null(m_expressionVariables);
 
    return (m_cp != INVALID_ADDRESS);
@@ -692,16 +695,11 @@ bool NXSL_VM::unwind()
    {
       m_subLevel--;
 
-      if (m_expressionVariables != nullptr)
-      {
-         m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-         delete m_expressionVariables;
-      }
+      delete m_expressionVariables;
       m_expressionVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
 
-      m_localVariables->restoreVariableReferences(&m_instructionSet);
       destroyVariableSystem(m_localVariables);
-      m_localVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
+      setLocalVariables(static_cast<NXSL_VariableSystem*>(m_codeStack.pop()));
 
       m_codeStack.pop();
    }
@@ -821,6 +819,82 @@ NXSL_Variable *NXSL_VM::findOrCreateVariable(const NXSL_Identifier& name, NXSL_V
 }
 
 /**
+ * Find variable accessed by instruction or create it if it does not exist. What is done to avoid search by name
+ * on next access depends on where variable was found:
+ *    - Local variable: variable is saved in variable slot of the instruction. Each function call has its own
+ *      local variables and its own variable slots.
+ *    - Global variable: instruction is converted to instruction with given operation code that accesses that variable directly.
+ *    - Constant: same as global variable, but only if instruction reads the variable.
+ *    - Context variable: nothing, because its value has to be read from context object on each access.
+ *    - Expression variable: nothing, because it can be destroyed before current function returns.
+ */
+NXSL_Variable *NXSL_VM::resolveVariable(NXSL_Instruction *instruction, int16_t directAccessOpCode)
+{
+   NXSL_VariableSystem *vs;
+   NXSL_Variable *var = findOrCreateVariable(*instruction->m_operand.m_identifier, &vs);
+   switch(vs->m_type)
+   {
+      case NXSL_VariableSystemType::LOCAL:
+         m_localVariables->setSlot(instruction->m_slot, var);
+         break;
+      case NXSL_VariableSystemType::GLOBAL:
+         convertToDirectVariableAccess(instruction, directAccessOpCode, var);
+         break;
+      case NXSL_VariableSystemType::CONSTANT:
+         if (directAccessOpCode == OPCODE_PUSH_VARPTR)
+            convertToDirectVariableAccess(instruction, directAccessOpCode, var);
+         break;
+      default:
+         break;
+   }
+   return var;
+}
+
+/**
+ * Convert instruction that accesses global variable or constant by name to instruction with given operation code
+ * that accesses it directly. Instruction stays converted until end of current run (global variables and constants
+ * are not destroyed until then), also when it is executed by another function call.
+ */
+void NXSL_VM::convertToDirectVariableAccess(NXSL_Instruction *instruction, int16_t opCode, NXSL_Variable *variable)
+{
+   if (m_restorePointCount == m_restorePointCapacity)
+   {
+      m_restorePointCapacity *= 2;
+      if (m_restorePoints == m_inlineRestorePoints)
+      {
+         m_restorePoints = MemAllocArrayNoInit<VREF_RESTORE_POINT>(m_restorePointCapacity);
+         memcpy(m_restorePoints, m_inlineRestorePoints, sizeof(VREF_RESTORE_POINT) * m_restorePointCount);
+      }
+      else
+      {
+         m_restorePoints = MemReallocArray(m_restorePoints, m_restorePointCapacity);
+      }
+   }
+
+   VREF_RESTORE_POINT *rp = &m_restorePoints[m_restorePointCount++];
+   rp->instruction = instruction;
+   rp->opCode = instruction->m_opCode;
+   rp->identifier = instruction->m_operand.m_identifier;
+
+   instruction->m_opCode = opCode;
+   instruction->m_operand.m_variable = variable;
+}
+
+/**
+ * Restore instructions converted to direct access to variable
+ */
+void NXSL_VM::restoreVariableReferences()
+{
+   for(int i = 0; i < m_restorePointCount; i++)
+   {
+      VREF_RESTORE_POINT *rp = &m_restorePoints[i];
+      rp->instruction->m_opCode = rp->opCode;
+      rp->instruction->m_operand.m_identifier = rp->identifier;
+   }
+   m_restorePointCount = 0;
+}
+
+/**
  * Implementation of in-place string append to variable (OPCODE_CONCAT_VAR).
  * Pops right-hand-side value from the data stack and appends its string form
  * to pVar's current value. When the variable holds the sole reference, the
@@ -932,7 +1006,6 @@ void NXSL_VM::execute()
    const NXSL_ExtFunction *pFunc;
    char varName[MAX_IDENTIFIER_LENGTH];
    int i, nRet;
-   NXSL_VariableSystem *vs;
 
    NXSL_Instruction *code = m_instructionSet.get(0);
    const uint32_t codeSize = static_cast<uint32_t>(m_instructionSet.size());
@@ -969,22 +1042,17 @@ void NXSL_VM::execute()
             m_dataStack.push(createValue(cp->m_operand.m_valueUInt64));
             break;
          case OPCODE_PUSH_VARIABLE:
+            pVar = m_variableSlots[cp->m_slot];
+            if (pVar != nullptr)
+            {
+               m_dataStack.push(createValueRef(pVar->getValue()));
+               break;
+            }
             pValue = m_env->getConstantValue(*cp->m_operand.m_identifier, this);
             if (pValue != nullptr)
-            {
                m_dataStack.push(pValue);
-            }
             else
-            {
-               pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-               m_dataStack.push(createValueRef(pVar->getValue()));
-               // convert to direct variable access without name lookup
-               if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-               {
-                  cp->m_opCode = OPCODE_PUSH_VARPTR;
-                  cp->m_operand.m_variable = pVar;
-               }
-            }
+               m_dataStack.push(createValueRef(resolveVariable(cp, OPCODE_PUSH_VARPTR)->getValue()));
             break;
          case OPCODE_PUSH_VARPTR:
             m_dataStack.push(createValueRef(cp->m_operand.m_variable->getValue()));
@@ -997,12 +1065,6 @@ void NXSL_VM::execute()
             if (pVar != nullptr)
             {
                m_dataStack.push(createValueRef(pVar->getValue()));
-               // convert to direct variable access without name lookup
-               if (m_expressionVariables->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-               {
-                  cp->m_opCode = OPCODE_PUSH_VARPTR;
-                  cp->m_operand.m_variable = pVar;
-               }
                dwNext++;   // Skip next instruction
             }
             else if (m_subLevel < CONTROL_STACK_LIMIT)
@@ -1011,11 +1073,7 @@ void NXSL_VM::execute()
                m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
                m_codeStack.push(nullptr);
                m_codeStack.push(m_expressionVariables);
-               if (m_expressionVariables != nullptr)
-               {
-                  m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-                  m_expressionVariables = nullptr;
-               }
+               m_expressionVariables = nullptr;
                dwNext = cp->m_addr2;
             }
             else
@@ -1044,11 +1102,7 @@ void NXSL_VM::execute()
                m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
                m_codeStack.push(nullptr);
                m_codeStack.push(m_expressionVariables);
-               if (m_expressionVariables != nullptr)
-               {
-                  m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-                  m_expressionVariables = nullptr;
-               }
+               m_expressionVariables = nullptr;
                dwNext = cp->m_addr2;
             }
             else
@@ -1068,12 +1122,7 @@ void NXSL_VM::execute()
                if (pVar != nullptr)
                {
                   m_dataStack.push(createValue(pVar->getValue()));
-                  // convert to direct value access without name lookup
-                  if (m_constants->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-                  {
-                     cp->m_opCode = OPCODE_PUSH_VARPTR;
-                     cp->m_operand.m_variable = pVar;
-                  }
+                  convertToDirectVariableAccess(cp, OPCODE_PUSH_VARPTR, pVar);
                }
                else
                {
@@ -1086,8 +1135,6 @@ void NXSL_VM::execute()
             }
             break;
          case OPCODE_CLEAR_EXPRVARS:
-            if (m_expressionVariables != nullptr)
-               m_expressionVariables->restoreVariableReferences(&m_instructionSet);
             if (m_exportedExpressionVariables != nullptr)
             {
                delete *m_exportedExpressionVariables;
@@ -1109,28 +1156,24 @@ void NXSL_VM::execute()
             m_dataStack.push(createValue(new NXSL_HashMap(this)));
             break;
          case OPCODE_SET:
-            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-            if (!pVar->isConstant())
+            pVar = m_variableSlots[cp->m_slot];
+            if (pVar == nullptr)
             {
-               pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
-               if (pValue != nullptr)
+               pVar = resolveVariable(cp, OPCODE_SET_VARPTR);
+               if (pVar->isConstant())
                {
-                  pVar->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
-                  // convert to direct variable access without name lookup
-                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-                  {
-                     cp->m_opCode = OPCODE_SET_VARPTR;
-                     cp->m_operand.m_variable = pVar;
-                  }
+                  error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+                  break;
                }
-               else
-               {
-                  error(NXSL_ERR_DATA_STACK_UNDERFLOW);
-               }
+            }
+            pValue = (cp->m_stackItems == 0) ? m_dataStack.peek() : m_dataStack.pop();
+            if (pValue != nullptr)
+            {
+               pVar->setValue((cp->m_stackItems == 0) ? createValueRef(pValue) : pValue);
             }
             else
             {
-               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+               error(NXSL_ERR_DATA_STACK_UNDERFLOW);
             }
             break;
          case OPCODE_SET_VARPTR:
@@ -1167,28 +1210,21 @@ void NXSL_VM::execute()
             }
             break;
          case OPCODE_CONCAT_VAR:
-            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-            if (!pVar->isConstant())
+            pVar = m_variableSlots[cp->m_slot];
+            if (pVar == nullptr)
             {
-               if (doConcatAssign(pVar))
+               pVar = resolveVariable(cp, OPCODE_CONCAT_VARPTR);
+               if (pVar->isConstant())
                {
-                  // stackItems == 0 means value of the whole "v ..= x" expression is needed
-                  // (statement-context instructions are merged with the discarding POP by the
-                  // optimizer and have stackItems == 1)
-                  if (cp->m_stackItems == 0)
-                     m_dataStack.push(createValueRef(pVar->getValue()));
-                  // Convert to direct variable access without name lookup
-                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-                  {
-                     cp->m_opCode = OPCODE_CONCAT_VARPTR;
-                     cp->m_operand.m_variable = pVar;
-                  }
+                  error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+                  break;
                }
             }
-            else
-            {
-               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
-            }
+            // stackItems == 0 means value of the whole "v ..= x" expression is needed
+            // (statement-context instructions are merged with the discarding POP by the
+            // optimizer and have stackItems == 1)
+            if (doConcatAssign(pVar) && (cp->m_stackItems == 0))
+               m_dataStack.push(createValueRef(pVar->getValue()));
             break;
          case OPCODE_CONCAT_VARPTR:
             if (doConcatAssign(cp->m_operand.m_variable) && (cp->m_stackItems == 0))
@@ -1865,19 +1901,14 @@ void NXSL_VM::execute()
                m_subLevel--;
 
                NXSL_VariableSystem *savedExpressionVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
-               if (m_expressionVariables != nullptr)
-               {
-                  m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-                  delete m_expressionVariables;
-               }
+               delete m_expressionVariables;
                m_expressionVariables = savedExpressionVariables;
 
                NXSL_VariableSystem *savedLocals = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
                if (savedLocals != nullptr)
                {
-                  m_localVariables->restoreVariableReferences(&m_instructionSet);
                   destroyVariableSystem(m_localVariables);
-                  m_localVariables = savedLocals;
+                  setLocalVariables(savedLocals);
                }
 
                dwNext = CAST_FROM_POINTER(m_codeStack.pop(), UINT32);
@@ -1979,35 +2010,33 @@ void NXSL_VM::execute()
             break;
          case OPCODE_INC:  // Post increment/decrement; value is not pushed if stackItems is 1
          case OPCODE_DEC:
-            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-            if (!pVar->isConstant())
             {
+               bool increment = (cp->m_opCode == OPCODE_INC);
+               pVar = m_variableSlots[cp->m_slot];
+               if (pVar == nullptr)
+               {
+                  pVar = resolveVariable(cp, increment ? OPCODE_INC_VARPTR : OPCODE_DEC_VARPTR);
+                  if (pVar->isConstant())
+                  {
+                     error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+                     break;
+                  }
+               }
                pValue = pVar->getValue();
                if (pValue->isNumeric())
                {
                   if (cp->m_stackItems == 0)
                      m_dataStack.push(createValueRef(pValue));
                   pValue = pVar->unshareValue();
-                  if (cp->m_opCode == OPCODE_INC)
+                  if (increment)
                      pValue->increment();
                   else
                      pValue->decrement();
-
-                  // Convert to direct variable access
-                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-                  {
-                     cp->m_opCode = (cp->m_opCode == OPCODE_INC) ? OPCODE_INC_VARPTR : OPCODE_DEC_VARPTR;
-                     cp->m_operand.m_variable = pVar;
-                  }
                }
                else
                {
                   error(NXSL_ERR_NOT_NUMBER);
                }
-            }
-            else
-            {
-               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
             }
             break;
          case OPCODE_INC_VARPTR:  // Post increment/decrement; value is not pushed if stackItems is 1
@@ -2031,35 +2060,33 @@ void NXSL_VM::execute()
             break;
          case OPCODE_INCP: // Pre increment/decrement; value is not pushed if stackItems is 1
          case OPCODE_DECP:
-            pVar = findOrCreateVariable(*cp->m_operand.m_identifier, &vs);
-            if (!pVar->isConstant())
             {
+               bool increment = (cp->m_opCode == OPCODE_INCP);
+               pVar = m_variableSlots[cp->m_slot];
+               if (pVar == nullptr)
+               {
+                  pVar = resolveVariable(cp, increment ? OPCODE_INCP_VARPTR : OPCODE_DECP_VARPTR);
+                  if (pVar->isConstant())
+                  {
+                     error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
+                     break;
+                  }
+               }
                pValue = pVar->getValue();
                if (pValue->isNumeric())
                {
                   pValue = pVar->unshareValue();
-                  if (cp->m_opCode == OPCODE_INCP)
+                  if (increment)
                      pValue->increment();
                   else
                      pValue->decrement();
                   if (cp->m_stackItems == 0)
                      m_dataStack.push(createValueRef(pValue));
-
-                  // Convert to direct variable access
-                  if (vs->createVariableReferenceRestorePoint(m_cp, cp->m_operand.m_identifier))
-                  {
-                     cp->m_opCode = (cp->m_opCode == OPCODE_INCP) ? OPCODE_INCP_VARPTR : OPCODE_DECP_VARPTR;
-                     cp->m_operand.m_variable = pVar;
-                  }
                }
                else
                {
                   error(NXSL_ERR_NOT_NUMBER);
                }
-            }
-            else
-            {
-               error(NXSL_ERR_ASSIGNMENT_TO_CONSTANT);
             }
             break;
          case OPCODE_INCP_VARPTR: // Pre increment/decrement; value is not pushed if stackItems is 1
@@ -3197,6 +3224,8 @@ bool NXSL_VM::loadModule(NXSL_Program *module, const NXSL_ModuleImport *importIn
    int codeSize = module->m_code->m_instructionSet.size();
    m_instructionSet.addAll(module->m_code->m_instructionSet);
    relocateCode(start, codeSize, start);
+   if (module->m_code->m_variableSlotCount > m_variableSlotCount)
+      m_variableSlotCount = module->m_code->m_variableSlotCount;
 
    // Add function names from module
    int fnstart = m_functions.size();
@@ -3375,14 +3404,9 @@ void NXSL_VM::callFunction(int nArgCount)
       m_subLevel++;
       m_codeStack.push(CAST_TO_POINTER(m_cp + 1, void *));
       m_codeStack.push(m_localVariables);
-      m_localVariables->restoreVariableReferences(&m_instructionSet);
-      m_localVariables = createVariableSystem(NXSL_VariableSystemType::LOCAL);
+      setLocalVariables(createVariableSystem(NXSL_VariableSystemType::LOCAL));
       m_codeStack.push(m_expressionVariables);
-      if (m_expressionVariables != nullptr)
-      {
-         m_expressionVariables->restoreVariableReferences(&m_instructionSet);
-         m_expressionVariables = nullptr;
-      }
+      m_expressionVariables = nullptr;
       m_nBindPos = 1;
 
       // Bind arguments

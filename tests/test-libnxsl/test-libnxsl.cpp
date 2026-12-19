@@ -1434,7 +1434,7 @@ static void TestLocalVariables()
 {
    StartTest(_T("Local variables of functions"));
 
-   // Expression with 300 references to variable (more than variable system can keep reference restore points for)
+   // Expression with 300 references to variable
    std::string references;
    for(int i = 0; i < 300; i++)
       references.append(" + v");
@@ -1460,6 +1460,126 @@ static void TestLocalVariables()
       AssertEquals(vm->getResult()->getValueAsInt32(), i * 100 + 3);
    }
    delete vm;
+   EndTest();
+}
+
+/**
+ * Script for test of variable slots. Function "series" calls itself and another function from a loop, both use
+ * global variables, and script level code uses variables with same names as local variables of the function.
+ * Returns value calculated by function GetVariableSlotsTestResult.
+ */
+static const char *s_variableSlotsScript =
+   "global scale = 2, offset = 0;\n"
+   "function sum(a, b)\n"
+   "{\n"
+   "   offset++;\n"
+   "   return a + b + scale - scale;\n"
+   "}\n"
+   "function series(n)\n"
+   "{\n"
+   "   local total = 0;\n"
+   "   for(i = 1; i <= n; i++)\n"
+   "      total = sum(total, i);\n"
+   "   if (n > 1)\n"
+   "      total += series(n - 1);\n"
+   "   return total;\n"
+   "}\n"
+   "total = series($1);\n"
+   "i = total + offset;\n"
+   "return i;\n";
+
+/**
+ * Script for test of variable slots that calls function from imported script
+ */
+static const char *s_variableSlotsImportScript =
+   "import VariableSlotsTest;\n"
+   "v = $1;\n"
+   "return VariableSlotsTest::calculate(v) + v;\n";
+
+/**
+ * Get expected result of script for test of variable slots
+ */
+static int32_t GetVariableSlotsTestResult(int32_t n)
+{
+   return n * (n + 1) * (n + 2) / 6 + n * (n + 1) / 2;
+}
+
+/**
+ * Run script for test of variable slots three times with different arguments and check results
+ */
+static void RunVariableSlotsTestVM(NXSL_VM *vm)
+{
+   for(int32_t n = 3; n <= 5; n++)
+   {
+      NXSL_Value *arg = vm->createValue(n);
+      bool success = vm->run(1, &arg);
+      if (!success)
+         WriteToTerminalEx(_T("\n   Script error: %s\n"), vm->getErrorText());
+      AssertTrue(success);
+      AssertNotNull(vm->getResult());
+      AssertEquals(vm->getResult()->getValueAsInt32(), GetVariableSlotsTestResult(n));
+   }
+}
+
+/**
+ * Test variable slots: script loaded from compiled form (where location of function bodies is not known), and
+ * imported script that needs more variable slots than script that imports it
+ */
+static void TestVariableSlots()
+{
+   StartTest(_T("Variable slots - script loaded from compiled form"));
+   NXSL_Environment env;
+   NXSL_CompilationDiagnostic diag;
+   NXSL_Program *program = NXSLCompile(s_variableSlotsScript, &env, &diag);
+   AssertNotNull(program);
+
+   ByteStream stream(8192);
+   program->serialize(stream);
+   stream.seek(0);
+   TCHAR errorMessage[256];
+   NXSL_Program *loadedProgram = NXSL_Program::load(stream, errorMessage, 256);
+   AssertNotNull(loadedProgram);
+
+   NXSL_VM *vm = new NXSL_VM(new NXSL_Environment());
+   AssertTrue(vm->load(program));
+   RunVariableSlotsTestVM(vm);
+   AssertTrue(vm->load(loadedProgram));
+   RunVariableSlotsTestVM(vm);
+   delete vm;
+   delete loadedProgram;
+   EndTest();
+
+   StartTest(_T("Variable slots - imported script with more variables"));
+   NXSL_Library library;
+
+   // Function with 100 local variables that calls itself
+   StringBuffer moduleSource(_T("function calculate(n)\n{\n   v0 = n;\n"));
+   for(int i = 1; i < 100; i++)
+      moduleSource.appendFormattedString(_T("   v%d = v%d + 1;\n"), i, i - 1);
+   moduleSource.append(_T("   if (n > 0)\n      v99 += calculate(n - 1);\n   return v99 - v98 - 1 + v50 - v0 - 50 + v0;\n}\n"));
+   AddLibraryScript(&library, 1, _T("VariableSlotsTest"), moduleSource);
+
+   NXSL_Program *importProgram = NXSLCompile(s_variableSlotsImportScript, &env, &diag);
+   AssertNotNull(importProgram);
+
+   // Variable systems kept by VM after run of first script have less variable slots than second script needs
+   NXSL_Environment *vmEnv = new NXSL_Environment();
+   vmEnv->setLibrary(&library);
+   vm = new NXSL_VM(vmEnv);
+   AssertTrue(vm->load(program));
+   RunVariableSlotsTestVM(vm);
+   AssertTrue(vm->load(importProgram));
+   for(int32_t n = 0; n < 6; n++)
+   {
+      NXSL_Value *arg = vm->createValue(n);
+      AssertTrue(vm->run(1, &arg));
+      AssertEquals(vm->getResult()->getValueAsInt32(), n * (n + 1) / 2 + n);
+   }
+   AssertTrue(vm->load(program));
+   RunVariableSlotsTestVM(vm);
+   delete vm;
+   delete importProgram;
+   delete program;
    EndTest();
 }
 
@@ -1632,6 +1752,7 @@ int main(int argc, char *argv[])
    TestSharedCode();
    TestVariableSystem();
    TestLocalVariables();
+   TestVariableSlots();
    TestGlobalVariablesAndConstants();
    RunTestScript(_T("addr.nxsl"));
    RunTestScript(_T("arithmetic.nxsl"));
@@ -1661,6 +1782,7 @@ int main(int argc, char *argv[])
    RunTestScript(_T("time.nxsl"));
    RunTestScript(_T("try-catch.nxsl"));
    RunTestScript(_T("types.nxsl"));
+   RunTestScript(_T("variables.nxsl"));
    RunTestScript(_T("while-first.nxsl"));
    RunTestScript(_T("with.nxsl"));
 

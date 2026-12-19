@@ -95,9 +95,9 @@ NXSL_VariableSystem::NXSL_VariableSystem(NXSL_VM *vm, NXSL_VariableSystemType ty
    m_variables = m_inlineVariableList;
    m_index = nullptr;
    m_indexSize = 0;
-   m_restorePointCount = 0;
-   m_restorePointCapacity = NXSL_VS_INLINE_RESTORE_POINTS;
-   m_restorePoints = m_inlineRestorePoints;
+   m_slots = m_inlineSlots;
+   m_slotCapacity = 0;
+   m_slotsUsed = 0;
    m_base = nullptr;
 }
 
@@ -121,12 +121,13 @@ NXSL_VariableSystem::~NXSL_VariableSystem()
    clear();
    if (m_variables != m_inlineVariableList)
       MemFree(m_variables);
-   if (m_restorePoints != m_inlineRestorePoints)
-      MemFree(m_restorePoints);
+   if (m_slots != m_inlineSlots)
+      MemFree(m_slots);
 }
 
 /**
- * Clear variable system (destroy all variables and detach from base variable system without copying variables from it)
+ * Clear variable system (destroy all variables and detach from base variable system without copying variables from it).
+ * Variable slots are not changed, and should be emptied before variable system is used for local variables again.
  */
 void NXSL_VariableSystem::clear()
 {
@@ -318,41 +319,24 @@ void NXSL_VariableSystem::remove(const NXSL_Identifier& name)
 }
 
 /**
- * Create restore point for variable reference
+ * Increase size of variable slot array to given number of slots (added slots are empty)
  */
-bool NXSL_VariableSystem::createVariableReferenceRestorePoint(uint32_t addr, NXSL_Identifier *identifier)
+void NXSL_VariableSystem::growSlotArray(uint32_t capacity)
 {
-   if ((m_restorePointCount >= MAX_VREF_RESTORE_POINTS) || (m_type == NXSL_VariableSystemType::CONTEXT))
-      return false;
-
-   if (m_restorePointCount == m_restorePointCapacity)
+   if (capacity > NXSL_VS_INLINE_SLOTS)
    {
-      m_restorePointCapacity = std::min(m_restorePointCapacity * 2, MAX_VREF_RESTORE_POINTS);
-      if (m_restorePoints == m_inlineRestorePoints)
+      if (m_slots == m_inlineSlots)
       {
-         m_restorePoints = MemAllocArrayNoInit<VREF_RESTORE_POINT>(m_restorePointCapacity);
-         memcpy(m_restorePoints, m_inlineRestorePoints, sizeof(VREF_RESTORE_POINT) * m_restorePointCount);
+         m_slots = MemAllocArrayNoInit<NXSL_Variable*>(capacity);
+         memcpy(m_slots, m_inlineSlots, m_slotCapacity * sizeof(NXSL_Variable*));
       }
       else
       {
-         m_restorePoints = MemReallocArray(m_restorePoints, m_restorePointCapacity);
+         m_slots = MemReallocArray(m_slots, capacity);
       }
    }
-
-   m_restorePoints[m_restorePointCount].addr = addr;
-   m_restorePoints[m_restorePointCount].identifier = identifier;
-   m_restorePointCount++;
-   return true;
-}
-
-/**
- * Restore saved variable references
- */
-void NXSL_VariableSystem::restoreVariableReferences(StructArray<NXSL_Instruction> *instructions)
-{
-   for(int i = 0; i < m_restorePointCount; i++)
-      instructions->get(m_restorePoints[i].addr)->restoreVariableReference(m_restorePoints[i].identifier);
-   m_restorePointCount = 0;
+   memset(&m_slots[m_slotCapacity], 0, (capacity - m_slotCapacity) * sizeof(NXSL_Variable*));
+   m_slotCapacity = capacity;
 }
 
 /**

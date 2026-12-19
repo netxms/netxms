@@ -1132,18 +1132,19 @@ public:
 struct NXSL_Instruction;
 
 /**
- * Variable pointer restore point
+ * Restore point for instruction converted to direct access to variable
  */
 struct VREF_RESTORE_POINT
 {
-   uint32_t addr;
+   NXSL_Instruction *instruction;
    NXSL_Identifier *identifier;
+   int16_t opCode;
 };
 
 /**
- * Maximum number of variable reference restore points
+ * Number of variable reference restore points that VM keeps within the object itself
  */
-#define MAX_VREF_RESTORE_POINTS  256
+#define NXSL_VM_INLINE_RESTORE_POINTS  16
 
 /**
  * Variable system type
@@ -1163,9 +1164,9 @@ enum class NXSL_VariableSystemType
 #define NXSL_VS_INLINE_VARIABLES       8
 
 /**
- * Number of variable reference restore points that variable system keeps within the object itself
+ * Number of variable slots that variable system keeps within the object itself
  */
-#define NXSL_VS_INLINE_RESTORE_POINTS  16
+#define NXSL_VS_INLINE_SLOTS           32
 
 /**
  * Number of variables in variable system up to which variable list is searched sequentially
@@ -1179,6 +1180,11 @@ enum class NXSL_VariableSystemType
  * Variable system can have base variable system. Variable that is not found in the variable system itself is
  * then searched in the base, and if found there, copy of it is created in this variable system and returned,
  * so base variable system is never changed through the one that is based on it.
+ *
+ * Variable system that holds local variables of a function call also holds variable slots of that call. Instruction
+ * that accesses variable by name has slot number, same for all instructions within one function that use same name.
+ * Local variable found by name is saved in the slot, and next access from same function call takes it from there.
+ * Slot 0 is not used and is always empty.
  */
 class LIBNXSL_EXPORTABLE NXSL_VariableSystem : public NXSL_RuntimeObject
 {
@@ -1192,17 +1198,41 @@ protected:
    NXSL_Variable **m_variables;     // All variables in order of creation
    NXSL_Variable **m_index;         // Hash index (open addressing), nullptr if variable list is searched sequentially
    uint32_t m_indexSize;            // Size of hash index (always power of 2)
-   int m_restorePointCount;
-   int m_restorePointCapacity;
-   VREF_RESTORE_POINT *m_restorePoints;
+   NXSL_Variable **m_slots;         // Variable slots
+   uint32_t m_slotCapacity;         // Number of slots that can be used (0 until variable system is used for local variables)
+   uint32_t m_slotsUsed;            // All slots starting from this one are empty
    NXSL_VariableSystem *m_base;     // Base variable system, variables from it are copied on first access
    MemoryPool m_pool;               // Storage for variables that do not fit into inline storage
    NXSL_Variable *m_inlineVariableList[NXSL_VS_INLINE_VARIABLES];
-   VREF_RESTORE_POINT m_inlineRestorePoints[NXSL_VS_INLINE_RESTORE_POINTS];
+   NXSL_Variable *m_inlineSlots[NXSL_VS_INLINE_SLOTS];
    alignas(NXSL_Variable) char m_inlineVariables[NXSL_VS_INLINE_VARIABLES * sizeof(NXSL_Variable)];
 
    void buildIndex();
    NXSL_Variable *copyFromBase(const NXSL_Identifier& name);
+
+   void growSlotArray(uint32_t capacity);
+   void ensureSlotCapacity(uint32_t capacity)
+   {
+      if (capacity > m_slotCapacity)
+         growSlotArray(capacity);
+   }
+   void setSlot(uint16_t slot, NXSL_Variable *variable)
+   {
+      if (slot != 0)
+      {
+         m_slots[slot] = variable;
+         if (slot >= m_slotsUsed)
+            m_slotsUsed = static_cast<uint32_t>(slot) + 1;
+      }
+   }
+   void clearSlots()
+   {
+      if (m_slotsUsed != 0)
+      {
+         memset(m_slots, 0, m_slotsUsed * sizeof(NXSL_Variable*));
+         m_slotsUsed = 0;
+      }
+   }
 
 public:
    NXSL_VariableSystem(NXSL_VM *vm, NXSL_VariableSystemType type);
@@ -1219,9 +1249,6 @@ public:
    void remove(const NXSL_Identifier& name);
    void clear();
    bool isConstant() const { return m_type == NXSL_VariableSystemType::CONSTANT; }
-
-   bool createVariableReferenceRestorePoint(uint32_t addr, NXSL_Identifier *identifier);
-   void restoreVariableReferences(StructArray<NXSL_Instruction> *instructions);
 
    void forEach(void (*callback)(const NXSL_Identifier&, NXSL_Value*, void*), void *context) const;
    template<typename T> void forEach(void (*callback)(const NXSL_Identifier&, NXSL_Value*, T*), T *context) const
@@ -1470,6 +1497,7 @@ protected:
    NXSL_VariableSystem *m_constants;
    NXSL_VariableSystem *m_globalVariables;
    NXSL_VariableSystem *m_localVariables;
+   NXSL_Variable **m_variableSlots;             // Variable slots of current local variable system
    NXSL_VariableSystem *m_expressionVariables;
    NXSL_VariableSystem **m_exportedExpressionVariables;
    NXSL_VariableSystem *m_contextVariables;
@@ -1493,6 +1521,12 @@ protected:
    TCHAR *m_errorText;
    TCHAR *m_assertMessage;
 
+   uint32_t m_variableSlotCount;          // Size of variable slot array needed to execute any of loaded instructions
+   VREF_RESTORE_POINT *m_restorePoints;   // Instructions converted to direct access to global variable or constant
+   int m_restorePointCount;
+   int m_restorePointCapacity;
+   VREF_RESTORE_POINT m_inlineRestorePoints[NXSL_VM_INLINE_RESTORE_POINTS];
+
    void execute();
    bool unwind();
    void callFunction(int nArgCount);
@@ -1515,6 +1549,11 @@ protected:
    void error(int errorCode, int sourceLine = -1, const TCHAR *customMessage = nullptr);
    NXSL_Value *matchRegexp(NXSL_Value *value, NXSL_Value *regexp, bool ignoreCase);
 
+   void setLocalVariables(NXSL_VariableSystem *variables)
+   {
+      m_localVariables = variables;
+      m_variableSlots = (variables != nullptr) ? variables->m_slots : nullptr;
+   }
    NXSL_VariableSystem *createVariableSystem(NXSL_VariableSystemType type);
    void destroyVariableSystem(NXSL_VariableSystem *variables);
 
@@ -1525,6 +1564,9 @@ protected:
 	bool isDefinedConstant(const NXSL_Identifier& name);
 
    NXSL_Value *getConstantOperand(NXSL_Instruction *instruction);
+   NXSL_Variable *resolveVariable(NXSL_Instruction *instruction, int16_t directAccessOpCode);
+   void convertToDirectVariableAccess(NXSL_Instruction *instruction, int16_t opCode, NXSL_Variable *variable);
+   void restoreVariableReferences();
    void releaseCode();
    void relocateCode(uint32_t startOffset, uint32_t len, uint32_t shift);
    uint32_t getFunctionAddress(const NXSL_Identifier& name);

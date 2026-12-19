@@ -39,6 +39,7 @@ nxsltest_DATA = \
 	time.nxsl \
 	try-catch.nxsl \
 	types.nxsl \
+	variables.nxsl \
 	while-first.nxsl \
 	with.nxsl
 

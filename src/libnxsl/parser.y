@@ -288,11 +288,13 @@ Function:
 			compiler->error(szErrorText);
 			YYERROR;
 		}
+		builder->startFunctionBody();
 		compiler->setIdentifierOperation(OPCODE_BIND);
 	}
 	ParameterDeclaration Block
 	{
 		builder->addInstruction(lexer->getCurrLine(), OPCODE_RET_NULL);
+		builder->endFunctionBody();
 		builder->resolveLastJump(OPCODE_JMP);
 	}
 ;

@@ -57,6 +57,7 @@ void NXSL_Instruction::copyFrom(const NXSL_Instruction *src, NXSL_ValueManager *
    }
    m_addr2 = src->m_addr2;
    m_constantCopied = false;
+   m_slot = src->m_slot;
 }
 
 /**
@@ -157,38 +158,4 @@ OperandType NXSL_Instruction::getOperandType() const
       default:
          return OP_TYPE_NONE;
    }
-}
-
-/**
- * Restore variable reference
- */
-void NXSL_Instruction::restoreVariableReference(NXSL_Identifier *identifier)
-{
-   switch(m_opCode)
-   {
-      case OPCODE_PUSH_VARPTR:
-         m_opCode = (m_addr2 == INVALID_ADDRESS) ? OPCODE_PUSH_VARIABLE : OPCODE_PUSH_EXPRVAR;
-         break;
-      case OPCODE_SET_VARPTR:
-         m_opCode = OPCODE_SET;
-         break;
-      case OPCODE_CONCAT_VARPTR:
-         m_opCode = OPCODE_CONCAT_VAR;
-         break;
-      case OPCODE_INC_VARPTR:
-         m_opCode = OPCODE_INC;
-         break;
-      case OPCODE_DEC_VARPTR:
-         m_opCode = OPCODE_DEC;
-         break;
-      case OPCODE_INCP_VARPTR:
-         m_opCode = OPCODE_INCP;
-         break;
-      case OPCODE_DECP_VARPTR:
-         m_opCode = OPCODE_DECP;
-         break;
-      default:
-         break;
-   }
-   m_operand.m_identifier = identifier;
 }

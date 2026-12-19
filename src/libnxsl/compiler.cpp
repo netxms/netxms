@@ -101,6 +101,7 @@ NXSL_Program *NXSL_Compiler::compile(const char *sourceCode, NXSL_Environment *e
    NXSL_ProgramBuilder builder(env);
    if (yyparse(scanner, m_lexer, this, &builder) == 0)
    {
+      builder.assignVariableSlots();
       builder.resolveFunctions();
 		builder.optimize();
 		code = new NXSL_Program(&builder);

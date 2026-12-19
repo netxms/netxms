@@ -245,12 +245,20 @@ struct NXSL_Instruction
    } m_operand;
    int32_t m_sourceLine;
    bool m_constantCopied;  // True if constant operand is a copy created by VM and not the value shared by all VMs
+   uint16_t m_slot;        // Variable slot used by instruction that accesses variable by name (0 if instruction does not use variable slot)
 
    OperandType getOperandType() const;
    void copyFrom(const NXSL_Instruction *src, NXSL_ValueManager *vm);
    void dispose(NXSL_ValueManager *vm);
-   void restoreVariableReference(NXSL_Identifier *identifier);
 };
+
+/**
+ * Assign variable slots to instructions that access variables by name. Each function body and all code outside of
+ * functions are separate scopes: instructions that use same name within one scope get same slot, and slots are
+ * numbered from 1 within each scope. Function bodies are given as list of start and end (first instruction
+ * after the body) addresses, in order of their location in the code. Returns required size of variable slot array.
+ */
+uint32_t NXSLAssignVariableSlots(StructArray<NXSL_Instruction> *instructionSet, const IntegerArray<uint32_t>& functionBounds);
 
 /**
  * Program code. It is not changed after creation, and can be used by multiple VMs at the same time. Each VM has its own copy
@@ -262,9 +270,13 @@ class NXSL_ProgramCode : public NXSL_ValueManager
 {
 public:
    StructArray<NXSL_Instruction> m_instructionSet;
+   uint32_t m_variableSlotCount;    // Size of variable slot array needed to execute this code
 
    NXSL_ProgramCode(size_t valueRegionSize, size_t identifierRegionSize, int codeSize) :
-            NXSL_ValueManager(valueRegionSize, identifierRegionSize), m_instructionSet(codeSize, 256) { }
+            NXSL_ValueManager(valueRegionSize, identifierRegionSize), m_instructionSet(codeSize, 256)
+   {
+      m_variableSlotCount = 1;
+   }
    virtual ~NXSL_ProgramCode()
    {
       for(int i = 0; i < m_instructionSet.size(); i++)
@@ -293,6 +305,8 @@ protected:
    NXSL_ValueHashMap<NXSL_Identifier> m_constants;
    StructArray<NXSL_FunctionImport> m_importedFunctions;
    StructArray<NXSL_Function> m_functions;
+   IntegerArray<uint32_t> m_functionBounds;  // Start and end (first instruction after function body) addresses of each function body
+   uint32_t m_variableSlotCount;
    StructArray<NXSL_IdentifierLocation> *m_expressionVariables;
    NXSL_Identifier m_currentMetadataPrefix;
    StringMap m_metadata;
@@ -348,6 +362,9 @@ public:
    }
 
    bool addFunction(const NXSL_Identifier& name, uint32_t addr, char *errorText);
+   void startFunctionBody() { m_functionBounds.add(m_instructionSet.size()); }
+   void endFunctionBody() { m_functionBounds.add(m_instructionSet.size()); }
+   void assignVariableSlots() { m_variableSlotCount = NXSLAssignVariableSlots(&m_instructionSet, m_functionBounds); }
    void resolveFunctions();
    void addPushVariableInstruction(const NXSL_Identifier& name, int line);
    void addConcatAssignInstructions(const NXSL_Identifier& name, int line);

@@ -23,6 +23,8 @@
 
 #include "libnxsl.h"
 #include <netxms-regex.h>
+#include <map>
+#include <string>
 
 /**
  * Constants
@@ -69,8 +71,9 @@ static const char *s_nxslCommandMnemonic[] =
  * Constructor
  */
 NXSL_ProgramBuilder::NXSL_ProgramBuilder(NXSL_Environment *env) : NXSL_ValueManager(), m_instructionSet(256, 256),
-         m_requiredModules(0, 8), m_constants(this, Ownership::True), m_functions(64, 64)
+         m_requiredModules(0, 8), m_constants(this, Ownership::True), m_functions(64, 64), m_functionBounds(0, 64)
 {
+   m_variableSlotCount = 1;
    m_environment = env;
    m_expressionVariables = nullptr;
    m_numFStringElements = 0;
@@ -330,6 +333,74 @@ void NXSL_ProgramBuilder::finalizeSymbolImport(const char *module)
    }
 
    m_importSymbols.clear();
+}
+
+/**
+ * Check if instruction with given operation code uses variable slot
+ */
+static inline bool IsVariableSlotUser(int16_t opCode)
+{
+   switch(opCode)
+   {
+      case OPCODE_CONCAT_VAR:
+      case OPCODE_DEC:
+      case OPCODE_DECP:
+      case OPCODE_INC:
+      case OPCODE_INCP:
+      case OPCODE_PUSH_VARIABLE:
+      case OPCODE_SET:
+         return true;
+      default:
+         return false;
+   }
+}
+
+/**
+ * Assign variable slots to instructions that access variables by name
+ */
+uint32_t NXSLAssignVariableSlots(StructArray<NXSL_Instruction> *instructionSet, const IntegerArray<uint32_t>& functionBounds)
+{
+   std::map<std::string, uint16_t> topLevelScope, functionScope;
+   uint32_t slotCount = 1;
+   int boundIndex = 0;  // Position of start address of current or next function body in function bounds list
+   for(int i = 0; i < instructionSet->size(); i++)
+   {
+      while((boundIndex + 1 < functionBounds.size()) && (static_cast<uint32_t>(i) >= functionBounds.get(boundIndex + 1)))
+      {
+         boundIndex += 2;
+         functionScope.clear();
+      }
+
+      NXSL_Instruction *instr = instructionSet->get(i);
+      if (!IsVariableSlotUser(instr->m_opCode))
+      {
+         instr->m_slot = 0;
+         continue;
+      }
+
+      bool insideFunction = (boundIndex + 1 < functionBounds.size()) && (static_cast<uint32_t>(i) >= functionBounds.get(boundIndex));
+      std::map<std::string, uint16_t>& scope = insideFunction ? functionScope : topLevelScope;
+
+      std::string key(instr->m_operand.m_identifier->value, instr->m_operand.m_identifier->length);
+      auto it = scope.find(key);
+      if (it != scope.end())
+      {
+         instr->m_slot = it->second;
+      }
+      else if (scope.size() < 65535)
+      {
+         uint16_t slot = static_cast<uint16_t>(scope.size() + 1);
+         scope.emplace(key, slot);
+         instr->m_slot = slot;
+         if (slot >= slotCount)
+            slotCount = static_cast<uint32_t>(slot) + 1;
+      }
+      else
+      {
+         instr->m_slot = 0;   // Too many names in one scope, variable will be searched by name on each access
+      }
+   }
+   return slotCount;
 }
 
 /**
@@ -879,6 +950,7 @@ void NXSL_ProgramBuilder::optimize()
          NXSL_Instruction *concat = m_instructionSet.get(i + 2 + k * 2);
          concat->m_opCode = OPCODE_CONCAT_VAR;
          concat->m_stackItems = 1;
+         concat->m_slot = setInstr->m_slot;
          if (k == chainLen - 1)
          {
             concat->m_operand.m_identifier = setInstr->m_operand.m_identifier;
@@ -1026,6 +1098,7 @@ NXSL_Program::NXSL_Program(NXSL_ProgramBuilder *builder) :
 {
    for(int i = 0; i < builder->m_instructionSet.size(); i++)
       m_code->m_instructionSet.addPlaceholder()->copyFrom(builder->m_instructionSet.get(i), m_code.get());
+   m_code->m_variableSlotCount = builder->m_variableSlotCount;
    builder->m_constants.forEach(CopyConstantsCallback, &m_constants);
 }
 
@@ -1355,6 +1428,9 @@ NXSL_Program *NXSL_Program::load(ByteStream& s, TCHAR *errMsg, size_t errMsgSize
 
    for(int i = 0; i < constants.size(); i++)
       code->destroyValue(constants.get(i));
+
+   // Location of function bodies is not known, so all code is processed as one scope
+   code->m_variableSlotCount = NXSLAssignVariableSlots(&code->m_instructionSet, IntegerArray<uint32_t>());
 
    return p;
 
