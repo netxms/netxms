@@ -774,6 +774,76 @@ bool AddVersionRange(FirmwareVersionScheme scheme, const std::string& lower, con
 }
 
 /**
+ * Forms of text around a version that say which versions are meant (lowercase): all versions up to it,
+ * all versions from it, all versions before it
+ */
+static const char *s_upToForms[] = { " and below", " or below", " and earlier", " or earlier", " and prior", " and older", " and lower", " and before", nullptr };
+static const char *s_fromForms[] = { " and later", " or later", " and above", " or above", " and newer", " and higher", nullptr };
+static const char *s_beforeForms[] = { "<=", "<", "prior to ", "before ", "earlier than ", "less than ", nullptr };
+
+/**
+ * Remove name of the product from text that has it next to the version ("Prior to iLO 4 version 2.80",
+ * "iLO 5 v2.98", "Integrated Lights-Out 6 (iLO 6)"). Result is the version (with "v" in front of it removed)
+ * with form words in front of it and after it kept ("Prior to 2.80", "2.98"), or empty string if text has no
+ * version. Version is a word with a dot in it that starts with a digit. Returns false if text has more than
+ * one version: what it says about them cannot be told from the words around them.
+ */
+bool RemoveProductName(FirmwareVersionScheme scheme, const std::string& text, std::string *expression)
+{
+   std::string value = Trim(text);
+   std::string version;
+   size_t start = 0;
+   while(start < value.length())
+   {
+      size_t end = value.find(' ', start);
+      if (end == std::string::npos)
+         end = value.length();
+      std::string word = value.substr(start, end - start);
+      start = end + 1;
+
+      while(!word.empty() && ((word.front() == '(') || (word.front() == '[')))
+         word.erase(0, 1);
+      while(!word.empty() && ((word.back() == ',') || (word.back() == ';') || (word.back() == ':') || (word.back() == ')') || (word.back() == ']') || (word.back() == '.')))
+         word.pop_back();
+      if ((word.length() > 1) && ((word[0] == 'v') || (word[0] == 'V')) && IsDigit(word[1]))
+         word.erase(0, 1);
+
+      std::string normalized;
+      if (word.empty() || !IsDigit(word[0]) || (word.find('.') == std::string::npos) || !NormalizeSourceVersion(scheme, word, &normalized))
+         continue;
+      if (!version.empty())
+         return false;
+      version = word;
+   }
+
+   expression->clear();
+   if (version.empty())
+      return true;
+
+   std::string keywords = ToLowerCase(value);
+   for(int i = 0; s_beforeForms[i] != nullptr; i++)
+   {
+      if (StartsWith(keywords, s_beforeForms[i]))
+      {
+         expression->append(value, 0, strlen(s_beforeForms[i]));
+         break;
+      }
+   }
+   expression->append(version);
+   for(int i = 0; s_upToForms[i] != nullptr; i++)
+   {
+      if (EndsWith(keywords, s_upToForms[i]))
+         expression->append(value, value.length() - strlen(s_upToForms[i]), std::string::npos);
+   }
+   for(int i = 0; s_fromForms[i] != nullptr; i++)
+   {
+      if (EndsWith(keywords, s_fromForms[i]))
+         expression->append(value, value.length() - strlen(s_fromForms[i]), std::string::npos);
+   }
+   return true;
+}
+
+/**
  * Add what a source wrote in place of a single version: a placeholder (all versions), a version, a release
  * line ("22.3" for Junos, with wildcard for other schemes), or one of the forms of text vendors use:
  *    <label with release line>: <version> and below        (also "and earlier", "and prior", "or earlier", ...)
@@ -817,38 +887,35 @@ bool AddVersionExpression(FirmwareVersionScheme scheme, const std::string& text,
          return true;
       }
 
-      static const char *upToForms[] = { " and below", " or below", " and earlier", " or earlier", " and prior", " and older", " and lower", " and before", nullptr };
-      for(int i = 0; upToForms[i] != nullptr; i++)
+      for(int i = 0; s_upToForms[i] != nullptr; i++)
       {
-         if (EndsWith(keywords, upToForms[i]))
+         if (EndsWith(keywords, s_upToForms[i]))
          {
             std::string version;
-            if (!NormalizeSourceVersion(scheme, body.substr(0, body.length() - strlen(upToForms[i])), &version))
+            if (!NormalizeSourceVersion(scheme, body.substr(0, body.length() - strlen(s_upToForms[i])), &version))
                return Problem(problem, "cannot read version", body);
             return AddCheckedRange(scheme, hasLine ? lineFirst : std::string(), version, true, set, problem);
          }
       }
 
-      static const char *fromForms[] = { " and later", " or later", " and above", " or above", " and newer", " and higher", nullptr };
-      for(int i = 0; fromForms[i] != nullptr; i++)
+      for(int i = 0; s_fromForms[i] != nullptr; i++)
       {
-         if (EndsWith(keywords, fromForms[i]))
+         if (EndsWith(keywords, s_fromForms[i]))
          {
             std::string version;
-            if (!NormalizeSourceVersion(scheme, body.substr(0, body.length() - strlen(fromForms[i])), &version))
+            if (!NormalizeSourceVersion(scheme, body.substr(0, body.length() - strlen(s_fromForms[i])), &version))
                return Problem(problem, "cannot read version", body);
             set->addRange(version, hasLine ? lineNext : std::string(), "");
             return true;
          }
       }
 
-      static const char *beforeForms[] = { "<=", "<", "prior to ", "before ", "earlier than ", "less than ", nullptr };
-      for(int i = 0; beforeForms[i] != nullptr; i++)
+      for(int i = 0; s_beforeForms[i] != nullptr; i++)
       {
-         if (StartsWith(keywords, beforeForms[i]))
+         if (StartsWith(keywords, s_beforeForms[i]))
          {
             std::string version;
-            if (!NormalizeSourceVersion(scheme, body.substr(strlen(beforeForms[i])), &version))
+            if (!NormalizeSourceVersion(scheme, body.substr(strlen(s_beforeForms[i])), &version))
                return Problem(problem, "cannot read version", body);
             return AddCheckedRange(scheme, hasLine ? lineFirst : std::string(), version, i == 0, set, problem);
          }

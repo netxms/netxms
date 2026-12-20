@@ -116,21 +116,115 @@ static void ReportProblem(IngestCollector *collector, const char *id, const std:
 }
 
 /**
- * Convert versions of one product ("affected" element of a CVE record) into versions and ranges of an entry.
- * Every element of "versions" is either a single version or a range ("version" is where it starts, "lessThan"
- * or "lessThanOrEqual" where it ends) with status; within a range, "changes" lists versions at which
- * status changes. Versions that are not listed have default status of the product.
+ * Version statement of a product ("versions" element of an "affected" element of a CVE record) and platform
+ * it names in its texts. Some vendors name the product next to the version ("Prior to iLO 4 version 2.80"),
+ * and so tell which platform a statement is about when product name covers more than one.
  */
-static void ConvertVersions(json_t *product, const char *id, const ProductMapping *mapping, IngestEntry *entry, IngestCollector *collector)
+struct VersionStatement
+{
+   json_t *element;
+   const ProductMapping *platform;   // Platform named in texts of the statement, nullptr if none
+   bool unclear;                     // Texts of the statement name more than one platform
+   bool named[3];                    // Platform is named in "version", "lessThan", "lessThanOrEqual"
+};
+
+/**
+ * Texts of a version statement that can have product name in them
+ */
+static const char *s_statementTexts[] = { "version", "lessThan", "lessThanOrEqual", nullptr };
+
+/**
+ * Find platform named in texts of a version statement
+ */
+static VersionStatement GetVersionStatement(json_t *element, const ProductMap& map, const char *vendorName)
+{
+   VersionStatement statement;
+   statement.element = element;
+   statement.platform = nullptr;
+   statement.unclear = false;
+   for(int i = 0; s_statementTexts[i] != nullptr; i++)
+      statement.named[i] = false;
+   for(int i = 0; s_statementTexts[i] != nullptr; i++)
+   {
+      const char *text = json_object_get_string_utf8(element, s_statementTexts[i], nullptr);
+      if (text == nullptr)
+         continue;
+      bool ambiguous;
+      const ProductMapping *platform = map.findByName(vendorName, text, &ambiguous);
+      if (ambiguous || ((platform != nullptr) && (statement.platform != nullptr) && (platform->platform != statement.platform->platform)))
+      {
+         statement.platform = nullptr;
+         statement.unclear = true;
+         break;
+      }
+      if (platform != nullptr)
+      {
+         statement.platform = platform;
+         statement.named[i] = true;
+      }
+   }
+   return statement;
+}
+
+/**
+ * Check if version statement says nothing but "all versions" or "unknown versions" ("version": "unspecified")
+ */
+static bool IsPlaceholderStatement(json_t *element)
+{
+   return (json_object_get(element, "lessThan") == nullptr) && (json_object_get(element, "lessThanOrEqual") == nullptr) &&
+          IsVersionPlaceholder(json_object_get_string_utf8(element, "version", ""));
+}
+
+/**
+ * Get text of version statement ("version", "lessThan" or "lessThanOrEqual" by index): name of the product is
+ * removed if the text has it
+ */
+static bool GetVersionText(const VersionStatement& statement, int index, const ProductMapping *mapping, std::string *result, std::string *problem)
+{
+   const char *text = json_object_get_string_utf8(statement.element, s_statementTexts[index], "");
+   if (!statement.named[index])
+   {
+      *result = text;
+      return true;
+   }
+   if (!RemoveProductName(mapping->scheme, text, result))
+   {
+      *problem = std::string("cannot read version \"") + text + "\"";
+      return false;
+   }
+   return true;
+}
+
+/**
+ * Convert version statements of one product ("affected" element of a CVE record) that are about one platform
+ * into versions and ranges of an entry. Every statement is either a single version or a range ("version" is
+ * where it starts, "lessThan" or "lessThanOrEqual" where it ends) with status; within a range, "changes" lists
+ * versions at which status changes. Versions that are not listed have default status of the product.
+ * Placeholder next to other statements of the same status is not taken as "all versions": records written by
+ * the CVE services list "unspecified" next to the versions they name.
+ */
+static void ConvertVersions(json_t *product, const std::vector<VersionStatement>& statements, const char *id, const ProductMapping *mapping,
+         IngestEntry *entry, IngestCollector *collector)
 {
    bool affectedByDefault = !strcmp(json_object_get_string_utf8(product, "defaultStatus", ""), "affected");
    int affectedStatements = 0, otherStatements = 0;
+   int affectedVersions = 0, otherVersions = 0;   // Statements that are not placeholders
    std::string problem;
 
-   size_t i;
-   json_t *element;
-   json_array_foreach(json_object_get(product, "versions"), i, element)
+   for(const VersionStatement& s : statements)
    {
+      const char *status = json_object_get_string_utf8(s.element, "status", "");
+      if (IsPlaceholderStatement(s.element))
+         continue;
+      if (!strcmp(status, "affected"))
+         affectedVersions++;
+      else if (!strcmp(status, "unaffected"))
+         otherVersions++;
+   }
+
+   for(const VersionStatement& s : statements)
+   {
+      json_t *element = s.element;
       const char *status = json_object_get_string_utf8(element, "status", "");
       bool affected = !strcmp(status, "affected");
       if (!affected && strcmp(status, "unaffected"))
@@ -139,8 +233,15 @@ static void ConvertVersions(json_t *product, const char *id, const ProductMappin
          affectedStatements++;
       else
          otherStatements++;
+      if (IsPlaceholderStatement(element) && ((affected ? affectedVersions : otherVersions) > 0))
+         continue;
 
-      std::string version(json_object_get_string_utf8(element, "version", ""));
+      std::string version;
+      if (!GetVersionText(s, 0, mapping, &version, &problem))
+      {
+         ReportProblem(collector, id, mapping->platform, problem);
+         continue;
+      }
       const char *lessThan = json_object_get_string_utf8(element, "lessThan", nullptr);
       const char *lessThanOrEqual = json_object_get_string_utf8(element, "lessThanOrEqual", nullptr);
       IngestVersionSet *target = affected ? &entry->affected : &entry->notAffected;
@@ -153,7 +254,12 @@ static void ConvertVersions(json_t *product, const char *id, const ProductMappin
          continue;
       }
 
-      const char *upper = (lessThan != nullptr) ? lessThan : lessThanOrEqual;
+      std::string upper;
+      if (!GetVersionText(s, (lessThan != nullptr) ? 1 : 2, mapping, &upper, &problem))
+      {
+         ReportProblem(collector, id, mapping->platform, problem);
+         continue;
+      }
       bool inclusive = (lessThan == nullptr);
 
       // Changes of status split affected range into parts; they say nothing new about a range that is not affected
@@ -197,6 +303,15 @@ static void ConvertVersions(json_t *product, const char *id, const ProductMappin
 }
 
 /**
+ * Check if vendor name in a CVE record is a placeholder ("n/a" in records converted from the old format)
+ */
+static bool IsVendorPlaceholder(const char *name)
+{
+   std::string value = ToLowerCase(Trim(name));
+   return value.empty() || (value == "n/a") || (value == "na") || (value == "unknown") || (value == "-");
+}
+
+/**
  * Import CVE record (CVE JSON record format 5.x)
  */
 void ImportCveRecord(json_t *document, const ProductMap& map, IngestCollector *collector)
@@ -228,17 +343,19 @@ void ImportCveRecord(json_t *document, const ProductMap& map, IngestCollector *c
    json_t *product;
    json_array_foreach(json_object_get(cna, "affected"), i, product)
    {
+      // Vendor that is not named in the record is the vendor that published it
       const char *vendorName = json_object_get_string_utf8(product, "vendor", "");
+      if (IsVendorPlaceholder(vendorName))
+      {
+         const char *cnaVendor = map.findVendorByCna(c.assigner.c_str());
+         if (cnaVendor != nullptr)
+            vendorName = cnaVendor;
+      }
+
       const char *productName = json_object_get_string_utf8(product, "product", "");
       bool ambiguous;
       const ProductMapping *mapping = map.findByName(vendorName, productName, &ambiguous);
-      if (ambiguous)
-      {
-         collector->cve.problems++;
-         collector->addMessage(std::string(id) + ": product \"" + productName + "\" matches more than one platform");
-         continue;
-      }
-      if (mapping == nullptr)
+      if ((mapping == nullptr) && !ambiguous)
       {
          size_t j;
          json_t *cpe;
@@ -248,13 +365,64 @@ void ImportCveRecord(json_t *document, const ProductMap& map, IngestCollector *c
                mapping = map.findByCpe(json_string_value(cpe));
          }
       }
-      if (mapping == nullptr)
+
+      std::vector<VersionStatement> statements;
+      size_t j;
+      json_t *element;
+      json_array_foreach(json_object_get(product, "versions"), j, element)
+         statements.push_back(GetVersionStatement(element, map, vendorName));
+
+      // Platforms the product statement is about: platform of the product, or, when product name covers more than
+      // one platform or none of them, platforms named in version statements
+      std::vector<const ProductMapping*> platforms;
+      if (mapping != nullptr)
+      {
+         platforms.push_back(mapping);
+      }
+      else
+      {
+         for(const VersionStatement& s : statements)
+         {
+            if (s.platform == nullptr)
+               continue;
+            bool found = false;
+            for(const ProductMapping *p : platforms)
+            {
+               if (p->platform == s.platform->platform)
+                  found = true;
+            }
+            if (!found)
+               platforms.push_back(s.platform);
+         }
+      }
+      if (platforms.empty())
+      {
+         if (ambiguous)
+         {
+            collector->cve.problems++;
+            collector->addMessage(std::string(id) + ": product \"" + productName + "\" matches more than one platform");
+         }
          continue;
+      }
+
+      // Statements that cannot be given to a platform
+      for(const VersionStatement& s : statements)
+      {
+         bool unclear = s.unclear;
+         if (!unclear && (mapping == nullptr) && (s.platform == nullptr))
+            unclear = !IsPlaceholderStatement(s.element);  // A placeholder adds nothing to the versions named for each platform
+         else if (!unclear && (mapping != nullptr) && (s.platform != nullptr) && (s.platform->platform != mapping->platform))
+            unclear = true;
+         if (unclear)
+         {
+            collector->cve.problems++;
+            collector->addMessage(std::string(id) + ": product \"" + productName + "\": cannot tell which platform version statement \"" +
+                  json_object_get_string_utf8(s.element, "version", "") + "\" is about");
+         }
+      }
 
       // Hardware the statement is limited to ("platforms" of the product)
       std::vector<std::string> hardware;
-      size_t j;
-      json_t *element;
       json_array_foreach(json_object_get(product, "platforms"), j, element)
       {
          if (!json_is_string(element))
@@ -272,18 +440,31 @@ void ImportCveRecord(json_t *document, const ProductMap& map, IngestCollector *c
             start = end + 1;
          }
       }
-      std::string hardwareKey, models;
-      bool unknownHardware;
-      ResolveHardware(mapping, hardware, &hardwareKey, &models, &unknownHardware);
 
-      IngestQuality quality = map.isVendorCna(mapping->vendor, c.assigner.c_str()) ? IngestQuality::VENDOR_CNA : IngestQuality::THIRD_PARTY_CNA;
-      IngestEntry *entry = c.getEntry(mapping, hardwareKey, models, conditional || unknownHardware, quality);
-      ConvertVersions(product, id, mapping, entry, collector);
+      for(const ProductMapping *platform : platforms)
+      {
+         std::vector<VersionStatement> selected;
+         for(const VersionStatement& s : statements)
+         {
+            if (s.unclear)
+               continue;
+            if ((s.platform != nullptr) ? (s.platform->platform == platform->platform) : (mapping != nullptr))
+               selected.push_back(s);
+         }
 
-      // Statement that versions are not affected takes an object out of the whole record, so it cannot be kept
-      // when hardware it is limited to cannot be described: it would apply to all hardware of the platform
-      if (unknownHardware)
-         entry->notAffected = IngestVersionSet();
+         std::string hardwareKey, models;
+         bool unknownHardware;
+         ResolveHardware(platform, hardware, &hardwareKey, &models, &unknownHardware);
+
+         IngestQuality quality = map.isVendorCna(platform->vendor, c.assigner.c_str()) ? IngestQuality::VENDOR_CNA : IngestQuality::THIRD_PARTY_CNA;
+         IngestEntry *entry = c.getEntry(platform, hardwareKey, models, conditional || unknownHardware, quality);
+         ConvertVersions(product, selected, id, platform, entry, collector);
+
+         // Statement that versions are not affected takes an object out of the whole record, so it cannot be kept
+         // when hardware it is limited to cannot be described: it would apply to all hardware of the platform
+         if (unknownHardware)
+            entry->notAffected = IngestVersionSet();
+      }
    }
 
    bool usable = false;

@@ -50,10 +50,10 @@ static const char *s_builtInMap =
    "   \"products\": [\n"
    "      { \"platform\": \"aos-s\", \"names\": [\"ArubaOS-Switch\", \"ArubaOS-S Switch\", \"AOS-S\", \"HPE Aruba Networking AOS-S\"], \"cpe\": [\"hpe:arubaos-switch\", \"arubanetworks:arubaos-switch\"] },\n"
    "      { \"platform\": \"aoscx\", \"names\": [\"AOS-CX\", \"ArubaOS-CX\", \"Aruba CX Switches\", \"HPE Aruba Networking AOS-CX\", \"Aruba AOS-CX\"], \"cpe\": [\"hpe:arubaos-cx\", \"arubanetworks:aos-cx\", \"arubanetworks:aos-cx_firmware\"] },\n"
-   "      { \"platform\": \"ilo4\", \"names\": [\"*Integrated Lights-Out 4*\", \"*iLO 4*\"], \"cpe\": [\"hp:integrated_lights-out_4\", \"hp:integrated_lights-out_4_firmware\", \"hpe:integrated_lights-out_4_firmware\"] },\n"
-   "      { \"platform\": \"ilo5\", \"names\": [\"*Integrated Lights-Out 5*\", \"*iLO 5*\"], \"cpe\": [\"hp:integrated_lights-out_5\", \"hp:integrated_lights-out_5_firmware\", \"hpe:integrated_lights-out_5_firmware\"] },\n"
-   "      { \"platform\": \"ilo6\", \"names\": [\"*Integrated Lights-Out 6*\", \"*iLO 6*\"], \"cpe\": [\"hp:integrated_lights-out_6\", \"hp:integrated_lights-out_6_firmware\", \"hpe:integrated_lights-out_6_firmware\"] },\n"
-   "      { \"platform\": \"ilo7\", \"names\": [\"*Integrated Lights-Out 7*\", \"*iLO 7*\"], \"cpe\": [\"hp:integrated_lights-out_7\", \"hp:integrated_lights-out_7_firmware\", \"hpe:integrated_lights-out_7_firmware\"] },\n"
+   "      { \"platform\": \"ilo4\", \"names\": [\"*Integrated Lights-Out 4*\", \"*Integrated Lights-Out (iLO) 4*\", \"*iLO 4*\"], \"cpe\": [\"hp:integrated_lights-out_4\", \"hp:integrated_lights-out_4_firmware\", \"hpe:integrated_lights-out_4_firmware\"] },\n"
+   "      { \"platform\": \"ilo5\", \"names\": [\"*Integrated Lights-Out 5*\", \"*Integrated Lights-Out (iLO) 5*\", \"*iLO 5*\"], \"cpe\": [\"hp:integrated_lights-out_5\", \"hp:integrated_lights-out_5_firmware\", \"hpe:integrated_lights-out_5_firmware\"] },\n"
+   "      { \"platform\": \"ilo6\", \"names\": [\"*Integrated Lights-Out 6*\", \"*Integrated Lights-Out (iLO) 6*\", \"*iLO 6*\"], \"cpe\": [\"hp:integrated_lights-out_6\", \"hp:integrated_lights-out_6_firmware\", \"hpe:integrated_lights-out_6_firmware\"] },\n"
+   "      { \"platform\": \"ilo7\", \"names\": [\"*Integrated Lights-Out 7*\", \"*Integrated Lights-Out (iLO) 7*\", \"*iLO 7*\"], \"cpe\": [\"hp:integrated_lights-out_7\", \"hp:integrated_lights-out_7_firmware\", \"hpe:integrated_lights-out_7_firmware\"] },\n"
    "      { \"platform\": \"ios\", \"names\": [\"IOS\", \"Cisco IOS\", \"Cisco IOS Software\"], \"cpe\": [\"cisco:ios\"] },\n"
    "      { \"platform\": \"ios-xe\", \"names\": [\"IOS XE\", \"Cisco IOS XE\", \"Cisco IOS XE Software\"], \"cpe\": [\"cisco:ios_xe\"] },\n"
    "      { \"platform\": \"junos\", \"names\": [\"Junos OS\", \"Junos\"], \"cpe\": [\"juniper:junos\"],\n"
@@ -319,6 +319,24 @@ bool ProductMap::isVendorCna(const std::string& vendorId, const char *shortName)
          return true;
    }
    return false;
+}
+
+/**
+ * Find vendor by its short name as CVE numbering authority. Returns name of the vendor, or nullptr if there
+ * is no such vendor.
+ */
+const char *ProductMap::findVendorByCna(const char *shortName) const
+{
+   std::string value = ToLowerCase(Trim(shortName));
+   for(auto& v : m_vendors)
+   {
+      for(const std::string& n : v.second.cna)
+      {
+         if (n == value)
+            return v.second.name.c_str();
+      }
+   }
+   return nullptr;
 }
 
 /**

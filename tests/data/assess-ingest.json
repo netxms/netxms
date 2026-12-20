@@ -865,6 +865,51 @@
    "fixed_in": null
   }
  ],
+ "product_names": [
+  {
+   "scheme": "intdot",
+   "text": "Prior to iLO 4 version 2.80",
+   "expect": "Prior to 2.80"
+  },
+  {
+   "scheme": "intdot",
+   "text": "Prior to HPE Integrated Lights-Out 4 (iLO 4) version 2.78",
+   "expect": "Prior to 2.78"
+  },
+  {
+   "scheme": "intdot",
+   "text": "iLO 5 v2.98",
+   "expect": "2.98"
+  },
+  {
+   "scheme": "intdot",
+   "text": "Integrated Lights-Out 6 (iLO 6)",
+   "expect": "",
+   "note": "no version: placeholder"
+  },
+  {
+   "scheme": "intdot",
+   "text": "iLO 4 (v2.50) and earlier",
+   "expect": "2.50 and earlier"
+  },
+  {
+   "scheme": "intdot",
+   "text": "iLO 5 2.10 and later",
+   "expect": "2.10 and later"
+  },
+  {
+   "scheme": "intdot",
+   "text": "iLO 5 - v2.63 through versions prior to v3.00",
+   "expect": null,
+   "note": "two versions"
+  },
+  {
+   "scheme": "intdot",
+   "text": "System ROM v1.12, and HPE Integrated Lights-Out 6 (iLO 6) v1.05",
+   "expect": null,
+   "note": "two versions"
+  }
+ ],
  "cases": [
   {
    "name": "CVE record of the vendor: release lines, list of fixed releases, hardware, required configuration",
@@ -1913,7 +1958,8 @@
           "product": "HPE Integrated Lights-out 5 (iLO 5), HPE Integrated Lights-out 6 (iLO 6)",
           "versions": [
            {
-            "version": "iLO 5 - v2.63 through versions prior to v3.00",
+            "version": "0",
+            "lessThan": "2.80",
             "status": "affected"
            }
           ]
@@ -1946,7 +1992,7 @@
           "versions": [
            {
             "version": "0",
-            "lessThan": "iLO 5 v2.98",
+            "lessThan": "the next release",
             "status": "affected"
            }
           ]
@@ -1960,6 +2006,282 @@
    "problems": 2,
    "invalid": 1,
    "records": []
+  },
+  {
+   "name": "CVE records of the vendor that name the platform in version statements: vendor not named, product name that covers two platforms or none, placeholder next to versions, statements that cannot be given to a platform; vendor not named in a record of a third party",
+   "sources": [
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90201",
+       "assignerShortName": "hpe",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "t",
+        "affected": [
+         {
+          "vendor": "n/a",
+          "product": "HPE Integrated Lights-Out 4 (iLO 4) For HPE Gen9 servers; HPE Integrated Lights-Out 5 (iLO 5) for HPE Gen10 Servers",
+          "versions": [
+           {
+            "status": "affected",
+            "version": "Prior to HPE Integrated Lights-Out 4 (iLO 4) version 2.78"
+           },
+           {
+            "status": "affected",
+            "version": "Prior to HPE Integrated Lights-Out 5 (iLO 5) version 2.44"
+           },
+           {
+            "status": "affected",
+            "version": "unspecified"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90202",
+       "assignerShortName": "hpe",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "t",
+        "affected": [
+         {
+          "vendor": "n/a",
+          "product": "HPE Integrated Lights-Out 4 (iLO 4)",
+          "versions": [
+           {
+            "status": "affected",
+            "version": "Prior to iLO 4 version 2.80"
+           },
+           {
+            "status": "affected",
+            "version": "unspecified"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90203",
+       "assignerShortName": "hpe",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "t",
+        "affected": [
+         {
+          "vendor": "HPE",
+          "product": "Integrated Lights-Out",
+          "defaultStatus": "affected",
+          "versions": [
+           {
+            "status": "affected",
+            "version": "Integrated Lights-Out 6 (iLO 6)",
+            "lessThan": "1.20",
+            "versionType": "1.20"
+           },
+           {
+            "status": "affected",
+            "version": "0",
+            "lessThan": "iLO 5 v2.98",
+            "versionType": "semver"
+           },
+           {
+            "status": "affected",
+            "version": "1.50"
+           },
+           {
+            "status": "affected",
+            "version": "iLO 4 and iLO 5 prior to 2.50"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "cve5",
+     "document": {
+      "dataType": "CVE_RECORD",
+      "dataVersion": "5.1",
+      "cveMetadata": {
+       "cveId": "CVE-1999-90204",
+       "assignerShortName": "mitre",
+       "state": "PUBLISHED",
+       "datePublished": "2026-01-12T00:52:04.028Z",
+       "dateUpdated": "2026-02-01T10:00:30.000Z"
+      },
+      "containers": {
+       "cna": {
+        "title": "t",
+        "affected": [
+         {
+          "vendor": "n/a",
+          "product": "HPE Integrated Lights-Out 4 (iLO 4)",
+          "versions": [
+           {
+            "status": "affected",
+            "version": "Prior to 2.80"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "problems": 2,
+   "records": [
+    {
+     "affects": [
+      {
+       "aid": "ilo4",
+       "platform": "ilo4",
+       "quality": "vendor-cna",
+       "ranges": [
+        {
+         "fixed": "2.78"
+        }
+       ],
+       "source": "s1"
+      },
+      {
+       "aid": "ilo5",
+       "platform": "ilo5",
+       "quality": "vendor-cna",
+       "ranges": [
+        {
+         "fixed": "2.44"
+        }
+       ],
+       "source": "s1"
+      }
+     ],
+     "id": "CVE-1999-90201",
+     "modified": "2026-02-01T10:00:30Z",
+     "published": "2026-01-12T00:52:04Z",
+     "rev": 29499000,
+     "sources": [
+      {
+       "assigner": "hpe",
+       "id": "s1",
+       "ref": "CVE-1999-90201",
+       "type": "cve5",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90201"
+      }
+     ],
+     "title": "t"
+    },
+    {
+     "affects": [
+      {
+       "aid": "ilo4",
+       "platform": "ilo4",
+       "quality": "vendor-cna",
+       "ranges": [
+        {
+         "fixed": "2.80"
+        }
+       ],
+       "source": "s1"
+      }
+     ],
+     "id": "CVE-1999-90202",
+     "modified": "2026-02-01T10:00:30Z",
+     "published": "2026-01-12T00:52:04Z",
+     "rev": 29499000,
+     "sources": [
+      {
+       "assigner": "hpe",
+       "id": "s1",
+       "ref": "CVE-1999-90202",
+       "type": "cve5",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90202"
+      }
+     ],
+     "title": "t"
+    },
+    {
+     "affects": [
+      {
+       "aid": "ilo5",
+       "fixed_in": [
+        "2.98"
+       ],
+       "platform": "ilo5",
+       "quality": "vendor-cna",
+       "ranges": [
+        {
+         "fixed": "2.98"
+        }
+       ],
+       "source": "s1"
+      },
+      {
+       "aid": "ilo6",
+       "fixed_in": [
+        "1.20"
+       ],
+       "platform": "ilo6",
+       "quality": "vendor-cna",
+       "ranges": [
+        {
+         "fixed": "1.20"
+        }
+       ],
+       "source": "s1"
+      }
+     ],
+     "id": "CVE-1999-90203",
+     "modified": "2026-02-01T10:00:30Z",
+     "published": "2026-01-12T00:52:04Z",
+     "rev": 29499000,
+     "sources": [
+      {
+       "assigner": "hpe",
+       "id": "s1",
+       "ref": "CVE-1999-90203",
+       "type": "cve5",
+       "url": "https://www.cve.org/CVERecord?id=CVE-1999-90203"
+      }
+     ],
+     "title": "t"
+    }
+   ]
   },
   {
    "name": "Same vulnerability in a CSAF document of the vendor, in a CVE record and in NVD: for every platform, entries of the best source",

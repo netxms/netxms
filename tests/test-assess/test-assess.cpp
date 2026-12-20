@@ -1661,6 +1661,30 @@ static void TestIngestVersions(json_t *root)
    }
    EndTest();
 
+   StartTest(L"Ingest: product name next to version");
+   vectors = json_object_get(root, "product_names");
+   AssertTrue(json_array_size(vectors) > 0);
+   json_array_foreach(vectors, i, vector)
+   {
+      std::string expression;
+      bool success = RemoveProductName(GetVectorScheme(vector), json_object_get_string_utf8(vector, "text", ""), &expression);
+      json_t *expect = json_object_get(vector, "expect");
+      if (json_is_null(expect))
+      {
+         if (success)
+            FailVector(L"Product names", i, vector, L"text with more than one version was accepted");
+         continue;
+      }
+      if (!success || (expression != json_string_value(expect)))
+      {
+         StringBuffer message(L"got \"");
+         message.appendUtf8String(expression.c_str());
+         message.append(L"\"");
+         FailVector(L"Product names", i, vector, message);
+      }
+   }
+   EndTest();
+
    StartTest(L"Ingest: helpers");
    time_t t;
    AssertTrue(ParseSourceTimestamp("2026-01-12T00:52:04.028Z", &t));

@@ -124,6 +124,7 @@ public:
    const ProductMapping *findByCpe(const char *cpe) const;
    bool isVendorName(const std::string& vendorId, const char *name) const;
    bool isVendorCna(const std::string& vendorId, const char *shortName) const;
+   const char *findVendorByCna(const char *shortName) const;
 
    std::string getVendorRecords() const;
    std::string getPlatformRecords() const;
@@ -310,6 +311,7 @@ public:
 bool IsVersionPlaceholder(const std::string& text);
 bool NormalizeSourceVersion(FirmwareVersionScheme scheme, const std::string& text, std::string *version);
 bool AddVersionExpression(FirmwareVersionScheme scheme, const std::string& text, IngestVersionSet *set, std::string *problem);
+bool RemoveProductName(FirmwareVersionScheme scheme, const std::string& text, std::string *expression);
 bool AddVersionRange(FirmwareVersionScheme scheme, const std::string& lower, const std::string& upper, bool upperInclusive,
       IngestVersionSet *set, std::vector<std::string> *fixedIn, std::string *problem);
 bool AddVersConstraints(FirmwareVersionScheme scheme, const std::string& text, IngestVersionSet *set, std::vector<std::string> *fixedIn, std::string *problem);
