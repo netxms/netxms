@@ -489,25 +489,26 @@ void InitAIOperators();
 uint32_t NXCORE_EXPORTABLE CreateAIOperatorInstance(json_t *config, uint32_t userId, uint32_t *instanceId);
 
 /**
- * Modify AI operator instance from JSON configuration. Owner change is subject to the same restrictions
- * as owner selection in CreateAIOperatorInstance.
+ * Modify AI operator instance from JSON configuration on behalf of given user. User can manage only instances
+ * whose owner the user could select when creating an instance (the user or AI operator account; any owner with
+ * "manage users" right). Owner change is subject to the same restrictions.
  */
 uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t *config, uint32_t userId);
 
 /**
- * Delete AI operator instance (also deletes its observations, standing checks, and instructions history)
+ * Delete AI operator instance on behalf of given user (also deletes its observations, standing checks, and instructions history)
  */
-uint32_t NXCORE_EXPORTABLE DeleteAIOperatorInstance(uint32_t instanceId);
+uint32_t NXCORE_EXPORTABLE DeleteAIOperatorInstance(uint32_t instanceId, uint32_t userId);
 
 /**
- * Enable or disable AI operator instance
+ * Enable or disable AI operator instance on behalf of given user
  */
-uint32_t NXCORE_EXPORTABLE SetAIOperatorInstanceEnabled(uint32_t instanceId, bool enabled);
+uint32_t NXCORE_EXPORTABLE SetAIOperatorInstanceEnabled(uint32_t instanceId, bool enabled, uint32_t userId);
 
 /**
- * Reset AI operator instance accumulated state (memento, focus, watch list, cycle counter)
+ * Reset AI operator instance accumulated state (memento, focus, watch list, cycle counter) on behalf of given user
  */
-uint32_t NXCORE_EXPORTABLE ResetAIOperatorInstanceMemento(uint32_t instanceId);
+uint32_t NXCORE_EXPORTABLE ResetAIOperatorInstanceMemento(uint32_t instanceId, uint32_t userId);
 
 /**
  * Get AI operator instance by ID
@@ -530,20 +531,20 @@ json_t NXCORE_EXPORTABLE *GetAIOperatorInstancesAsJson();
 void FillAIOperatorListMessage(NXCPMessage *msg);
 
 /**
- * Create standing check for AI operator instance. Check ID is returned via checkId; on compilation failure
- * or validation error a diagnostic message is returned via errorText (when provided).
+ * Create standing check for AI operator instance on behalf of given user. Check ID is returned via checkId; on compilation
+ * failure or validation error a diagnostic message is returned via errorText (when provided).
  */
-uint32_t NXCORE_EXPORTABLE CreateAIOperatorCheck(uint32_t instanceId, json_t *config, bool byModel, uint32_t *checkId, MutableString *errorText);
+uint32_t NXCORE_EXPORTABLE CreateAIOperatorCheck(uint32_t instanceId, json_t *config, uint32_t userId, uint32_t *checkId, MutableString *errorText);
 
 /**
- * Modify standing check of AI operator instance
+ * Modify standing check of AI operator instance on behalf of given user
  */
-uint32_t NXCORE_EXPORTABLE ModifyAIOperatorCheck(uint32_t instanceId, uint32_t checkId, json_t *config, bool byModel, MutableString *errorText);
+uint32_t NXCORE_EXPORTABLE ModifyAIOperatorCheck(uint32_t instanceId, uint32_t checkId, json_t *config, uint32_t userId, MutableString *errorText);
 
 /**
- * Delete standing check of AI operator instance
+ * Delete standing check of AI operator instance on behalf of given user
  */
-uint32_t NXCORE_EXPORTABLE DeleteAIOperatorCheck(uint32_t instanceId, uint32_t checkId, bool byModel);
+uint32_t NXCORE_EXPORTABLE DeleteAIOperatorCheck(uint32_t instanceId, uint32_t checkId, uint32_t userId);
 
 /**
  * Get standing check of AI operator instance as JSON object (caller must call json_decref on result).

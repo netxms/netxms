@@ -2057,6 +2057,11 @@ paths:
       description: >-
         Retrieve all AI operator instances (perpetual adaptive monitoring
         loops). Requires the "manage AI operators" system access right.
+        All instances are listed, but changing an instance (modify, enable,
+        disable, reset memento, delete, create, modify or delete standing
+        checks) is allowed only when it is owned by the calling user or by
+        the AI operator account, or when the user also has the "manage users"
+        system access right; otherwise the request is rejected with `403`.
       responses:
         '200':
           description: List of AI operator instances

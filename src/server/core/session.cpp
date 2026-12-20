@@ -22398,7 +22398,7 @@ void ClientSession::deleteAiOperator(const NXCPMessage& request)
    uint32_t instanceId = request.getFieldAsUInt32(VID_AI_OPERATOR_ID);
    if (checkSystemAccessRights(SYSTEM_ACCESS_MANAGE_AI_OPERATORS))
    {
-      uint32_t rcc = DeleteAIOperatorInstance(instanceId);
+      uint32_t rcc = DeleteAIOperatorInstance(instanceId, m_userId);
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
          writeAuditLog(AUDIT_SYSCFG, true, 0, L"AI operator instance [%u] deleted", instanceId);
@@ -22426,7 +22426,7 @@ void ClientSession::resetAiOperator(const NXCPMessage& request)
    uint32_t instanceId = request.getFieldAsUInt32(VID_AI_OPERATOR_ID);
    if (checkSystemAccessRights(SYSTEM_ACCESS_MANAGE_AI_OPERATORS))
    {
-      uint32_t rcc = ResetAIOperatorInstanceMemento(instanceId);
+      uint32_t rcc = ResetAIOperatorInstanceMemento(instanceId, m_userId);
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
          writeAuditLog(AUDIT_SYSCFG, true, 0, L"AI operator instance [%u] accumulated state reset", instanceId);
@@ -22573,8 +22573,8 @@ void ClientSession::modifyAiOperatorCheck(const NXCPMessage& request)
       bool create = (checkId == 0);
       MutableString errorText;
       uint32_t rcc = create ?
-         CreateAIOperatorCheck(instanceId, config, false, &checkId, &errorText) :
-         ModifyAIOperatorCheck(instanceId, checkId, config, false, &errorText);
+         CreateAIOperatorCheck(instanceId, config, m_userId, &checkId, &errorText) :
+         ModifyAIOperatorCheck(instanceId, checkId, config, m_userId, &errorText);
       json_decref(config);
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
@@ -22612,7 +22612,7 @@ void ClientSession::deleteAiOperatorCheck(const NXCPMessage& request)
    uint32_t checkId = request.getFieldAsUInt32(VID_CHECK_ID);
    if (checkSystemAccessRights(SYSTEM_ACCESS_MANAGE_AI_OPERATORS))
    {
-      uint32_t rcc = DeleteAIOperatorCheck(instanceId, checkId, false);
+      uint32_t rcc = DeleteAIOperatorCheck(instanceId, checkId, m_userId);
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
          writeAuditLog(AUDIT_SYSCFG, true, 0, L"Standing check [%u] of AI operator instance [%u] deleted", checkId, instanceId);

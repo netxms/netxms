@@ -110,6 +110,20 @@ static bool IsOwnerSelectionAllowed(uint32_t ownerUserId, uint32_t userId)
 }
 
 /**
+ * Check if user can manage given AI operator instance (change its configuration or standing checks, enable, disable,
+ * reset, or delete it). This is allowed when user could select instance's owner when creating instance, so that user
+ * with "manage AI operators" right cannot make instance owned by other user run different instructions or scripts.
+ */
+static bool CanManageInstance(const AIOperatorInstance& instance, uint32_t userId, const wchar_t *operation)
+{
+   if (IsOwnerSelectionAllowed(instance.getOwnerUserId(), userId))
+      return true;
+   nxlog_debug_tag(DEBUG_TAG, 4, L"AI operator [%u] \"%s\": user [%u] is not allowed to %s instance owned by user [%u]",
+         instance.getId(), instance.getName(), userId, operation, instance.getOwnerUserId());
+   return false;
+}
+
+/**
  * Create new AI operator instance
  */
 AIOperatorInstance::AIOperatorInstance(const wchar_t *name, uint32_t ownerUserId)
@@ -897,21 +911,31 @@ uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t 
    s_instancesLock.unlock();
    if (instance == nullptr)
       return RCC_INVALID_TASK_ID;
+   if (!CanManageInstance(*instance, userId, L"modify"))
+      return RCC_ACCESS_DENIED;
    return instance->modifyFromJSON(config, userId);
 }
 
 /**
  * Delete AI operator instance
  */
-uint32_t NXCORE_EXPORTABLE DeleteAIOperatorInstance(uint32_t instanceId)
+uint32_t NXCORE_EXPORTABLE DeleteAIOperatorInstance(uint32_t instanceId, uint32_t userId)
 {
    s_instancesLock.lock();
    shared_ptr<AIOperatorInstance> instance = s_instances.getShared(instanceId);
-   if (instance != nullptr)
-      s_instances.remove(instanceId);
    s_instancesLock.unlock();
    if (instance == nullptr)
       return RCC_INVALID_TASK_ID;
+   if (!CanManageInstance(*instance, userId, L"delete"))
+      return RCC_ACCESS_DENIED;
+
+   s_instancesLock.lock();
+   bool removed = (s_instances.get(instanceId) == instance.get());
+   if (removed)
+      s_instances.remove(instanceId);
+   s_instancesLock.unlock();
+   if (!removed)
+      return RCC_INVALID_TASK_ID;   // Deleted concurrently
 
    instance->deleteFromDatabase();
    nxlog_debug_tag(DEBUG_TAG, 4, L"Deleted AI operator instance [%u] \"%s\"", instance->getId(), instance->getName());
@@ -921,13 +945,15 @@ uint32_t NXCORE_EXPORTABLE DeleteAIOperatorInstance(uint32_t instanceId)
 /**
  * Enable or disable AI operator instance
  */
-uint32_t NXCORE_EXPORTABLE SetAIOperatorInstanceEnabled(uint32_t instanceId, bool enabled)
+uint32_t NXCORE_EXPORTABLE SetAIOperatorInstanceEnabled(uint32_t instanceId, bool enabled, uint32_t userId)
 {
    s_instancesLock.lock();
    shared_ptr<AIOperatorInstance> instance = s_instances.getShared(instanceId);
    s_instancesLock.unlock();
    if (instance == nullptr)
       return RCC_INVALID_TASK_ID;
+   if (!CanManageInstance(*instance, userId, enabled ? L"enable" : L"disable"))
+      return RCC_ACCESS_DENIED;
    instance->setEnabled(enabled);
    return RCC_SUCCESS;
 }
@@ -935,13 +961,15 @@ uint32_t NXCORE_EXPORTABLE SetAIOperatorInstanceEnabled(uint32_t instanceId, boo
 /**
  * Reset AI operator instance accumulated state
  */
-uint32_t NXCORE_EXPORTABLE ResetAIOperatorInstanceMemento(uint32_t instanceId)
+uint32_t NXCORE_EXPORTABLE ResetAIOperatorInstanceMemento(uint32_t instanceId, uint32_t userId)
 {
    s_instancesLock.lock();
    shared_ptr<AIOperatorInstance> instance = s_instances.getShared(instanceId);
    s_instancesLock.unlock();
    if (instance == nullptr)
       return RCC_INVALID_TASK_ID;
+   if (!CanManageInstance(*instance, userId, L"reset"))
+      return RCC_ACCESS_DENIED;
    instance->resetMemento();
    return RCC_SUCCESS;
 }
@@ -2191,34 +2219,40 @@ void AIOperatorInstance::runCheck(shared_ptr<AIOperatorCheck> check)
 /**
  * Create standing check for AI operator instance
  */
-uint32_t NXCORE_EXPORTABLE CreateAIOperatorCheck(uint32_t instanceId, json_t *config, bool byModel, uint32_t *checkId, MutableString *errorText)
+uint32_t NXCORE_EXPORTABLE CreateAIOperatorCheck(uint32_t instanceId, json_t *config, uint32_t userId, uint32_t *checkId, MutableString *errorText)
 {
    shared_ptr<AIOperatorInstance> instance = GetAIOperatorInstance(instanceId);
    if (instance == nullptr)
       return RCC_INVALID_TASK_ID;
-   return instance->createCheck(config, byModel, checkId, errorText);
+   if (!CanManageInstance(*instance, userId, L"create standing check for"))
+      return RCC_ACCESS_DENIED;
+   return instance->createCheck(config, false, checkId, errorText);
 }
 
 /**
  * Modify standing check of AI operator instance
  */
-uint32_t NXCORE_EXPORTABLE ModifyAIOperatorCheck(uint32_t instanceId, uint32_t checkId, json_t *config, bool byModel, MutableString *errorText)
+uint32_t NXCORE_EXPORTABLE ModifyAIOperatorCheck(uint32_t instanceId, uint32_t checkId, json_t *config, uint32_t userId, MutableString *errorText)
 {
    shared_ptr<AIOperatorInstance> instance = GetAIOperatorInstance(instanceId);
    if (instance == nullptr)
       return RCC_INVALID_TASK_ID;
-   return instance->modifyCheck(checkId, config, byModel, errorText);
+   if (!CanManageInstance(*instance, userId, L"modify standing check of"))
+      return RCC_ACCESS_DENIED;
+   return instance->modifyCheck(checkId, config, false, errorText);
 }
 
 /**
  * Delete standing check of AI operator instance
  */
-uint32_t NXCORE_EXPORTABLE DeleteAIOperatorCheck(uint32_t instanceId, uint32_t checkId, bool byModel)
+uint32_t NXCORE_EXPORTABLE DeleteAIOperatorCheck(uint32_t instanceId, uint32_t checkId, uint32_t userId)
 {
    shared_ptr<AIOperatorInstance> instance = GetAIOperatorInstance(instanceId);
    if (instance == nullptr)
       return RCC_INVALID_TASK_ID;
-   return instance->deleteCheck(checkId, byModel);
+   if (!CanManageInstance(*instance, userId, L"delete standing check of"))
+      return RCC_ACCESS_DENIED;
+   return instance->deleteCheck(checkId, false);
 }
 
 /**

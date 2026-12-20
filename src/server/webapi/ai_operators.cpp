@@ -179,7 +179,7 @@ int H_AiOperatorDelete(Context *context)
    }
 
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
-   uint32_t rcc = DeleteAIOperatorInstance(instanceId);
+   uint32_t rcc = DeleteAIOperatorInstance(instanceId, context->getUserId());
    if (rcc != RCC_SUCCESS)
       return MapAIOperatorRCC(context, rcc);
 
@@ -199,7 +199,7 @@ int H_AiOperatorResetMemento(Context *context)
    }
 
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
-   uint32_t rcc = ResetAIOperatorInstanceMemento(instanceId);
+   uint32_t rcc = ResetAIOperatorInstanceMemento(instanceId, context->getUserId());
    if (rcc != RCC_SUCCESS)
       return MapAIOperatorRCC(context, rcc);
 
@@ -288,7 +288,7 @@ int H_AiOperatorCheckCreate(Context *context)
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
    uint32_t checkId;
    MutableString errorText;
-   uint32_t rcc = CreateAIOperatorCheck(instanceId, request, false, &checkId, &errorText);
+   uint32_t rcc = CreateAIOperatorCheck(instanceId, request, context->getUserId(), &checkId, &errorText);
    if (rcc != RCC_SUCCESS)
       return MapAICheckRCC(context, rcc, errorText);
 
@@ -343,7 +343,7 @@ int H_AiOperatorCheckUpdate(Context *context)
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
    uint32_t checkId = context->getPlaceholderValueAsUInt32(L"check-id");
    MutableString errorText;
-   uint32_t rcc = ModifyAIOperatorCheck(instanceId, checkId, request, false, &errorText);
+   uint32_t rcc = ModifyAIOperatorCheck(instanceId, checkId, request, context->getUserId(), &errorText);
    if (rcc != RCC_SUCCESS)
       return MapAICheckRCC(context, rcc, errorText);
 
@@ -373,7 +373,7 @@ int H_AiOperatorCheckDelete(Context *context)
 
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
    uint32_t checkId = context->getPlaceholderValueAsUInt32(L"check-id");
-   uint32_t rcc = DeleteAIOperatorCheck(instanceId, checkId, false);
+   uint32_t rcc = DeleteAIOperatorCheck(instanceId, checkId, context->getUserId());
    if (rcc != RCC_SUCCESS)
       return MapAICheckRCC(context, rcc, MutableString());
 
