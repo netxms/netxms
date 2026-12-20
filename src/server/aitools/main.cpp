@@ -210,7 +210,7 @@ static void CreateAIToolList()
       "Use this as the first step when investigating what happened to a specific object, e.g. 'why did this node go down', "
       "'what changed before the problem started', or when building an incident narrative. "
       "Categories: 'event' (other logged events), 'threshold' (DCI threshold activation/deactivation), "
-      "'reachability' (agent/SNMP/ICMP/SSH/Modbus/EtherNet-IP unreachable/OK, node down/up/unreachable), "
+      "'reachability' (agent/SNMP/ICMP/SSH/Modbus/BACnet/EtherNet-IP unreachable/OK, node down/up/unreachable), "
       "'maintenance' (maintenance mode entered/left, maintenance journal entries), "
       "'software' (installed/updated/removed packages as detected by configuration poll - timestamp is when the change was detected, not when it happened), "
       "'alarm' (alarm creation and state changes), 'audit' (configuration changes made to the object), "
@@ -395,7 +395,7 @@ static void CreateAISkillList()
                { "object", "name or ID of an object (mandatory)" },
                { "metric", "name of the metric to create (mandatory, meaning depends on the origin: metric name for agent, OID for SNMP, script name for script, \"<web service definition name>:<data extraction path>\" for websvc)" },
                { "description", "optional metric description, if not provided then name will be used" },
-               { "origin", "data collection origin: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed (default: agent)" },
+               { "origin", "data collection origin: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, bacnet, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed (default: agent)" },
                { "dataType", "data type: int32, uint32, int64, uint64, counter32, counter64, float, string (default: string)" },
                { "pollingInterval", "polling interval in seconds (optional, uses system default if not specified)" },
                { "retentionTime", "custom retention time in days (optional, cannot be combined with retentionPolicy; retention policy \"default\" is used if neither is specified)" },
@@ -427,7 +427,7 @@ static void CreateAISkillList()
                { "metric", "name or ID of the metric to edit (mandatory)" },
                { "name", "new metric name (optional, renames the metric)" },
                { "description", "new metric description (optional)" },
-               { "origin", "new data collection origin: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed (optional)" },
+               { "origin", "new data collection origin: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, bacnet, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed (optional)" },
                { "dataType", "new data type: int32, uint32, int64, uint64, counter32, counter64, float, string (optional)" },
                { "pollingInterval", "new polling interval in seconds (optional)" },
                { "retentionTime", "new custom retention time in days (optional, cannot be combined with retentionPolicy)" },

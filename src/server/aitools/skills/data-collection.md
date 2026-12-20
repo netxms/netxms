@@ -13,7 +13,7 @@ This skill provides comprehensive data collection management capabilities for Ne
 ## Key Capabilities
 
 ### Metric Creation
-- Support for multiple data sources: agent, SNMP, script, SSH, push, web service, device driver, MQTT, Modbus, and internal
+- Support for multiple data sources: agent, SNMP, script, SSH, push, web service, device driver, MQTT, Modbus, BACnet, and internal
 - Flexible data types: integers, counters, floats, strings
 - Transformation scripts for value processing
 - Anomaly detection: values are compared with a baseline learned from history (per hour of day and day type) and checked for being out of expected range, sudden change, and level shift. Modes: `none`, `enabled`, `tuned` (enabled, with sensitivity and direction tuned by LLM). An anomaly produces an event only if the metric has a threshold with function `anomaly`. Detection reports nothing while the baseline is being learned (7 days of data by default). The baseline is learned from stored values and needs every collected value: `create-metric` and `edit-metric` refuse to enable detection for a metric that stores only changed values (`storeChangesOnly`) or does not store collected values, and to set `storeChangesOnly` for a metric with detection enabled.

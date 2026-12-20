@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <nxbacnet.h>
 #include <nxcore_agent_tunnel.h>
 #include <netxms-regex.h>
 #include <entity_mib.h>
@@ -421,6 +422,7 @@ Node::Node() : super(Pollable::STATUS | Pollable::CONFIGURATION | Pollable::DISC
    m_failTimeNetconf = TIMESTAMP_NEVER;
    m_failTimeEtherNetIP = TIMESTAMP_NEVER;
    m_failTimeModbus = TIMESTAMP_NEVER;
+   m_failTimeBACnet = TIMESTAMP_NEVER;
    m_recoveryTime = TIMESTAMP_NEVER;
    m_lastAgentCommTime = TIMESTAMP_NEVER;
    m_lastAgentConnectAttempt = TIMESTAMP_NEVER;
@@ -435,6 +437,7 @@ Node::Node() : super(Pollable::STATUS | Pollable::CONFIGURATION | Pollable::DISC
    m_pollCountNetconf = 0;
    m_pollCountEtherNetIP = 0;
    m_pollCountModbus = 0;
+   m_pollCountBACnet = 0;
    m_pollCountICMP = 0;
    m_requiredPollCount = 0; // Use system default
    m_pollsAfterIpUpdate = 0;
@@ -479,6 +482,9 @@ Node::Node() : super(Pollable::STATUS | Pollable::CONFIGURATION | Pollable::DISC
    m_cipVendorCode = 0;
    m_modbusTcpPort = MODBUS_TCP_DEFAULT_PORT;
    m_modbusUnitId = 255;
+   m_bacnetPort = BACNET_DEFAULT_PORT;
+   m_bacnetDeviceInstance = BACNET_WILDCARD_INSTANCE;
+   m_bacnetSystemStatus = -1;
    m_decommissionTime = 0;
    m_lastConfigBackupJobStatus = DeviceBackupJobStatus::UNKNOWN;
    m_lastConfigBackupJobTime = 0;
@@ -571,6 +577,7 @@ Node::Node(const NewNodeData *newNodeData, uint32_t flags) : super(Pollable::STA
    m_failTimeNetconf = TIMESTAMP_NEVER;
    m_failTimeEtherNetIP = TIMESTAMP_NEVER;
    m_failTimeModbus = TIMESTAMP_NEVER;
+   m_failTimeBACnet = TIMESTAMP_NEVER;
    m_recoveryTime = TIMESTAMP_NEVER;
    m_lastAgentCommTime = TIMESTAMP_NEVER;
    m_lastAgentConnectAttempt = TIMESTAMP_NEVER;
@@ -585,6 +592,7 @@ Node::Node(const NewNodeData *newNodeData, uint32_t flags) : super(Pollable::STA
    m_pollCountNetconf = 0;
    m_pollCountEtherNetIP = 0;
    m_pollCountModbus = 0;
+   m_pollCountBACnet = 0;
    m_pollCountICMP = 0;
    m_requiredPollCount = 0; // Use system default
    m_pollsAfterIpUpdate = 0;
@@ -633,6 +641,9 @@ Node::Node(const NewNodeData *newNodeData, uint32_t flags) : super(Pollable::STA
    m_webServiceProxy = newNodeData->webServiceProxyId;
    m_modbusTcpPort = newNodeData->modbusTcpPort;
    m_modbusUnitId = newNodeData->modbusUnitId;
+   m_bacnetPort = newNodeData->bacnetPort;
+   m_bacnetDeviceInstance = BACNET_WILDCARD_INSTANCE;
+   m_bacnetSystemStatus = -1;
    m_l1TopologyUsed = false;
    m_topologyDepth = -1;
    m_decommissionTime = 0;
@@ -707,7 +718,7 @@ bool Node::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedSt
       _T("mqtt_proxy,modbus_proxy,modbus_tcp_port,modbus_unit_id,snmp_context_engine_id,vnc_password,vnc_port,")
       _T("vnc_proxy,path_check_reason,path_check_node_id,path_check_iface_id,expected_capabilities,last_events,decommission_time,")
       _T("eip_address,trap_snmp_version,trap_community,trap_usm_auth_password,trap_usm_priv_password,trap_usm_methods,agent_platform_name,stp_bridge_id,netconf_proxy,netconf_port,fail_time_netconf,")
-      _T("agent_tls_mode,agent_cert_fingerprint FROM nodes WHERE id=?"));
+      _T("agent_tls_mode,agent_cert_fingerprint,bacnet_port,bacnet_device_instance FROM nodes WHERE id=?"));
    if (hStmt == nullptr)
       return false;
 
@@ -795,6 +806,8 @@ bool Node::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedSt
    TCHAR fingerprintText[80];
    DBGetField(hResult, 0, 104, fingerprintText, 80);
    m_agentCertFingerprintSet = (StrToBin(fingerprintText, m_agentCertFingerprint, SHA256_DIGEST_SIZE) == SHA256_DIGEST_SIZE);
+   m_bacnetPort = DBGetFieldUInt16(hResult, 0, 105);
+   m_bacnetDeviceInstance = DBGetFieldUInt32(hResult, 0, 106);
    m_savedDownSince = m_downSince = DBGetFieldLong(hResult, 0, 22);
    m_bootTime = DBGetFieldLong(hResult, 0, 23);
 
@@ -1465,7 +1478,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
          L"path_check_iface_id", L"expected_capabilities", L"last_events", L"decommission_time",
          L"trap_snmp_version", L"trap_community", L"trap_usm_auth_password", L"trap_usm_priv_password", L"trap_usm_methods",
          L"eip_address", L"agent_platform_name", L"stp_bridge_id", L"netconf_proxy", L"netconf_port", L"fail_time_netconf",
-         L"agent_tls_mode", L"agent_cert_fingerprint", nullptr
+         L"agent_tls_mode", L"agent_cert_fingerprint", L"bacnet_port", L"bacnet_device_instance", nullptr
       };
 
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"nodes", L"id", m_id, columns);
@@ -1639,7 +1652,9 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
             DBBind(hStmt, 105, DB_SQLTYPE_VARCHAR, BinToStr(m_agentCertFingerprint, SHA256_DIGEST_SIZE, agentCertFingerprint), DB_BIND_STATIC);
          else
             DBBind(hStmt, 105, DB_SQLTYPE_VARCHAR, _T(""), DB_BIND_STATIC);
-         DBBind(hStmt, 106, DB_SQLTYPE_INTEGER, m_id);
+         DBBind(hStmt, 106, DB_SQLTYPE_INTEGER, m_bacnetPort);
+         DBBind(hStmt, 107, DB_SQLTYPE_INTEGER, m_bacnetDeviceInstance);
+         DBBind(hStmt, 108, DB_SQLTYPE_INTEGER, m_id);
 
          success = DBExecute(hStmt);
          DBFreeStatement(hStmt);
@@ -3773,6 +3788,89 @@ restart_status_poll:
       nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, _T("StatusPoll(%s): Modbus TCP check finished"), m_name);
    }
 
+   POLL_CANCELLATION_CHECKPOINT_EX(delete eventQueue);
+
+   // Check BACnet connectivity. Any response from device, including error, means that device is reachable.
+   if ((m_capabilities & NC_IS_BACNET) && !(m_flags & NF_DISABLE_BACNET))
+   {
+      nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): checking BACnet", m_name);
+      poller->setStatus(L"check BACnet");
+      sendPollerMsg(L"Checking BACnet connectivity");
+
+      BACnetValue *value;
+      BACnetResult result = g_bacnetClient.readProperty(BACnetAddress(m_ipAddress, m_bacnetPort),
+            BACnetObjectId(BACNET_OBJECT_DEVICE, m_bacnetDeviceInstance), BACNET_PROP_SYSTEM_STATUS, BACNET_NO_INDEX, &value);
+      if (result.isSuccess() || (result.status == BACnetStatus::DEVICE_ERROR) || (result.status == BACnetStatus::REJECT) || (result.status == BACnetStatus::ABORT))
+      {
+         if (value != nullptr)
+         {
+            m_bacnetSystemStatus = static_cast<int32_t>(value->getAsInt64());
+            delete value;
+         }
+         else
+         {
+            m_bacnetSystemStatus = -1;
+         }
+         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, L"StatusPoll(%s): BACnet device responded (%s), system status %d", m_name, result.toString().cstr(), m_bacnetSystemStatus);
+         if (m_state & NSF_BACNET_UNREACHABLE)
+         {
+            m_pollCountBACnet++;
+            if (m_pollCountBACnet >= requiredPolls)
+            {
+               m_state &= ~NSF_BACNET_UNREACHABLE;
+               PostSystemEventEx(eventQueue, EVENT_BACNET_OK, m_id);
+               sendPollerMsg(PollOutputLevel::INFO, L"BACnet connectivity restored");
+               m_pollCountBACnet = 0;
+            }
+         }
+         else
+         {
+            m_pollCountBACnet = 0;
+         }
+      }
+      else
+      {
+         m_bacnetSystemStatus = -1;
+         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): BACnet is unreachable (%s), poll count %d of %d",
+                  m_name, result.toString().cstr(), m_pollCountBACnet, requiredPolls);
+         sendPollerMsg(PollOutputLevel::FAILURE, L"Cannot communicate with device via BACnet (%s)", result.toString().cstr());
+         if (m_state & NSF_BACNET_UNREACHABLE)
+         {
+            if (!(m_expectedCapabilities & NC_IS_BACNET) && (now > m_failTimeBACnet + capabilityExpirationTime) &&
+                !(m_state & DCSF_UNREACHABLE) && (now > m_recoveryTime + capabilityExpirationGracePeriod))
+            {
+               m_capabilities &= ~NC_IS_BACNET;
+               m_state &= ~NSF_BACNET_UNREACHABLE;
+               sendPollerMsg(PollOutputLevel::WARNING, L"Attribute isBACnet set to FALSE");
+            }
+         }
+         else
+         {
+            m_pollCountBACnet++;
+            if (m_pollCountBACnet >= requiredPolls)
+            {
+               if (g_primaryIpUpdateMode == PrimaryIPUpdateMode::ON_FAILURE)
+               {
+                  InetAddress addr = ResolveHostName(m_zoneUIN, m_primaryHostName);
+                  if (addr.isValidUnicast() && !m_ipAddress.equals(addr))
+                  {
+                     nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): primary IP address changed, restarting poll", m_name);
+                     forceResolveHostName = true;
+                     goto restart_status_poll;
+                  }
+               }
+
+               m_state |= NSF_BACNET_UNREACHABLE;
+               PostSystemEventEx(eventQueue, EVENT_BACNET_UNREACHABLE, m_id);
+               m_failTimeBACnet = now;
+               m_pollCountBACnet = 0;
+            }
+         }
+      }
+
+      nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, L"StatusPoll(%s): BACnet check finished", m_name);
+   }
+
    poller->setStatus(_T("prepare polling list"));
 
    POLL_CANCELLATION_CHECKPOINT_EX(delete eventQueue);
@@ -3947,6 +4045,11 @@ restart_status_poll:
          {
             allDown = false;
          }
+      }
+      if (allDown && (m_capabilities & NC_IS_BACNET) &&
+          !(m_flags & NF_DISABLE_BACNET) && !(m_state & NSF_BACNET_UNREACHABLE))
+      {
+         allDown = false;
       }
       if (allDown && !(m_flags & NF_DISABLE_ICMP) && m_ipAddress.isValidUnicast())
       {
@@ -5301,7 +5404,7 @@ void Node::readFirmwareInformation(PollerInfo *poller, const StructArray<Firmwar
       // with less detailed one.
       updateFirmwareInformation(identityFirmware);
    }
-   else if (driverSuccess && !(m_capabilities & (NC_IS_ETHERNET_IP | NC_IS_MODBUS_TCP)))
+   else if (driverSuccess && !(m_capabilities & (NC_IS_ETHERNET_IP | NC_IS_MODBUS_TCP | NC_IS_BACNET)))
    {
       // Device does not report any firmware. Not applied to devices with identity protocols, because identity
       // could be unavailable only during this poll.
@@ -5947,7 +6050,7 @@ void Node::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
 
    POLL_CANCELLATION_CHECKPOINT();
 
-   StructArray<FirmwareInfo> identityFirmware;  // firmware reported by device identity protocols (EtherNet/IP, Modbus)
+   StructArray<FirmwareInfo> identityFirmware;  // firmware reported by device identity protocols (EtherNet/IP, Modbus, BACnet)
    if (confPollEthernetIP(&identityFirmware))
       modified |= MODIFY_NODE_PROPERTIES;
 
@@ -5973,6 +6076,21 @@ void Node::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
       sendPollerMsg(PollOutputLevel::INFO, _T("   Modbus connectivity restored"));
       nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, _T("ConfPoll(%s): Modbus connectivity restored"), m_name);
       m_pollCountModbus = 0;
+   }
+
+   POLL_CANCELLATION_CHECKPOINT();
+
+   if (confPollBACnet(&identityFirmware))
+      modified |= MODIFY_NODE_PROPERTIES;
+
+   // Check if BACnet was marked as unreachable before full poll
+   if ((m_capabilities & NC_IS_BACNET) && !(m_expectedCapabilities & NC_IS_BACNET) && (m_state & NSF_BACNET_UNREACHABLE) && (m_runtimeFlags & NDF_RECHECK_CAPABILITIES))
+   {
+      m_state &= ~NSF_BACNET_UNREACHABLE;
+      PostSystemEvent(EVENT_BACNET_OK, m_id);
+      sendPollerMsg(PollOutputLevel::INFO, L"   BACnet connectivity restored");
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, L"ConfPoll(%s): BACnet connectivity restored", m_name);
+      m_pollCountBACnet = 0;
    }
 
    POLL_CANCELLATION_CHECKPOINT();
@@ -7545,6 +7663,132 @@ bool Node::confPollModbus(StructArray<FirmwareInfo> *firmware)
    }
 
    nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("ConfPoll(%s): check for Modbus TCP completed"), m_name);
+   return hasChanges;
+}
+
+/**
+ * Timeout for checking BACnet on node that is not known as BACnet device. Single attempt is made, so silent nodes
+ * add only this time to configuration poll.
+ */
+#define BACNET_PROBE_TIMEOUT  2000
+
+/**
+ * Update node string property from BACnet device information if new value is not empty
+ */
+static void UpdatePropertyFromBACnet(SharedString *property, const MutableString& value, bool *hasChanges)
+{
+   if (!value.isEmpty() && wcscmp(*property, value))
+   {
+      *property = value;
+      *hasChanges = true;
+   }
+}
+
+/**
+ * Configuration poll: check for BACnet
+ */
+bool Node::confPollBACnet(StructArray<FirmwareInfo> *firmware)
+{
+   if (((m_capabilities & NC_IS_BACNET) && (m_state & NSF_BACNET_UNREACHABLE)) ||
+       !m_ipAddress.isValidUnicast() || (m_flags & NF_DISABLE_BACNET))
+   {
+      sendPollerMsg(L"   BACnet polling is %s", (m_flags & NF_DISABLE_BACNET) ? L"disabled" : L"not possible");
+      return false;
+   }
+
+   if (isPortBlocked(m_bacnetPort, false))
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s [%u]): BACnet port %u blocked by port stop list", m_name, m_id, m_bacnetPort);
+      sendPollerMsg(L"   BACnet port %u is blocked by port stop list", m_bacnetPort);
+      return false;
+   }
+
+   sendPollerMsg(L"   Checking BACnet...");
+   nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): checking BACnet", m_name);
+
+   BACnetAddress address(m_ipAddress, m_bacnetPort);
+   uint32_t instance;
+   BACnetResult result = (m_capabilities & NC_IS_BACNET) ?
+         g_bacnetClient.identifyDevice(address, &instance) :
+         g_bacnetClient.identifyDevice(address, &instance, BACNET_PROBE_TIMEOUT, 0);
+   if (!result.isSuccess())
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): device does not respond to BACnet requests (%s)", m_name, result.toString().cstr());
+      sendPollerMsg(L"   Device does not respond to BACnet requests (%s)", result.toString().cstr());
+      return false;
+   }
+
+   bool hasChanges = false;
+   sendPollerMsg(L"   Device is BACnet capable (device instance %u)", instance);
+
+   lockProperties();
+   m_capabilities |= NC_IS_BACNET;
+   if (m_state & NSF_BACNET_UNREACHABLE)
+   {
+      m_state &= ~NSF_BACNET_UNREACHABLE;
+      PostSystemEvent(EVENT_BACNET_OK, m_id);
+      sendPollerMsg(PollOutputLevel::INFO, L"   BACnet connectivity restored");
+   }
+   if (m_bacnetDeviceInstance != instance)
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): BACnet device instance changed from %u to %u", m_name, m_bacnetDeviceInstance, instance);
+      m_bacnetDeviceInstance = instance;
+      hasChanges = true;
+   }
+   unlockProperties();
+
+   ExitFromUnreachableState();
+
+   BACnetDeviceInfo info;
+   result = g_bacnetClient.readDeviceInfo(address, instance, &info);
+   if (result.isSuccess())
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): BACnet device information: vendor=\"%s\" model=\"%s\" firmware=\"%s\" software=\"%s\"",
+         m_name, info.vendorName.cstr(), info.modelName.cstr(), info.firmwareRevision.cstr(), info.applicationSoftwareVersion.cstr());
+      sendPollerMsg(L"   BACnet device information successfully retrieved");
+      sendPollerMsg(L"      Name: %s", info.objectName.cstr());
+      sendPollerMsg(L"      Vendor: %s", info.vendorName.cstr());
+      sendPollerMsg(L"      Model: %s", info.modelName.cstr());
+      sendPollerMsg(L"      Firmware revision: %s", info.firmwareRevision.cstr());
+      sendPollerMsg(L"      Application software version: %s", info.applicationSoftwareVersion.cstr());
+
+      // Hardware information from agent or SNMP is more detailed and is updated separately, so BACnet
+      // identity is used only for devices without them to avoid values flapping between sources
+      if (!(m_capabilities & (NC_IS_NATIVE_AGENT | NC_IS_SNMP)))
+      {
+         lockProperties();
+         UpdatePropertyFromBACnet(&m_vendor, info.vendorName, &hasChanges);
+         UpdatePropertyFromBACnet(&m_productName, info.modelName, &hasChanges);
+         UpdatePropertyFromBACnet(&m_productVersion, info.applicationSoftwareVersion, &hasChanges);
+         UpdatePropertyFromBACnet(&m_serialNumber, info.serialNumber, &hasChanges);
+         unlockProperties();
+      }
+
+      if (firmware->isEmpty() && !info.firmwareRevision.isEmpty())
+      {
+         FirmwareInfo *fw = firmware->addPlaceholder();
+         memset(fw, 0, sizeof(FirmwareInfo));
+         fw->role = FirmwareRole::MAIN;
+         fw->componentIndex = -1;
+         wcslcpy(fw->version, info.firmwareRevision, 64);
+         wcslcpy(fw->raw, info.firmwareRevision, 256);
+      }
+
+      // Device texts are configured by integrator and kept separately from node name and location
+      if (!info.objectName.isEmpty())
+         setCustomAttribute(L"bacnet.objectName", info.objectName);
+      if (!info.location.isEmpty())
+         setCustomAttribute(L"bacnet.location", info.location);
+      if (!info.description.isEmpty())
+         setCustomAttribute(L"bacnet.description", info.description);
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): cannot read BACnet device information (%s)", m_name, result.toString().cstr());
+      sendPollerMsg(L"   Cannot read BACnet device information (%s)", result.toString().cstr());
+   }
+
+   nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): check for BACnet completed", m_name);
    return hasChanges;
 }
 
@@ -10501,6 +10745,66 @@ DataCollectionError Node::getMetricFromModbus(const TCHAR *metric, TCHAR *buffer
 }
 
 /**
+ * Get metric value via BACnet. Metric is a property reference in form [device:]object-type:instance[.property][[index]].
+ * Device instance different from node's own device is resolved by Who-Is sent through the node acting as BACnet router.
+ */
+DataCollectionError Node::getMetricFromBACnet(const wchar_t *metric, wchar_t *buffer, size_t size)
+{
+   if (!(m_capabilities & NC_IS_BACNET) || (m_flags & NF_DISABLE_BACNET))
+      return DCE_NOT_SUPPORTED;
+
+   uint32_t device = m_bacnetDeviceInstance;
+   BACnetObjectId object;
+   uint32_t property, index;
+   if (!BACnetParsePropertyReference(metric, &device, &object, &property, &index))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Node(%s)->getMetricFromBACnet(%s): cannot parse metric", m_name, metric);
+      return DCE_NOT_SUPPORTED;
+   }
+
+   BACnetAddress address(m_ipAddress, m_bacnetPort);
+   bool routed = (device != m_bacnetDeviceInstance);
+   if (routed)
+   {
+      BACnetAddress router(address);
+      router.network = BACNET_GLOBAL_NETWORK;
+      BACnetDeviceBinding binding;
+      if (!g_bacnetClient.resolveDevice(device, router, g_bacnetClient.getTimeout(), &binding))
+      {
+         nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Node(%s)->getMetricFromBACnet(%s): cannot resolve address of device %u", m_name, metric, device);
+         return DCE_COMM_ERROR;
+      }
+      address = binding.address;
+   }
+
+   BACnetValue *value;
+   BACnetResult result = g_bacnetClient.readProperty(address, object, property, index, &value);
+   if (!result.isSuccess())
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 6, L"Node(%s)->getMetricFromBACnet(%s): request to %s failed (%s)", m_name, metric, address.toString().cstr(), result.toString().cstr());
+      if ((result.status == BACnetStatus::DEVICE_ERROR) || (result.status == BACnetStatus::REJECT) || (result.status == BACnetStatus::ABORT))
+         return DCE_NOT_SUPPORTED;
+      if (routed && (result.status == BACnetStatus::TIMEOUT))
+         g_bacnetClient.invalidateBinding(device);   // Device may have moved
+      return DCE_COMM_ERROR;
+   }
+
+   DataCollectionError rc;
+   if (value->isNull())
+   {
+      rc = DCE_NO_SUCH_INSTANCE;
+   }
+   else
+   {
+      wcslcpy(buffer, value->toString(), size);
+      rc = DCE_SUCCESS;
+   }
+   delete value;
+   nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Node(%s)->getMetricFromBACnet(%s): rc=%d", m_name, metric, rc);
+   return rc;
+}
+
+/**
  * Get metric value via EtherNet/IP protocol
  */
 DataCollectionError Node::getMetricFromEtherNetIP(const TCHAR *metric, TCHAR *buffer, size_t size)
@@ -10897,6 +11201,13 @@ DataCollectionError Node::getInternalMetric(const TCHAR *name, TCHAR *buffer, si
    else if (!wcsnicmp(name, L"DHCP.Scope.", 11))
    {
       rc = getDhcpScopeMetric(name, buffer, size);
+   }
+   else if (!wcsicmp(name, L"BACnet.SystemStatus"))
+   {
+      if (m_bacnetSystemStatus >= 0)
+         IntegerToString(m_bacnetSystemStatus, buffer);
+      else
+         rc = (m_capabilities & NC_IS_BACNET) ? DCE_NO_SUCH_INSTANCE : DCE_NOT_SUPPORTED;
    }
    else if (!wcsicmp(name, L"AgentTraffic.BytesReceived"))
    {
@@ -11349,6 +11660,8 @@ void Node::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
 
    msg->setField(VID_MODBUS_TCP_PORT, m_modbusTcpPort);
    msg->setField(VID_MODBUS_UNIT_ID, m_modbusUnitId);
+   msg->setField(VID_BACNET_PORT, m_bacnetPort);
+   msg->setField(VID_BACNET_DEVICE_INSTANCE, m_bacnetDeviceInstance);
 
    msg->setField(VID_LAST_BACKUP_JOB_STATUS, static_cast<int16_t>(m_lastConfigBackupJobStatus));
    msg->setFieldFromTime(VID_LAST_BACKUP_JOB_TIME, m_lastConfigBackupJobTime);
@@ -11780,6 +12093,15 @@ uint32_t Node::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *
    if (msg.isFieldExist(VID_MODBUS_UNIT_ID))
       m_modbusUnitId = msg.getFieldAsUInt16(VID_MODBUS_UNIT_ID);
 
+   // Change BACnet port
+   if (msg.isFieldExist(VID_BACNET_PORT))
+   {
+      uint16_t port = msg.getFieldAsUInt16(VID_BACNET_PORT);
+      if (port == 0)
+         return RCC_INVALID_ARGUMENT;
+      m_bacnetPort = port;
+   }
+
    // Number of required polls
    if (msg.isFieldExist(VID_REQUIRED_POLLS))
       m_requiredPollCount = (int)msg.getFieldAsUInt16(VID_REQUIRED_POLLS);
@@ -11915,6 +12237,7 @@ static const struct
    { "disableSMCLPProperties",  NF_DISABLE_SMCLP_PROPERTIES },
    { "disableEtherNetIP",       NF_DISABLE_ETHERNET_IP },
    { "disableModbus",           NF_DISABLE_MODBUS_TCP },
+   { "disableBACnet",           NF_DISABLE_BACNET },
    { "disable8021xStatusPoll",  NF_DISABLE_8021X_STATUS_POLL },
    { "disableRoutePoll",        NF_DISABLE_ROUTE_POLL },
    { "disableTopologyPoll",     NF_DISABLE_TOPOLOGY_POLL },
@@ -12434,7 +12757,7 @@ static bool UpdatePortFromJson(json_t *object, const char *tag, uint16_t *port)
 }
 
 /**
- * Apply the "ssh", "vnc", "modbus", "etherNetIp", "netconf" and "icmp" property groups from
+ * Apply the "ssh", "vnc", "modbus", "bacnet", "etherNetIp", "netconf" and "icmp" property groups from
  * a JSON document (WebAPI path). Mirrors the corresponding fields of
  * Node::modifyFromMessageInternal. Runs under the property lock. Returns an RCC_* code.
  */
@@ -12474,6 +12797,13 @@ uint32_t Node::modifyJsonProtocolGroups(json_t *json)
       if ((unitId < 0) || (unitId > 255))
          return RCC_INVALID_ARGUMENT;
       m_modbusUnitId = static_cast<uint16_t>(unitId);
+   }
+
+   json_t *bacnet = json_object_get(json, "bacnet");
+   if (bacnet != nullptr)
+   {
+      if (!json_is_object(bacnet) || !UpdatePortFromJson(bacnet, "port", &m_bacnetPort))
+         return RCC_INVALID_ARGUMENT;
    }
 
    json_t *eip = json_object_get(json, "etherNetIp");
@@ -12562,7 +12892,7 @@ uint32_t Node::modifyJsonProtocolGroups(json_t *json)
 
 /**
  * Modify node from JSON document (WebAPI path). Handles primary host name, per-protocol
- * property groups ("polling", "snmp", "agent", "ssh", "vnc", "modbus", "etherNetIp", "netconf",
+ * property groups ("polling", "snmp", "agent", "ssh", "vnc", "modbus", "bacnet", "etherNetIp", "netconf",
  * "icmp"), physical placement, and node level scalars; all other fields are delegated to the
  * base class implementation. Runs under the property lock (see NetObj::modifyFromJSON).
  */
@@ -18038,6 +18368,7 @@ static FlagNameMapping s_capabilityMapping[] =
    { NC_HAS_AGENT_LLDP, "hasAgentLldp" },
    { NC_IS_DHCP_SERVER, "isDhcpServer" },
    { NC_SNMP_GETBULK, "snmpGetBulk" },
+   { NC_IS_BACNET, "isBACnet" },
    { 0, nullptr }
 };
 
@@ -18070,6 +18401,7 @@ static FlagNameMapping s_stateMapping[] =
    { NSF_SSH_UNREACHABLE, "sshUnreachable" },
    { NSF_NETCONF_UNREACHABLE, "netconfUnreachable" },
    { NSF_MODBUS_UNREACHABLE, "modbusUnreachable" },
+   { NSF_BACNET_UNREACHABLE, "bacnetUnreachable" },
    { NSF_AGENT_RESTART_PENDING, "agentRestartPending" },
    { 0, nullptr }
 };
@@ -18271,6 +18603,12 @@ json_t *Node::toJson(uint32_t flags)
    json_object_set_new(modbus, "unitId", json_integer(m_modbusUnitId));
    json_object_set_new(modbus, "proxy", json_integer(m_modbusProxy));
    json_object_set_new(root, "modbus", modbus);
+
+   json_t *bacnet = json_object();
+   json_object_set_new(bacnet, "port", json_integer(m_bacnetPort));
+   if (m_bacnetDeviceInstance != BACNET_WILDCARD_INSTANCE)
+      json_object_set_new(bacnet, "deviceInstance", json_integer(m_bacnetDeviceInstance));
+   json_object_set_new(root, "bacnet", bacnet);
 
    json_t *eip = json_object();
    json_object_set_new(eip, "address", m_eipAddress.isValidUnicast() ? json_string_t(m_eipAddress.toString()) : json_null());

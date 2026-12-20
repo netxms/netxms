@@ -333,6 +333,7 @@ enum RoomElementType
 #define NC_HAS_TLS_TUNNEL          _ULL(0x8000000000)  /* Agent supports inbound TLS tunnel connections */
 #define NC_IS_DHCP_SERVER          _ULL(0x10000000000) /* Node is DHCP server and provides scope and lease information */
 #define NC_SNMP_GETBULK            _ULL(0x20000000000) /* SNMP agent on node supports GETBULK requests */
+#define NC_IS_BACNET               _ULL(0x40000000000) /* Node responds to BACnet/IP requests */
 
 /**
  * DHCP lease types (TYPE column of DHCP.Leases agent table)
@@ -373,6 +374,7 @@ enum RoomElementType
 #define NF_DISABLE_ROUTE_POLL          0x00800000
 #define NF_AGENT_OVER_TUNNEL_ONLY      0x01000000
 #define NF_SNMP_SETTINGS_LOCKED        0x02000000
+#define NF_DISABLE_BACNET              0x04000000
 #define NF_DISABLE_ETHERNET_IP         0x08000000
 #define NF_DISABLE_PERF_COUNT          0x10000000
 #define NF_DISABLE_8021X_STATUS_POLL   0x20000000
@@ -445,6 +447,7 @@ enum RoomElementType
 #define NSF_ICMP_UNREACHABLE           0x00200000
 #define NSF_SSH_UNREACHABLE            0x00400000
 #define NSF_MODBUS_UNREACHABLE         0x00800000
+#define NSF_BACNET_UNREACHABLE         0x01000000
 #define NSF_AGENT_RESTART_PENDING      0x02000000
 #define NSF_NETCONF_UNREACHABLE        0x04000000
 
@@ -1338,6 +1341,7 @@ enum HistoricalDataType
 #define DS_TRAFFIC_OBSERVER   15
 #define DS_NETCONF            16
 #define DS_COMPUTED           17
+#define DS_BACNET             18
 
 /**
  * Resource state
@@ -1592,6 +1596,7 @@ enum class MapInitialViewMode
 #define NXC_NCF_DISABLE_SSH          0x0200
 #define NXC_NCF_DISABLE_MODBUS_TCP   0x0400
 #define NXC_NCF_DISABLE_VNC          0x0800
+#define NXC_NCF_DISABLE_BACNET       0x1000
 
 /**
  * Network range scan request flags

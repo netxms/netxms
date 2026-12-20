@@ -64,6 +64,7 @@ public class Capabilities extends TableElement
 		AbstractNode node = (AbstractNode)getObject();
       addFlag("802.1x", (node.getCapabilities() & AbstractNode.NC_IS_8021X) != 0);
       addFlag(i18n.tr("Agent"), (node.getCapabilities() & AbstractNode.NC_IS_NATIVE_AGENT) != 0);
+      addFlag("BACnet", (node.getCapabilities() & AbstractNode.NC_IS_BACNET) != 0);
       addFlag(i18n.tr("Bridge"), (node.getCapabilities() & AbstractNode.NC_IS_BRIDGE) != 0);
       addFlag("CDP", (node.getCapabilities() & AbstractNode.NC_IS_CDP) != 0);
       addFlag(i18n.tr("DHCP server"), (node.getCapabilities() & AbstractNode.NC_IS_DHCP_SERVER) != 0);

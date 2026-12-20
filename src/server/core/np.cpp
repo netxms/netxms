@@ -22,6 +22,7 @@
 
 #include "nxcore.h"
 #include <ethernet_ip.h>
+#include <nxbacnet.h>
 
 #define DEBUG_TAG _T("obj.poll.node")
 
@@ -36,6 +37,7 @@ NewNodeData::NewNodeData(const InetAddress& ipAddress) : ipAddr(ipAddress)
    eipPort = ETHERNET_IP_DEFAULT_PORT;
    modbusTcpPort = 502;
    modbusUnitId = 255;
+   bacnetPort = BACNET_DEFAULT_PORT;
    name[0] = 0;
    agentProxyId = 0;
    snmpProxyId = 0;
@@ -71,6 +73,7 @@ NewNodeData::NewNodeData(const InetAddress& ipAddress, const MacAddress& macAddr
    eipPort = ETHERNET_IP_DEFAULT_PORT;
    modbusTcpPort = 502;
    modbusUnitId = 255;
+   bacnetPort = BACNET_DEFAULT_PORT;
    name[0] = 0;
    agentProxyId = 0;
    snmpProxyId = 0;
@@ -108,6 +111,9 @@ NewNodeData::NewNodeData(const NXCPMessage& msg, const InetAddress& ipAddress) :
    eipAddress = msg.getFieldAsInetAddress(VID_ETHERNET_IP_ADDRESS);
    modbusTcpPort = msg.getFieldAsUInt16(VID_MODBUS_TCP_PORT);
    modbusUnitId = msg.getFieldAsUInt16(VID_MODBUS_UNIT_ID);
+   bacnetPort = msg.getFieldAsUInt16(VID_BACNET_PORT);
+   if (bacnetPort == 0)
+      bacnetPort = BACNET_DEFAULT_PORT;
    msg.getFieldAsString(VID_OBJECT_NAME, name, MAX_OBJECT_NAME);
    agentProxyId = msg.getFieldAsUInt32(VID_AGENT_PROXY);
    snmpProxyId = msg.getFieldAsUInt32(VID_SNMP_PROXY);
@@ -160,6 +166,8 @@ NewNodeData::NewNodeData(json_t *json, const InetAddress& ipAddress) : ipAddr(ip
    modbusTcpPort = static_cast<uint16_t>(json_object_get_uint32(modbus, "tcpPort", 502));
    modbusUnitId = static_cast<uint16_t>(json_object_get_uint32(modbus, "unitId", 255));
    modbusProxyId = json_object_get_uint32(modbus, "proxy");
+
+   bacnetPort = static_cast<uint16_t>(json_object_get_uint32(json_object_get(json, "bacnet"), "port", BACNET_DEFAULT_PORT));
 
    icmpProxyId = json_object_get_uint32(json_object_get(json, "icmp"), "proxy");
 
@@ -249,6 +257,8 @@ shared_ptr<Node> NXCORE_EXPORTABLE PollNewNode(NewNodeData *newNodeData, uint32_
       flags |= NF_DISABLE_ETHERNET_IP;
    if (newNodeData->creationFlags & NXC_NCF_DISABLE_MODBUS_TCP)
       flags |= NF_DISABLE_MODBUS_TCP;
+   if (newNodeData->creationFlags & NXC_NCF_DISABLE_BACNET)
+      flags |= NF_DISABLE_BACNET;
    if (newNodeData->creationFlags & NXC_NCF_DISABLE_NXCP)
       flags |= NF_DISABLE_NXCP;
    if (newNodeData->creationFlags & NXC_NCF_DISABLE_SSH)

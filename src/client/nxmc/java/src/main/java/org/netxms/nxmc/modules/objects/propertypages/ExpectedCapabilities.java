@@ -46,6 +46,7 @@ public class ExpectedCapabilities extends ObjectPropertyPage
    private Button checkboxSNMP;
    private Button checkboxEtherNetIP;
    private Button checkboxModbus;
+   private Button checkboxBACnet;
    private Button checkboxSSH;
 
    /**
@@ -117,6 +118,10 @@ public class ExpectedCapabilities extends ObjectPropertyPage
       checkboxModbus.setText(i18n.tr("&Modbus TCP"));
       checkboxModbus.setSelection((node.getExpectedCapabilities() & Node.NC_IS_MODBUS_TCP) != 0);
 
+      checkboxBACnet = new Button(dialogArea, SWT.CHECK);
+      checkboxBACnet.setText(i18n.tr("&BACnet"));
+      checkboxBACnet.setSelection((node.getExpectedCapabilities() & Node.NC_IS_BACNET) != 0);
+
       checkboxSSH = new Button(dialogArea, SWT.CHECK);
       checkboxSSH.setText(i18n.tr("&SSH"));
       checkboxSSH.setSelection((node.getExpectedCapabilities() & Node.NC_IS_SSH) != 0);
@@ -142,6 +147,8 @@ public class ExpectedCapabilities extends ObjectPropertyPage
          capabilities |= Node.NC_IS_ETHERNET_IP;
       if (checkboxModbus.getSelection())
          capabilities |= Node.NC_IS_MODBUS_TCP;
+      if (checkboxBACnet.getSelection())
+         capabilities |= Node.NC_IS_BACNET;
       if (checkboxSSH.getSelection())
          capabilities |= Node.NC_IS_SSH;
 

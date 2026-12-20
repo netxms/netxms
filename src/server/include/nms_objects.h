@@ -890,6 +890,7 @@ struct NXCORE_EXPORTABLE NewNodeData
    InetAddress eipAddress;
    uint16_t modbusTcpPort;
    uint16_t modbusUnitId;
+   uint16_t bacnetPort;
    TCHAR name[MAX_OBJECT_NAME];
    uint32_t agentProxyId;
    uint32_t snmpProxyId;
@@ -4463,6 +4464,7 @@ protected:
    uint32_t m_pollCountNetconf;
    uint32_t m_pollCountEtherNetIP;
    uint32_t m_pollCountModbus;
+   uint32_t m_pollCountBACnet;
    uint32_t m_pollCountICMP;
    uint32_t m_requiredPollCount;
    uint32_t m_pollsAfterIpUpdate;
@@ -4515,6 +4517,7 @@ protected:
    time_t m_failTimeNetconf;
    time_t m_failTimeEtherNetIP;
    time_t m_failTimeModbus;
+   time_t m_failTimeBACnet;
    time_t m_recoveryTime;
    time_t m_downSince;
    time_t m_savedDownSince;
@@ -4616,6 +4619,9 @@ protected:
    uint16_t m_cipVendorCode;
    uint16_t m_modbusTcpPort;
    uint16_t m_modbusUnitId;
+   uint16_t m_bacnetPort;
+   uint32_t m_bacnetDeviceInstance;   // BACNET_WILDCARD_INSTANCE if not known yet
+   int32_t m_bacnetSystemStatus;      // System status from last status poll, -1 if not available
    time_t m_decommissionTime;
    DeviceBackupJobStatus m_lastConfigBackupJobStatus;
    time_t m_lastConfigBackupJobTime;
@@ -4694,6 +4700,7 @@ protected:
    bool confPollVnc();
    bool confPollEthernetIP(StructArray<FirmwareInfo> *firmware);
    bool confPollModbus(StructArray<FirmwareInfo> *firmware);
+   bool confPollBACnet(StructArray<FirmwareInfo> *firmware);
    DataCollectionError getCachedDhcpScopes(shared_ptr<ObjectArray<DhcpScopeInfo>> *scopes);
    DataCollectionError getDhcpScopeTable(shared_ptr<Table> *result);
    DataCollectionError getDhcpScopeMetric(const wchar_t *name, wchar_t *buffer, size_t size);
@@ -4857,6 +4864,7 @@ public:
    bool isNativeAgent() const { return is_bit_set(m_capabilities, NC_IS_NATIVE_AGENT); }
    bool isEthernetIPSupported() const { return is_bit_set(m_capabilities, NC_IS_ETHERNET_IP); }
    bool isModbusTCPSupported() const { return is_bit_set(m_capabilities, NC_IS_MODBUS_TCP); }
+   bool isBACnetSupported() const { return is_bit_set(m_capabilities, NC_IS_BACNET); }
    bool isProfiNetSupported() const { return is_bit_set(m_capabilities, NC_IS_PROFINET); }
    bool isBridge() const { return is_bit_set(m_capabilities, NC_IS_BRIDGE); }
    bool isRouter() const { return is_bit_set(m_capabilities, NC_IS_ROUTER); }
@@ -4943,6 +4951,8 @@ public:
    uint8_t getCipState() const { return m_cipState; }
    uint16_t getCipVendorCode() const { return m_cipVendorCode; }
    uint32_t getModbusProxy() const { return m_modbusProxy; }
+   uint16_t getBACnetPort() const { return m_bacnetPort; }
+   uint32_t getBACnetDeviceInstance() const { return m_bacnetDeviceInstance; }
    const char *getSyslogCodepage() const { return m_syslogCodepage; }
    const char *getSnmpCodepage() const { return m_snmpCodepage; }
    uint32_t getOSPFRouterId() const { return m_ospfRouterId; }
@@ -5089,6 +5099,7 @@ public:
    DataCollectionError getPropertyListFromSmclp(const wchar_t *target, StringList **list);
    DataCollectionError getMetricFromDeviceDriver(const TCHAR *metric, TCHAR *buffer, size_t size);
    DataCollectionError getMetricFromModbus(const TCHAR *metric, TCHAR *buffer, size_t size, uint16_t defaultUnitId = 0xFFFF);
+   DataCollectionError getMetricFromBACnet(const wchar_t *metric, wchar_t *buffer, size_t size);
    DataCollectionError getMetricFromEtherNetIP(const TCHAR *metric, TCHAR *buffer, size_t size);
 
    double getMetricFromAgentAsDouble(const TCHAR *name, double defaultValue = 0);

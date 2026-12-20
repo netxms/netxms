@@ -23,6 +23,7 @@
 #include "nxcore.h"
 #include <entity_mib.h>
 #include <ethernet_ip.h>
+#include <nxbacnet.h>
 #include <nxcore_agent_tunnel.h>
 #include <nxcore_websvc.h>
 #include <netxms_maps.h>
@@ -2623,6 +2624,16 @@ NXSL_METHOD_DEFINITION(Node, enable8021xStatusPolling)
 }
 
 /**
+ * enableBACnet(enabled) method
+ */
+NXSL_METHOD_DEFINITION(Node, enableBACnet)
+{
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, static_cast<shared_ptr<NetObj>*>(object->getData())->get()))
+   { *result = vm->createValue(false); return 0; }
+   return ChangeFlagMethod(object, argv[0], result, NF_DISABLE_BACNET, true, L"enableBACnet");
+}
+
+/**
  * enableAgent(enabled) method
  */
 NXSL_METHOD_DEFINITION(Node, enableAgent)
@@ -3380,7 +3391,7 @@ NXSL_METHOD_DEFINITION(Node, setExpectedCapabilities)
       return NXSL_ERR_NOT_INTEGER;
 
    uint64_t capabilities = argv[0]->getValueAsUInt64();
-   capabilities &= NC_IS_NATIVE_AGENT | NC_IS_SNMP | NC_IS_ETHERNET_IP | NC_IS_MODBUS_TCP | NC_IS_SSH;
+   capabilities &= NC_IS_NATIVE_AGENT | NC_IS_SNMP | NC_IS_ETHERNET_IP | NC_IS_MODBUS_TCP | NC_IS_BACNET | NC_IS_SSH;
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setExpectedCapabilities(capabilities);
    AuditObjectModification(vm, object, L"Node::setExpectedCapabilities");
    *result = vm->createValue();
@@ -3890,6 +3901,7 @@ NXSL_NodeClass::NXSL_NodeClass() : NXSL_DCTargetClass()
    NXSL_REGISTER_METHOD(Node, createSNMPTransportForAgent, -1);
    NXSL_REGISTER_METHOD(Node, enable8021xStatusPolling, 1);
    NXSL_REGISTER_METHOD(Node, enableAgent, 1);
+   NXSL_REGISTER_METHOD(Node, enableBACnet, 1);
    NXSL_REGISTER_METHOD(Node, enableDiscoveryPolling, 1);
    NXSL_REGISTER_METHOD(Node, enableEtherNetIP, 1);
    NXSL_REGISTER_METHOD(Node, enableIcmp, 1);
@@ -4020,6 +4032,17 @@ NXSL_Value *NXSL_NodeClass::getAttr(NXSL_Object *object, const NXSL_Identifier& 
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("agentVersion"))
    {
       value = vm->createValue(node->getAgentVersion());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("bacnetDeviceInstance"))
+   {
+      if (node->getBACnetDeviceInstance() != BACNET_WILDCARD_INSTANCE)
+         value = vm->createValue(node->getBACnetDeviceInstance());
+      else
+         value = vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("bacnetPort"))
+   {
+      value = vm->createValue(node->getBACnetPort());
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("bootTime"))
    {
@@ -4295,6 +4318,10 @@ NXSL_Value *NXSL_NodeClass::getAttr(NXSL_Object *object, const NXSL_Identifier& 
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("isModbusTCP"))
    {
       value = vm->createValue(node->isModbusTCPSupported());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("isBACnet"))
+   {
+      value = vm->createValue(node->isBACnetSupported());
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("isNETCONF"))
    {

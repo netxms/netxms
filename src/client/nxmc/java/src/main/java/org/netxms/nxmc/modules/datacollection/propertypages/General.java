@@ -200,6 +200,7 @@ public class General extends AbstractDCIPropertyPage
       origin.add(i18n.tr("Traffic Observer"));
       origin.add(i18n.tr("NETCONF"));
       origin.add(i18n.tr("Computed"));
+      origin.add(i18n.tr("BACnet"));
       origin.select(dco.getOrigin().getValue());
       origin.addSelectionListener(new SelectionAdapter() {
          @Override

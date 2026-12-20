@@ -5430,6 +5430,10 @@ paths:
                   allOf:
                     - $ref: '#/components/schemas/ModbusConfig'
                   description: Node and Sensor only. Modbus communication settings. Only `unitId` applies to a sensor.
+                bacnet:
+                  allOf:
+                    - $ref: '#/components/schemas/BACnetConfig'
+                  description: Node only. BACnet communication settings.
                 etherNetIp:
                   allOf:
                     - $ref: '#/components/schemas/EtherNetIpConfig'
@@ -9372,7 +9376,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed]
+            enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed, bacnet]
             description: Data origin
         - name: name
           in: query
@@ -9431,7 +9435,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed]
+            enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed, bacnet]
             description: Data origin
         - name: name
           in: query
@@ -21821,7 +21825,7 @@ components:
           description: Whether the table uses extended format (per-cell status and row metadata)
         origin:
           type: string
-          enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed]
+          enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed, bacnet]
           description: Data origin
         title:
           type: string
@@ -22251,7 +22255,7 @@ components:
               type: boolean
             origin:
               type: string
-              enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed]
+              enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed, bacnet]
             title:
               type: string
               description: Table title
@@ -23496,6 +23500,9 @@ components:
             disableModbus:
               type: boolean
               description: Disable usage of Modbus for all polls.
+            disableBACnet:
+              type: boolean
+              description: Disable usage of BACnet for all polls.
             disable8021xStatusPoll:
               type: boolean
               description: Disable 802.1x port state checking during status poll.
@@ -23780,6 +23787,25 @@ components:
           type: integer
           nullable: true
           description: (Node) ID of the node used as Modbus proxy, or 0 for default.
+    BACnetConfig:
+      type: object
+      additionalProperties: false
+      description: |
+        BACnet communication property group. Embedded as `ObjectDetails.bacnet` for nodes;
+        accepted by PATCH /v1/objects/{id} with merge-patch semantics (omitted fields are left
+        unchanged).
+      properties:
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: BACnet/IP UDP port.
+        deviceInstance:
+          type: integer
+          minimum: 0
+          maximum: 4194302
+          readOnly: true
+          description: Device instance detected by configuration poll. Absent if not detected yet.
     EtherNetIpConfig:
       type: object
       additionalProperties: false
@@ -23946,6 +23972,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/ModbusConfig'
           description: (Node/Sensor) Modbus communication settings. Only `unitId` applies to a sensor.
+        bacnet:
+          allOf:
+            - $ref: '#/components/schemas/BACnetConfig'
+          description: (Node) BACnet communication settings.
         etherNetIp:
           allOf:
             - $ref: '#/components/schemas/EtherNetIpConfig'
@@ -24656,6 +24686,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/ModbusConfig'
           description: (Node, Sensor) Modbus communication settings.
+        bacnet:
+          allOf:
+            - $ref: '#/components/schemas/BACnetConfig'
+          description: (Node) BACnet communication settings.
         etherNetIp:
           allOf:
             - $ref: '#/components/schemas/EtherNetIpConfig'
@@ -25056,6 +25090,7 @@ components:
         hasAgentLldp: { type: boolean }
         isDhcpServer: { type: boolean }
         snmpGetBulk: { type: boolean }
+        isBACnet: { type: boolean }
     NodeState:
       type: object
       description: |
@@ -25083,6 +25118,7 @@ components:
         sshUnreachable: { type: boolean }
         netconfUnreachable: { type: boolean }
         modbusUnreachable: { type: boolean }
+        bacnetUnreachable: { type: boolean }
         agentRestartPending:
           type: boolean
           description: Agent restart was requested and the server is waiting for the agent to come back; not a fault.
@@ -26787,7 +26823,7 @@ components:
           description: Human-readable DCI description
         origin:
           type: string
-          enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed]
+          enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed, bacnet]
           description: Data origin
         status:
           type: string
@@ -27203,7 +27239,7 @@ components:
           description: DCI description
         origin:
           type: string
-          enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed]
+          enum: [internal, agent, snmp, websvc, push, winperf, smclp, script, ssh, mqtt, driver, modbus, ethernetip, cloud, otlp, trafficobserver, netconf, computed, bacnet]
           description: Data origin
         dataType:
           type: string

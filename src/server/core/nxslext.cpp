@@ -2909,6 +2909,7 @@ NXSL_Value *NXSL_ServerEnv::getConstantValue(const NXSL_Identifier& name, NXSL_V
 
       // DCI data source (origin)
       NXSL_ENV_CONSTANT("DataSource::AGENT", DS_NATIVE_AGENT);
+      NXSL_ENV_CONSTANT("DataSource::BACNET", DS_BACNET);
       NXSL_ENV_CONSTANT("DataSource::CLOUD_CONNECTOR", DS_CLOUD_CONNECTOR);
       NXSL_ENV_CONSTANT("DataSource::COMPUTED", DS_COMPUTED);
       NXSL_ENV_CONSTANT("DataSource::DEVICE_DRIVER", DS_DEVICE_DRIVER);
@@ -3045,10 +3046,12 @@ NXSL_Value *NXSL_ServerEnv::getConstantValue(const NXSL_Identifier& name, NXSL_V
       NXSL_ENV_CONSTANT("NodeState::ICMPUnreachable", NSF_ICMP_UNREACHABLE);
       NXSL_ENV_CONSTANT("NodeState::SSHUnreachable", NSF_SSH_UNREACHABLE);
       NXSL_ENV_CONSTANT("NodeState::MODBUSUnreachable", NSF_MODBUS_UNREACHABLE);
+      NXSL_ENV_CONSTANT("NodeState::BACnetUnreachable", NSF_BACNET_UNREACHABLE);
 
       // Node capabilities
       NXSL_ENV_CONSTANT("NodeCapability::Agent", NC_IS_NATIVE_AGENT);
       NXSL_ENV_CONSTANT("NodeCapability::AgentIfXCounters", NC_HAS_AGENT_IFXCOUNTERS);
+      NXSL_ENV_CONSTANT("NodeCapability::BACnet", NC_IS_BACNET);
       NXSL_ENV_CONSTANT("NodeCapability::Bridge", NC_IS_BRIDGE);
       NXSL_ENV_CONSTANT("NodeCapability::CDP", NC_IS_CDP);
       NXSL_ENV_CONSTANT("NodeCapability::DeviceView", NC_DEVICE_VIEW);

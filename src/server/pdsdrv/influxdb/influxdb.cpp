@@ -250,6 +250,9 @@ bool InfluxDBStorageDriver::saveDCItemValue(DCItem *dci, Timestamp timestamp, Ti
       case DS_MODBUS:
          ds = _T("modbus");
          break;
+      case DS_BACNET:
+         ds = _T("bacnet");
+         break;
       case DS_MQTT:
          ds = _T("mqtt");
          break;
@@ -404,7 +407,7 @@ bool InfluxDBStorageDriver::saveDCItemValue(DCItem *dci, Timestamp timestamp, Ti
    // Metric name
    // If it's a MIB or Dummy metric use the Description if not use the Name
    StringBuffer name;
-   if ((dci->getDataSource() == DS_SNMP_AGENT) || (dci->getDataSource() == DS_MODBUS) ||
+   if ((dci->getDataSource() == DS_SNMP_AGENT) || (dci->getDataSource() == DS_MODBUS) || (dci->getDataSource() == DS_BACNET) ||
        ((dci->getDataSource() == DS_INTERNAL) && !_tcsnicmp(dci->getName(), _T("Dummy"), 5)))
    {
       name = NormalizeString(dci->getDescription());

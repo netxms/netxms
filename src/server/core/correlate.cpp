@@ -249,6 +249,10 @@ static void CorrelateNodeEvent(Event *event, Node *node)
                CheckAgentDown(node, event, proxyId, L"Modbus proxy");
          }
          break;
+      case EVENT_BACNET_UNREACHABLE:
+         if (node->getState() & DCSF_UNREACHABLE)
+            event->setRootId(node->getLastEventId(LAST_EVENT_NODE_DOWN));
+         break;
       case EVENT_AGENT_FAIL:
          node->setLastEventId(LAST_EVENT_AGENT_DOWN, event->getId());
          if (node->getState() & DCSF_UNREACHABLE)

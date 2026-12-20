@@ -1804,6 +1804,26 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 
 INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
 	(
+		EVENT_BACNET_UNREACHABLE, 'SYS_BACNET_UNREACHABLE', 'f3a52d3e-ab65-41e0-a97c-51be72360b8f',
+		EVENT_SEVERITY_MAJOR, 1,
+		'BACnet connectivity failed',
+		'Generated when node is not responding to BACnet requests.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   No event-specific parameters'
+	);
+
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_BACNET_OK, 'SYS_BACNET_OK', 'a5423839-5fb5-4e99-81d4-b89a7e2d0648',
+		EVENT_SEVERITY_NORMAL, 1,
+		'BACnet connectivity restored',
+		'Generated when BACnet connectivity with the node is restored.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   No event-specific parameters'
+	);
+
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
       EVENT_IF_STP_STATE_CHANGED, 'SYS_IF_STP_STATE_CHANGED', '977a5634-d0ec-44a0-a7a5-6e193ca57c38',
       EVENT_SEVERITY_NORMAL, 1,
       'Interface %<ifName> STP state changed from %<oldStateText> to %<newStateText>',

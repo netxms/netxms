@@ -38,6 +38,7 @@
 #include <netxms-editline.h>
 #include <nms_incident.h>
 #include <nxlibcurl.h>
+#include <nxbacnet.h>
 
 #ifdef _WIN32
 #include <errno.h>
@@ -240,6 +241,7 @@ uint32_t g_snmpTrapStormCountThreshold = 0;
 uint32_t g_snmpTrapStormDurationThreshold = 15;
 DB_DRIVER g_dbDriver = nullptr;
 NXCORE_EXPORTABLE ThreadPool *g_mainThreadPool = nullptr;
+NXCORE_EXPORTABLE BACnetClient g_bacnetClient;
 int16_t g_defaultAgentCacheMode = AGENT_CACHE_OFF;
 InetAddressList g_peerNodeAddrList;
 Condition g_dbPasswordReady(true);
@@ -1705,6 +1707,8 @@ bool ActivateServer()
    LoadPerfDataStorageDrivers();
    LoadWebServiceDefinitions();
    LoadNetconfQueryDefinitions();
+   if (!g_bacnetClient.start())
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_STARTUP, L"Cannot start BACnet/IP client, communication with BACnet devices will not be possible");
    InitDataCollector();
    if ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA))
       InitStorageClassMigration();
@@ -1999,6 +2003,8 @@ void NXCORE_EXPORTABLE Shutdown()
 
    ThreadSleep(1);     // Give other threads a chance to terminate in a safe way
    nxlog_debug_tag(DEBUG_TAG_SHUTDOWN, 2, _T("All threads were notified, continue with shutdown"));
+
+   g_bacnetClient.stop();
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    SaveObjects(hdb, INVALID_INDEX, true);

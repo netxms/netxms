@@ -45,9 +45,9 @@ static BACnetValue *ReadEnclosedValue(BACnetReader *reader, uint8_t tagNumber)
 }
 
 /**
- * Read property
+ * Read property with given timeout and number of retries
  */
-BACnetResult BACnetClient::readProperty(const BACnetAddress& device, const BACnetObjectId& object, uint32_t property, uint32_t index, BACnetValue **value)
+BACnetResult BACnetClient::readProperty(const BACnetAddress& device, const BACnetObjectId& object, uint32_t property, uint32_t index, BACnetValue **value, uint32_t timeout, int retries)
 {
    *value = nullptr;
 
@@ -58,7 +58,7 @@ BACnetResult BACnetClient::readProperty(const BACnetAddress& device, const BACne
       BACnetEncodeContextUnsigned(&request, 2, index);
 
    ByteStream response(1024);
-   BACnetResult result = executeConfirmedRequest(device, SERVICE_CONFIRMED_READ_PROPERTY, request, &response);
+   BACnetResult result = executeConfirmedRequest(device, SERVICE_CONFIRMED_READ_PROPERTY, request, &response, timeout, retries);
    if (!result.isSuccess())
       return result;
 
@@ -140,7 +140,7 @@ void BACnetClient::readPropertyMultipleBatch(const BACnetAddress& device, Object
    }
 
    ByteStream response(2048);
-   BACnetResult result = executeConfirmedRequest(device, SERVICE_CONFIRMED_READ_PROPERTY_MULTIPLE, request, &response);
+   BACnetResult result = executeConfirmedRequest(device, SERVICE_CONFIRMED_READ_PROPERTY_MULTIPLE, request, &response, m_timeout, m_retries);
    if (!result.isSuccess())
    {
       if (IsResponseTooLarge(result))
@@ -311,16 +311,17 @@ BACnetResult BACnetClient::readObjectList(const BACnetAddress& device, uint32_t 
 /**
  * Get device instance by reading object identifier of Device object with wildcard instance. Devices
  * that do not accept wildcard instance are identified by unicast Who-Is; I-Am from such device is
- * received only if it is sent back as unicast or the client listens on the standard port.
+ * received only if it is sent back as unicast or the client listens on the standard port. Timeout and
+ * number of retries apply to the wildcard read; Who-Is responses are awaited for the same timeout.
  */
-BACnetResult BACnetClient::identifyDevice(const BACnetAddress& device, uint32_t *instance)
+BACnetResult BACnetClient::identifyDevice(const BACnetAddress& device, uint32_t *instance, uint32_t timeout, int retries)
 {
    BACnetValue *value;
-   BACnetResult result = readProperty(device, BACnetObjectId(BACNET_OBJECT_DEVICE, BACNET_WILDCARD_INSTANCE), BACNET_PROP_OBJECT_IDENTIFIER, BACNET_NO_INDEX, &value);
+   BACnetResult result = readProperty(device, BACnetObjectId(BACNET_OBJECT_DEVICE, BACNET_WILDCARD_INSTANCE), BACNET_PROP_OBJECT_IDENTIFIER, BACNET_NO_INDEX, &value, timeout, retries);
    if ((result.status == BACnetStatus::DEVICE_ERROR) || (result.status == BACnetStatus::REJECT) || (result.status == BACnetStatus::ABORT))
    {
       nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("identifyDevice(%s): wildcard device instance not accepted, using Who-Is"), device.toString().cstr());
-      StructArray<BACnetDeviceBinding> *devices = whoIs(device, 0, BACNET_WILDCARD_INSTANCE, m_timeout);
+      StructArray<BACnetDeviceBinding> *devices = whoIs(device, 0, BACNET_WILDCARD_INSTANCE, timeout);
       for(int i = 0; i < devices->size(); i++)
       {
          const BACnetAddress& a = devices->get(i)->address;

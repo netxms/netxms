@@ -473,7 +473,7 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
 
    int origin = CodeFromText(String(json_object_get_string_utf8(arguments, "origin", "agent"), "utf-8"), g_dciOriginNames, -1);
    if (origin < 0)
-      return AIToolResult::error("Invalid origin specified. Supported: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed");
+      return AIToolResult::error("Invalid origin specified. Supported: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, bacnet, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed");
 
    int dataType = CodeFromText(String(json_object_get_string_utf8(arguments, "dataType", "string"), "utf-8"), g_dciDataTypeNames, -1);
    if (dataType < 0)
@@ -768,7 +768,7 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
    {
       int origin = CodeFromText(String(originStr, "utf-8"), g_dciOriginNames, -1);
       if (origin < 0)
-         return AIToolResult::error("Invalid origin specified. Supported: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed");
+         return AIToolResult::error("Invalid origin specified. Supported: agent, snmp, script, ssh, push, websvc, driver, mqtt, modbus, bacnet, internal, winperf, smclp, ethernetip, cloud, otlp, trafficobserver, netconf, computed");
       dci->setSource(static_cast<BYTE>(origin));
    }
 

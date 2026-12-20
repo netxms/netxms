@@ -319,6 +319,7 @@ public class ArpCacheView extends ObjectView
       cd.setEtherNetIpPort(dlg.getEtherNetIpPort());
       cd.setEtherNetIpProxyId(dlg.getEtherNetIpProxy());
       cd.setModbusTcpPort(dlg.getModbusTcpPort());
+      cd.setBACnetPort(dlg.getBACnetPort());
       cd.setModbusUnitId(dlg.getModbusUnitId());
       cd.setModbusProxyId(dlg.getModbusProxy());
       cd.setIcmpProxyId(dlg.getIcmpProxy());

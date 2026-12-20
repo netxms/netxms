@@ -195,6 +195,10 @@ public class Polling extends ObjectPropertyPage
       {
          addFlag(optionsGroup, AbstractNode.NF_DISABLE_MODBUS_TCP, i18n.tr("Disable usage of &Modbus for all polls"));
       }
+      if (pollingTarget.canHaveInterfaces())
+      {
+         addFlag(optionsGroup, AbstractNode.NF_DISABLE_BACNET, i18n.tr("Disable usage of &BACnet for all polls"));
+      }
 		addFlag(optionsGroup, AbstractNode.DCF_DISABLE_STATUS_POLL, i18n.tr("Disable s&tatus polling"));
       if (pollingTarget.canHaveInterfaces())
       {

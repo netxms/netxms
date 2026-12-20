@@ -84,6 +84,8 @@ public class DataCollectionDisplayInfo
       {
          case AGENT:
             return LocalizationHelper.getI18n(DataCollectionDisplayInfo.class).tr("NetXMS Agent");
+         case BACNET:
+            return LocalizationHelper.getI18n(DataCollectionDisplayInfo.class).tr("BACnet");
          case CLOUD_CONNECTOR:
             return LocalizationHelper.getI18n(DataCollectionDisplayInfo.class).tr("Cloud Connector");
          case COMPUTED:

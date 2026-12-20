@@ -132,6 +132,7 @@ bool SaveFirstFreeDCIId(DB_HANDLE hdb);
 #define DEBUG_TAG_DC_COLLECTOR      _T("dc.collector")
 #define DEBUG_TAG_DC_EIP            _T("dc.eip")
 #define DEBUG_TAG_DC_MODBUS         _T("dc.modbus")
+#define DEBUG_TAG_DC_BACNET         L"dc.bacnet"
 #define DEBUG_TAG_DC_NETCONF        _T("dc.netconf")
 #define DEBUG_TAG_DC_POLLER         _T("dc.poller")
 #define DEBUG_TAG_DC_RTREAD         _T("dc.rtread")
@@ -2842,6 +2843,9 @@ extern NXCORE_EXPORTABLE ThreadPool *g_mainThreadPool;
 extern NXCORE_EXPORTABLE ThreadPool *g_clientThreadPool;
 extern NXCORE_EXPORTABLE ThreadPool *g_mobileThreadPool;
 extern NXCORE_EXPORTABLE ThreadPool *g_pollerThreadPool;
+
+class BACnetClient;
+extern NXCORE_EXPORTABLE BACnetClient g_bacnetClient;
 
 extern wchar_t g_startupSqlScriptPath[];
 extern wchar_t g_dbSessionSetupSqlScriptPath[];

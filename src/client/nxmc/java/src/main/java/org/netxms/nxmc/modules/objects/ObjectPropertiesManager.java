@@ -40,6 +40,7 @@ import org.netxms.nxmc.modules.objects.propertypages.AutoBind;
 import org.netxms.nxmc.modules.objects.propertypages.CoolingZoneProperties;
 import org.netxms.nxmc.modules.objects.propertypages.FacilityProperties;
 import org.netxms.nxmc.modules.objects.propertypages.PowerDomainProperties;
+import org.netxms.nxmc.modules.objects.propertypages.BACnet;
 import org.netxms.nxmc.modules.objects.propertypages.ClusterNetworks;
 import org.netxms.nxmc.modules.objects.propertypages.ClusterResources;
 import org.netxms.nxmc.modules.objects.propertypages.Comments;
@@ -116,6 +117,7 @@ public class ObjectPropertiesManager
       pageClasses.add(AutoBind.class);
       pageClasses.add(ObjectAutoBind.class);
       pageClasses.add(DCIAutoBind.class);
+      pageClasses.add(BACnet.class);
       pageClasses.add(ClusterNetworks.class);
       pageClasses.add(ClusterResources.class);
       pageClasses.add(Comments.class);

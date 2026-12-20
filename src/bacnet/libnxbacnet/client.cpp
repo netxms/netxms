@@ -546,10 +546,10 @@ void BACnetClient::sendAbort(const BACnetAddress& destination, uint8_t invokeId,
 }
 
 /**
- * Execute confirmed request and wait for response. On success response contains service data
- * of Complex-ACK (empty for Simple-ACK).
+ * Execute confirmed request and wait for response. Request is retransmitted given number of times if there is no
+ * response within timeout. On success response contains service data of Complex-ACK (empty for Simple-ACK).
  */
-BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destination, uint8_t service, const ByteStream& request, ByteStream *response)
+BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destination, uint8_t service, const ByteStream& request, ByteStream *response, uint32_t timeout, int retries)
 {
    if (m_socket == INVALID_SOCKET)
       return BACnetResult(BACnetStatus::COMM_FAILURE);
@@ -602,7 +602,7 @@ BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destinat
    bool sent = sendPDU(destination, npdu);
    while(sent)
    {
-      if (t->completed.wait(m_timeout))
+      if (t->completed.wait(timeout))
       {
          done = true;
          break;
@@ -611,7 +611,7 @@ BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destinat
       m_mutex.lock();
       done = t->done;
       bool segmented = t->segmented;
-      bool receiving = segmented && (GetMonotonicClockTime() - t->lastActivity < static_cast<int64_t>(m_timeout));
+      bool receiving = segmented && (GetMonotonicClockTime() - t->lastActivity < static_cast<int64_t>(timeout));
       m_mutex.unlock();
 
       if (done)
@@ -624,7 +624,7 @@ BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destinat
          sendAbort(destination, t->invokeId, 10);   // tsm-timeout
          break;
       }
-      if (++retransmissions > m_retries)
+      if (++retransmissions > retries)
          break;
       sent = sendPDU(destination, npdu);
    }

@@ -54,6 +54,7 @@ public class NXCObjectCreationData
    public static int CF_DISABLE_SSH          = 0x0200;
    public static int CF_DISABLE_MODBUS_TCP   = 0x0400;
    public static int CF_DISABLE_VNC          = 0x0800;
+   public static int CF_DISABLE_BACNET       = 0x1000;
 
 	private int objectClass;
 	private String name;
@@ -68,6 +69,7 @@ public class NXCObjectCreationData
    private InetAddress etherNetIpAddress;
    private int modbusTcpPort;
    private short modbusUnitId;
+   private int bacnetPort;
    private int sshPort;
    private int vncPort;
 	private InetAddressEx ipAddress;
@@ -166,6 +168,7 @@ public class NXCObjectCreationData
       etherNetIpPort = 44818;
       modbusTcpPort = 502;
       modbusUnitId = 1;
+      bacnetPort = 47808;
       sshPort = 22;
       vncPort = 5900;
 		comments = null;
@@ -247,6 +250,8 @@ public class NXCObjectCreationData
          modbusTcpPort = data.getModbusTcpPort();
       if (data.getModbusUnitId() != null)
          modbusUnitId = data.getModbusUnitId();
+      if (data.getBACnetPort() != null)
+         bacnetPort = data.getBACnetPort();
       if (data.getSshPort() != null)
          sshPort = data.getSshPort();
       if (data.getVncPort() != null)
@@ -1278,6 +1283,26 @@ public class NXCObjectCreationData
    public void setModbusProxyId(long modbusProxyId)
    {
       this.modbusProxyId = modbusProxyId;
+   }
+
+   /**
+    * Get BACnet/IP UDP port.
+    *
+    * @return BACnet/IP UDP port
+    */
+   public int getBACnetPort()
+   {
+      return bacnetPort;
+   }
+
+   /**
+    * Set BACnet/IP UDP port.
+    *
+    * @param bacnetPort BACnet/IP UDP port
+    */
+   public void setBACnetPort(int bacnetPort)
+   {
+      this.bacnetPort = bacnetPort;
    }
 
    /**

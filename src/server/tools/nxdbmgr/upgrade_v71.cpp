@@ -24,6 +24,37 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.50 to 71.51
+ */
+static bool H_UpgradeFromV50()
+{
+   CHK_EXEC(SQLBatch(
+      L"ALTER TABLE nodes ADD bacnet_port integer\n"
+      L"ALTER TABLE nodes ADD bacnet_device_instance integer\n"
+      L"UPDATE nodes SET bacnet_port=47808,bacnet_device_instance=4194303\n"
+      L"<END>"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"nodes", L"bacnet_port"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"nodes", L"bacnet_device_instance"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_BACNET_UNREACHABLE, L"SYS_BACNET_UNREACHABLE",
+            EVENT_SEVERITY_MAJOR, EF_LOG, L"f3a52d3e-ab65-41e0-a97c-51be72360b8f",
+            L"BACnet connectivity failed",
+            L"Generated when node is not responding to BACnet requests.\r\n"
+            L"Parameters:\r\n"
+            L"   No event-specific parameters"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_BACNET_OK, L"SYS_BACNET_OK",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"a5423839-5fb5-4e99-81d4-b89a7e2d0648",
+            L"BACnet connectivity restored",
+            L"Generated when BACnet connectivity with the node is restored.\r\n"
+            L"Parameters:\r\n"
+            L"   No event-specific parameters"));
+
+   CHK_EXEC(SetMinorSchemaVersion(51));
+   return true;
+}
+
+/**
  * Upgrade from 71.49 to 71.50
  */
 static bool H_UpgradeFromV49()
@@ -1566,6 +1597,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 50, 71, 51, H_UpgradeFromV50 },
    { 49, 71, 50, H_UpgradeFromV49 },
    { 48, 71, 49, H_UpgradeFromV48 },
    { 47, 71, 48, H_UpgradeFromV47 },

@@ -46,6 +46,7 @@ libnxcore_la_LDFLAGS = -version-info $(NETXMS_LIBRARY_VERSION) @MQTT_LDFLAGS@ @L
 libnxcore_la_LIBADD = \
 	../libnxsrv/libnxsrv.la \
 	../../snmp/libnxsnmp/libnxsnmp.la \
+	../../bacnet/libnxbacnet/libnxbacnet.la \
 	../../ethernetip/libethernetip/libethernetip.la \
 	../../libnxnetconf/libnxnetconf.la \
 	../../libnxlp/libnxlp.la \

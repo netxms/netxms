@@ -7660,6 +7660,7 @@ public class NXCSession
                msg.setField(NXCPCodes.VID_ETHERNET_IP_ADDRESS, data.getEtherNetIpAddress());
             msg.setFieldInt16(NXCPCodes.VID_MODBUS_TCP_PORT, data.getModbusTcpPort());
             msg.setFieldInt16(NXCPCodes.VID_MODBUS_UNIT_ID, data.getModbusUnitId());
+            msg.setFieldInt16(NXCPCodes.VID_BACNET_PORT, data.getBACnetPort());
             msg.setFieldInt32(NXCPCodes.VID_CREATION_FLAGS, data.getCreationFlags());
             msg.setFieldUInt32(NXCPCodes.VID_AGENT_PROXY, data.getAgentProxyId());
             msg.setFieldUInt32(NXCPCodes.VID_SNMP_PROXY, data.getSnmpProxyId());
@@ -8694,6 +8695,11 @@ public class NXCSession
       if (data.getModbusProxy() != null)
       {
          msg.setFieldInt32(NXCPCodes.VID_MODBUS_PROXY, data.getModbusProxy().intValue());
+      }
+
+      if (data.getBACnetPort() != null)
+      {
+         msg.setFieldInt16(NXCPCodes.VID_BACNET_PORT, data.getBACnetPort());
       }
 
       if (data.getCertificateMappingData() != null || data.getCertificateMappingMethod() != null)

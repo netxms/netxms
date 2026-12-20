@@ -71,7 +71,7 @@ CodeLookupElement g_dciOriginNames[] =
    { DS_WEB_SERVICE, L"websvc" }, { DS_PUSH_AGENT, L"push" }, { DS_WINPERF, L"winperf" },
    { DS_SMCLP, L"smclp" }, { DS_SCRIPT, L"script" }, { DS_SSH, L"ssh" }, { DS_MQTT, L"mqtt" },
    { DS_DEVICE_DRIVER, L"driver" }, { DS_MODBUS, L"modbus" }, { DS_ETHERNET_IP, L"ethernetip" },
-   { DS_CLOUD_CONNECTOR, L"cloud" }, { DS_OTLP, L"otlp" }, { DS_TRAFFIC_OBSERVER, L"trafficobserver" }, { DS_NETCONF, L"netconf" }, { DS_COMPUTED, L"computed" }, { 0, nullptr }
+   { DS_CLOUD_CONNECTOR, L"cloud" }, { DS_OTLP, L"otlp" }, { DS_TRAFFIC_OBSERVER, L"trafficobserver" }, { DS_NETCONF, L"netconf" }, { DS_COMPUTED, L"computed" }, { DS_BACNET, L"bacnet" }, { 0, nullptr }
 };
 CodeLookupElement g_dciStatusNames[] =
 {
@@ -793,7 +793,7 @@ void DCObject::setStatus(int status, bool generateEvent, bool userChange)
                L"iLO", L"Script", L"SSH", L"MQTT",
                L"Device Driver", L"Modbus", L"EtherNet/IP",
                L"Cloud Connector", L"OTLP", L"Traffic Observer",
-               L"NETCONF", L"Computed"
+               L"NETCONF", L"Computed", L"BACnet"
             };
             EventBuilder(eventCode[status], owner->getId())
                .dci(m_id)

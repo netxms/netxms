@@ -1931,6 +1931,8 @@ __PACK_END__
 #define VID_FORCE_IMPORT            ((uint32_t)1114)
 #define VID_AUTH_TOKEN_SCOPE        ((uint32_t)1115)
 #define VID_RETENTION_POLICY_ID     ((uint32_t)1116)
+#define VID_BACNET_PORT             ((uint32_t)1117)
+#define VID_BACNET_DEVICE_INSTANCE  ((uint32_t)1118)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)

@@ -16,6 +16,7 @@ test_server_LDADD = \
 	@top_srcdir@/src/server/core/libnxcore.la \
 	@top_srcdir@/src/server/libnxsrv/libnxsrv.la \
 	@top_srcdir@/src/snmp/libnxsnmp/libnxsnmp.la \
+	@top_srcdir@/src/bacnet/libnxbacnet/libnxbacnet.la \
 	@top_srcdir@/src/ethernetip/libethernetip/libethernetip.la \
 	@top_srcdir@/src/libnxsl/libnxsl.la \
 	@top_srcdir@/src/libnxlp/libnxlp.la \

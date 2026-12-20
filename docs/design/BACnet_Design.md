@@ -111,15 +111,18 @@ Diagnostic tool, the first thing testable against real devices. Subcommands: `wh
 
 | Item | Value |
 |------|-------|
-| DB columns (`nodes`) | `bacnet_proxy`, `bacnet_port` (default 47808), `bacnet_device_instance` (empty = bind with wildcard read) |
+| DB columns (`nodes`) | `bacnet_port` (default 47808), `bacnet_device_instance` (4194303 = not detected yet); `bacnet_proxy` is added with the agent proxy (increment 3) |
 | Capability | `NC_IS_BACNET` |
 | Node flag | `NF_DISABLE_BACNET` |
 | State flag | `NSF_BACNET_UNREACHABLE` |
 | Events | `SYS_BACNET_UNREACHABLE`, `SYS_BACNET_OK` |
-| Proxy selection | `Node::getEffectiveBACnetProxy(ProxySelection)` — node proxy, then zone proxy, primary/backup, as for Modbus |
+| Proxy selection (increment 3) | `Node::getEffectiveBACnetProxy(ProxySelection)` — node proxy, then zone proxy, primary/backup, as for Modbus |
 
-Proxy data collection configuration sent to proxy agents gets a BACnet section, so agent cache mode
-(offline collection) works as for Modbus.
+Device instance is detected by configuration poll and is not set by user; it is shown read-only in
+the console and in WebAPI (`bacnet.deviceInstance`, absent while not detected).
+
+Proxy data collection configuration sent to proxy agents gets a BACnet section (increment 3), so
+agent cache mode (offline collection) works as for Modbus.
 
 ### 3.2 Data collection origin `DS_BACNET` (18)
 
@@ -133,7 +136,9 @@ Metric syntax:
   `DEV`, ...), standard name (`analog-input`), or number for proprietary types.
 - `property`: standard name (`present-value`, `status-flags`, `units`, `reliability`,
   `out-of-service`, `object-name`, ...) or number; default `present-value`.
-- `device:` overrides the node's default device instance.
+- `device:` names another device than the node's own. Its address is resolved by Who-Is for that
+  instance sent through the node as a BACnet router (global broadcast network) and cached; the
+  binding is dropped when a request to it times out.
 
 Examples: `AI:3`, `AV:12.units`, `1201:BI:7.status-flags`, `DEV:1201.object-list[0]`.
 
@@ -162,19 +167,26 @@ DCIs with `DS_BACNET` are skipped while the node is `NSF_BACNET_UNREACHABLE`, as
 
 ### 3.3 Configuration poll
 
-If the node has no `NC_IS_BACNET` and `NF_DISABLE_BACNET` is not set: wildcard ReadProperty of the
-Device object `object-identifier` to IP:port, directly or through the effective proxy. On success:
+Unless `NF_DISABLE_BACNET` is set or the port is in the port stop list: device identification
+(wildcard ReadProperty of the Device object `object-identifier`, unicast Who-Is fallback). Nodes not
+yet known as BACnet devices are probed with a single attempt and a 2 second timeout, so a silent
+node adds at most that to its configuration poll; known BACnet devices get the full retry count.
+On success:
 
 - set `NC_IS_BACNET`, store device instance;
-- `readDeviceInfo`: vendor-name, model-name, firmware-revision → node hardware vendor, product,
-  firmware fields (as Modbus device identification does); object-name, location, description →
-  custom attributes `bacnet.objectName`, `bacnet.location`, `bacnet.description`.
+- `readDeviceInfo`: vendor-name, model-name, application-software-version, serial-number → node
+  vendor, product name, product version, serial number, only when the node has neither agent nor
+  SNMP (those sources are more detailed and would alternate with BACnet values); firmware-revision
+  → main firmware when no other identity protocol reported it; object-name, location, description
+  → custom attributes `bacnet.objectName`, `bacnet.location`, `bacnet.description`.
 
 ### 3.4 Status poll
 
 ReadProperty of `system-status` on the Device object, with the required-polls hysteresis used by the
-Modbus check, posting `SYS_BACNET_UNREACHABLE` / `SYS_BACNET_OK`. The value is exposed as internal
-metric `BACnet.SystemStatus`; `non-operational` does not count as unreachable.
+Modbus check, posting `SYS_BACNET_UNREACHABLE` / `SYS_BACNET_OK`. Any response, including Error,
+Reject or Abort, counts as reachable. The value is exposed as internal metric `BACnet.SystemStatus`;
+`non-operational` does not count as unreachable. A reachable BACnet device keeps the node out of
+"unreachable" state (like SNMP; there is no TCP port to ping).
 
 ### 3.5 Discovery
 
@@ -217,8 +229,9 @@ New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `obj
 
 ## 5. Other Surfaces
 
-- **NXSL:** Node `isBACnet`, `bacnetPort`, `bacnetDeviceInstance`, `bacnetProxyId`; Sensor
-  `bacnetDeviceInstance`.
+- **NXSL:** Node `isBACnet`, `bacnetPort`, `bacnetDeviceInstance` (null while not detected),
+  `bacnetProxyId` (increment 3), method `enableBACnet(enabled)`; constants `DataSource::BACNET`,
+  `NodeCapability::BACnet`, `NodeState::BACnetUnreachable`; Sensor `bacnetDeviceInstance`.
 - **WebAPI:** `bacnet` group in node and sensor documents, same shape as `modbus`.
 - **Origin name tables:** AI tools (`aitools/datacoll.cpp`, `aitools/objects.cpp`,
   `aitools/operational.cpp`), InfluxDB and ClickHouse drivers, OTLP metric export, object timeline,
@@ -226,8 +239,10 @@ New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `obj
 - **Java client:** `DataOrigin.BACNET`; `AbstractNode` / `Sensor` fields;
   `NXCObjectCreationData` / `NXCObjectModificationData`; `NetworkScanResult`; new VIDs in
   `NXCPCodes.java`.
-- **Console (SWT and RWT):** DCI editor origin; "BACnet" node property page (port, device instance,
-  proxy, disable flag) and create-node dialog fields; sensor wizard device instance field;
+- **Console (SWT and RWT):** DCI editor origin; "BACnet" node property page (port, read-only device
+  instance, proxy from increment 3); disable flag on the Polling page with the other protocols and in
+  the create-node dialog with the port; expected capability; capability and BACnet status in object
+  overview; sensor wizard device instance field;
   capability in object overview; scan probe checkbox; stage 3 "Select..." object browser dialog in
   the DCI editor.
 

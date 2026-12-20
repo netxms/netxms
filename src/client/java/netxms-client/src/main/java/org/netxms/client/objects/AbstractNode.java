@@ -102,6 +102,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    public static final long NC_HAS_TLS_TUNNEL         = 0x8000000000L;
    public static final long NC_IS_DHCP_SERVER         = 0x10000000000L;
    public static final long NC_SNMP_GETBULK           = 0x20000000000L;
+   public static final long NC_IS_BACNET              = 0x40000000000L;
 
 	// Node flags
    public static final int NF_DISABLE_NETCONF           = 0x00002000;
@@ -116,11 +117,15 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    public static final int NF_DISABLE_ROUTE_POLL        = 0x00800000;
    public static final int NF_AGENT_OVER_TUNNEL_ONLY    = 0x01000000;
    public static final int NF_SNMP_SETTINGS_LOCKED      = 0x02000000;
+   public static final int NF_DISABLE_BACNET            = 0x04000000;
    public static final int NF_DISABLE_ETHERNET_IP       = 0x08000000;
    public static final int NF_DISABLE_PERF_COUNT        = 0x10000000;
    public static final int NF_DISABLE_8021X_STATUS_POLL = 0x20000000;
    public static final int NF_DISABLE_SSH               = 0x40000000;
    public static final int NF_DISABLE_MODBUS_TCP        = 0x80000000;
+
+   // Device instance value meaning "not known" (BACnet wildcard instance)
+   private static final long BACNET_UNKNOWN_DEVICE_INSTANCE = 4194303;
 
 	// Node state flags
 	public static final int NSF_AGENT_UNREACHABLE        = 0x00010000;
@@ -131,6 +136,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
 	public static final int NSF_ICMP_UNREACHABLE         = 0x00200000;
 	public static final int NSF_SSH_UNREACHABLE          = 0x00400000;
 	public static final int NSF_MODBUS_UNREACHABLE       = 0x00800000;
+   public static final int NSF_BACNET_UNREACHABLE       = 0x01000000;
 	public static final int NSF_AGENT_RESTART_PENDING    = 0x02000000;
 	public static final int NSF_NETCONF_UNREACHABLE      = 0x04000000;
 
@@ -240,6 +246,8 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    protected int modbusUnitId;
    protected int modbusTcpPort;
    protected long modbusProxyId;
+   protected int bacnetPort;
+   protected long bacnetDeviceInstance;
    protected CertificateMappingMethod agentCertificateMappingMethod;
    protected String agentCertificateMappingData;
    protected String agentCertificateSubject;
@@ -390,6 +398,8 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
       modbusUnitId = msg.getFieldAsInt32(NXCPCodes.VID_MODBUS_UNIT_ID);
       modbusTcpPort = msg.getFieldAsInt32(NXCPCodes.VID_MODBUS_TCP_PORT);
       modbusProxyId = msg.getFieldAsInt64(NXCPCodes.VID_MODBUS_PROXY);
+      bacnetPort = msg.getFieldAsInt32(NXCPCodes.VID_BACNET_PORT);
+      bacnetDeviceInstance = msg.getFieldAsInt64(NXCPCodes.VID_BACNET_DEVICE_INSTANCE);
       agentCertificateMappingMethod = CertificateMappingMethod.getByValue(msg.getFieldAsInt32(NXCPCodes.VID_CERT_MAPPING_METHOD));
       agentCertificateMappingData = msg.getFieldAsString(NXCPCodes.VID_CERT_MAPPING_DATA);
       agentCertificateSubject = msg.getFieldAsString(NXCPCodes.VID_AGENT_CERT_SUBJECT);
@@ -1375,6 +1385,36 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    public long getModbusProxyId()
    {
       return modbusProxyId;
+   }
+
+   /**
+    * Get BACnet/IP UDP port.
+    *
+    * @return BACnet/IP UDP port
+    */
+   public int getBACnetPort()
+   {
+      return bacnetPort;
+   }
+
+   /**
+    * Get BACnet device instance detected by configuration poll.
+    *
+    * @return BACnet device instance or -1 if not detected yet
+    */
+   public long getBACnetDeviceInstance()
+   {
+      return (bacnetDeviceInstance == BACNET_UNKNOWN_DEVICE_INSTANCE) ? -1 : bacnetDeviceInstance;
+   }
+
+   /**
+    * Check if node responds to BACnet requests.
+    *
+    * @return true if node responds to BACnet requests
+    */
+   public boolean isBACnet()
+   {
+      return (capabilities & NC_IS_BACNET) != 0;
    }
 
    /**

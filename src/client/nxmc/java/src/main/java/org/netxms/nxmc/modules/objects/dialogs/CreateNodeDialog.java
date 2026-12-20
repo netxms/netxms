@@ -59,6 +59,7 @@ public class CreateNodeDialog extends Dialog
    private Spinner etherNetIpPortField;
    private Spinner modbusTcpPortField;
    private Spinner modbusUnitIdField;
+   private Spinner bacnetPortField;
    private Spinner sshPortField;
 	private LabeledText sshLoginField;
    private LabeledText sshPasswordField;
@@ -70,6 +71,7 @@ public class CreateNodeDialog extends Dialog
    private Button checkDisableSSH;
    private Button checkDisableEtherNetIP;
    private Button checkDisableModbusTCP;
+   private Button checkDisableBACnet;
 	private Button checkDisablePing;
 	private Button checkCreateAnother;
 	private Button checkNodeWithoutIP;
@@ -103,6 +105,7 @@ public class CreateNodeDialog extends Dialog
    private int etherNetIpPort = 44818;
    private int modbusTcpPort = 502;
    private short modbusUnitId = 1;
+   private int bacnetPort = 47808;
    private int sshPort = 22;
 	private String sshLogin = "";
 	private String sshPassword; 
@@ -136,6 +139,7 @@ public class CreateNodeDialog extends Dialog
          etherNetIpPort = prev.etherNetIpPort;
          modbusTcpPort = prev.modbusTcpPort;
          modbusUnitId = prev.modbusUnitId;
+         bacnetPort = prev.bacnetPort;
          showAgain = prev.showAgain;
 		}
 	}
@@ -242,6 +246,9 @@ public class CreateNodeDialog extends Dialog
       modbusUnitIdField = WidgetHelper.createLabeledSpinner(dialogArea, SWT.BORDER, i18n.tr("Modbus unit ID"), 0, 255, WidgetHelper.DEFAULT_LAYOUT_DATA);
       modbusUnitIdField.setSelection(modbusUnitId);
 
+      bacnetPortField = WidgetHelper.createLabeledSpinner(dialogArea, SWT.BORDER, i18n.tr("BACnet port"), 1, 65535, WidgetHelper.DEFAULT_LAYOUT_DATA);
+      bacnetPortField.setSelection(bacnetPort);
+
       sshPortField = WidgetHelper.createLabeledSpinner(dialogArea, SWT.BORDER, i18n.tr("SSH port"), 1, 65535, WidgetHelper.DEFAULT_LAYOUT_DATA);
       sshPortField.setSelection(sshPort);
 
@@ -344,6 +351,10 @@ public class CreateNodeDialog extends Dialog
       checkDisableModbusTCP = new Button(optionsGroup, SWT.CHECK);
       checkDisableModbusTCP.setText(i18n.tr("Disable usage of &Modbus TCP for all polls"));
       checkDisableModbusTCP.setSelection((creationFlags & NXCObjectCreationData.CF_DISABLE_MODBUS_TCP) != 0);
+
+      checkDisableBACnet = new Button(optionsGroup, SWT.CHECK);
+      checkDisableBACnet.setText(i18n.tr("Disable usage of &BACnet for all polls"));
+      checkDisableBACnet.setSelection((creationFlags & NXCObjectCreationData.CF_DISABLE_BACNET) != 0);
 
       checkDisableAutomaticSNMPConfig = new Button(optionsGroup, SWT.CHECK);
       checkDisableAutomaticSNMPConfig.setText(i18n.tr("&Prevent automatic SNMP configuration changes"));
@@ -512,6 +523,8 @@ public class CreateNodeDialog extends Dialog
          creationFlags |= NXCObjectCreationData.CF_DISABLE_ETHERNET_IP;
       if (checkDisableModbusTCP.getSelection())
          creationFlags |= NXCObjectCreationData.CF_DISABLE_MODBUS_TCP;
+      if (checkDisableBACnet.getSelection())
+         creationFlags |= NXCObjectCreationData.CF_DISABLE_BACNET;
       if (checkDisableAutomaticSNMPConfig.getSelection())
          creationFlags |= NXCObjectCreationData.CF_SNMP_SETTINGS_LOCKED;
       if (checkRemoteManagementNode.getSelection())
@@ -523,6 +536,7 @@ public class CreateNodeDialog extends Dialog
       etherNetIpPort = etherNetIpPortField.getSelection();
       modbusTcpPort = modbusTcpPortField.getSelection();
       modbusUnitId = (short)modbusUnitIdField.getSelection();
+      bacnetPort = bacnetPortField.getSelection();
       sshPort = sshPortField.getSelection();
 
 		sshLogin = sshLoginField.getText().trim();
@@ -723,6 +737,14 @@ public class CreateNodeDialog extends Dialog
    public short getModbusUnitId()
    {
       return modbusUnitId;
+   }
+
+   /**
+    * @return BACnet/IP UDP port
+    */
+   public int getBACnetPort()
+   {
+      return bacnetPort;
    }
 
    /**

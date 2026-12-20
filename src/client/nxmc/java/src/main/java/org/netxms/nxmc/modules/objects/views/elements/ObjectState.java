@@ -172,6 +172,10 @@ public class ObjectState extends TableElement
             {
                addPair(i18n.tr("SSH status"), (node.getStateFlags() & Node.NSF_SSH_UNREACHABLE) != 0 ? i18n.tr("Unreachable") : i18n.tr("Responding"));
             }
+            if (node.isBACnet())
+            {
+               addPair(i18n.tr("BACnet status"), (node.getStateFlags() & AbstractNode.NSF_BACNET_UNREACHABLE) != 0 ? i18n.tr("Unreachable") : i18n.tr("Responding"));
+            }
             if ((node.getStateFlags() & (AbstractNode.DCSF_NETWORK_PATH_PROBLEM | AbstractNode.DCSF_UNREACHABLE)) == (AbstractNode.DCSF_NETWORK_PATH_PROBLEM | AbstractNode.DCSF_UNREACHABLE))
             {
                NetworkPathCheckResult pathCheckResult = node.getNetworkPathCheckResult();

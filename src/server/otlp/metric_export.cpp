@@ -379,8 +379,8 @@ bool OtlpMetricExportDriver::saveDCItemValue(DCItem *dci, Timestamp timestamp, T
    }
 
    // Metric name - for sources where the native name is an address rather than a meaningful
-   // name (SNMP OID, Modbus register) use DCI description instead (same convention as ClickHouse driver)
-   if ((dci->getDataSource() == DS_SNMP_AGENT) || (dci->getDataSource() == DS_MODBUS) ||
+   // name (SNMP OID, Modbus register, BACnet object reference) use DCI description instead (same convention as ClickHouse driver)
+   if ((dci->getDataSource() == DS_SNMP_AGENT) || (dci->getDataSource() == DS_MODBUS) || (dci->getDataSource() == DS_BACNET) ||
        ((dci->getDataSource() == DS_INTERNAL) && !wcsnicmp(dci->getName(), L"Dummy", 5)))
    {
       rec.name = WideToUtf8(dci->getDescription());

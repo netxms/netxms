@@ -122,6 +122,7 @@ static inline json_t *CreateObjectSummary(const NetObj& object)
       json_object_set_new(state, "icmpUnreachable", json_boolean(stateFlags & NSF_ICMP_UNREACHABLE));
       json_object_set_new(state, "sshUnreachable", json_boolean(stateFlags & NSF_SSH_UNREACHABLE));
       json_object_set_new(state, "modbusUnreachable", json_boolean(stateFlags & NSF_MODBUS_UNREACHABLE));
+      json_object_set_new(state, "bacnetUnreachable", json_boolean(stateFlags & NSF_BACNET_UNREACHABLE));
       json_object_set_new(state, "unreachable", json_boolean(stateFlags & DCSF_UNREACHABLE));
       json_object_set_new(state, "networkPathProblem", json_boolean(stateFlags & DCSF_NETWORK_PATH_PROBLEM));
       json_object_set_new(jsonObject, "state", state);

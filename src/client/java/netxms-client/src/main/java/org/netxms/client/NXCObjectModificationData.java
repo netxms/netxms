@@ -206,6 +206,7 @@ public class NXCObjectModificationData
    private Integer modbusTcpPort;
    private Short modbusUnitId;
    private Long modbusProxy;
+   private Integer bacnetPort;
    private CertificateMappingMethod certificateMappingMethod;
    private String certificateMappingData;
    private AgentTlsMode agentTlsMode;
@@ -2492,6 +2493,26 @@ public class NXCObjectModificationData
    public void setModbusProxy(Long modbusProxy)
    {
       this.modbusProxy = modbusProxy;
+   }
+
+   /**
+    * Get BACnet/IP UDP port.
+    *
+    * @return BACnet/IP UDP port or null if not changed
+    */
+   public Integer getBACnetPort()
+   {
+      return bacnetPort;
+   }
+
+   /**
+    * Set BACnet/IP UDP port.
+    *
+    * @param bacnetPort new BACnet/IP UDP port
+    */
+   public void setBACnetPort(Integer bacnetPort)
+   {
+      this.bacnetPort = bacnetPort;
    }
 
    /**

@@ -77,11 +77,11 @@ static const char *BuildNodeStateReason(const Node& node, char *buffer, size_t s
       parts.append(_T("unreachable"));
 
    const TCHAR *flagNames[] = {
-      _T("agent"), _T("SNMP"), _T("ICMP"), _T("SSH"), _T("EtherNet/IP"), _T("Modbus")
+      _T("agent"), _T("SNMP"), _T("ICMP"), _T("SSH"), _T("EtherNet/IP"), _T("Modbus"), _T("BACnet")
    };
    uint32_t flagBits[] = {
       NSF_AGENT_UNREACHABLE, NSF_SNMP_UNREACHABLE, NSF_ICMP_UNREACHABLE,
-      NSF_SSH_UNREACHABLE, NSF_ETHERNET_IP_UNREACHABLE, NSF_MODBUS_UNREACHABLE
+      NSF_SSH_UNREACHABLE, NSF_ETHERNET_IP_UNREACHABLE, NSF_MODBUS_UNREACHABLE, NSF_BACNET_UNREACHABLE
    };
    StringBuffer unreachable;
    for(size_t i = 0; i < sizeof(flagBits) / sizeof(flagBits[0]); i++)

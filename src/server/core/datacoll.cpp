@@ -200,6 +200,16 @@ void GetItemData(DataCollectionTarget *dcTarget, const DCItem& dci, wchar_t *buf
                *error = DCE_NOT_SUPPORTED;
             }
             break;
+         case DS_BACNET:
+            if (dcTarget->getObjectClass() == OBJECT_NODE)
+            {
+               *error = static_cast<Node*>(dcTarget)->getMetricFromBACnet(dci.getName(), buffer, MAX_RESULT_LENGTH);
+            }
+            else
+            {
+               *error = DCE_NOT_SUPPORTED;
+            }
+            break;
          case DS_MQTT:
             if (dcTarget->getObjectClass() == OBJECT_NODE)
             {

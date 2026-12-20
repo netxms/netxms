@@ -316,6 +316,9 @@ bool ClickHouseStorageDriver::saveDCItemValue(DCItem *dci, Timestamp timestamp, 
       case DS_MODBUS:
          record.dataSource = "modbus";
          break;
+      case DS_BACNET:
+         record.dataSource = "bacnet";
+         break;
       case DS_MQTT:
          record.dataSource = "mqtt";
          break;
@@ -467,7 +470,7 @@ bool ClickHouseStorageDriver::saveDCItemValue(DCItem *dci, Timestamp timestamp, 
    }
 
    // Set metric name
-   if ((dci->getDataSource() == DS_SNMP_AGENT) || (dci->getDataSource() == DS_MODBUS) ||
+   if ((dci->getDataSource() == DS_SNMP_AGENT) || (dci->getDataSource() == DS_MODBUS) || (dci->getDataSource() == DS_BACNET) ||
        ((dci->getDataSource() == DS_INTERNAL) && !_tcsnicmp(dci->getName(), _T("Dummy"), 5)))
    {
       record.name = WideStringToUtf8(dci->getDescription());
