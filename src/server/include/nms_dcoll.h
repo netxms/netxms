@@ -294,6 +294,17 @@ enum class DCObjectStorageClass
 };
 
 /**
+ * Number of DCObject storage classes (values of DCObjectStorageClass are 0 .. DC_STORAGE_CLASS_COUNT - 1)
+ */
+#define DC_STORAGE_CLASS_COUNT   6
+
+/**
+ * Storage class migration support (TimescaleDB with single table for collected data only)
+ */
+bool IsStorageClassMigrationPending(uint32_t dciId);
+bool DeleteTSDBSample(DB_HANDLE hdb, uint32_t dciId, char dciType, DCObjectStorageClass storageClass, Timestamp timestamp);
+
+/**
  * Data collection object poll schedule types
  */
 enum DCObjectPollingScheduleType
@@ -445,7 +456,7 @@ protected:
    DCObject(const shared_ptr<DataCollectionOwner>& owner);
    DCObject(uint32_t id, const TCHAR *name, int source, BYTE scheduleType, const TCHAR *pollingInterval,
          BYTE retentionType, const TCHAR *retentionTime, const shared_ptr<DataCollectionOwner>& owner,
-         const TCHAR *description = nullptr, const TCHAR *systemTag = nullptr);
+         const TCHAR *description = nullptr, const TCHAR *systemTag = nullptr, uint32_t retentionPolicyId = DEFAULT_RETENTION_POLICY_ID);
 	DCObject(ConfigEntry *config, const shared_ptr<DataCollectionOwner>& owner, bool nxslV5, ImportContext *context = nullptr);
 	DCObject(json_t *json, const shared_ptr<DataCollectionOwner>& owner, ImportContext *context = nullptr);
    DCObject(const DCObject *src, bool shadowCopy);
@@ -524,6 +535,7 @@ public:
       return ((m_retentionType == DC_RETENTION_CUSTOM) || ((m_retentionType == DC_RETENTION_POLICY) && (m_retentionPolicyId != DEFAULT_RETENTION_POLICY_ID))) ?
                storageClassFromRetentionTime(m_retentionTime) : DCObjectStorageClass::DEFAULT;
    }
+   String getCollectedDataTable() const;
    int getEffectiveRetentionTime() const { return std::max(m_retentionTime, 1); }
    int getRetentionType() const { return m_retentionType; }
    uint32_t getRetentionPolicyId() const { return m_retentionPolicyId; }
@@ -733,7 +745,7 @@ public:
    DCItem(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hResult, int row, const shared_ptr<DataCollectionOwner>& owner, bool useStartupDelay);
    DCItem(uint32_t id, const TCHAR *name, int source, int dataType, BYTE scheduleType, const TCHAR *pollingInterval,
          BYTE retentionType, const TCHAR *retentionTime, const shared_ptr<DataCollectionOwner>& owner,
-         const TCHAR *description = nullptr, const TCHAR *systemTag = nullptr);
+         const TCHAR *description = nullptr, const TCHAR *systemTag = nullptr, uint32_t retentionPolicyId = DEFAULT_RETENTION_POLICY_ID);
 	DCItem(ConfigEntry *config, const shared_ptr<DataCollectionOwner>& owner, bool nxslV5, ImportContext *context = nullptr);
    DCItem(json_t *json, const shared_ptr<DataCollectionOwner>& owner, ImportContext *context = nullptr);
    virtual ~DCItem();
@@ -1086,7 +1098,7 @@ public:
    DCTable(const DCTable *src, bool shadowCopy);
    DCTable(uint32_t id, const TCHAR *name, int source, BYTE scheduleType, const TCHAR *pollingInterval,
          BYTE retentionType, const TCHAR *retentionTime, const shared_ptr<DataCollectionOwner>& owner,
-         const TCHAR *description = nullptr, const TCHAR *systemTag = nullptr);
+         const TCHAR *description = nullptr, const TCHAR *systemTag = nullptr, uint32_t retentionPolicyId = DEFAULT_RETENTION_POLICY_ID);
    DCTable(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hResult, int row, const shared_ptr<DataCollectionOwner>& owner, bool useStartupDelay);
    DCTable(ConfigEntry *config, const shared_ptr<DataCollectionOwner>& owner, bool nxslV5, ImportContext *context = nullptr);
    DCTable(json_t *json, const shared_ptr<DataCollectionOwner>& owner, ImportContext *context = nullptr);

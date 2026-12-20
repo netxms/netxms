@@ -298,9 +298,16 @@ static bool ReplaceStoredSample(Timestamp timestamp, uint32_t nodeId, uint32_t d
    bool success = DBBegin(hdb);
    if (success)
    {
-      StringBuffer query(L"DELETE FROM ");
-      query.append(table).append(L" WHERE item_id=").append(dciId).append(L" AND idata_timestamp=").append(timestampValue);
-      success = DBQuery(hdb, query);
+      StringBuffer query;
+      if ((g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB))
+      {
+         success = DeleteTSDBSample(hdb, dciId, 'I', storageClass, timestamp);
+      }
+      else
+      {
+         query.append(L"DELETE FROM ").append(table).append(L" WHERE item_id=").append(dciId).append(L" AND idata_timestamp=").append(timestampValue);
+         success = DBQuery(hdb, query);
+      }
 
       if (success)
       {

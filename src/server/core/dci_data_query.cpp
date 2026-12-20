@@ -26,12 +26,12 @@
 #define SELECTION_COLUMNS (historicalDataType != HDT_RAW) ? tablePrefix : _T(""), (historicalDataType == HDT_RAW_AND_PROCESSED) ? _T("_value,raw_value") : ((historicalDataType == HDT_PROCESSED) || (historicalDataType == HDT_FULL_TABLE)) ?  _T("_value") : _T("raw_value")
 
 /**
- * Prepare statement for reading data from idata/tdata table
+ * Prepare statement for reading data of given DCI from idata/tdata table
  */
-DB_STATEMENT NXCORE_EXPORTABLE PrepareDataSelect(DB_HANDLE hdb, uint32_t nodeId, int dciType, DCObjectStorageClass storageClass,
-         uint32_t maxRows, HistoricalDataType historicalDataType, const TCHAR *condition)
+DB_STATEMENT NXCORE_EXPORTABLE PrepareDataSelect(DB_HANDLE hdb, const DCObject& dci, uint32_t maxRows, HistoricalDataType historicalDataType, const TCHAR *condition)
 {
-   const TCHAR *tablePrefix = (dciType == DCO_TYPE_ITEM) ? _T("idata") : _T("tdata");
+   uint32_t nodeId = dci.getOwnerId();
+   const TCHAR *tablePrefix = (dci.getType() == DCO_TYPE_ITEM) ? _T("idata") : _T("tdata");
    TCHAR query[512];
    if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
    {
@@ -55,9 +55,9 @@ DB_STATEMENT NXCORE_EXPORTABLE PrepareDataSelect(DB_HANDLE hdb, uint32_t nodeId,
                      tablePrefix, condition, tablePrefix, maxRows);
             break;
          case DB_SYNTAX_TSDB:
-            _sntprintf(query, 512, _T("SELECT timestamptz_to_ms(%s_timestamp),%s%s FROM %s_sc_%s WHERE item_id=?%s ORDER BY %s_timestamp DESC LIMIT %u"),
+            _sntprintf(query, 512, _T("SELECT timestamptz_to_ms(%s_timestamp),%s%s FROM %s WHERE item_id=?%s ORDER BY %s_timestamp DESC LIMIT %u"),
                      tablePrefix, SELECTION_COLUMNS,
-                     tablePrefix, DCObject::getStorageClassName(storageClass), condition, tablePrefix, maxRows);
+                     dci.getCollectedDataTable().cstr(), condition, tablePrefix, maxRows);
             break;
          case DB_SYNTAX_DB2:
             _sntprintf(query, 512, _T("SELECT %s_timestamp,%s%s FROM %s WHERE item_id=?%s ORDER BY %s_timestamp DESC FETCH FIRST %u ROWS ONLY"),
@@ -154,7 +154,7 @@ bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, 
    if (success)
    {
       success = false;
-      hStmt = PrepareDataSelect(hdb, dci.getOwnerId(), DCO_TYPE_ITEM, dci.getStorageClass(), 0x7FFFFFFF, HDT_PROCESSED,
+      hStmt = PrepareDataSelect(hdb, dci, 0x7FFFFFFF, HDT_PROCESSED,
          ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA)) ?
             L" AND idata_timestamp>=ms_to_timestamptz(?) AND idata_timestamp<=ms_to_timestamptz(?)" :
             L" AND idata_timestamp>=? AND idata_timestamp<=?");
@@ -256,14 +256,15 @@ int64_t NXCORE_EXPORTABLE CalculateAggregationBucketSize(int64_t timeFrom, int64
 }
 
 /**
- * Prepare statement for reading aggregated data from idata table (numeric DCIs only).
+ * Prepare statement for reading aggregated data of given DCI from idata table (numeric DCIs only).
  * Returns time-bucketed AVG/MIN/MAX of raw values for HDT_RAW and of processed values for
  * any other historical data type. Bucket size is formatted directly into the query string
  * (server-computed value, no injection risk).
  */
-DB_STATEMENT NXCORE_EXPORTABLE PrepareAggregatedDataSelect(DB_HANDLE hdb, uint32_t nodeId, DCObjectStorageClass storageClass, int64_t bucketSizeMs,
-         HistoricalDataType historicalDataType, const TCHAR *condition)
+DB_STATEMENT NXCORE_EXPORTABLE PrepareAggregatedDataSelect(DB_HANDLE hdb, const DCObject& dci, int64_t bucketSizeMs, HistoricalDataType historicalDataType,
+         const TCHAR *condition)
 {
+   uint32_t nodeId = dci.getOwnerId();
    const wchar_t *valueColumn = (historicalDataType == HDT_RAW) ? L"raw_value" : L"idata_value";
    wchar_t numericFilter[128];
    FormatNumericFilter(numericFilter, 128, valueColumn);
@@ -276,8 +277,8 @@ DB_STATEMENT NXCORE_EXPORTABLE PrepareAggregatedDataSelect(DB_HANDLE hdb, uint32
             _sntprintf(query, 1024,
                _T("SELECT timestamptz_to_ms(time_bucket(") INT64_FMT _T("*interval '1 millisecond',idata_timestamp)),")
                _T("AVG(%s::double precision),MIN(%s::double precision),MAX(%s::double precision) ")
-               _T("FROM idata_sc_%s WHERE item_id=?%s%s GROUP BY 1 ORDER BY 1 DESC"),
-               bucketSizeMs, valueColumn, valueColumn, valueColumn, DCObject::getStorageClassName(storageClass), condition, numericFilter);
+               _T("FROM %s WHERE item_id=?%s%s GROUP BY 1 ORDER BY 1 DESC"),
+               bucketSizeMs, valueColumn, valueColumn, valueColumn, dci.getCollectedDataTable().cstr(), condition, numericFilter);
             break;
          case DB_SYNTAX_PGSQL:
          case DB_SYNTAX_SQLITE:

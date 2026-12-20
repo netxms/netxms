@@ -585,8 +585,8 @@ NXSL_Value *GetDCItemValuesForNXSL(NXSL_VM *vm, DCObject *dci, DataCollectionTar
       {
          if (g_dbSyntax == DB_SYNTAX_TSDB)
          {
-            query.append(L" FROM idata_sc_");
-            query.append(DCObject::getStorageClassName(dci->getStorageClass()));
+            query.append(L" FROM ");
+            query.append(dci->getCollectedDataTable());
             query.append(L" WHERE item_id=? AND idata_timestamp BETWEEN ms_to_timestamptz(?) AND ms_to_timestamptz(?)");
          }
          else

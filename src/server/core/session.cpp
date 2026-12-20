@@ -5243,19 +5243,23 @@ void ClientSession::modifyNodeDCI(const NXCPMessage& request)
                   if (itemId == 0) // create new if id is 0
                   {
                      int dcObjectType = request.getFieldAsInt16(VID_DCOBJECT_TYPE);
-                     // Create dummy DCI
+                     // Create dummy DCI. It gets retention settings from request, so that applying request to it
+                     // does not change its storage class and does not start migration of (non-existing) collected data.
+                     BYTE retentionType = static_cast<BYTE>(request.getFieldAsUInt16(VID_RETENTION_TYPE));
+                     SharedString retentionTime = (retentionType == DC_RETENTION_CUSTOM) ? request.getFieldAsSharedString(VID_RETENTION_TIME, MAX_DB_STRING) : SharedString();
+                     uint32_t retentionPolicyId = (retentionType == DC_RETENTION_POLICY) ? request.getFieldAsUInt32(VID_RETENTION_POLICY_ID) : DEFAULT_RETENTION_POLICY_ID;
                      DCObject *dcObject;
                      switch(dcObjectType)
                      {
                         case DCO_TYPE_ITEM:
-                           dcObject = new DCItem(CreateUniqueId(IDG_ITEM), _T("no name"), DS_INTERNAL, DCI_DT_INT,
-                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr,
-                                 static_pointer_cast<DataCollectionOwner>(object));
+                           dcObject = new DCItem(CreateUniqueId(IDG_ITEM), L"no name", DS_INTERNAL, DCI_DT_INT,
+                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, retentionType, retentionTime,
+                                 static_pointer_cast<DataCollectionOwner>(object), nullptr, nullptr, retentionPolicyId);
                            break;
                         case DCO_TYPE_TABLE:
-                           dcObject = new DCTable(CreateUniqueId(IDG_ITEM), _T("no name"), DS_INTERNAL,
-                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, DC_RETENTION_POLICY, nullptr,
-                                 static_pointer_cast<DataCollectionOwner>(object));
+                           dcObject = new DCTable(CreateUniqueId(IDG_ITEM), L"no name", DS_INTERNAL,
+                                 DC_POLLING_SCHEDULE_DEFAULT, nullptr, retentionType, retentionTime,
+                                 static_pointer_cast<DataCollectionOwner>(object), nullptr, nullptr, retentionPolicyId);
                            break;
                         default:
                            dcObject = nullptr;
@@ -6417,12 +6421,11 @@ read_from_db:
 	}
 	else if (useAggregation)
 	{
-	   hStmt = PrepareAggregatedDataSelect(hdb, dcTarget.getId(), dci->getStorageClass(),
-	            CalculateAggregationBucketSize(timeFrom, timeTo, maxDataPoints), historicalDataType, condition);
+	   hStmt = PrepareAggregatedDataSelect(hdb, *dci, CalculateAggregationBucketSize(timeFrom, timeTo, maxDataPoints), historicalDataType, condition);
 	}
 	else
 	{
-	   hStmt = PrepareDataSelect(hdb, dcTarget.getId(), dciType, dci->getStorageClass(), maxRows, historicalDataType, condition);
+	   hStmt = PrepareDataSelect(hdb, *dci, maxRows, historicalDataType, condition);
 	}
 
 	if (hStmt != nullptr)

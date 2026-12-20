@@ -61,8 +61,8 @@ static bool LoadRawSamples(const DataCollectionTarget& owner, const DCItem& dci,
    {
       if (g_dbSyntax == DB_SYNTAX_TSDB)
       {
-         query.append(L"SELECT timestamptz_to_ms(idata_timestamp),idata_value FROM idata_sc_");
-         query.append(DCObject::getStorageClassName(dci.getStorageClass()));
+         query.append(L"SELECT timestamptz_to_ms(idata_timestamp),idata_value FROM ");
+         query.append(dci.getCollectedDataTable());
          query.append(L" WHERE item_id=? AND idata_timestamp BETWEEN ms_to_timestamptz(?) AND ms_to_timestamptz(?)");
       }
       else

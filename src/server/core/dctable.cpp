@@ -44,9 +44,9 @@ DCTable::DCTable(const DCTable *src, bool shadowCopy) : DCObject(src, shadowCopy
  */
 DCTable::DCTable(uint32_t id, const TCHAR *name, int source, BYTE scheduleType, const TCHAR *pollingInterval,
       BYTE retentionType, const TCHAR *retentionTime, const shared_ptr<DataCollectionOwner>& owner,
-      const TCHAR *description, const TCHAR *systemTag)
+      const TCHAR *description, const TCHAR *systemTag, uint32_t retentionPolicyId)
         : DCObject(id, name, source, scheduleType, pollingInterval, retentionType, retentionTime,
-              owner, description, systemTag)
+              owner, description, systemTag, retentionPolicyId)
 {
 	m_columns = new ObjectArray<DCTableColumn>(8, 8, Ownership::True);
    m_thresholds = new ObjectArray<DCTableThreshold>(0, 4, Ownership::True);
@@ -221,18 +221,26 @@ bool DCTable::deleteAllData()
 
    lock();
    TCHAR query[256];
-   if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+   bool success;
+   if ((g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB))
    {
-      if (g_dbSyntax == DB_SYNTAX_TSDB)
-         _sntprintf(query, 256, _T("DELETE FROM tdata_sc_%s WHERE item_id=%u"), getStorageClassName(getStorageClass()), m_id);
-      else
-         _sntprintf(query, 256, _T("DELETE FROM tdata WHERE item_id=%u"), m_id);
+      // Data can be stored in tables of more than one storage class (pending storage class migration, or rows left by
+      // migration in older server versions), so tables of all storage classes are cleared
+      success = true;
+      for(int i = 0; success && (i < DC_STORAGE_CLASS_COUNT); i++)
+      {
+         nx_swprintf(query, 256, L"DELETE FROM tdata_sc_%s WHERE item_id=%u", getStorageClassName(static_cast<DCObjectStorageClass>(i)), m_id);
+         success = DBQuery(hdb, query);
+      }
    }
    else
    {
-      _sntprintf(query, 256, _T("DELETE FROM tdata_%u WHERE item_id=%u"), m_ownerId, m_id);
+      if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+         _sntprintf(query, 256, _T("DELETE FROM tdata WHERE item_id=%u"), m_id);
+      else
+         _sntprintf(query, 256, _T("DELETE FROM tdata_%u WHERE item_id=%u"), m_ownerId, m_id);
+      success = DBQuery(hdb, query);
    }
-	bool success = DBQuery(hdb, query);
    unlock();
 
    DBConnectionPoolReleaseConnection(hdb);
@@ -247,24 +255,20 @@ bool DCTable::deleteEntry(Timestamp timestamp)
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    lock();
-   TCHAR query[256];
-   if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+   bool success;
+   if ((g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB))
    {
-      if (g_dbSyntax == DB_SYNTAX_TSDB)
-      {
-         _sntprintf(query, 256, _T("DELETE FROM tdata_sc_%s WHERE item_id=%u AND tdata_timestamp=ms_to_timestamptz(")  INT64_FMT _T(")"),
-                  getStorageClassName(getStorageClass()), m_id, timestamp.asMilliseconds());
-      }
-      else
-      {
-         _sntprintf(query, 256, _T("DELETE FROM tdata WHERE item_id=%u AND tdata_timestamp=") INT64_FMT, m_id, timestamp.asMilliseconds());
-      }
+      success = DeleteTSDBSample(hdb, m_id, 'T', getStorageClass(), timestamp);
    }
    else
    {
-      _sntprintf(query, 256, _T("DELETE FROM tdata_%u WHERE item_id=%u AND tdata_timestamp=") INT64_FMT, m_ownerId, m_id, timestamp.asMilliseconds());
+      TCHAR query[256];
+      if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+         _sntprintf(query, 256, _T("DELETE FROM tdata WHERE item_id=%u AND tdata_timestamp=") INT64_FMT, m_id, timestamp.asMilliseconds());
+      else
+         _sntprintf(query, 256, _T("DELETE FROM tdata_%u WHERE item_id=%u AND tdata_timestamp=") INT64_FMT, m_ownerId, m_id, timestamp.asMilliseconds());
+      success = DBQuery(hdb, query);
    }
-   bool success = DBQuery(hdb, query);
    unlock();
 
    DBConnectionPoolReleaseConnection(hdb);
@@ -1756,7 +1760,7 @@ void DCTable::loadCache()
             _sntprintf(query, 512, _T("SELECT tdata_value,tdata_timestamp FROM tdata WHERE item_id=%u ORDER BY tdata_timestamp DESC FETCH FIRST 1 ROWS ONLY"), m_id);
             break;
          case DB_SYNTAX_TSDB:
-            _sntprintf(query, 512, _T("SELECT tdata_value,tdata_timestamp FROM tdata_sc_%s WHERE item_id=%u ORDER BY tdata_timestamp DESC LIMIT 1"), getStorageClassName(getStorageClass()), m_id);
+            _sntprintf(query, 512, _T("SELECT tdata_value,tdata_timestamp FROM %s WHERE item_id=%u ORDER BY tdata_timestamp DESC LIMIT 1"), getCollectedDataTable().cstr(), m_id);
             break;
          default:
             nxlog_debug_tag(_T("dc"), 2, _T("INTERNAL ERROR: unsupported database in DCTable::loadCache"));

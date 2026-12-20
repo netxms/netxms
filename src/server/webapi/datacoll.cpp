@@ -402,11 +402,11 @@ int H_DataCollectionHistory(Context *context)
    }
    else if (useAggregation && (dciType == DCO_TYPE_ITEM))
    {
-      hStmt = PrepareAggregatedDataSelect(hdb, objectId, dci->getStorageClass(), bucketSizeMs, historicalDataType, condition);
+      hStmt = PrepareAggregatedDataSelect(hdb, *dci, bucketSizeMs, historicalDataType, condition);
    }
    else
    {
-      hStmt = PrepareDataSelect(hdb, objectId, dciType, dci->getStorageClass(), maxRows, historicalDataType, condition);
+      hStmt = PrepareDataSelect(hdb, *dci, maxRows, historicalDataType, condition);
    }
 
    if (hStmt != nullptr)

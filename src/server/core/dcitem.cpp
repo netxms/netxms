@@ -384,9 +384,9 @@ DCItem::DCItem(DB_HANDLE hdb, DB_STATEMENT *preparedStatements, DB_RESULT hResul
  */
 DCItem::DCItem(uint32_t id, const TCHAR *name, int source, int dataType, BYTE scheduleType,
       const TCHAR *pollingInterval, BYTE retentionType, const TCHAR *retentionTime,
-      const shared_ptr<DataCollectionOwner>& owner, const TCHAR *description, const TCHAR *systemTag)
+      const shared_ptr<DataCollectionOwner>& owner, const TCHAR *description, const TCHAR *systemTag, uint32_t retentionPolicyId)
 	: DCObject(id, name, source, scheduleType, pollingInterval, retentionType, retentionTime, owner,
-	      description, systemTag)
+	      description, systemTag, retentionPolicyId)
 {
    m_dataType = dataType;
    m_transformedDataType = DCI_DT_NULL;
@@ -2408,9 +2408,9 @@ void DCItem::reloadCache(bool forceReload)
       case DB_SYNTAX_TSDB:
          if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
          {
-            _sntprintf(szBuffer, 1024, _T("SELECT idata_value,timestamptz_to_ms(idata_timestamp) FROM idata_sc_%s ")
+            _sntprintf(szBuffer, 1024, _T("SELECT idata_value,timestamptz_to_ms(idata_timestamp) FROM %s ")
                               _T("WHERE item_id=%u AND idata_timestamp >= (SELECT ms_to_timestamptz(cache_timestamp) FROM raw_dci_values WHERE item_id=%u) ORDER BY idata_timestamp DESC LIMIT %u"),
-                    getStorageClassName(getStorageClass()), m_id, m_id, m_requiredCacheSize);
+                    getCollectedDataTable().cstr(), m_id, m_id, m_requiredCacheSize);
          }
          else if (hasV5Table)
          {
@@ -2945,8 +2945,8 @@ TCHAR *DCItem::getAggregateValue(AggregationFunction func, time_t periodStart, t
             break;
          case DB_SYNTAX_TSDB:
             _sntprintf(query, 1024,
-                  _T("SELECT %s(idata_value::double precision) FROM idata_sc_%s WHERE item_id=? AND idata_timestamp BETWEEN ms_to_timestamptz(?) AND ms_to_timestamptz(?) AND idata_value~E'^\\\\d+(\\\\.\\\\d+)*$'"),
-                  functions[func], getStorageClassName(getStorageClass()));
+                  _T("SELECT %s(idata_value::double precision) FROM %s WHERE item_id=? AND idata_timestamp BETWEEN ms_to_timestamptz(?) AND ms_to_timestamptz(?) AND idata_value~E'^\\\\d+(\\\\.\\\\d+)*$'"),
+                  functions[func], getCollectedDataTable().cstr());
             break;
          case DB_SYNTAX_MYSQL:
             _sntprintf(query, 1024,
@@ -3095,29 +3095,36 @@ bool DCItem::deleteAllData()
 
    lock();
    TCHAR query[256];
-   if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+   bool success;
+   if ((g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB))
    {
-      if (g_dbSyntax == DB_SYNTAX_TSDB)
-         _sntprintf(query, 256, _T("DELETE FROM idata_sc_%s WHERE item_id=%u"), getStorageClassName(getStorageClass()), m_id);
-      else
-         _sntprintf(query, 256, _T("DELETE FROM idata WHERE item_id=%u"), m_id);
+      // Data can be stored in tables of more than one storage class (pending storage class migration, or rows left by
+      // migration in older server versions), so tables and continuous aggregates of all storage classes are cleared
+      success = true;
+      for(int i = 0; success && (i < DC_STORAGE_CLASS_COUNT); i++)
+      {
+         const wchar_t *cls = getStorageClassName(static_cast<DCObjectStorageClass>(i));
+         nx_swprintf(query, 256, L"DELETE FROM idata_sc_%s WHERE item_id=%u", cls, m_id);
+         success = DBQuery(hdb, query);
+         if (success)
+         {
+            nx_swprintf(query, 256, L"DELETE FROM idata_1h_sc_%s WHERE item_id=%u", cls, m_id);
+            success = DBQuery(hdb, query);
+         }
+         if (success)
+         {
+            nx_swprintf(query, 256, L"DELETE FROM idata_1d_sc_%s WHERE item_id=%u", cls, m_id);
+            success = DBQuery(hdb, query);
+         }
+      }
    }
    else
    {
-      _sntprintf(query, 256, _T("DELETE FROM idata_%d WHERE item_id=%u"), m_ownerId, m_id);
-   }
-	bool success = DBQuery(hdb, query);
-   if (success && (g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB))
-   {
-      // Drop matching rows from per-storage-class aggregate continuous aggregates
-      const wchar_t *cls = getStorageClassName(getStorageClass());
-      _sntprintf(query, 256, _T("DELETE FROM idata_1h_sc_%s WHERE item_id=%u"), cls, m_id);
+      if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+         _sntprintf(query, 256, _T("DELETE FROM idata WHERE item_id=%u"), m_id);
+      else
+         _sntprintf(query, 256, _T("DELETE FROM idata_%d WHERE item_id=%u"), m_ownerId, m_id);
       success = DBQuery(hdb, query);
-      if (success)
-      {
-         _sntprintf(query, 256, _T("DELETE FROM idata_1d_sc_%s WHERE item_id=%u"), cls, m_id);
-         success = DBQuery(hdb, query);
-      }
    }
    if (success)
    {
@@ -3141,25 +3148,22 @@ bool DCItem::deleteEntry(Timestamp timestamp)
    lock();
 
    TCHAR query[256];
-   if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+   bool success;
+   if ((g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB))
    {
-      if (g_dbSyntax == DB_SYNTAX_TSDB)
-      {
-         _sntprintf(query, 256, _T("DELETE FROM idata_sc_%s WHERE item_id=%u AND idata_timestamp=ms_to_timestamptz(") INT64_FMT _T(")"),
-                  getStorageClassName(getStorageClass()), m_id, timestamp.asMilliseconds());
-      }
-      else
-      {
-         _sntprintf(query, 256, _T("DELETE FROM idata WHERE item_id=%d AND idata_timestamp=") INT64_FMT, m_id, timestamp.asMilliseconds());
-      }
+      DCObjectStorageClass storageClass = getStorageClass();
+      unlock();
+      success = DeleteTSDBSample(hdb, m_id, 'I', storageClass, timestamp);
    }
    else
    {
-      _sntprintf(query, 256, _T("DELETE FROM idata_%d WHERE item_id=%d AND idata_timestamp=") INT64_FMT, m_ownerId, m_id, timestamp.asMilliseconds());
+      if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+         _sntprintf(query, 256, _T("DELETE FROM idata WHERE item_id=%d AND idata_timestamp=") INT64_FMT, m_id, timestamp.asMilliseconds());
+      else
+         _sntprintf(query, 256, _T("DELETE FROM idata_%d WHERE item_id=%d AND idata_timestamp=") INT64_FMT, m_ownerId, m_id, timestamp.asMilliseconds());
+      unlock();
+      success = DBQuery(hdb, query);
    }
-   unlock();
-
-   bool success = DBQuery(hdb, query);
    if (success)
    {
       nx_swprintf(query, 256, L"DELETE FROM dci_sample_attributes WHERE item_id=%u AND sample_timestamp=" INT64_FMT, m_id, timestamp.asMilliseconds());

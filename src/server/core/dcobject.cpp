@@ -186,6 +186,22 @@ const wchar_t *DCObject::getStorageClassName(DCObjectStorageClass storageClass)
 }
 
 /**
+ * Get name of table to read collected data of this DCI from (TimescaleDB with single table for collected data only):
+ * table of DCI's storage class, or view over tables of all storage classes while migration of DCI data to another
+ * storage class is pending.
+ */
+String DCObject::getCollectedDataTable() const
+{
+   const wchar_t *prefix = (getType() == DCO_TYPE_ITEM) ? L"idata" : L"tdata";
+   if (IsStorageClassMigrationPending(m_id))
+      return String(prefix);
+   StringBuffer table(prefix);
+   table.append(L"_sc_");
+   table.append(getStorageClassName(getStorageClass()));
+   return table;
+}
+
+/**
  * Default constructor for DCObject
  */
 DCObject::DCObject(const shared_ptr<DataCollectionOwner>& owner) : m_owner(owner), m_mutex(MutexType::RECURSIVE), m_accessList(0, 16)
@@ -285,7 +301,7 @@ DCObject::DCObject(const DCObject *src, bool shadowCopy) :
  */
 DCObject::DCObject(uint32_t id, const TCHAR *name, int source, BYTE scheduleType, const TCHAR *pollingInterval,
          BYTE retentionType, const TCHAR *retentionTime, const shared_ptr<DataCollectionOwner>& owner,
-         const TCHAR *description, const TCHAR *systemTag) :
+         const TCHAR *description, const TCHAR *systemTag, uint32_t retentionPolicyId) :
          m_owner(owner), m_name(name), m_description(description), m_systemTag(systemTag),
          m_pollingIntervalSrc(pollingInterval), m_retentionTimeSrc(retentionTime), m_mutex(MutexType::RECURSIVE), m_accessList(0, 16)
 {
@@ -297,7 +313,7 @@ DCObject::DCObject(uint32_t id, const TCHAR *name, int source, BYTE scheduleType
    m_source = source;
    m_pollingScheduleType = scheduleType;
    m_retentionType = retentionType;
-   m_retentionPolicyId = DEFAULT_RETENTION_POLICY_ID;
+   m_retentionPolicyId = retentionPolicyId;
    m_status = ITEM_STATUS_ACTIVE;
    m_busy = 0;
    m_scheduledForDeletion = 0;
@@ -2126,7 +2142,8 @@ uint32_t DCObject::updateFromJSON(json_t *json, bool create)
       m_retentionPolicyId = retentionPolicyId;
    }
    updateTimeIntervalsInternal();
-   queueStorageClassMigration(oldStorageClass);
+   if (!create)   // new DCI has no collected data
+      queueStorageClassMigration(oldStorageClass);
 
    value = json_object_get(json, "transformationScript");
    if (value != nullptr)

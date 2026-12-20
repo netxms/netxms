@@ -22,33 +22,46 @@
 
 #include "nxcore.h"
 
-#define DEBUG_TAG _T("dc.migration")
+#define DEBUG_TAG L"dc.migration"
+
+bool ThrottleHousekeeper();
 
 /**
- * Migration task status codes
+ * Migration task status codes. Tasks that failed are set back to pending and retried on next housekeeper run, status
+ * "failed" can only be found in records written by older server versions.
  */
 #define SCM_STATUS_PENDING    'P'
 #define SCM_STATUS_RUNNING    'R'
 #define SCM_STATUS_COMPLETED  'C'
-#define SCM_STATUS_FAILED     'F'
 
 /**
- * Storage class migration task structure
+ * Storage class migration task. Task moves all collected data of DCI that is stored in tables of storage classes other
+ * than target one into the table of target storage class.
  */
 struct StorageClassMigrationTask
 {
    uint32_t id;
    uint32_t dciId;
    char dciType;                    // 'I' = item (idata), 'T' = table (tdata)
-   DCObjectStorageClass oldClass;
-   DCObjectStorageClass newClass;
-   char status;                     // 'P', 'R', 'C', 'F'
+   DCObjectStorageClass oldClass;   // Storage class of DCI when task was created (informational)
+   DCObjectStorageClass newClass;   // Target storage class
+   char status;                     // 'P', 'R', 'C'
    time_t createTime;
    time_t startTime;
    time_t endTime;
-   int64_t lastProcessedTimestamp;  // For resumption (in milliseconds)
-   int recordsCopied;
+   int64_t lastProcessedTimestamp;  // Timestamp of last moved record in milliseconds (informational)
+   int recordsCopied;               // Number of records moved out of other storage class tables
    wchar_t errorMessage[256];
+};
+
+/**
+ * Result of data migration for single task
+ */
+enum class MigrationResult
+{
+   COMPLETED,
+   FAILED,
+   INTERRUPTED
 };
 
 /**
@@ -57,14 +70,14 @@ struct StorageClassMigrationTask
 static ObjectArray<StorageClassMigrationTask> s_migrationTasks(16, 16, Ownership::True);
 
 /**
- * Access mutex for migration tasks list
+ * DCIs with pending or running migration task (DCI can have one running and one pending task at the same time)
  */
-static Mutex s_migrationTasksMutex(MutexType::FAST);
+static CountingHashSet<uint32_t> s_migratingDCIs;
 
 /**
- * Shutdown flag
+ * Access mutex for migration tasks list and set of DCIs with migration tasks
  */
-static bool s_shutdown = false;
+static Mutex s_migrationTasksMutex(MutexType::FAST);
 
 /**
  * Convert storage class to character code for database
@@ -138,168 +151,144 @@ static void UpdateMigrationProgress(DB_HANDLE hdb, StorageClassMigrationTask *ta
 }
 
 /**
- * Migrate data for single DCI from one storage class table to another
+ * Get cutoff time (UNIX time in milliseconds) for records moved into given storage class, or 0 if records of any age
+ * should be moved. Records older than upper retention limit of the class are expired for any DCI in that class, so they
+ * are deleted from source table without copying.
  */
-static bool MigrateStorageClassData(StorageClassMigrationTask *task, DB_HANDLE hdb)
+static int64_t GetStorageClassCutoffTime(DCObjectStorageClass storageClass)
 {
-   int maxRecords = ConfigReadInt(L"DBWriter.MaxRecordsPerTransaction", 1000);
-
-   const wchar_t *oldClassName = DCObject::getStorageClassName(task->oldClass);
-   const wchar_t *newClassName = DCObject::getStorageClassName(task->newClass);
-
-   wchar_t sourceTable[64], destTable[64];
-   const wchar_t *timestampCol;
-
-   if (task->dciType == 'I')
+   int32_t days;
+   switch(storageClass)
    {
-      _sntprintf(sourceTable, 64, _T("idata_sc_%s"), oldClassName);
-      _sntprintf(destTable, 64, _T("idata_sc_%s"), newClassName);
-      timestampCol = L"idata_timestamp";
+      case DCObjectStorageClass::DEFAULT:
+         days = GetRetentionPolicyValue(DEFAULT_RETENTION_POLICY_ID, RetentionPolicyValue::RAW_DATA);
+         break;
+      case DCObjectStorageClass::BELOW_7:
+         days = 7;
+         break;
+      case DCObjectStorageClass::BELOW_30:
+         days = 30;
+         break;
+      case DCObjectStorageClass::BELOW_90:
+         days = 90;
+         break;
+      case DCObjectStorageClass::BELOW_180:
+         days = 180;
+         break;
+      default:
+         return 0;
    }
-   else
+   return (days > 0) ? (static_cast<int64_t>(time(nullptr)) - static_cast<int64_t>(days) * 86400) * 1000 : 0;
+}
+
+/**
+ * Move records of DCI from table of given storage class into table of task's target storage class, in batches of
+ * oldest records. Each batch is copied and deleted from source table in one transaction.
+ */
+static MigrationResult MoveRecords(StorageClassMigrationTask *task, DB_HANDLE hdb, DCObjectStorageClass sourceClass, int64_t cutoffTime, int maxRecords)
+{
+   const wchar_t *prefix = (task->dciType == 'I') ? L"idata" : L"tdata";
+   const wchar_t *columns = (task->dciType == 'I') ? L"item_id,idata_timestamp,idata_value,raw_value" : L"item_id,tdata_timestamp,tdata_value";
+   const wchar_t *sourceClassName = DCObject::getStorageClassName(sourceClass);
+   const wchar_t *targetClassName = DCObject::getStorageClassName(task->newClass);
+
+   wchar_t cutoffCondition[64] = L"";
+   if (cutoffTime > 0)
+      nx_swprintf(cutoffCondition, 64, L" AND %s_timestamp>=ms_to_timestamptz(" INT64_FMT L")", prefix, cutoffTime);
+
+   wchar_t query[1024];
+   while(true)
    {
-      _sntprintf(sourceTable, 64, _T("tdata_sc_%s"), oldClassName);
-      _sntprintf(destTable, 64, _T("tdata_sc_%s"), newClassName);
-      timestampCol = L"tdata_timestamp";
-   }
-
-   nxlog_debug_tag(DEBUG_TAG, 4, L"Starting migration for DCI %u from %s to %s (last processed: " INT64_FMT L")",
-      task->dciId, sourceTable, destTable, task->lastProcessedTimestamp);
-
-   bool success = true;
-   int batchCount = 0;
-
-   while (success && !s_shutdown)
-   {
-      // Select a batch of records from source table
-      wchar_t selectQuery[1024];
-      if (task->dciType == 'I')
-      {
-         _sntprintf(selectQuery, 1024,
-            _T("SELECT item_id, timestamptz_to_ms(%s), idata_value, raw_value FROM %s ")
-            _T("WHERE item_id=%u AND %s > ms_to_timestamptz(") INT64_FMT _T(") ")
-            _T("ORDER BY %s LIMIT %d"),
-            timestampCol, sourceTable, task->dciId, timestampCol,
-            task->lastProcessedTimestamp, timestampCol, maxRecords);
-      }
-      else
-      {
-         _sntprintf(selectQuery, 1024,
-            _T("SELECT item_id, timestamptz_to_ms(%s), tdata_value FROM %s ")
-            _T("WHERE item_id=%u AND %s > ms_to_timestamptz(") INT64_FMT _T(") ")
-            _T("ORDER BY %s LIMIT %d"),
-            timestampCol, sourceTable, task->dciId, timestampCol,
-            task->lastProcessedTimestamp, timestampCol, maxRecords);
-      }
-
-      DB_RESULT hResult = DBSelect(hdb, selectQuery);
+      // Upper timestamp limit of next batch is read as text to keep full precision of stored timestamps
+      nx_swprintf(query, 1024,
+         L"SELECT count(*),max(%s_timestamp)::text,timestamptz_to_ms(max(%s_timestamp)) FROM "
+         L"(SELECT %s_timestamp FROM %s_sc_%s WHERE item_id=%u ORDER BY %s_timestamp LIMIT %d) b",
+         prefix, prefix, prefix, prefix, sourceClassName, task->dciId, prefix, maxRecords);
+      DB_RESULT hResult = DBSelect(hdb, query);
       if (hResult == nullptr)
       {
-         nxlog_debug_tag(DEBUG_TAG, 3, _T("Migration select failed for DCI %u"), task->dciId);
-         wcslcpy(task->errorMessage, L"SELECT query failed", 256);
-         success = false;
-         break;
+         nx_swprintf(task->errorMessage, 256, L"Cannot read data from table %s_sc_%s", prefix, sourceClassName);
+         return MigrationResult::FAILED;
       }
-
-      int rowCount = DBGetNumRows(hResult);
-      if (rowCount == 0)
-      {
-         // No more rows to migrate
-         DBFreeResult(hResult);
-         nxlog_debug_tag(DEBUG_TAG, 4, L"Migration completed for DCI %u, total records: %d", task->dciId, task->recordsCopied);
-         break;
-      }
-
-      // Prepare INSERT statement
-      DB_STATEMENT hStmt;
-      wchar_t insertQuery[512];
-      if (task->dciType == 'I')
-      {
-         _sntprintf(insertQuery, 512,
-            _T("INSERT INTO %s (item_id, idata_timestamp, idata_value, raw_value) VALUES (?, ms_to_timestamptz(?), ?, ?) ON CONFLICT (item_id, idata_timestamp) DO NOTHING"),
-            destTable);
-      }
-      else
-      {
-         _sntprintf(insertQuery, 512,
-            _T("INSERT INTO %s (item_id, tdata_timestamp, tdata_value) VALUES (?, ms_to_timestamptz(?), ?) ON CONFLICT (item_id, tdata_timestamp) DO NOTHING"),
-            destTable);
-      }
-      hStmt = DBPrepare(hdb, insertQuery, rowCount > 1);
-      if (hStmt == nullptr)
+      int32_t count = (DBGetNumRows(hResult) > 0) ? DBGetFieldInt32(hResult, 0, 0) : 0;
+      if (count == 0)
       {
          DBFreeResult(hResult);
-         nxlog_debug_tag(DEBUG_TAG, 3, L"Migration INSERT prepare failed for DCI %u", task->dciId);
-         wcslcpy(task->errorMessage, L"INSERT prepare failed", 256);
-         success = false;
-         break;
+         return MigrationResult::COMPLETED;
       }
-
-      DBBegin(hdb);
-
-      int64_t maxTimestamp = task->lastProcessedTimestamp;
-      int rowsInserted = 0;
-
-      wchar_t value[MAX_RESULT_LENGTH], rawValue[MAX_RESULT_LENGTH];
-      for (int i = 0; i < rowCount; i++)
-      {
-         uint32_t itemId = DBGetFieldULong(hResult, i, 0);
-         int64_t timestamp = DBGetFieldInt64(hResult, i, 1);
-         DBGetField(hResult, i, 2, value, MAX_RESULT_LENGTH);
-
-         DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, itemId);
-         DBBind(hStmt, 2, DB_SQLTYPE_BIGINT, timestamp);
-         DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, value, DB_BIND_STATIC);
-
-         if (task->dciType == 'I')
-         {
-            DBGetField(hResult, i, 3, rawValue, MAX_RESULT_LENGTH);
-            DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, rawValue, DB_BIND_STATIC);
-         }
-
-         if (!DBExecute(hStmt))
-         {
-            success = false;
-            wcslcpy(task->errorMessage, L"INSERT execute failed", 256);
-            break;
-         }
-
-         rowsInserted++;
-
-         if (timestamp > maxTimestamp)
-            maxTimestamp = timestamp;
-      }
-
-      DBFreeStatement(hStmt);
+      StringBuffer limit = DBPrepareString(hdb, DBGetFieldAsString(hResult, 0, 1));
+      int64_t lastTimestamp = DBGetFieldInt64(hResult, 0, 2);
       DBFreeResult(hResult);
 
-      if (success)
+      if (!DBBegin(hdb))
       {
-         task->lastProcessedTimestamp = maxTimestamp;
-         task->recordsCopied += rowsInserted;
-
-         // Save progress to database within the same transaction
-         UpdateMigrationProgress(hdb, task);
-
-         DBCommit(hdb);
-         batchCount++;
-
-         nxlog_debug_tag(DEBUG_TAG, 5, L"Migration batch %d completed for DCI %u, %d records in batch, %d total",
-            batchCount, task->dciId, rowsInserted, task->recordsCopied);
+         wcslcpy(task->errorMessage, L"Cannot start transaction", 256);
+         return MigrationResult::FAILED;
       }
-      else
+
+      // Records already present in target table are written after storage class change and are kept
+      nx_swprintf(query, 1024,
+         L"INSERT INTO %s_sc_%s (%s) SELECT %s FROM %s_sc_%s WHERE item_id=%u AND %s_timestamp<=%s::timestamptz%s ON CONFLICT (item_id,%s_timestamp) DO NOTHING",
+         prefix, targetClassName, columns, columns, prefix, sourceClassName, task->dciId, prefix, limit.cstr(), cutoffCondition, prefix);
+      if (!DBQuery(hdb, query))
       {
          DBRollback(hdb);
+         nx_swprintf(task->errorMessage, 256, L"Cannot copy data from table %s_sc_%s to table %s_sc_%s", prefix, sourceClassName, prefix, targetClassName);
+         return MigrationResult::FAILED;
       }
-   }
 
-   if (s_shutdown && success)
+      nx_swprintf(query, 1024, L"DELETE FROM %s_sc_%s WHERE item_id=%u AND %s_timestamp<=%s::timestamptz",
+         prefix, sourceClassName, task->dciId, prefix, limit.cstr());
+      if (!DBQuery(hdb, query))
+      {
+         DBRollback(hdb);
+         nx_swprintf(task->errorMessage, 256, L"Cannot delete data from table %s_sc_%s", prefix, sourceClassName);
+         return MigrationResult::FAILED;
+      }
+
+      task->lastProcessedTimestamp = lastTimestamp;
+      task->recordsCopied += count;
+      UpdateMigrationProgress(hdb, task);
+      if (!DBCommit(hdb))
+      {
+         task->recordsCopied -= count;
+         wcslcpy(task->errorMessage, L"Cannot commit transaction", 256);
+         return MigrationResult::FAILED;
+      }
+
+      nxlog_debug_tag(DEBUG_TAG, 6, L"Moved %d records of DCI [%u] from %s_sc_%s to %s_sc_%s (%d records moved by task)",
+         count, task->dciId, prefix, sourceClassName, prefix, targetClassName, task->recordsCopied);
+
+      if (!ThrottleHousekeeper())
+         return MigrationResult::INTERRUPTED;
+   }
+}
+
+/**
+ * Migrate data for single DCI: move records from tables of all storage classes except target one to the table of
+ * target storage class. Data can be in more than one other storage class if DCI changed storage class more than once
+ * before migration, or if earlier migration was interrupted.
+ */
+static MigrationResult MigrateStorageClassData(StorageClassMigrationTask *task, DB_HANDLE hdb)
+{
+   int maxRecords = ConfigReadInt(L"DBWriter.MaxRecordsPerTransaction", 1000);
+   if (maxRecords < 1)
+      maxRecords = 1000;
+   int64_t cutoffTime = GetStorageClassCutoffTime(task->newClass);
+
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Starting migration of DCI [%u] data to storage class %s", task->dciId, DCObject::getStorageClassName(task->newClass));
+
+   for(int i = 0; i < DC_STORAGE_CLASS_COUNT; i++)
    {
-      // Not an error, just interrupted
-      nxlog_debug_tag(DEBUG_TAG, 4, _T("Migration for DCI %u interrupted by shutdown"), task->dciId);
-   }
+      auto sourceClass = static_cast<DCObjectStorageClass>(i);
+      if (sourceClass == task->newClass)
+         continue;
 
-   return success;
+      MigrationResult result = MoveRecords(task, hdb, sourceClass, cutoffTime, maxRecords);
+      if (result != MigrationResult::COMPLETED)
+         return result;
+   }
+   return MigrationResult::COMPLETED;
 }
 
 /**
@@ -309,8 +298,6 @@ void InitStorageClassMigration()
 {
    nxlog_debug_tag(DEBUG_TAG, 1, L"Initializing storage class migration subsystem");
 
-   s_shutdown = false;
-
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    // Load pending and running tasks (running tasks may have been interrupted by server restart)
@@ -318,6 +305,7 @@ void InitStorageClassMigration()
    if (hResult != nullptr)
    {
       int count = DBGetNumRows(hResult);
+      s_migrationTasksMutex.lock();
       for (int i = 0; i < count; i++)
       {
          auto task = new StorageClassMigrationTask();
@@ -335,10 +323,6 @@ void InitStorageClassMigration()
          DBGetField(hResult, i, 4, classStr, 2);
          task->newClass = CharToStorageClass(static_cast<char>(classStr[0]));
 
-         wchar_t statusStr[2];
-         DBGetField(hResult, i, 5, statusStr, 2);
-         task->status = static_cast<char>(statusStr[0]);
-
          task->createTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 6));
          task->startTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 7));
          task->endTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 8));
@@ -346,36 +330,67 @@ void InitStorageClassMigration()
          task->recordsCopied = DBGetFieldLong(hResult, i, 10);
          DBGetField(hResult, i, 11, task->errorMessage, 256);
 
-         // Reset running tasks back to pending (they will be restarted)
-         if (task->status == SCM_STATUS_RUNNING)
-         {
-            task->status = SCM_STATUS_PENDING;
-         }
+         // Running tasks are restarted
+         task->status = SCM_STATUS_PENDING;
 
          s_migrationTasks.add(task);
-         nxlog_debug_tag(DEBUG_TAG, 4, L"Loaded pending migration task %u for DCI %u (from %s to %s)",
-            task->id, task->dciId,
-            DCObject::getStorageClassName(task->oldClass),
-            DCObject::getStorageClassName(task->newClass));
+         s_migratingDCIs.put(task->dciId);
+         nxlog_debug_tag(DEBUG_TAG, 4, L"Loaded pending migration task %u for DCI [%u] (target storage class %s)",
+            task->id, task->dciId, DCObject::getStorageClassName(task->newClass));
       }
+      s_migrationTasksMutex.unlock();
       DBFreeResult(hResult);
-      nxlog_debug_tag(DEBUG_TAG, 2, _T("Loaded %d pending migration tasks"), count);
+      nxlog_debug_tag(DEBUG_TAG, 2, L"Loaded %d pending migration tasks", count);
    }
 
    DBConnectionPoolReleaseConnection(hdb);
 }
 
 /**
- * Shutdown storage class migration subsystem
+ * Shutdown storage class migration subsystem. Housekeeper thread should be stopped already.
  */
 void ShutdownStorageClassMigration()
 {
    nxlog_debug_tag(DEBUG_TAG, 1, L"Shutting down storage class migration subsystem");
-   s_shutdown = true;
 
    s_migrationTasksMutex.lock();
    s_migrationTasks.clear();
+   s_migratingDCIs.clear();
    s_migrationTasksMutex.unlock();
+}
+
+/**
+ * Check if DCI has pending or running storage class migration task. While migration is pending, collected data of
+ * DCI can be stored in tables of more than one storage class.
+ */
+bool IsStorageClassMigrationPending(uint32_t dciId)
+{
+   s_migrationTasksMutex.lock();
+   bool pending = s_migratingDCIs.contains(dciId);
+   s_migrationTasksMutex.unlock();
+   return pending;
+}
+
+/**
+ * Delete sample with given timestamp from TimescaleDB table of given storage class, or from tables of all storage
+ * classes if DCI has pending storage class migration
+ */
+bool DeleteTSDBSample(DB_HANDLE hdb, uint32_t dciId, char dciType, DCObjectStorageClass storageClass, Timestamp timestamp)
+{
+   const wchar_t *prefix = (dciType == 'I') ? L"idata" : L"tdata";
+   bool allClasses = IsStorageClassMigrationPending(dciId);
+   wchar_t query[256];
+   for(int i = 0; i < DC_STORAGE_CLASS_COUNT; i++)
+   {
+      auto c = static_cast<DCObjectStorageClass>(i);
+      if (!allClasses && (c != storageClass))
+         continue;
+      nx_swprintf(query, 256, L"DELETE FROM %s_sc_%s WHERE item_id=%u AND %s_timestamp=ms_to_timestamptz(" INT64_FMT L")",
+         prefix, DCObject::getStorageClassName(c), dciId, prefix, timestamp.asMilliseconds());
+      if (!DBQuery(hdb, query))
+         return false;
+   }
+   return true;
 }
 
 /**
@@ -383,47 +398,58 @@ void ShutdownStorageClassMigration()
  */
 uint32_t QueueStorageClassMigration(uint32_t dciId, char dciType, DCObjectStorageClass oldClass, DCObjectStorageClass newClass)
 {
-   nxlog_debug_tag(DEBUG_TAG, 4, _T("Queuing storage class migration for DCI [%u] (type=%c) from %s to %s"),
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Queuing storage class migration for DCI [%u] (type=%c) from %s to %s",
       dciId, dciType, DCObject::getStorageClassName(oldClass), DCObject::getStorageClassName(newClass));
 
-   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   if (hdb == nullptr)
-   {
-      nxlog_debug_tag(DEBUG_TAG, 3, _T("Failed to acquire database connection for migration queue"));
-      return 0;
-   }
-
-   // Check if there's already a pending migration for this DCI
+   // Pending task moves data from tables of all other storage classes, so only its target has to be changed. Running
+   // task keeps its target: data moved by it will be moved again by new task.
+   uint32_t existingTaskId = 0;
    s_migrationTasksMutex.lock();
    for (int i = 0; i < s_migrationTasks.size(); i++)
    {
-      StorageClassMigrationTask *existing = s_migrationTasks.get(i);
-      if ((existing->dciId == dciId) && (existing->dciType == dciType) &&
-          (existing->status == SCM_STATUS_PENDING || existing->status == SCM_STATUS_RUNNING))
+      StorageClassMigrationTask *task = s_migrationTasks.get(i);
+      if ((task->dciId == dciId) && (task->dciType == dciType) && (task->status == SCM_STATUS_PENDING))
       {
-         // Update the new storage class for existing pending task
-         existing->newClass = newClass;
-         nxlog_debug_tag(DEBUG_TAG, 4, _T("Updated existing migration task %u for DCI %u to new target storage class %s"),
-            existing->id, dciId, DCObject::getStorageClassName(newClass));
-         s_migrationTasksMutex.unlock();
-         DBConnectionPoolReleaseConnection(hdb);
-         return existing->id;
+         task->newClass = newClass;
+         existingTaskId = task->id;
+         break;
       }
    }
    s_migrationTasksMutex.unlock();
 
-   uint32_t taskId = CreateUniqueId(IDG_SC_MIGRATION_TASK);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, _T("INSERT INTO dc_storage_class_migrations (id,dci_id,dci_type,old_storage_class,new_storage_class,status,create_time,start_time,end_time,last_processed_timestamp,records_copied,error_message) VALUES (?,?,?,?,?,?,?,0,0,0,0,'')"));
+   wchar_t newClassStr[2];
+   newClassStr[0] = StorageClassToChar(newClass);
+   newClassStr[1] = 0;
+
+   if (existingTaskId != 0)
+   {
+      DB_STATEMENT hStmt = DBPrepare(hdb, L"UPDATE dc_storage_class_migrations SET new_storage_class=? WHERE id=?");
+      if (hStmt != nullptr)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, newClassStr, DB_BIND_STATIC);
+         DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, existingTaskId);
+         DBExecute(hStmt);
+         DBFreeStatement(hStmt);
+      }
+      DBConnectionPoolReleaseConnection(hdb);
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Updated existing migration task %u for DCI [%u] to new target storage class %s",
+         existingTaskId, dciId, DCObject::getStorageClassName(newClass));
+      return existingTaskId;
+   }
+
+   uint32_t taskId = CreateUniqueId(IDG_SC_MIGRATION_TASK);
+   time_t now = time(nullptr);
+
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO dc_storage_class_migrations (id,dci_id,dci_type,old_storage_class,new_storage_class,status,create_time,start_time,end_time,last_processed_timestamp,records_copied,error_message) VALUES (?,?,?,?,?,?,?,0,0,0,0,'')");
    if (hStmt != nullptr)
    {
-      wchar_t typeStr[2], oldClassStr[2], newClassStr[2], statusStr[2];
+      wchar_t typeStr[2], oldClassStr[2], statusStr[2];
       typeStr[0] = dciType;
       typeStr[1] = 0;
       oldClassStr[0] = StorageClassToChar(oldClass);
       oldClassStr[1] = 0;
-      newClassStr[0] = StorageClassToChar(newClass);
-      newClassStr[1] = 0;
       statusStr[0] = SCM_STATUS_PENDING;
       statusStr[1] = 0;
 
@@ -433,7 +459,7 @@ uint32_t QueueStorageClassMigration(uint32_t dciId, char dciType, DCObjectStorag
       DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, oldClassStr, DB_BIND_STATIC);
       DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, newClassStr, DB_BIND_STATIC);
       DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, statusStr, DB_BIND_STATIC);
-      DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(time(nullptr)));
+      DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(now));
 
       if (DBExecute(hStmt))
       {
@@ -444,7 +470,7 @@ uint32_t QueueStorageClassMigration(uint32_t dciId, char dciType, DCObjectStorag
          task->oldClass = oldClass;
          task->newClass = newClass;
          task->status = SCM_STATUS_PENDING;
-         task->createTime = time(nullptr);
+         task->createTime = now;
          task->startTime = 0;
          task->endTime = 0;
          task->lastProcessedTimestamp = 0;
@@ -453,14 +479,15 @@ uint32_t QueueStorageClassMigration(uint32_t dciId, char dciType, DCObjectStorag
 
          s_migrationTasksMutex.lock();
          s_migrationTasks.add(task);
+         s_migratingDCIs.put(dciId);
          s_migrationTasksMutex.unlock();
 
-         nxlog_debug_tag(DEBUG_TAG, 4, _T("Created migration task %u for DCI %u"), taskId, dciId);
+         nxlog_debug_tag(DEBUG_TAG, 4, L"Created migration task %u for DCI [%u]", taskId, dciId);
       }
       else
       {
          taskId = 0;
-         nxlog_debug_tag(DEBUG_TAG, 3, _T("Failed to insert migration task for DCI %u"), dciId);
+         nxlog_debug_tag(DEBUG_TAG, 3, L"Failed to insert migration task for DCI [%u]", dciId);
       }
       DBFreeStatement(hStmt);
    }
@@ -474,101 +501,103 @@ uint32_t QueueStorageClassMigration(uint32_t dciId, char dciType, DCObjectStorag
 }
 
 /**
- * Process pending storage class migrations (called by housekeeper)
+ * Process pending storage class migrations (called by housekeeper). Tasks queued while migrations are processed are
+ * left for next housekeeper run.
  */
 void ProcessStorageClassMigrations()
 {
-   if (s_shutdown)
-      return;
-
+   IntegerArray<uint32_t> taskIds;
    s_migrationTasksMutex.lock();
-   int taskCount = s_migrationTasks.size();
+   for (int i = 0; i < s_migrationTasks.size(); i++)
+   {
+      StorageClassMigrationTask *task = s_migrationTasks.get(i);
+      if (task->status == SCM_STATUS_PENDING)
+         taskIds.add(task->id);
+   }
    s_migrationTasksMutex.unlock();
 
-   if (taskCount == 0)
+   if (taskIds.isEmpty())
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("No pending storage class migrations"));
+      nxlog_debug_tag(DEBUG_TAG, 5, L"No pending storage class migrations");
       return;
    }
 
-   nxlog_debug_tag(DEBUG_TAG, 3, _T("Processing %d pending storage class migrations"), taskCount);
+   nxlog_debug_tag(DEBUG_TAG, 3, L"Processing %d pending storage class migrations", taskIds.size());
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   if (hdb == nullptr)
-   {
-      nxlog_debug_tag(DEBUG_TAG, 3, _T("Failed to acquire database connection for migration processing"));
-      return;
-   }
 
-   // Process tasks one at a time
-   while (!s_shutdown)
+   int completed = 0;
+   for(int i = 0; i < taskIds.size(); i++)
    {
-      // Get the next pending task
+      // Tasks are removed from the list only by this function (and on shutdown after housekeeper is stopped), and
+      // running task is not changed by other threads, so it can be used without lock
       StorageClassMigrationTask *task = nullptr;
       s_migrationTasksMutex.lock();
-      for (int i = 0; i < s_migrationTasks.size(); i++)
+      for(int j = 0; j < s_migrationTasks.size(); j++)
       {
-         StorageClassMigrationTask *t = s_migrationTasks.get(i);
-         if (t->status == SCM_STATUS_PENDING)
+         StorageClassMigrationTask *t = s_migrationTasks.get(j);
+         if (t->id == taskIds.get(i))
          {
             task = t;
             task->status = SCM_STATUS_RUNNING;
             task->startTime = time(nullptr);
+            task->errorMessage[0] = 0;
             break;
          }
       }
       s_migrationTasksMutex.unlock();
 
       if (task == nullptr)
-         break;  // No more pending tasks
+         continue;
 
-      nxlog_debug_tag(DEBUG_TAG, 3, _T("Processing migration task %u for DCI %u"), task->id, task->dciId);
-
-      // Update status in database
+      nxlog_debug_tag(DEBUG_TAG, 3, L"Processing migration task %u for DCI [%u]", task->id, task->dciId);
       UpdateMigrationProgress(hdb, task);
 
-      // Perform the migration
-      bool success = MigrateStorageClassData(task, hdb);
+      MigrationResult result = MigrateStorageClassData(task, hdb);
 
-      // Update final status
-      if (success && !s_shutdown)
+      s_migrationTasksMutex.lock();
+      if (result == MigrationResult::COMPLETED)
       {
          task->status = SCM_STATUS_COMPLETED;
          task->endTime = time(nullptr);
-         nxlog_debug_tag(DEBUG_TAG, 3, _T("Migration task %u completed successfully (%d records copied)"),
-            task->id, task->recordsCopied);
       }
-      else if (!success)
+      else
       {
-         task->status = SCM_STATUS_FAILED;
-         task->endTime = time(nullptr);
-         nxlog_debug_tag(DEBUG_TAG, 3, _T("Migration task %u failed: %s"), task->id, task->errorMessage);
+         task->status = SCM_STATUS_PENDING;
       }
-      // If shutdown and success, keep as RUNNING - will be restarted on next server start
+      s_migrationTasksMutex.unlock();
 
       UpdateMigrationProgress(hdb, task);
 
-      // Remove completed/failed tasks from in-memory list
-      if (task->status == SCM_STATUS_COMPLETED || task->status == SCM_STATUS_FAILED)
+      if (result == MigrationResult::COMPLETED)
       {
+         nxlog_debug_tag(DEBUG_TAG, 3, L"Migration task %u completed successfully (%d records moved)", task->id, task->recordsCopied);
          s_migrationTasksMutex.lock();
-         for (int i = 0; i < s_migrationTasks.size(); i++)
+         s_migratingDCIs.remove(task->dciId);
+         for (int j = 0; j < s_migrationTasks.size(); j++)
          {
-            if (s_migrationTasks.get(i)->id == task->id)
+            if (s_migrationTasks.get(j) == task)
             {
-               s_migrationTasks.remove(i);
+               s_migrationTasks.remove(j);
                break;
             }
          }
          s_migrationTasksMutex.unlock();
+         completed++;
       }
-
-      // Throttle to prevent overloading the database
-      if (!s_shutdown)
-         ThreadSleep(1);
+      else if (result == MigrationResult::FAILED)
+      {
+         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Migration of collected data of DCI [%u] to storage class %s failed (%s), will retry on next housekeeper run",
+            task->dciId, DCObject::getStorageClassName(task->newClass), task->errorMessage);
+      }
+      else
+      {
+         nxlog_debug_tag(DEBUG_TAG, 3, L"Storage class migration processing interrupted");
+         break;
+      }
    }
 
    DBConnectionPoolReleaseConnection(hdb);
 
-   nxlog_debug_tag(DEBUG_TAG, 3, _T("Storage class migration processing completed"));
+   nxlog_debug_tag(DEBUG_TAG, 3, L"Storage class migration processing completed (%d of %d tasks completed)", completed, taskIds.size());
 }

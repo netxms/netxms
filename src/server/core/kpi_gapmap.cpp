@@ -80,8 +80,8 @@ static bool CountSamples(DB_HANDLE hdb, const DCItem& dci, int64_t from, int64_t
    if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
    {
       if (g_dbSyntax == DB_SYNTAX_TSDB)
-         nx_swprintf(query, 256, L"SELECT count(*) FROM idata_sc_%s WHERE item_id=? AND idata_timestamp>=ms_to_timestamptz(?) AND idata_timestamp<ms_to_timestamptz(?)",
-            DCObject::getStorageClassName(dci.getStorageClass()));
+         nx_swprintf(query, 256, L"SELECT count(*) FROM %s WHERE item_id=? AND idata_timestamp>=ms_to_timestamptz(?) AND idata_timestamp<ms_to_timestamptz(?)",
+            dci.getCollectedDataTable().cstr());
       else
          wcscpy(query, L"SELECT count(*) FROM idata WHERE item_id=? AND idata_timestamp>=? AND idata_timestamp<?");
    }

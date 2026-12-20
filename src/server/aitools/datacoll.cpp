@@ -391,11 +391,11 @@ AIToolResult F_GetHistoricalData(json_t *arguments, uint32_t userId)
    if (useAggregation)
    {
       bucketSizeMs = CalculateAggregationBucketSize(timeFrom.asMilliseconds(), timeTo.asMilliseconds(), static_cast<uint32_t>(maxDataPoints));
-      hStmt = PrepareAggregatedDataSelect(hdb, object->getId(), dci->getStorageClass(), bucketSizeMs, HDT_PROCESSED, condition);
+      hStmt = PrepareAggregatedDataSelect(hdb, *dci, bucketSizeMs, HDT_PROCESSED, condition);
    }
    else
    {
-      hStmt = PrepareDataSelect(hdb, object->getId(), DCO_TYPE_ITEM, dci->getStorageClass(), MAX_DCI_DATA_RECORDS, HDT_PROCESSED, condition);
+      hStmt = PrepareDataSelect(hdb, *dci, MAX_DCI_DATA_RECORDS, HDT_PROCESSED, condition);
    }
 
    if (hStmt != nullptr)
@@ -559,11 +559,9 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
    DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), metricName, origin, dataType,
          pollingScheduleType, (pollingInterval[0] != 0) ? pollingInterval : nullptr,
          retentionType, (retentionTime[0] != 0) ? retentionTime : nullptr,
-         static_pointer_cast<DataCollectionOwner>(object), metricDescription);
+         static_pointer_cast<DataCollectionOwner>(object), metricDescription, nullptr, retentionPolicyId);
 
    // Set additional properties
-   if (retentionPolicyId != DEFAULT_RETENTION_POLICY_ID)
-      dci->setRetentionPolicyId(retentionPolicyId);
    dci->setStatus(status, false);
    if (deltaCalculation != DCM_ORIGINAL_VALUE)
       dci->setDeltaCalculation(static_cast<BYTE>(deltaCalculation));

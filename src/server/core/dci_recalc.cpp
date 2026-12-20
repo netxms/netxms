@@ -29,22 +29,40 @@ bool RecalculateDCIValues(DataCollectionTarget *object, DCItem *dci, BackgroundT
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
-   wchar_t query[512];
-   if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+   // With TimescaleDB, third column of the result is storage class of the record. While storage class migration is
+   // pending, records of DCI can be in tables of more than one storage class, and each record is updated in its own table.
+   bool tsdb = (g_flags & AF_SINGLE_TABLE_PERF_DATA) && (g_dbSyntax == DB_SYNTAX_TSDB);
+   bool allStorageClasses = tsdb && IsStorageClassMigrationPending(dci->getId());
+   DCObjectStorageClass currentStorageClass = dci->getStorageClass();
+
+   StringBuffer query;
+   if (tsdb)
    {
-      if (g_dbSyntax == DB_SYNTAX_TSDB)
+      query.append(L"SELECT timestamptz_to_ms(idata_timestamp),raw_value,sc FROM (");
+      bool first = true;
+      for(int c = 0; c < DC_STORAGE_CLASS_COUNT; c++)
       {
-         _sntprintf(query, 512, L"SELECT timestamptz_to_ms(idata_timestamp),raw_value FROM idata_sc_%s WHERE item_id=%u ORDER BY idata_timestamp",
-                  DCObject::getStorageClassName(dci->getStorageClass()), dci->getId());
+         if (!allStorageClasses && (static_cast<DCObjectStorageClass>(c) != currentStorageClass))
+            continue;
+         if (!first)
+            query.append(L" UNION ALL ");
+         query.append(L"SELECT idata_timestamp,raw_value,");
+         query.append(c);
+         query.append(L" AS sc FROM idata_sc_");
+         query.append(DCObject::getStorageClassName(static_cast<DCObjectStorageClass>(c)));
+         query.append(L" WHERE item_id=");
+         query.append(dci->getId());
+         first = false;
       }
-      else
-      {
-         _sntprintf(query, 512, L"SELECT idata_timestamp,raw_value FROM idata WHERE item_id=%u ORDER BY idata_timestamp", dci->getId());
-      }
+      query.append(L") d ORDER BY idata_timestamp");
+   }
+   else if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+   {
+      query.appendFormattedString(L"SELECT idata_timestamp,raw_value FROM idata WHERE item_id=%u ORDER BY idata_timestamp", dci->getId());
    }
    else if (object->hasV5IdataTable())
    {
-      _sntprintf(query, 512, L"SELECT idata_timestamp,raw_value FROM "
+      query.appendFormattedString(L"SELECT idata_timestamp,raw_value FROM "
                L"(SELECT idata_timestamp,raw_value FROM idata_%u WHERE item_id=%u "
                L"UNION ALL SELECT %s,raw_value FROM idata_v5_%u WHERE item_id=%u) d "
                L"ORDER BY idata_timestamp",
@@ -52,7 +70,7 @@ bool RecalculateDCIValues(DataCollectionTarget *object, DCItem *dci, BackgroundT
    }
    else
    {
-      _sntprintf(query, 512, L"SELECT idata_timestamp,raw_value FROM idata_%u WHERE item_id=%u ORDER BY idata_timestamp", object->getId(), dci->getId());
+      query.appendFormattedString(L"SELECT idata_timestamp,raw_value FROM idata_%u WHERE item_id=%u ORDER BY idata_timestamp", object->getId(), dci->getId());
    }
    DB_RESULT hResult = DBSelect(hdb, query);
    if (hResult == nullptr)
@@ -65,26 +83,36 @@ bool RecalculateDCIValues(DataCollectionTarget *object, DCItem *dci, BackgroundT
    int count = DBGetNumRows(hResult);
    if (count > 0)
    {
-      DB_STATEMENT hStmt;
-      if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+      // Update statements, one per storage class with TimescaleDB
+      DB_STATEMENT statements[DC_STORAGE_CLASS_COUNT];
+      memset(statements, 0, sizeof(statements));
+      if (tsdb)
       {
-         if (g_dbSyntax == DB_SYNTAX_TSDB)
+         for(int c = 0; success && (c < DC_STORAGE_CLASS_COUNT); c++)
          {
-            _sntprintf(query, 512, L"UPDATE idata_sc_%s SET idata_value=? WHERE item_id=? AND idata_timestamp=ms_to_timestamptz(?)",
-                     DCObject::getStorageClassName(dci->getStorageClass()));
-            hStmt = DBPrepare(hdb, query);
+            if (!allStorageClasses && (static_cast<DCObjectStorageClass>(c) != currentStorageClass))
+               continue;
+            wchar_t updateQuery[256];
+            nx_swprintf(updateQuery, 256, L"UPDATE idata_sc_%s SET idata_value=? WHERE item_id=? AND idata_timestamp=ms_to_timestamptz(?)",
+                     DCObject::getStorageClassName(static_cast<DCObjectStorageClass>(c)));
+            statements[c] = DBPrepare(hdb, updateQuery);
+            success = (statements[c] != nullptr);
          }
-         else
-         {
-            hStmt = DBPrepare(hdb, L"UPDATE idata SET idata_value=? WHERE item_id=? AND idata_timestamp=?");
-         }
+      }
+      else if (g_flags & AF_SINGLE_TABLE_PERF_DATA)
+      {
+         statements[0] = DBPrepare(hdb, L"UPDATE idata SET idata_value=? WHERE item_id=? AND idata_timestamp=?");
+         success = (statements[0] != nullptr);
       }
       else
       {
-         _sntprintf(query, 512, L"UPDATE idata_%u SET idata_value=? WHERE item_id=? AND idata_timestamp=?", object->getId());
-         hStmt = DBPrepare(hdb, query);
+         wchar_t updateQuery[256];
+         nx_swprintf(updateQuery, 256, L"UPDATE idata_%u SET idata_value=? WHERE item_id=? AND idata_timestamp=?", object->getId());
+         statements[0] = DBPrepare(hdb, updateQuery);
+         success = (statements[0] != nullptr);
       }
-      if (hStmt != nullptr)
+
+      if (success)
       {
          dci->prepareForRecalc();
          DBBegin(hdb);
@@ -93,6 +121,15 @@ bool RecalculateDCIValues(DataCollectionTarget *object, DCItem *dci, BackgroundT
             Timestamp timestamp = DBGetFieldTimestamp(hResult, i, 0);
             ItemValue value(hResult, i, 1, timestamp, false);
             dci->recalculateValue(value);
+
+            DB_STATEMENT hStmt = statements[0];
+            if (tsdb)
+            {
+               int32_t c = DBGetFieldInt32(hResult, i, 2);
+               hStmt = ((c >= 0) && (c < DC_STORAGE_CLASS_COUNT)) ? statements[c] : nullptr;
+               if (hStmt == nullptr)
+                  continue;
+            }
 
             DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, value.getString(), DB_BIND_STATIC);
             DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, dci->getId());
@@ -111,12 +148,11 @@ bool RecalculateDCIValues(DataCollectionTarget *object, DCItem *dci, BackgroundT
             }
          }
          DBCommit(hdb);
-         DBFreeStatement(hStmt);
       }
-      else
-      {
-         success = false;
-      }
+
+      for(int c = 0; c < DC_STORAGE_CLASS_COUNT; c++)
+         if (statements[c] != nullptr)
+            DBFreeStatement(statements[c]);
    }
 
    DBFreeResult(hResult);
