@@ -4694,6 +4694,7 @@ protected:
    NodeType detectNodeType(TCHAR *hypervisorType, TCHAR *hypervisorInfo);
    bool updateSystemHardwareInformation(PollerInfo *poller);
    void readFirmwareInformation(PollerInfo *poller, const StructArray<FirmwareInfo>& identityFirmware);
+   void checkFirmwarePlatforms(const StructArray<FirmwareInfo>& firmware);
    bool updateHardwareComponents(PollerInfo *poller);
    bool updateSoftwarePackages(PollerInfo *poller);
    bool querySnmpSysProperty(SNMP_Transport *snmp, const TCHAR *oid, const TCHAR *propName, TCHAR **value);

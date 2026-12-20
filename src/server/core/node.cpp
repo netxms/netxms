@@ -5314,6 +5314,39 @@ void Node::readFirmwareInformation(PollerInfo *poller, const StructArray<Firmwar
 }
 
 /**
+ * Firmware platforms reported by drivers that are not in the platform registry and were already written to the log
+ */
+static StringSet s_unknownFirmwarePlatforms;
+static Mutex s_unknownFirmwarePlatformsLock(MutexType::FAST);
+
+/**
+ * Report firmware entries with platform that is not in the platform registry: such firmware is stored and shown,
+ * but its version cannot be compared. Every such platform is written to the log once.
+ */
+void Node::checkFirmwarePlatforms(const StructArray<FirmwareInfo>& firmware)
+{
+   for(int i = 0; i < firmware.size(); i++)
+   {
+      const FirmwareInfo *fw = firmware.get(i);
+      if ((fw->platform[0] == 0) || (FindFirmwarePlatform(fw->platform) != nullptr))
+         continue;
+
+      sendPollerMsg(PollOutputLevel::WARNING, L"   Firmware platform \"%s\" is not known to the server, firmware version cannot be compared", fw->platform);
+
+      s_unknownFirmwarePlatformsLock.lock();
+      bool reported = s_unknownFirmwarePlatforms.contains(fw->platform);
+      if (!reported)
+         s_unknownFirmwarePlatforms.add(fw->platform);
+      s_unknownFirmwarePlatformsLock.unlock();
+      if (!reported)
+      {
+         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_CONF_POLL, L"Firmware platform \"%s\" reported for node %s [%u] is not known to the server, firmware versions on this platform cannot be compared",
+            fw->platform, m_name, m_id);
+      }
+   }
+}
+
+/**
  * Check if two firmware entries describe the same firmware (possibly in different versions)
  */
 static inline bool IsSameFirmware(const FirmwareInfo *f1, const FirmwareInfo *f2)
@@ -5329,6 +5362,8 @@ static inline bool IsSameFirmware(const FirmwareInfo *f1, const FirmwareInfo *f2
  */
 bool Node::updateFirmwareInformation(const StructArray<FirmwareInfo>& firmware)
 {
+   checkFirmwarePlatforms(firmware);
+
    lockProperties();
 
    bool changed = (firmware.size() != m_firmware.size());
