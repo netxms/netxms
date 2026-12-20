@@ -322,6 +322,10 @@ struct ComputationOutput
 /**
  * Computation provider interface. Implemented by server modules and registered with RegisterComputationProvider().
  * Input is a value snapshot and compute() must be deterministic: identical input and version must give identical output.
+ * A component the provider cannot produce from the input is refused (left MISSING, with a diagnostic); that is a result
+ * and is recorded. compute() returns false only if the provider could not compute the day for a reason outside the
+ * input (backend or license not available, resource failure): then nothing is recorded or settled for the day and it
+ * is computed again in the next engine cycle.
  */
 class ComputationProvider
 {
@@ -334,7 +338,7 @@ public:
    virtual bool isCommercial() const = 0;
    virtual double coverageLevel() const { return 0.95; }    // coverage level of bounds produced; 0 if no bounds are produced
    virtual int32_t inputMarginSeconds() const { return 3600; }
-   virtual void compute(const ComputationInput& input, ComputationOutput *output) = 0;
+   virtual bool compute(const ComputationInput& input, ComputationOutput *output) = 0;
 };
 
 #endif   /* _nxkpi_h_ */

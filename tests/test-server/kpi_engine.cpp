@@ -46,6 +46,11 @@
 static double s_providerOffset = 0;
 
 /**
+ * Set to make test provider report that it could not compute the day
+ */
+static bool s_providerFails = false;
+
+/**
  * Test provider: result does not depend on input
  */
 class TestProvider : public ComputationProvider
@@ -57,13 +62,19 @@ public:
    bool isCommercial() const override { return false; }
    double coverageLevel() const override { return 0; }
 
-   void compute(const ComputationInput& input, ComputationOutput *output) override
+   bool compute(const ComputationInput& input, ComputationOutput *output) override
    {
+      if (s_providerFails)
+      {
+         Set(output, EnergyComponent::EDC_GROSS, 1);   // partial output must not be recorded
+         return false;
+      }
       Set(output, EnergyComponent::EDC_GROSS, 100 + s_providerOffset);
       Set(output, EnergyComponent::WIN, 5);
       Set(output, EnergyComponent::WIN_FRE, 7);    // exceeds water input
       Set(output, EnergyComponent::REUSE, INFINITY);
       output->components[static_cast<int>(EnergyComponent::EDC_GROSS)].attributes.methodId = 999999;   // replaced by the engine
+      return true;
    }
 
    static void Set(ComputationOutput *output, EnergyComponent component, double value)
@@ -501,6 +512,32 @@ void TestKpiEngine()
       eventCount = CountRows(eventQuery);
    }
    AssertEquals(eventCount, 1);
+   EndTest();
+
+   // Day the provider could not compute is neither recorded nor settled, stored records are kept, and the day is
+   // computed in the next cycle
+   StartTest(L"KPI engine - provider failure");
+   AssertTrue(GetKpiEngineStatus(*testFacility, &status));
+   int32_t lastComputedDay = status.lastComputedDay;
+   AssertTrue(ReadKpiDailyRecords(testId, 0, 99991231, &records));
+   size_t testRecordCount = records.size();
+   s_providerFails = true;
+   RunKpiEngineCycle(now + 86400);
+   AssertTrue(ReadKpiDailyRecords(testId, 0, 99991231, &records));
+   AssertEquals(records.size(), testRecordCount);
+   AssertEquals(RecomputeKpiDays(*testFacility, testDay, testDay, L"Provider failure", nullptr), RCC_INTERNAL_ERROR);
+   AssertRecord(testId, testDay, EnergyComponent::EDC_GROSS, 100, SampleQuality::MEASURED, KpiDayState::SETTLED);
+   int32_t nextDay = AddDaysToKpiDay(lastComputedDay, 1);
+   AssertEquals(ComputeKpiDays(*testFacility, nextDay, nextDay, &computedDays), RCC_INTERNAL_ERROR);
+   AssertEquals(computedDays, 0);
+   AssertTrue(ReadKpiDailyRecords(testId, 0, 99991231, &records));
+   AssertEquals(records.size(), testRecordCount);
+   s_providerFails = false;
+   RunKpiEngineCycle(now + 86400);
+   AssertTrue(GetKpiEngineStatus(*testFacility, &status));
+   AssertTrue(status.lastComputedDay > lastComputedDay);
+   AssertRecord(testId, nextDay, EnergyComponent::EDC_GROSS, 100, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   AssertTrue(ReadKpiDailyRecords(testId, 0, 99991231, &records));
    EndTest();
 
    StartTest(L"KPI engine - facility in design");

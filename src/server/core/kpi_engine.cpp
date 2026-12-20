@@ -562,7 +562,8 @@ enum class DayMode
  */
 enum class DayResult
 {
-   FAILED,
+   FAILED,            // database failure
+   PROVIDER_FAILED,   // provider could not compute the day
    SKIPPED,
    WRITTEN,
    NONDETERMINISTIC
@@ -608,7 +609,12 @@ static DayResult ProcessDay(const FacilityContext& context, const Facility& faci
       state = KpiDayState::SETTLED;
 
    ComputationOutput output;
-   context.provider->compute(input, &output);
+   if (!context.provider->compute(input, &output))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 1, L"Facility %s [%u], day %d: provider %s %s could not compute the day", facility.getName(), facility.getId(),
+         plan.day, context.provider->id(), context.provider->version());
+      return DayResult::PROVIDER_FAILED;
+   }
 
    KpiDailyRecord records[ENERGY_COMPONENT_COUNT];
    BuildRecords(context, facility, plan, input, &output, digest, state, time(nullptr), records);
@@ -691,7 +697,7 @@ static void ProcessFacility(const Facility& facility, time_t now)
       if (IsShutdownInProgress())
          break;
       DayResult result = ProcessDay(context, facility, p, DayMode::CYCLE, nullptr, nullptr);
-      if (result == DayResult::FAILED)
+      if ((result == DayResult::FAILED) || (result == DayResult::PROVIDER_FAILED))
       {
          // Days are computed oldest first, the rest is left for the next cycle
          nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u]: processing of day %d failed", facility.getName(), facility.getId(), p.day);
@@ -735,7 +741,8 @@ void KpiEngineCycleTask(const shared_ptr<ScheduledTaskParameters>& parameters)
 
 /**
  * Process computable days of given range in given mode. Days before clip day and days that are not computable yet
- * are left out. Returns RCC; number of days with written records is returned in writtenDays.
+ * are left out. Processing stops at the first day that fails. Returns RCC (RCC_INTERNAL_ERROR if the provider could not
+ * compute a day); number of days with written records is returned in writtenDays.
  */
 static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32_t dayTo, DayMode mode, json_t *auditOld, json_t *auditNew, int32_t *writtenDays)
 {
@@ -763,6 +770,8 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
       DayResult result = ProcessDay(context, facility, plan, mode, auditOld, auditNew);
       if (result == DayResult::FAILED)
          return RCC_DB_FAILURE;
+      if (result == DayResult::PROVIDER_FAILED)
+         return RCC_INTERNAL_ERROR;
       if (result == DayResult::WRITTEN)
          (*writtenDays)++;
    }
@@ -772,7 +781,8 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
 /**
  * Compute days of given range (facility-local days as YYYYMMDD, inclusive) that have no records. Existing records
  * are never touched. Days before clip day of the facility and days that are not computable yet are left out.
- * Returns RCC; number of computed days is returned in computedDays.
+ * Returns RCC (RCC_INTERNAL_ERROR if the provider could not compute a day, days before it are computed); number of
+ * computed days is returned in computedDays.
  */
 uint32_t ComputeKpiDays(const Facility& facility, int32_t dayFrom, int32_t dayTo, int32_t *computedDays)
 {
@@ -786,7 +796,8 @@ uint32_t ComputeKpiDays(const Facility& facility, int32_t dayFrom, int32_t dayTo
  * Recompute every computable day of given range (facility-local days as YYYYMMDD, inclusive), provisional and settled.
  * Days keep their state. If recomputation from the same input by the same method version gives another result,
  * stored records of that day are kept and SYS_KPI_NONDETERMINISTIC_METHOD is posted. Reason is mandatory.
- * Session can be null for requests made by the system or from server console. Returns RCC.
+ * Session can be null for requests made by the system or from server console. Returns RCC (RCC_INTERNAL_ERROR if
+ * the provider could not compute a day, days before it are recomputed).
  */
 uint32_t RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, const wchar_t *reason, ClientSession *session)
 {

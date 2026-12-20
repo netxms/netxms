@@ -1759,6 +1759,7 @@ struct KpiDailyRecord
 
 bool NXCORE_EXPORTABLE ReadKpiDailyRecords(uint32_t facilityId, int dayFrom, int dayTo, std::vector<KpiDailyRecord> *records);
 bool NXCORE_EXPORTABLE ReadKpiDailyDiagnostics(uint32_t facilityId, int day, std::vector<ComputationDiagnostic> *diagnostics);
+bool NXCORE_EXPORTABLE ReadKpiDailyDiagnostics(uint32_t facilityId, int dayFrom, int dayTo, std::vector<std::pair<int32_t, ComputationDiagnostic>> *diagnostics);
 bool NXCORE_EXPORTABLE WriteKpiDailyRecords(const KpiDailyRecord *records, const std::vector<ComputationDiagnostic>& diagnostics);
 bool NXCORE_EXPORTABLE SettleKpiDay(uint32_t facilityId, int32_t day);
 void NXCORE_EXPORTABLE CalculateKpiInputDigest(const ComputationInput& input, const char *timeZoneRule, char *digest);
@@ -2108,6 +2109,9 @@ uint32_t NXCORE_EXPORTABLE RecomputeKpiDays(const Facility& facility, int dayFro
 uint32_t NXCORE_EXPORTABLE ResyncKpiDcis(const Facility& facility);
 bool NXCORE_EXPORTABLE GetKpiEngineStatus(const Facility& facility, KpiEngineStatus *status);
 shared_ptr<DCItem> NXCORE_EXPORTABLE FindKpiBoundItem(uint32_t ownerId, uint32_t dciId);
+json_t *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci);
+json_t *RejectedBindingToJson(const RejectedBinding& r);
+json_t *ComputationDiagnosticToJson(const ComputationDiagnostic& d);
 json_t NXCORE_EXPORTABLE *BuildGapMap(const Facility& facility, time_t from, time_t to);
 
 /**

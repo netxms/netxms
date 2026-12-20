@@ -43,7 +43,11 @@ public:
    bool isCommercial() const override { return false; }
    double coverageLevel() const override { return 0; }
    int32_t inputMarginSeconds() const override { return KPIDIRECT_INPUT_MARGIN; }
-   void compute(const ComputationInput& input, ComputationOutput *output) override { ComposeComponents(input, output); }
+   bool compute(const ComputationInput& input, ComputationOutput *output) override
+   {
+      ComposeComponents(input, output);
+      return true;
+   }
 };
 
 /**

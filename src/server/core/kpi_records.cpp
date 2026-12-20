@@ -121,35 +121,38 @@ bool ReadKpiDailyRecords(uint32_t facilityId, int dayFrom, int dayTo, std::vecto
 }
 
 /**
- * Read stored diagnostics of given facility-local day (YYYYMMDD) in the order returned by the provider.
- * Returns false on database failure.
+ * Read stored diagnostics of facility-local days (YYYYMMDD) within given range (inclusive), ordered by day and within
+ * a day in the order returned by the provider. Each entry is the day and the diagnostic. Returns false on database failure.
  */
-bool ReadKpiDailyDiagnostics(uint32_t facilityId, int day, std::vector<ComputationDiagnostic> *diagnostics)
+bool ReadKpiDailyDiagnostics(uint32_t facilityId, int dayFrom, int dayTo, std::vector<std::pair<int32_t, ComputationDiagnostic>> *diagnostics)
 {
    diagnostics->clear();
 
    bool success = false;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    DB_STATEMENT hStmt = DBPrepare(hdb,
-      L"SELECT component,dci_id,code,time_from,time_to,detail FROM kpi_daily_diagnostics WHERE facility_id=? AND record_day=? ORDER BY seq");
+      L"SELECT record_day,component,dci_id,code,time_from,time_to,detail FROM kpi_daily_diagnostics "
+      L"WHERE facility_id=? AND record_day BETWEEN ? AND ? ORDER BY record_day,seq");
    if (hStmt != nullptr)
    {
       DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, facilityId);
-      DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, static_cast<int32_t>(day));
+      DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, static_cast<int32_t>(dayFrom));
+      DBBind(hStmt, 3, DB_SQLTYPE_INTEGER, static_cast<int32_t>(dayTo));
       DB_RESULT hResult = DBSelectPrepared(hStmt);
       if (hResult != nullptr)
       {
          int count = DBGetNumRows(hResult);
+         diagnostics->reserve(count);
          for(int i = 0; i < count; i++)
          {
             ComputationDiagnostic d;
-            d.component = static_cast<int16_t>(DBGetFieldLong(hResult, i, 0));
-            d.dciId = DBGetFieldULong(hResult, i, 1);
-            d.code = static_cast<ComputationDiagnosticCode>(DBGetFieldLong(hResult, i, 2));
-            d.from = static_cast<time_t>(DBGetFieldInt64(hResult, i, 3));
-            d.to = static_cast<time_t>(DBGetFieldInt64(hResult, i, 4));
-            d.detail = IsEmptyField(hResult, i, 5) ? NAN : DBGetFieldDouble(hResult, i, 5);
-            diagnostics->push_back(d);
+            d.component = static_cast<int16_t>(DBGetFieldLong(hResult, i, 1));
+            d.dciId = DBGetFieldULong(hResult, i, 2);
+            d.code = static_cast<ComputationDiagnosticCode>(DBGetFieldLong(hResult, i, 3));
+            d.from = static_cast<time_t>(DBGetFieldInt64(hResult, i, 4));
+            d.to = static_cast<time_t>(DBGetFieldInt64(hResult, i, 5));
+            d.detail = IsEmptyField(hResult, i, 6) ? NAN : DBGetFieldDouble(hResult, i, 6);
+            diagnostics->push_back(std::pair<int32_t, ComputationDiagnostic>(DBGetFieldLong(hResult, i, 0), d));
          }
          DBFreeResult(hResult);
          success = true;
@@ -158,6 +161,22 @@ bool ReadKpiDailyDiagnostics(uint32_t facilityId, int day, std::vector<Computati
    }
    DBConnectionPoolReleaseConnection(hdb);
    return success;
+}
+
+/**
+ * Read stored diagnostics of given facility-local day (YYYYMMDD) in the order returned by the provider.
+ * Returns false on database failure.
+ */
+bool ReadKpiDailyDiagnostics(uint32_t facilityId, int day, std::vector<ComputationDiagnostic> *diagnostics)
+{
+   diagnostics->clear();
+   std::vector<std::pair<int32_t, ComputationDiagnostic>> entries;
+   if (!ReadKpiDailyDiagnostics(facilityId, day, day, &entries))
+      return false;
+   diagnostics->reserve(entries.size());
+   for(const std::pair<int32_t, ComputationDiagnostic>& e : entries)
+      diagnostics->push_back(e.second);
+   return true;
 }
 
 /**

@@ -28,6 +28,7 @@
 #include <nxcpapi.h>
 #include <nms_core.h>
 #include <testtools.h>
+#include <netxms-version.h>
 #include <cmath>
 
 /**
@@ -71,9 +72,23 @@ static int WaitForEvents(uint32_t facilityId, uint32_t eventCode, int expectedCo
 }
 
 /**
+ * Create tagged DCI on facility. Returns DCI ID.
+ */
+static uint32_t CreateItem(const shared_ptr<Facility>& facility, const wchar_t *tag, const wchar_t *unit)
+{
+   DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), L"Dummy", DS_INTERNAL, DCI_DT_FLOAT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
+         DC_RETENTION_POLICY, nullptr, facility, tag, tag);
+   dci->setUnitName(unit);
+   dci->setStatus(ITEM_STATUS_DISABLED, false);
+   uint32_t id = dci->getId();
+   AssertTrue(facility->addDCObject(dci));
+   return id;
+}
+
+/**
  * Write records of one day: IT energy of 40 kWh and total energy of 50 kWh
  */
-static void WriteDay(uint32_t facilityId, int32_t day, KpiDayState state)
+static void WriteDay(uint32_t facilityId, int32_t day, KpiDayState state, const std::vector<ComputationDiagnostic>& diagnostics = std::vector<ComputationDiagnostic>())
 {
    KpiDailyRecord records[ENERGY_COMPONENT_COUNT];
    for(int i = 0; i < ENERGY_COMPONENT_COUNT; i++)
@@ -93,7 +108,7 @@ static void WriteDay(uint32_t facilityId, int32_t day, KpiDayState state)
       strcpy(r->inputDigest, "snapshot-test");
       r->computedAt = 1770000000;
    }
-   AssertTrue(WriteKpiDailyRecords(records, std::vector<ComputationDiagnostic>()));
+   AssertTrue(WriteKpiDailyRecords(records, diagnostics));
 }
 
 /**
@@ -114,9 +129,16 @@ void TestKpiSnapshots()
 {
    StartTest(L"KPI snapshots - conditions of freeze");
 
-   shared_ptr<Facility> facility = make_shared<Facility>(L"kpi-snapshot-facility");
+   json_t *attributes = json_pack("{s:s}", "providerId", "kpidirect");
+   shared_ptr<Facility> facility = make_shared<Facility>(L"kpi-snapshot-facility", attributes);
+   json_decref(attributes);
    NetObjInsert(facility, true, false);
    uint32_t facilityId = facility->getId();
+   AssertEquals(facility->setTimeZone(L"UTC", L"UTC0"), RCC_SUCCESS);
+
+   // Binding and rejected candidate (water input cannot be measured in kW)
+   uint32_t waterDciId = CreateItem(facility, L"eed.win", L"m3");
+   uint32_t rejectedDciId = CreateItem(facility, L"eed.win", L"kW");
 
    // In operation from December 1, 2024, so reporting year 2024 has 31 days
    AssertEquals(SetFacilityDeclaration(*facility, L"entryIntoOperation", 20200101, L"2024-12", nullptr), RCC_SUCCESS);
@@ -134,8 +156,18 @@ void TestKpiSnapshots()
    AssertEquals(status.firstUnsettledDay, 0);
    AssertEquals(FreezeKpiSnapshot(*facility, 24, nullptr, nullptr, &id), RCC_INVALID_ARGUMENT);
 
+   // Day with diagnostic of the provider
+   ComputationDiagnostic diagnostic;
+   diagnostic.component = static_cast<int16_t>(EnergyComponent::EIT);
+   diagnostic.dciId = 0;
+   diagnostic.code = ComputationDiagnosticCode::PROXY_USED;
+   diagnostic.from = 0;
+   diagnostic.to = 0;
+   diagnostic.detail = 5;
+   WriteDay(facilityId, 20241220, KpiDayState::SETTLED, std::vector<ComputationDiagnostic>(1, diagnostic));
+
    for(int32_t day = 20241201; day <= 20241231; day++)
-      if (day != 20241210)
+      if ((day != 20241210) && (day != 20241220))
          WriteDay(facilityId, day, (day == 20241215) ? KpiDayState::PROVISIONAL : KpiDayState::SETTLED);
 
    AssertEquals(FreezeKpiSnapshot(*facility, 2024, nullptr, nullptr, &id), RCC_INCOMPATIBLE_OPERATION);   // day without records
@@ -219,10 +251,16 @@ void TestKpiSnapshots()
    AssertEquals(info.version, 1);
    json_t *json = json_loads(content1, 0, nullptr);
    AssertNotNull(json);
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "format"))), 1);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "format"))), 2);
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "reportingYear"))), 2024);
-   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(json, "facility"), "id"))), facilityId);
-   AssertTrue(!strcmp(json_string_value(json_object_get(json_object_get(json, "facility"), "name")), "kpi-snapshot-facility"));
+   json_t *facilityJson = json_object_get(json, "facility");
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(facilityJson, "id"))), facilityId);
+   AssertTrue(!strcmp(json_string_value(json_object_get(facilityJson, "name")), "kpi-snapshot-facility"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(facilityJson, "timeZone")), "UTC"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(facilityJson, "timeZoneRule")), "UTC0"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(facilityJson, "providerId")), "kpidirect"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(json_object_get(json, "server"), "version")), NETXMS_VERSION_STRING_A));
+   AssertTrue(json_string_length(json_object_get(json_object_get(json, "server"), "buildTag")) > 0);
    AssertTrue(!strcmp(json_string_value(json_object_get(json_object_get(json, "definitionSet"), "id")), "EED-2026"));
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(json_object_get(json_object_get(json, "definitionSet"), "parameters"), "ncMaxAssetAgeYears"))), 10);
 
@@ -249,6 +287,29 @@ void TestKpiSnapshots()
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(eit, "methodId"))), 7);
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(json_object_get(eit, "basis"), "lowest"))), 2);
    AssertEquals(static_cast<int>(json_object_size(json_object_get(day, "components"))), ENERGY_COMPONENT_COUNT);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(day, "diagnostics"))), 0);
+   day = json_array_get(days, 19);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(day, "day"))), 20241220);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(day, "diagnostics"))), 1);
+   json_t *diagnosticJson = json_array_get(json_object_get(day, "diagnostics"), 0);
+   AssertTrue(!strcmp(json_string_value(json_object_get(diagnosticJson, "code")), "PROXY_USED"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(diagnosticJson, "component")), "EIT"));
+   AssertTrue(json_real_value(json_object_get(diagnosticJson, "detail")) == 5);
+
+   json_t *bindings = json_object_get(json, "bindings");
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(bindings, "valid"))), 1);
+   json_t *binding = json_array_get(json_object_get(bindings, "valid"), 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(binding, "dciId"))), waterDciId);
+   AssertTrue(!strcmp(json_string_value(json_object_get(binding, "slot")), "eed.win"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(binding, "component")), "WIN"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(binding, "role")), "PRIMARY"));
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(binding, "bindingObjectId"))), facilityId);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(bindings, "rejected"))), 1);
+   binding = json_array_get(json_object_get(bindings, "rejected"), 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(binding, "dciId"))), rejectedDciId);
+   AssertTrue(!strcmp(json_string_value(json_object_get(binding, "reason")), "UNIT_SLOT_MISMATCH"));
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(bindings, "levels"))), 1);
+   AssertTrue(!strcmp(json_string_value(json_object_get(json_array_get(json_object_get(bindings, "levels"), 0), "slot")), "eed.win"));
 
    AssertTrue(json_is_array(json_object_get(json, "methods")));
    AssertTrue(json_is_array(json_object_get(json, "profile")));

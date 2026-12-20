@@ -765,6 +765,10 @@ static void ReportComputationError(ServerConsole *console, const Facility& facil
    {
       ConsolePrintf(console, L"ERROR: Invalid range of days (at most %d days in one request)\n\n", KPI_MAX_DAYS_PER_REQUEST);
    }
+   else if (rcc == RCC_INTERNAL_ERROR)
+   {
+      ConsoleWrite(console, L"ERROR: Computation provider could not compute a day (days before it are processed)\n\n");
+   }
    else
    {
       ConsolePrintf(console, L"ERROR: Request failed (RCC %u)\n\n", rcc);

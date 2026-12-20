@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <netxms-version.h>
 #include <cmath>
 #include <set>
 
@@ -29,7 +30,7 @@
 /**
  * Format of snapshot content written by this server version
  */
-#define SNAPSHOT_FORMAT 1
+#define SNAPSHOT_FORMAT 2
 
 extern Mutex g_kpiEngineLock;
 
@@ -370,14 +371,16 @@ static json_t *WindowToJson(const KpiWindow& w)
 }
 
 /**
- * Create JSON array from daily records (ordered by day and component): one element per day. IDs of computation
- * methods the records refer to are added to given set.
+ * Create JSON array from daily records (ordered by day and component) and their diagnostics (ordered by day): one
+ * element per day. IDs of computation methods the records refer to are added to given set.
  */
-static json_t *DailyRecordsToJson(const std::vector<KpiDailyRecord>& records, std::set<uint32_t> *methods)
+static json_t *DailyRecordsToJson(const std::vector<KpiDailyRecord>& records, const std::vector<std::pair<int32_t, ComputationDiagnostic>>& diagnostics,
+      std::set<uint32_t> *methods)
 {
    json_t *days = json_array();
    json_t *components = nullptr;
    int32_t day = 0;
+   size_t diagnosticIndex = 0;
    for(const KpiDailyRecord& r : records)
    {
       if (r.day != day)
@@ -389,6 +392,14 @@ static json_t *DailyRecordsToJson(const std::vector<KpiDailyRecord>& records, st
          json_object_set_new(json, "inputDigest", json_string(r.inputDigest));
          components = json_object();
          json_object_set_new(json, "components", components);
+
+         while((diagnosticIndex < diagnostics.size()) && (diagnostics[diagnosticIndex].first < day))
+            diagnosticIndex++;
+         json_t *list = json_array();
+         for(; (diagnosticIndex < diagnostics.size()) && (diagnostics[diagnosticIndex].first == day); diagnosticIndex++)
+            json_array_append_new(list, ComputationDiagnosticToJson(diagnostics[diagnosticIndex].second));
+         json_object_set_new(json, "diagnostics", list);
+
          json_array_append_new(days, json);
       }
 
@@ -452,22 +463,67 @@ static json_t *MethodsToJson(const std::set<uint32_t>& methods)
 }
 
 /**
+ * Create JSON document from binding set: valid bindings, rejected candidates, and summing levels
+ */
+static json_t *BindingSetToJson(const BindingSet& bindings)
+{
+   json_t *root = json_object();
+
+   json_t *list = json_array();
+   for(const ResolvedBinding& b : bindings.bindings)
+   {
+      shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
+      json_t *json = ResolvedBindingToJson(b, dci.get());
+      json_object_set_new(json, "slot", json_string_w(b.slotTag));
+      json_object_set_new(json, "component", (static_cast<int>(b.component) >= 0) ? json_string_w(EnergyComponentName(b.component)) : json_null());
+      json_object_set_new(json, "bindingObjectClass", json_integer(b.bindingObjectClass));
+      json_array_append_new(list, json);
+   }
+   json_object_set_new(root, "valid", list);
+
+   list = json_array();
+   for(const RejectedBinding& r : bindings.rejected)
+      json_array_append_new(list, RejectedBindingToJson(r));
+   json_object_set_new(root, "rejected", list);
+
+   list = json_array();
+   for(const SlotLevel& l : bindings.levels)
+   {
+      json_t *json = json_object();
+      json_object_set_new(json, "slot", json_string_w(l.slot->tag));
+      json_object_set_new(json, "declared", json_boolean(l.declared));
+      json_object_set_new(json, "ambiguous", json_boolean(l.ambiguous));
+      json_object_set_new(json, "profileContradiction", json_boolean(l.profileContradiction));
+      json_object_set_new(json, "basisBelowMinimum", json_boolean(l.basisBelowMinimum));
+      json_object_set_new(json, "waterUnclassified", json_boolean(l.waterUnclassified));
+      json_object_set_new(json, "summingClass", l.ambiguous ? json_null() : json_integer(l.summingClass));
+      json_object_set_new(json, "summingDomainType", (l.ambiguous || (l.summingDomainType == -1)) ? json_null() : json_integer(l.summingDomainType));
+      json_array_append_new(list, json);
+   }
+   json_object_set_new(root, "levels", list);
+   return root;
+}
+
+/**
  * Build content of annual snapshot: everything the result of the reporting year was derived from and the result
- * itself, so that the document can be read without any other record. Metering profile has no history, so the
- * profile in effect at the moment of freeze is taken. Returns nullptr on database failure.
+ * itself, so that the document can be read without any other record. Metering profile, bindings, time zone and
+ * provider of the facility have no history, so those in effect at the moment of freeze are taken. Returns nullptr
+ * on database failure.
  */
 static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time_t frozenAt, const RegulatoryDefinitionSet& set, const KpiWindow& window)
 {
    std::vector<KpiDailyRecord> records;
+   std::vector<std::pair<int32_t, ComputationDiagnostic>> diagnostics;
    std::vector<FacilityDeclaration> declarations;
    std::vector<ProxyDeclarationRecord> proxies;
    if (!ReadKpiDailyRecords(facility.getId(), window.dayFrom, window.dayTo, &records) ||
+       !ReadKpiDailyDiagnostics(facility.getId(), window.dayFrom, window.dayTo, &diagnostics) ||
        !LoadFacilityDeclarations(facility.getId(), &declarations) ||
        !LoadProxyDeclarations(facility.getId(), &proxies))
       return nullptr;
 
    std::set<uint32_t> methodIds;
-   json_t *days = DailyRecordsToJson(records, &methodIds);
+   json_t *days = DailyRecordsToJson(records, diagnostics, &methodIds);
    json_t *methods = MethodsToJson(methodIds);
    if (methods == nullptr)
    {
@@ -480,9 +536,19 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    json_object_set_new(root, "reportingYear", json_integer(year));
 
    json_t *json = json_object();
+   json_object_set_new(json, "version", json_string_w(NETXMS_VERSION_STRING));
+   json_object_set_new(json, "buildTag", json_string_w(NETXMS_BUILD_TAG));
+   json_object_set_new(root, "server", json);
+
+   json = json_object();
    json_object_set_new(json, "id", json_integer(facility.getId()));
    json_object_set_new(json, "name", json_string_w(facility.getName()));
-   json_object_set_new(json, "timeZone", json_string_w(facility.getTimeZone()));
+   SharedString timeZone = facility.getTimeZone();
+   json_object_set_new(json, "timeZone", !timeZone.isEmpty() ? json_string_w(timeZone) : json_null());
+   TimeZoneRule rule;
+   json_object_set_new(json, "timeZoneRule", facility.getTimeZoneRule(&rule) ? json_string(rule.toString()) : json_null());
+   SharedString providerId = facility.getProviderId();
+   json_object_set_new(json, "providerId", !providerId.isEmpty() ? json_string_w(providerId) : json_null());
    json_object_set_new(root, "facility", json);
 
    json = json_object();
@@ -515,6 +581,7 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    }
    json_object_set_new(root, "profile", profile);
    json_object_set_new(root, "profileAsOf", json_integer(static_cast<int64_t>(frozenAt)));
+   json_object_set_new(root, "bindings", BindingSetToJson(bindings));
 
    // Declarations in effect on any day of the window: for each key the record in force on the first day and
    // all later records up to the last day (records are ordered by key and day)

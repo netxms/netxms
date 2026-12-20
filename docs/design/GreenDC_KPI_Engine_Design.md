@@ -788,14 +788,17 @@ kpi_annual_snapshots
 ```
 
 A year can be frozen when every day from January 1 (or from entry of the facility into operation)
-to December 31 is `SETTLED`. `content` (`"format": 1`, written with sorted keys) is self-contained:
-facility, definition set with parameters, the derived window of the year (component totals,
-quantities, KPIs with bounds, rating classes, EIT basis), every day with state, input digest and
-per-component value, quality, bounds, completeness and method, the method registry rows referred
-to, effective metering profile at freeze time (`profileAsOf`; the profile has no history),
-declarations in effect during the year, proxy declarations in force, and ledger entries with their
-qualification. Per-day values are included because daily records are deleted with the facility
-and the snapshot is what remains.
+to December 31 is `SETTLED`. `content` (`"format": 2`, written with sorted keys) is self-contained:
+server version and build tag; facility with time zone name and POSIX rule text and provider ID;
+definition set with parameters; the derived window of the year (component totals, quantities, KPIs
+with bounds, rating classes, EIT basis); every day with state, input digest, per-component value,
+quality, bounds, completeness and method, and the diagnostics stored with the day; the method
+registry rows referred to; effective metering profile and binding set (valid bindings, rejected
+candidates, summing levels) at freeze time (`profileAsOf`); declarations in effect during the year;
+proxy declarations in force; and ledger entries with their qualification. Time zone, provider,
+profile and bindings have no history, so those at freeze time are recorded; the input digest of each
+day covers what the day was computed from. Per-day values are included because daily records are
+deleted with the facility and the snapshot is what remains.
 
 Rows are insert-only: the server has no `UPDATE` or `DELETE` for the table, and snapshots are kept
 after the facility is deleted. Freeze runs under the engine lock, so a year is never read in the

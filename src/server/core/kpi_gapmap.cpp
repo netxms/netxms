@@ -72,6 +72,55 @@ shared_ptr<DCItem> FindKpiBoundItem(uint32_t ownerId, uint32_t dciId)
 }
 
 /**
+ * Create JSON description of valid binding. Names are those of the objects and the DCI as they are now.
+ */
+json_t *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "dciId", json_integer(b.dciId));
+   json_object_set_new(json, "dciName", (dci != nullptr) ? json_string_w(dci->getName().cstr()) : json_null());
+   SetObjectReference(json, "ownerId", "ownerName", b.ownerId);
+   SetObjectReference(json, "bindingObjectId", "bindingObjectName", b.bindingObjectId);
+   json_object_set_new(json, "qualifier", (b.qualifier[0] != 0) ? json_string_w(b.qualifier) : json_null());
+   json_object_set_new(json, "role", json_string(s_roleNames[static_cast<int>(b.role)]));
+   json_object_set_new(json, "kind", json_string(s_kindNames[static_cast<int>(b.kind)]));
+   json_object_set_new(json, "unitFactor", json_real(b.unitFactor));
+   json_object_set_new(json, "nominalInterval", json_integer(b.nominalInterval));
+   json_object_set_new(json, "measurementBasis", (b.measurementBasis != -1) ? json_integer(b.measurementBasis) : json_null());
+   json_object_set_new(json, "ratedPower", (b.ratedPower > 0) ? json_integer(b.ratedPower) : json_null());
+   return json;
+}
+
+/**
+ * Create JSON description of rejected candidate binding
+ */
+json_t *RejectedBindingToJson(const RejectedBinding& r)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "systemTag", json_string_w(r.systemTag));
+   json_object_set_new(json, "dciId", json_integer(r.dciId));
+   SetObjectReference(json, "ownerId", "ownerName", r.ownerId);
+   SetObjectReference(json, "bindingObjectId", "bindingObjectName", r.bindingObjectId);
+   json_object_set_new(json, "reason", json_string(BindingReasonName(r.reason)));
+   return json;
+}
+
+/**
+ * Create JSON description of computation diagnostic
+ */
+json_t *ComputationDiagnosticToJson(const ComputationDiagnostic& d)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "code", json_string_w(ComputationDiagnosticCodeName(d.code)));
+   json_object_set_new(json, "component", (d.component >= 0) ? json_string_w(EnergyComponentName(static_cast<EnergyComponent>(d.component))) : json_null());
+   json_object_set_new(json, "dciId", (d.dciId != 0) ? json_integer(d.dciId) : json_null());
+   json_object_set_new(json, "from", (d.from != 0) ? json_integer(d.from) : json_null());
+   json_object_set_new(json, "to", (d.to != 0) ? json_integer(d.to) : json_null());
+   json_object_set_new(json, "detail", std::isnan(d.detail) ? json_null() : json_real(d.detail));
+   return json;
+}
+
+/**
  * Count stored samples of DCI within [from, to) (timestamps in milliseconds)
  */
 static bool CountSamples(DB_HANDLE hdb, const DCItem& dci, int64_t from, int64_t to, int64_t *count)
@@ -330,11 +379,13 @@ static json_t *EngineStatusToJson(const KpiEngineStatus& status)
 static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
 {
    std::vector<KpiDailyRecord> records;
-   if (days.empty() || !ReadKpiDailyRecords(facilityId, days.front(), days.back(), &records))
+   std::vector<std::pair<int32_t, ComputationDiagnostic>> diagnostics;
+   if (days.empty() || !ReadKpiDailyRecords(facilityId, days.front(), days.back(), &records) ||
+       !ReadKpiDailyDiagnostics(facilityId, days.front(), days.back(), &diagnostics))
       return nullptr;
 
    json_t *array = json_array();
-   size_t index = 0;
+   size_t index = 0, diagnosticIndex = 0;
    for(int32_t day : days)
    {
       json_t *json = json_object();
@@ -354,25 +405,11 @@ static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
          }
          json_object_set_new(json, "components", components);
 
-         std::vector<ComputationDiagnostic> diagnostics;
-         if (!ReadKpiDailyDiagnostics(facilityId, day, &diagnostics))
-         {
-            json_decref(json);
-            json_decref(array);
-            return nullptr;
-         }
+         while((diagnosticIndex < diagnostics.size()) && (diagnostics[diagnosticIndex].first < day))
+            diagnosticIndex++;
          json_t *list = json_array();
-         for(const ComputationDiagnostic& d : diagnostics)
-         {
-            json_t *entry = json_object();
-            json_object_set_new(entry, "code", json_string_w(ComputationDiagnosticCodeName(d.code)));
-            json_object_set_new(entry, "component", (d.component >= 0) ? json_string_w(EnergyComponentName(static_cast<EnergyComponent>(d.component))) : json_null());
-            json_object_set_new(entry, "dciId", (d.dciId != 0) ? json_integer(d.dciId) : json_null());
-            json_object_set_new(entry, "from", (d.from != 0) ? json_integer(d.from) : json_null());
-            json_object_set_new(entry, "to", (d.to != 0) ? json_integer(d.to) : json_null());
-            json_object_set_new(entry, "detail", std::isnan(d.detail) ? json_null() : json_real(d.detail));
-            json_array_append_new(list, entry);
-         }
+         for(; (diagnosticIndex < diagnostics.size()) && (diagnostics[diagnosticIndex].first == day); diagnosticIndex++)
+            json_array_append_new(list, ComputationDiagnosticToJson(diagnostics[diagnosticIndex].second));
          json_object_set_new(json, "diagnostics", list);
       }
       else
@@ -535,13 +572,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
       {
          if (wcsncmp(r.systemTag, slot.tag, tagLength) || ((r.systemTag[tagLength] != 0) && (r.systemTag[tagLength] != L'/')))
             continue;
-         json_t *json = json_object();
-         json_object_set_new(json, "systemTag", json_string_w(r.systemTag));
-         json_object_set_new(json, "dciId", json_integer(r.dciId));
-         SetObjectReference(json, "ownerId", "ownerName", r.ownerId);
-         SetObjectReference(json, "bindingObjectId", "bindingObjectName", r.bindingObjectId);
-         json_object_set_new(json, "reason", json_string(BindingReasonName(r.reason)));
-         json_array_append_new(rejected, json);
+         json_array_append_new(rejected, RejectedBindingToJson(r));
       }
 
       // Retired slots are shown only when something is still tagged with them
@@ -628,18 +659,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
 
          shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
 
-         json_t *json = json_object();
-         json_object_set_new(json, "dciId", json_integer(b.dciId));
-         json_object_set_new(json, "dciName", (dci != nullptr) ? json_string_w(dci->getName().cstr()) : json_null());
-         SetObjectReference(json, "ownerId", "ownerName", b.ownerId);
-         SetObjectReference(json, "bindingObjectId", "bindingObjectName", b.bindingObjectId);
-         json_object_set_new(json, "qualifier", (b.qualifier[0] != 0) ? json_string_w(b.qualifier) : json_null());
-         json_object_set_new(json, "role", json_string(s_roleNames[static_cast<int>(b.role)]));
-         json_object_set_new(json, "kind", json_string(s_kindNames[static_cast<int>(b.kind)]));
-         json_object_set_new(json, "unitFactor", json_real(b.unitFactor));
-         json_object_set_new(json, "nominalInterval", json_integer(b.nominalInterval));
-         json_object_set_new(json, "measurementBasis", (b.measurementBasis != -1) ? json_integer(b.measurementBasis) : json_null());
-         json_object_set_new(json, "ratedPower", (b.ratedPower > 0) ? json_integer(b.ratedPower) : json_null());
+         json_t *json = ResolvedBindingToJson(b, dci.get());
          json_object_set_new(json, "samples", SamplePresenceToJson(hdb, b, dci.get(), from, to));
 
          json_t *warnings = json_array();
