@@ -60,7 +60,22 @@ bool ILODriver::isDeviceSupported(DeviceContext *context, const SNMP_ObjectId& o
 }
 
 /**
- * Get hardware information from device.
+ * Get iLO generation from system object ID: last element 10, 11, 12 and 13 is iLO 4, 5, 6 and 7. Returns 0 if
+ * generation is not known.
+ */
+static int GetGeneration(const SNMP_Variable *sysObjectId)
+{
+   if ((sysObjectId == nullptr) || (sysObjectId->getType() != ASN_OBJECT_ID))
+      return 0;
+   SNMP_ObjectId oid = sysObjectId->getValueAsObjectId();
+   if (!oid.startsWith({ 1, 3, 6, 1, 4, 1, 232, 9, 4 }) || (oid.length() != 10) || (oid.getLastElement() < 10) || (oid.getLastElement() > 13))
+      return 0;
+   return static_cast<int>(oid.getLastElement()) - 6;
+}
+
+/**
+ * Get hardware information from device. Product name is taken from controller model, or from system object ID
+ * for a model this driver does not know.
  *
  * @param context device context
  * @param node Node
@@ -74,7 +89,8 @@ bool ILODriver::getHardwareInformation(DeviceContext *context, NObject *node, Dr
    _tcscpy(hwInfo->vendor, _T("Hewlett Packard Enterprise"));
 
    SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
-   request.bindVariable(new SNMP_Variable(_T(".1.3.6.1.4.1.232.9.2.2.21.0"))); // Controller model
+   request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 4, 1, 232, 9, 2, 2, 21, 0 })); // cpqSm2CntlrModel
+   request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 2, 1, 1, 2, 0 }));  // sysObjectID
 
    SNMP_PDU *response;
    if (snmp->doRequest(&request, &response) == SNMP_ERR_SUCCESS)
@@ -117,8 +133,15 @@ bool ILODriver::getHardwareInformation(DeviceContext *context, NObject *node, Dr
             case 12:
                _tcscpy(hwInfo->productName, _T("Integrated Lights-Out 6"));
                break;
+            case 13:
+               _tcscpy(hwInfo->productName, _T("Integrated Lights-Out 7"));
+               break;
          }
       }
+
+      int generation = GetGeneration(response->getVariable(1));
+      if ((hwInfo->productName[0] == 0) && (generation != 0))
+         nx_swprintf(hwInfo->productName, 128, L"Integrated Lights-Out %d", generation);
 
       delete response;
    }
@@ -127,7 +150,7 @@ bool ILODriver::getHardwareInformation(DeviceContext *context, NObject *node, Dr
 
 /**
  * Get firmware information from device: iLO firmware as main firmware. Platform depends on iLO generation,
- * which is known from controller model.
+ * which is known from system object ID.
  *
  * @param context device context
  * @param node Node
@@ -140,20 +163,15 @@ bool ILODriver::getFirmwareInformation(DeviceContext *context, NObject *node, Dr
    SNMP_Transport *snmp = context->getSNMPTransport();
 
    SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
-   request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 4, 1, 232, 9, 2, 2, 21, 0 })); // cpqSm2CntlrModel
+   request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 2, 1, 1, 2, 0 }));  // sysObjectID
    request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 4, 1, 232, 9, 2, 2, 2, 0 }));  // cpqSm2CntlrRomRevision
 
    SNMP_PDU *response;
    if (snmp->doRequest(&request, &response) != SNMP_ERR_SUCCESS)
       return false;
 
-   // Controller models 10, 11 and 12 are iLO 4, 5 and 6
-   int generation = 0;
-   const SNMP_Variable *v = response->getVariable(0);
-   if ((v != nullptr) && (v->getValueAsInt() >= 10) && (v->getValueAsInt() <= 12))
-      generation = v->getValueAsInt() - 6;
-
-   v = response->getVariable(1);
+   int generation = GetGeneration(response->getVariable(0));
+   const SNMP_Variable *v = response->getVariable(1);
    if ((v != nullptr) && (v->getType() == ASN_OCTET_STRING))
    {
       wchar_t raw[256];
@@ -173,7 +191,7 @@ bool ILODriver::getFirmwareInformation(DeviceContext *context, NObject *node, Dr
    }
 
    delete response;
-   return true;
+   return (firmware->size() > 0) ? true : NetworkDeviceDriver::getFirmwareInformation(context, node, driverData, firmware);
 }
 
 /**

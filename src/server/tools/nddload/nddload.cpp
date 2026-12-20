@@ -373,6 +373,22 @@ static void PrintDeviceInformation(NetworkDeviceDriver *driver, SNMP_Transport *
       _tprintf(_T("\nDevice hardware information is not available\n"));
    }
 
+   StructArray<FirmwareInfo> firmware;
+   if (driver->getFirmwareInformation(&context, &s_object, s_driverData, &firmware))
+   {
+      _tprintf(_T("\nFirmware information:\n"));
+      for(int i = 0; i < firmware.size(); i++)
+      {
+         const FirmwareInfo *fw = firmware.get(i);
+         _tprintf(_T("   %s: role=%s component=%d platform=\"%s\" version=\"%s\" raw=\"%s\"\n"),
+                  fw->name, FirmwareRoleName(fw->role), fw->componentIndex, fw->platform, fw->version, fw->raw);
+      }
+   }
+   else
+   {
+      _tprintf(_T("\nFirmware information is not available\n"));
+   }
+
    if (s_showInterfaces)
       PrintInterfaces(driver, transport);
 
