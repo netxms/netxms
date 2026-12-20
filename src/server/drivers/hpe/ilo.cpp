@@ -198,6 +198,10 @@ bool ILODriver::getHardwareInformation(DeviceContext *context, NObject *node, Dr
  * which is known from system object ID or system description. Firmware revision object can be shorter than the
  * version (MIB limits it to 5 characters, while iLO 7 has versions like 1.25.01), so version from system
  * description is used when it extends the firmware revision, or when firmware revision is not available.
+ * System ROM (UEFI / BIOS of the host server) is added as other firmware without platform: on the iLO node it is
+ * not part of the object's own boot chain, and its version scheme (ROM family and version or date) is not defined.
+ * It is read with a separate request, so an iLO that does not implement the standard equipment MIB still reports
+ * its own firmware over SNMPv1.
  *
  * @param context device context
  * @param node Node
@@ -247,7 +251,20 @@ bool ILODriver::getFirmwareInformation(DeviceContext *context, NObject *node, Dr
    }
 
    delete response;
-   return (firmware->size() > 0) ? true : NetworkDeviceDriver::getFirmwareInformation(context, node, driverData, firmware);
+
+   bool success = (firmware->size() > 0) || NetworkDeviceDriver::getFirmwareInformation(context, node, driverData, firmware);
+
+   wchar_t systemRom[256];
+   if (SnmpGetEx(snmp, { 1, 3, 6, 1, 4, 1, 232, 1, 2, 6, 1, 0 }, systemRom, sizeof(systemRom), SG_STRING_RESULT) == SNMP_ERR_SUCCESS)  // cpqSeSysRomVer
+   {
+      TrimW(systemRom);
+      if (systemRom[0] != 0)
+      {
+         AddFirmwareInfo(firmware, FirmwareRole::OTHER, L"System ROM", L"", L"", systemRom);
+         success = true;
+      }
+   }
+   return success;
 }
 
 /**
