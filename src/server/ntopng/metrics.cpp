@@ -186,25 +186,28 @@ DataCollectionError NtopngGetObserverMetric(const wchar_t *metric, wchar_t *valu
 /**
  * Mapping of point-level metric names to fields in interface/data.lua.
  * Direction is relative to the monitored network: download -> In, upload -> Out.
+ * Interface throughput fields are named "bps" but hold bytes per second (no
+ * conversion in the REST script, the core counts bytes), hence the factor 8.
  */
 static const struct
 {
    const wchar_t *name;
    const char *path;
+   int multiplier;
 } s_pointMetrics[] =
 {
-   { L"ThroughputIn", "throughput/download/bps" },
-   { L"ThroughputOut", "throughput/upload/bps" },
-   { L"PacketsIn", "packets_download" },
-   { L"PacketsOut", "packets_upload" },
-   { L"BytesIn", "bytes_download" },
-   { L"BytesOut", "bytes_upload" },
-   { L"ActiveHosts", "num_hosts" },
-   { L"ActiveFlows", "num_flows" },
-   { L"Drops", "drops" },
-   { L"TcpRetransmits", "tcpPacketStats/retransmissions" },
-   { L"Uptime", "uptime_sec" },
-   { nullptr, nullptr }
+   { L"ThroughputIn", "throughput/download/bps", 8 },
+   { L"ThroughputOut", "throughput/upload/bps", 8 },
+   { L"PacketsIn", "packets_download", 1 },
+   { L"PacketsOut", "packets_upload", 1 },
+   { L"BytesIn", "bytes_download", 1 },
+   { L"BytesOut", "bytes_upload", 1 },
+   { L"ActiveHosts", "num_hosts", 1 },
+   { L"ActiveFlows", "num_flows", 1 },
+   { L"Drops", "drops", 1 },
+   { L"TcpRetransmits", "tcpPacketStats/retransmissions", 1 },
+   { L"Uptime", "uptime_sec", 1 },
+   { nullptr, nullptr, 0 }
 };
 
 /**
@@ -215,11 +218,13 @@ static const struct
 DataCollectionError NtopngGetPointMetric(const char *pointId, const wchar_t *metric, wchar_t *value, size_t size, json_t *credentials)
 {
    const char *path = nullptr;
+   int multiplier = 1;
    for (int i = 0; s_pointMetrics[i].name != nullptr; i++)
    {
       if (!wcscmp(metric, s_pointMetrics[i].name))
       {
          path = s_pointMetrics[i].path;
+         multiplier = s_pointMetrics[i].multiplier;
          break;
       }
    }
@@ -230,7 +235,14 @@ DataCollectionError NtopngGetPointMetric(const char *pointId, const wchar_t *met
    json_t *data = GetCachedInterfaceData(credentials, pointId);
    if (data == nullptr)
       return DCE_COMM_ERROR;
-   return FormatNumericField(data, path, value, size);
+   if (multiplier == 1)
+      return FormatNumericField(data, path, value, size);
+
+   json_t *field = FindField(data, path);
+   if (!json_is_number(field))
+      return DCE_COLLECTION_ERROR;
+   nx_swprintf(value, size, L"%f", json_number_value(field) * multiplier);
+   return DCE_SUCCESS;
 }
 
 /**
