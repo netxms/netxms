@@ -186,11 +186,31 @@ mibs_DATA = \
 	COSINE-GLOBAL-REG.mib \
 	COSINE-InVision-MIB.mib \
 	COSINE-ORION-MIB.mib \
+	CPQCLUSTER-MIB.mib \
+	CPQCMC-MIB.mib \
+	CPQCR-MIB.mib \
+	CPQEXTERNAL-MIB.mib \
+	CPQFCA-MIB.mib \
 	CPQHLTH-MIB.mib \
 	CPQHOST-MIB.mib \
+	CPQIDA-MIB.mib \
+	CPQIDE-MIB.mib \
+	CPQIODRV-MIB.mib \
+	CPQISCSI-MIB.mib \
+	CPQLINOS-MIB.mib \
+	CPQNIC-MIB.mib \
+	CPQNODE-MIB.mib \
+	CPQOneView-MIB.mib \
 	CPQPOWER-MIB.mib \
+	CPQRACK-MIB.mib \
+	CPQRECOV-MIB.mib \
+	CPQSCSI-MIB.mib \
+	CPQSERVICE-MIB.mib \
 	CPQSINFO-MIB.mib \
 	CPQSM2-MIB.mib \
+	CPQSTDEQ-MIB.mib \
+	CPQSTSYS-MIB.mib \
+	CPQTHRSH-MIB.mib \
 	CPU-PROTECT-MIB.mib \
 	CYBEROAM-MIB.mib \
 	DDM-MGMT-MIB.mib \
@@ -485,6 +505,8 @@ mibs_DATA = \
 	HP-SwitchStack-MIB.mib \
 	HP-VLAN.mib \
 	HpicfHighAvailability-MIB.mib \
+	HPSVRMGMT-OID.mib \
+	HPVCMODULE-MIB.mib \
 	HUAWEI-3COM-OID-MIB.mib \
 	HUAWEI-BRAS-SRVCFG-EAP-MIB.mib \
 	HUAWEI-MIB.mib \

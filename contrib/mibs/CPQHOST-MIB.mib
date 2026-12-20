@@ -368,7 +368,10 @@ CPQHOST-MIB DEFINITIONS ::= BEGIN
             windows10-x64(58),         -- Microsoft Windows 10 64-bit
             windows2022(59),           -- Microsoft Windows Server 2022
             azurestackhciOS-20h2(60),  -- Microsoft Azure Stack HCI OS 20H2
-            azurestackhciOS-21h2(61)   -- Microsoft Azure Stack HCI OS 21H2
+            azurestackhciOS-21h2(61),  -- Microsoft Azure Stack HCI OS 21H2
+            azurestackhciOS-22h2(62),  -- Microsoft Azure Stack HCI OS 22H2
+			azurestackhciOS-23h2(63),  -- Microsoft Azure Stack HCI OS 23H2
+			windows2025(67)			   -- Microsoft Windows Server 2025
             }
         ACCESS  read-only
         STATUS  mandatory

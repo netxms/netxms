@@ -4,7 +4,7 @@
 --         Management Information Base for SNMP Network Management
 --
 --
---      Copyright 1996,2017 Hewlett-Packard Enterprise Development, L.P.
+--      Copyright 1996,2025 Hewlett-Packard Enterprise Development, L.P.
 --
 --      Hewlett-Packard Enterprise Company shall not be liable for technical or
 --      editorial errors or omissions contained herein. The information in
@@ -88,6 +88,8 @@ CPQSM2-MIB DEFINITIONS ::= BEGIN
    cpqSm2ProdRILO4         OBJECT IDENTIFIER ::= { cpqSm2Products 10 }
  -- .1.3.6.1.4.1.232.9.4.11
    cpqSm2ProdRILO5         OBJECT IDENTIFIER ::= { cpqSm2Products 11 }
+ -- .1.3.6.1.4.1.232.9.4.12
+   cpqSm2ProdRILO6         OBJECT IDENTIFIER ::= { cpqSm2Products 12 }
 
 -- ****************************************************************************
 --   Remote Insight/Integrated Lights-Out Information MIB Revision

@@ -1612,7 +1612,8 @@ CPQSINFO-MIB DEFINITIONS ::= BEGIN
     cpqSiSystemTelemetryThresholdStatus OBJECT-TYPE
         SYNTAX INTEGER {
             aboveUpperThreshold(1),
-            belowLowerThreshold(2)
+            belowLowerThreshold(2),
+            withinThreshold(3)
         }
         ACCESS read-only
         STATUS optional

@@ -1,14 +1,139 @@
+-- ************************************************************************
+--
+--  HP-httpManageable-MIB
+--
+--  "Management information for HP devices. This MIB provides SNMP
+--  systems asset and HTTP management information, as well as
+--  entity relationship information for host based implementations."
+--
+--  (C) Copyright Hewlett-Packard Company 2000
+--  All Rights Reserved.
+--
+--  Date:	March 10, 2005 3:00 p.m. 	(Version 01.60)
+-- ************************************************************************
+--
+--  Context within the MIB object naming tree
+--
+--(1)    iso
+--(1.3)    org
+--(1.3.6)    dod
+--(1.3.6.1)    internet
+--(1.3.6.1.4)    private
+--(1.3.6.1.4.1)    enterprises
+--(1.3.6.1.4.1.11)   hp
+--(1.3.6.1.4.1.11.2)    nm
+--(1.3.6.1.4.1.11.2.36)   hpWebMgmt
+--(1.3.6.1.4.1.11.2.36.1)   hpHttpMgMod
+--(1.3.6.1.4.1.11.2.36.1.1)   hpHttpMgObjects
+--(1.3.6.1.4.1.11.2.36.1.1.1)   hpHttpMgDefaults
+--(1.3.6.1.4.1.11.2.36.1.1.1.1)   hpHttpMgDefaultURL
+--(1.3.6.1.4.1.11.2.36.1.1.2)   hpHttpMgNetCitizen      (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.1)   hpHttpMgMgmtSrvrURL   (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.2)   hpHttpMgID            (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.3)   hpHttpMgHealth        (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.4)   hpHttpMgManufacturer  (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.5)   hpHttpMgProduct       (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.6)   hpHttpMgVersion       (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.7)   hpHttpMgHWVersion     (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.8)   hpHttpMgROMVersion    (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.9)   hpHttpMgSerialNumber  (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.10)  hpHttpMgAssetNumber   (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.2.11)  hpHttpMgPhone         (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.1.3)   hpHttpMgEntityNetInfo
+--(1.3.6.1.4.1.11.2.36.1.1.3.1)   hpHttpMgEntityNetInfoTable
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1)   hpHttpMgEntityNetInfoEntry
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1.1)   hpHttpMgEntityNetInfoIndex
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1.2)   hpHttpMgEntityNetInfoSysObjID
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1.3)   hpHttpMgEntityNetInfoRelationshipType
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1.4)   hpHttpMgEntityNetInfoUniqueID
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1.5)   hpHttpMgEntityNetInfoURL
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1.6)   hpHttpMgEntityNetInfoURLLabel
+--(1.3.6.1.4.1.11.2.36.1.1.3.1.1.7)   hpHttpMgEntityNetInfoIPAddress
+--(1.3.6.1.4.1.11.2.36.1.1.4)   hpHttpMgCluster
+--(1.3.6.1.4.1.11.2.36.1.1.4.1)   hpHttpMgClusterName
+--(1.3.6.1.4.1.11.2.36.1.1.5)   hpHttpMgDeviceInfo
+--(1.3.6.1.4.1.11.2.36.1.1.5.1)   hpHttpMgDeviceTable
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1)   hpHttpMgDeviceEntry
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.1)   hpHttpMgDeviceIndex
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.2)   hpHttpMgDeviceGlobalUniqueID
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.3)   hpHttpMgDeviceHealth
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.4)   hpHttpMgDeviceSysObjID
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.5)   hpHttpMgDeviceManagementURL
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.6)   hpHttpMgDeviceManagementURLLabel
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.7)   hpHttpMgDeviceManufacturer
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.8)   hpHttpMgDeviceProductName
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.9)  hpHttpMgDeviceProductCaption
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.10)  hpHttpMgDeviceSerialNumber
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.11)  hpHttpMgDeviceVersion
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.12)  hpHttpMgDeviceHWVersion
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.13)  hpHttpMgDeviceROMVersion
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.14)  hpHttpMgDeviceAssetNumber
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.15)  hpHttpMgDeviceContactPerson
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.16)  hpHttpMgDeviceContactPhone
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.17)  hpHttpMgDeviceContactEmail
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.18)  hpHttpMgDeviceContactPagerNumber
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.19)  hpHttpMgDeviceLocation
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.20)  hpHttpMgDeviceRackId
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.21)  hpHttpMgDeviceRackPosition
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.22)  hpHttpMgDeviceRelationshipType
+--(1.3.6.1.4.1.11.2.36.1.1.5.1.1.23)  hpHttpMgDeviceSWID
+--(1.3.6.1.4.1.11.2.36.1.1.6)   hpHttpMgNetInfo
+--(1.3.6.1.4.1.11.2.36.1.1.6.1)   hpHttpMgNetInfoTable
+--(1.3.6.1.4.1.11.2.36.1.1.6.1.1)   hpHttpMgNetInfoEntry
+--(1.3.6.1.4.1.11.2.36.1.1.6.1.1.1)   hpHttpMgNetInfoIndex
+--(1.3.6.1.4.1.11.2.36.1.1.6.1.1.2)   hpHttpMgNetInfoEntityIndex
+--(1.3.6.1.4.1.11.2.36.1.1.6.1.1.3)   hpHttpMgNetInfoDeviceIndex
+--(1.3.6.1.4.1.11.2.36.1.1.6.1.1.4)   hpHttpMgNetInfoHostname
+--(1.3.6.1.4.1.11.2.36.1.1.6.1.1.5)   hpHttpMgNetInfoIPAddress
+--(1.3.6.1.4.1.11.2.36.1.1.6.1.1.6)   hpHttpMgNetInfoMACAddress
+
+--(1.3.6.1.4.1.11.2.36.1.2)   hpHttpMgGroups
+--(1.3.6.1.4.1.11.2.36.1.2.1)   hpHttpMgDefaultGroup
+--(1.3.6.1.4.1.11.2.36.1.2.2)   hpHttpMgBasicNetCitizenGroup      (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.2.3)   hpHttpMgBasicNetCitizenTrapGroup  (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.2.4)   hpHttpMgExtendedNetCitizenGroup   (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.2.5)   hpHttpMgExtendedNetCitizenTrapGroup
+--(1.3.6.1.4.1.11.2.36.1.2.6)   hpHttpMgEntityRelationshipGroup
+--(1.3.6.1.4.1.11.2.36.1.2.7)   hpHttpMgClusterGroup
+--(1.3.6.1.4.1.11.2.36.1.2.8)   hpHttpMgEnhancedNetCitizenGroup
+--(1.3.6.1.4.1.11.2.36.1.2.9)   hpHttpMgEnhancedNetCitizenTrapGroup
+--(1.3.6.1.4.1.11.2.36.1.2.10)  hpHttpMgNetCitizenNetInfoGroup
+--(1.3.6.1.4.1.11.2.36.1.3)   hpHttpMgCompliances
+--(1.3.6.1.4.1.11.2.36.1.3.1)   hpHttpMgMinCompliance
+--(1.3.6.1.4.1.11.2.36.1.3.2)   hpHttpMgBasicNetCitizenCompliance (deprecated)
+--(1.3.6.1.4.1.11.2.36.1.3.3)   hpHttpMgEnhancedNetCitizenCompliance
+--(1.3.6.1.4.1.11.2.36.1.3.4)   hpHttpMgNetCitizenNetInfoCompliance
+
+--hpHttpMgTraps
+--   hpHttpMgHealthTrap  (deprecated)
+--   hpHttpMgShutdown    (deprecated)
+--   hpHttpMgUnknownHealthTrap
+--   hpHttpMgOKHealthTrap
+--   hpHttpMgWarningHealthTrap
+--   hpHttpMgCriticalHealthTrap
+--   hpHttpMgNonRecoverableHealthTrap
+--   hpHttpMgDeviceAddedTrap
+--   hpHttpMgDeviceRemovedTrap
+
+-- NOTE - For those who want to implement a trap destination table, we
+-- recommend using the trap destination section of the ICF mib.
+
+
+
 SEMI-MIB DEFINITIONS ::= BEGIN
 
-  IMPORTS
-     OBJECT-TYPE, MODULE-IDENTITY, NOTIFICATION-TYPE,
-     enterprises, IpAddress
+-- ========================================================================
+    IMPORTS
+	OBJECT-TYPE, MODULE-IDENTITY, NOTIFICATION-TYPE,
+     	enterprises, IpAddress
        	FROM SNMPv2-SMI
      	TEXTUAL-CONVENTION
        	FROM SNMPv2-TC
      	OBJECT-GROUP, NOTIFICATION-GROUP, MODULE-COMPLIANCE
        	FROM SNMPv2-CONF;
 
+-- ========================================================================
+--
     hp           OBJECT IDENTIFIER ::= { enterprises 11 }
     nm           OBJECT IDENTIFIER ::= { hp 2 }
     hpWebMgmt    OBJECT IDENTIFIER ::= { nm 36 }
@@ -17,7 +142,7 @@ SEMI-MIB DEFINITIONS ::= BEGIN
 -- Module Identity
 
   hpHttpMgMod MODULE-IDENTITY
-    LAST-UPDATED "0104030000Z"
+    LAST-UPDATED "0503102300Z"
     ORGANIZATION "Hewlett-Packard"
     CONTACT-INFO "brian_harrison@hp.com"
 
@@ -26,6 +151,15 @@ SEMI-MIB DEFINITIONS ::= BEGIN
        systems asset and HTTP management information, as well as
        entity relationship information for host based implementations.
        This version contains additions for SEMI"
+
+    REVISION     "0503102300Z"
+    DESCRIPTION  "Added hpHttpMgDeviceSWID."
+
+    REVISION     "0206202300Z"
+    DESCRIPTION  "Added NetworkInformation table."
+
+    REVISION     "0104030000Z"
+    DESCRIPTION  "Added SEMI defintiions."
 
     REVISION     "0010160000Z"
     DESCRIPTION  "Minor syntactic changes in notifications."
@@ -207,7 +341,7 @@ SEMI-MIB DEFINITIONS ::= BEGIN
   hpHttpMgEntityNetInfo    OBJECT IDENTIFIER ::= { hpHttpMgObjects 3 }
 
   hpHttpMgEntityNetInfoTable OBJECT-TYPE
-      SYNTAX SEQUENCE OF HpHttpMgEntityNetInfoEntry
+      SYNTAX SEQUENCE OF HpHttpMgEntityNetInfoEntrySequence
       MAX-ACCESS not-accessible
       STATUS current
       DESCRIPTION
@@ -217,7 +351,7 @@ SEMI-MIB DEFINITIONS ::= BEGIN
    ::= { hpHttpMgEntityNetInfo 1 }
 
    hpHttpMgEntityNetInfoEntry OBJECT-TYPE
-      SYNTAX HpHttpMgEntityNetInfoEntry
+      SYNTAX HpHttpMgEntityNetInfoEntrySequence
       MAX-ACCESS not-accessible
       STATUS current
       DESCRIPTION
@@ -225,7 +359,7 @@ SEMI-MIB DEFINITIONS ::= BEGIN
       INDEX { hpHttpMgEntityNetInfoIndex }
    ::= { hpHttpMgEntityNetInfoTable 1 }
 
-   HpHttpMgEntityNetInfoEntry ::=    SEQUENCE {
+   HpHttpMgEntityNetInfoEntrySequence ::=    SEQUENCE {
       hpHttpMgEntityNetInfoIndex     INTEGER,
       hpHttpMgEntityNetInfoSysObjID  Utf8String,
       hpHttpMgEntityNetInfoRelationshipType  INTEGER,
@@ -370,7 +504,8 @@ SEMI-MIB DEFINITIONS ::= BEGIN
           hpHttpMgDeviceLocation           Utf8String,
           hpHttpMgDeviceRackId             Utf8String,
           hpHttpMgDeviceRackPosition       Utf8String,
-	  hpHttpMgDeviceRelationshipType   INTEGER
+          hpHttpMgDeviceRelationshipType   INTEGER,
+          hpHttpMgDeviceSWID               Utf8String
           }
 
   hpHttpMgDeviceIndex OBJECT-TYPE
@@ -388,10 +523,19 @@ SEMI-MIB DEFINITIONS ::= BEGIN
     STATUS current
     DESCRIPTION
         "This represents a globally unique ID for the device.
-         This MUST be the ordered combination of the Manufacturer,
-         product name, AND any other text that is necessary to guarantee
-         global uniqueness. This value may not be null.
-         e.g. HPD1234A9482882"
+         This object may take one of several formats:
+         - It may be a UUID string in the following hexadecimal format:
+            01234567-1234-1234-1234-0123456789AB
+         - It may be a UUID in RAW format (hex no dashes) (deprecated)
+         - If the UUID is not known but the system has an alternative
+           unique identifier 'SWID' (for PA systems), this field may be
+           the string 'SWID:' followed by the SWID value
+             e.g. 'SWID:0123456789ABCDEF'
+         - It may be the ordered combination of the Manufacturer,
+           product name, AND any other text that is necessary to guarantee
+           global uniqueness.
+             e.g. 'HPD1234A9482882'
+         - This value may not be null."
     ::= { hpHttpMgDeviceEntry 2 }
 
   hpHttpMgDeviceHealth OBJECT-TYPE
@@ -595,7 +739,111 @@ SEMI-MIB DEFINITIONS ::= BEGIN
          Host indicates that this device owns the SNMP agent."
     ::= { hpHttpMgDeviceEntry 22 }
 
+  hpHttpMgDeviceSWID OBJECT-TYPE
+    SYNTAX Utf8String
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION
+        "Additional unique system identification information.
+         For PA systems this is the SWID.  May be null."
+    ::= { hpHttpMgDeviceEntry 23 }
 
+
+-- ========================================================================
+-- Server Network Information Table
+--
+-- This optional table gives network information such as Ip address about
+-- a related device that is referenced in the device table or entity-
+-- relationship table.  For example, a management processor would supply
+-- network information about an attached server.
+
+  hpHttpMgNetInfo    OBJECT IDENTIFIER ::= { hpHttpMgObjects 6 }
+
+  hpHttpMgNetInfoTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF HpHttpMgNetInfoEntry
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION
+        "A list of HP devices under a single SNMP agent."
+    ::= { hpHttpMgNetInfo 1 }
+
+  hpHttpMgNetInfoEntry OBJECT-TYPE
+    SYNTAX HpHttpMgNetInfoEntry
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION
+        "A device entry containing objects for a particular device."
+    INDEX { hpHttpMgNetInfoIndex }
+    ::= { hpHttpMgNetInfoTable 1 }
+
+    HpHttpMgNetInfoEntry ::=
+       SEQUENCE {
+          hpHttpMgNetInfoIndex          INTEGER,
+          hpHttpMgNetInfoEntityIndex    INTEGER,
+          hpHttpMgNetInfoDeviceIndex    INTEGER,
+          hpHttpMgNetInfoHostname       Utf8String,
+          hpHttpMgNetInfoIPAddress      Utf8String,
+          hpHttpMgNetInfoMACAddress     Utf8String
+          }
+
+  hpHttpMgNetInfoIndex OBJECT-TYPE
+    SYNTAX INTEGER (0..65536)
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION
+        "The unique row identification within the
+         instance of this Mib."
+    ::= { hpHttpMgNetInfoEntry 1 }
+
+  hpHttpMgNetInfoEntityIndex OBJECT-TYPE
+    SYNTAX INTEGER (0..65536)
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION
+        "The corresponding EntityRelationship table index
+         for the device with this index; may be null (or
+         65536) if a device index is supplied."
+    ::= { hpHttpMgNetInfoEntry 2 }
+
+  hpHttpMgNetInfoDeviceIndex OBJECT-TYPE
+    SYNTAX INTEGER (0..1000)
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION
+        "The corresponding Device Table index
+         for the device with this index; may be null (or
+         65536) if a entity-relationship index is supplied."
+    ::= { hpHttpMgNetInfoEntry 3 }
+
+  hpHttpMgNetInfoHostname OBJECT-TYPE
+    SYNTAX Utf8String
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION
+        "Host name of related device.
+         May be null if unknown or not assigned."
+    ::= { hpHttpMgNetInfoEntry 4 }
+
+  hpHttpMgNetInfoIPAddress OBJECT-TYPE
+    SYNTAX Utf8String
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION
+        "IP Address of related device.  Ther is a separate row in this
+         table for each IP address of the related device.
+         May be null if unknown or not assigned."
+    ::= { hpHttpMgNetInfoEntry 5 }
+
+  hpHttpMgNetInfoMACAddress OBJECT-TYPE
+    SYNTAX Utf8String
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION
+        "MAC address of related device.  This MAC address corresponds
+         to the IP address, if supplied.  Multiple rows may have the
+         same MAC address if multiple IP addresses are supported.
+         May be null if unknown or not assigned."
+    ::= { hpHttpMgNetInfoEntry 6 }
 
 -- ========================================================================
 -- Trap Definitions
@@ -747,6 +995,19 @@ SEMI-MIB DEFINITIONS ::= BEGIN
                                    hpHttpMgEnhancedNetCitizenGroup,
                                    hpHttpMgEnhancedNetCitizenTrapGroup }
                 ::= { hpHttpMgCompliances 3 }
+
+    hpHttpMgNetCitizenNetInfoCompliance MODULE-COMPLIANCE
+            STATUS current
+                DESCRIPTION
+                    " The compliance statement for SNMP entities which
+                      meet basic NetCitizen crieria"
+                MODULE -- this module
+                MANDATORY-GROUPS { hpHttpMgDefaultGroup,
+                                   hpHttpMgEnhancedNetCitizenGroup,
+                                   hpHttpMgEnhancedNetCitizenTrapGroup,
+                                   hpHttpMgNetCitizenNetInfoGroup }
+                ::= { hpHttpMgCompliances 4 }
+
 -- ========================================================================
 -- Units of conformance
 
@@ -857,4 +1118,18 @@ SEMI-MIB DEFINITIONS ::= BEGIN
         DESCRIPTION
             "HP NetCitizen notifications"
               ::= { hpHttpMgGroups 9 }
+
+    hpHttpMgNetCitizenNetInfoGroup OBJECT-GROUP
+        OBJECTS { hpHttpMgNetInfoIndex,
+                  hpHttpMgNetInfoEntityIndex,
+                  hpHttpMgNetInfoDeviceIndex,
+                  hpHttpMgNetInfoHostname,
+                  hpHttpMgNetInfoIPAddress,
+                  hpHttpMgNetInfoMACAddress
+                }
+        STATUS current
+        DESCRIPTION
+            "Additional HP NetCitizen objects for server network information"
+              ::= { hpHttpMgGroups 10 }
+
 END
