@@ -6776,9 +6776,18 @@ bool Node::confPollAgent()
    sendPollerMsg(_T("   Checking NetXMS agent..."));
    shared_ptr<AgentConnectionEx> pAgentConn;
    shared_ptr<AgentTunnel> tunnel = GetTunnelForNode(m_id);
+   bool legacyAllowed = true;
+   if (tunnel == nullptr)
+      tunnel = establishReverseAgentTunnel(&legacyAllowed);
    if (tunnel != nullptr)
    {
       pAgentConn = make_shared<AgentConnectionEx>(m_id, tunnel, m_agentSecret, isAgentCompressionAllowed());
+   }
+   else if (!legacyAllowed)
+   {
+      sendPollerMsg(PollOutputLevel::FAILURE, L"   TLS connection to agent is required but TLS tunnel cannot be established");
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): TLS connection to agent is required but TLS tunnel cannot be established", m_name);
+      return false;
    }
    else
    {
@@ -6820,8 +6829,25 @@ bool Node::confPollAgent()
    uint32_t rcc;
    if (!pAgentConn->connect(g_serverKey, &rcc))
    {
-      //if given port is wrong, try to check all port list
-      if ((rcc == ERR_CONNECT_FAILED) || (rcc == ERR_REMOTE_CONNECT_FAILED))
+      if ((rcc == ERR_TLS_REQUIRED) && (tunnel == nullptr) && (m_agentTlsMode != AGENT_TLS_MODE_DISABLED))
+      {
+         // Agent enforces TLS connections; record capability and retry through TLS tunnel
+         nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): agent requires TLS connection, retrying through TLS tunnel", m_name);
+         updateTlsTunnelCapability(true);
+         m_agentEnforcesTls = true;
+         tunnel = establishReverseAgentTunnel(&legacyAllowed);
+         if (tunnel != nullptr)
+         {
+            pAgentConn = make_shared<AgentConnectionEx>(m_id, tunnel, m_agentSecret, isAgentCompressionAllowed());
+            pAgentConn->setCommandTimeout(g_agentCommandTimeout);
+            pAgentConn->setConnectionTimeout(g_agentConnectionTimeout);
+            pAgentConn->setConnectionRetries(g_agentConnectionRetries);
+            pAgentConn->connect(g_serverKey, &rcc);
+         }
+      }
+
+      //if given port is wrong, try to check all port list (direct connection only)
+      if ((tunnel == nullptr) && ((rcc == ERR_CONNECT_FAILED) || (rcc == ERR_REMOTE_CONNECT_FAILED)))
       {
          nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("ConfPollAgent(%s): NetXMS agent not connected on port %i"), m_name, m_agentPort);
          IntegerArray<uint16_t> knownPorts = GetWellKnownPorts(_T("agent"), m_zoneUIN);
@@ -9320,6 +9346,13 @@ bool Node::connectToAgent(uint32_t *error, uint32_t *socketError, bool *newConne
       if (socketError != nullptr)
          *socketError = 0;
       return false;
+   }
+
+   // Close connection established without TLS before agent TLS mode was changed to REQUIRED
+   if ((m_agentConnection != nullptr) && (m_agentTlsMode == AGENT_TLS_MODE_REQUIRED) && !m_agentConnection->isOverTunnel() && m_agentConnection->isConnected())
+   {
+      nxlog_debug_tag(DEBUG_TAG_AGENT, 5, L"Node::connectToAgent(%s [%u]): closing existing non-TLS connection because TLS connection is required", m_name, m_id);
+      m_agentConnection->disconnect();
    }
 
    // Keep existing connection if it is still alive
@@ -13703,6 +13736,14 @@ shared_ptr<AgentConnectionEx> Node::acquireProxyConnection(ProxyType type, bool 
       conn.reset();
       m_proxyConnections[type].set(shared_ptr<AgentConnectionEx>());
       nxlog_debug_tag(DEBUG_TAG_AGENT, 4, _T("Node::acquireProxyConnection(%s [%u] type=%d): existing agent connection dropped"), m_name, m_id, (int)type);
+   }
+   else if ((conn != nullptr) && (m_agentTlsMode == AGENT_TLS_MODE_REQUIRED) && !conn->isOverTunnel())
+   {
+      // Connection was established without TLS before agent TLS mode was changed to REQUIRED
+      // (it is closed when last user releases it)
+      conn.reset();
+      m_proxyConnections[type].set(shared_ptr<AgentConnectionEx>());
+      nxlog_debug_tag(DEBUG_TAG_AGENT, 4, L"Node::acquireProxyConnection(%s [%u] type=%d): existing non-TLS agent connection dropped because TLS connection is required", m_name, m_id, (int)type);
    }
 
    time_t now = time(nullptr);

@@ -312,6 +312,7 @@ public:
          const WebServiceAuthType authType, const StringMap& headers, bool verifyCert, bool verifyHost, bool followLocation, uint32_t cacheRetentionTime, const TCHAR *data);
 
    void setTunnel(const shared_ptr<AgentTunnel>& tunnel) { m_tunnel = tunnel; }
+   bool isOverTunnel() const { return m_tunnel != nullptr; }
 
    using AgentConnection::setProxy;
    void setProxy(const shared_ptr<AgentTunnel>& tunnel, const TCHAR *secret);
