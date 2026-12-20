@@ -553,8 +553,10 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
    value->addColumn(_T("MEMORY_USAGE"), DCI_DT_FLOAT, _T("Memory Usage"));
    value->addColumn(_T("PAGE_FAULTS"), DCI_DT_UINT64, _T("Page Faults"));
    value->addColumn(_T("CMDLINE"), DCI_DT_STRING, _T("Command Line"));
+   value->addColumn(_T("ZONE"), DCI_DT_STRING, _T("Zone"));
 
    uint64_t totalMemory = GetTotalMemoryKB();
+   std::map<zoneid_t, std::string> zoneNames;
    for (int i = 0; i < list.size(); i++)
    {
       ProcessEntry *p = list.get(i);
@@ -590,6 +592,16 @@ LONG H_ProcessTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
       value->set(8, static_cast<uint64_t>(p->info.pr_rssize) * 1024);
       value->set(9, (totalMemory > 0) ? static_cast<double>(p->info.pr_rssize) * 100.0 / totalMemory : 0, 2);
       value->set(11, CHECK_NULL_EX_A(p->cmdLine));
+
+      auto it = zoneNames.find(p->info.pr_zoneid);
+      if (it == zoneNames.end())
+      {
+         char zoneName[ZONENAME_MAX];
+         if (getzonenamebyid(p->info.pr_zoneid, zoneName, sizeof(zoneName)) < 0)
+            snprintf(zoneName, sizeof(zoneName), "%d", static_cast<int>(p->info.pr_zoneid));
+         it = zoneNames.emplace(p->info.pr_zoneid, zoneName).first;
+      }
+      value->set(12, it->second.c_str());
    }
    return SYSINFO_RC_SUCCESS;
 }

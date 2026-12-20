@@ -37,7 +37,7 @@
 /**
  * Execute command and return its output (nullptr on failure)
  */
-static StringList *ExecuteCommand(const TCHAR *command)
+StringList *ExecuteCommand(const TCHAR *command)
 {
    LineOutputProcessExecutor executor(command);
    if (!executor.execute())
@@ -59,10 +59,10 @@ static StringList *ExecuteCommand(const TCHAR *command)
 }
 
 /**
- * Split line of dladm parseable output. Fields are separated by colons, colons and backslashes
- * within field values are escaped with backslash.
+ * Split line of parseable output of dladm or zoneadm. Fields are separated by colons, colons and
+ * backslashes within field values are escaped with backslash.
  */
-static StringList SplitParseableLine(const TCHAR *line)
+StringList SplitParseableLine(const TCHAR *line)
 {
    StringList fields;
    StringBuffer field;

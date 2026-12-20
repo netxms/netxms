@@ -30,6 +30,12 @@
 #include <kstat.h>
 #include <map>
 
+// zone.h includes conflicting declaration of struct uuid
+// the following define will hide it
+#define uuid ___uuid
+#include <zone.h>
+#undef uuid
+
 #define AGENT_NAME _T("SunOS")
 
 #define DEBUG_TAG _T("sunos")
@@ -149,7 +155,11 @@ struct ContractProcess
 // Functions
 //
 void GetContractMainProcesses(std::map<int, ContractProcess> *processes);
+StringList *ExecuteCommand(const TCHAR *command);
+StringList SplitParseableLine(const TCHAR *line);
 LONG ReadKStatValue(const char *module, int instance, const char *name, const char *stat, TCHAR *value, kstat_named_t *rawValue);
+
+bool GetZoneCpuUsage(const char *name, int interval, double *usage);
 
 void InitCPUUsageData();
 void ReleaseCPUUsageData();

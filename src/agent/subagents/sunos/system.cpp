@@ -310,10 +310,19 @@ static void GetSwapInfo(uint64_t *total, uint64_t *free)
 }
 
 /**
- * Read ZFS ARC size and minimal ARC size (both are 0 if ZFS is not in use)
+ * Read ZFS ARC size and minimal ARC size (both are 0 if ZFS is not in use). ARC is shared by all zones
+ * and is not part of memory of non-global zone (where ARC statistics are host-wide), so both are reported
+ * as 0 in non-global zone.
  */
 static void ReadArcSize(uint64_t *size, uint64_t *minSize)
 {
+   if (!(g_flags & SF_GLOBAL_ZONE))
+   {
+      *size = 0;
+      *minSize = 0;
+      return;
+   }
+
    kstat_named_t kn;
    *size = (ReadKStatValue("zfs", 0, "arcstats", "size", nullptr, &kn) == SYSINFO_RC_SUCCESS) ? KStatNamedToUInt64(&kn) : 0;
    *minSize = (ReadKStatValue("zfs", 0, "arcstats", "c_min", nullptr, &kn) == SYSINFO_RC_SUCCESS) ? KStatNamedToUInt64(&kn) : 0;

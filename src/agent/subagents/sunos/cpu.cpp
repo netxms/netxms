@@ -118,8 +118,44 @@ struct CpuUsageData
 };
 
 /**
+ * Zone CPU time sampling interval (in seconds)
+ */
+#define ZONE_SAMPLE_INTERVAL  5
+
+/**
+ * Zone CPU time history size (covers longest averaging interval)
+ */
+#define ZONE_HISTORY_SIZE     (HISTORY_SIZE / ZONE_SAMPLE_INTERVAL + 1)
+
+/**
+ * CPU time used by zone. Kernel keeps it per CPU in cpu:<cpu id>:sys_zone_<zone id> kstats, and keeps
+ * time not attributed to present CPUs (such as CPUs removed from the system) in cpu:<zone id>:sys_zone_accum.
+ */
+struct ZoneCpuData
+{
+   int id;
+   char name[ZONENAME_MAX];
+   ObjectArray<kstat_t> kstats;              // kstats in collector's chain (valid until chain changes)
+   uint64_t cpuTime[ZONE_HISTORY_SIZE];      // cumulative CPU time used by zone (in nanoseconds)
+   int samples;                              // number of valid history entries
+
+   ZoneCpuData(int _id) : kstats(64, 64, Ownership::False)
+   {
+      id = _id;
+      if (getzonenamebyid(id, name, sizeof(name)) < 0)
+         snprintf(name, sizeof(name), "%d", id);
+      memset(cpuTime, 0, sizeof(cpuTime));
+      samples = 0;
+   }
+};
+
+/**
  * Collected statistic
  */
+static ObjectArray<ZoneCpuData> s_zones(16, 16, Ownership::True);
+static uint64_t s_zoneCapacity[ZONE_HISTORY_SIZE];  // cumulative CPU time available on all CPUs (in nanoseconds)
+static int s_zoneHistoryPos = 0;                    // position of last zone CPU time sample
+static hrtime_t s_lastZoneSampleTime = 0;
 static ObjectArray<CpuUsageData> s_cpus(64, 64, Ownership::True);
 static CpuUsageData *s_total = nullptr;
 static int s_historyPos = 0;
@@ -133,6 +169,63 @@ static Mutex s_dataLock(MutexType::FAST);
 static int CompareCpuInstance(const CpuUsageData **e1, const CpuUsageData **e2)
 {
    return (*e1)->instance - (*e2)->instance;
+}
+
+/**
+ * Rebuild list of zone CPU time kstats from kstat chain. Zone gets new ID and new kstats on each boot,
+ * so CPU usage history of zone starts anew after zone reboot. Must be called with kstat lock and data
+ * lock held.
+ */
+static void UpdateZoneList(kstat_ctl_t *kc)
+{
+   for(int i = 0; i < s_zones.size(); i++)
+      s_zones.get(i)->kstats.clear();
+
+   for(kstat_t *kp = kc->kc_chain; kp != nullptr; kp = kp->ks_next)
+   {
+      if ((kp->ks_type != KSTAT_TYPE_NAMED) || strcmp(kp->ks_module, "cpu") || strncmp(kp->ks_name, "sys_zone_", 9))
+         continue;
+
+      int id;
+      const char *suffix = &kp->ks_name[9];
+      if (!strcmp(suffix, "accum"))
+      {
+         id = kp->ks_instance;
+      }
+      else
+      {
+         char *eptr;
+         id = static_cast<int>(strtol(suffix, &eptr, 10));
+         if ((*suffix == 0) || (*eptr != 0))
+            continue;   // per processor set totals (sys_zone_pset_<pset>_accum)
+      }
+
+      ZoneCpuData *zone = nullptr;
+      for(int i = 0; i < s_zones.size(); i++)
+         if (s_zones.get(i)->id == id)
+         {
+            zone = s_zones.get(i);
+            break;
+         }
+      if (zone == nullptr)
+      {
+         zone = new ZoneCpuData(id);
+         s_zones.add(zone);
+         nxlog_debug_tag(DEBUG_TAG, 4, _T("Zone %hs (ID %d) added to CPU usage collection"), zone->name, id);
+      }
+      zone->kstats.add(kp);
+   }
+
+   for(int i = 0; i < s_zones.size(); i++)
+   {
+      ZoneCpuData *zone = s_zones.get(i);
+      if (zone->kstats.isEmpty())
+      {
+         nxlog_debug_tag(DEBUG_TAG, 4, _T("Zone %hs (ID %d) removed from CPU usage collection"), zone->name, zone->id);
+         s_zones.remove(i);
+         i--;
+      }
+   }
 }
 
 /**
@@ -184,6 +277,8 @@ static void UpdateCpuList(kstat_ctl_t *kc)
 
    if (changed)
       s_cpus.sort(CompareCpuInstance);
+
+   UpdateZoneList(kc);
 }
 
 /**
@@ -214,6 +309,51 @@ static bool ReadCounter(kstat_t *kp, const char *name, uint64_t *value)
 }
 
 /**
+ * Sample CPU time used by zones (every ZONE_SAMPLE_INTERVAL seconds). Must be called with kstat lock
+ * and data lock held.
+ */
+static void CollectZoneUsage(kstat_ctl_t *kc, int cpuCount)
+{
+   hrtime_t now = gethrtime();
+   if ((s_lastZoneSampleTime != 0) && (now - s_lastZoneSampleTime < static_cast<hrtime_t>(ZONE_SAMPLE_INTERVAL) * NANOSEC - NANOSEC / 2))
+      return;
+
+   uint64_t capacity = s_zoneCapacity[s_zoneHistoryPos];
+   if (s_lastZoneSampleTime != 0)
+      capacity += static_cast<uint64_t>(now - s_lastZoneSampleTime) * cpuCount;
+   s_lastZoneSampleTime = now;
+   s_zoneHistoryPos = (s_zoneHistoryPos + 1) % ZONE_HISTORY_SIZE;
+   s_zoneCapacity[s_zoneHistoryPos] = capacity;
+
+   for(int i = 0; i < s_zones.size(); i++)
+   {
+      ZoneCpuData *zone = s_zones.get(i);
+      uint64_t cpuTime = 0;
+      bool success = true;
+      for(int j = 0; (j < zone->kstats.size()) && success; j++)
+      {
+         kstat_t *kp = zone->kstats.get(j);
+         uint64_t user, kernel;
+         success = (kstat_read(kc, kp, nullptr) != -1) && ReadCounter(kp, "cpu_nsec_user", &user) && ReadCounter(kp, "cpu_nsec_kernel", &kernel);
+         if (success)
+            cpuTime += user + kernel;
+      }
+
+      if (success)
+      {
+         zone->cpuTime[s_zoneHistoryPos] = cpuTime;
+         if (zone->samples < ZONE_HISTORY_SIZE)
+            zone->samples++;
+      }
+      else
+      {
+         nxlog_debug_tag(DEBUG_TAG, 8, _T("CPUStatCollector: cannot read CPU time for zone %hs"), zone->name);
+         zone->samples = 0;
+      }
+   }
+}
+
+/**
  * Read CPU times for all CPUs and update usage data
  */
 static void CollectUsage(kstat_ctl_t *kc)
@@ -235,6 +375,7 @@ static void CollectUsage(kstat_ctl_t *kc)
    memset(totalDelta, 0, sizeof(totalDelta));
    uint64_t totalSum = 0;
    uint64_t contextSwitches = 0, interrupts = 0;
+   int onlineCpus = 0;
 
    uint16_t sample[CPU_TIME_COUNTERS];
    for(int i = 0; i < s_cpus.size(); i++)
@@ -248,7 +389,9 @@ static void CollectUsage(kstat_ctl_t *kc)
          success = ReadCounter(cpu->kstat, "pswitch", &currContextSwitches) && ReadCounter(cpu->kstat, "intr", &currInterrupts);
          for(int counter = 0; success && (counter < CPU_TIME_COUNTERS); counter++)
             success = ReadCounter(cpu->kstat, s_cpuTimeCounterNames[counter], &curr[counter]);
-         if (!success)
+         if (success)
+            onlineCpus++;
+         else
             nxlog_debug_tag(DEBUG_TAG, 8, _T("CPUStatCollector: missing counters in kstat for CPU %d"), cpu->instance);
       }
       else
@@ -315,6 +458,8 @@ static void CollectUsage(kstat_ctl_t *kc)
    if (s_historyPos == HISTORY_SIZE)
       s_historyPos = 0;
 
+   CollectZoneUsage(kc, onlineCpus);
+
    kstat_unlock();
 }
 
@@ -363,6 +508,39 @@ void ReleaseCPUUsageData()
    delete s_total;
    s_total = nullptr;
    s_cpus.clear();
+   s_zones.clear();
+}
+
+/**
+ * Get average CPU usage by zone for given averaging interval (0 - 1 minute, 1 - 5 minutes, 2 - 15 minutes)
+ * as percentage of CPU time of all CPUs. Returns false if CPU usage is not collected for given zone.
+ */
+bool GetZoneCpuUsage(const char *name, int interval, double *usage)
+{
+   LockGuard lockGuard(s_dataLock);
+
+   const ZoneCpuData *zone = nullptr;
+   for(int i = 0; i < s_zones.size(); i++)
+      if (!strcmp(s_zones.get(i)->name, name))
+      {
+         zone = s_zones.get(i);
+         break;
+      }
+   if (zone == nullptr)
+      return false;
+
+   int steps = std::min(s_intervals[interval] / ZONE_SAMPLE_INTERVAL, zone->samples - 1);
+   if (steps <= 0)
+   {
+      *usage = 0;
+      return true;
+   }
+
+   int prev = (s_zoneHistoryPos - steps + ZONE_HISTORY_SIZE) % ZONE_HISTORY_SIZE;
+   uint64_t capacity = s_zoneCapacity[s_zoneHistoryPos] - s_zoneCapacity[prev];
+   uint64_t used = zone->cpuTime[s_zoneHistoryPos] - zone->cpuTime[prev];
+   *usage = (capacity > 0) ? std::min(static_cast<double>(used) * 100.0 / static_cast<double>(capacity), 100.0) : 0;
+   return true;
 }
 
 /**

@@ -24,14 +24,6 @@
 #include <netxms-version.h>
 #include <sys/systeminfo.h>
 
-#if HAVE_ZONE_H
-// zone.h includes conflicting declaration of struct uuid
-// the following define will hide it
-#define uuid ___uuid
-#include <zone.h>
-#undef uuid
-#endif
-
 #ifndef __sparc
 #include "../../smbios/solaris.cpp"
 #endif
@@ -48,6 +40,11 @@ LONG H_CpuVendorId(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractC
 LONG H_IODevices(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
 LONG H_OpenFilesTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_ServiceList(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_ZoneCpu(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_ZoneList(const TCHAR *param, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_ZoneMemory(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_ZoneState(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_ZoneTable(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_ServiceState(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_ServiceTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_ThreadCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
@@ -358,6 +355,16 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    {_T("Process.VMSize(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_VMSIZE, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_VMSIZE },
    {_T("Process.WkSet(*)"), H_ProcessInfo, CAST_TO_POINTER(PROCINFO_RSS, const TCHAR *), DCI_DT_INT64, DCIDESC_PROCESS_WKSET },
 
+   { _T("Solaris.Zone.CPU.Cap(*)"), H_ZoneCpu, _T("C"), DCI_DT_FLOAT, _T("Zone {instance}: CPU cap (number of CPUs, 0 if not set)") },
+   { _T("Solaris.Zone.CPU.Usage(*)"), H_ZoneCpu, _T("0"), DCI_DT_FLOAT, _T("Zone {instance}: average CPU utilization for last minute (percentage of all CPUs)") },
+   { _T("Solaris.Zone.CPU.Usage5(*)"), H_ZoneCpu, _T("1"), DCI_DT_FLOAT, _T("Zone {instance}: average CPU utilization for last 5 minutes (percentage of all CPUs)") },
+   { _T("Solaris.Zone.CPU.Usage15(*)"), H_ZoneCpu, _T("2"), DCI_DT_FLOAT, _T("Zone {instance}: average CPU utilization for last 15 minutes (percentage of all CPUs)") },
+   { _T("Solaris.Zone.Memory.Cap(*)"), H_ZoneMemory, _T("C"), DCI_DT_UINT64, _T("Zone {instance}: physical memory cap (0 if not set)") },
+   { _T("Solaris.Zone.Memory.Used(*)"), H_ZoneMemory, _T("U"), DCI_DT_UINT64, _T("Zone {instance}: used physical memory") },
+   { _T("Solaris.Zone.Memory.UsedPerc(*)"), H_ZoneMemory, _T("P"), DCI_DT_FLOAT, _T("Zone {instance}: percentage of used physical memory") },
+   { _T("Solaris.Zone.State(*)"), H_ZoneState, nullptr, DCI_DT_STRING, _T("Zone {instance}: state") },
+   { _T("Solaris.Zone.Swap.Used(*)"), H_ZoneMemory, _T("S"), DCI_DT_UINT64, _T("Zone {instance}: used swap space") },
+
 #ifdef __sparc
    { _T("System.BIOS.Date"), H_BIOSInfo, _T("D"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_DATE },
    { _T("System.BIOS.Version"), H_BIOSInfo, _T("V"), DCI_DT_STRING, DCIDESC_SYSTEM_BIOS_VERSION },
@@ -533,6 +540,7 @@ static NETXMS_SUBAGENT_LIST m_lists[] =
    { _T("Net.InterfaceNames"), H_NetIfNames, nullptr, _T("List of network interface names") },
    { _T("Net.IP.Neighbors"), H_NetIpNeighborsList, nullptr, _T("List of IP neighbors") },
    { _T("Net.IP.RoutingTable"), H_NetRoutingTable, nullptr, _T("IP routing table") },
+   { _T("Solaris.Zones"), H_ZoneList, nullptr, _T("List of zones") },
    { _T("System.ActiveUserSessions"), H_UserSessionList, nullptr, _T("List of active user sessions") },
    { _T("System.CPU.Instances"), H_CpuInstanceList, nullptr, _T("List of CPU instances") },
    { _T("System.IO.Devices"), H_IODevices, _T("D"), _T("List of I/O devices") },
@@ -560,6 +568,7 @@ static NETXMS_SUBAGENT_TABLE m_tables[] =
    { _T("Hardware.StorageDevices"), H_StorageDevicesTable, nullptr, _T("NUMBER"), DCTDESC_HARDWARE_STORAGE_DEVICES },
    { _T("Net.Interfaces"), H_NetIfTable, nullptr, _T("INDEX"), DCTDESC_NETWORK_INTERFACES },
    { _T("Net.IP.Neighbors"), H_NetIpNeighborsTable, nullptr, _T("IP_ADDRESS"), DCTDESC_NET_IP_NEIGHBORS },
+   { _T("Solaris.Zones"), H_ZoneTable, nullptr, _T("NAME"), _T("Zones") },
    { _T("System.ActiveUserSessions"), H_UserSessionTable, nullptr, _T("ID"), DCTDESC_SYSTEM_ACTIVE_USER_SESSIONS },
    { _T("System.InstalledProducts"), H_InstalledProducts, nullptr, _T("NAME"), DCTDESC_SYSTEM_INSTALLED_PRODUCTS },
    { _T("System.OpenFiles"), H_OpenFilesTable, nullptr, _T("PID,HANDLE"), DCTDESC_SYSTEM_OPEN_FILES },
