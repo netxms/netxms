@@ -185,40 +185,52 @@ uint32_t AddMaintenanceJournalRecord(const NXCPMessage& request, uint32_t userId
 }
 
 /**
- * Edit given maintenance journal entry
+ * Edit given maintenance journal entry. Record must belong to object given in request.
  */
 uint32_t UpdateMaintenanceJournalRecord(const NXCPMessage& request, uint32_t userId)
 {
    uint32_t objectId = request.getFieldAsUInt32(VID_OBJECT_ID);
-   uint32_t modificationTime = static_cast<uint32_t>(time(nullptr));
+   uint32_t recordId = request.getFieldAsUInt32(VID_RECORD_ID);
 
    DB_HANDLE db = DBConnectionPoolAcquireConnection();
 
-   uint32_t rcc;
-   DB_STATEMENT stmt = DBPrepare(db,
-      (g_dbSyntax == DB_SYNTAX_TSDB) ?
-      _T("UPDATE maintenance_journal SET last_edited_by=?, description=?, modification_time=to_timestamp(?) WHERE record_id=?") :
-      _T("UPDATE maintenance_journal SET last_edited_by=?, description=?, modification_time=? WHERE record_id=?"));
+   uint32_t rcc = RCC_DB_FAILURE;
+   DB_STATEMENT stmt = DBPrepare(db, L"SELECT object_id FROM maintenance_journal WHERE record_id=?");
    if (stmt != nullptr)
    {
-      DBBind(stmt, 1, DB_SQLTYPE_INTEGER, userId); // last edited by
-      DBBind(stmt, 2, DB_SQLTYPE_TEXT, request.getFieldAsString(VID_DESCRIPTION), DB_BIND_DYNAMIC);
-      DBBind(stmt, 3, DB_SQLTYPE_INTEGER, modificationTime);
-      DBBind(stmt, 4, DB_SQLTYPE_INTEGER, request.getFieldAsUInt32(VID_RECORD_ID));
-      if (DBExecute(stmt))
+      DBBind(stmt, 1, DB_SQLTYPE_INTEGER, recordId);
+      DB_RESULT hResult = DBSelectPrepared(stmt);
+      if (hResult != nullptr)
       {
-         rcc = RCC_SUCCESS;
-         NotifyClientSessions(NX_NOTIFY_MAINTENANCE_JOURNAL_UPDATED, objectId);
+         rcc = ((DBGetNumRows(hResult) > 0) && (DBGetFieldULong(hResult, 0, 0) == objectId)) ? RCC_SUCCESS : RCC_NO_SUCH_RECORD;
+         DBFreeResult(hResult);
+      }
+      DBFreeStatement(stmt);
+   }
+
+   if (rcc == RCC_SUCCESS)
+   {
+      stmt = DBPrepare(db,
+         (g_dbSyntax == DB_SYNTAX_TSDB) ?
+         L"UPDATE maintenance_journal SET last_edited_by=?, description=?, modification_time=to_timestamp(?) WHERE record_id=? AND object_id=?" :
+         L"UPDATE maintenance_journal SET last_edited_by=?, description=?, modification_time=? WHERE record_id=? AND object_id=?");
+      if (stmt != nullptr)
+      {
+         DBBind(stmt, 1, DB_SQLTYPE_INTEGER, userId); // last edited by
+         DBBind(stmt, 2, DB_SQLTYPE_TEXT, request.getFieldAsString(VID_DESCRIPTION), DB_BIND_DYNAMIC);
+         DBBind(stmt, 3, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(time(nullptr)));
+         DBBind(stmt, 4, DB_SQLTYPE_INTEGER, recordId);
+         DBBind(stmt, 5, DB_SQLTYPE_INTEGER, objectId);
+         if (DBExecute(stmt))
+            NotifyClientSessions(NX_NOTIFY_MAINTENANCE_JOURNAL_UPDATED, objectId);
+         else
+            rcc = RCC_DB_FAILURE;
+         DBFreeStatement(stmt);
       }
       else
       {
          rcc = RCC_DB_FAILURE;
       }
-      DBFreeStatement(stmt);
-   }
-   else
-   {
-      rcc = RCC_DB_FAILURE;
    }
 
    DBConnectionPoolReleaseConnection(db);

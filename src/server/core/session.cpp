@@ -20935,6 +20935,10 @@ void ClientSession::updateMaintenanceJournal(const NXCPMessage& request)
             writeAuditLog(AUDIT_OBJECTS, true, object->getId(), L"Maintenance journal entry %d edited successfully", entryId);
             debugPrintf(6, L"Maintenance journal entry %d edited succsessfully for object %d", entryId, object->getId());
          }
+         else if (rcc == RCC_NO_SUCH_RECORD)
+         {
+            debugPrintf(6, L"Maintenance journal entry %u edit failed: entry does not belong to object %s [%u]", entryId, object->getName(), object->getId());
+         }
          response.setField(VID_RCC, rcc);
       }
       else
