@@ -89,6 +89,7 @@ static const FirmwarePlatform s_platforms[] =
    { L"ilo5", L"hpe", L"iLO 5", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
    { L"ilo6", L"hpe", L"iLO 6", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
    { L"ilo7", L"hpe", L"iLO 7", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
+   { L"ilo8", L"hpe", L"iLO 8", FirmwareVersionScheme::INTDOT, ConfigDialect::NONE },
    { L"ios", L"cisco", L"IOS", FirmwareVersionScheme::EXACT, ConfigDialect::INDENT },
    { L"ios-xe", L"cisco", L"IOS XE", FirmwareVersionScheme::EXACT, ConfigDialect::INDENT },
    { L"junos", L"juniper", L"Junos OS", FirmwareVersionScheme::JUNOS, ConfigDialect::JUNOS },

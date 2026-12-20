@@ -12,6 +12,8 @@
     { "scheme": "intdot", "a": "09.0.03", "b": "9.0.3", "result": "=" },
     { "scheme": "intdot", "a": "09.0.03", "b": "09.1.07", "result": "<" },
     { "scheme": "intdot", "a": "1.2", "b": "1.2a", "result": "~" },
+    { "scheme": "intdot", "a": "1.25.00", "b": "1.25.01", "result": "<" },
+    { "scheme": "intdot", "a": "1.10.00.00", "b": "1.10", "result": "=" },
 
     { "scheme": "semver", "a": "1.0.0-rc.1", "b": "1.0.0", "result": "<" },
     { "scheme": "semver", "a": "1.0.0-alpha", "b": "1.0.0-alpha.1", "result": "<" },
@@ -139,6 +141,8 @@
     { "scheme": "intdot", "raw": "V2.9.4", "version": "2.9.4" },
     { "scheme": "intdot", "raw": "v1.10", "version": "1.10" },
     { "scheme": "intdot", "raw": " 2.72 ", "platform": "ilo4", "version": "2.72" },
+    { "scheme": "intdot", "raw": "1.24.00", "platform": "ilo7", "version": "1.24.00" },
+    { "scheme": "intdot", "raw": "1.10.00.00", "platform": "ilo8", "version": "1.10.00.00" },
     { "scheme": "intdot", "raw": "3.20", "platform": "cip-device", "version": "3.20" },
     { "scheme": "intdot", "raw": "09.0.03", "platform": "hirschmann-classic", "version": "09.0.03" },
     { "scheme": "intdot", "raw": "7.7.21", "platform": "ibos", "version": "7.7.21" },

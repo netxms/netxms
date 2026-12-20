@@ -60,22 +60,64 @@ bool ILODriver::isDeviceSupported(DeviceContext *context, const SNMP_ObjectId& o
 }
 
 /**
- * Get iLO generation from system object ID: last element 10, 11, 12 and 13 is iLO 4, 5, 6 and 7. Returns 0 if
- * generation is not known.
+ * Highest iLO generation that has firmware platform in the registry (platforms "ilo4" ... "ilo8")
  */
-static int GetGeneration(const SNMP_Variable *sysObjectId)
+#define MAX_ILO_GENERATION 8
+
+/**
+ * Read iLO system description: "Integrated Lights-Out <generation> <firmware version> <firmware date>". Generation
+ * is 0 and version is empty if the description does not have this form. Version can be nullptr if not needed.
+ */
+static void ParseSystemDescription(const SNMP_Variable *sysDescr, int *generation, wchar_t *version, size_t size)
+{
+   *generation = 0;
+   if (version != nullptr)
+      *version = 0;
+   if ((sysDescr == nullptr) || (sysDescr->getType() != ASN_OCTET_STRING))
+      return;
+
+   wchar_t text[256];
+   sysDescr->getValueAsString(text, 256);
+   static const wchar_t prefix[] = L"Integrated Lights-Out ";
+   if (wcsncmp(text, prefix, wcslen(prefix)) != 0)
+      return;
+
+   wchar_t *p = &text[wcslen(prefix)];
+   wchar_t *eptr;
+   long n = wcstol(p, &eptr, 10);
+   if ((eptr == p) || (*eptr != L' ') || (n < 4) || (n > MAX_ILO_GENERATION))
+      return;
+   *generation = static_cast<int>(n);
+   if (version == nullptr)
+      return;
+
+   p = eptr;
+   while(*p == L' ')
+      p++;
+   wchar_t *end = wcschr(p, L' ');
+   if (end != nullptr)
+      *end = 0;
+   wcslcpy(version, p, size);
+}
+
+/**
+ * Get iLO generation from system object ID: last element 10 ... 14 is iLO 4 ... 8. For object ID this driver does
+ * not know, generation from system description is used. Returns 0 if generation is not known.
+ */
+static int GetGeneration(const SNMP_Variable *sysObjectId, int descriptionGeneration)
 {
    if ((sysObjectId == nullptr) || (sysObjectId->getType() != ASN_OBJECT_ID))
-      return 0;
+      return descriptionGeneration;
    SNMP_ObjectId oid = sysObjectId->getValueAsObjectId();
-   if (!oid.startsWith({ 1, 3, 6, 1, 4, 1, 232, 9, 4 }) || (oid.length() != 10) || (oid.getLastElement() < 10) || (oid.getLastElement() > 13))
-      return 0;
+   // TODO: object ID .14 for iLO 8 follows the pattern of earlier generations; check it against a real device or a new MIB version
+   if (!oid.startsWith({ 1, 3, 6, 1, 4, 1, 232, 9, 4 }) || (oid.length() != 10) || (oid.getLastElement() < 10) || (oid.getLastElement() > 14))
+      return descriptionGeneration;
    return static_cast<int>(oid.getLastElement()) - 6;
 }
 
 /**
  * Get hardware information from device. Product name is taken from controller model, or from system object ID
- * for a model this driver does not know.
+ * and system description for a model this driver does not know.
  *
  * @param context device context
  * @param node Node
@@ -91,6 +133,7 @@ bool ILODriver::getHardwareInformation(DeviceContext *context, NObject *node, Dr
    SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
    request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 4, 1, 232, 9, 2, 2, 21, 0 })); // cpqSm2CntlrModel
    request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 2, 1, 1, 2, 0 }));  // sysObjectID
+   request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 2, 1, 1, 1, 0 }));  // sysDescr
 
    SNMP_PDU *response;
    if (snmp->doRequest(&request, &response) == SNMP_ERR_SUCCESS)
@@ -139,7 +182,9 @@ bool ILODriver::getHardwareInformation(DeviceContext *context, NObject *node, Dr
          }
       }
 
-      int generation = GetGeneration(response->getVariable(1));
+      int descriptionGeneration;
+      ParseSystemDescription(response->getVariable(2), &descriptionGeneration, nullptr, 0);
+      int generation = GetGeneration(response->getVariable(1), descriptionGeneration);
       if ((hwInfo->productName[0] == 0) && (generation != 0))
          nx_swprintf(hwInfo->productName, 128, L"Integrated Lights-Out %d", generation);
 
@@ -150,7 +195,9 @@ bool ILODriver::getHardwareInformation(DeviceContext *context, NObject *node, Dr
 
 /**
  * Get firmware information from device: iLO firmware as main firmware. Platform depends on iLO generation,
- * which is known from system object ID.
+ * which is known from system object ID or system description. Firmware revision object can be shorter than the
+ * version (MIB limits it to 5 characters, while iLO 7 has versions like 1.25.01), so version from system
+ * description is used when it extends the firmware revision, or when firmware revision is not available.
  *
  * @param context device context
  * @param node Node
@@ -165,29 +212,38 @@ bool ILODriver::getFirmwareInformation(DeviceContext *context, NObject *node, Dr
    SNMP_PDU request(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
    request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 2, 1, 1, 2, 0 }));  // sysObjectID
    request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 4, 1, 232, 9, 2, 2, 2, 0 }));  // cpqSm2CntlrRomRevision
+   request.bindVariable(new SNMP_Variable({ 1, 3, 6, 1, 2, 1, 1, 1, 0 }));  // sysDescr
 
    SNMP_PDU *response;
    if (snmp->doRequest(&request, &response) != SNMP_ERR_SUCCESS)
       return false;
 
-   int generation = GetGeneration(response->getVariable(0));
+   int descriptionGeneration;
+   wchar_t descriptionVersion[64];
+   ParseSystemDescription(response->getVariable(2), &descriptionGeneration, descriptionVersion, 64);
+   int generation = GetGeneration(response->getVariable(0), descriptionGeneration);
+
+   wchar_t raw[256] = L"";
    const SNMP_Variable *v = response->getVariable(1);
    if ((v != nullptr) && (v->getType() == ASN_OCTET_STRING))
    {
-      wchar_t raw[256];
       v->getValueAsString(raw, 256);
       TrimW(raw);
-      if (raw[0] != 0)
+   }
+   size_t rawLength = wcslen(raw);
+   if ((descriptionVersion[0] != 0) && ((rawLength == 0) || (!wcsncmp(descriptionVersion, raw, rawLength) && (descriptionVersion[rawLength] == L'.'))))
+      wcslcpy(raw, descriptionVersion, 256);
+
+   if (raw[0] != 0)
+   {
+      wchar_t name[64] = L"iLO", platform[64] = L"", version[64] = L"";
+      if (generation != 0)
       {
-         wchar_t name[64] = L"iLO", platform[64] = L"", version[64] = L"";
-         if (generation != 0)
-         {
-            nx_swprintf(name, 64, L"iLO %d", generation);
-            nx_swprintf(platform, 64, L"ilo%d", generation);
-            NormalizeIntDotFirmwareVersion(raw, version, 64);
-         }
-         AddFirmwareInfo(firmware, FirmwareRole::MAIN, name, platform, version, raw);
+         nx_swprintf(name, 64, L"iLO %d", generation);
+         nx_swprintf(platform, 64, L"ilo%d", generation);
+         NormalizeIntDotFirmwareVersion(raw, version, 64);
       }
+      AddFirmwareInfo(firmware, FirmwareRole::MAIN, name, platform, version, raw);
    }
 
    delete response;

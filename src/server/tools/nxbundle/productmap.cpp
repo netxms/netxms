@@ -54,6 +54,7 @@ static const char *s_builtInMap =
    "      { \"platform\": \"ilo5\", \"names\": [\"*Integrated Lights-Out 5*\", \"*Integrated Lights-Out (iLO) 5*\", \"*iLO 5*\"], \"cpe\": [\"hp:integrated_lights-out_5\", \"hp:integrated_lights-out_5_firmware\", \"hpe:integrated_lights-out_5_firmware\"] },\n"
    "      { \"platform\": \"ilo6\", \"names\": [\"*Integrated Lights-Out 6*\", \"*Integrated Lights-Out (iLO) 6*\", \"*iLO 6*\"], \"cpe\": [\"hp:integrated_lights-out_6\", \"hp:integrated_lights-out_6_firmware\", \"hpe:integrated_lights-out_6_firmware\"] },\n"
    "      { \"platform\": \"ilo7\", \"names\": [\"*Integrated Lights-Out 7*\", \"*Integrated Lights-Out (iLO) 7*\", \"*iLO 7*\"], \"cpe\": [\"hp:integrated_lights-out_7\", \"hp:integrated_lights-out_7_firmware\", \"hpe:integrated_lights-out_7_firmware\"] },\n"
+   "      { \"platform\": \"ilo8\", \"names\": [\"*Integrated Lights-Out 8*\", \"*Integrated Lights-Out (iLO) 8*\", \"*iLO 8*\"], \"cpe\": [\"hp:integrated_lights-out_8\", \"hp:integrated_lights-out_8_firmware\", \"hpe:integrated_lights-out_8_firmware\"] },\n"
    "      { \"platform\": \"ios\", \"names\": [\"IOS\", \"Cisco IOS\", \"Cisco IOS Software\"], \"cpe\": [\"cisco:ios\"] },\n"
    "      { \"platform\": \"ios-xe\", \"names\": [\"IOS XE\", \"Cisco IOS XE\", \"Cisco IOS XE Software\"], \"cpe\": [\"cisco:ios_xe\"] },\n"
    "      { \"platform\": \"junos\", \"names\": [\"Junos OS\", \"Junos\"], \"cpe\": [\"juniper:junos\"],\n"
