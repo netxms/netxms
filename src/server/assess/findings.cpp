@@ -210,34 +210,56 @@ bool LoadSourceSuppressions(DB_HANDLE hdb, FindingSourceType sourceType, const w
 }
 
 /**
+ * Load findings without evidence and timestamps, and suppressions, with given queries. Both queries must order
+ * rows by object.
+ */
+static bool LoadFindingsByObject(const wchar_t *findingQuery, const wchar_t *suppressionQuery, ObjectArray<AssessmentFinding> *findings,
+         ObjectArray<FindingSuppression> *suppressions)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, findingQuery);
+   bool success = (hResult != nullptr);
+   if (success)
+   {
+      ReadFindings(hResult, false, findings);
+      DBFreeResult(hResult);
+
+      hResult = DBSelect(hdb, suppressionQuery);
+      success = (hResult != nullptr);
+      if (success)
+      {
+         ReadSuppressions(hResult, suppressions);
+         DBFreeResult(hResult);
+      }
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
+ * Select suppressions of given object from the list of suppressions ordered by object. Objects must be processed
+ * in ascending order of their IDs; position in the list is kept between calls.
+ */
+static void SelectObjectSuppressions(const ObjectArray<FindingSuppression>& suppressions, uint32_t objectId, int *pos, ObjectArray<FindingSuppression> *selected)
+{
+   selected->clear();
+   while((*pos < suppressions.size()) && (suppressions.get(*pos)->objectId < objectId))
+      (*pos)++;
+   while((*pos < suppressions.size()) && (suppressions.get(*pos)->objectId == objectId))
+      selected->add(suppressions.get((*pos)++));
+}
+
+/**
  * Count findings of every policy by effective state. Policy without findings has no entry.
  */
 bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
 {
    ObjectArray<AssessmentFinding> findings(0, 1024, Ownership::True);
    ObjectArray<FindingSuppression> suppressions(0, 64, Ownership::True);
-
-   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_RESULT hResult = DBSelect(hdb, L"SELECT " FINDING_KEY_COLUMNS L" FROM assess_findings WHERE source_type='0' ORDER BY object_id");
-   bool success = (hResult != nullptr);
-   if (success)
-   {
-      ReadFindings(hResult, false, &findings);
-      DBFreeResult(hResult);
-
-      hResult = DBSelect(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions ORDER BY object_id");
-      success = (hResult != nullptr);
-      if (success)
-      {
-         ReadSuppressions(hResult, &suppressions);
-         DBFreeResult(hResult);
-      }
-   }
-   DBConnectionPoolReleaseConnection(hdb);
-   if (!success)
+   if (!LoadFindingsByObject(L"SELECT " FINDING_KEY_COLUMNS L" FROM assess_findings WHERE source_type='0' ORDER BY object_id",
+            L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE source_type='0' ORDER BY object_id", &findings, &suppressions))
       return false;
 
-   // Both lists are ordered by object, so suppressions of the object being processed are selected by moving position in suppression list
    ObjectArray<FindingSuppression> objectSuppressions(0, 8, Ownership::False);
    uint32_t objectId = 0;
    int pos = 0;
@@ -247,11 +269,7 @@ bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
       if (f->objectId != objectId)
       {
          objectId = f->objectId;
-         objectSuppressions.clear();
-         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId < objectId))
-            pos++;
-         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId == objectId))
-            objectSuppressions.add(suppressions.get(pos++));
+         SelectObjectSuppressions(suppressions, objectId, &pos, &objectSuppressions);
       }
 
       PolicyFindingCounts *c = counts->get(f->sourceId);
@@ -289,33 +307,15 @@ bool GetVulnerabilityExposure(uint32_t userId, StringObjectMap<VulnerabilityExpo
 {
    ObjectArray<AssessmentFinding> findings(0, 1024, Ownership::True);
    ObjectArray<FindingSuppression> suppressions(0, 64, Ownership::True);
-
-   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_RESULT hResult = DBSelect(hdb, L"SELECT " FINDING_KEY_COLUMNS L" FROM assess_findings WHERE source_type='1' ORDER BY object_id");
-   bool success = (hResult != nullptr);
-   if (success)
-   {
-      ReadFindings(hResult, false, &findings);
-      DBFreeResult(hResult);
-
-      hResult = DBSelect(hdb, L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE source_type='1' ORDER BY object_id");
-      success = (hResult != nullptr);
-      if (success)
-      {
-         ReadSuppressions(hResult, &suppressions);
-         DBFreeResult(hResult);
-      }
-   }
-   DBConnectionPoolReleaseConnection(hdb);
-   if (!success)
+   if (!LoadFindingsByObject(L"SELECT " FINDING_KEY_COLUMNS L" FROM assess_findings WHERE source_type='1' ORDER BY object_id",
+            L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions WHERE source_type='1' ORDER BY object_id", &findings, &suppressions))
       return false;
 
    // IDs of vulnerability records are case sensitive
    exposure->setIgnoreCase(false);
 
-   // Both lists are ordered by object, so suppressions of the object being processed are selected by moving position in
-   // suppression list. Findings of one record on one object are not adjacent: state of the record on the object being
-   // processed is kept in the entry of the record and is counted when another object comes.
+   // Findings of one record on one object are not adjacent: state of the record on the object being processed is
+   // kept in the entry of the record and is counted when another object comes.
    ObjectArray<FindingSuppression> objectSuppressions(0, 8, Ownership::False);
    uint32_t objectId = 0;
    bool accessible = false;
@@ -328,11 +328,7 @@ bool GetVulnerabilityExposure(uint32_t userId, StringObjectMap<VulnerabilityExpo
          objectId = f->objectId;
          shared_ptr<NetObj> object = FindObjectById(objectId);
          accessible = (object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ);
-         objectSuppressions.clear();
-         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId < objectId))
-            pos++;
-         while((pos < suppressions.size()) && (suppressions.get(pos)->objectId == objectId))
-            objectSuppressions.add(suppressions.get(pos++));
+         SelectObjectSuppressions(suppressions, objectId, &pos, &objectSuppressions);
       }
       if (!accessible)
          continue;
@@ -359,6 +355,97 @@ bool GetVulnerabilityExposure(uint32_t userId, StringObjectMap<VulnerabilityExpo
          e->countCurrentObject();
          return _CONTINUE;
       });
+   return true;
+}
+
+/**
+ * Add summary of open findings of one object to the list
+ */
+static void AddObjectFindingSummary(ObjectFindingSummary *summary, const StringSet& exposed, const StringSet& possiblyExposed,
+         const EnrichmentData& enrichment, StructArray<ObjectFindingSummary> *summaries)
+{
+   summary->exposures = static_cast<int32_t>(exposed.size());
+   exposed.forEach(
+      [summary, &enrichment] (const wchar_t *id) -> bool
+      {
+         const VulnEnrichment *e = enrichment.find(id);
+         if ((e != nullptr) && e->kev)
+            summary->knownExploited++;
+         return true;
+      });
+   possiblyExposed.forEach(
+      [summary, &exposed] (const wchar_t *id) -> bool
+      {
+         if (!exposed.contains(id))
+            summary->possibleExposures++;
+         return true;
+      });
+   summaries->add(summary);
+}
+
+/**
+ * Get summary of findings of every object accessible by given user that has findings
+ */
+bool GetObjectFindingSummaries(uint32_t userId, StructArray<ObjectFindingSummary> *summaries)
+{
+   ObjectArray<AssessmentFinding> findings(0, 1024, Ownership::True);
+   ObjectArray<FindingSuppression> suppressions(0, 64, Ownership::True);
+   if (!LoadFindingsByObject(L"SELECT " FINDING_KEY_COLUMNS L" FROM assess_findings ORDER BY object_id",
+            L"SELECT " SUPPRESSION_COLUMNS L" FROM assess_suppressions ORDER BY object_id", &findings, &suppressions))
+      return false;
+
+   shared_ptr<EnrichmentData> enrichment = GetAdvisoryData().enrichment;
+   ObjectArray<FindingSuppression> objectSuppressions(0, 8, Ownership::False);
+   StringSet exposed, possiblyExposed;
+   ObjectFindingSummary summary;
+   summary.objectId = 0;
+   bool accessible = false;
+   int pos = 0;
+   for(int i = 0; i < findings.size(); i++)
+   {
+      const AssessmentFinding *f = findings.get(i);
+      if (f->objectId != summary.objectId)
+      {
+         if (accessible)
+            AddObjectFindingSummary(&summary, exposed, possiblyExposed, *enrichment, summaries);
+
+         memset(&summary, 0, sizeof(ObjectFindingSummary));
+         summary.objectId = f->objectId;
+         exposed.clear();
+         possiblyExposed.clear();
+         shared_ptr<NetObj> object = FindObjectById(f->objectId);
+         accessible = (object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ);
+         SelectObjectSuppressions(suppressions, f->objectId, &pos, &objectSuppressions);
+      }
+      if (!accessible)
+         continue;
+
+      FindingState state = GetEffectiveFindingState(*f, objectSuppressions);
+      switch(state)
+      {
+         case FindingState::VIOLATION:
+            if (f->sourceType == FindingSourceType::POLICY)
+               summary.violations++;
+            else
+               exposed.add(f->sourceId);
+            break;
+         case FindingState::NOT_ASSESSABLE:
+            if (f->sourceType == FindingSourceType::POLICY)
+               summary.notAssessable++;
+            else
+               possiblyExposed.add(f->sourceId);
+            break;
+         case FindingState::SUPPRESSED:
+            summary.suppressed++;
+            break;
+         default:
+            break;
+      }
+      if (((state == FindingState::VIOLATION) || (state == FindingState::NOT_ASSESSABLE)) && (f->priority > summary.maxPriority))
+         summary.maxPriority = f->priority;
+   }
+   if (accessible)
+      AddObjectFindingSummary(&summary, exposed, possiblyExposed, *enrichment, summaries);
    return true;
 }
 

@@ -277,6 +277,22 @@ struct VulnerabilityExposure
 };
 
 /**
+ * Open findings of an object by kind. Policy findings are counted individually; advisory findings are counted by
+ * vulnerability record, so that a record with several affects entries applying to the object is counted once.
+ */
+struct ObjectFindingSummary
+{
+   uint32_t objectId;
+   int32_t violations;           // Policy findings in state "violation"
+   int32_t notAssessable;        // Policy findings in state "not assessable"
+   int32_t exposures;            // Vulnerability records with at least one finding in state "violation"
+   int32_t possibleExposures;    // Vulnerability records without such finding, but with finding in state "not assessable"
+   int32_t knownExploited;       // Exposures to vulnerabilities listed as known exploited
+   int32_t suppressed;           // Findings in state "suppressed"
+   int32_t maxPriority;          // Highest priority of findings in state "violation" or "not assessable"
+};
+
+/**
  * How changes found by evaluation are reported
  */
 enum class EvaluationMode
@@ -308,6 +324,7 @@ bool LoadSourceFindings(DB_HANDLE hdb, FindingSourceType sourceType, const wchar
 bool LoadSourceSuppressions(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<FindingSuppression> *suppressions);
 bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts);
 bool GetVulnerabilityExposure(uint32_t userId, StringObjectMap<VulnerabilityExposure> *exposure);
+bool GetObjectFindingSummaries(uint32_t userId, StructArray<ObjectFindingSummary> *summaries);
 bool LoadObjectFindingDetails(uint32_t objectId, ObjectArray<FindingDetails> *details);
 bool LoadSourceFindingDetails(FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<FindingDetails> *details);
 bool DeleteSuppressionsBySource(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId);
@@ -470,5 +487,6 @@ bool ProcessModuleConsoleCommand(const wchar_t *command, ServerConsole *console)
 int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *session);
 DataCollectionError GetAssessmentTable(DataCollectionTarget *object, const wchar_t *name, shared_ptr<Table> *value);
 void RegisterWebAPIRoutes();
+void RegisterAITools();
 
 #endif

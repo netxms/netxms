@@ -114,6 +114,10 @@ In the server console:
 | `assess sweep` | Evaluate all nodes |
 | `assess bundles` | Show import history |
 
+The AI assistant and MCP clients get the results through the skill `device-assessment`
+(read-only): overview of all objects, findings of an object, vulnerabilities with exposed
+objects, details of a vulnerability, compliance policies and their findings.
+
 ## 6. Compliance policies
 
 Create a policy in Configuration, "Compliance policies", and assign it to nodes. A

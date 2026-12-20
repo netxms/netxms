@@ -37,6 +37,7 @@ static bool InitModule(Config *config)
    InitFindings();
    RegisterComponent(ASSESSMENT_COMPONENT);
    RegisterWebAPIRoutes();
+   RegisterAITools();
    nxlog_debug_tag(DEBUG_TAG_ASSESS, 2, L"Assessment module initialized");
    return true;
 }
