@@ -1,0 +1,11 @@
+#
+# Makefile.w32 - test-libnxbacnet (BACnet library unit tests) for Windows/MinGW
+# Part of NetXMS project
+#
+
+TOOL = test-libnxbacnet
+SOURCES = test-libnxbacnet.cpp
+TOOL_CPPFLAGS = -I$(TOPDIR)/tests/include
+TOOL_LIBS = -lnxbacnet -lnetxms
+
+include $(TOPDIR)/build/tool-common.mk

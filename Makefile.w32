@@ -67,6 +67,7 @@ MID_LIBS = \
     src/libnxnetconf \
     src/db/libnxdb \
     src/snmp/libnxsnmp \
+    src/bacnet/libnxbacnet \
     src/ethernetip/libethernetip \
     src/agent/libnxsde
 ifneq ($(WINXP),1)
@@ -121,6 +122,7 @@ TOOLS_DIRS = \
     src/snmp/nxsnmpset \
     src/snmp/nxsnmpwalk \
     src/snmp/nxmibc \
+    src/bacnet/nxbacnet \
     src/ethernetip/nxethernetip
 endif
 
@@ -169,6 +171,7 @@ ifeq ($(BUILD_TESTS),1)
 TESTS_DIRS = \
     tests/test-libnetxms \
     tests/test-libethernetip \
+    tests/test-libnxbacnet \
     tests/test-libnxdb \
     tests/test-libnxnetconf \
     tests/test-libnxsnmp \

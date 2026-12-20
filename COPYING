@@ -28,6 +28,7 @@ Libraries
   libnxclient      LGPL    C client library
   libnxnetconf     LGPL    NETCONF client
   libethernetip    LGPL    EtherNet/IP client
+  libnxbacnet      LGPL    BACnet/IP client
   libnxjava        LGPL    Java bridge, C++ part; org.netxms.bridge
                            Java classes GPL
   libnxmb          GPL     message bus

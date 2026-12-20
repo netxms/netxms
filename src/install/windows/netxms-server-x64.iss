@@ -41,6 +41,7 @@ Name: "server\reporting"; Description: "Reporting Server"; Types: full
 Source: "..\..\..\out\x64\Release\bin\libnetxms.dll"; DestDir: "{app}\bin"; BeforeInstall: StopAllServices; Flags: ignoreversion signonce; Components: base
 Source: "..\..\..\out\x64\Release\bin\libnxjava.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: base
 Source: "..\..\..\out\x64\Release\bin\libethernetip.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: base
+Source: "..\..\..\out\x64\Release\bin\libnxbacnet.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: base
 Source: "..\..\..\out\x64\Release\bin\libargon2.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: base
 Source: "..\..\..\out\x64\Release\bin\nxpng.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: base
 Source: "..\..\..\out\x64\Release\bin\nxjansson.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: base
@@ -249,6 +250,7 @@ Source: "..\..\..\out\x64\Release\bin\nxalarm.exe"; DestDir: "{app}\bin"; Flags:
 Source: "..\..\..\out\x64\Release\bin\nxaevent.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: tools
 Source: "..\..\..\out\x64\Release\bin\nxap.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: tools
 Source: "..\..\..\out\x64\Release\bin\nxapush.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: tools
+Source: "..\..\..\out\x64\Release\bin\nxbacnet.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: tools
 Source: "..\..\..\out\x64\Release\bin\nxcsum.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: tools
 Source: "..\..\..\out\x64\Release\bin\nxethernetip.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: tools
 Source: "..\..\..\out\x64\Release\bin\nxevent.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce; Components: tools

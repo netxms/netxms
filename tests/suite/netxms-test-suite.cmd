@@ -40,6 +40,7 @@ echo *** Running NetXMS test suite from %BinDir% ***
 
 call :RunTest test-libnetxms || goto failure
 call :RunTest test-libethernetip || goto failure
+call :RunTest test-libnxbacnet || goto failure
 call :RunTest test-libnxnetconf || goto failure
 call :RunTest test-libnxsnmp || goto failure
 call :RunTest test-libnxagent || goto failure

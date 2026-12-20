@@ -1,0 +1,10 @@
+#
+# Makefile.w32 - nxbacnet (BACnet query tool) for Windows/MinGW
+# Part of NetXMS project
+#
+
+TOOL = nxbacnet
+SOURCES = nxbacnet.cpp
+TOOL_LIBS = -lnxbacnet -lnetxms -lnxjansson
+
+include $(TOPDIR)/build/tool-common.mk

@@ -191,6 +191,7 @@ compile_commands.json
 /src/client/webnxmc/.classpath
 /src/client/webnxmc/.project
 /src/client/webnxmc/.settings
+/src/bacnet/nxbacnet/nxbacnet
 /src/ethernetip/nxethernetip/nxethernetip
 /src/install/files
 /src/install/windows/Output
@@ -302,6 +303,7 @@ compile_commands.json
 /tests/suite/netxms-test-suite
 /tests/ha/ha-node-sim
 /tests/test-libethernetip/test-libethernetip
+/tests/test-libnxbacnet/test-libnxbacnet
 /tests/test-libnetxms/test-libnetxms
 /tests/test-libnxcore/test-libnxcore
 /tests/test-libnxdb/test-libnxdb

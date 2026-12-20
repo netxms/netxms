@@ -29,6 +29,7 @@ include_HEADERS = \
 	nms_threads.h \
 	nms_util.h \
 	nxatomic.h \
+	nxbacnet.h \
 	nxcall.h \
 	nxcldefs.h \
 	nxclient.h \
