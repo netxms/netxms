@@ -75,9 +75,9 @@ static const EnergyComponent s_subsets[][2] =
  */
 const wchar_t *KpiSkipReasonName(KpiSkipReason reason)
 {
-   static const wchar_t *names[] = { L"NONE", L"ENGINE_DISABLED", L"PROVIDER_NOT_REGISTERED", L"TIME_ZONE_UNAVAILABLE", L"FACILITY_IN_DESIGN" };
+   static const wchar_t *names[] = { L"NONE", L"ENGINE_DISABLED", L"PROVIDER_NOT_REGISTERED", L"TIME_ZONE_UNAVAILABLE", L"FACILITY_IN_DESIGN", L"DATABASE_FAILURE" };
    int index = static_cast<int>(reason);
-   return ((index >= 0) && (index < 5)) ? names[index] : L"UNKNOWN";
+   return ((index >= 0) && (index < static_cast<int>(sizeof(names) / sizeof(names[0])))) ? names[index] : L"UNKNOWN";
 }
 
 /**
@@ -205,7 +205,14 @@ static KpiSkipReason CheckFacility(const Facility& facility, time_t now, bool lo
       return (reason != KpiSkipReason::NONE) ? reason : KpiSkipReason::TIME_ZONE_UNAVAILABLE;
    }
 
-   *clipDay = GetFacilityClipDay(facility, LocalDay(*rule, now));
+   // Declaration that cannot be read is not taken as absent: days could be computed and settled without clipping
+   if (!GetFacilityClipDay(facility, LocalDay(*rule, now), clipDay))
+   {
+      if (logWarnings)
+         nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u] skipped: declarations cannot be read", facility.getName(), facility.getId());
+      *clipDay = 0;
+      return KpiSkipReason::DATABASE_FAILURE;
+   }
    if (reason != KpiSkipReason::NONE)
       return reason;
    return (*clipDay < 0) ? KpiSkipReason::FACILITY_IN_DESIGN : KpiSkipReason::NONE;
@@ -257,7 +264,14 @@ static KpiSkipReason PrepareContext(const Facility& facility, time_t now, bool l
 
    context->marginSeconds = context->provider->inputMarginSeconds();
 
-   BindingSet bindings = ResolveFacilityBindings(facility);
+   // Bindings resolved without metering profile would make every component MISSING, and such days could be settled
+   BindingSet bindings;
+   if (!ResolveFacilityBindings(facility, &bindings))
+   {
+      if (logWarnings)
+         nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u] skipped: bindings cannot be resolved", facility.getName(), facility.getId());
+      return KpiSkipReason::DATABASE_FAILURE;
+   }
    for(const ResolvedBinding& b : bindings.bindings)
       if (static_cast<int>(b.component) >= 0)
          context->bindings.push_back(b);
@@ -733,8 +747,9 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
 
    time_t now = time(nullptr);
    FacilityContext context;
-   if (PrepareContext(facility, now, false, &context) != KpiSkipReason::NONE)
-      return RCC_INCOMPATIBLE_OPERATION;
+   KpiSkipReason reason = PrepareContext(facility, now, false, &context);
+   if (reason != KpiSkipReason::NONE)
+      return (reason == KpiSkipReason::DATABASE_FAILURE) ? RCC_DB_FAILURE : RCC_INCOMPATIBLE_OPERATION;
 
    int32_t firstDay = std::max(dayFrom, context.clipDay);
    int32_t lastDay = std::min(dayTo, GetLastComputableKpiDay(context.rule, now, context.marginSeconds));
@@ -807,8 +822,9 @@ uint32_t ResyncKpiDcis(const Facility& facility)
 
    time_t now = time(nullptr);
    FacilityContext context;
-   if (PrepareContext(facility, now, false, &context) != KpiSkipReason::NONE)
-      return RCC_INCOMPATIBLE_OPERATION;
+   KpiSkipReason reason = PrepareContext(facility, now, false, &context);
+   if (reason != KpiSkipReason::NONE)
+      return (reason == KpiSkipReason::DATABASE_FAILURE) ? RCC_DB_FAILURE : RCC_INCOMPATIBLE_OPERATION;
 
    std::vector<KpiDailyRecord> stored;
    if (!ReadKpiDailyRecords(facility.getId(), 0, 99991231, &stored))
@@ -862,6 +878,8 @@ bool GetKpiEngineStatus(const Facility& facility, KpiEngineStatus *status)
    shared_ptr<ComputationProvider> provider;
    TimeZoneRule rule;
    status->skipReason = CheckFacility(facility, time(nullptr), false, &provider, &status->methodId, &rule, &status->clipDay);
+   if (status->skipReason == KpiSkipReason::DATABASE_FAILURE)
+      return false;
    status->enabled = (status->skipReason != KpiSkipReason::ENGINE_DISABLED);
    wcslcpy(status->providerId, facility.getProviderId().cstr(), 64);
    if (provider != nullptr)

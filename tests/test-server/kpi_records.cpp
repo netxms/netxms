@@ -71,6 +71,16 @@ static int CountRows(const wchar_t *table, uint32_t facilityId)
 }
 
 /**
+ * Get clip day of facility; database failure fails the test
+ */
+static int32_t ClipDay(const Facility& facility, int32_t day)
+{
+   int32_t clipDay;
+   AssertTrue(GetFacilityClipDay(facility, day, &clipDay));
+   return clipDay;
+}
+
+/**
  * Test store of daily records
  */
 void TestKpiDailyRecords()
@@ -221,9 +231,9 @@ void TestKpiDailyRecords()
    AssertFalse(DeriveKpiWindow(*facility, 20260230, 20260302, nullptr, &w));
 
    // Days before entry into operation are outside of the window
-   AssertEquals(GetFacilityClipDay(*facility, 20260302), 0);
+   AssertEquals(ClipDay(*facility, 20260302), 0);
    AssertEquals(SetFacilityDeclaration(*facility, L"entryIntoOperation", 20200101, L"2026-03-02", nullptr), RCC_SUCCESS);
-   AssertEquals(GetFacilityClipDay(*facility, 20260302), 20260302);
+   AssertEquals(ClipDay(*facility, 20260302), 20260302);
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, nullptr, &w));
    AssertEquals(w.dayFrom, 20260302);
    AssertEquals(w.components[static_cast<int>(EnergyComponent::EIT)].daysTotal, 1);
@@ -232,7 +242,7 @@ void TestKpiDailyRecords()
 
    // Facility in design has no KPI
    AssertEquals(SetFacilityDeclaration(*facility, L"entryIntoOperation", 20260310, L"DESIGN:2027", nullptr), RCC_SUCCESS);
-   AssertEquals(GetFacilityClipDay(*facility, 20260310), -1);
+   AssertEquals(ClipDay(*facility, 20260310), -1);
    AssertFalse(DeriveKpiWindow(*facility, 20260302, 20260310, nullptr, &w));
    AssertTrue(DeriveKpiWindow(*facility, 20260302, 20260309, nullptr, &w));
 

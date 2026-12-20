@@ -201,6 +201,17 @@ static void AssertRecord(uint32_t facilityId, int32_t day, EnergyComponent compo
 }
 
 /**
+ * Rename database table, to make reads of it fail
+ */
+static void RenameTable(const wchar_t *oldName, const wchar_t *newName)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = DBRenameTable(hdb, oldName, newName);
+   DBConnectionPoolReleaseConnection(hdb);
+   AssertTrue(success);
+}
+
+/**
  * Get number of rows returned by a "SELECT count(*)" query
  */
 static int CountRows(const wchar_t *query)
@@ -501,5 +512,40 @@ void TestKpiEngine()
    AssertTrue(ReadKpiDailyRecords(testId, 0, 99991231, &records));
    AssertEquals(static_cast<int>(records.size()), recordCount);
    AssertEquals(RecomputeKpiDays(*testFacility, testDay, testDay, L"Facility in design", nullptr), RCC_INCOMPATIBLE_OPERATION);
+   EndTest();
+
+   // Day 2026-03-29 reaches its settlement point two days later. Resolved without metering profile, every slot
+   // would be absent and the day would be computed again as MISSING and settled.
+   StartTest(L"KPI engine - metering profile cannot be read");
+   AssertRecord(id, 20260329, EnergyComponent::EDC_GROSS, 230, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   RenameTable(L"kpi_metering_profiles", L"kpi_metering_profiles_hidden");
+   BindingSet bindings;
+   AssertFalse(ResolveFacilityBindings(*facility, &bindings));
+   RunKpiEngineCycle(now + 2 * 86400);
+   AssertRecord(id, 20260329, EnergyComponent::EDC_GROSS, 230, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   AssertEquals(ComputeKpiDays(*facility, 20260320, 20260328, &computedDays), RCC_DB_FAILURE);
+   AssertEquals(RecomputeKpiDays(*facility, 20260329, 20260329, L"Profile cannot be read", nullptr), RCC_DB_FAILURE);
+   AssertNull(BuildGapMap(*facility, START_20260328, START_20260330));
+   RenameTable(L"kpi_metering_profiles_hidden", L"kpi_metering_profiles");
+   RunKpiEngineCycle(now + 2 * 86400);
+   AssertRecord(id, 20260329, EnergyComponent::EDC_GROSS, 230, SampleQuality::MEASURED, KpiDayState::SETTLED);
+   EndTest();
+
+   // Declaration that cannot be read must not be taken as absent (no clipping, facility not in design)
+   StartTest(L"KPI engine - declarations cannot be read");
+   AssertRecord(id, 20260330, EnergyComponent::EDC_GROSS, 240, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   RenameTable(L"kpi_facility_declarations", L"kpi_facility_declarations_hidden");
+   int32_t clipDay;
+   AssertFalse(GetFacilityClipDay(*facility, 20260330, &clipDay));
+   AssertFalse(GetKpiEngineStatus(*facility, &status));
+   RunKpiEngineCycle(now + 3 * 86400);
+   AssertRecord(id, 20260330, EnergyComponent::EDC_GROSS, 240, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   AssertEquals(ResyncKpiDcis(*facility), RCC_DB_FAILURE);
+   AssertFalse(DeriveKpiWindow(*facility, 20260328, 20260329, nullptr, &window));
+   AssertNull(BuildGapMap(*facility, START_20260328, START_20260330));
+   RenameTable(L"kpi_facility_declarations_hidden", L"kpi_facility_declarations");
+   RunKpiEngineCycle(now + 3 * 86400);
+   AssertRecord(id, 20260330, EnergyComponent::EDC_GROSS, 240, SampleQuality::MEASURED, KpiDayState::SETTLED);
+   AssertTrue(GetKpiEngineStatus(*facility, &status));
    EndTest();
 }

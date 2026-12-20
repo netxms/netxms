@@ -471,7 +471,9 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
    if (!LoadMeteringProfile(facility.getId(), &profile) || !LoadProxyDeclarations(facility.getId(), &proxyRecords))
       return nullptr;
 
-   BindingSet bindings = ResolveFacilityBindings(facility);
+   BindingSet bindings;
+   if (!ResolveFacilityBindings(facility, &bindings))
+      return nullptr;
 
    // Facility-local days of the window
    int32_t firstDay = GetFacilityLocalDay(facility, from);
@@ -717,12 +719,20 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
 
    // Declarations with no value in force on the last day of the window (DECLARATION_MISSING)
    json_t *missing = json_array();
+   json_object_set_new(root, "missingDeclarations", missing);
    size_t keyCount;
    const wchar_t * const *keys = GetFacilityDeclarationKeys(&keyCount);
    for(size_t i = 0; i < keyCount; i++)
-      if (GetFacilityDeclaration(facility, keys[i], lastDay).isEmpty())
+   {
+      MutableString value;
+      if (!GetFacilityDeclaration(facility, keys[i], lastDay, &value))
+      {
+         json_decref(root);
+         return nullptr;
+      }
+      if (value.isEmpty())
          json_array_append_new(missing, json_string_w(keys[i]));
-   json_object_set_new(root, "missingDeclarations", missing);
+   }
 
    nxlog_debug_tag(DEBUG_TAG, 5, L"Gap map of facility %s [%u] for days %d..%d built in %d ms", facility.getName(), facility.getId(),
       firstDay, lastDay, static_cast<int>(GetMonotonicClockTime() - startTime));

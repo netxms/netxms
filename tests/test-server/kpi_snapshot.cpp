@@ -276,7 +276,9 @@ void TestKpiSnapshots()
 
    // Declaration in effect in the frozen year cannot be replaced; new value from another day can be declared
    AssertEquals(SetFacilityDeclaration(*facility, L"goGranularity", 20200101, L"MONTHLY", nullptr), RCC_INCOMPATIBLE_OPERATION);
-   AssertTrue(GetFacilityDeclaration(*facility, L"goGranularity", 20241231).equals(L"ANNUAL"));
+   MutableString granularity;
+   AssertTrue(GetFacilityDeclaration(*facility, L"goGranularity", 20241231, &granularity));
+   AssertTrue(granularity.equals(L"ANNUAL"));
    AssertEquals(SetFacilityDeclaration(*facility, L"entryIntoOperation", 20200101, L"2024-11", nullptr), RCC_INCOMPATIBLE_OPERATION);
    AssertEquals(SetFacilityDeclaration(*facility, L"reportedName", 20200101, L"Snapshot DC", nullptr), RCC_SUCCESS);   // new record
    AssertEquals(SetFacilityDeclaration(*facility, L"reportedName", 20200101, L"Snapshot DC 1", nullptr), RCC_INCOMPATIBLE_OPERATION);

@@ -345,10 +345,22 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
  * Roles are assigned from the summing level of the slot: bindings at that level are PRIMARY, all others AUXILIARY.
  * Summing level is the one declared in facility's metering profile; when it is not declared, it is the single
  * level at which valid bindings of the slot were found, and if they sit at several levels no binding is PRIMARY.
+ * Returns false if metering profile of the facility cannot be read from database; result is not valid then.
  */
-BindingSet ResolveFacilityBindings(const Facility& facility)
+bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
 {
-   BindingSet result;
+   result->bindings.clear();
+   result->rejected.clear();
+   result->levels.clear();
+   result->profile.clear();
+
+   // Without profile summing levels and slot states would be inferred as if nothing was declared
+   std::vector<MeteringProfileRecord> profile;
+   if (!LoadMeteringProfile(facility.getId(), &profile))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u]: cannot resolve bindings (metering profile cannot be read)", facility.getName(), facility.getId());
+      return false;
+   }
 
    HashSet<uint32_t> subtree;
    CollectSubtree(facility, &subtree);
@@ -409,7 +421,7 @@ BindingSet ResolveFacilityBindings(const Facility& facility)
          r.ownerId = b->ownerId;
          r.bindingObjectId = b->bindingObjectId;
          r.reason = reason;
-         result.rejected.push_back(r);
+         result->rejected.push_back(r);
          nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: DCI [%u] \"%s\" on %s [%u] with tag \"%s\" rejected (%hs)",
             facility.getName(), facility.getId(), r.dciId, dci.getName().cstr(), owner.getName(), r.ownerId, r.systemTag, BindingReasonName(reason));
       }
@@ -417,17 +429,12 @@ BindingSet ResolveFacilityBindings(const Facility& facility)
 
    std::sort(valid.begin(), valid.end(),
       [] (const Candidate& c1, const Candidate& c2) { return (c1.slot != c2.slot) ? (c1.slot < c2.slot) : (c1.binding.dciId < c2.binding.dciId); });
-   std::sort(result.rejected.begin(), result.rejected.end(),
+   std::sort(result->rejected.begin(), result->rejected.end(),
       [] (const RejectedBinding& r1, const RejectedBinding& r2)
       {
          int rc = wcscmp(r1.systemTag, r2.systemTag);
          return (rc != 0) ? (rc < 0) : (r1.dciId < r2.dciId);
       });
-
-   // Without readable profile every level is inferred and no effective entries are produced
-   std::vector<MeteringProfileRecord> profile;
-   if (!LoadMeteringProfile(facility.getId(), &profile))
-      nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: cannot read metering profile", facility.getName(), facility.getId());
 
    // Bindings of one slot are adjacent after sorting
    size_t start = 0;
@@ -470,23 +477,23 @@ BindingSet ResolveFacilityBindings(const Facility& facility)
       {
          if (level.ambiguous || (valid[i].binding.bindingObjectClass != level.summingClass) || (valid[i].domainType != level.summingDomainType))
             valid[i].binding.role = BindingRole::AUXILIARY;
-         result.bindings.push_back(valid[i].binding);
+         result->bindings.push_back(valid[i].binding);
       }
 
       level.profileContradiction = (record != nullptr) && (record->state == SlotState::NOT_APPLICABLE);
       level.basisBelowMinimum = (slot->component == static_cast<int16_t>(EnergyComponent::EIT)) && !level.ambiguous &&
          (MeasurementBasis(level.summingClass, level.summingDomainType) < 2);
-      result.levels.push_back(level);
+      result->levels.push_back(level);
       start = end;
    }
 
    // Water input without freshwater part: neither bound nor declared in profile
-   for(SlotLevel& level : result.levels)
+   for(SlotLevel& level : result->levels)
    {
       if (level.slot->component != static_cast<int16_t>(EnergyComponent::WIN))
          continue;
       bool classified = false;
-      for(const SlotLevel& l : result.levels)
+      for(const SlotLevel& l : result->levels)
          if (l.slot->component == static_cast<int16_t>(EnergyComponent::WIN_FRE))
             classified = true;
       for(const MeteringProfileRecord& r : profile)
@@ -517,7 +524,7 @@ BindingSet ResolveFacilityBindings(const Facility& facility)
       e.summingDomainType = record->summingDomainType;
       e.measurementBasis = -1;
 
-      for(const SlotLevel& level : result.levels)
+      for(const SlotLevel& level : result->levels)
       {
          if (level.slot != &catalog[i])
             continue;
@@ -542,7 +549,7 @@ BindingSet ResolveFacilityBindings(const Facility& facility)
       }
       if ((catalog[i].component == static_cast<int16_t>(EnergyComponent::EIT)) && (e.summingClass != 0))
          e.measurementBasis = MeasurementBasis(e.summingClass, e.summingDomainType);
-      result.profile.push_back(e);
+      result->profile.push_back(e);
    }
-   return result;
+   return true;
 }

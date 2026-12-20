@@ -30,6 +30,16 @@
 #include <cmath>
 
 /**
+ * Get declaration value in force on given day; database failure fails the test
+ */
+static String Declaration(const Facility& facility, const wchar_t *key, int32_t day)
+{
+   MutableString value;
+   AssertTrue(GetFacilityDeclaration(facility, key, day, &value));
+   return value;
+}
+
+/**
  * Check that value is accepted or refused for given key (on a day that does not affect other tests)
  */
 static bool IsAccepted(const Facility& facility, const wchar_t *key, const wchar_t *value)
@@ -56,7 +66,7 @@ void TestKpiFacilityDeclarations()
    AssertFalse(IsAccepted(*facility, L"reportedName", L""));
    AssertFalse(IsAccepted(*facility, L"reportedName", L"   "));
    AssertTrue(IsAccepted(*facility, L"reportedName", L"  Riga DC 1  "));
-   AssertTrue(GetFacilityDeclaration(*facility, L"reportedName", 19990101).equals(L"Riga DC 1"));   // trimmed
+   AssertTrue(Declaration(*facility, L"reportedName", 19990101).equals(L"Riga DC 1"));   // trimmed
    StringBuffer longValue;
    for(int i = 0; i < 255; i++)
       longValue.append(L'x');
@@ -118,9 +128,9 @@ void TestKpiFacilityDeclarations()
    size_t keyCount;
    const wchar_t * const *keys = GetFacilityDeclarationKeys(&keyCount);
    AssertEquals(static_cast<int>(keyCount), 11);
-   AssertTrue(GetFacilityDeclaration(*facility, L"dcType", 20991231).isEmpty());   // refused declarations stored nothing
+   AssertTrue(Declaration(*facility, L"dcType", 20991231).isEmpty());   // refused declarations stored nothing
    for(size_t i = 0; i < keyCount; i++)
-      AssertTrue(GetFacilityDeclaration(*otherFacility, keys[i], 20991231).isEmpty());
+      AssertTrue(Declaration(*otherFacility, keys[i], 20991231).isEmpty());
 
    EndTest();
 
@@ -129,33 +139,33 @@ void TestKpiFacilityDeclarations()
    AssertEquals(SetFacilityDeclaration(*facility, L"certification", 20260101, L"NONE", nullptr), RCC_SUCCESS);
    AssertEquals(SetFacilityDeclaration(*facility, L"certification", 20270301, L"THIRD_PARTY:EN50600", nullptr), RCC_SUCCESS);
 
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20251231).equals(L"THIRD_PARTY:EN 50600"));   // from 19990101, set by validation test
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20260101).equals(L"NONE"));
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20270228).equals(L"NONE"));
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20270301).equals(L"THIRD_PARTY:EN50600"));
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20991231).equals(L"THIRD_PARTY:EN50600"));
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 19981231).isEmpty());   // before the first declaration
-   AssertTrue(GetFacilityDeclaration(*facility, L"unknownKey", 20270301).isEmpty());
+   AssertTrue(Declaration(*facility, L"certification", 20251231).equals(L"THIRD_PARTY:EN 50600"));   // from 19990101, set by validation test
+   AssertTrue(Declaration(*facility, L"certification", 20260101).equals(L"NONE"));
+   AssertTrue(Declaration(*facility, L"certification", 20270228).equals(L"NONE"));
+   AssertTrue(Declaration(*facility, L"certification", 20270301).equals(L"THIRD_PARTY:EN50600"));
+   AssertTrue(Declaration(*facility, L"certification", 20991231).equals(L"THIRD_PARTY:EN50600"));
+   AssertTrue(Declaration(*facility, L"certification", 19981231).isEmpty());   // before the first declaration
+   AssertTrue(Declaration(*facility, L"unknownKey", 20270301).isEmpty());
 
    // Backdated declaration changes only the days between it and the next one
    AssertEquals(SetFacilityDeclaration(*facility, L"certification", 20260601, L"SELF:CoC", nullptr), RCC_SUCCESS);
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20260531).equals(L"NONE"));
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20260601).equals(L"SELF:CoC"));
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20270228).equals(L"SELF:CoC"));
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20270301).equals(L"THIRD_PARTY:EN50600"));
+   AssertTrue(Declaration(*facility, L"certification", 20260531).equals(L"NONE"));
+   AssertTrue(Declaration(*facility, L"certification", 20260601).equals(L"SELF:CoC"));
+   AssertTrue(Declaration(*facility, L"certification", 20270228).equals(L"SELF:CoC"));
+   AssertTrue(Declaration(*facility, L"certification", 20270301).equals(L"THIRD_PARTY:EN50600"));
 
    // Declaration for the same day replaces the record
    std::vector<FacilityDeclaration> declarations;
    AssertTrue(LoadFacilityDeclarations(facility->getId(), &declarations));
    size_t recordCount = declarations.size();
    AssertEquals(SetFacilityDeclaration(*facility, L"certification", 20260601, L"SELF:ISO", nullptr), RCC_SUCCESS);
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20260601).equals(L"SELF:ISO"));
+   AssertTrue(Declaration(*facility, L"certification", 20260601).equals(L"SELF:ISO"));
    AssertTrue(LoadFacilityDeclarations(facility->getId(), &declarations));
    AssertEquals(static_cast<int>(declarations.size()), static_cast<int>(recordCount));
 
    // Refused declaration leaves the record in force untouched
    AssertEquals(SetFacilityDeclaration(*facility, L"certification", 20260601, L"bogus", nullptr), RCC_INVALID_ARGUMENT);
-   AssertTrue(GetFacilityDeclaration(*facility, L"certification", 20260601).equals(L"SELF:ISO"));
+   AssertTrue(Declaration(*facility, L"certification", 20260601).equals(L"SELF:ISO"));
 
    // Records are ordered by key and day; other facility is not affected
    for(size_t i = 1; i < declarations.size(); i++)

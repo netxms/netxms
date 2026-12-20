@@ -1674,7 +1674,7 @@ struct BindingSet
    std::vector<MeteringProfileEntry> profile;   // effective entry for each stored profile record, in catalog order
 };
 
-BindingSet NXCORE_EXPORTABLE ResolveFacilityBindings(const Facility& facility);
+bool NXCORE_EXPORTABLE ResolveFacilityBindings(const Facility& facility, BindingSet *result);
 
 const wchar_t NXCORE_EXPORTABLE *SlotStateName(SlotState state);
 bool NXCORE_EXPORTABLE LoadMeteringProfile(uint32_t facilityId, std::vector<MeteringProfileRecord> *profile);
@@ -1698,7 +1698,7 @@ int32_t NXCORE_EXPORTABLE GetFacilityLocalDay(const Facility& facility, time_t t
 time_t NXCORE_EXPORTABLE GetFacilityLocalDayStart(const Facility& facility, int32_t day);
 const wchar_t NXCORE_EXPORTABLE * const *GetFacilityDeclarationKeys(size_t *count);
 uint32_t NXCORE_EXPORTABLE SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, ClientSession *session);
-String NXCORE_EXPORTABLE GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day);
+bool NXCORE_EXPORTABLE GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day, MutableString *value);
 bool NXCORE_EXPORTABLE LoadFacilityDeclarations(uint32_t facilityId, std::vector<FacilityDeclaration> *declarations);
 
 /**
@@ -1730,7 +1730,7 @@ json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r);
 bool NXCORE_EXPORTABLE LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations);
 bool NXCORE_EXPORTABLE GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations);
 int32_t NXCORE_EXPORTABLE ParseEntryIntoOperation(const wchar_t *value);
-int32_t NXCORE_EXPORTABLE GetFacilityClipDay(const Facility& facility, int32_t day);
+bool NXCORE_EXPORTABLE GetFacilityClipDay(const Facility& facility, int32_t day, int32_t *clipDay);
 
 /**
  * State of daily record
@@ -2050,7 +2050,8 @@ enum class KpiSkipReason : int16_t
    ENGINE_DISABLED = 1,            // no computation provider is selected
    PROVIDER_NOT_REGISTERED = 2,
    TIME_ZONE_UNAVAILABLE = 3,
-   FACILITY_IN_DESIGN = 4
+   FACILITY_IN_DESIGN = 4,
+   DATABASE_FAILURE = 5            // facility configuration stored in database (declarations, metering profile) cannot be read
 };
 
 /**

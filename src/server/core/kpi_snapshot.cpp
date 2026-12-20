@@ -134,7 +134,9 @@ static const KpiSnapshotInfo *FindLatestSnapshot(const std::vector<KpiSnapshotIn
 static bool FindFirstUnsettledDay(const Facility& facility, int32_t year, int32_t *day)
 {
    int32_t lastDay = year * 10000 + 1231;
-   int32_t clipDay = GetFacilityClipDay(facility, lastDay);
+   int32_t clipDay;
+   if (!GetFacilityClipDay(facility, lastDay, &clipDay))
+      return false;
    if ((clipDay == -1) || (clipDay > lastDay))
    {
       *day = -1;
@@ -493,8 +495,13 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    json_object_set_new(root, "days", days);
    json_object_set_new(root, "methods", methods);
 
+   BindingSet bindings;
+   if (!ResolveFacilityBindings(facility, &bindings))
+   {
+      json_decref(root);
+      return nullptr;
+   }
    json_t *profile = json_array();
-   BindingSet bindings = ResolveFacilityBindings(facility);
    for(const MeteringProfileEntry& e : bindings.profile)
    {
       json = json_object();

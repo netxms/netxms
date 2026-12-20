@@ -207,7 +207,8 @@ void TestKpiBindingResolution()
 
    StartTest(L"KPI binding resolution - valid bindings");
 
-   BindingSet set = ResolveFacilityBindings(*facility);
+   BindingSet set;
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
 
    const ResolvedBinding *b = FindBinding(set, edc);
    AssertNotNull(b);
@@ -345,7 +346,7 @@ void TestKpiBindingResolution()
 
    StartTest(L"KPI binding resolution - other facility");
 
-   set = ResolveFacilityBindings(*otherFacility);
+   AssertTrue(ResolveFacilityBindings(*otherFacility, &set));
    AssertNotNull(FindBinding(set, feedOther));
    AssertNotNull(FindBinding(set, feedOutside));   // owner is in another facility, binding object is in this one
    AssertEquals(static_cast<int>(set.bindings.size()), 2);
@@ -353,7 +354,7 @@ void TestKpiBindingResolution()
    AssertEquals(static_cast<int>(set.rejected.size()), 1);
 
    shared_ptr<Facility> emptyFacility = CreateObject<Facility>(L"kpi-empty-facility");
-   set = ResolveFacilityBindings(*emptyFacility);
+   AssertTrue(ResolveFacilityBindings(*emptyFacility, &set));
    AssertTrue(set.bindings.empty() && set.rejected.empty() && set.levels.empty() && set.profile.empty());
 
    EndTest();
@@ -434,7 +435,7 @@ void TestKpiBindingResolution()
 
    // Undeclared level with profile record: level is inferred, entry carries it
    AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 2), RCC_SUCCESS);
-   set = ResolveFacilityBindings(*facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
    level = FindLevel(set, L"eed.eit");
    AssertNotNull(level);
    AssertFalse(level->declared);
@@ -450,7 +451,7 @@ void TestKpiBindingResolution()
 
    // Level declared at PDU: rack bindings become auxiliary, additional binding at PDU is primary
    uint32_t eitPdu = CreateItem(pduA, L"eed.eit/A", L"kWh");
-   set = ResolveFacilityBindings(*facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
    level = FindLevel(set, L"eed.eit");
    AssertNotNull(level);
    AssertTrue(level->ambiguous);
@@ -462,7 +463,7 @@ void TestKpiBindingResolution()
    AssertEquals(static_cast<int>(entry->measurementBasis), -1);
 
    AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_POWERDOMAIN, POWER_DOMAIN_PDU), RCC_SUCCESS);
-   set = ResolveFacilityBindings(*facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
    level = FindLevel(set, L"eed.eit");
    AssertNotNull(level);
    AssertTrue(level->declared);
@@ -481,7 +482,7 @@ void TestKpiBindingResolution()
 
    // Level declared where nothing is bound: no primary bindings, basis below minimum
    AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_POWERDOMAIN, POWER_DOMAIN_UPS), RCC_SUCCESS);
-   set = ResolveFacilityBindings(*facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
    level = FindLevel(set, L"eed.eit");
    AssertNotNull(level);
    AssertTrue(level->declared && level->basisBelowMinimum && !level->ambiguous);
@@ -492,7 +493,7 @@ void TestKpiBindingResolution()
 
    // Declared level resolves ambiguity of cooling energy
    AssertEquals(SetProfile(*facility, L"cooling.energy", SlotState::METERED, 1, OBJECT_COOLINGZONE), RCC_SUCCESS);
-   set = ResolveFacilityBindings(*facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
    level = FindLevel(set, L"cooling.energy");
    AssertNotNull(level);
    AssertFalse(level->ambiguous);
@@ -524,7 +525,7 @@ void TestKpiBindingResolution()
    // Declared zero with valid binding: binding wins
    AssertEquals(SetProfile(*facility, L"eed.win", SlotState::NOT_APPLICABLE, 0), RCC_SUCCESS);
    AssertEquals(SetProfile(*facility, L"eed.win_fre", SlotState::ABSENT, 0), RCC_SUCCESS);
-   set = ResolveFacilityBindings(*facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
    level = FindLevel(set, L"eed.win");
    AssertNotNull(level);
    AssertTrue(level->profileContradiction);
@@ -537,7 +538,7 @@ void TestKpiBindingResolution()
 
    AssertEquals(DeleteMeteringProfileRecord(*facility, L"eed.win_fre", nullptr), RCC_SUCCESS);
    uint32_t winFre = CreateItem(facility, L"eed.win_fre", L"m3");
-   set = ResolveFacilityBindings(*facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
    AssertNotNull(FindBinding(set, winFre));
    AssertFalse(FindLevel(set, L"eed.win")->waterUnclassified);   // freshwater part is bound
    AssertFalse(FindLevel(set, L"eed.win_fre")->waterUnclassified);

@@ -95,7 +95,12 @@ static void ShowBindings(ServerConsole *console, const wchar_t *args)
    static const wchar_t *roleNames[] = { L"PRIMARY", L"AUXILIARY" };
    static const wchar_t *kindNames[] = { L"RATE", L"COUNTER", L"INTERVAL" };
 
-   BindingSet bindings = ResolveFacilityBindings(*facility);
+   BindingSet bindings;
+   if (!ResolveFacilityBindings(*facility, &bindings))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot resolve bindings (metering profile cannot be read from database)\n\n");
+      return;
+   }
 
    ConsolePrintf(console, L"Bindings of facility %s [%u]\n\n", facility->getName(), facility->getId());
    if (bindings.bindings.empty())
@@ -774,7 +779,7 @@ static void ShowFacilityEngineStatus(ServerConsole *console, const Facility& fac
    KpiEngineStatus status;
    if (!GetKpiEngineStatus(facility, &status))
    {
-      ConsolePrintf(console, L"%-6u %-24s cannot read daily records (database failure)\n", facility.getId(), facility.getName());
+      ConsolePrintf(console, L"%-6u %-24s cannot read engine state (database failure)\n", facility.getId(), facility.getName());
       return;
    }
 

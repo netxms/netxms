@@ -262,26 +262,37 @@ static bool ReadDeclaration(DB_HANDLE hdb, uint32_t facilityId, const wchar_t *k
 }
 
 /**
- * Get declaration value in force on given facility-local day (YYYYMMDD). Returns empty string if key is not declared on that day.
+ * Get declaration value in force on given facility-local day (YYYYMMDD). Value is empty if key is not declared on that day.
+ * Returns false on database failure.
  */
-String GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day)
+bool GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day, MutableString *value)
 {
-   wchar_t value[256];
+   wchar_t buffer[256];
    int32_t effectiveFrom;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   ReadDeclaration(hdb, facility.getId(), key, day, value, &effectiveFrom);
+   bool success = ReadDeclaration(hdb, facility.getId(), key, day, buffer, &effectiveFrom);
    DBConnectionPoolReleaseConnection(hdb);
-   return String(value);
+   if (!success)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u]: cannot read declaration %s in force on day %d", facility.getName(), facility.getId(), key, day);
+      return false;
+   }
+   *value = buffer;
+   return true;
 }
 
 /**
  * Get clip day of facility: first facility-local day (YYYYMMDD) that belongs to KPI computation and derivation,
- * according to entryIntoOperation declaration in force on given day. Returns 0 if there is no clipping
- * and -1 if facility is in design on that day.
+ * according to entryIntoOperation declaration in force on given day. Clip day is 0 if there is no clipping
+ * and -1 if facility is in design on that day. Returns false on database failure.
  */
-int32_t GetFacilityClipDay(const Facility& facility, int32_t day)
+bool GetFacilityClipDay(const Facility& facility, int32_t day, int32_t *clipDay)
 {
-   return ParseEntryIntoOperation(GetFacilityDeclaration(facility, L"entryIntoOperation", day));
+   MutableString value;
+   if (!GetFacilityDeclaration(facility, L"entryIntoOperation", day, &value))
+      return false;
+   *clipDay = ParseEntryIntoOperation(value);
+   return true;
 }
 
 /**

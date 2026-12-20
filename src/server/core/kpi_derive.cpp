@@ -251,7 +251,9 @@ bool DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, c
    if (!GetKpiDayNumber(dayFrom, &firstDay) || !GetKpiDayNumber(dayTo, &lastDay) || (firstDay > lastDay))
       return false;
 
-   int32_t clipDay = GetFacilityClipDay(facility, dayTo);
+   int32_t clipDay;
+   if (!GetFacilityClipDay(facility, dayTo, &clipDay))
+      return false;
    if (clipDay == -1)
    {
       nxlog_debug_tag(DEBUG_TAG, 5, L"Facility %s [%u] is in design on day %d", facility.getName(), facility.getId(), dayTo);
