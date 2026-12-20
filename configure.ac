@@ -1478,6 +1478,9 @@ case "$PLATFORM" in
    SunOS)
       CPPFLAGS="$CPPFLAGS -D_REENTRANT -D_POSIX_PTHREAD_SEMANTICS -D__EXTENSIONS__"
       AC_CPP_CHECK_OPTION(-O2)
+      if test "x$CPUTYPE" = "xsparc"; then
+         LIBNXAGENT_LIBS="-lv12n -lpicl"
+      fi
       ;;
    Linux)
       CPPFLAGS="$CPPFLAGS -D_GNU_SOURCE -O2"

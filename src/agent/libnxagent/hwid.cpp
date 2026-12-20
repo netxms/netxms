@@ -30,6 +30,14 @@
 #include <odmi.h>
 #elif defined(__sun)
 #include <sys/systeminfo.h>
+#ifdef __sparc
+#include <picl.h>
+// libv12n headers include conflicting declaration of struct uuid
+// the following define will hide it
+#define uuid ___uuid
+#include <libv12n.h>
+#undef uuid
+#endif
 #elif defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
@@ -173,12 +181,70 @@ static bool GetUniqueMachineId(char *buffer)
 
 #elif defined(__sun)
 
+#ifdef __sparc
+
 /**
- * Get hardware serial number - Solaris
+ * Callback for PICL tree walk - read serial number of chassis node
+ */
+static int PICLChassisCallback(picl_nodehdl_t node, void *arg)
+{
+   char serial[INTERNAL_BUFFER_SIZE];
+   if (picl_get_propval_by_name(node, "SerialNumber", serial, sizeof(serial)) != PICL_SUCCESS)
+      return PICL_WALK_CONTINUE;
+   serial[INTERNAL_BUFFER_SIZE - 1] = 0;
+   TrimA(serial);
+   if (serial[0] == 0)
+      return PICL_WALK_CONTINUE;
+   strlcpy(static_cast<char*>(arg), serial, INTERNAL_BUFFER_SIZE);
+   return PICL_WALK_TERMINATE;
+}
+
+/**
+ * Read chassis serial number - SPARC. Logical domains manager provides it to privileged processes in any domain;
+ * FRU tree in PICL provides it without privileges, but only in domains with access to service processor.
+ */
+static bool ReadChassisSerialNumber(char *buffer)
+{
+   size_t len = v12n_chassis_serialno(buffer, INTERNAL_BUFFER_SIZE);
+   if ((len > 1) && (len <= INTERNAL_BUFFER_SIZE))
+   {
+      buffer[INTERNAL_BUFFER_SIZE - 1] = 0;
+      TrimA(buffer);
+      if (buffer[0] != 0)
+         return true;
+   }
+
+   buffer[0] = 0;
+   if (picl_initialize() != PICL_SUCCESS)
+      return false;
+   picl_nodehdl_t root;
+   if (picl_get_root(&root) == PICL_SUCCESS)
+      picl_walk_tree_by_class(root, "chassis", buffer, PICLChassisCallback);
+   picl_shutdown();
+   return buffer[0] != 0;
+}
+
+/**
+ * Chassis serial number cache (serial number is read once, but read is retried if it fails)
+ */
+static char s_chassisSerialNumber[INTERNAL_BUFFER_SIZE] = "";
+static Mutex s_chassisSerialNumberLock(MutexType::FAST);
+
+#endif
+
+/**
+ * Get hardware serial number - Solaris. On SPARC, host ID is returned if chassis serial number is not available.
  */
 bool LIBNXAGENT_EXPORTABLE GetHardwareSerialNumber(char *buffer, size_t size)
 {
-#ifndef __sparc
+#ifdef __sparc
+   LockGuard lockGuard(s_chassisSerialNumberLock);
+   if ((s_chassisSerialNumber[0] != 0) || ReadChassisSerialNumber(s_chassisSerialNumber))
+   {
+      strlcpy(buffer, s_chassisSerialNumber, size);
+      return true;
+   }
+#else
    const char *hwSerial = SMBIOS_GetHardwareSerialNumber();
    if (*hwSerial != 0)
    {
@@ -464,9 +530,14 @@ bool LIBNXAGENT_EXPORTABLE GetSystemHardwareId(BYTE *hwid)
    SHA1Update(&ctx, &data[1], 12);
 #endif
 
-   // Add hardware serial number
+   // Add hardware serial number. On SPARC, host ID is used: it was reported as serial number before chassis
+   // serial number, and changing it would change hardware ID of existing agents.
    char buffer[INTERNAL_BUFFER_SIZE];
+#if defined(__sun) && defined(__sparc)
+   if (sysinfo(SI_HW_SERIAL, buffer, INTERNAL_BUFFER_SIZE) > 0)
+#else
    if (GetHardwareSerialNumber(buffer, INTERNAL_BUFFER_SIZE))
+#endif
    {
       SHA1Update(&ctx, buffer, strlen(buffer));
       success = true;
