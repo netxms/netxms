@@ -2282,8 +2282,8 @@ void Interface::clearOSPFInformation()
 void Interface::onMgmtStatusChange(bool isManaged, int oldStatus)
 {
    const InetAddress& addr = m_ipAddressList.getFirstUnicastAddress();
-   readLockParentList();
-   for(const std::shared_ptr<NetObj>& parent : getParentList())
+   unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+   for(const shared_ptr<NetObj>& parent : *parents)
    {
       EventBuilder(isManaged ? EVENT_INTERFACE_UNKNOWN : EVENT_INTERFACE_UNMANAGED, parent->getId())
                     .param(_T("interfaceObjectId"), m_id)
@@ -2293,7 +2293,6 @@ void Interface::onMgmtStatusChange(bool isManaged, int oldStatus)
                     .param(_T("interfaceIndex"), m_index)
                     .post();
    }
-   unlockParentList();
 
    if (!isManaged && ConfigReadBoolean(_T("Objects.Interfaces.ClearPeerOnUnmanage"), false))
    {

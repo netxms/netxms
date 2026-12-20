@@ -180,14 +180,12 @@ void DataCollectionContainer::enterMaintenanceMode(uint32_t userId, const TCHAR 
 {
    super::enterMaintenanceMode(userId, comments);
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> nodes = getChildren(OBJECT_NODE);
+   for(const shared_ptr<NetObj>& node : *nodes)
    {
-      NetObj *object = getChildList().get(i);
-      if ((object->getObjectClass() == OBJECT_NODE) && (object->getStatus() != STATUS_UNMANAGED))
-         object->enterMaintenanceMode(userId, comments);
+      if (node->getStatus() != STATUS_UNMANAGED)
+         node->enterMaintenanceMode(userId, comments);
    }
-   unlockChildList();
 }
 
 /**
@@ -197,12 +195,10 @@ void DataCollectionContainer::leaveMaintenanceMode(uint32_t userId)
 {
    super::leaveMaintenanceMode(userId);
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> nodes = getChildren(OBJECT_NODE);
+   for(const shared_ptr<NetObj>& node : *nodes)
    {
-      NetObj *object = getChildList().get(i);
-      if ((object->getObjectClass() == OBJECT_NODE) && (object->getStatus() != STATUS_UNMANAGED))
-         object->leaveMaintenanceMode(userId);
+      if (node->getStatus() != STATUS_UNMANAGED)
+         node->leaveMaintenanceMode(userId);
    }
-   unlockChildList();
 }

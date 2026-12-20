@@ -217,14 +217,12 @@ void Rack::enterMaintenanceMode(uint32_t userId, const TCHAR *comments)
 {
    super::enterMaintenanceMode(userId, comments);
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
    {
-      NetObj *object = getChildList().get(i);
-      if (object->getStatus() != STATUS_UNMANAGED)
-         object->enterMaintenanceMode(userId, comments);
+      if (child->getStatus() != STATUS_UNMANAGED)
+         child->enterMaintenanceMode(userId, comments);
    }
-   unlockChildList();
 }
 
 /**
@@ -234,14 +232,12 @@ void Rack::leaveMaintenanceMode(uint32_t userId)
 {
    super::leaveMaintenanceMode(userId);
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
    {
-      NetObj *object = getChildList().get(i);
-      if (object->getStatus() != STATUS_UNMANAGED)
-         object->leaveMaintenanceMode(userId);
+      if (child->getStatus() != STATUS_UNMANAGED)
+         child->leaveMaintenanceMode(userId);
    }
-   unlockChildList();
 }
 
 /**

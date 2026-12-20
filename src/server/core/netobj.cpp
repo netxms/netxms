@@ -1676,10 +1676,9 @@ void NetObj::calculateCompoundStatus(bool forcedRecalc)
    // Cause parent object(s) to recalculate it's status
    if (updateParents)
    {
-      readLockParentList();
-      for(i = 0; i < getParentList().size(); i++)
-         getParentList().get(i)->calculateCompoundStatus();
-      unlockParentList();
+      unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+      for(const shared_ptr<NetObj>& parent : *parents)
+         parent->calculateCompoundStatus();
    }
 }
 
@@ -2760,17 +2759,17 @@ bool NetObj::setMgmtStatus(bool isManaged)
 
    onMgmtStatusChange(isManaged, oldStatus);
 
-   // Change status for child objects also
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
-      getChildList().get(i)->setMgmtStatus(isManaged);
-   unlockChildList();
+   // Change status for child objects also. Child list is not locked while children are called:
+   // each child reads its own parent list (reverse of lock order in deleteObject()) and
+   // recalculates status of its parents, this object included, which reads their child lists.
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
+      child->setMgmtStatus(isManaged);
 
    // Cause parent object(s) to recalculate it's status
-   readLockParentList();
-   for(int i = 0; i < getParentList().size(); i++)
-      getParentList().get(i)->calculateCompoundStatus();
-   unlockParentList();
+   unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+   for(const shared_ptr<NetObj>& parent : *parents)
+      parent->calculateCompoundStatus();
    return true;
 }
 
@@ -3880,14 +3879,12 @@ void NetObj::enterMaintenanceMode(uint32_t userId, const TCHAR *comments)
 {
    nxlog_debug_tag(DEBUG_TAG_MAINTENANCE, 4, _T("Entering maintenance mode for object %s [%d] (%s)"), m_name, m_id, getObjectClassName());
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
    {
-      NetObj *object = getChildList().get(i);
-      if (object->getStatus() != STATUS_UNMANAGED)
-         object->enterMaintenanceMode(userId, comments);
+      if (child->getStatus() != STATUS_UNMANAGED)
+         child->enterMaintenanceMode(userId, comments);
    }
-   unlockChildList();
 }
 
 /**
@@ -3897,14 +3894,12 @@ void NetObj::leaveMaintenanceMode(uint32_t userId)
 {
    nxlog_debug_tag(DEBUG_TAG_MAINTENANCE, 4, _T("Leaving maintenance mode for object %s [%d] (%s)"), m_name, m_id, getObjectClassName());
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
    {
-      NetObj *object = getChildList().get(i);
-      if (object->getStatus() != STATUS_UNMANAGED)
-         object->leaveMaintenanceMode(userId);
+      if (child->getStatus() != STATUS_UNMANAGED)
+         child->leaveMaintenanceMode(userId);
    }
-   unlockChildList();
 }
 
 /**
