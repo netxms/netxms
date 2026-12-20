@@ -706,6 +706,8 @@ passive bring-up, each with a per-request role gate (`cluster mode && !(g_flags
   `GET /v1/ha/status` (unauthenticated health endpoint reporting
   `clusterMode`, `role`, `ready`, `term`, `activeNode`, `activeNodeAddress`,
   `leaseRemainingValidity`) — intended for load-balancer health checks.
+  The same rule applies to a standalone server until its initialization is
+  completed (server modules started).
 - **Local admin interface** (nxadm, loopback-only): available on standby
   *without authentication* — the user database loads at activation, so
   authentication is impossible on a standby node, and HA operations

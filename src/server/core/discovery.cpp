@@ -903,6 +903,10 @@ void DiscoveredAddressPoller()
    ThreadSetName("NodePoller");
    nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 1, _T("Discovered address poller started"));
 
+   // Addresses can be queued by passive discovery (SNMP traps, syslog) while server is starting. Nodes are created
+   // and polled only when server modules are started.
+   WaitForServerStartupCompletion();
+
    while(!IsShutdownInProgress())
    {
       DiscoveredAddress *address = s_nodePollerQueue.getOrBlock();

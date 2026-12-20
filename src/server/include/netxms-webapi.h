@@ -178,8 +178,9 @@ public:
    }
 
    /**
-    * Make route available on a cluster node in standby role (before server
-    * activation). All other routes are answered with 503 while in standby.
+    * Make route available before server initialization is completed, including
+    * a cluster node in standby role (before server activation). All other routes
+    * are answered with 503 until then.
     */
    RouteBuilder& availableOnStandby()
    {

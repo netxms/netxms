@@ -249,12 +249,12 @@ Context *RouteRequest(MHD_Connection *connection, const char *path, const char *
       return nullptr;
    }
 
-   // A cluster node in standby role serves only routes explicitly marked as
-   // available in standby (HA status/health); user database is not loaded
-   // before activation, so authentication is not possible anyway
-   if (!curr->availableOnStandby && HAIsClusterMode() && !(g_flags & AF_SERVER_INITIALIZED))
+   // Until server initialization is completed (on a cluster node in standby role, until activation) only routes
+   // explicitly marked as available in standby (HA status/health) are served: server modules are not started yet,
+   // and on a standby node user database is not loaded, so authentication is not possible anyway
+   if (!curr->availableOnStandby && !(g_flags & AF_SERVER_INITIALIZED))
    {
-      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, L"Request rejected: server is in standby role");
+      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, L"Request rejected: server initialization is not completed");
       *responseCode = 503;  // Service Unavailable
       return nullptr;
    }
