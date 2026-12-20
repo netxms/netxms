@@ -77,6 +77,7 @@ static TrafficConnectorInterface s_ntopngConnector =
    NtopngGetActiveHosts,
    NtopngGetHostMetric,
    NtopngGetHostTable,
+   NtopngGetTimeseries,
    NtopngGetMetricDefinitions,
    NtopngSyncHostAliases,
    s_credentialFields,

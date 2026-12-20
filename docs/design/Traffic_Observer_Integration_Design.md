@@ -355,8 +355,8 @@ hides features accordingly.
 
 Set reported for ntopng (validated on Community 6.7): `HOST_L7`, `HOST_PEERS`,
 `POINT_L7`, `POINT_TOP_TALKERS`, `POINT_DSCP`, `SYNC_HOST_ALIASES`,
-`HOST_SET_AUTHORITATIVE`. `HISTORICAL_TIMESERIES` is reported once `GetTimeseries` is
-implemented (§17.2; `ts.lua` validated on Community 7.1 with the RRD driver).
+`HOST_SET_AUTHORITATIVE`, and `HISTORICAL_TIMESERIES` when `get/timeseries/ts.lua` exists
+(§17.2; validated on Community 7.1 with the RRD driver).
 
 ### 4.4 ntopng connector module
 
@@ -955,8 +955,9 @@ Carried over from the draft where still relevant, with mitigations now concrete:
 
 ## 17. Visualization and Conversation Map
 
-**Status:** design agreed 2026-12-20, not implemented. Extends §8 (views) and replaces
-the "historical-timeseries serving path" open item of §15.
+**Status:** design agreed and implemented 2026-12-20 (Phases 6 and 7, §17.9); §17.10 lists
+where the implementation differs from the original design text. Extends §8 (views) and
+replaces the "historical-timeseries serving path" open item of §15.
 
 ### 17.1 Goals and scope
 
@@ -999,10 +1000,14 @@ New optional connector entry point:
 
 ```cpp
 // Fills series with history of the given metric in [from, to]; hostKey is nullptr for point-level metrics.
-// maxPoints is a hint for backend-side downsampling.
-TrafficConnectorStatus (*GetTimeseries)(const char *pointId, const char *hostKey, const wchar_t *metric,
+// maxPoints is a hint for backend-side downsampling. DCE_NO_SUCH_INSTANCE = backend keeps no such history.
+DataCollectionError (*GetTimeseries)(const char *pointId, const char *hostKey, const wchar_t *metric,
       time_t from, time_t to, uint32_t maxPoints, StructArray<TrafficTimeseriesPoint> *series, json_t *credentials);
 ```
+
+Metric names: `ThroughputIn`, `ThroughputOut`, `ActiveHosts`, `ActiveFlows` (point);
+`Throughput`, `ThroughputIn`, `ThroughputOut` (host); `L7:<application>` (both levels).
+Throughput values are bits per second.
 
 The console fetches it through a new `CMD_QUERY_TRAFFIC_DATA` query type
 (`TRAFFIC_QUERY_TIMESERIES`: object id, host key, metric, time range, point count),
@@ -1018,7 +1023,7 @@ point or on the node that owns the host record. The point-in-time contract of
 | `ActiveHosts` | `iface:hosts` | `ifid:N` | |
 | `ActiveFlows` | `iface:flows` | `ifid:N` | |
 | application history (point) | `iface:ndpi` | `ifid:N,protocol:<name>` | application name as in `L7Breakdown` |
-| `Host.Throughput` / sent / received | `host:traffic` | `ifid:N,host:<ip>` | 300 s step; **local hosts only** by ntopng default; nothing for remote hosts |
+| `Throughput` (sum) / `ThroughputIn` (`bytes_rcvd`) / `ThroughputOut` (`bytes_sent`), host | `host:traffic` | `ifid:N,host:<ip>` | 300 s step; **local hosts only** by ntopng default; nothing for remote hosts |
 | application history (host) | `host:ndpi` | `ifid:N,host:<ip>,protocol:<name>` | empty by default; needs per-host nDPI timeseries enabled in ntopng |
 
 Endpoint: `GET /lua/rest/v2/get/timeseries/ts.lua?ts_schema=&ts_query=&epoch_begin=&epoch_end=&limit=`.
@@ -1026,12 +1031,21 @@ The answer is `{metadata: {epoch_begin, epoch_step, num_point}, series: [{id, da
 timestamps are implicit (`epoch_begin + i * epoch_step`). Values are **per-second rates
 in bytes** — the connector multiplies by 8 for bps metrics. Without `limit` ntopng
 downsamples any range to about 60 points; the connector passes `maxPoints` as `limit`.
-The capability is set when a probe of `ts.lua` for `iface:traffic` on the first
-discovered interface returns the envelope with `rc = 0`.
+The newest bucket of a series is still being filled and comes back as 0 or null; the
+connector drops samples whose bucket ends after the current time. The capability is set
+when `ts.lua` called without arguments answers with the REST envelope ("invalid
+arguments", no timeseries query is run); a version without the endpoint answers with the
+usual 302.
 
-Not yet checked: the `ts.lua` series names for drops and TCP retransmits, the behaviour
-of the InfluxDB and ClickHouse drivers (the answer format is expected to be the same),
-and the host key form ntopng expects for a VLAN other than 0.
+Units validated on the same instance and in the ntopng source: interface `throughput.*.bps`
+and `throughput_bps` in `interface/data.lua` are **bytes** per second despite the name (the
+point metrics `ThroughputIn`/`ThroughputOut` multiply by 8 since this work; before they
+returned bytes per second labelled bps), while `thpt.bps` of `host/active.lua` is converted
+to bits per second by the REST script (`Host.Throughput` uses it as is).
+
+Not checked: history of drops and TCP retransmits (not offered), the InfluxDB and
+ClickHouse drivers (the answer format is expected to be the same), and the host tag form
+for a VLAN other than 0 (the connector sends `<ip>@<vlan>`).
 
 ### 17.3 Point template
 
@@ -1045,9 +1059,16 @@ and the host key form ntopng expects for a VLAN other than 0.
   application has gaps while it is outside the top N, which is acceptable for "what was
   big at 14:00".
 - **Delivery:** shipped as `contrib/templates/traffic_observation_point.json` with
-  auto-bind enabled and the filter `return $object.inScope;`. The administrator imports
-  it; the server never creates it. Decision #3 in §1 (no automatic DCI creation by the
-  server) stands.
+  auto-bind and auto-unbind enabled and the filter
+  `return (classof($object) == "ObservationPoint") && $object.inScope;`. Like every
+  bundled template it is imported at server startup when missing
+  (`Server.ImportConfigurationOnStartup` = 1, the default), so it exists on every
+  installation; points get DCIs only when in scope, and disabling auto-bind on the
+  template opts out. Decision #3 in §1 is unchanged for nodes: per-node DCIs are never
+  created automatically.
+- **Contents as shipped:** `ThroughputIn`, `ThroughputOut` (float, bps), `ActiveHosts`,
+  `ActiveFlows`, `Drops` and `TcpRetransmits` (average per second between polls), table
+  `L7Breakdown(20)`.
 - **Binding:** observation points have no poll of their own and never call
   `applyTemplates()`. The observer's configuration poll calls it for each point it owns,
   after point reconciliation.
@@ -1092,11 +1113,14 @@ therefore gives the edge direction: `client` = peer → host, `server` = host �
 - **Expansion:** double-click on a traffic host or "Show peers" on any host adds its
   peers around it; collapse removes the peers only that host brought in. The map
   refuses expansion past about 150 elements, with a message.
-- **Refresh:** every 30 s by default; re-queries every expanded host, updates widths,
+- **Refresh:** every 30 s (fixed); re-queries every expanded host, updates widths,
   adds and removes edges, and keeps element positions.
-- **Layout:** the existing spring layout of ad-hoc maps. A radial layout (centre node in
-  the middle, each expansion a ring segment) is built only if the spring layout proves
-  unreadable.
+- **Layout:** a new map starts with the root in the middle and peers on a circle around
+  the host that brought them (a force-directed layout cannot separate elements that all
+  start at one point), then the spring layout runs once. Afterwards the map uses manual
+  layout: existing elements keep their positions and new ones are placed on a circle
+  around their host. If the spring layout proves unreadable, the existing
+  `RadialLayoutAlgorithm` (`MapLayoutAlgorithm.RADIAL`) can replace it in one line.
 - **Data is live flows:** the map shows conversations active now, not over a time window.
 
 ### 17.6 Observation point view
@@ -1140,13 +1164,37 @@ all panels.
 1. **Phase 6 — live charts, history and conversation map:** §17.4 (peer columns and
    point-scoped query), `Host.Throughput`, `L7Breakdown(N)`, `GetTimeseries` with the
    ntopng mapping and capability probe, `TRAFFIC_QUERY_TIMESERIES`, point view and node
-   tab charts with the §17.2 source order, conversation map view.
+   tab charts with the §17.2 source order, conversation map view. **Done.**
 2. **Phase 7 — point template:** `applyTemplates()` for points from the observer
    configuration poll, `contrib/templates/traffic_observation_point.json`, admin guide
-   section on importing it.
+   section. **Done.**
 
 Testing runs against the dev server's ntopng 7.1 Community observer (two points, about
 14 active hosts, 7 matched to nodes). That covers conversations, matched and unmatched
 peers, all timeseries schemas above and the template binding. It does **not** exercise
 the "N other hosts" folding or the 150-element cap; those need a busier point or a test
 with lowered limits. Console views are checked on Xvfb with the desktop client.
+
+Done 2026-12-20 against a scratch server from the build tree with the dev ntopng
+(7.1 Community): all new NXCP queries through the Java client (peers with node
+resolution, point and host timeseries, error paths), template binding to the in-scope
+point only with all seven DCIs collecting, and the three console surfaces (point view
+charts with application history, node tab with analyzer history and with the hint for a
+non-local host, conversation map with matched and unmatched peers, expansion, context
+menu and position-keeping refresh). The web console was compiled, not run.
+
+### 17.10 Implementation notes
+
+- **Table annotation is a connector-interface convention:** a connector table that
+  identifies hosts names the key column `HOST_KEY` or `PEER_KEY`; the core appends
+  `NODE_ID`/`NODE` (`AnnotateTrafficTable`, user-filtered, user 0 for DCI collection).
+  `TopTalkers` gained `HOST_KEY`, taken from the host link in the ntopng answer.
+- **AI tools** use the core columns; their former lookup that treated the `PEER`/`HOST`
+  label as an IP address (wrong after alias sync) is removed. The traffic-analysis skill
+  text had the peer role reversed and is corrected: `role` is the peer's role.
+- **Map element for hosts that are not objects:** `UnmanagedHostElement` /
+  `UnmanagedHostFigure` in the network map widgets, console-only. Map code that cast
+  every graph node to `NetworkMapObject` / `ObjectFigure` (`selfStyleNode`, move and
+  find handling in `ExtendedGraphViewer`) now checks the type.
+- **Node tab stat line** shows throughput, bytes in/out, flows, retransmits and alerts
+  (packets were dropped from the line; they remain DCI metrics).

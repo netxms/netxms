@@ -23257,9 +23257,10 @@ void ClientSession::getTrafficMetricDefinitions(const NXCPMessage& request)
 }
 
 /**
- * Live traffic data query. Currently the only query type is the active host list
- * of an observation point; point/host metrics and tables are queried through the
- * generic CMD_QUERY_PARAMETER/CMD_QUERY_TABLE with origin DS_TRAFFIC_OBSERVER.
+ * Live traffic data query: active host list of an observation point, peers of any host seen
+ * at an observation point, and metric history of an observation point or of a node's host
+ * record. Current point/host metrics and tables are queried through the generic
+ * CMD_QUERY_PARAMETER/CMD_QUERY_TABLE with origin DS_TRAFFIC_OBSERVER.
  *
  * Called by:
  * CMD_QUERY_TRAFFIC_DATA
@@ -23278,6 +23279,37 @@ void ClientSession::queryTrafficData(const NXCPMessage& request)
          {
             shared_ptr<Table> table;
             uint32_t rcc = GetObservationPointActiveHosts(static_cast<ObservationPoint*>(object.get()), m_userId, &table);
+            response.setField(VID_RCC, rcc);
+            if (rcc == RCC_SUCCESS)
+               table->fillMessage(&response, 0, -1);
+         }
+         else if ((queryType == TRAFFIC_QUERY_HOST_PEERS) && (object->getObjectClass() == OBJECT_OBSERVATIONPOINT))
+         {
+            char hostKey[128] = "";
+            request.getFieldAsUtf8String(VID_INSTANCE, hostKey, sizeof(hostKey));
+            shared_ptr<Table> table;
+            uint32_t rcc = GetObservationPointHostPeers(static_cast<ObservationPoint*>(object.get()), hostKey, m_userId, &table);
+            response.setField(VID_RCC, rcc);
+            if (rcc == RCC_SUCCESS)
+               table->fillMessage(&response, 0, -1);
+         }
+         else if (queryType == TRAFFIC_QUERY_TIMESERIES)
+         {
+            wchar_t metric[MAX_PARAM_NAME], instance[256];
+            request.getFieldAsString(VID_NAME, metric, MAX_PARAM_NAME);
+            request.getFieldAsString(VID_INSTANCE, instance, 256);
+            time_t to = request.getFieldAsTime(VID_TIME_TO);
+            if (to == 0)
+               to = time(nullptr);
+            time_t from = request.getFieldAsTime(VID_TIME_FROM);
+            if ((from == 0) || (from >= to))
+               from = to - 3600;
+            uint32_t maxPoints = request.getFieldAsUInt32(VID_MAX_RECORDS);
+            if (maxPoints == 0)
+               maxPoints = 500;
+
+            shared_ptr<Table> table;
+            uint32_t rcc = GetTrafficTimeseries(object.get(), instance, metric, from, to, maxPoints, &table);
             response.setField(VID_RCC, rcc);
             if (rcc == RCC_SUCCESS)
                table->fillMessage(&response, 0, -1);

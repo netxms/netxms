@@ -125,6 +125,7 @@ import org.netxms.nxmc.modules.objects.views.SshTerminalView;
 import org.netxms.nxmc.modules.datacollection.views.WebServiceQueryView;
 import org.netxms.nxmc.modules.snmp.views.MibExplorer;
 import org.netxms.nxmc.modules.tools.views.NetworkScanView;
+import org.netxms.nxmc.modules.traffic.views.TrafficConversationMapView;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.resources.SharedIcons;
 import org.netxms.nxmc.services.ObjectActionDescriptor;
@@ -185,6 +186,7 @@ public class ObjectContextMenuManager extends MenuManager
    private Action actionLayer2Topology;
    private Action actionIPTopology;
    private Action actionInternalTopology;
+   private Action actionTrafficConversations;
    private ObjectAction<?> actionCreateInterfaceDCI;
    private ObjectAction<?> actionForcePolicyInstall;
    private ObjectAction<?> actionLinkAssetToObject;
@@ -619,6 +621,14 @@ public class ObjectContextMenuManager extends MenuManager
          }
       };
 
+      actionTrafficConversations = new Action(i18n.tr("&Traffic conversations")) {
+         @Override
+         public void run()
+         {
+            view.openView(new TrafficConversationMapView(getObjectIdFromSelection(), 0, null));
+         }
+      };
+
       ViewPlacement viewPlacement = new ViewPlacement(view);
       actionCreateInterfaceDCI = new CreateInterfaceDciAction(viewPlacement, selectionProvider);
       actionForcePolicyInstall = new ForcedPolicyDeploymentAction(viewPlacement, selectionProvider);
@@ -804,6 +814,14 @@ public class ObjectContextMenuManager extends MenuManager
             topologyMapMenu.add(actionLayer2Topology);
             topologyMapMenu.add(actionIPTopology);
             topologyMapMenu.add(actionInternalTopology);
+            if (node.hasObservationPoints())
+               topologyMapMenu.add(actionTrafficConversations);
+            menu.add(topologyMapMenu);
+         }
+         else if (node.hasObservationPoints())
+         {
+            MenuManager topologyMapMenu = new MenuManager(i18n.tr("Topology maps"));
+            topologyMapMenu.add(actionTrafficConversations);
             menu.add(topologyMapMenu);
          }
 

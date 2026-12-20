@@ -110,6 +110,14 @@ TrafficConnectorStatus NtopngGetCapabilities(json_t *credentials, uint64_t *capa
    if (available)
       result |= TRAFFIC_CAPABILITY_SYNC_HOST_ALIASES;
 
+   // Without arguments timeseries/ts.lua answers "invalid arguments" without querying the timeseries store.
+   // The endpoint is present whatever timeseries driver is configured; with timeseries disabled in ntopng
+   // queries return no series and history is reported as not available.
+   if (!ProbeEndpoint(credentials, "/lua/rest/v2/get/timeseries/ts.lua", nullptr, &available))
+      return TrafficConnectorStatus::API_ERROR;
+   if (available)
+      result |= TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES;
+
    nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngGetCapabilities: capability set 0x%08X", static_cast<uint32_t>(result));
    *capabilities = result;
    return TrafficConnectorStatus::SUCCESS;

@@ -1,7 +1,7 @@
 MODULE = ntopng
 
 pkglib_LTLIBRARIES = ntopng.la
-ntopng_la_SOURCES = ntopng.cpp api.cpp discovery.cpp metrics.cpp sync.cpp
+ntopng_la_SOURCES = ntopng.cpp api.cpp discovery.cpp metrics.cpp sync.cpp timeseries.cpp
 ntopng_la_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
 ntopng_la_LDFLAGS = -module -avoid-version
 ntopng_la_LIBADD = ../../libnetxms/libnetxms.la ../libnxsrv/libnxsrv.la ../core/libnxcore.la

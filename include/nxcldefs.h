@@ -1370,6 +1370,8 @@ enum HistoricalDataType
  * Traffic data query types (CMD_QUERY_TRAFFIC_DATA)
  */
 #define TRAFFIC_QUERY_ACTIVE_HOSTS          1
+#define TRAFFIC_QUERY_HOST_PEERS            2
+#define TRAFFIC_QUERY_TIMESERIES            3
 
 /**
  * Metric aggregation types

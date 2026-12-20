@@ -446,7 +446,8 @@ public class ExtendedGraphViewer extends GraphViewer
 					if (!(o instanceof CGraphNode))
 						continue;
 					CGraphNode n = (CGraphNode)o;
-					((ObjectFigure)n.getFigure()).readMovedState();
+					if (n.getFigure() instanceof ObjectFigure)
+						((ObjectFigure)n.getFigure()).readMovedState();
 				}
 			}
 
@@ -482,7 +483,8 @@ public class ExtendedGraphViewer extends GraphViewer
                         for (Object object : graph.getSelection())
                         {
                            figure = ((CGraphNode)object).getFigure();
-                           moveCallback.onMove(((ObjectFigure)figure).getMapElement());
+                           if (figure instanceof ObjectFigure)
+                              moveCallback.onMove(((ObjectFigure)figure).getMapElement());
                         }
                      }
                   }
@@ -1189,6 +1191,8 @@ public class ExtendedGraphViewer extends GraphViewer
 			CGraphNode n = (CGraphNode)o;
 			if (movedOnly)
 			{
+				if (!(n.getFigure() instanceof ObjectFigure))
+					continue;
 				ObjectFigure f = (ObjectFigure)n.getFigure();
 				if (!f.readMovedState() || !f.isElementSelected())
 					continue;
@@ -1797,7 +1801,7 @@ public class ExtendedGraphViewer extends GraphViewer
       do
       {
          Object o = nodes.get(i);
-         if (o instanceof CGraphNode)
+         if ((o instanceof CGraphNode) && (((CGraphNode)o).getFigure() instanceof ObjectFigure))
          {
             CGraphNode n = (CGraphNode)o;
             MapLabelProvider lp = (MapLabelProvider)getLabelProvider();

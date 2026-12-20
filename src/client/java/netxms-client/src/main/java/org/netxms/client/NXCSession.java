@@ -150,6 +150,7 @@ import org.netxms.client.datacollection.DciValue;
 import org.netxms.client.datacollection.GraphDefinition;
 import org.netxms.client.datacollection.GraphFolder;
 import org.netxms.client.datacollection.InterfaceTrafficDcis;
+import org.netxms.client.datacollection.MeasurementUnit;
 import org.netxms.client.datacollection.NetconfQueryDefinition;
 import org.netxms.client.datacollection.PerfTabDci;
 import org.netxms.client.datacollection.RetentionPolicy;
@@ -7516,6 +7517,72 @@ public class NXCSession
 
       final NXCPMessage response = waitForRCC(msg.getMessageId());
       return new Table(response);
+   }
+
+   /**
+    * Query live peers of a host seen at an observation point. Unlike the host level table "Host.Peers" of a node,
+    * this works for hosts not matched to any node. Peers matched to nodes visible to the user carry node ID and name
+    * in columns NODE_ID and NODE.
+    *
+    * @param pointObjectId observation point object ID
+    * @param hostKey host key as reported by the traffic analyzer (column HOST_KEY of active host list or PEER_KEY of peer list)
+    * @return peer table
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public Table queryTrafficHostPeers(long pointObjectId, String hostKey) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_QUERY_TRAFFIC_DATA);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, pointObjectId);
+      msg.setFieldInt16(NXCPCodes.VID_TRAFFIC_QUERY_TYPE, TrafficDataQueryType.HOST_PEERS);
+      msg.setField(NXCPCodes.VID_INSTANCE, hostKey);
+      sendMessage(msg);
+
+      final NXCPMessage response = waitForRCC(msg.getMessageId());
+      return new Table(response);
+   }
+
+   /**
+    * Get metric history kept by the traffic analyzer. Object is either an observation point (point level metrics
+    * ThroughputIn, ThroughputOut, ActiveHosts, ActiveFlows) or a node, with instance "&lt;point ID&gt;:&lt;host key&gt;" selecting
+    * one of its observation point records (host level metrics Throughput, ThroughputIn, ThroughputOut). Metric
+    * "L7:&lt;application&gt;" gives traffic of one application on either level. Throughput values are in bits per second.
+    * An empty series means that the analyzer keeps no history for this metric or host.
+    *
+    * @param objectId observation point or node object ID
+    * @param instance host record instance for node, ignored for observation point
+    * @param metric metric name
+    * @param from start of time range
+    * @param to end of time range
+    * @param maxPoints maximum number of samples (analyzer downsamples longer ranges)
+    * @return data series, newest sample first
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public DataSeries getTrafficTimeseries(long objectId, String instance, String metric, Date from, Date to, int maxPoints) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_QUERY_TRAFFIC_DATA);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, objectId);
+      msg.setFieldInt16(NXCPCodes.VID_TRAFFIC_QUERY_TYPE, TrafficDataQueryType.TIMESERIES);
+      msg.setField(NXCPCodes.VID_NAME, metric);
+      if (instance != null)
+         msg.setField(NXCPCodes.VID_INSTANCE, instance);
+      msg.setField(NXCPCodes.VID_TIME_FROM, from);
+      msg.setField(NXCPCodes.VID_TIME_TO, to);
+      msg.setFieldInt32(NXCPCodes.VID_MAX_RECORDS, maxPoints);
+      sendMessage(msg);
+
+      final NXCPMessage response = waitForRCC(msg.getMessageId());
+      Table table = new Table(response);
+      DataSeries series = new DataSeries();
+      for(int i = table.getRowCount() - 1; i >= 0; i--)
+      {
+         TableRow row = table.getRow(i);
+         series.addDataRow(new DciDataRow(new Date(row.getValueAsLong(0) * 1000L), Double.valueOf(row.getValueAsDouble(1))));
+      }
+      if (metric.startsWith("Throughput") || metric.startsWith("L7:"))
+         series.setMeasurementUnit(MeasurementUnit.BPS_METRIC);
+      return series;
    }
 
    /**

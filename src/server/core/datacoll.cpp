@@ -306,10 +306,10 @@ static shared_ptr<Table> GetTableData(DataCollectionTarget *dcTarget, const DCTa
             switch(dcTarget->getObjectClass())
             {
                case OBJECT_OBSERVATIONPOINT:
-                  *error = static_cast<ObservationPoint*>(dcTarget)->getTableFromConnector(table.getName(), &result);
+                  *error = static_cast<ObservationPoint*>(dcTarget)->getTableFromConnector(table.getName(), &result, 0);
                   break;
                case OBJECT_NODE:
-                  *error = GetObservationPointHostTable(static_cast<Node*>(dcTarget), table.getName(), &result);
+                  *error = GetObservationPointHostTable(static_cast<Node*>(dcTarget), table.getName(), &result, 0);
                   break;
                default:
                   *error = DCE_NOT_SUPPORTED;

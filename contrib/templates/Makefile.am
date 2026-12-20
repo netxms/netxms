@@ -48,6 +48,7 @@ templates_DATA = \
 	sophos.xml \
 	synology.xml \
 	tplink.xml \
+	traffic_observation_point.json \
 	ubiquity.xml \
 	unifi.xml \
 	vmware.json \

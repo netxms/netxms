@@ -22,6 +22,8 @@
 
 #include "ntopng.h"
 #include <functional>
+#include <algorithm>
+#include <vector>
 
 static json_t *GetCachedInterfaceData(json_t *credentials, const char *ifid);
 static Mutex s_cacheLock(MutexType::FAST);
@@ -246,6 +248,140 @@ DataCollectionError NtopngGetPointMetric(const char *pointId, const wchar_t *met
 }
 
 /**
+ * Set cell of last table row from UTF-8 string (ntopng documents are UTF-8)
+ */
+static inline void SetCellUTF8(Table *table, int column, const char *value)
+{
+   table->setPreallocated(column, WideStringFromUTF8String(value));
+}
+
+/**
+ * Parse row limit argument of table metric in form Name(N). Returns true and sets limit
+ * (0 = no limit) if metric is the base name with or without valid argument.
+ */
+static bool ParseRowLimit(const wchar_t *metric, const wchar_t *baseName, int *limit)
+{
+   size_t len = wcslen(baseName);
+   if (wcsncmp(metric, baseName, len))
+      return false;
+   if (metric[len] == 0)
+   {
+      *limit = 0;
+      return true;
+   }
+   if (metric[len] != L'(')
+      return false;
+
+   wchar_t *eptr;
+   long n = wcstol(&metric[len + 1], &eptr, 10);
+   if ((n < 1) || (n > 10000) || (*eptr != L')') || (eptr[1] != 0))
+      return false;
+   *limit = static_cast<int>(n);
+   return true;
+}
+
+/**
+ * Application traffic entry for L7 breakdown tables
+ */
+struct L7Entry
+{
+   std::string name;
+   std::string breed;
+   uint64_t bytesSent;
+   uint64_t bytesReceived;
+   uint64_t packets;
+   uint64_t flows;
+};
+
+/**
+ * Fill L7 breakdown table. With non-zero limit only the top entries by bytes are listed and
+ * the rest is summed up in the row "Other", so tables collected by DCIs keep bounded size.
+ */
+static void FillL7Table(Table *table, std::vector<L7Entry>& entries, int limit)
+{
+   table->addColumn(L"APPLICATION", DCI_DT_STRING, L"Application", true);
+   table->addColumn(L"BYTES_SENT", DCI_DT_UINT64, L"Bytes sent");
+   table->addColumn(L"BYTES_RCVD", DCI_DT_UINT64, L"Bytes received");
+   table->addColumn(L"PACKETS", DCI_DT_UINT64, L"Packets");
+   table->addColumn(L"FLOWS", DCI_DT_UINT64, L"Flows");
+   table->addColumn(L"BREED", DCI_DT_STRING, L"Breed");
+
+   size_t count = entries.size();
+   if ((limit > 0) && (count > static_cast<size_t>(limit)))
+   {
+      std::sort(entries.begin(), entries.end(),
+         [] (const L7Entry& a, const L7Entry& b) -> bool { return a.bytesSent + a.bytesReceived > b.bytesSent + b.bytesReceived; });
+      count = limit;
+   }
+
+   for (size_t i = 0; i < count; i++)
+   {
+      const L7Entry& e = entries[i];
+      table->addRow();
+      SetCellUTF8(table, 0, e.name.c_str());
+      table->set(1, e.bytesSent);
+      table->set(2, e.bytesReceived);
+      table->set(3, e.packets);
+      table->set(4, e.flows);
+      SetCellUTF8(table, 5, e.breed.c_str());
+   }
+
+   if (count < entries.size())
+   {
+      L7Entry other = { "Other", "", 0, 0, 0, 0 };
+      for (size_t i = count; i < entries.size(); i++)
+      {
+         other.bytesSent += entries[i].bytesSent;
+         other.bytesReceived += entries[i].bytesReceived;
+         other.packets += entries[i].packets;
+         other.flows += entries[i].flows;
+      }
+      table->addRow();
+      table->set(0, L"Other");
+      table->set(1, other.bytesSent);
+      table->set(2, other.bytesReceived);
+      table->set(3, other.packets);
+      table->set(4, other.flows);
+      table->set(5, L"");
+   }
+}
+
+/**
+ * Get host key from ntopng host details link ("/lua/host_details.lua?host=10.0.0.1" or "...?host=10.0.0.1@10").
+ * Returns false if link does not contain host.
+ */
+static bool HostKeyFromLink(const char *link, char *hostKey, size_t size)
+{
+   const char *p = strstr(link, "?host=");
+   if (p == nullptr)
+      p = strstr(link, "&host=");
+   if (p == nullptr)
+      return false;
+   p += 6;
+
+   size_t len = 0;
+   while ((*p != 0) && (*p != '&') && (len < size - 5))
+   {
+      if ((*p == '%') && isxdigit(p[1]) && isxdigit(p[2]))
+      {
+         char hex[3] = { p[1], p[2], 0 };
+         hostKey[len++] = static_cast<char>(strtoul(hex, nullptr, 16));
+         p += 3;
+      }
+      else
+      {
+         hostKey[len++] = *p++;
+      }
+   }
+   hostKey[len] = 0;
+   if (len == 0)
+      return false;
+   if (strchr(hostKey, '@') == nullptr)
+      strcat(hostKey, "@0");   // links omit VLAN 0
+   return true;
+}
+
+/**
  * Point level table collection
  */
 DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metric, shared_ptr<Table> *value, json_t *credentials)
@@ -254,20 +390,15 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
    URLEncode(pointId, ifid, sizeof(ifid));
    auto table = make_shared<Table>();
 
-   if (!wcscmp(metric, L"L7Breakdown"))
+   int limit;
+   if (ParseRowLimit(metric, L"L7Breakdown", &limit))
    {
       snprintf(url, sizeof(url), "/lua/rest/v2/get/interface/l7/data.lua?ifid=%s", ifid);
       json_t *response = NtopngApiGet(credentials, url);
       if (response == nullptr)
          return DCE_COMM_ERROR;
 
-      table->addColumn(L"APPLICATION", DCI_DT_STRING, L"Application", true);
-      table->addColumn(L"BYTES_SENT", DCI_DT_UINT64, L"Bytes sent");
-      table->addColumn(L"BYTES_RCVD", DCI_DT_UINT64, L"Bytes received");
-      table->addColumn(L"PACKETS", DCI_DT_UINT64, L"Packets");
-      table->addColumn(L"FLOWS", DCI_DT_UINT64, L"Flows");
-      table->addColumn(L"BREED", DCI_DT_STRING, L"Breed");
-
+      std::vector<L7Entry> entries;
       json_t *data = json_object_get(response, "rsp");
       if (json_is_array(data))
       {
@@ -280,16 +411,18 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
             json_t *application = json_object_get(entry, "application");
             json_t *bytes = json_object_get(entry, "bytes");
             json_t *packets = json_object_get(entry, "packets");
-            table->addRow();
-            table->set(0, json_is_object(application) ? json_object_get_string_utf8(application, "name", "") : json_object_get_string_utf8(entry, "application", ""));
-            table->set(1, json_object_get_uint64(bytes, "sent", 0));
-            table->set(2, json_object_get_uint64(bytes, "rcvd", 0));
-            table->set(3, json_object_get_uint64(packets, "total", 0));
-            table->set(4, json_object_get_uint64(entry, "tot_num_flows", 0));
-            table->set(5, json_object_get_string_utf8(entry, "breed", ""));
+            L7Entry e;
+            e.name = json_is_object(application) ? json_object_get_string_utf8(application, "name", "") : json_object_get_string_utf8(entry, "application", "");
+            e.breed = json_object_get_string_utf8(entry, "breed", "");
+            e.bytesSent = json_object_get_uint64(bytes, "sent", 0);
+            e.bytesReceived = json_object_get_uint64(bytes, "rcvd", 0);
+            e.packets = json_object_get_uint64(packets, "total", 0);
+            e.flows = json_object_get_uint64(entry, "tot_num_flows", 0);
+            entries.push_back(e);
          }
       }
       json_decref(response);
+      FillL7Table(table.get(), entries, limit);
    }
    else if (!wcscmp(metric, L"TopTalkers"))
    {
@@ -300,6 +433,7 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
 
       table->addColumn(L"HOST", DCI_DT_STRING, L"Host", true);
       table->addColumn(L"BYTES", DCI_DT_UINT64, L"Bytes");
+      table->addColumn(L"HOST_KEY", DCI_DT_STRING, L"Host key");
 
       json_t *data = json_object_get(response, "rsp");
       if (json_is_array(data))
@@ -308,9 +442,14 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
          json_t *entry;
          json_array_foreach(data, i, entry)
          {
+            // Validated against ntopng 7.1: {"label","value","url":"/lua/host_details.lua?host=<ip>[@<vlan>]"}
+            char hostKey[128];
+            if (!HostKeyFromLink(json_object_get_string_utf8(entry, "url", ""), hostKey, sizeof(hostKey)))
+               hostKey[0] = 0;
             table->addRow();
-            table->set(0, json_object_get_string_utf8(entry, "label", json_object_get_string_utf8(entry, "name", "")));
+            SetCellUTF8(table.get(), 0, json_object_get_string_utf8(entry, "label", json_object_get_string_utf8(entry, "name", "")));
             table->set(1, json_object_get_uint64(entry, "value", json_object_get_uint64(entry, "bytes", 0)));
+            SetCellUTF8(table.get(), 2, hostKey);
          }
       }
       json_decref(response);
@@ -707,7 +846,7 @@ DataCollectionError NtopngGetHostMetric(const char *pointId, const char *hostKey
    LockGuard lockGuard(s_cacheLock);
 
    // Presence and byte/flow counters come from the active-host list
-   if (!wcscmp(metric, L"Present") || !wcscmp(metric, L"BytesIn") || !wcscmp(metric, L"BytesOut") || !wcscmp(metric, L"ActiveFlows"))
+   if (!wcscmp(metric, L"Present") || !wcscmp(metric, L"BytesIn") || !wcscmp(metric, L"BytesOut") || !wcscmp(metric, L"ActiveFlows") || !wcscmp(metric, L"Throughput"))
    {
       json_t *row;
       DataCollectionError rc = FindActiveHost(credentials, pointId, hostKey, &row);
@@ -725,6 +864,8 @@ DataCollectionError NtopngGetHostMetric(const char *pointId, const char *hostKey
          return FormatNumericField(row, "bytes/rcvd", value, size);   // active list: nested {bytes:{rcvd}}
       if (!wcscmp(metric, L"BytesOut"))
          return FormatNumericField(row, "bytes/sent", value, size);
+      if (!wcscmp(metric, L"Throughput"))
+         return FormatNumericField(row, "thpt/bps", value, size);   // active list converts to bits per second
       return FormatNumericField(row, "num_flows/total", value, size);   // ActiveFlows: nested {num_flows:{total}}
    }
 
@@ -774,7 +915,8 @@ DataCollectionError NtopngGetHostMetric(const char *pointId, const char *hostKey
  */
 DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey, const wchar_t *metric, shared_ptr<Table> *value, json_t *credentials)
 {
-   if (!wcscmp(metric, L"L7Breakdown"))
+   int limit;
+   if (ParseRowLimit(metric, L"L7Breakdown", &limit))
    {
       LockGuard lockGuard(s_cacheLock);
       json_t *row;
@@ -791,14 +933,7 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
       if (!json_is_object(ndpi))
          return DCE_COLLECTION_ERROR;
 
-      auto table = make_shared<Table>();
-      table->addColumn(L"APPLICATION", DCI_DT_STRING, L"Application", true);
-      table->addColumn(L"BYTES_SENT", DCI_DT_UINT64, L"Bytes sent");
-      table->addColumn(L"BYTES_RCVD", DCI_DT_UINT64, L"Bytes received");
-      table->addColumn(L"PACKETS", DCI_DT_UINT64, L"Packets");
-      table->addColumn(L"FLOWS", DCI_DT_UINT64, L"Flows");
-      table->addColumn(L"BREED", DCI_DT_STRING, L"Breed");
-
+      std::vector<L7Entry> entries;
       const char *app;
       json_t *stats;
       void *it = json_object_iter(ndpi);
@@ -809,14 +944,18 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
          it = json_object_iter_next(ndpi, it);
          if (!json_is_object(stats))
             continue;
-         table->addRow();
-         table->set(0, app);
-         table->set(1, json_object_get_uint64(stats, "bytes.sent", 0));
-         table->set(2, json_object_get_uint64(stats, "bytes.rcvd", 0));
-         table->set(3, json_object_get_uint64(stats, "packets.sent", 0) + json_object_get_uint64(stats, "packets.rcvd", 0));
-         table->set(4, json_object_get_uint64(stats, "num_flows", 0));
-         table->set(5, json_object_get_string_utf8(stats, "breed", ""));
+         L7Entry e;
+         e.name = app;
+         e.breed = json_object_get_string_utf8(stats, "breed", "");
+         e.bytesSent = json_object_get_uint64(stats, "bytes.sent", 0);
+         e.bytesReceived = json_object_get_uint64(stats, "bytes.rcvd", 0);
+         e.packets = json_object_get_uint64(stats, "packets.sent", 0) + json_object_get_uint64(stats, "packets.rcvd", 0);
+         e.flows = json_object_get_uint64(stats, "num_flows", 0);
+         entries.push_back(e);
       }
+
+      auto table = make_shared<Table>();
+      FillL7Table(table.get(), entries, limit);
       *value = table;
       return DCE_SUCCESS;
    }
@@ -841,6 +980,8 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
       table->addColumn(L"BYTES_SENT", DCI_DT_UINT64, L"Bytes sent");
       table->addColumn(L"BYTES_RCVD", DCI_DT_UINT64, L"Bytes received");
       table->addColumn(L"FLOWS", DCI_DT_UINT64, L"Flows");
+      table->addColumn(L"PEER_KEY", DCI_DT_STRING, L"Peer key");
+      table->addColumn(L"IP", DCI_DT_STRING, L"IP address");
 
       char encodedIfid[ENCODED_ID_BUFFER_SIZE], encodedHostKey[ENCODED_ID_BUFFER_SIZE];
       URLEncode(pointId, encodedIfid, sizeof(encodedIfid));
@@ -880,13 +1021,16 @@ DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey,
                if (!strcmp(peerKey, hostKey))
                   continue;   // aggregation row for the host itself, not a peer
 
+               // ROLE is the role of the peer: rows of criteria "client" are the clients of the queried host
                table->addRow();
-               table->set(0, json_object_get_string_utf8(endpoint, "label", ip));
+               SetCellUTF8(table.get(), 0, json_object_get_string_utf8(endpoint, "label", ip));
                table->set(1, vlan);
                table->set(2, criteria[c]);
                table->set(3, json_object_get_uint64(row, "bytes_sent", 0));
                table->set(4, json_object_get_uint64(row, "bytes_rcvd", 0));
                table->set(5, json_object_get_uint64(row, "num_flows", json_object_get_uint64(row, "flows", 0)));
+               SetCellUTF8(table.get(), 6, peerKey);
+               SetCellUTF8(table.get(), 7, ip);
             }
          }
          json_decref(response);
@@ -939,6 +1083,7 @@ static const MetricCatalogEntry s_pointCatalog[] =
    { L"Drops", L"Drops", L"", L"Dropped packets", false, 0 },
    { L"TcpRetransmits", L"TCP retransmits", L"", L"TCP retransmissions", false, 0 },
    { L"L7Breakdown", L"L7 breakdown", L"", L"Per-application traffic breakdown", true, TRAFFIC_CAPABILITY_POINT_L7 },
+   { L"L7Breakdown(20)", L"L7 breakdown (top 20)", L"", L"Top 20 applications by bytes and row \"Other\" with the rest (change the number for another limit)", true, TRAFFIC_CAPABILITY_POINT_L7 },
    { L"TopTalkers", L"Top talkers", L"", L"Top hosts by traffic", true, TRAFFIC_CAPABILITY_POINT_TOP_TALKERS },
    { L"DSCPBreakdown", L"DSCP breakdown", L"", L"Traffic by DSCP class", true, TRAFFIC_CAPABILITY_POINT_DSCP },
    { nullptr, nullptr, nullptr, nullptr, false, 0 }
@@ -951,6 +1096,7 @@ static const MetricCatalogEntry s_hostCatalog[] =
    { L"Host.PacketsIn({instance})", L"Packets (in)", L"", L"Packets received by host", false, 0 },
    { L"Host.PacketsOut({instance})", L"Packets (out)", L"", L"Packets sent by host", false, 0 },
    { L"Host.ActiveFlows({instance})", L"Active flows", L"", L"Active flows for host", false, 0 },
+   { L"Host.Throughput({instance})", L"Throughput", L"bps", L"Current throughput of host (sent and received)", false, 0 },
    { L"Host.TcpRetransmits({instance})", L"TCP retransmits", L"", L"TCP retransmissions for host", false, 0 },
    { L"Host.Alerts({instance})", L"Alerts", L"", L"Engaged alerts for host", false, 0 },
    { L"Host.Present({instance})", L"Present", L"", L"1 if host is in the active table, 0 otherwise", false, TRAFFIC_CAPABILITY_HOST_SET_AUTHORITATIVE },

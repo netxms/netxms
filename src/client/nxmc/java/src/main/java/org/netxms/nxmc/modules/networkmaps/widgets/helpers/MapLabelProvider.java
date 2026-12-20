@@ -310,6 +310,10 @@ public class MapLabelProvider extends LabelProvider implements IFigureProvider, 
       {
          return new TextBoxFigure((NetworkMapTextBox)element, this, viewer);
       }
+      if (element instanceof UnmanagedHostElement)
+      {
+         return new UnmanagedHostFigure((UnmanagedHostElement)element, this, ((UnmanagedHostElement)element).isGroup() ? imgOther : imgNodeGeneric);
+      }
       return null;
    }
 
@@ -727,7 +731,10 @@ public class MapLabelProvider extends LabelProvider implements IFigureProvider, 
    @Override
    public void selfStyleNode(Object element, GraphNode node)
    {
-      node.setTooltip(new ObjectTooltip((NetworkMapObject)element, mapId, this));
+      if (element instanceof NetworkMapObject)
+         node.setTooltip(new ObjectTooltip((NetworkMapObject)element, mapId, this));
+      else if ((element instanceof UnmanagedHostElement) && (((UnmanagedHostElement)element).getToolTip() != null))
+         node.setTooltip(new Label(((UnmanagedHostElement)element).getToolTip()));
    }
 
    /**

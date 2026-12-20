@@ -953,6 +953,16 @@ void TrafficObserver::configurationPoll(PollerInfo *poller, PollOutputWriter *ou
             }
          }
 
+         // Observation points have no configuration poll of their own, so automatic template binding runs here
+         poller->setStatus(L"autobind");
+         for (int i = 0; i < children->size(); i++)
+         {
+            POLL_CANCELLATION_CHECKPOINT();
+            shared_ptr<ObservationPoint> point = static_pointer_cast<ObservationPoint>(children->getShared(i));
+            if (!point->isDeleted())
+               point->applyTemplates();
+         }
+
          // Update discovery status - success
          lockProperties();
          m_lastDiscoveryStatus = 0;

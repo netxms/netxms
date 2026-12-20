@@ -80,7 +80,7 @@ enum class TrafficMetricLevel
 #define TRAFFIC_CAPABILITY_POINT_L7              _ULL(0x00000004)
 #define TRAFFIC_CAPABILITY_POINT_TOP_TALKERS     _ULL(0x00000008)
 #define TRAFFIC_CAPABILITY_POINT_DSCP            _ULL(0x00000010)
-#define TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES _ULL(0x00000020)
+#define TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES _ULL(0x00000020)  // GetTimeseries serves metric history
 #define TRAFFIC_CAPABILITY_SYNC_HOST_ALIASES     _ULL(0x00000040)
 #define TRAFFIC_CAPABILITY_HOST_SET_AUTHORITATIVE _ULL(0x00000080)  // GetActiveHosts returns the complete active host set, not a top-N approximation
 
@@ -202,7 +202,21 @@ struct TrafficMetricDefinition
 };
 
 /**
+ * Sample of metric history returned by GetTimeseries
+ */
+struct TrafficTimeseriesPoint
+{
+   time_t timestamp;
+   double value;
+};
+
+/**
  * Module interface for traffic connector
+ *
+ * Tables returned by GetPointTable and GetHostTable that identify hosts carry the host key in a column named
+ * HOST_KEY (the host itself) or PEER_KEY (the other side of a conversation), in the same form GetActiveHosts
+ * uses. The core appends NODE_ID and NODE columns to such tables, resolved through the host records of the
+ * observation point, so connectors never deal with nodes.
  */
 struct TrafficConnectorInterface
 {
@@ -229,6 +243,15 @@ struct TrafficConnectorInterface
    ObjectArray<TrafficHostEntry> *(*GetActiveHosts)(const char *pointId, json_t *credentials);
    DataCollectionError (*GetHostMetric)(const char *pointId, const char *hostKey, const wchar_t *metric, wchar_t *value, size_t size, json_t *credentials);
    DataCollectionError (*GetHostTable)(const char *pointId, const char *hostKey, const wchar_t *metric, shared_ptr<Table> *value, json_t *credentials);
+
+   // History (may be null = unsupported; a connector that serves it reports TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES).
+   // hostKey is nullptr for point level metrics. Metric names: ThroughputIn, ThroughputOut, ActiveHosts, ActiveFlows
+   // (point); Throughput, ThroughputIn, ThroughputOut (host); L7:<application> (point or host). Throughput values are
+   // in bits per second. Samples are ordered by time; samples the backend has no value for are left out. maxPoints
+   // is a hint for backend side downsampling. DCE_NO_SUCH_INSTANCE means that the backend keeps no history for this
+   // metric or host, DCE_NOT_SUPPORTED that the metric is unknown.
+   DataCollectionError (*GetTimeseries)(const char *pointId, const char *hostKey, const wchar_t *metric, time_t from, time_t to,
+         uint32_t maxPoints, StructArray<TrafficTimeseriesPoint> *series, json_t *credentials);
 
    // Metric catalog for the DCI editor
    ObjectArray<TrafficMetricDefinition> *(*GetMetricDefinitions)(TrafficMetricLevel level, json_t *credentials);

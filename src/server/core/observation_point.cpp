@@ -328,9 +328,10 @@ DataCollectionError ObservationPoint::getMetricFromConnector(const wchar_t *metr
 }
 
 /**
- * Get point-level table via the traffic connector
+ * Get point-level table via the traffic connector. Host references in the table are resolved to nodes
+ * visible to given user (0 = system).
  */
-DataCollectionError ObservationPoint::getTableFromConnector(const wchar_t *metric, shared_ptr<Table> *table)
+DataCollectionError ObservationPoint::getTableFromConnector(const wchar_t *metric, shared_ptr<Table> *table, uint32_t userId)
 {
    shared_ptr<TrafficObserver> observer = getOwner();
    if (observer == nullptr)
@@ -343,6 +344,8 @@ DataCollectionError ObservationPoint::getTableFromConnector(const wchar_t *metri
    json_t *credentials = observer->getCredentials();
    DataCollectionError rc = connector->GetPointTable(getExternalId().c_str(), metric, table, credentials);
    json_decref(credentials);
+   if (rc == DCE_SUCCESS)
+      AnnotateTrafficTable(m_id, table->get(), userId);
    return rc;
 }
 

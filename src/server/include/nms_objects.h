@@ -3073,7 +3073,6 @@ protected:
    };
    ScriptExecutionResult runDataCollectionScript(const TCHAR *param, DataCollectionTarget *targetObject, const shared_ptr<DCObjectInfo>& dciInfo);
 
-   void applyTemplates();
    void updateContainerMembership();
 
    DataCollectionError queryWebService(const TCHAR *param, WebServiceRequestType queryType, TCHAR *buffer, size_t bufSize, StringList *list);
@@ -3101,6 +3100,8 @@ public:
 
    shared_ptr<DataCollectionTarget> self() { return static_pointer_cast<DataCollectionTarget>(NObject::self()); }
    shared_ptr<const DataCollectionTarget> self() const { return static_pointer_cast<const DataCollectionTarget>(NObject::self()); }
+
+   void applyTemplates();
 
    virtual bool saveToDatabase(DB_HANDLE hdb) override;
    virtual bool deleteFromDatabase(DB_HANDLE hdb) override;
@@ -4006,7 +4007,7 @@ public:
    shared_ptr<TrafficObserver> getOwner() const;
 
    DataCollectionError getMetricFromConnector(const wchar_t *metric, wchar_t *buffer, size_t size);
-   DataCollectionError getTableFromConnector(const wchar_t *metric, shared_ptr<Table> *table);
+   DataCollectionError getTableFromConnector(const wchar_t *metric, shared_ptr<Table> *table, uint32_t userId);
 
    virtual json_t *toJson(uint32_t flags = 0) override;
 };
@@ -4040,7 +4041,11 @@ bool NXCORE_EXPORTABLE IsNodeObserved(uint32_t nodeId);
 uint64_t NXCORE_EXPORTABLE NodeCapabilityFromName(const char *name);
 uint32_t NXCORE_EXPORTABLE GetObservationPointActiveHosts(ObservationPoint *point, uint32_t userId, shared_ptr<Table> *table);
 DataCollectionError NXCORE_EXPORTABLE GetObservationPointHostMetric(Node *node, const wchar_t *name, wchar_t *buffer, size_t size);
-DataCollectionError NXCORE_EXPORTABLE GetObservationPointHostTable(Node *node, const wchar_t *name, shared_ptr<Table> *table);
+DataCollectionError NXCORE_EXPORTABLE GetObservationPointHostTable(Node *node, const wchar_t *name, shared_ptr<Table> *table, uint32_t userId);
+uint32_t NXCORE_EXPORTABLE GetObservationPointHostPeers(ObservationPoint *point, const char *hostKey, uint32_t userId, shared_ptr<Table> *table);
+uint32_t NXCORE_EXPORTABLE GetTrafficTimeseries(NetObj *object, const wchar_t *instance, const wchar_t *metric, time_t from, time_t to,
+      uint32_t maxPoints, shared_ptr<Table> *table);
+void NXCORE_EXPORTABLE AnnotateTrafficTable(uint32_t pointId, Table *table, uint32_t userId);
 DataCollectionError NXCORE_EXPORTABLE GetNodeObservationPointsTable(Node *node, shared_ptr<Table> *table);
 
 class Subnet;

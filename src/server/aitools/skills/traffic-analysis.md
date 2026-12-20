@@ -57,8 +57,8 @@ This skill gives access to data from external network traffic analyzers (ntopng 
 
 - Every result carries `as_of`; quote it when reporting numbers.
 - `truncated: true` with `total_available` tells how much was cut. Increase `limit` or narrow the filter instead of assuming the visible rows are the whole picture.
-- `role: client` means the node initiated the connection, `role: server` means the peer connected to the node.
-- Peer and top talker labels may be host names assigned inside the analyzer rather than IP addresses; node annotation is only possible when the label is an IP address of a matched node.
+- `role` is the role of the peer: `role: client` means the peer connected to the node, `role: server` means the node connected to the peer.
+- Peer and top talker labels may be host names assigned inside the analyzer rather than IP addresses. Use `IP` and `PEER_KEY`/`HOST_KEY` to identify a host; `node_id` and `node_name` are present when the host is a monitored node.
 - Tables with an `error` field per observation point mean that point could not be queried; other points in the same response are still valid.
 
 ## Related Skills

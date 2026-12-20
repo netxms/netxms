@@ -18,7 +18,12 @@
  */
 package org.netxms.nxmc.modules.traffic.views;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IMenuManager;
+import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWT;
@@ -39,7 +44,10 @@ import org.netxms.client.objects.TrafficObserver;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.View;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.charts.api.ChartType;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
+import org.netxms.nxmc.modules.traffic.widgets.TrafficBreakdownChart;
+import org.netxms.nxmc.modules.traffic.widgets.TrafficHistoryChart;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficQueryTable;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.xnap.commons.i18n.I18n;
@@ -52,13 +60,17 @@ public class NodeTrafficView extends ObjectView
 {
    private final I18n i18n = LocalizationHelper.getI18n(NodeTrafficView.class);
 
-   private static final String[] STAT_METRICS = { "BytesIn", "BytesOut", "PacketsIn", "PacketsOut", "ActiveFlows", "TcpRetransmits" };
+   private static final String[] STAT_METRICS = { "Throughput", "BytesIn", "BytesOut", "ActiveFlows", "TcpRetransmits", "Alerts" };
 
    private TrafficQueryTable hostRecordsTable;
    private Label[] statLabels = new Label[STAT_METRICS.length];
+   private TrafficHistoryChart historyChart;
+   private TrafficBreakdownChart l7Chart;
    private TrafficQueryTable l7Table;
    private TrafficQueryTable peersTable;
    private volatile String selectedInstance = null;
+   private String selectedApplication = null;
+   private Action actionConversationMap;
 
    /**
     * Create view
@@ -129,6 +141,7 @@ public class NodeTrafficView extends ObjectView
          if ((instance != null) ? !instance.equals(selectedInstance) : (selectedInstance != null))
          {
             selectedInstance = instance;
+            selectedApplication = null;   // application selection belongs to previous record
             refreshHostDetails();
          }
       });
@@ -140,12 +153,12 @@ public class NodeTrafficView extends ObjectView
       details.setLayout(detailsLayout);
 
       final String[] statTitles = {
+            i18n.tr("Throughput"),
             i18n.tr("Bytes (in)"),
             i18n.tr("Bytes (out)"),
-            i18n.tr("Packets (in)"),
-            i18n.tr("Packets (out)"),
             i18n.tr("Active flows"),
-            i18n.tr("TCP retransmits")
+            i18n.tr("TCP retransmits"),
+            i18n.tr("Alerts")
       };
 
       Composite statHeader = new Composite(details, SWT.NONE);
@@ -166,16 +179,36 @@ public class NodeTrafficView extends ObjectView
          statLabels[i].setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, true, false));
       }
 
-      SashForm tables = new SashForm(details, SWT.HORIZONTAL);
-      tables.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+      SashForm detailsArea = new SashForm(details, SWT.VERTICAL);
+      detailsArea.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+
+      historyChart = new TrafficHistoryChart(detailsArea, SWT.NONE, this, i18n.tr("Throughput"));
+      historyChart.setNoDataMessage(i18n.tr("No history available. Traffic analyzer keeps no timeseries for this host (enable host timeseries in the traffic analyzer to get history of non-local hosts), and there is no DCI Host.Throughput for this record."));
+
+      SashForm tables = new SashForm(detailsArea, SWT.HORIZONTAL);
 
       Group l7Group = new Group(tables, SWT.NONE);
       l7Group.setText(i18n.tr("Application breakdown"));
       l7Group.setLayout(new FillLayout());
-      l7Table = new TrafficQueryTable(l7Group, SWT.NONE, this, "NodeTrafficL7", i18n.tr("Reading host application breakdown"),
+      SashForm l7Area = new SashForm(l7Group, SWT.HORIZONTAL);
+      l7Chart = new TrafficBreakdownChart(l7Area, SWT.NONE, ChartType.PIE, "APPLICATION", new String[] { "BYTES_SENT", "BYTES_RCVD" }, 8);
+      l7Table = new TrafficQueryTable(l7Area, SWT.NONE, this, "NodeTrafficL7", i18n.tr("Reading host application breakdown"),
             () -> queryHostTable("L7Breakdown", TrafficObserver.CAP_HOST_L7));
       l7Table.setNoDataMessage(i18n.tr("Select observation point record"));
       l7Table.setSortColumn("BYTES_RCVD", SWT.DOWN);
+      l7Table.getViewer().addSelectionChangedListener((event) -> {
+         IStructuredSelection selection = (IStructuredSelection)event.getSelection();
+         // Rows are replaced on every refresh; selected application is kept and re-selected afterwards
+         if (!(selection.getFirstElement() instanceof TableRow))
+            return;
+         String application = getApplication((TableRow)selection.getFirstElement());
+         if ((application != null) && !application.equals(selectedApplication))
+         {
+            selectedApplication = application;
+            refreshHistory();
+         }
+      });
+      l7Area.setWeights(new int[] { 40, 60 });
 
       Group peersGroup = new Group(tables, SWT.NONE);
       peersGroup.setText(i18n.tr("Peers"));
@@ -183,8 +216,129 @@ public class NodeTrafficView extends ObjectView
       peersTable = new TrafficQueryTable(peersGroup, SWT.NONE, this, "NodeTrafficPeers", i18n.tr("Reading host peers"),
             () -> queryHostTable("Peers", TrafficObserver.CAP_HOST_PEERS));
       peersTable.setNoDataMessage(i18n.tr("Select observation point record"));
+      peersTable.setSortColumn("BYTES_SENT", SWT.DOWN);
+      peersTable.setObjectResolver((data, row) -> {
+         int column = data.getColumnIndex("NODE_ID");
+         return (column != -1) ? row.getValueAsLong(column) : 0;
+      });
 
-      content.setWeights(new int[] { 30, 70 });
+      detailsArea.setWeights(new int[] { 40, 60 });
+      content.setWeights(new int[] { 20, 80 });
+
+      actionConversationMap = new Action(i18n.tr("&Conversation map"), ResourceManager.getImageDescriptor("icons/object-views/quickmap.png")) {
+         @Override
+         public void run()
+         {
+            openConversationMap();
+         }
+      };
+   }
+
+   /**
+    * @see org.netxms.nxmc.base.views.View#fillLocalToolBar(org.eclipse.jface.action.IToolBarManager)
+    */
+   @Override
+   protected void fillLocalToolBar(IToolBarManager manager)
+   {
+      manager.add(actionConversationMap);
+      super.fillLocalToolBar(manager);
+   }
+
+   /**
+    * @see org.netxms.nxmc.base.views.View#fillLocalMenu(org.eclipse.jface.action.IMenuManager)
+    */
+   @Override
+   protected void fillLocalMenu(IMenuManager manager)
+   {
+      manager.add(actionConversationMap);
+      super.fillLocalMenu(manager);
+   }
+
+   /**
+    * Open conversation map centered on this node at the observation point of selected record
+    */
+   private void openConversationMap()
+   {
+      long pointId = 0;
+      String hostKey = null;
+      String instance = selectedInstance;
+      if (instance != null)
+      {
+         int separator = instance.indexOf(':');
+         if (separator > 0)
+         {
+            try
+            {
+               pointId = Long.parseLong(instance.substring(0, separator));
+               hostKey = instance.substring(separator + 1);
+            }
+            catch(NumberFormatException e)
+            {
+            }
+         }
+      }
+      openView(new TrafficConversationMapView(getObjectId(), pointId, hostKey));
+   }
+
+   /**
+    * Get application name from L7 table row.
+    *
+    * @param row table row
+    * @return application name or null
+    */
+   private String getApplication(TableRow row)
+   {
+      Table data = l7Table.getCurrentData();
+      int column = (data != null) ? data.getColumnIndex("APPLICATION") : -1;
+      return (column != -1) ? row.getValue(column) : null;
+   }
+
+   /**
+    * Get observer of observation point referenced by record instance.
+    *
+    * @param instance record instance (point ID and host key)
+    * @return traffic observer or null
+    */
+   private TrafficObserver getObserver(String instance)
+   {
+      int separator = instance.indexOf(':');
+      if (separator <= 0)
+         return null;
+      try
+      {
+         AbstractObject point = session.findObjectById(Long.parseLong(instance.substring(0, separator)));
+         if (point instanceof ObservationPoint)
+         {
+            AbstractObject observer = session.findObjectById(((ObservationPoint)point).getObserverId());
+            if (observer instanceof TrafficObserver)
+               return (TrafficObserver)observer;
+         }
+      }
+      catch(NumberFormatException e)
+      {
+      }
+      return null;
+   }
+
+   /**
+    * Refresh throughput history chart for selected record (with history of selected application, if any)
+    */
+   private void refreshHistory()
+   {
+      String instance = selectedInstance;
+      if ((instance == null) || (getObject() == null))
+      {
+         historyChart.clear(i18n.tr("Select observation point record"));
+         return;
+      }
+      TrafficObserver observer = getObserver(instance);
+      boolean analyzerHistory = (observer != null) && observer.hasCapability(TrafficObserver.CAP_HISTORICAL_TIMESERIES);
+      List<TrafficHistoryChart.Series> series = new ArrayList<>(2);
+      series.add(new TrafficHistoryChart.Series(i18n.tr("Throughput"), "Throughput", "Host.Throughput(" + instance + ")"));
+      if (selectedApplication != null)
+         series.add(new TrafficHistoryChart.Series(selectedApplication, "L7:" + selectedApplication, null));
+      historyChart.setSeries(getObjectId(), instance, analyzerHistory, series);
+      historyChart.refresh();
    }
 
    /**
@@ -225,25 +379,35 @@ public class NodeTrafficView extends ObjectView
          return null;
 
       // Skip query if the backend serving the selected point lacks the capability
-      int separator = instance.indexOf(':');
-      if (separator > 0)
-      {
-         try
-         {
-            AbstractObject point = session.findObjectById(Long.parseLong(instance.substring(0, separator)));
-            if (point instanceof ObservationPoint)
-            {
-               AbstractObject observer = session.findObjectById(((ObservationPoint)point).getObserverId());
-               if ((observer instanceof TrafficObserver) && !((TrafficObserver)observer).hasCapability(requiredCapability))
-                  return null;
-            }
-         }
-         catch(NumberFormatException e)
-         {
-         }
-      }
+      TrafficObserver observer = getObserver(instance);
+      if ((observer != null) && !observer.hasCapability(requiredCapability))
+         return null;
 
       return session.queryTable(getObjectId(), DataOrigin.TRAFFIC_OBSERVER, "Host." + name + "(" + instance + ")");
+   }
+
+   /**
+    * Re-select selected application after L7 table refresh, or forget it if it is not in the table anymore
+    */
+   private void restoreApplicationSelection()
+   {
+      if (selectedApplication == null)
+         return;
+      Table data = l7Table.getCurrentData();
+      if (data != null)
+      {
+         for(int i = 0; i < data.getRowCount(); i++)
+         {
+            TableRow row = data.getRow(i);
+            if (selectedApplication.equals(getApplication(row)))
+            {
+               l7Table.getViewer().setSelection(new StructuredSelection(row), true);
+               return;
+            }
+         }
+      }
+      selectedApplication = null;
+      refreshHistory();
    }
 
    /**
@@ -254,8 +418,12 @@ public class NodeTrafficView extends ObjectView
       final String instance = selectedInstance;
       final long objectId = getObjectId();
 
-      l7Table.refresh(null);
+      l7Table.refresh(() -> {
+         l7Chart.update(l7Table.getCurrentData(), (instance != null) ? i18n.tr("No data") : i18n.tr("Select observation point record"));
+         restoreApplicationSelection();
+      });
       peersTable.refresh(null);
+      refreshHistory();
 
       if ((instance == null) || (objectId == 0))
       {
@@ -284,7 +452,14 @@ public class NodeTrafficView extends ObjectView
                if (statLabels[0].isDisposed() || !instance.equals(selectedInstance))
                   return;
                for(int i = 0; i < STAT_METRICS.length; i++)
-                  statLabels[i].setText((values[i] != null) ? values[i] : "-");
+               {
+                  if (values[i] == null)
+                     statLabels[i].setText("-");
+                  else if (STAT_METRICS[i].equals("Throughput"))
+                     statLabels[i].setText(ObservationPointView.formatThroughput(values[i], i18n));
+                  else
+                     statLabels[i].setText(values[i]);
+               }
                statLabels[0].getParent().getParent().layout(true, true);
             });
          }
@@ -304,9 +479,15 @@ public class NodeTrafficView extends ObjectView
    public void refresh()
    {
       hostRecordsTable.refresh(() -> {
-         // Restore selection on the fresh row set, or clear details if the record is gone
+         // Restore selection on the fresh row set, or clear details if the record is gone;
+         // without selection the first record is selected
          if (selectedInstance == null)
+         {
+            Table data = hostRecordsTable.getCurrentData();
+            if ((data != null) && (data.getRowCount() > 0))
+               hostRecordsTable.getViewer().setSelection(new StructuredSelection(data.getRow(0)), true);
             return;
+         }
          TableRow row = findRecordRow(selectedInstance);
          if (row != null)
          {
@@ -328,6 +509,7 @@ public class NodeTrafficView extends ObjectView
    protected void onObjectChange(AbstractObject object)
    {
       selectedInstance = null;
+      selectedApplication = null;
       if ((object != null) && isActive())
          refresh();
    }

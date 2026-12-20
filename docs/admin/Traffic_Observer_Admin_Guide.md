@@ -149,20 +149,37 @@ capability set. With the ntopng connector:
 the core-served sync status metrics `Sync.HostAliases.LastRun`,
 `Sync.HostAliases.RecordsSynced`, `Sync.HostAliases.Errors` (see §7).
 
-**Observation point level:** `ThroughputIn`/`ThroughputOut` (bps),
-`PacketsIn`/`PacketsOut`, `BytesIn`/`BytesOut`, `ActiveHosts`, `ActiveFlows`,
-`Drops`, `TcpRetransmits`; tables `L7Breakdown`, `TopTalkers`,
+**Observation point level:** `ThroughputIn`/`ThroughputOut` (bits per
+second), `PacketsIn`/`PacketsOut`, `BytesIn`/`BytesOut`, `ActiveHosts`,
+`ActiveFlows`, `Drops`, `TcpRetransmits`; tables `L7Breakdown`, `TopTalkers`,
 `DSCPBreakdown` (capability-gated). Direction is relative to the monitored
-network (download = In, upload = Out).
+network (download = In, upload = Out). `L7Breakdown(N)` returns the top N
+applications by bytes and one row `Other` with the rest; use it for table
+DCIs, because plain `L7Breakdown` lists every application ever seen.
 
 **Host level** (on nodes, instance = `<pointId>:<hostKey>`):
+`Host.Throughput(...)` (bits per second, sent and received),
 `Host.BytesIn(...)`, `Host.BytesOut(...)`, `Host.PacketsIn(...)`,
 `Host.PacketsOut(...)`, `Host.ActiveFlows(...)`, `Host.TcpRetransmits(...)`,
 `Host.Alerts(...)`, `Host.Present(...)` (1/0, requires authoritative host
 set); tables `Host.L7Breakdown(...)`, `Host.Peers(...)`.
 
-An example template with instance discovery over `Traffic.ObservationPoints`
-is in `Traffic_Observer_Example_Template.md`.
+Tables that list hosts (`TopTalkers`, `Host.Peers`) carry the analyzer's host
+key (`HOST_KEY` or `PEER_KEY`), and the server adds `NODE_ID` and `NODE` for
+hosts matched to nodes the user can read.
+
+**Template for observation points.** The bundled template *Traffic
+Observation Point* (`traffic_observation_point.json`, imported automatically
+at server startup like other bundled templates) binds to every observation
+point that is in scope and collects `ThroughputIn`, `ThroughputOut`,
+`ActiveHosts`, `ActiveFlows`, `Drops` and `TcpRetransmits` (average per
+second) and the table `L7Breakdown(20)` — about ten DCIs per point, however
+many hosts the point sees. Binding runs during the configuration poll of the
+point's traffic observer. Disable auto-bind on the template to opt out.
+
+An example template for per-node DCIs with instance discovery over
+`Traffic.ObservationPoints` is in `Traffic_Observer_Example_Template.md`.
+Per-node DCIs are never created automatically.
 
 Note on freshness: the connector caches analyzer responses for `cacheTtl`
 seconds, so collected values and the DCI editor's "test" button reflect the
@@ -204,12 +221,33 @@ sync* (ntopng: admin token).
   header, host alias sync status, point list with state, sampling, in-scope
   toggle and last discovery result.
 - **Traffic** (on an observation point) — live stat header (throughput,
-  hosts, flows, drops, retransmits), active host list with matched-node
-  annotation, L7 breakdown, top talkers.
+  hosts, flows, drops, retransmits), throughput history chart (last hour,
+  24 hours or 7 days), L7 breakdown and top talkers as bar charts and tables,
+  active host list with matched-node annotation. Selecting an application in
+  the L7 table adds its history to the throughput chart.
 - **Traffic** (on a node with observation coverage) — observing points with
-  per-point selection, per-host statistics, L7 breakdown, top peers.
+  per-point selection, per-host statistics (throughput, bytes, flows,
+  retransmits, alerts), throughput history chart, L7 breakdown as pie chart and
+  table, peers with links to matched nodes. The toolbar button
+  *Conversation map* opens the map below for the selected point.
+- **Traffic Conversations** (map, from the node's Traffic view or
+  *Open > Topology maps > Traffic conversations*) — the node in the middle and
+  its current conversation partners at one observation point (selector in the
+  view menu). Peers that are nodes appear as map objects, other hosts as plain
+  host icons; edge width grows with traffic volume, arrows point from client to
+  server, labels show bytes and flows. Double-click a host (or use *Show
+  peers*) to add its peers; each host shows its top 10 peers and a group
+  *N other hosts* for the rest, and a map is limited to 150 elements. The map
+  shows live flows only and refreshes every 30 seconds.
 
-All views are fed by live queries and work with zero DCIs configured.
+Current values in all views come from live queries and work with zero DCIs
+configured. History charts read the traffic analyzer's own timeseries when it
+keeps them (backend capability *historical timeseries*), otherwise data
+collected by DCIs with the metric name on the same object (point: `ThroughputIn`,
+`ThroughputOut`, `L7Breakdown(N)`; node: `Host.Throughput(<instance>)`).
+ntopng keeps interface timeseries by default; host traffic timeseries are kept
+only for local hosts, and per-host application timeseries only when enabled in
+ntopng preferences.
 
 ## 9. Events
 
@@ -262,6 +300,9 @@ Common issues:
 - **Host not matched** — matching uses the node's primary IP within the
   observer's zone; check zone configuration and that the observation point is
   in scope and active.
+- **No history in node traffic charts** — ntopng keeps host timeseries only
+  for hosts in its local networks by default. Enable timeseries for all hosts
+  in ntopng, or create a `Host.Throughput(<instance>)` DCI on the node.
 - **Capabilities differ between ntopng editions** — Community lacks some
   surfaces; the capability line in the observer view shows what the backend
   reports. Capability-gated metrics and tables are hidden from the metric

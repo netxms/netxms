@@ -415,6 +415,16 @@ public class DataSeries
    }
 
    /**
+    * Set measurement units (for series not built from DCI data)
+    *
+    * @param measurementUnits new measurement units (can be null)
+    */
+   public void setMeasurementUnit(MeasurementUnit measurementUnits)
+   {
+      this.measurementUnits = measurementUnits;
+   }
+
+   /**
     * Get multiplier power
     *    
     * @return the multiplierPower

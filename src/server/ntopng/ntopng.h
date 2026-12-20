@@ -77,6 +77,8 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
 ObjectArray<TrafficHostEntry> *NtopngGetActiveHosts(const char *pointId, json_t *credentials);
 DataCollectionError NtopngGetHostMetric(const char *pointId, const char *hostKey, const wchar_t *metric, wchar_t *value, size_t size, json_t *credentials);
 DataCollectionError NtopngGetHostTable(const char *pointId, const char *hostKey, const wchar_t *metric, shared_ptr<Table> *value, json_t *credentials);
+DataCollectionError NtopngGetTimeseries(const char *pointId, const char *hostKey, const wchar_t *metric, time_t from, time_t to,
+      uint32_t maxPoints, StructArray<TrafficTimeseriesPoint> *series, json_t *credentials);
 ObjectArray<TrafficMetricDefinition> *NtopngGetMetricDefinitions(TrafficMetricLevel level, json_t *credentials);
 TrafficConnectorStatus NtopngSyncHostAliases(const StringMap& aliases, json_t *credentials);
 

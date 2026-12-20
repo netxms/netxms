@@ -26,7 +26,6 @@
 #include "aitools.h"
 #include <traffic-connector.h>
 #include <algorithm>
-#include <map>
 #include <vector>
 
 #define DEFAULT_ROW_LIMIT   50
@@ -163,19 +162,17 @@ static json_t *TableCellToJson(const Table& table, int row, int col)
 }
 
 /**
- * Row annotation callback: receives row index and row JSON object, may add fields
- */
-typedef std::function<void(const Table&, int, json_t*)> RowAnnotator;
-
-/**
  * Convert table into compact JSON envelope { entries, total_available, truncated }.
  * Rows are ordered by descending sum of all numeric columns when sortByVolume is set,
- * so truncation keeps the most significant rows.
+ * so truncation keeps the most significant rows. Columns NODE_ID and NODE (hosts resolved
+ * to nodes by the server core) become "node_id" and "node_name" of matched rows.
  */
-static json_t *TableToCompactJson(const Table& table, int limit, bool sortByVolume, const RowAnnotator& annotator = RowAnnotator())
+static json_t *TableToCompactJson(const Table& table, int limit, bool sortByVolume)
 {
    int rowCount = table.getNumRows();
    int colCount = table.getNumColumns();
+   int nodeIdColumn = table.getColumnIndex(L"NODE_ID");
+   int nodeColumn = table.getColumnIndex(L"NODE");
 
    std::vector<int> order(rowCount);
    for(int i = 0; i < rowCount; i++)
@@ -188,7 +185,7 @@ static json_t *TableToCompactJson(const Table& table, int limit, bool sortByVolu
       {
          for(int j = 0; j < colCount; j++)
          {
-            if (IsNumericColumn(table.getColumnDataType(j)))
+            if ((j != nodeIdColumn) && IsNumericColumn(table.getColumnDataType(j)))
                volume[i] += table.getAsDouble(i, j);
          }
       }
@@ -203,12 +200,18 @@ static json_t *TableToCompactJson(const Table& table, int limit, bool sortByVolu
       json_t *entry = json_object();
       for(int j = 0; j < colCount; j++)
       {
+         if ((j == nodeIdColumn) || (j == nodeColumn))
+            continue;
          char name[64];
          wchar_to_utf8(table.getColumnName(j), -1, name, sizeof(name));
          json_object_set_new(entry, name, TableCellToJson(table, row, j));
       }
-      if (annotator)
-         annotator(table, row, entry);
+      uint32_t nodeId = (nodeIdColumn != -1) ? table.getAsUInt(row, nodeIdColumn) : 0;
+      if (nodeId != 0)
+      {
+         json_object_set_new(entry, "node_id", json_integer(nodeId));
+         json_object_set_new(entry, "node_name", json_string_t((nodeColumn != -1) ? table.getAsString(row, nodeColumn, L"") : L""));
+      }
       json_array_append_new(entries, entry);
    }
 
@@ -217,50 +220,6 @@ static json_t *TableToCompactJson(const Table& table, int limit, bool sortByVolu
    json_object_set_new(envelope, "total_available", json_integer(rowCount));
    json_object_set_new(envelope, "truncated", json_boolean(rowCount > count));
    return envelope;
-}
-
-/**
- * Matched node index for an observation point: IP address text -> node ID.
- * Only nodes readable by the caller are included.
- */
-typedef std::map<std::string, uint32_t> MatchedHostIndex;
-
-static MatchedHostIndex BuildMatchedHostIndex(uint32_t pointId, uint32_t userId)
-{
-   MatchedHostIndex index;
-   unique_ptr<ObjectArray<ObservationPointHostRecord>> records = GetObservationPointMatchedHosts(pointId);
-   for(int i = 0; i < records->size(); i++)
-   {
-      ObservationPointHostRecord *r = records->get(i);
-      shared_ptr<NetObj> node = FindObjectById(r->nodeId, OBJECT_NODE);
-      if ((node == nullptr) || !node->checkAccessRights(userId, OBJECT_ACCESS_READ))
-         continue;
-      char ipText[64];
-      index[r->ipAddr.toStringA(ipText)] = r->nodeId;
-   }
-   return index;
-}
-
-/**
- * Annotate row with matched node information when the given column holds an IP address of a matched host
- */
-static void AnnotateMatchedNode(const MatchedHostIndex& index, const Table& table, int row, const wchar_t *column, json_t *entry)
-{
-   int col = table.getColumnIndex(column);
-   if (col == -1)
-      return;
-
-   char ipText[256];
-   wchar_to_utf8(table.getAsString(row, col, L""), -1, ipText, sizeof(ipText));
-   auto it = index.find(ipText);
-   if (it == index.end())
-      return;
-
-   shared_ptr<NetObj> node = FindObjectById(it->second, OBJECT_NODE);
-   if (node == nullptr)
-      return;
-   json_object_set_new(entry, "node_id", json_integer(node->getId()));
-   json_object_set_new(entry, "node_name", json_string_t(node->getName()));
 }
 
 /**
@@ -466,7 +425,7 @@ AIToolResult F_GetObservationPointStatistics(json_t *arguments, uint32_t userId)
 /**
  * Get point-level table (top talkers, L7, DSCP) with common error handling
  */
-static AIToolResult GetPointTable(json_t *arguments, uint32_t userId, const wchar_t *metric, uint64_t requiredCapability, const wchar_t *hostColumn)
+static AIToolResult GetPointTable(json_t *arguments, uint32_t userId, const wchar_t *metric, uint64_t requiredCapability)
 {
    std::string error;
    shared_ptr<ObservationPoint> point = ResolvePoint(arguments, userId, &error);
@@ -480,24 +439,14 @@ static AIToolResult GetPointTable(json_t *arguments, uint32_t userId, const wcha
       return AIToolResult::error("Traffic analyzer backend does not support this query");
 
    shared_ptr<Table> table;
-   DataCollectionError rc = point->getTableFromConnector(metric, &table);
+   DataCollectionError rc = point->getTableFromConnector(metric, &table, userId);
    if (rc != DCE_SUCCESS)
    {
       nxlog_debug_tag(DEBUG_TAG, 5, L"Traffic table \"%s\" query for observation point [%u] %s failed (%hs)", metric, point->getId(), point->getName(), DataCollectionErrorToText(rc));
       return AIToolResult::error(std::string("Cannot retrieve data: ") + DataCollectionErrorToText(rc));
    }
 
-   json_t *output;
-   if (hostColumn != nullptr)
-   {
-      MatchedHostIndex index = BuildMatchedHostIndex(point->getId(), userId);
-      output = TableToCompactJson(*table, GetRowLimit(arguments), true,
-         [&index, hostColumn] (const Table& t, int row, json_t *entry) { AnnotateMatchedNode(index, t, row, hostColumn, entry); });
-   }
-   else
-   {
-      output = TableToCompactJson(*table, GetRowLimit(arguments), true);
-   }
+   json_t *output = TableToCompactJson(*table, GetRowLimit(arguments), true);
    json_object_set_new(output, "point_id", json_integer(point->getId()));
    json_object_set_new(output, "point_name", json_string_t(point->getName()));
    json_object_set_new(output, "as_of", json_time_string(time(nullptr)));
@@ -509,7 +458,7 @@ static AIToolResult GetPointTable(json_t *arguments, uint32_t userId, const wcha
  */
 AIToolResult F_GetObservationPointTopTalkers(json_t *arguments, uint32_t userId)
 {
-   return GetPointTable(arguments, userId, L"TopTalkers", TRAFFIC_CAPABILITY_POINT_TOP_TALKERS, L"HOST");
+   return GetPointTable(arguments, userId, L"TopTalkers", TRAFFIC_CAPABILITY_POINT_TOP_TALKERS);
 }
 
 /**
@@ -517,7 +466,7 @@ AIToolResult F_GetObservationPointTopTalkers(json_t *arguments, uint32_t userId)
  */
 AIToolResult F_GetObservationPointL7Breakdown(json_t *arguments, uint32_t userId)
 {
-   return GetPointTable(arguments, userId, L"L7Breakdown", TRAFFIC_CAPABILITY_POINT_L7, nullptr);
+   return GetPointTable(arguments, userId, L"L7Breakdown", TRAFFIC_CAPABILITY_POINT_L7);
 }
 
 /**
@@ -525,7 +474,7 @@ AIToolResult F_GetObservationPointL7Breakdown(json_t *arguments, uint32_t userId
  */
 AIToolResult F_GetObservationPointDSCPBreakdown(json_t *arguments, uint32_t userId)
 {
-   return GetPointTable(arguments, userId, L"DSCPBreakdown", TRAFFIC_CAPABILITY_POINT_DSCP, nullptr);
+   return GetPointTable(arguments, userId, L"DSCPBreakdown", TRAFFIC_CAPABILITY_POINT_DSCP);
 }
 
 /**
@@ -755,7 +704,7 @@ AIToolResult F_GetNodeTrafficContext(json_t *arguments, uint32_t userId)
 /**
  * Get host-level table (peers or L7) for a node from every observation point that sees it
  */
-static AIToolResult GetNodeHostTable(json_t *arguments, uint32_t userId, const wchar_t *metric, uint64_t requiredCapability, bool annotatePeers)
+static AIToolResult GetNodeHostTable(json_t *arguments, uint32_t userId, const wchar_t *metric, uint64_t requiredCapability)
 {
    std::string error;
    shared_ptr<Node> node = ResolveNode(arguments, userId, &error);
@@ -792,7 +741,7 @@ static AIToolResult GetNodeHostTable(json_t *arguments, uint32_t userId, const w
       wchar_t name[256];
       nx_swprintf(name, 256, L"%s(%u:%hs)", metric, r->pointId, r->hostKey);
       shared_ptr<Table> table;
-      DataCollectionError rc = GetObservationPointHostTable(node.get(), name, &table);
+      DataCollectionError rc = GetObservationPointHostTable(node.get(), name, &table, userId);
       if (rc != DCE_SUCCESS)
       {
          nxlog_debug_tag(DEBUG_TAG, 5, L"Traffic table \"%s\" query for node [%u] %s failed (%hs)", name, node->getId(), node->getName(), DataCollectionErrorToText(rc));
@@ -801,17 +750,7 @@ static AIToolResult GetNodeHostTable(json_t *arguments, uint32_t userId, const w
          continue;
       }
 
-      json_t *data;
-      if (annotatePeers)
-      {
-         MatchedHostIndex index = BuildMatchedHostIndex(r->pointId, userId);
-         data = TableToCompactJson(*table, limit, true,
-            [&index] (const Table& t, int row, json_t *e) { AnnotateMatchedNode(index, t, row, L"PEER", e); });
-      }
-      else
-      {
-         data = TableToCompactJson(*table, limit, true);
-      }
+      json_t *data = TableToCompactJson(*table, limit, true);
       json_object_update_missing(entry, data);
       json_decref(data);
       json_array_append_new(points, entry);
@@ -826,7 +765,7 @@ static AIToolResult GetNodeHostTable(json_t *arguments, uint32_t userId, const w
  */
 AIToolResult F_GetNodeTrafficPeers(json_t *arguments, uint32_t userId)
 {
-   return GetNodeHostTable(arguments, userId, L"Host.Peers", TRAFFIC_CAPABILITY_HOST_PEERS, true);
+   return GetNodeHostTable(arguments, userId, L"Host.Peers", TRAFFIC_CAPABILITY_HOST_PEERS);
 }
 
 /**
@@ -834,5 +773,5 @@ AIToolResult F_GetNodeTrafficPeers(json_t *arguments, uint32_t userId)
  */
 AIToolResult F_GetNodeTrafficL7Breakdown(json_t *arguments, uint32_t userId)
 {
-   return GetNodeHostTable(arguments, userId, L"Host.L7Breakdown", TRAFFIC_CAPABILITY_HOST_L7, false);
+   return GetNodeHostTable(arguments, userId, L"Host.L7Breakdown", TRAFFIC_CAPABILITY_HOST_L7);
 }

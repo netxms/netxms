@@ -558,6 +558,72 @@ uint32_t GetObservationPointActiveHosts(ObservationPoint *point, uint32_t userId
 }
 
 /**
+ * Append NODE_ID and NODE columns to a connector table that identifies hosts by key (column HOST_KEY or
+ * PEER_KEY), resolved through the host records of given observation point. Matched node is only disclosed
+ * to users with read access to it (user ID 0 is the system account).
+ */
+void AnnotateTrafficTable(uint32_t pointId, Table *table, uint32_t userId)
+{
+   int keyColumn = table->getColumnIndex(L"HOST_KEY");
+   if (keyColumn == -1)
+      keyColumn = table->getColumnIndex(L"PEER_KEY");
+   if ((keyColumn == -1) || (table->getColumnIndex(L"NODE_ID") != -1))
+      return;
+
+   int nodeIdColumn = table->addColumn(L"NODE_ID", DCI_DT_UINT, L"Node ID");
+   int nodeColumn = table->addColumn(L"NODE", DCI_DT_STRING, L"Node");
+   for (int i = 0; i < table->getNumRows(); i++)
+   {
+      const wchar_t *hostKey = table->getAsString(i, keyColumn, L"");
+      if (*hostKey == 0)
+         continue;
+
+      wchar_t key[192];
+      nx_swprintf(key, 192, L"%u:%s", pointId, hostKey);
+      s_hostRecordsLock.readLock();
+      ObservationPointHostRecord *r = s_hostRecords.get(key);
+      uint32_t nodeId = (r != nullptr) ? r->nodeId : 0;
+      s_hostRecordsLock.unlock();
+      if (nodeId == 0)
+         continue;
+
+      shared_ptr<NetObj> node = FindObjectById(nodeId, OBJECT_NODE);
+      if ((node != nullptr) && node->checkAccessRights(userId, OBJECT_ACCESS_READ))
+      {
+         table->setAt(i, nodeIdColumn, nodeId);
+         table->setAt(i, nodeColumn, node->getName());
+      }
+   }
+}
+
+/**
+ * Get peers of any host seen at observation point, including hosts not matched to a node (CMD_QUERY_TRAFFIC_DATA).
+ * Host level DCIs and queries on nodes cover matched hosts only.
+ */
+uint32_t GetObservationPointHostPeers(ObservationPoint *point, const char *hostKey, uint32_t userId, shared_ptr<Table> *result)
+{
+   if (*hostKey == 0)
+      return RCC_INVALID_ARGUMENT;
+
+   shared_ptr<TrafficObserver> observer = point->getOwner();
+   if (observer == nullptr)
+      return RCC_INCOMPATIBLE_OPERATION;
+
+   TrafficConnectorInterface *connector = FindTrafficConnector(observer->getConnectorName());
+   if ((connector == nullptr) || (connector->GetHostTable == nullptr))
+      return RCC_INCOMPATIBLE_OPERATION;
+
+   json_t *credentials = observer->getCredentials();
+   DataCollectionError rc = connector->GetHostTable(point->getExternalId().c_str(), hostKey, L"Peers", result, credentials);
+   json_decref(credentials);
+   if (rc != DCE_SUCCESS)
+      return RCCFromDCIError(rc);
+
+   AnnotateTrafficTable(point->getId(), result->get(), userId);
+   return RCC_SUCCESS;
+}
+
+/**
  * Verify that a (point, host) record maps to given node
  */
 static bool VerifyHostRecord(uint32_t pointId, const char *hostKey, uint32_t nodeId)
@@ -636,7 +702,7 @@ DataCollectionError GetObservationPointHostMetric(Node *node, const wchar_t *nam
 /**
  * Serve host-level table for a node DCI (origin DS_TRAFFIC_OBSERVER)
  */
-DataCollectionError GetObservationPointHostTable(Node *node, const wchar_t *name, shared_ptr<Table> *table)
+DataCollectionError GetObservationPointHostTable(Node *node, const wchar_t *name, shared_ptr<Table> *table, uint32_t userId)
 {
    char instance[256], *hostKey;
    uint32_t pointId;
@@ -661,7 +727,77 @@ DataCollectionError GetObservationPointHostTable(Node *node, const wchar_t *name
    json_t *credentials = observer->getCredentials();
    DataCollectionError rc = connector->GetHostTable(point->getExternalId().c_str(), hostKey, metric, table, credentials);
    json_decref(credentials);
+   if (rc == DCE_SUCCESS)
+      AnnotateTrafficTable(pointId, table->get(), userId);
    return rc;
+}
+
+/**
+ * Get metric history from traffic connector (CMD_QUERY_TRAFFIC_DATA). Object is either an observation point
+ * (point level metric, instance ignored) or a node, with instance "<pointId>:<hostKey>" selecting one of its
+ * host records. Returns table with columns TIMESTAMP and VALUE; empty table means that the backend keeps
+ * no history for this metric or host.
+ */
+uint32_t GetTrafficTimeseries(NetObj *object, const wchar_t *instance, const wchar_t *metric, time_t from, time_t to,
+      uint32_t maxPoints, shared_ptr<Table> *result)
+{
+   shared_ptr<NetObj> pobj;
+   char hostKeyBuffer[256];
+   const char *hostKey = nullptr;
+   if (object->getObjectClass() == OBJECT_OBSERVATIONPOINT)
+   {
+      pobj = object->self();
+   }
+   else if (object->getObjectClass() == OBJECT_NODE)
+   {
+      wchar_to_utf8(instance, -1, hostKeyBuffer, sizeof(hostKeyBuffer) - 1);
+      hostKeyBuffer[sizeof(hostKeyBuffer) - 1] = 0;
+      char *colon = strchr(hostKeyBuffer, ':');
+      if (colon == nullptr)
+         return RCC_INVALID_ARGUMENT;
+      *colon = 0;
+      uint32_t pointId = strtoul(hostKeyBuffer, nullptr, 10);
+      hostKey = colon + 1;
+      if ((pointId == 0) || (*hostKey == 0))
+         return RCC_INVALID_ARGUMENT;
+      if (!VerifyHostRecord(pointId, hostKey, object->getId()))
+         return RCC_NO_SUCH_INSTANCE;   // node not (or no longer) observed as this host
+      pobj = FindObjectById(pointId, OBJECT_OBSERVATIONPOINT);
+      if (pobj == nullptr)
+         return RCC_NO_SUCH_INSTANCE;
+   }
+   else
+   {
+      return RCC_INCOMPATIBLE_OPERATION;
+   }
+
+   ObservationPoint *point = static_cast<ObservationPoint*>(pobj.get());
+   shared_ptr<TrafficObserver> observer = point->getOwner();
+   if (observer == nullptr)
+      return RCC_INCOMPATIBLE_OPERATION;
+   TrafficConnectorInterface *connector = FindTrafficConnector(observer->getConnectorName());
+   if ((connector == nullptr) || (connector->GetTimeseries == nullptr))
+      return RCC_NOT_IMPLEMENTED;
+
+   StructArray<TrafficTimeseriesPoint> series(0, 256);
+   json_t *credentials = observer->getCredentials();
+   DataCollectionError rc = connector->GetTimeseries(point->getExternalId().c_str(), hostKey, metric, from, to, maxPoints, &series, credentials);
+   json_decref(credentials);
+   if ((rc != DCE_SUCCESS) && (rc != DCE_NO_SUCH_INSTANCE))
+      return RCCFromDCIError(rc);
+
+   auto table = make_shared<Table>();
+   table->addColumn(L"TIMESTAMP", DCI_DT_UINT64, L"Timestamp", true);
+   table->addColumn(L"VALUE", DCI_DT_FLOAT, L"Value");
+   for (int i = 0; i < series.size(); i++)
+   {
+      TrafficTimeseriesPoint *p = series.get(i);
+      table->addRow();
+      table->set(0, static_cast<uint64_t>(p->timestamp));
+      table->set(1, p->value);
+   }
+   *result = table;
+   return RCC_SUCCESS;
 }
 
 /**

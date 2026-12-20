@@ -1562,10 +1562,10 @@ uint32_t DataCollectionTarget::getTableForClient(int origin, uint32_t userId, co
             switch(getObjectClass())
             {
                case OBJECT_OBSERVATIONPOINT:
-                  rc = static_cast<ObservationPoint*>(this)->getTableFromConnector(name, table);
+                  rc = static_cast<ObservationPoint*>(this)->getTableFromConnector(name, table, userId);
                   break;
                case OBJECT_NODE:
-                  rc = GetObservationPointHostTable(static_cast<Node*>(this), name, table);
+                  rc = GetObservationPointHostTable(static_cast<Node*>(this), name, table, userId);
                   break;
                default:
                   rc = DCE_NOT_SUPPORTED;

@@ -30,6 +30,16 @@ public final class TrafficDataQueryType
     */
    public static final int ACTIVE_HOSTS = 1;
 
+   /**
+    * Peers of a host seen at an observation point (matched to a node or not)
+    */
+   public static final int HOST_PEERS = 2;
+
+   /**
+    * Metric history of an observation point or of a node's host record
+    */
+   public static final int TIMESERIES = 3;
+
    private TrafficDataQueryType()
    {
    }

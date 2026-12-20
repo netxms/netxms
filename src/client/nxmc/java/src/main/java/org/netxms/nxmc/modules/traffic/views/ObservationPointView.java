@@ -18,7 +18,11 @@
  */
 package org.netxms.nxmc.modules.traffic.views;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.layout.FillLayout;
@@ -36,14 +40,18 @@ import org.netxms.client.objects.TrafficObserver;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.View;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.charts.api.ChartType;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
+import org.netxms.nxmc.modules.traffic.widgets.TrafficBreakdownChart;
+import org.netxms.nxmc.modules.traffic.widgets.TrafficHistoryChart;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficQueryTable;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.xnap.commons.i18n.I18n;
 
 /**
- * "Traffic" view for observation point objects: live stat header plus active hosts,
- * L7 breakdown, and top talkers tables served through the traffic connector.
+ * "Traffic" view for observation point objects: live stat header, throughput history, L7 breakdown
+ * and top talkers (chart and table), and active hosts, served through the traffic connector.
+ * Selecting an application adds its history to the throughput chart.
  */
 public class ObservationPointView extends ObjectView
 {
@@ -52,9 +60,14 @@ public class ObservationPointView extends ObjectView
    private static final String[] STAT_METRICS = { "ThroughputIn", "ThroughputOut", "ActiveHosts", "ActiveFlows", "Drops", "TcpRetransmits" };
 
    private Label[] statLabels = new Label[STAT_METRICS.length];
+   private TrafficHistoryChart historyChart;
    private TrafficQueryTable activeHostsTable;
+   private TrafficBreakdownChart l7Chart;
    private TrafficQueryTable l7Table;
+   private TrafficBreakdownChart topTalkersChart;
    private TrafficQueryTable topTalkersTable;
+   private String selectedApplication = null;
+   private long historyPointId = 0;
 
    /**
     * Create view
@@ -134,6 +147,50 @@ public class ObservationPointView extends ObjectView
       SashForm content = new SashForm(parent, SWT.VERTICAL);
       content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
+      historyChart = new TrafficHistoryChart(content, SWT.NONE, this, i18n.tr("Throughput"));
+      historyChart.setNoDataMessage(i18n.tr("No history available. Traffic analyzer keeps no timeseries for this observation point, and there are no DCIs ThroughputIn and ThroughputOut on it."));
+
+      SashForm breakdown = new SashForm(content, SWT.HORIZONTAL);
+
+      Group l7Group = new Group(breakdown, SWT.NONE);
+      l7Group.setText(i18n.tr("Application breakdown"));
+      l7Group.setLayout(new FillLayout());
+      SashForm l7Area = new SashForm(l7Group, SWT.VERTICAL);
+      l7Chart = new TrafficBreakdownChart(l7Area, SWT.NONE, ChartType.BAR, "APPLICATION", new String[] { "BYTES_SENT", "BYTES_RCVD" }, 10);
+      l7Table = new TrafficQueryTable(l7Area, SWT.NONE, this, "PointL7", i18n.tr("Reading application breakdown"),
+            () -> queryPointTable("L7Breakdown", TrafficObserver.CAP_POINT_L7));
+      l7Table.setNoDataMessage(i18n.tr("Not supported by traffic analyzer"));
+      l7Table.setSortColumn("BYTES_RCVD", SWT.DOWN);
+      l7Table.getViewer().addSelectionChangedListener((event) -> {
+         IStructuredSelection selection = (IStructuredSelection)event.getSelection();
+         // Rows are replaced on every table refresh, which transiently empties the selection;
+         // the selected application is kept and re-selected after the refresh
+         if (!(selection.getFirstElement() instanceof TableRow))
+            return;
+         String application = getApplication((TableRow)selection.getFirstElement());
+         if ((application != null) && !application.equals(selectedApplication))
+         {
+            selectedApplication = application;
+            refreshHistory();
+         }
+      });
+      l7Area.setWeights(new int[] { 50, 50 });
+
+      Group topTalkersGroup = new Group(breakdown, SWT.NONE);
+      topTalkersGroup.setText(i18n.tr("Top talkers"));
+      topTalkersGroup.setLayout(new FillLayout());
+      SashForm topTalkersArea = new SashForm(topTalkersGroup, SWT.VERTICAL);
+      topTalkersChart = new TrafficBreakdownChart(topTalkersArea, SWT.NONE, ChartType.BAR, "HOST", new String[] { "BYTES" }, 10);
+      topTalkersTable = new TrafficQueryTable(topTalkersArea, SWT.NONE, this, "TopTalkers", i18n.tr("Reading top talkers"),
+            () -> queryPointTable("TopTalkers", TrafficObserver.CAP_POINT_TOP_TALKERS));
+      topTalkersTable.setNoDataMessage(i18n.tr("Not supported by traffic analyzer"));
+      topTalkersTable.setSortColumn("BYTES", SWT.DOWN);
+      topTalkersTable.setObjectResolver((data, row) -> {
+         int column = data.getColumnIndex("NODE_ID");
+         return (column != -1) ? row.getValueAsLong(column) : 0;
+      });
+      topTalkersArea.setWeights(new int[] { 50, 50 });
+
       Group activeHostsGroup = new Group(content, SWT.NONE);
       activeHostsGroup.setText(i18n.tr("Active hosts"));
       activeHostsGroup.setLayout(new FillLayout());
@@ -144,62 +201,69 @@ public class ObservationPointView extends ObjectView
          return (column != -1) ? row.getValueAsLong(column) : 0;
       });
 
-      SashForm breakdown = new SashForm(content, SWT.HORIZONTAL);
-
-      Group l7Group = new Group(breakdown, SWT.NONE);
-      l7Group.setText(i18n.tr("Application breakdown"));
-      l7Group.setLayout(new FillLayout());
-      l7Table = new TrafficQueryTable(l7Group, SWT.NONE, this, "PointL7", i18n.tr("Reading application breakdown"),
-            () -> queryPointTable("L7Breakdown", TrafficObserver.CAP_POINT_L7));
-      l7Table.setNoDataMessage(i18n.tr("Not supported by traffic analyzer"));
-      l7Table.setSortColumn("BYTES_RCVD", SWT.DOWN);
-
-      Group topTalkersGroup = new Group(breakdown, SWT.NONE);
-      topTalkersGroup.setText(i18n.tr("Top talkers"));
-      topTalkersGroup.setLayout(new FillLayout());
-      topTalkersTable = new TrafficQueryTable(topTalkersGroup, SWT.NONE, this, "TopTalkers", i18n.tr("Reading top talkers"),
-            () -> queryPointTable("TopTalkers", TrafficObserver.CAP_POINT_TOP_TALKERS));
-      topTalkersTable.setNoDataMessage(i18n.tr("Not supported by traffic analyzer"));
-      topTalkersTable.setSortColumn("BYTES", SWT.DOWN);
-      topTalkersTable.setObjectResolver((data, row) -> {
-         int column = data.getColumnIndex("HOST");
-         return (column != -1) ? findNodeByHost(row.getValue(column)) : 0;
-      });
-
-      content.setWeights(new int[] { 60, 40 });
+      content.setWeights(new int[] { 30, 40, 30 });
    }
 
    /**
-    * Find node matched to given host using current content of active hosts table. Top talkers table
-    * identifies hosts only by label, which can be host key, name, or IP address.
+    * Get application name from L7 table row.
     *
-    * @param host host label
-    * @return node ID or 0 if host is unknown or not matched to a node
+    * @param row table row
+    * @return application name or null
     */
-   private long findNodeByHost(String host)
+   private String getApplication(TableRow row)
    {
-      Table hosts = activeHostsTable.getCurrentData();
-      if ((hosts == null) || (host == null) || host.isEmpty())
-         return 0;
+      Table data = l7Table.getCurrentData();
+      int column = (data != null) ? data.getColumnIndex("APPLICATION") : -1;
+      return (column != -1) ? row.getValue(column) : null;
+   }
 
-      int nodeIdColumn = hosts.getColumnIndex("NODE_ID");
-      if (nodeIdColumn == -1)
-         return 0;
-
-      final int[] matchColumns = { hosts.getColumnIndex("HOST_KEY"), hosts.getColumnIndex("NAME"), hosts.getColumnIndex("IP") };
-      for(int i = 0; i < hosts.getRowCount(); i++)
+   /**
+    * Re-select selected application after L7 table refresh, or forget it if it is not in the table anymore
+    */
+   private void restoreApplicationSelection()
+   {
+      if (selectedApplication == null)
+         return;
+      Table data = l7Table.getCurrentData();
+      if (data != null)
       {
-         TableRow row = hosts.getRow(i);
-         long nodeId = row.getValueAsLong(nodeIdColumn);
-         if (nodeId == 0)
-            continue;
-         for(int column : matchColumns)
+         for(int i = 0; i < data.getRowCount(); i++)
          {
-            if ((column != -1) && host.equalsIgnoreCase(row.getValue(column)))
-               return nodeId;
+            TableRow row = data.getRow(i);
+            if (selectedApplication.equals(getApplication(row)))
+            {
+               l7Table.getViewer().setSelection(new StructuredSelection(row), true);
+               return;
+            }
          }
       }
-      return 0;
+      selectedApplication = null;
+      refreshHistory();
+   }
+
+   /**
+    * Refresh throughput history chart (with history of selected application, if any)
+    */
+   private void refreshHistory()
+   {
+      ObservationPoint point = (ObservationPoint)getObject();
+      if (point == null)
+         return;
+      if (point.getObjectId() != historyPointId)
+      {
+         selectedApplication = null;   // application selection belongs to the previous point
+         historyPointId = point.getObjectId();
+      }
+      AbstractObject observer = session.findObjectById(point.getObserverId());
+      boolean analyzerHistory = (observer instanceof TrafficObserver) && ((TrafficObserver)observer).hasCapability(TrafficObserver.CAP_HISTORICAL_TIMESERIES);
+
+      List<TrafficHistoryChart.Series> series = new ArrayList<>(3);
+      series.add(new TrafficHistoryChart.Series(i18n.tr("In"), "ThroughputIn", "ThroughputIn"));
+      series.add(new TrafficHistoryChart.Series(i18n.tr("Out"), "ThroughputOut", "ThroughputOut"));
+      if (selectedApplication != null)
+         series.add(new TrafficHistoryChart.Series(selectedApplication, "L7:" + selectedApplication, "L7Breakdown", selectedApplication));
+      historyChart.setSeries(point.getObjectId(), null, analyzerHistory, series);
+      historyChart.refresh();
    }
 
    /**
@@ -225,9 +289,10 @@ public class ObservationPointView extends ObjectView
     * Format throughput value in bps for display.
     *
     * @param value raw metric value
+    * @param i18n localization helper of calling view
     * @return formatted text
     */
-   private String formatThroughput(String value)
+   static String formatThroughput(String value, I18n i18n)
    {
       try
       {
@@ -279,7 +344,7 @@ public class ObservationPointView extends ObjectView
                   if (values[i] == null)
                      statLabels[i].setText("-");
                   else if (STAT_METRICS[i].startsWith("Throughput"))
-                     statLabels[i].setText(formatThroughput(values[i]));
+                     statLabels[i].setText(formatThroughput(values[i], i18n));
                   else
                      statLabels[i].setText(values[i]);
                }
@@ -302,9 +367,13 @@ public class ObservationPointView extends ObjectView
    public void refresh()
    {
       refreshStats();
+      refreshHistory();
       activeHostsTable.refresh(null);
-      l7Table.refresh(null);
-      topTalkersTable.refresh(null);
+      l7Table.refresh(() -> {
+         l7Chart.update(l7Table.getCurrentData(), i18n.tr("No data"));
+         restoreApplicationSelection();
+      });
+      topTalkersTable.refresh(() -> topTalkersChart.update(topTalkersTable.getCurrentData(), i18n.tr("No data")));
    }
 
    /**
