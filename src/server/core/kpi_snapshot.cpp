@@ -496,6 +496,7 @@ static json_t *BindingSetToJson(const BindingSet& bindings)
       json_object_set_new(json, "profileContradiction", json_boolean(l.profileContradiction));
       json_object_set_new(json, "basisBelowMinimum", json_boolean(l.basisBelowMinimum));
       json_object_set_new(json, "waterUnclassified", json_boolean(l.waterUnclassified));
+      json_object_set_new(json, "nuclearUnmetered", json_boolean(l.nuclearUnmetered));
       json_object_set_new(json, "summingClass", l.ambiguous ? json_null() : json_integer(l.summingClass));
       json_object_set_new(json, "summingDomainType", (l.ambiguous || (l.summingDomainType == -1)) ? json_null() : json_integer(l.summingDomainType));
       json_array_append_new(list, json);

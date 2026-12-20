@@ -142,6 +142,8 @@ static void ShowBindings(ServerConsole *console, const wchar_t *args)
             text.append(L", BASIS_BELOW_MINIMUM");
          if (level.waterUnclassified)
             text.append(L", WATER_UNCLASSIFIED");
+         if (level.nuclearUnmetered)
+            text.append(L", NUCLEAR_GENERATION_UNMETERED");
          ConsolePrintf(console, L"   %-24s %s\n", level.slot->tag, text.cstr());
       }
    }

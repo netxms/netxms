@@ -1615,7 +1615,8 @@ enum class BindingReason : int16_t
    SOURCE_KIND_MISMATCH = 15,       // generator domain has source kind the slot does not take
    QUALIFIER_REQUIRED = 16,
    QUALIFIER_NOT_ALLOWED = 17,
-   QUALIFIER_UNKNOWN_FEED = 18      // qualifier does not match feed tag of the power domain (for rack: of any parent power domain)
+   QUALIFIER_UNKNOWN_FEED = 18,     // qualifier does not match feed tag of the power domain (for rack: of any parent power domain)
+   SLOT_DEFERRED = 19               // slot of a regulatory quantity (eed. tag) is not supported yet and feeds nothing
 };
 
 const char NXCORE_EXPORTABLE *BindingReasonName(BindingReason reason);
@@ -1644,6 +1645,8 @@ struct SlotLevel
    bool profileContradiction;    // PROFILE_CONTRADICTION: slot is declared NOT_APPLICABLE and has valid bindings
    bool basisBelowMinimum;       // BASIS_BELOW_MINIMUM: summing level of eed.eit gives measurement basis below 2
    bool waterUnclassified;       // WATER_UNCLASSIFIED: eed.win is bound, eed.win_fre is neither bound nor declared
+   bool nuclearUnmetered;        // NUCLEAR_GENERATION_UNMETERED: eed.edc is summed below facility level and facility has
+                                 // a nuclear generator, which no slot takes; effective state of eed.edc is ABSENT
    int32_t summingClass;         // object class of the level
    int32_t summingDomainType;    // PowerDomainType when summingClass is power domain; -1 otherwise
 };

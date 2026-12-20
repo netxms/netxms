@@ -562,8 +562,6 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
    for(size_t i = 0; i < catalogSize; i++)
    {
       const SlotDefinition& slot = catalog[i];
-      if (slot.tier == SlotTier::DEFERRED)
-         continue;
 
       // Rejected candidates of the slot (system tag is slot tag with optional qualifier)
       json_t *rejected = json_array();
@@ -575,8 +573,8 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
          json_array_append_new(rejected, RejectedBindingToJson(r));
       }
 
-      // Retired slots are shown only when something is still tagged with them
-      if ((slot.tier == SlotTier::RETIRED) && (json_array_size(rejected) == 0))
+      // Retired and deferred slots are shown only when something is tagged with them
+      if ((slot.tier != SlotTier::FIRST_CLASS) && (json_array_size(rejected) == 0))
       {
          json_decref(rejected);
          continue;
@@ -586,6 +584,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
       json_object_set_new(slotJson, "tag", json_string_w(slot.tag));
       json_object_set_new(slotJson, "unit", json_string_w(slot.canonicalUnit));
       json_object_set_new(slotJson, "retired", json_boolean(slot.tier == SlotTier::RETIRED));
+      json_object_set_new(slotJson, "deferred", json_boolean(slot.tier == SlotTier::DEFERRED));
 
       // Stored profile record
       const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, slot.tag);
@@ -644,6 +643,8 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
             json_array_append_new(issues, json_string("BASIS_BELOW_MINIMUM"));
          if (level->waterUnclassified)
             json_array_append_new(issues, json_string("WATER_UNCLASSIFIED"));
+         if (level->nuclearUnmetered)
+            json_array_append_new(issues, json_string("NUCLEAR_GENERATION_UNMETERED"));
       }
       json_object_set_new(slotJson, "issues", issues);
 

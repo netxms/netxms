@@ -198,6 +198,7 @@ void TestKpiBindingResolution()
    uint32_t reuseBadUnit = CreateItem(zone, L"eed.reuse", L"kwh");
    uint32_t retired = CreateItem(facility, L"eed.ren", L"kWh");
    uint32_t deferred = CreateItem(facility, L"env.temp.outdoor", L"kWh");
+   uint32_t deferredRegulatory = CreateItem(facility, L"eed.nuc_os", L"kWh");
    uint32_t foreignTag = CreateItem(facility, L"iface.speed", L"kWh");
 
    uint32_t coolingFacility = CreateItem(facility, L"cooling.energy", L"kWh");
@@ -333,9 +334,10 @@ void TestKpiBindingResolution()
    AssertRejected(set, feedOutside, OUTSIDE_FACILITY);
    AssertRejected(set, feedShared, AMBIGUOUS_FACILITY);
    AssertRejected(set, retired, SLOT_RETIRED);
-   AssertEquals(static_cast<int>(set.rejected.size()), 14);
+   AssertRejected(set, deferredRegulatory, SLOT_DEFERRED);
+   AssertEquals(static_cast<int>(set.rejected.size()), 15);
 
-   // Not candidates for this facility: deferred and non-catalog tags, DCIs unrelated to the facility
+   // Not candidates for this facility: deferred tags other than regulatory ones, non-catalog tags, DCIs unrelated to the facility
    for(uint32_t id : { deferred, foreignTag, eitUnboundOutside, feedOther })
    {
       AssertNull(FindBinding(set, id));
@@ -542,6 +544,67 @@ void TestKpiBindingResolution()
    AssertNotNull(FindBinding(set, winFre));
    AssertFalse(FindLevel(set, L"eed.win")->waterUnclassified);   // freshwater part is bound
    AssertFalse(FindLevel(set, L"eed.win_fre")->waterUnclassified);
+
+   EndTest();
+
+   StartTest(L"KPI metering profile - nuclear generator");
+
+   // Total energy consumption summed at grid entry: complete without nuclear generator only
+   AssertEquals(SetProfile(*facility, L"eed.edc", SlotState::METERED, 1, OBJECT_POWERDOMAIN, POWER_DOMAIN_GRID_ENTRY), RCC_SUCCESS);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
+   AssertFalse(FindLevel(set, L"eed.edc")->nuclearUnmetered);
+   AssertTrue(FindEntry(set, L"eed.edc")->state == SlotState::METERED);
+
+   shared_ptr<PowerDomain> nuclear = CreateDomain(L"kpi-nuclear", "{ \"domainType\": \"GENERATOR\", \"sourceKind\": \"NUCLEAR\" }", facility);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
+   level = FindLevel(set, L"eed.edc");
+   AssertNotNull(level);
+   AssertTrue(level->nuclearUnmetered);
+   AssertTrue(FindEntry(set, L"eed.edc")->state == SlotState::ABSENT);
+   AssertTrue(FindBinding(set, edc)->role == BindingRole::PRIMARY);   // binding itself is valid
+   AssertFalse(FindLevel(set, L"eed.eit")->nuclearUnmetered);
+
+   json_t *map = BuildGapMap(*facility, 1774562400, 1774648800);
+   AssertNotNull(map);
+   bool issueReported = false, deferredReported = false;
+   json_t *slots = json_object_get(map, "slots");
+   for(size_t i = 0; i < json_array_size(slots); i++)
+   {
+      json_t *slot = json_array_get(slots, i);
+      const char *tag = json_string_value(json_object_get(slot, "tag"));
+      if (!strcmp(tag, "eed.edc"))
+      {
+         json_t *issues = json_object_get(slot, "issues");
+         for(size_t j = 0; j < json_array_size(issues); j++)
+            if (!strcmp(json_string_value(json_array_get(issues, j)), "NUCLEAR_GENERATION_UNMETERED"))
+               issueReported = true;
+         AssertTrue(!strcmp(json_string_value(json_object_get(json_object_get(slot, "effective"), "state")), "ABSENT"));
+      }
+      else if (!strcmp(tag, "eed.nuc_os"))
+      {
+         AssertTrue(json_is_true(json_object_get(slot, "deferred")));
+         AssertEquals(static_cast<int>(json_array_size(json_object_get(slot, "rejected"))), 1);
+         deferredReported = true;
+      }
+      else
+      {
+         AssertTrue(strcmp(tag, "env.temp.outdoor") != 0);
+      }
+   }
+   AssertTrue(issueReported);
+   AssertTrue(deferredReported);
+   json_decref(map);
+
+   // Meter at facility level sees every supply
+   AssertEquals(SetProfile(*facility, L"eed.edc", SlotState::METERED, 1, OBJECT_FACILITY), RCC_SUCCESS);
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
+   AssertFalse(FindLevel(set, L"eed.edc")->nuclearUnmetered);
+   AssertTrue(FindEntry(set, L"eed.edc")->state == SlotState::METERED);
+
+   AssertEquals(DeleteMeteringProfileRecord(*facility, L"eed.edc", nullptr), RCC_SUCCESS);
+   nuclear->deleteObject();
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
+   AssertFalse(FindLevel(set, L"eed.edc")->nuclearUnmetered);
 
    EndTest();
 

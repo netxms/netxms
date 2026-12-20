@@ -33,7 +33,7 @@ static const char *s_reasonNames[] =
    "NONE", "COMPUTED_ORIGIN", "NO_UNIT", "APPARENT_POWER", "REACTIVE_POWER", "NOT_A_FLOW_QUANTITY",
    "UNKNOWN_UNIT", "UNIT_SLOT_MISMATCH", "RATE_WITH_DELTA", "AVERAGE_DELTA_ON_QUANTITY",
    "UNBOUND", "OUTSIDE_FACILITY", "AMBIGUOUS_FACILITY", "SLOT_RETIRED", "LEVEL_NOT_ALLOWED",
-   "SOURCE_KIND_MISMATCH", "QUALIFIER_REQUIRED", "QUALIFIER_NOT_ALLOWED", "QUALIFIER_UNKNOWN_FEED"
+   "SOURCE_KIND_MISMATCH", "QUALIFIER_REQUIRED", "QUALIFIER_NOT_ALLOWED", "QUALIFIER_UNKNOWN_FEED", "SLOT_DEFERRED"
 };
 
 /**
@@ -308,6 +308,8 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
 
    if (slot.tier == SlotTier::RETIRED)
       return BindingReason::SLOT_RETIRED;
+   if (slot.tier == SlotTier::DEFERRED)
+      return BindingReason::SLOT_DEFERRED;
 
    if ((slot.bindableClasses & SlotBindingClassBit(b->bindingObjectClass)) == 0)
       return BindingReason::LEVEL_NOT_ALLOWED;
@@ -340,11 +342,39 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
 }
 
 /**
- * Resolve bindings of DCIs to slots for given facility. Candidates are DCIs with a first-class or retired catalog tag
- * that are owned by an object within the facility or bound to one; DCIs with deferred tags are not candidates.
+ * Check if deferred slot names a regulatory quantity (eed. tag). A DCI tagged with such slot is expected to count and
+ * is reported as rejected; other deferred tags (power, cooling, environment) are vocabulary for later use.
+ */
+static inline bool IsRegulatorySlot(const SlotDefinition& slot)
+{
+   return !wcsncmp(slot.tag, L"eed.", 4);
+}
+
+/**
+ * Find generator of nuclear source kind within facility. Returns its ID or 0 if there is none.
+ */
+static uint32_t FindNuclearGenerator(const HashSet<uint32_t>& subtree)
+{
+   unique_ptr<SharedObjectArray<NetObj>> domains = g_idxObjectById.getObjects(
+      [&subtree] (NetObj *object)
+      {
+         if ((object->getObjectClass() != OBJECT_POWERDOMAIN) || !subtree.contains(object->getId()))
+            return false;
+         const PowerDomain *domain = static_cast<const PowerDomain*>(object);
+         return (domain->getDomainType() == POWER_DOMAIN_GENERATOR) && (domain->getSourceKind() == POWER_SOURCE_NUCLEAR);
+      });
+   return !domains->isEmpty() ? domains->get(0)->getId() : 0;
+}
+
+/**
+ * Resolve bindings of DCIs to slots for given facility. Candidates are DCIs with a first-class, retired, or deferred
+ * regulatory (eed.) catalog tag that are owned by an object within the facility or bound to one; DCIs with other
+ * deferred tags are not candidates.
  * Roles are assigned from the summing level of the slot: bindings at that level are PRIMARY, all others AUXILIARY.
  * Summing level is the one declared in facility's metering profile; when it is not declared, it is the single
  * level at which valid bindings of the slot were found, and if they sit at several levels no binding is PRIMARY.
+ * Energy of a nuclear generator is taken by no slot, so total energy consumption summed below facility level cannot be
+ * complete when the facility has one: eed.edc is then absent in the effective profile.
  * Returns false if metering profile of the facility cannot be read from database; result is not valid then.
  */
 bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
@@ -386,7 +416,7 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
             *separator = 0;
 
          candidate.slot = FindSlotDefinition(b->slotTag);
-         if ((candidate.slot == nullptr) || (candidate.slot->tier == SlotTier::DEFERRED))
+         if ((candidate.slot == nullptr) || ((candidate.slot->tier == SlotTier::DEFERRED) && !IsRegulatorySlot(*candidate.slot)))
             continue;
 
          bool qualifierTooLong = false;
@@ -505,6 +535,21 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
       level.waterUnclassified = !classified;
    }
 
+   // Total energy consumption summed at grid entries is completed by generator subsets, and no subset takes nuclear generation
+   uint32_t nuclearGeneratorId = FindNuclearGenerator(subtree);
+   if (nuclearGeneratorId != 0)
+   {
+      for(SlotLevel& level : result->levels)
+      {
+         if ((level.slot->component == static_cast<int16_t>(EnergyComponent::EDC_GROSS)) && !level.ambiguous && (level.summingClass != OBJECT_FACILITY))
+         {
+            level.nuclearUnmetered = true;
+            nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: slot %s is not summed at facility level and facility has nuclear generator [%u], total energy consumption cannot be complete",
+               facility.getName(), facility.getId(), level.slot->tag, nuclearGeneratorId);
+         }
+      }
+   }
+
    // Effective profile entries, in catalog order
    size_t catalogSize;
    const SlotDefinition *catalog = GetSlotCatalog(&catalogSize);
@@ -536,7 +581,11 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
          {
             e.summingClass = level.summingClass;
             e.summingDomainType = level.summingDomainType;
-            if (level.profileContradiction)
+            if (level.nuclearUnmetered)
+            {
+               e.state = SlotState::ABSENT;
+            }
+            else if (level.profileContradiction)
             {
                // Binding wins over declared zero; expected binding count stays as declared, so a record
                // without it is invalid for the provider until the profile is corrected
