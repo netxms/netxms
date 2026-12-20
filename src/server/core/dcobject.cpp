@@ -2708,3 +2708,25 @@ void DCObject::updateFromImport(json_t *json, ImportContext *context)
 
    unlock();
 }
+
+/**
+ * Check if user is allowed to use given node as source of collected data for another object
+ * (DCI source node or chassis controller). Data is read through the node's agent, SNMP or
+ * other connection and stored on the other object, so read access to the node is required.
+ * Returns RCC_SUCCESS, RCC_INVALID_OBJECT_ID, or RCC_ACCESS_DENIED.
+ */
+uint32_t NXCORE_EXPORTABLE CheckSourceNodeAccess(uint32_t nodeId, uint32_t userId)
+{
+   shared_ptr<NetObj> node = FindObjectById(nodeId, OBJECT_NODE);
+   if (node == nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_CONFIG, 5, L"CheckSourceNodeAccess: node [%u] not found", nodeId);
+      return RCC_INVALID_OBJECT_ID;
+   }
+   if (!node->checkAccessRights(userId, OBJECT_ACCESS_READ))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_CONFIG, 4, L"CheckSourceNodeAccess: user [%u] has no read access to node %s [%u]", userId, node->getName(), nodeId);
+      return RCC_ACCESS_DENIED;
+   }
+   return RCC_SUCCESS;
+}

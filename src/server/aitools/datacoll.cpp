@@ -594,6 +594,8 @@ AIToolResult F_CreateMetric(json_t *arguments, uint32_t userId)
       shared_ptr<NetObj> sourceNode = FindObjectByNameOrId(arguments, "sourceNode");
       if (sourceNode == nullptr)
          { delete dci; return AIToolResult::error("Source node not found"); }
+      if (CheckSourceNodeAccess(sourceNode->getId(), userId) != RCC_SUCCESS)
+         { delete dci; return AIToolResult::error("Source node not found or access denied"); }
       dci->setSourceNode(sourceNode->getId());
    }
 
@@ -833,6 +835,8 @@ AIToolResult F_EditMetric(json_t *arguments, uint32_t userId)
          shared_ptr<NetObj> sourceNode = FindObjectByNameOrId(arguments, "sourceNode");
          if (sourceNode == nullptr)
             return AIToolResult::error("Source node not found");
+         if ((sourceNode->getId() != dci->getSourceNode()) && (CheckSourceNodeAccess(sourceNode->getId(), userId) != RCC_SUCCESS))
+            return AIToolResult::error("Source node not found or access denied");
          dci->setSourceNode(sourceNode->getId());
       }
    }

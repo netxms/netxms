@@ -3025,6 +3025,12 @@ StringMap *DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(DCObject *d
                dco->getName().cstr(), dco->getId(), sourceNodeId);
          return nullptr;
       }
+      if (!sourceNode->isTrustedObject(m_id))
+      {
+         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, L"DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(%s [%u]): object \"%s\" [%u] is not trusted by node \"%s\" [%u]",
+               dco->getName().cstr(), dco->getId(), m_name, m_id, sourceNode->getName(), sourceNode->getId());
+         return nullptr;
+      }
    }
 
    StringList *instances = nullptr;

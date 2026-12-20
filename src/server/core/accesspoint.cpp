@@ -1071,6 +1071,12 @@ StringMap *AccessPoint::getInstanceList(DCObject *dco)
          nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, _T("AccessPoint::getInstanceList(%s [%u]): source node [%u] not found"), dco->getName().cstr(), dco->getId(), sourceNodeId);
          return nullptr;
       }
+      if (!sourceNode->isTrustedObject(m_id))
+      {
+         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, L"AccessPoint::getInstanceList(%s [%u]): access point \"%s\" [%u] is not trusted by node \"%s\" [%u]",
+               dco->getName().cstr(), dco->getId(), m_name, m_id, sourceNode->getName(), sourceNode->getId());
+         return nullptr;
+      }
    }
 
    StringList *instances = nullptr;

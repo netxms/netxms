@@ -1412,6 +1412,8 @@ unique_ptr<RetentionPolicy> NXCORE_EXPORTABLE FindRetentionPolicyById(uint32_t i
 uint32_t NXCORE_EXPORTABLE FindRetentionPolicyByName(const wchar_t *name);
 bool ImportRetentionPolicy(json_t *config, bool overwrite, ImportContext *context);
 
+uint32_t NXCORE_EXPORTABLE CheckSourceNodeAccess(uint32_t nodeId, uint32_t userId);
+
 /**
  * DCI data aggregation
  */

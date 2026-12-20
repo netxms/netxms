@@ -5348,7 +5348,8 @@ paths:
                     controller and unbinds the chassis from it. A non-zero value is
                     rejected with `400` if it does not resolve to an existing node, and
                     with `409` if that node is a descendant of the chassis, which would
-                    create a loop.
+                    create a loop. Setting a new controller requires read access to that
+                    node (`403` otherwise).
                 bindUnderController:
                   type: boolean
                   description: >-
@@ -26829,7 +26830,9 @@ components:
           description: NXSL transformation script source
         sourceNode:
           type: integer
-          description: Source (proxy) node ID, or 0 to disable
+          description: >-
+            Source (proxy) node ID, or 0 to disable. Setting a new source node requires
+            read access to that node; the request is rejected with `403` otherwise.
         relatedObject:
           type: integer
           description: ID of the object this DCI is related to (for example the interface for interface traffic metrics), or 0 if none

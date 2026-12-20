@@ -191,7 +191,15 @@ uint32_t Chassis::modifyFromMessageInternal(const NXCPMessage& msg, ClientSessio
 {
    if (msg.isFieldExist(VID_CONTROLLER_ID))
    {
-      m_controllerId = msg.getFieldAsUInt32(VID_CONTROLLER_ID);
+      // User should have read access to new controller node
+      uint32_t controllerId = msg.getFieldAsUInt32(VID_CONTROLLER_ID);
+      if ((controllerId != 0) && (controllerId != m_controllerId) && (session != nullptr))
+      {
+         uint32_t rcc = CheckSourceNodeAccess(controllerId, session->getUserId());
+         if (rcc != RCC_SUCCESS)
+            return rcc;
+      }
+      m_controllerId = controllerId;
       ThreadPoolExecuteSerialized(g_mainThreadPool, PHYSICAL_BINDING_TASK_KEY, this, &Chassis::updateControllerBinding);
    }
    if (msg.isFieldExist(VID_PHYSICAL_CONTAINER_ID))
@@ -228,6 +236,14 @@ uint32_t Chassis::modifyFromJSONInternal(json_t *json, GenericClientSession *ses
    {
       if (FindObjectById(controllerId, OBJECT_NODE) == nullptr)
          return RCC_INVALID_OBJECT_ID;
+
+      // User should have read access to new controller node
+      if ((controllerId != m_controllerId) && (session != nullptr))
+      {
+         uint32_t rcc = CheckSourceNodeAccess(controllerId, session->getUserId());
+         if (rcc != RCC_SUCCESS)
+            return rcc;
+      }
 
       // Loop check is done even when CHF_BIND_UNDER_CONTROLLER is clear, because setting the flag
       // later links without further validation. isChild takes child list locks, so drop property lock around it.

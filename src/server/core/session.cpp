@@ -5240,6 +5240,31 @@ void ClientSession::modifyNodeDCI(const NXCPMessage& request)
                      break;
                   }
                   itemId = request.getFieldAsUInt32(VID_DCI_ID);
+
+                  // User should have read access to new source node
+                  if (request.isFieldExist(VID_AGENT_PROXY))
+                  {
+                     uint32_t sourceNodeId = request.getFieldAsUInt32(VID_AGENT_PROXY);
+                     uint32_t currentSourceNodeId = 0;
+                     if (itemId != 0)
+                     {
+                        shared_ptr<DCObject> dcObject = static_cast<DataCollectionOwner&>(*object).getDCObjectById(itemId, m_userId);
+                        if (dcObject != nullptr)
+                           currentSourceNodeId = dcObject->getSourceNode();
+                     }
+                     if ((sourceNodeId != 0) && (sourceNodeId != currentSourceNodeId))
+                     {
+                        uint32_t rcc = CheckSourceNodeAccess(sourceNodeId, m_userId);
+                        if (rcc != RCC_SUCCESS)
+                        {
+                           response.setField(VID_RCC, rcc);
+                           if (rcc == RCC_ACCESS_DENIED)
+                              writeAuditLog(AUDIT_OBJECTS, false, dwObjectId, L"Access denied on setting node [%u] as source node for data collection configuration item [%u] on object %s", sourceNodeId, itemId, object->getName());
+                           break;
+                        }
+                     }
+                  }
+
                   if (itemId == 0) // create new if id is 0
                   {
                      int dcObjectType = request.getFieldAsInt16(VID_DCOBJECT_TYPE);
@@ -7366,6 +7391,27 @@ void ClientSession::createObject(const NXCPMessage& request)
                      objectName, linkedObject->getName(), linkedObject->getId());
                rcc = RCC_INCOMPATIBLE_OPERATION;
             }
+         }
+
+         // Existing asset to be linked to the new object will be moved from object it is currently linked to,
+         // so user should have modify access to both asset and that object
+         if ((rcc == RCC_SUCCESS) && (asset != nullptr))
+         {
+            shared_ptr<NetObj> oldTarget = FindObjectById(asset->getLinkedObjectId());
+            if (!asset->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY) ||
+                ((oldTarget != nullptr) && !oldTarget->checkAccessRights(m_userId, OBJECT_ACCESS_MODIFY)))
+            {
+               writeAuditLog(AUDIT_OBJECTS, false, asset->getId(), L"Access denied on linking this asset to new object \"%s\"", objectName);
+               rcc = RCC_ACCESS_DENIED;
+            }
+         }
+
+         // User should have read access to chassis controller node
+         if ((rcc == RCC_SUCCESS) && (objectClass == OBJECT_CHASSIS) && (request.getFieldAsUInt32(VID_CONTROLLER_ID) != 0))
+         {
+            rcc = CheckSourceNodeAccess(request.getFieldAsUInt32(VID_CONTROLLER_ID), m_userId);
+            if (rcc == RCC_ACCESS_DENIED)
+               writeAuditLog(AUDIT_OBJECTS, false, request.getFieldAsUInt32(VID_CONTROLLER_ID), L"Access denied on using this node as controller for new chassis \"%s\"", objectName);
          }
 
          // Check zone (-1 on a traffic observer means "match hosts in all zones")

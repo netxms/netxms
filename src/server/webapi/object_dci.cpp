@@ -88,6 +88,30 @@ int H_DataCollectionConfigGet(Context *context)
 }
 
 /**
+ * Check access to source node set by request (if it is set and differs from current one).
+ * Returns 0 if change is allowed or HTTP response code otherwise.
+ */
+static int CheckSourceNodeChange(Context *context, json_t *request, const DataCollectionOwner& owner, uint32_t currentSourceNodeId)
+{
+   json_t *value = json_object_get(request, "sourceNode");
+   if (!json_is_integer(value))
+      return 0;   // Absent or null (clears source node); invalid type is reported by updateFromJSON
+   json_int_t sourceNodeId = json_integer_value(value);
+   if ((sourceNodeId <= 0) || (sourceNodeId > 0xFFFFFFFF) || (static_cast<uint32_t>(sourceNodeId) == currentSourceNodeId))
+      return 0;
+   uint32_t rcc = CheckSourceNodeAccess(static_cast<uint32_t>(sourceNodeId), context->getUserId());
+   if (rcc == RCC_SUCCESS)
+      return 0;
+   if (rcc == RCC_ACCESS_DENIED)
+   {
+      context->writeAuditLog(AUDIT_OBJECTS, false, owner.getId(), L"Access denied on setting node [%u] as source node for data collection configuration item on object %s", static_cast<uint32_t>(sourceNodeId), owner.getName());
+      return 403;
+   }
+   context->setErrorResponse("Source node not found");
+   return 400;
+}
+
+/**
  * Handler for POST /v1/objects/:object-id/data-collection/configuration
  * Creates a new data collection item. The DCI type is selected by the "type" property in the body
  * ("item" or "table", default "item"). The server assigns the DCI id.
@@ -105,6 +129,10 @@ int H_DataCollectionConfigCreate(Context *context)
       context->setErrorResponse("Request body must be a JSON object");
       return 400;
    }
+
+   httpCode = CheckSourceNodeChange(context, request, *owner, 0);
+   if (httpCode != 0)
+      return httpCode;
 
    String type = json_object_get_string(request, "type", L"item");
    DCObject *dcObject;
@@ -189,6 +217,10 @@ int H_DataCollectionConfigUpdate(Context *context)
          return 400;
       }
    }
+
+   httpCode = CheckSourceNodeChange(context, request, *owner, dcObject->getSourceNode());
+   if (httpCode != 0)
+      return httpCode;
 
    json_t *oldValue = dcObject->toJson();
    uint32_t rcc = dcObject->updateFromJSON(request, false);
