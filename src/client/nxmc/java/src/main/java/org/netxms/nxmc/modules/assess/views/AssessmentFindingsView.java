@@ -252,8 +252,15 @@ public class AssessmentFindingsView extends ObjectView
          sb.append(p.getTitle());
          if (!p.getDescription().isEmpty())
             sb.append("\n\n").append(p.getDescription());
-         if (!p.getRemediation().isEmpty())
-            sb.append("\n\n").append(i18n.tr("Remediation:")).append('\n').append(p.getRemediation());
+         List<String> links = p.getRemediationLinks();
+         if (!p.getRemediation().isEmpty() || !links.isEmpty())
+         {
+            sb.append("\n\n").append(i18n.tr("Remediation:"));
+            if (!p.getRemediation().isEmpty())
+               sb.append('\n').append(p.getRemediation());
+            for(String l : links)
+               sb.append('\n').append(l);
+         }
       }
       else
       {

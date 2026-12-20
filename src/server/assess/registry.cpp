@@ -254,25 +254,56 @@ static char *BindJson(DB_STATEMENT hStmt, int pos, json_t *json)
 }
 
 /**
- * Save policy definition and state to database
+ * Execute query with policy ID as the only parameter
+ */
+static bool ExecuteQueryOnPolicy(DB_HANDLE hdb, const wchar_t *query, const wchar_t *policyId)
+{
+   DB_STATEMENT hStmt = DBPrepare(hdb, query);
+   if (hStmt == nullptr)
+      return false;
+   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, policyId, DB_BIND_STATIC);
+   bool success = DBExecute(hStmt);
+   DBFreeStatement(hStmt);
+   return success;
+}
+
+/**
+ * Save policy definition and state to database. New policy replaces stored policy with same ID that could not be
+ * loaded, together with its assignments.
  */
 static bool SavePolicy(const PolicyDefinition& definition, bool enabled, bool isNew)
 {
-   bool success = false;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_STATEMENT hStmt = DBPrepare(hdb, isNew ?
-      L"INSERT INTO assess_policies (rev,definition,enabled,policy_id) VALUES (?,?,?,?)" :
-      L"UPDATE assess_policies SET rev=?,definition=?,enabled=? WHERE policy_id=?");
-   if (hStmt != nullptr)
+   bool success = DBBegin(hdb);
+   if (success && isNew)
    {
-      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, definition.getRevision());
-      char *text = BindJson(hStmt, 2, definition.getJson());
-      DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, enabled ? L"1" : L"0", DB_BIND_STATIC);
-      DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, definition.getId(), DB_BIND_STATIC);
-      success = DBExecute(hStmt);
-      DBFreeStatement(hStmt);
-      MemFree(text);
+      success = ExecuteQueryOnPolicy(hdb, L"DELETE FROM assess_assignments WHERE policy_id=?", definition.getId()) &&
+                ExecuteQueryOnPolicy(hdb, L"DELETE FROM assess_policies WHERE policy_id=?", definition.getId());
    }
+   if (success)
+   {
+      DB_STATEMENT hStmt = DBPrepare(hdb, isNew ?
+         L"INSERT INTO assess_policies (rev,definition,enabled,policy_id) VALUES (?,?,?,?)" :
+         L"UPDATE assess_policies SET rev=?,definition=?,enabled=? WHERE policy_id=?");
+      if (hStmt != nullptr)
+      {
+         DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, definition.getRevision());
+         char *text = BindJson(hStmt, 2, definition.getJson());
+         DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, enabled ? L"1" : L"0", DB_BIND_STATIC);
+         DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, definition.getId(), DB_BIND_STATIC);
+         success = DBExecute(hStmt);
+         DBFreeStatement(hStmt);
+         MemFree(text);
+      }
+      else
+      {
+         success = false;
+      }
+   }
+   if (success)
+      success = DBCommit(hdb);
+   else
+      DBRollback(hdb);
    DBConnectionPoolReleaseConnection(hdb);
    return success;
 }

@@ -29,8 +29,8 @@ import com.google.gson.JsonParser;
 
 /**
  * Compliance policy definition as it is presented by rule builder: policy properties and the check as condition
- * model. Elements of the definition that rule builder does not present (tags, links, applicability other than list
- * of firmware platforms) are preserved.
+ * model. Elements of the definition that rule builder does not present (tags, applicability other than list of
+ * firmware platforms) are preserved.
  */
 public class PolicyDefinitionModel
 {
@@ -42,6 +42,7 @@ public class PolicyDefinitionModel
    public String severity = "major";
    public String description = "";
    public String remediation = "";
+   public String remediationLinks = "";   // One link per line
 
    /**
     * True if applicability of the policy is not restricted or is restricted by list of firmware platforms
@@ -83,7 +84,26 @@ public class PolicyDefinitionModel
       model.title = ConditionModel.getString(model.document, "title", "");
       model.severity = ConditionModel.getString(model.document, "severity", "major");
       model.description = ConditionModel.getString(model.document, "description", "");
-      model.remediation = ConditionModel.getString(model.document, "remediation", "");
+      JsonElement remediation = model.document.get("remediation");
+      if ((remediation != null) && remediation.isJsonObject())
+      {
+         model.remediation = ConditionModel.getString(remediation.getAsJsonObject(), "summary", "");
+         JsonElement links = remediation.getAsJsonObject().get("links");
+         if ((links != null) && links.isJsonArray())
+         {
+            StringBuilder sb = new StringBuilder();
+            for(JsonElement e : links.getAsJsonArray())
+            {
+               if (e.isJsonPrimitive())
+               {
+                  if (sb.length() > 0)
+                     sb.append('\n');
+                  sb.append(e.getAsString());
+               }
+            }
+            model.remediationLinks = sb.toString();
+         }
+      }
 
       JsonElement appliesTo = model.document.get("applies_to");
       if (appliesTo != null)
@@ -118,8 +138,20 @@ public class PolicyDefinitionModel
       result.addProperty("severity", severity);
       if (!description.trim().isEmpty())
          result.addProperty("description", description.trim());
+      JsonElement originalRemediation = doc.get("remediation");
+      JsonObject remediationObject = ((originalRemediation != null) && originalRemediation.isJsonObject()) ? originalRemediation.getAsJsonObject() : new JsonObject();
+      remediationObject.remove("summary");
+      remediationObject.remove("links");
       if (!remediation.trim().isEmpty())
-         result.addProperty("remediation", remediation.trim());
+         remediationObject.addProperty("summary", remediation.trim());
+      JsonArray links = new JsonArray();
+      for(String l : remediationLinks.split("\n"))
+         if (!l.trim().isEmpty())
+            links.add(l.trim());
+      if (links.size() > 0)
+         remediationObject.add("links", links);
+      if (remediationObject.size() > 0)
+         result.add("remediation", remediationObject);
 
       if (platformListEditable)
       {

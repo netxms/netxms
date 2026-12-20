@@ -310,20 +310,20 @@ PolicyDefinition::~PolicyDefinition()
 }
 
 /**
- * Check that optional element of policy definition is a string
+ * Check that optional element of JSON object is a string
  */
-static bool IsOptionalString(json_t *definition, const char *name)
+static bool IsOptionalString(json_t *object, const char *name)
 {
-   json_t *value = json_object_get(definition, name);
+   json_t *value = json_object_get(object, name);
    return (value == nullptr) || json_is_string(value);
 }
 
 /**
- * Check that optional element of policy definition is an array of strings
+ * Check that optional element of JSON object is an array of strings
  */
-static bool IsOptionalStringArray(json_t *definition, const char *name)
+static bool IsOptionalStringArray(json_t *object, const char *name)
 {
-   json_t *value = json_object_get(definition, name);
+   json_t *value = json_object_get(object, name);
    if (value == nullptr)
       return true;
    if (!json_is_array(value))
@@ -393,10 +393,11 @@ PolicyDefinition *PolicyDefinition::parse(json_t *definition, StringBuffer *erro
       return nullptr;
    }
 
-   if (!IsOptionalString(definition, "description") || !IsOptionalString(definition, "remediation") ||
-       !IsOptionalStringArray(definition, "tags") || !IsOptionalStringArray(definition, "links"))
+   json_t *remediation = json_object_get(definition, "remediation");
+   if (!IsOptionalString(definition, "description") || !IsOptionalStringArray(definition, "tags") ||
+       ((remediation != nullptr) && (!json_is_object(remediation) || !IsOptionalString(remediation, "summary") || !IsOptionalStringArray(remediation, "links"))))
    {
-      error->append(L"invalid description, remediation, tags or links in policy definition");
+      error->append(L"invalid description, tags or remediation in policy definition");
       return nullptr;
    }
 

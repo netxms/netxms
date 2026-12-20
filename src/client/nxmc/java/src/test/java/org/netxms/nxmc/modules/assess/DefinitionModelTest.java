@@ -20,6 +20,7 @@ package org.netxms.nxmc.modules.assess;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
@@ -169,7 +170,7 @@ public class DefinitionModelTest
    @Test
    public void testPolicyDefinition()
    {
-      String definition = "{\"policy_id\":\"local.junos-baseline\",\"rev\":4,\"title\":\"Junos baseline\",\"severity\":\"critical\",\"description\":\"d\",\"remediation\":\"r\","
+      String definition = "{\"policy_id\":\"local.junos-baseline\",\"rev\":4,\"title\":\"Junos baseline\",\"severity\":\"critical\",\"description\":\"d\",\"remediation\":{\"summary\":\"r\",\"links\":[\"https://example.com/a\",\"https://example.com/b\"]},"
             + "\"applies_to\":{\"platform\":[\"junos\",\"junos-evolved\"]},\"check\":{\"firmware\":{\"platform\":\"junos\",\"op\":\"ge\",\"version\":\"21.4R3\"}},\"tags\":[\"baseline\"]}";
       PolicyDefinitionModel model = PolicyDefinitionModel.parse(definition);
       assertEquals("local.junos-baseline", model.id);
@@ -179,7 +180,14 @@ public class DefinitionModelTest
       assertEquals("junos, junos-evolved", model.platforms);
       assertEquals(RuleType.FIRMWARE, model.check.ruleType);
       assertEquals("21.4R3", model.check.firmwareVersion);
+      assertEquals("r", model.remediation);
+      assertEquals("https://example.com/a\nhttps://example.com/b", model.remediationLinks);
       assertEquals(JsonParser.parseString(definition), JsonParser.parseString(model.toJson()));
+
+      // Remediation is left out when it has neither summary nor links
+      model.remediation = " ";
+      model.remediationLinks = "\n \n";
+      assertNull(JsonParser.parseString(model.toJson()).getAsJsonObject().get("remediation"));
 
       // Applicability that rule builder does not present is preserved
       definition = "{\"policy_id\":\"p\",\"rev\":1,\"title\":\"t\",\"severity\":\"minor\",\"applies_to\":{\"all\":[{\"platform\":[\"junos\"]},{\"capability\":[\"isRouter\"]}]},"

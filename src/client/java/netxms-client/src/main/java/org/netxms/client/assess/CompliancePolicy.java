@@ -181,11 +181,41 @@ public class CompliancePolicy
    }
 
    /**
-    * @return remediation advice from definition
+    * Get remediation element of definition.
+    *
+    * @return remediation element or null if definition has no valid remediation
+    */
+   private JsonObject getRemediationElement()
+   {
+      JsonElement e = (parsedDefinition != null) ? parsedDefinition.get("remediation") : null;
+      return ((e != null) && e.isJsonObject()) ? e.getAsJsonObject() : null;
+   }
+
+   /**
+    * @return remediation advice from definition (empty string if not set)
     */
    public String getRemediation()
    {
-      return getDefinitionElement("remediation");
+      JsonObject remediation = getRemediationElement();
+      JsonElement e = (remediation != null) ? remediation.get("summary") : null;
+      return ((e != null) && e.isJsonPrimitive()) ? e.getAsString() : "";
+   }
+
+   /**
+    * @return links to remediation information from definition (empty list if not set)
+    */
+   public List<String> getRemediationLinks()
+   {
+      List<String> links = new ArrayList<String>();
+      JsonObject remediation = getRemediationElement();
+      JsonElement e = (remediation != null) ? remediation.get("links") : null;
+      if ((e != null) && e.isJsonArray())
+      {
+         for(JsonElement l : e.getAsJsonArray())
+            if (l.isJsonPrimitive())
+               links.add(l.getAsString());
+      }
+      return links;
    }
 
    /**

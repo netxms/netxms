@@ -80,6 +80,7 @@ public class CompliancePolicyEditDialog extends Dialog
    private Button selectPlatforms;
    private LabeledText description;
    private LabeledText remediation;
+   private LabeledText remediationLinks;
    private ConditionEditor checkEditor;
    private JsonViewer jsonEditor;
    private Button checkEnabled;
@@ -241,6 +242,7 @@ public class CompliancePolicyEditDialog extends Dialog
 
       description = createText(builder, i18n.tr("Description"), 2, 60);
       remediation = createText(builder, i18n.tr("Remediation"), 2, 60);
+      remediationLinks = createText(builder, i18n.tr("Remediation links (one per line)"), 2, 40);
 
       checkEditor = new ConditionEditor(builder, SWT.NONE, registry, i18n.tr("Rule"), i18n.tr("Requirement"),
             i18n.tr("Object without firmware on this platform cannot be assessed by version comparison. Restrict applicability of the policy to the platform to leave such objects out."));
@@ -335,6 +337,7 @@ public class CompliancePolicyEditDialog extends Dialog
       }
       description.setText(model.description);
       remediation.setText(model.remediation);
+      remediationLinks.setText(model.remediationLinks);
 
       checkEditor.load(model.check);
    }
@@ -352,6 +355,7 @@ public class CompliancePolicyEditDialog extends Dialog
          model.platforms = platforms.getText();
       model.description = description.getText();
       model.remediation = remediation.getText();
+      model.remediationLinks = remediationLinks.getText();
 
       checkEditor.save(model.check);
    }

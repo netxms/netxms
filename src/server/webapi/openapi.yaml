@@ -11378,8 +11378,8 @@ paths:
                   type: object
                   description: >-
                     Policy definition document: `policy_id`, `rev`, `title`, `severity`, `check` (condition tree)
-                    and optional `description`, `remediation`, `applies_to`, `tags` and `links`. Policy ID is made
-                    of ASCII letters, digits, dot, underscore, colon and hyphen.
+                    and optional `description`, `remediation` (object with `summary` and `links`), `applies_to` and
+                    `tags`. Policy ID is made of ASCII letters, digits, dot, underscore, colon and hyphen.
                 enabled:
                   type: boolean
                   default: true
@@ -25380,7 +25380,7 @@ components:
           type: object
           description: >-
             Policy definition document: `policy_id`, `rev`, `title`, `severity`, `check` (condition tree) and
-            optional `description`, `remediation`, `applies_to`, `tags` and `links`.
+            optional `description`, `remediation` (object with `summary` and `links`), `applies_to` and `tags`.
         assignments:
           type: array
           description: Selections of objects where the policy is enforced.
