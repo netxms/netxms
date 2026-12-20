@@ -21,7 +21,6 @@
 **/
 
 #include "sunos_subagent.h"
-#include <sys/sysinfo.h>
 
 /**
  * History size (in seconds)
@@ -44,18 +43,36 @@
 static const int s_intervals[3] = { 60, 300, 900 };
 
 /**
+ * Collected CPU time counters. Idle, user, and kernel time add up to elapsed time. Interrupt time
+ * is not a separate state: it is also counted in the state that was interrupted (mostly idle).
+ */
+enum CpuTimeCounter
+{
+   CPU_TIME_IDLE = 0,
+   CPU_TIME_USER = 1,
+   CPU_TIME_KERNEL = 2,
+   CPU_TIME_INTERRUPT = 3,
+   CPU_TIME_COUNTERS = 4
+};
+
+/**
+ * Names of CPU time counters in cpu:<id>:sys kstat (in nanoseconds)
+ */
+static const char *s_cpuTimeCounterNames[CPU_TIME_COUNTERS] = { "cpu_nsec_idle", "cpu_nsec_user", "cpu_nsec_kernel", "cpu_nsec_intr" };
+
+/**
  * CPU usage data for single CPU or for whole system
  */
 struct CpuUsageData
 {
    int instance;                 // CPU ID (-1 for system total)
-   kstat_t *kstat;               // cpu_stat kstat in collector's chain (valid until chain changes)
+   kstat_t *kstat;               // cpu:<id>:sys kstat in collector's chain (valid until chain changes)
    bool hasPrevious;
-   uint_t previous[CPU_STATES];
-   uint_t previousContextSwitches;
-   uint_t previousInterrupts;
-   uint16_t history[HISTORY_SIZE][CPU_STATES];
-   uint64_t sums[3][CPU_STATES]; // sums of last 60, 300, and 900 history entries
+   uint64_t previous[CPU_TIME_COUNTERS];
+   uint64_t previousContextSwitches;
+   uint64_t previousInterrupts;
+   uint16_t history[HISTORY_SIZE][CPU_TIME_COUNTERS];
+   uint64_t sums[3][CPU_TIME_COUNTERS]; // sums of last 60, 300, and 900 history entries
 
    CpuUsageData(int _instance)
    {
@@ -70,9 +87,9 @@ struct CpuUsageData
 
       // Pre-fill history with 100% idle
       for(int i = 0; i < HISTORY_SIZE; i++)
-         history[i][CPU_IDLE] = FP_FULL_SCALE;
+         history[i][CPU_TIME_IDLE] = FP_FULL_SCALE;
       for(int k = 0; k < 3; k++)
-         sums[k][CPU_IDLE] = static_cast<uint64_t>(s_intervals[k]) * FP_FULL_SCALE;
+         sums[k][CPU_TIME_IDLE] = static_cast<uint64_t>(s_intervals[k]) * FP_FULL_SCALE;
    }
 
    /**
@@ -80,7 +97,7 @@ struct CpuUsageData
     */
    void addSample(int pos, const uint16_t *sample)
    {
-      for(int state = 0; state < CPU_STATES; state++)
+      for(int state = 0; state < CPU_TIME_COUNTERS; state++)
       {
          for(int k = 0; k < 3; k++)
          {
@@ -133,7 +150,7 @@ static void UpdateCpuList(kstat_ctl_t *kc)
    bool changed = false;
    for(kstat_t *kp = kc->kc_chain; kp != nullptr; kp = kp->ks_next)
    {
-      if (strcmp(kp->ks_module, "cpu_stat"))
+      if ((kp->ks_type != KSTAT_TYPE_NAMED) || strcmp(kp->ks_module, "cpu") || strcmp(kp->ks_name, "sys"))
          continue;
 
       CpuUsageData *cpu = nullptr;
@@ -170,6 +187,33 @@ static void UpdateCpuList(kstat_ctl_t *kc)
 }
 
 /**
+ * Read counter from named kstat
+ */
+static bool ReadCounter(kstat_t *kp, const char *name, uint64_t *value)
+{
+   const kstat_named_t *kn = static_cast<kstat_named_t*>(kstat_data_lookup(kp, const_cast<char*>(name)));
+   if (kn == nullptr)
+      return false;
+   switch(kn->data_type)
+   {
+      case KSTAT_DATA_UINT64:
+         *value = kn->value.ui64;
+         return true;
+      case KSTAT_DATA_INT64:
+         *value = static_cast<uint64_t>(kn->value.i64);
+         return true;
+      case KSTAT_DATA_UINT32:
+         *value = kn->value.ui32;
+         return true;
+      case KSTAT_DATA_INT32:
+         *value = static_cast<uint64_t>(kn->value.i32);
+         return true;
+      default:
+         return false;
+   }
+}
+
+/**
  * Read CPU times for all CPUs and update usage data
  */
 static void CollectUsage(kstat_ctl_t *kc)
@@ -187,25 +231,25 @@ static void CollectUsage(kstat_ctl_t *kc)
 
    LockGuard lockGuard(s_dataLock);
 
-   uint64_t totalDelta[CPU_STATES];
+   uint64_t totalDelta[CPU_TIME_COUNTERS];
    memset(totalDelta, 0, sizeof(totalDelta));
    uint64_t totalSum = 0;
-   uint32_t contextSwitches = 0, interrupts = 0;
+   uint64_t contextSwitches = 0, interrupts = 0;
 
-   uint16_t sample[CPU_STATES];
+   uint16_t sample[CPU_TIME_COUNTERS];
    for(int i = 0; i < s_cpus.size(); i++)
    {
       CpuUsageData *cpu = s_cpus.get(i);
 
       bool success = false;
-      uint_t curr[CPU_STATES], currContextSwitches = 0, currInterrupts = 0;
+      uint64_t curr[CPU_TIME_COUNTERS], currContextSwitches = 0, currInterrupts = 0;
       if ((cpu->kstat != nullptr) && (kstat_read(kc, cpu->kstat, nullptr) != -1))
       {
-         const cpu_sysinfo_t *si = &static_cast<cpu_stat_t*>(cpu->kstat->ks_data)->cpu_sysinfo;
-         memcpy(curr, si->cpu, sizeof(uint_t) * CPU_STATES);
-         currContextSwitches = si->pswitch;
-         currInterrupts = si->intr;
-         success = true;
+         success = ReadCounter(cpu->kstat, "pswitch", &currContextSwitches) && ReadCounter(cpu->kstat, "intr", &currInterrupts);
+         for(int counter = 0; success && (counter < CPU_TIME_COUNTERS); counter++)
+            success = ReadCounter(cpu->kstat, s_cpuTimeCounterNames[counter], &curr[counter]);
+         if (!success)
+            nxlog_debug_tag(DEBUG_TAG, 8, _T("CPUStatCollector: missing counters in kstat for CPU %d"), cpu->instance);
       }
       else
       {
@@ -213,24 +257,22 @@ static void CollectUsage(kstat_ctl_t *kc)
       }
 
       uint64_t sum = 0;
-      uint_t delta[CPU_STATES];
+      uint64_t delta[CPU_TIME_COUNTERS];
       if (success && cpu->hasPrevious)
       {
-         for(int state = 0; state < CPU_STATES; state++)
-         {
-            delta[state] = curr[state] - cpu->previous[state];
-            sum += delta[state];
-         }
+         for(int counter = 0; counter < CPU_TIME_COUNTERS; counter++)
+            delta[counter] = curr[counter] - cpu->previous[counter];
+         sum = delta[CPU_TIME_IDLE] + delta[CPU_TIME_USER] + delta[CPU_TIME_KERNEL];
          contextSwitches += currContextSwitches - cpu->previousContextSwitches;
          interrupts += currInterrupts - cpu->previousInterrupts;
       }
 
       if (sum > 0)
       {
-         for(int state = 0; state < CPU_STATES; state++)
+         for(int counter = 0; counter < CPU_TIME_COUNTERS; counter++)
          {
-            sample[state] = static_cast<uint16_t>(static_cast<uint64_t>(delta[state]) * FP_FULL_SCALE / sum);
-            totalDelta[state] += delta[state];
+            sample[counter] = static_cast<uint16_t>(std::min(delta[counter], sum) * FP_FULL_SCALE / sum);
+            totalDelta[counter] += delta[counter];
          }
          totalSum += sum;
       }
@@ -238,7 +280,7 @@ static void CollectUsage(kstat_ctl_t *kc)
       {
          // No data (CPU is offline or this is first reading) - count CPU as idle
          memset(sample, 0, sizeof(sample));
-         sample[CPU_IDLE] = FP_FULL_SCALE;
+         sample[CPU_TIME_IDLE] = FP_FULL_SCALE;
       }
       cpu->addSample(s_historyPos, sample);
 
@@ -257,17 +299,17 @@ static void CollectUsage(kstat_ctl_t *kc)
 
    if (totalSum > 0)
    {
-      for(int state = 0; state < CPU_STATES; state++)
-         sample[state] = static_cast<uint16_t>(totalDelta[state] * FP_FULL_SCALE / totalSum);
+      for(int counter = 0; counter < CPU_TIME_COUNTERS; counter++)
+         sample[counter] = static_cast<uint16_t>(std::min(totalDelta[counter], totalSum) * FP_FULL_SCALE / totalSum);
    }
    else
    {
       memset(sample, 0, sizeof(sample));
-      sample[CPU_IDLE] = FP_FULL_SCALE;
+      sample[CPU_TIME_IDLE] = FP_FULL_SCALE;
    }
    s_total->addSample(s_historyPos, sample);
-   s_contextSwitches = contextSwitches;
-   s_interrupts = interrupts;
+   s_contextSwitches = static_cast<uint32_t>(contextSwitches);
+   s_interrupts = static_cast<uint32_t>(interrupts);
 
    s_historyPos++;
    if (s_historyPos == HISTORY_SIZE)
@@ -355,25 +397,28 @@ LONG H_CPUUsage(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
          return SYSINFO_RC_UNSUPPORTED;
    }
 
-   int state;
+   int counter;
    bool invert = false;
    switch(arg[2])
    {
       case 'I':
-         state = CPU_IDLE;
+         counter = CPU_TIME_IDLE;
+         break;
+      case 'Q':
+         counter = CPU_TIME_INTERRUPT;
          break;
       case 'S':
-         state = CPU_KERNEL;
+         counter = CPU_TIME_KERNEL;
          break;
       case 'T':
-         state = CPU_IDLE;
+         counter = CPU_TIME_IDLE;
          invert = true;
          break;
       case 'U':
-         state = CPU_USER;
+         counter = CPU_TIME_USER;
          break;
       case 'W':
-         state = CPU_WAIT;
+         counter = -1;  // Solaris does not account I/O wait time since Solaris 10
          break;
       default:
          return SYSINFO_RC_UNSUPPORTED;
@@ -409,7 +454,7 @@ LONG H_CPUUsage(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
       }
       if (data == nullptr)
          return (instance == -1) ? SYSINFO_RC_ERROR : SYSINFO_RC_NO_SUCH_INSTANCE;
-      usage = data->getAverage(interval, state);
+      usage = (counter != -1) ? data->getAverage(interval, counter) : 0;
    }
 
    if (invert)

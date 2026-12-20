@@ -655,6 +655,11 @@ LONG H_OSInfo(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCommSess
             return SYSINFO_RC_UNSUPPORTED;
          ret_mbstring(value, buffer);
          break;
+      case 'T': // ProductType
+         if (!ReadOSReleaseValue("VARIANT", buffer, sizeof(buffer)))
+            return SYSINFO_RC_UNSUPPORTED;
+         ret_mbstring(value, buffer);
+         break;
       default:
          return SYSINFO_RC_UNSUPPORTED;
    }

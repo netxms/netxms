@@ -59,6 +59,7 @@ uint32_t H_UninstallProduct(const shared_ptr<ActionExecutionContext>& context);
 LONG H_NetworkAdaptersTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_StorageDevicesTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCommSession *session);
 #ifdef __sparc
+LONG H_CpuCacheSize(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_BIOSInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_MachineId(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_MemoryDevicesList(const TCHAR *cmd, const TCHAR *arg, StringList *value, AbstractCommSession *session);
@@ -368,6 +369,9 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 
    { _T("System.ConnectedUsers"), H_ConnectedUsers, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_CONNECTEDUSERS },
 
+#ifdef __sparc
+   { _T("System.CPU.CacheSize(*)"), H_CpuCacheSize, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_CPU_CACHE_SIZE },
+#endif
    { _T("System.CPU.ContextSwitches"), H_CpuEventRate, _T("C"), DCI_DT_UINT, DCIDESC_SYSTEM_CPU_CONTEXT_SWITCHES },
    { _T("System.CPU.CoreId(*)"), H_CpuInfo, _T("C"), DCI_DT_INT, DCIDESC_SYSTEM_CPU_CORE_ID },
    { _T("System.CPU.Count"), H_CPUCount, nullptr, DCI_DT_UINT, DCIDESC_SYSTEM_CPU_COUNT },
@@ -399,6 +403,13 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
    { _T("System.CPU.Usage15.Idle(*)"), H_CPUUsage, _T("C2I"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE15_IDLE_EX },
 
    /* CPU usage - iowait */
+   { _T("System.CPU.Usage.Irq"), H_CPUUsage, _T("T0Q"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE_IRQ },
+   { _T("System.CPU.Usage5.Irq"), H_CPUUsage, _T("T1Q"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE5_IRQ },
+   { _T("System.CPU.Usage15.Irq"), H_CPUUsage, _T("T2Q"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE15_IRQ },
+   { _T("System.CPU.Usage.Irq(*)"), H_CPUUsage, _T("C0Q"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE_IRQ_EX },
+   { _T("System.CPU.Usage5.Irq(*)"), H_CPUUsage, _T("C1Q"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE5_IRQ_EX },
+   { _T("System.CPU.Usage15.Irq(*)"), H_CPUUsage, _T("C2Q"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE15_IRQ_EX },
+
    { _T("System.CPU.Usage.IoWait"), H_CPUUsage, _T("T0W"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE_IOWAIT },
    { _T("System.CPU.Usage5.IoWait"), H_CPUUsage, _T("T1W"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE5_IOWAIT },
    { _T("System.CPU.Usage15.IoWait"), H_CPUUsage, _T("T2W"), DCI_DT_FLOAT, DCIDESC_SYSTEM_CPU_USAGE15_IOWAIT },
@@ -493,6 +504,7 @@ static NETXMS_SUBAGENT_PARAM m_parameters[] =
 
    { _T("System.OS.Build"), H_OSInfo, _T("B"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_BUILD },
    { _T("System.OS.ProductName"), H_OSInfo, _T("N"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_PRODUCT_NAME },
+   { _T("System.OS.ProductType"), H_OSInfo, _T("T"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_PRODUCT_TYPE },
    { _T("System.OS.Version"), H_OSInfo, _T("V"), DCI_DT_STRING, DCIDESC_SYSTEM_OS_VERSION },
 
    { _T("System.ProcessCount"), H_SysProcCount, nullptr, DCI_DT_INT, DCIDESC_SYSTEM_PROCESSCOUNT },

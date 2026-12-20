@@ -683,27 +683,89 @@ static int MemoryBankCallback(picl_nodehdl_t bank, void *context)
 }
 
 /**
- * Read memory modules from PICL
+ * Walk all PICL nodes of given class
  */
-static bool ReadMemoryModules(StructArray<MemoryModule> *modules)
+static bool WalkPICLTree(const char *className, void *context, int (*callback)(picl_nodehdl_t, void*))
 {
    LockGuard lockGuard(s_piclLock);
    int rc = picl_initialize();
    if (rc != PICL_SUCCESS)
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMemoryModules: picl_initialize failed (%hs)"), picl_strerror(rc));
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("WalkPICLTree(%hs): picl_initialize failed (%hs)"), className, picl_strerror(rc));
       return false;
    }
 
    picl_nodehdl_t root;
    rc = picl_get_root(&root);
    if (rc == PICL_SUCCESS)
-      rc = picl_walk_tree_by_class(root, "memory-bank", modules, MemoryBankCallback);
+      rc = picl_walk_tree_by_class(root, const_cast<char*>(className), context, callback);
    if (rc != PICL_SUCCESS)
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("ReadMemoryModules: PICL tree walk failed (%hs)"), picl_strerror(rc));
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("WalkPICLTree(%hs): PICL tree walk failed (%hs)"), className, picl_strerror(rc));
 
    picl_shutdown();
    return rc == PICL_SUCCESS;
+}
+
+/**
+ * Read memory modules from PICL
+ */
+static bool ReadMemoryModules(StructArray<MemoryModule> *modules)
+{
+   return WalkPICLTree("memory-bank", modules, MemoryBankCallback);
+}
+
+/**
+ * CPU cache size query
+ */
+struct CpuCacheSizeQuery
+{
+   uint64_t cpuId;
+   uint64_t size;
+   bool found;
+};
+
+/**
+ * Callback for CPU walk. Size of last level cache is reported (same as "cache size" in /proc/cpuinfo on Linux).
+ */
+static int CpuCacheSizeCallback(picl_nodehdl_t node, void *context)
+{
+   auto query = static_cast<CpuCacheSizeQuery*>(context);
+   uint64_t id;
+   if (!ReadPICLInteger(node, "ID", &id) || (id != query->cpuId))
+      return PICL_WALK_CONTINUE;
+
+   query->found = true;
+   static const char *properties[] = { "l3-cache-size", "l2-cache-size", "l1-dcache-size" };
+   for(const char *p : properties)
+      if (ReadPICLInteger(node, p, &query->size))
+         break;
+   return PICL_WALK_TERMINATE;
+}
+
+/**
+ * Handler for System.CPU.CacheSize(*) (in kilobytes)
+ */
+LONG H_CpuCacheSize(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   char buffer[32] = "";
+   AgentGetParameterArgA(param, 1, buffer, sizeof(buffer));
+   char *eptr;
+   long instance = strtol(buffer, &eptr, 10);
+   if ((buffer[0] == 0) || (*eptr != 0) || (instance < 0))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   CpuCacheSizeQuery query;
+   query.cpuId = static_cast<uint64_t>(instance);
+   query.size = 0;
+   query.found = false;
+   if (!WalkPICLTree("cpu", &query, CpuCacheSizeCallback))
+      return SYSINFO_RC_ERROR;
+   if (!query.found)
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
+   if (query.size == 0)
+      return SYSINFO_RC_UNSUPPORTED;
+   ret_uint(value, static_cast<uint32_t>(query.size / 1024));
+   return SYSINFO_RC_SUCCESS;
 }
 
 /**
