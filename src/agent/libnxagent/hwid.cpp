@@ -450,8 +450,9 @@ bool LIBNXAGENT_EXPORTABLE GetSystemHardwareId(BYTE *hwid)
    SHA1_STATE ctx;
    SHA1Init(&ctx);
 
-   // Add CPU vendor to the hash if possible
-#if HAVE_GET_CPUID
+   // Add CPU vendor to the hash if possible. Not on Solaris: agents built there with
+   // Oracle Developer Studio had no __get_cpuid, so adding it now would change hardware ID.
+#if HAVE_GET_CPUID && !defined(__sun)
    unsigned int data[4];
    if (__get_cpuid(0, &data[0], &data[1], &data[2], &data[3]) == 1)
    {
