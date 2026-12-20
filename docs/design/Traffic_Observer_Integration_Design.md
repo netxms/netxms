@@ -334,7 +334,7 @@ component id `TRAFFIC` (consumed by the client via
 | `POINT_L7` | per-point L7 breakdown |
 | `POINT_TOP_TALKERS` | per-point top talkers |
 | `POINT_DSCP` | per-point DSCP breakdown |
-| `HISTORICAL_TIMESERIES` | continuous historical polling path (ntopng Pro/ClickHouse) |
+| `HISTORICAL_TIMESERIES` | connector serves metric history through `GetTimeseries` (§17.2) |
 | `SYNC_HOST_ALIASES` | push of host aliases supported |
 | `HOST_SET_AUTHORITATIVE` | `GetActiveHosts` returns the complete active host set (live table with idle age-out), not a top-N approximation from a query/store-based backend |
 
@@ -355,8 +355,8 @@ hides features accordingly.
 
 Set reported for ntopng (validated on Community 6.7): `HOST_L7`, `HOST_PEERS`,
 `POINT_L7`, `POINT_TOP_TALKERS`, `POINT_DSCP`, `SYNC_HOST_ALIASES`,
-`HOST_SET_AUTHORITATIVE`. Not reported: `HISTORICAL_TIMESERIES` (Pro-only,
-unvalidated).
+`HOST_SET_AUTHORITATIVE`. `HISTORICAL_TIMESERIES` is reported once `GetTimeseries` is
+implemented (§17.2; `ts.lua` validated on Community 7.1 with the RRD driver).
 
 ### 4.4 ntopng connector module
 
@@ -587,8 +587,8 @@ points.
   driven by host-record retention (`TrafficObserver.HostRetentionTime`, default 7 days,
   housekeeper) plus the DCI instance grace period, never by single-poll absence.
 - The Pro-only historical-timeseries polling path from the draft (continuous data,
-  no presence ambiguity) is deferred; it would appear later as an alternative serving
-  path behind `HISTORICAL_TIMESERIES` without changing DCI configuration.
+  no presence ambiguity) is deferred. History for charts comes from ntopng timeseries
+  through `GetTimeseries` (§17.2); DCI collection is unaffected by it.
 
 ## 7. Config Sync (NetXMS → analyzer)
 
@@ -672,7 +672,10 @@ matching DCIs exist:
    operator-facing surface.
 
 Deliberately out of scope (unchanged from draft): flow-level drill-down / traffic
-explorer — that stays in ntopng.
+explorer — that stays in ntopng. The conversation map (§17.5) shows live host-to-host
+conversations of one node, not individual flows.
+
+Charts, history sources and the conversation map are designed in §17.
 
 ### 8.2 Registration
 
@@ -836,7 +839,7 @@ Carried over from the draft where still relevant, with mitigations now concrete:
 
 - Per-observer matching policy refinements (management-IP-only, interface role filters).
 - User-declared aggregation roles across observation points (v2+ per the draft).
-- Historical-timeseries serving path behind `HISTORICAL_TIMESERIES`.
+- Historical-timeseries serving path — designed in §17.2.
 - Dedicated WebAPI traffic endpoints.
 - Second connector (candidates if ever needed: Akvorado, ElastiFlow, Kentik, Flowmon —
   or a future NetXMS-native flow collector, which would slot in as just another
@@ -947,3 +950,203 @@ Carried over from the draft where still relevant, with mitigations now concrete:
      already have a `pfShutdown` hook (the ntopng module clears its caches there).
    - Known follow-up: multi-version/Pro-edition integration testing still blocked
      on instance availability (open Phase 1 exit criterion).
+7. **Phases 6 and 7 — visualization:** charts, history, conversation map and point
+   template; see §17.9.
+
+## 17. Visualization and Conversation Map
+
+**Status:** design agreed 2026-12-20, not implemented. Extends §8 (views) and replaces
+the "historical-timeseries serving path" open item of §15.
+
+### 17.1 Goals and scope
+
+Two goals:
+
+1. **Charts in the existing traffic views** — the observation point view and the node
+   "Traffic" tab gain current-value charts and time-range charts next to the live
+   tables they already have.
+2. **Conversation map** — a per-node ego map of who the node talks to right now, with
+   matched peers drawn as NetXMS objects. Neither ntopng (no topology) nor NetXMS (no
+   flow data) can draw it alone.
+
+Considered and rejected or deferred:
+
+| Idea | Decision |
+|---|---|
+| Server-side in-memory ring buffer for zero-setup point history | Rejected — new server state that only yields short history; ntopng timeseries cover the zero-setup case |
+| Automatic per-host DCIs (instance discovery over host × application) | Rejected — thousands of DCIs of mostly no interest; per-node DCIs stay opt-in (§6.4) |
+| Point-level conversation map (all host pairs seen at one point) | Deferred — needs an interface-level host-pair endpoint; calling `Peers` once per host is O(hosts). Not validated in ntopng Community |
+| Conversations laid over the L2/IP topology | Rejected — needs host-to-host path resolution through the topology, fragile, and interface counters already show physical link load |
+| Top application as conversation edge label | Deferred — `aggregated_live_flows.lua` does not return the application per peer |
+
+### 17.2 History sources
+
+Every time-range chart resolves its data in this order:
+
+1. **ntopng timeseries** through the connector (below), when the observer reports
+   `HISTORICAL_TIMESERIES` and the backend returns a series for the query.
+2. **DCI history** — a DCI on the point (point metrics, e.g. `ThroughputIn`) or on the
+   node (`Host.<Metric>(<pointId>:<hostKey>)`), found by metric name.
+3. **Hint** — no history available; the chart area says why (for hosts: enable host
+   timeseries in ntopng).
+
+**`HISTORICAL_TIMESERIES` is redefined** from "continuous historical polling path (Pro /
+ClickHouse)" to "the connector serves history through `GetTimeseries`". The bit was
+never reported by any connector, so nothing changes for existing installations. A
+Pro/ClickHouse flow-history path, if ever needed, gets its own bit.
+
+New optional connector entry point:
+
+```cpp
+// Fills series with history of the given metric in [from, to]; hostKey is nullptr for point-level metrics.
+// maxPoints is a hint for backend-side downsampling.
+TrafficConnectorStatus (*GetTimeseries)(const char *pointId, const char *hostKey, const wchar_t *metric,
+      time_t from, time_t to, uint32_t maxPoints, StructArray<TrafficTimeseriesPoint> *series, json_t *credentials);
+```
+
+The console fetches it through a new `CMD_QUERY_TRAFFIC_DATA` query type
+(`TRAFFIC_QUERY_TIMESERIES`: object id, host key, metric, time range, point count),
+answered with a two-column table (timestamp, value), with read access checked on the
+point or on the node that owns the host record. The point-in-time contract of
+`CMD_QUERY_TABLE` stays unchanged.
+
+**ntopng mapping** — validated 2026-12-20 against ntopng 7.1 Community, RRD driver:
+
+| NetXMS metric | `ts_schema` | `ts_query` | Notes |
+|---|---|---|---|
+| `ThroughputIn` / `ThroughputOut` | `iface:traffic_rxtx` | `ifid:N` | series `bytes_rcvd` / `bytes_sent`, 60 s step |
+| `ActiveHosts` | `iface:hosts` | `ifid:N` | |
+| `ActiveFlows` | `iface:flows` | `ifid:N` | |
+| application history (point) | `iface:ndpi` | `ifid:N,protocol:<name>` | application name as in `L7Breakdown` |
+| `Host.Throughput` / sent / received | `host:traffic` | `ifid:N,host:<ip>` | 300 s step; **local hosts only** by ntopng default; nothing for remote hosts |
+| application history (host) | `host:ndpi` | `ifid:N,host:<ip>,protocol:<name>` | empty by default; needs per-host nDPI timeseries enabled in ntopng |
+
+Endpoint: `GET /lua/rest/v2/get/timeseries/ts.lua?ts_schema=&ts_query=&epoch_begin=&epoch_end=&limit=`.
+The answer is `{metadata: {epoch_begin, epoch_step, num_point}, series: [{id, data[], statistics}]}`;
+timestamps are implicit (`epoch_begin + i * epoch_step`). Values are **per-second rates
+in bytes** — the connector multiplies by 8 for bps metrics. Without `limit` ntopng
+downsamples any range to about 60 points; the connector passes `maxPoints` as `limit`.
+The capability is set when a probe of `ts.lua` for `iface:traffic` on the first
+discovered interface returns the envelope with `rc = 0`.
+
+Not yet checked: the `ts.lua` series names for drops and TCP retransmits, the behaviour
+of the InfluxDB and ClickHouse drivers (the answer format is expected to be the same),
+and the host key form ntopng expects for a VLAN other than 0.
+
+### 17.3 Point template
+
+- **Contents:** the scalar point metrics (`ThroughputIn/Out`, `ActiveHosts`,
+  `ActiveFlows`, `Drops`, `TcpRetransmits`) plus one `L7Breakdown(20)` table DCI. No
+  instance discovery; about 10 DCIs per point regardless of traffic.
+- **`L7Breakdown(N)`:** new argument form of the point metric returning the top N rows by
+  bytes plus one `Other` row with the sum of the rest. Plain `L7Breakdown` keeps
+  returning the full table (live views use it). Per-application history from the table
+  DCI is read with the existing `getCollectedTableData(dci, instance, column)` — an
+  application has gaps while it is outside the top N, which is acceptable for "what was
+  big at 14:00".
+- **Delivery:** shipped as `contrib/templates/traffic_observation_point.json` with
+  auto-bind enabled and the filter `return $object.inScope;`. The administrator imports
+  it; the server never creates it. Decision #3 in §1 (no automatic DCI creation by the
+  server) stands.
+- **Binding:** observation points have no poll of their own and never call
+  `applyTemplates()`. The observer's configuration poll calls it for each point it owns,
+  after point reconciliation.
+
+### 17.4 Peer resolution and point-scoped peers query
+
+The `Peers` host table today gives the ntopng label in `PEER` (after alias sync often
+the NetXMS node name), with no IP, host key or node link. Changes:
+
+- New columns `PEER_KEY` (`ip@vlan`) and `IP`, filled by the connector.
+- New columns `NODE_ID` and `NODE`, filled by the core from `observation_point_hosts` of
+  the same point — the same lookup that annotates the active host list. The connector
+  stays unaware of nodes.
+- New `CMD_QUERY_TRAFFIC_DATA` query type `TRAFFIC_QUERY_HOST_PEERS` (point id + host
+  key), read access checked on the point. It returns the same table and works for hosts
+  without a node, which the node-scoped `Host.Peers` DCI path (`VerifyHostRecord`)
+  cannot serve. The conversation map uses it for every hop.
+
+Direction semantics (validated): `aggregation_criteria=client` returns the hosts that are
+clients of the queried host, `server` returns the hosts it is a client of. `ROLE`
+therefore gives the edge direction: `client` = peer → host, `server` = host → peer.
+
+### 17.5 Conversation map view
+
+- **Opening:** new ad-hoc map view "Traffic conversations", from the node object menu
+  (shown for observed nodes) and from a toolbar button in the node "Traffic" tab.
+  Separate view, like the L2/IP topology maps; the page is built in the console.
+- **One point at a time:** a node seen at several points would have its flows counted
+  once per point if the views were merged. The map opens on the point where the centre
+  node has the most traffic; a toolbar selector switches points. Expansion stays within
+  the selected point, because a host key is valid only there.
+- **Elements:**
+  - Matched peers are ordinary `NetworkMapObject` elements (status colour, menu,
+    double-click opens the node).
+  - Unmatched peers are a new console-only "traffic host" element: host icon, ntopng
+    label or IP, VLAN when not 0. Never saved; no server-side map element type.
+  - Peers beyond the top 10 per hop (by bytes) fold into one "N other hosts" element,
+    which expands to list them all.
+- **Edges:** existing `NetworkMapLink` with `LinkConfig.width` from 1 to 8 px on a
+  logarithmic scale of bytes, label with bytes and flows, arrow from client to server.
+  A pair talking in both directions gets two arrows.
+- **Expansion:** double-click on a traffic host or "Show peers" on any host adds its
+  peers around it; collapse removes the peers only that host brought in. The map
+  refuses expansion past about 150 elements, with a message.
+- **Refresh:** every 30 s by default; re-queries every expanded host, updates widths,
+  adds and removes edges, and keeps element positions.
+- **Layout:** the existing spring layout of ad-hoc maps. A radial layout (centre node in
+  the middle, each expansion a ring segment) is built only if the spring layout proves
+  unreadable.
+- **Data is live flows:** the map shows conversations active now, not over a time window.
+
+### 17.6 Observation point view
+
+The existing tables stay; charts go above and beside them.
+
+- Stat header: current throughput in/out, hosts, flows, drops, retransmits (already
+  there).
+- Throughput chart with a time range selector (1 h / 24 h / 7 d), source order per §17.2.
+- L7: bar chart of the current breakdown next to the table. Selecting an application
+  plots its history: `iface:ndpi` from ntopng, else the `L7Breakdown(N)` table DCI cell,
+  else the hint.
+- Top talkers: bar chart of current values, rows linked to matched nodes.
+
+### 17.7 Node "Traffic" tab
+
+The host record list stays on top; the selected record (one host at one point) drives
+all panels.
+
+- Stat line: throughput, bytes sent/received, active flows, retransmits, engaged alerts.
+  Throughput needs the new host metric `Host.Throughput`, served from `thpt.bps` of the
+  cached bulk `host/active.lua` data — no extra backend call.
+- Throughput chart: `host:traffic` from ntopng (local hosts), else a per-node DCI, else
+  the hint "enable host timeseries in ntopng". No "collect for this node" action.
+- L7: pie chart of the current breakdown next to the table; application history only
+  when ntopng keeps per-host nDPI timeseries.
+- Peers: `NODE` column with double-click to the node; "Conversation map" button opens
+  §17.5 centred on this node at the selected record's point.
+
+### 17.8 Other layers
+
+- **NXSL:** nothing new.
+- **WebAPI:** the point-scoped peers query and the timeseries query are the natural first
+  dedicated traffic endpoints (§13); still deferred until a consumer needs them.
+- **AI tools:** the traffic tools read the `Peers` table and get node-resolved peers from
+  §17.4 without changes.
+- **Translations:** new console strings go through the usual PO update.
+
+### 17.9 Phasing and testing
+
+1. **Phase 6 — live charts, history and conversation map:** §17.4 (peer columns and
+   point-scoped query), `Host.Throughput`, `L7Breakdown(N)`, `GetTimeseries` with the
+   ntopng mapping and capability probe, `TRAFFIC_QUERY_TIMESERIES`, point view and node
+   tab charts with the §17.2 source order, conversation map view.
+2. **Phase 7 — point template:** `applyTemplates()` for points from the observer
+   configuration poll, `contrib/templates/traffic_observation_point.json`, admin guide
+   section on importing it.
+
+Testing runs against the dev server's ntopng 7.1 Community observer (two points, about
+14 active hosts, 7 matched to nodes). That covers conversations, matched and unmatched
+peers, all timeseries schemas above and the template binding. It does **not** exercise
+the "N other hosts" folding or the 150-element cap; those need a busier point or a test
+with lowered limits. Console views are checked on Xvfb with the desktop client.
