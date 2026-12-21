@@ -22,6 +22,7 @@
 #include "nxcore.h"
 #include <asset_management.h>
 #include <netxms_maps.h>
+#include <nxbacnet.h>
 
 /**
  * Get symbolic name of sensor device class
@@ -42,6 +43,7 @@ Sensor::Sensor() : super(Pollable::STATUS | Pollable::CONFIGURATION)
    m_gatewayNodeId = 0;
 	m_deviceClass = SENSOR_OTHER;
 	m_modbusUnitId = 255;
+   m_bacnetDeviceInstance = BACNET_WILDCARD_INSTANCE;
 	m_capabilities = 0;
    m_status = STATUS_NORMAL;
 }
@@ -61,6 +63,9 @@ Sensor::Sensor(const wchar_t *name, const NXCPMessage& request) : super(name, Po
 	m_deviceAddress = request.getFieldAsSharedString(VID_DEVICE_ADDRESS);
 	m_gatewayNodeId = request.getFieldAsUInt32(VID_GATEWAY_NODE);
    m_modbusUnitId = request.getFieldAsUInt16(VID_MODBUS_UNIT_ID);
+   m_bacnetDeviceInstance = request.isFieldExist(VID_BACNET_DEVICE_INSTANCE) ? request.getFieldAsUInt32(VID_BACNET_DEVICE_INSTANCE) : BACNET_WILDCARD_INSTANCE;
+   if (m_bacnetDeviceInstance > BACNET_WILDCARD_INSTANCE)
+      m_bacnetDeviceInstance = BACNET_WILDCARD_INSTANCE;
    m_capabilities = 0;
    m_status = STATUS_NORMAL;
 }
@@ -80,6 +85,9 @@ Sensor::Sensor(const wchar_t *name, json_t *json) : super(name, Pollable::STATUS
    m_deviceAddress = json_object_get_string(json, "deviceAddress", L"");
    m_gatewayNodeId = json_object_get_uint32(json, "gatewayNode");
    m_modbusUnitId = static_cast<uint16_t>(json_object_get_uint32(json_object_get(json, "modbus"), "unitId", 255));
+   m_bacnetDeviceInstance = json_object_get_uint32(json_object_get(json, "bacnet"), "deviceInstance", BACNET_WILDCARD_INSTANCE);
+   if (m_bacnetDeviceInstance > BACNET_WILDCARD_INSTANCE)
+      m_bacnetDeviceInstance = BACNET_WILDCARD_INSTANCE;
    m_capabilities = 0;
    m_status = STATUS_NORMAL;
 }
@@ -87,11 +95,12 @@ Sensor::Sensor(const wchar_t *name, json_t *json) : super(name, Pollable::STATUS
 /**
  * Constructor for creating sensor object from scratch
  */
-Sensor::Sensor(const wchar_t *name, SensorDeviceClass deviceClass, uint32_t gatewayNodeId, uint16_t modbusUnitId) : super(name, Pollable::STATUS | Pollable::CONFIGURATION)
+Sensor::Sensor(const wchar_t *name, SensorDeviceClass deviceClass, uint32_t gatewayNodeId, uint16_t modbusUnitId, uint32_t bacnetDeviceInstance) : super(name, Pollable::STATUS | Pollable::CONFIGURATION)
 {
    m_gatewayNodeId = gatewayNodeId;
    m_deviceClass = deviceClass;
    m_modbusUnitId = modbusUnitId;
+   m_bacnetDeviceInstance = std::min(bacnetDeviceInstance, static_cast<uint32_t>(BACNET_WILDCARD_INSTANCE));
    m_capabilities = 0;
    m_status = STATUS_NORMAL;
 }
@@ -119,7 +128,7 @@ bool Sensor::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *prepared
          m_runtimeFlags |= ODF_CONFIGURATION_POLL_PASSED;
    }
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT mac_address,device_class,vendor,model,serial_number,device_address,modbus_unit_id,gateway_node,capabilities FROM sensors WHERE id=?"));
+   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT mac_address,device_class,vendor,model,serial_number,device_address,modbus_unit_id,gateway_node,capabilities,bacnet_device_instance FROM sensors WHERE id=?"));
    if (hStmt == nullptr)
       return false;
 
@@ -140,6 +149,7 @@ bool Sensor::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *prepared
    m_modbusUnitId = static_cast<uint16_t>(DBGetFieldULong(hResult, 0, 6));
    m_gatewayNodeId = DBGetFieldULong(hResult, 0, 7);
    m_capabilities = DBGetFieldULong(hResult, 0, 8);
+   m_bacnetDeviceInstance = DBGetFieldULong(hResult, 0, 9);
    DBFreeResult(hResult);
 
    // Load DCI and access list
@@ -163,7 +173,7 @@ bool Sensor::saveToDatabase(DB_HANDLE hdb)
    if (success && (m_modified & MODIFY_SENSOR_PROPERTIES))
    {
       static const TCHAR *columns[] = {
-         _T("mac_address"), _T("device_class"), _T("vendor"), _T("model"), _T("serial_number"), _T("device_address"), _T("modbus_unit_id"), _T("gateway_node"), _T("capabilities"), nullptr
+         _T("mac_address"), _T("device_class"), _T("vendor"), _T("model"), _T("serial_number"), _T("device_address"), _T("modbus_unit_id"), _T("gateway_node"), _T("capabilities"), _T("bacnet_device_instance"), nullptr
       };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("sensors"), _T("id"), m_id, columns);
       if (hStmt != nullptr)
@@ -178,7 +188,8 @@ bool Sensor::saveToDatabase(DB_HANDLE hdb)
          DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, static_cast<int32_t>(m_modbusUnitId));
          DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, m_gatewayNodeId);
          DBBind(hStmt, 9, DB_SQLTYPE_INTEGER, m_capabilities);
-         DBBind(hStmt, 10, DB_SQLTYPE_INTEGER, m_id);
+         DBBind(hStmt, 10, DB_SQLTYPE_INTEGER, m_bacnetDeviceInstance);
+         DBBind(hStmt, 11, DB_SQLTYPE_INTEGER, m_id);
          unlockProperties();
 
          success = DBExecute(hStmt);
@@ -229,6 +240,10 @@ json_t *Sensor::toJson(uint32_t flags)
    json_t *modbus = json_object();
    json_object_set_new(modbus, "unitId", json_integer(m_modbusUnitId));
    json_object_set_new(root, "modbus", modbus);
+   json_t *bacnet = json_object();
+   if (m_bacnetDeviceInstance != BACNET_WILDCARD_INSTANCE)
+      json_object_set_new(bacnet, "deviceInstance", json_integer(m_bacnetDeviceInstance));
+   json_object_set_new(root, "bacnet", bacnet);
    json_object_set_new(root, "capabilityFlags", json_integer(m_capabilities));
    unlockProperties();
 
@@ -249,6 +264,7 @@ void Sensor::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
 	msg->setField(VID_DEVICE_ADDRESS, CHECK_NULL_EX(m_deviceAddress));
 	msg->setField(VID_GATEWAY_NODE, m_gatewayNodeId);
    msg->setField(VID_MODBUS_UNIT_ID, m_modbusUnitId);
+   msg->setField(VID_BACNET_DEVICE_INSTANCE, m_bacnetDeviceInstance);
    msg->setField(VID_CAPABILITIES, m_capabilities);
 }
 
@@ -273,12 +289,19 @@ uint32_t Sensor::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession
       m_gatewayNodeId = msg.getFieldAsUInt32(VID_GATEWAY_NODE);
    if (msg.isFieldExist(VID_MODBUS_UNIT_ID))
       m_modbusUnitId = msg.getFieldAsUInt16(VID_MODBUS_UNIT_ID);
+   if (msg.isFieldExist(VID_BACNET_DEVICE_INSTANCE))
+   {
+      uint32_t instance = msg.getFieldAsUInt32(VID_BACNET_DEVICE_INSTANCE);
+      if (instance > BACNET_WILDCARD_INSTANCE)
+         return RCC_INVALID_ARGUMENT;
+      m_bacnetDeviceInstance = instance;
+   }
 
    return super::modifyFromMessageInternal(msg, session);
 }
 
 /**
- * Modify object from JSON document (WebAPI path). Handles the "modbus" property group;
+ * Modify object from JSON document (WebAPI path). Handles the "modbus" and "bacnet" property groups;
  * all other fields are delegated to the base class. Runs under the property lock.
  */
 uint32_t Sensor::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
@@ -292,6 +315,28 @@ uint32_t Sensor::modifyFromJSONInternal(json_t *json, GenericClientSession *sess
       if ((unitId < 0) || (unitId > 255))
          return RCC_INVALID_ARGUMENT;
       m_modbusUnitId = static_cast<uint16_t>(unitId);
+   }
+
+   json_t *bacnet = json_object_get(json, "bacnet");
+   if (bacnet != nullptr)
+   {
+      if (!json_is_object(bacnet))
+         return RCC_INVALID_ARGUMENT;
+      json_t *instanceValue = json_object_get(bacnet, "deviceInstance");
+      if (instanceValue != nullptr)
+      {
+         // null removes device instance
+         int64_t instance = BACNET_WILDCARD_INSTANCE;
+         if (!json_is_null(instanceValue))
+         {
+            if (!json_is_integer(instanceValue))
+               return RCC_INVALID_ARGUMENT;
+            instance = json_integer_value(instanceValue);
+            if ((instance < 0) || (instance > BACNET_WILDCARD_INSTANCE))
+               return RCC_INVALID_ARGUMENT;
+         }
+         m_bacnetDeviceInstance = static_cast<uint32_t>(instance);
+      }
    }
 
    return super::modifyFromJSONInternal(json, session);
@@ -309,15 +354,16 @@ void Sensor::calculateCompoundStatus(bool forcedRecalc)
 }
 
 /**
- * Get effective source node for given data collection object. Modbus DCOs are collected by the sensor itself
- * (through its gateway node, with the sensor's unit ID), all other external sources by the gateway node.
+ * Get effective source node for given data collection object. Modbus and BACnet DCOs are collected by the sensor
+ * itself (through its gateway node, with the sensor's unit ID or device instance), all other external sources by
+ * the gateway node.
  */
 uint32_t Sensor::getEffectiveSourceNode(DCObject *dco)
 {
    if (dco->getSourceNode() != 0)
       return dco->getSourceNode();
    int source = dco->getDataSource();
-   if ((source != DS_INTERNAL) && (source != DS_PUSH_AGENT) && (source != DS_OTLP) && (source != DS_COMPUTED) && (source != DS_SCRIPT) && (source != DS_MODBUS))
+   if ((source != DS_INTERNAL) && (source != DS_PUSH_AGENT) && (source != DS_OTLP) && (source != DS_COMPUTED) && (source != DS_SCRIPT) && (source != DS_MODBUS) && (source != DS_BACNET))
       return m_gatewayNodeId;
    return 0;
 }
@@ -451,6 +497,144 @@ DataCollectionError Sensor::getMetricFromModbus(const TCHAR *metric, TCHAR *buff
 }
 
 /**
+ * Read BACnet property of sensor's device through gateway node. Reference without device prefix refers to
+ * sensor's device. Returns DCE_COMM_ERROR only if device, gateway or proxy did not respond.
+ */
+DataCollectionError Sensor::readBACnetProperty(const wchar_t *reference, wchar_t *buffer, size_t size)
+{
+   uint32_t instance = m_bacnetDeviceInstance;
+   if (instance == BACNET_WILDCARD_INSTANCE)
+      return DCE_NOT_SUPPORTED;
+
+   shared_ptr<Node> gatewayNode = static_pointer_cast<Node>(FindObjectById(m_gatewayNodeId, OBJECT_NODE));
+   if (gatewayNode == nullptr)
+      return DCE_COMM_ERROR;
+   if (gatewayNode->getFlags() & NF_DISABLE_BACNET)
+      return DCE_NOT_SUPPORTED;
+
+   uint32_t device = BACNET_WILDCARD_INSTANCE;
+   BACnetObjectId object;
+   uint32_t property, index;
+   if (!BACnetParsePropertyReference(reference, &device, &object, &property, &index))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 6, L"Sensor(%s)->readBACnetProperty(%s): invalid property reference", m_name, reference);
+      return DCE_NOT_SUPPORTED;
+   }
+
+   if (device != BACNET_WILDCARD_INSTANCE)
+      return gatewayNode->readBACnetProperty(reference, buffer, size);
+
+   StringBuffer deviceReference;
+   deviceReference.append(instance);
+   deviceReference.append(L':');
+   deviceReference.append(reference);
+   return gatewayNode->readBACnetProperty(deviceReference, buffer, size);
+}
+
+/**
+ * Get metric value via BACnet. Metric is a property reference in form [device:]object-type:instance[.property][[index]].
+ */
+DataCollectionError Sensor::getMetricFromBACnet(const wchar_t *metric, wchar_t *buffer, size_t size)
+{
+   if (!(m_capabilities & SC_IS_BACNET))
+      return DCE_NOT_SUPPORTED;
+   DataCollectionError rc = readBACnetProperty(metric, buffer, size);
+   nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Sensor(%s)->getMetricFromBACnet(%s): rc=%d", m_name, metric, rc);
+   return rc;
+}
+
+/**
+ * Update sensor string property from BACnet device information if new value is not empty
+ */
+static void UpdatePropertyFromBACnet(SharedString *property, const MutableString& value, bool *hasChanges)
+{
+   if (!value.isEmpty() && wcscmp(*property, value))
+   {
+      *property = value;
+      *hasChanges = true;
+   }
+}
+
+/**
+ * Configuration poll: check for BACnet. Device is read through gateway node, which can be BACnet router for
+ * device's network or the device itself.
+ */
+bool Sensor::confPollBACnet()
+{
+   if (m_bacnetDeviceInstance == BACNET_WILDCARD_INSTANCE)
+   {
+      // Device instance was removed
+      bool hasChanges = false;
+      lockProperties();
+      if (m_capabilities & SC_IS_BACNET)
+      {
+         m_capabilities &= ~SC_IS_BACNET;
+         m_state &= ~SSF_BACNET_UNREACHABLE;
+         hasChanges = true;
+      }
+      unlockProperties();
+      return hasChanges;
+   }
+
+   shared_ptr<Node> gatewayNode = static_pointer_cast<Node>(FindObjectById(m_gatewayNodeId, OBJECT_NODE));
+   if ((gatewayNode == nullptr) || (gatewayNode->getFlags() & NF_DISABLE_BACNET) || !gatewayNode->getIpAddress().isValidUnicast())
+   {
+      sendPollerMsg(L"   BACnet polling is not possible");
+      return false;
+   }
+
+   sendPollerMsg(L"   Checking BACnet...");
+   nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): checking BACnet device %u through gateway %s [%u]", m_name, m_bacnetDeviceInstance, gatewayNode->getName(), gatewayNode->getId());
+
+   BACnetDeviceInfo info;
+   StringBuffer errorText;
+   if (!gatewayNode->readBACnetDeviceInfo(m_bacnetDeviceInstance, &info, &errorText))
+   {
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): device does not respond to BACnet requests (%s)", m_name, errorText.cstr());
+      sendPollerMsg(L"   Device does not respond to BACnet requests (%s)", errorText.cstr());
+      return false;
+   }
+
+   nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): BACnet device information: vendor=\"%s\" model=\"%s\" serial=\"%s\"",
+      m_name, info.vendorName.cstr(), info.modelName.cstr(), info.serialNumber.cstr());
+   sendPollerMsg(L"   Device is BACnet capable (device instance %u)", m_bacnetDeviceInstance);
+   sendPollerMsg(L"      Name: %s", info.objectName.cstr());
+   sendPollerMsg(L"      Vendor: %s", info.vendorName.cstr());
+   sendPollerMsg(L"      Model: %s", info.modelName.cstr());
+   sendPollerMsg(L"      Firmware revision: %s", info.firmwareRevision.cstr());
+   sendPollerMsg(L"      Application software version: %s", info.applicationSoftwareVersion.cstr());
+
+   bool hasChanges = false;
+   lockProperties();
+   if (!(m_capabilities & SC_IS_BACNET))
+   {
+      m_capabilities |= SC_IS_BACNET;
+      hasChanges = true;
+   }
+   if (m_state & SSF_BACNET_UNREACHABLE)
+   {
+      m_state &= ~SSF_BACNET_UNREACHABLE;
+      PostSystemEvent(EVENT_BACNET_OK, m_id);
+      sendPollerMsg(PollOutputLevel::INFO, L"   BACnet connectivity restored");
+   }
+   UpdatePropertyFromBACnet(&m_vendor, info.vendorName, &hasChanges);
+   UpdatePropertyFromBACnet(&m_model, info.modelName, &hasChanges);
+   UpdatePropertyFromBACnet(&m_serialNumber, info.serialNumber, &hasChanges);
+   unlockProperties();
+
+   // Device texts are configured by integrator and kept separately from sensor name
+   if (!info.objectName.isEmpty())
+      setCustomAttribute(L"bacnet.objectName", info.objectName);
+   if (!info.location.isEmpty())
+      setCustomAttribute(L"bacnet.location", info.location);
+   if (!info.description.isEmpty())
+      setCustomAttribute(L"bacnet.description", info.description);
+
+   nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): check for BACnet completed", m_name);
+   return hasChanges;
+}
+
+/**
  * Configuration poll: check for MODBUS
  */
 bool Sensor::confPollModbus()
@@ -566,6 +750,10 @@ void Sensor::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
    if (confPollModbus())
       hasChanges = true;
 
+   poller->setStatus(L"BACnet");
+   if (confPollBACnet())
+      hasChanges = true;
+
    // Execute hook script
    poller->setStatus(_T("hook"));
    executeHookScript(_T("ConfigurationPoll"));
@@ -659,6 +847,40 @@ void Sensor::statusPoll(PollerInfo *poller, PollOutputWriter *output)
       delete transport;
 
       nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, _T("StatusPoll(%s): Modbus check finished"), m_name);
+   }
+
+   // Check BACnet connectivity
+   if ((m_capabilities & SC_IS_BACNET) && (m_bacnetDeviceInstance != BACNET_WILDCARD_INSTANCE))
+   {
+      nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): checking BACnet", m_name);
+      poller->setStatus(L"check BACnet");
+      sendPollerMsg(L"Checking BACnet connectivity");
+
+      // Any response from device (including error) proves connectivity
+      wchar_t reference[64], value[MAX_RESULT_LENGTH];
+      nx_swprintf(reference, 64, L"DEV:%u.system-status", m_bacnetDeviceInstance);
+      if (readBACnetProperty(reference, value, MAX_RESULT_LENGTH) != DCE_COMM_ERROR)
+      {
+         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, L"StatusPoll(%s): BACnet device responded", m_name);
+         if (m_state & SSF_BACNET_UNREACHABLE)
+         {
+            m_state &= ~SSF_BACNET_UNREACHABLE;
+            PostSystemEvent(EVENT_BACNET_OK, m_id);
+            sendPollerMsg(PollOutputLevel::INFO, L"BACnet connectivity restored");
+         }
+      }
+      else
+      {
+         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): BACnet is unreachable", m_name);
+         sendPollerMsg(PollOutputLevel::FAILURE, L"Cannot connect to device via BACnet");
+         if (!(m_state & SSF_BACNET_UNREACHABLE))
+         {
+            m_state |= SSF_BACNET_UNREACHABLE;
+            PostSystemEvent(EVENT_BACNET_UNREACHABLE, m_id);
+         }
+      }
+
+      nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, L"StatusPoll(%s): BACnet check finished", m_name);
    }
 
    calculateCompoundStatus(true);

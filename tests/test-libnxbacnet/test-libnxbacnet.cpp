@@ -774,8 +774,18 @@ static void FakeDeviceThread()
       if ((bytes < 8) || (buffer[0] != 0x81) || (buffer[4] != 0x01))
          continue;
 
-      const BYTE *apdu = buffer + 6;
-      size_t apduSize = bytes - 6;
+      // Skip destination specifier (requests sent through device as router, for example global Who-Is)
+      size_t apduOffset = 6;
+      if (buffer[5] & 0x20)
+      {
+         if (bytes < 10)
+            continue;
+         apduOffset = 6 + 3 + buffer[8] + 1;
+         if (static_cast<size_t>(bytes) <= apduOffset)
+            continue;
+      }
+      const BYTE *apdu = buffer + apduOffset;
+      size_t apduSize = bytes - apduOffset;
       if (((apdu[0] & 0xF0) == 0x10) && (apdu[1] == 8))
       {
          // Who-Is - respond with I-Am
@@ -977,6 +987,26 @@ static void TestClient()
    result = client.readPropertyReference(device, FAKE_DEVICE_INSTANCE, _T("AI:99"), &value);
    AssertTrue(result.deviceResponded());
    AssertTrue(result.isUnknownObjectOrProperty());
+   EndTest();
+
+   StartTest(_T("Client - device located behind address"));
+   // Device instance at address is unknown, so device is located by global Who-Is sent to that address
+   client.invalidateBinding(FAKE_DEVICE_INSTANCE);
+   result = client.readPropertyReference(device, BACNET_WILDCARD_INSTANCE, _T("1234:AI:2"), &value);
+   AssertTrue(result.isSuccess());
+   AssertEquals(value->toString().cstr(), _T("23.5"));
+   delete value;
+   AssertTrue(client.getCachedBinding(FAKE_DEVICE_INSTANCE, &binding));
+   client.invalidateBinding(FAKE_DEVICE_INSTANCE);
+   BACnetDeviceInfo routedInfo;
+   result = client.readDeviceInfo(device, BACNET_WILDCARD_INSTANCE, FAKE_DEVICE_INSTANCE, &routedInfo);
+   AssertTrue(result.isSuccess());
+   AssertEquals(routedInfo.objectName.cstr(), _T("Fake device"));
+   result = client.readDeviceInfo(device, FAKE_DEVICE_INSTANCE, 4321, &routedInfo);
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::TIMEOUT));
+   result = client.readPropertyReference(device, FAKE_DEVICE_INSTANCE, _T("4321:AI:1"), &value);
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::TIMEOUT));
+   AssertNull(value);
    EndTest();
 
    client.stop();

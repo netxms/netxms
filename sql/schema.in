@@ -3363,6 +3363,7 @@ CREATE TABLE sensors
    gateway_node integer not null,
    device_class integer not null,
    modbus_unit_id integer not null,
+   bacnet_device_instance integer not null,
    capabilities integer not null,
    mac_address varchar(16) null,
    vendor varchar(127) null,

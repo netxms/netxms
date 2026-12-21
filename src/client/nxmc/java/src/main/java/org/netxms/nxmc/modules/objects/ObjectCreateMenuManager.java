@@ -745,6 +745,7 @@ public class ObjectCreateMenuManager extends MenuManager
                   cd.setDeviceClass(dlg.getDeviceClass());
                   cd.setGatewayNodeId(dlg.getGatewayNodeId());
                   cd.setModbusUnitId(dlg.getModbusUnitId());
+                  cd.setBACnetDeviceInstance(dlg.getBACnetDeviceInstance());
                   cd.setMacAddress(dlg.getMacAddress());
                   cd.setDeviceAddress(dlg.getDeviceAddress());
                   cd.setVendor(dlg.getVendor());

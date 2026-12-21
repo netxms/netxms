@@ -155,6 +155,8 @@ public class Communications extends TableElement
                   addPair(i18n.tr("Gateway"), gatewayNode.getObjectName());
                }
                addPair("Modbus Unit ID", Integer.toString(sensor.getModbusUnitId()));
+               if (sensor.getBACnetDeviceInstance() >= 0)
+                  addPair(i18n.tr("BACnet device instance"), Long.toString(sensor.getBACnetDeviceInstance()));
             }
             addPair(i18n.tr("Device address"), sensor.getDeviceAddress(), false);
             if (sensor.getMacAddress() != null && !sensor.getMacAddress().isNull())

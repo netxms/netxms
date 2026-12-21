@@ -424,11 +424,52 @@ BACnetResult BACnetClient::readDeviceInfo(const BACnetAddress& device, uint32_t 
 }
 
 /**
+ * Locate device with given instance at given address or behind it. Address is the address of device with instance
+ * addressInstance (BACNET_WILDCARD_INSTANCE if not known). Other devices are resolved by Who-Is sent through that
+ * address as BACnet router (to all networks); resolved bindings are cached.
+ */
+bool BACnetClient::locateDevice(const BACnetAddress& address, uint32_t addressInstance, uint32_t device, BACnetAddress *deviceAddress)
+{
+   if (device == addressInstance)
+   {
+      *deviceAddress = address;
+      return true;
+   }
+
+   BACnetAddress router(address);
+   router.network = BACNET_GLOBAL_NETWORK;
+   router.macLength = 0;
+   BACnetDeviceBinding binding;
+   if (!resolveDevice(device, router, m_timeout, &binding))
+   {
+      nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("Cannot resolve address of device %u through %s"), device, address.toString().cstr());
+      return false;
+   }
+   *deviceAddress = binding.address;
+   return true;
+}
+
+/**
+ * Read device information of device with given instance located at given address or behind it (see locateDevice).
+ * Binding of device behind the address is dropped when request to it times out.
+ */
+BACnetResult BACnetClient::readDeviceInfo(const BACnetAddress& address, uint32_t addressInstance, uint32_t instance, BACnetDeviceInfo *info)
+{
+   BACnetAddress deviceAddress;
+   if (!locateDevice(address, addressInstance, instance, &deviceAddress))
+      return BACnetResult(BACnetStatus::TIMEOUT);
+
+   BACnetResult result = readDeviceInfo(deviceAddress, instance, info);
+   if ((result.status == BACnetStatus::TIMEOUT) && (instance != addressInstance))
+      invalidateBinding(instance);
+   return result;
+}
+
+/**
  * Read property given by reference in form [device:]object-type:instance[.property][[index]] (see
  * BACnetParsePropertyReference). Address is the address of device with given instance. Device named in
- * reference that is different from that device is resolved by Who-Is sent through that address as BACnet
- * router (to all networks); its binding is dropped when request to it times out, so that moved device is
- * resolved again on next request.
+ * reference that is different from that device is located behind that address (see locateDevice); its binding
+ * is dropped when request to it times out, so that moved device is resolved again on next request.
  */
 BACnetResult BACnetClient::readPropertyReference(const BACnetAddress& address, uint32_t deviceInstance, const TCHAR *reference, BACnetValue **value)
 {
@@ -443,21 +484,12 @@ BACnetResult BACnetClient::readPropertyReference(const BACnetAddress& address, u
       return BACnetResult(BACnetStatus::INVALID_ARGUMENT);
    }
 
-   if (device == deviceInstance)
-      return readProperty(address, object, property, index, value);
-
-   BACnetAddress router(address);
-   router.network = BACNET_GLOBAL_NETWORK;
-   router.macLength = 0;
-   BACnetDeviceBinding binding;
-   if (!resolveDevice(device, router, m_timeout, &binding))
-   {
-      nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("readPropertyReference(%s): cannot resolve address of device %u through %s"), reference, device, address.toString().cstr());
+   BACnetAddress deviceAddress;
+   if (!locateDevice(address, deviceInstance, device, &deviceAddress))
       return BACnetResult(BACnetStatus::TIMEOUT);
-   }
 
-   BACnetResult result = readProperty(binding.address, object, property, index, value);
-   if (result.status == BACnetStatus::TIMEOUT)
+   BACnetResult result = readProperty(deviceAddress, object, property, index, value);
+   if ((result.status == BACnetStatus::TIMEOUT) && (device != deviceInstance))
       invalidateBinding(device);
    return result;
 }

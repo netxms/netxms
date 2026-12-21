@@ -7761,14 +7761,15 @@ bool Node::identifyBACnetDevice(uint32_t *instance, bool probe, StringBuffer *er
 }
 
 /**
- * Read BACnet device information (directly or through proxy)
+ * Read information of BACnet device with given instance (directly or through proxy). Device can be either device of
+ * this node or device behind it (when node is BACnet router, for example gateway of a sensor).
  */
 bool Node::readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, StringBuffer *errorText)
 {
    uint32_t proxyId = getEffectiveBACnetProxy();
    if (proxyId == 0)
    {
-      BACnetResult result = g_bacnetClient.readDeviceInfo(BACnetAddress(m_ipAddress, m_bacnetPort), instance, info);
+      BACnetResult result = g_bacnetClient.readDeviceInfo(BACnetAddress(m_ipAddress, m_bacnetPort), m_bacnetDeviceInstance, instance, info);
       if (!result.isSuccess())
          errorText->append(result.toString());
       return result.isSuccess();
@@ -7783,7 +7784,7 @@ bool Node::readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, Strin
    }
 
    wchar_t metric[256];
-   nx_swprintf(metric, 256, L"BACnet.DeviceInfo(%s,%u,%u)", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort, instance);
+   nx_swprintf(metric, 256, L"BACnet.DeviceInfo(%s,%u,%u,%u)", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort, m_bacnetDeviceInstance, instance);
    StringList *list;
    uint32_t rcc = conn->getList(metric, &list);
    if (rcc != ERR_SUCCESS)

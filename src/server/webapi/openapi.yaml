@@ -5433,7 +5433,7 @@ paths:
                 bacnet:
                   allOf:
                     - $ref: '#/components/schemas/BACnetConfig'
-                  description: Node only. BACnet communication settings.
+                  description: Node and Sensor only. BACnet communication settings. Only `deviceInstance` applies to a sensor.
                 etherNetIp:
                   allOf:
                     - $ref: '#/components/schemas/EtherNetIpConfig'
@@ -23791,9 +23791,9 @@ components:
       type: object
       additionalProperties: false
       description: |
-        BACnet communication property group. Embedded as `ObjectDetails.bacnet` for nodes;
-        accepted by PATCH /v1/objects/{id} with merge-patch semantics (omitted fields are left
-        unchanged).
+        BACnet communication property group. Embedded as `ObjectDetails.bacnet` for nodes and
+        sensors; accepted by PATCH /v1/objects/{id} with merge-patch semantics (omitted fields are
+        left unchanged).
       properties:
         port:
           type: integer
@@ -23802,10 +23802,13 @@ components:
           description: BACnet/IP UDP port.
         deviceInstance:
           type: integer
+          nullable: true
           minimum: 0
           maximum: 4194302
-          readOnly: true
-          description: Device instance detected by configuration poll. Absent if not detected yet.
+          description: |
+            Node: device instance detected by configuration poll, read-only; absent if not detected yet.
+            Sensor: instance of the sensor's device, read through the gateway node (the device itself or
+            a device behind it when the gateway is a BACnet router); absent if not set, null removes it.
         proxy:
           type: integer
           nullable: true
@@ -23979,7 +23982,7 @@ components:
         bacnet:
           allOf:
             - $ref: '#/components/schemas/BACnetConfig'
-          description: (Node) BACnet communication settings.
+          description: (Node/Sensor) BACnet communication settings. Only `deviceInstance` applies to a sensor.
         etherNetIp:
           allOf:
             - $ref: '#/components/schemas/EtherNetIpConfig'
@@ -24693,7 +24696,7 @@ components:
         bacnet:
           allOf:
             - $ref: '#/components/schemas/BACnetConfig'
-          description: (Node) BACnet communication settings.
+          description: (Node/Sensor) BACnet communication settings. Only `deviceInstance` applies to a sensor.
         etherNetIp:
           allOf:
             - $ref: '#/components/schemas/EtherNetIpConfig'

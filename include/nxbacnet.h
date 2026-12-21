@@ -526,6 +526,7 @@ private:
    BACnetResult executeConfirmedRequest(const BACnetAddress& destination, uint8_t service, const ByteStream& request, ByteStream *response, uint32_t timeout, int retries);
    BACnetResult readProperty(const BACnetAddress& device, const BACnetObjectId& object, uint32_t property, uint32_t index, BACnetValue **value, uint32_t timeout, int retries);
    void readPropertyMultipleBatch(const BACnetAddress& device, ObjectArray<BACnetPropertyAccess> *requests, int start, int count);
+   bool locateDevice(const BACnetAddress& address, uint32_t addressInstance, uint32_t device, BACnetAddress *deviceAddress);
 
 public:
    BACnetClient();
@@ -550,6 +551,7 @@ public:
    BACnetResult identifyDevice(const BACnetAddress& device, uint32_t *instance) { return identifyDevice(device, instance, m_timeout, m_retries); }
    BACnetResult identifyDevice(const BACnetAddress& device, uint32_t *instance, uint32_t timeout, int retries);
    BACnetResult readDeviceInfo(const BACnetAddress& device, uint32_t instance, BACnetDeviceInfo *info);
+   BACnetResult readDeviceInfo(const BACnetAddress& address, uint32_t addressInstance, uint32_t instance, BACnetDeviceInfo *info);
    BACnetResult readPropertyReference(const BACnetAddress& address, uint32_t deviceInstance, const TCHAR *reference, BACnetValue **value);
 
    StructArray<BACnetDeviceBinding> *whoIs(const BACnetAddress& target, uint32_t lowLimit, uint32_t highLimit, uint32_t waitTime);

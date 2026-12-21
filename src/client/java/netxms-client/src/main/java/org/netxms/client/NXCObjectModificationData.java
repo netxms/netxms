@@ -208,6 +208,7 @@ public class NXCObjectModificationData
    private Long modbusProxy;
    private Integer bacnetPort;
    private Long bacnetProxy;
+   private Long bacnetDeviceInstance;
    private CertificateMappingMethod certificateMappingMethod;
    private String certificateMappingData;
    private AgentTlsMode agentTlsMode;
@@ -2534,6 +2535,26 @@ public class NXCObjectModificationData
    public void setBACnetProxy(Long bacnetProxy)
    {
       this.bacnetProxy = bacnetProxy;
+   }
+
+   /**
+    * Get BACnet device instance (sensor only).
+    *
+    * @return BACnet device instance (-1 to remove) or null if not changed
+    */
+   public Long getBACnetDeviceInstance()
+   {
+      return bacnetDeviceInstance;
+   }
+
+   /**
+    * Set BACnet device instance (sensor only).
+    *
+    * @param bacnetDeviceInstance new BACnet device instance or -1 to remove it
+    */
+   public void setBACnetDeviceInstance(Long bacnetDeviceInstance)
+   {
+      this.bacnetDeviceInstance = bacnetDeviceInstance;
    }
 
    /**

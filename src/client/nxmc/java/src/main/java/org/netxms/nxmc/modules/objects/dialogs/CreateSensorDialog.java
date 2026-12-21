@@ -37,6 +37,7 @@ import org.netxms.nxmc.modules.objects.widgets.ObjectSelector;
 import org.netxms.nxmc.tools.MacAddressValidator;
 import org.netxms.nxmc.tools.MessageDialogHelper;
 import org.netxms.nxmc.tools.ObjectNameValidator;
+import org.netxms.nxmc.tools.NumericTextFieldValidator;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
@@ -54,6 +55,7 @@ public class CreateSensorDialog extends Dialog
    private ObjectSelector gatewayNodeField;
    private LabeledText deviceAddressField;
    private LabeledSpinner modbusUnitIdField;
+   private LabeledText bacnetDeviceInstanceField;
    private LabeledText vendorField;
    private LabeledText modelField;
    private LabeledText serialNumberField;
@@ -65,6 +67,7 @@ public class CreateSensorDialog extends Dialog
    private String deviceAddress;
    private long gatewayNodeId;
    private short modbusUnitId;
+   private long bacnetDeviceInstance;
    private String vendor;
    private String model;
    private String serialNumber;
@@ -150,7 +153,12 @@ public class CreateSensorDialog extends Dialog
       deviceAddressField = new LabeledText(dialogArea, SWT.NONE);
       deviceAddressField.setLabel(i18n.tr("Device address"));
       deviceAddressField.getTextControl().setTextLimit(255);
-      deviceAddressField.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+      deviceAddressField.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+
+      bacnetDeviceInstanceField = new LabeledText(dialogArea, SWT.NONE);
+      bacnetDeviceInstanceField.setLabel(i18n.tr("BACnet device instance"));
+      bacnetDeviceInstanceField.getTextControl().setTextLimit(7);
+      bacnetDeviceInstanceField.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, false, false));
 
       vendorField = new LabeledText(dialogArea, SWT.NONE);
       vendorField.setLabel(i18n.tr("Vendor"));
@@ -177,7 +185,8 @@ public class CreateSensorDialog extends Dialog
 	protected void okPressed()
 	{
 		if (!WidgetHelper.validateTextInput(nameField, new ObjectNameValidator()) ||
-            !WidgetHelper.validateTextInput(macAddrField, new MacAddressValidator(true)))
+            !WidgetHelper.validateTextInput(macAddrField, new MacAddressValidator(true)) ||
+            (!bacnetDeviceInstanceField.getText().trim().isEmpty() && !WidgetHelper.validateTextInput(bacnetDeviceInstanceField, new NumericTextFieldValidator(0, 4194302))))
       {
          WidgetHelper.adjustWindowSize(this);
 			return;
@@ -191,6 +200,8 @@ public class CreateSensorDialog extends Dialog
          gatewayNodeId = gatewayNodeField.getObjectId();
 			macAddress = macAddrField.getText().trim().isEmpty() ? new MacAddress() : MacAddress.parseMacAddress(macAddrField.getText());
          modbusUnitId = (short)modbusUnitIdField.getSelection();
+         String instance = bacnetDeviceInstanceField.getText().trim();
+         bacnetDeviceInstance = instance.isEmpty() ? -1 : Long.parseLong(instance);
          deviceAddress = deviceAddressField.getText().trim();
          vendor = vendorField.getText().trim();
          model = modelField.getText().trim();
@@ -259,6 +270,14 @@ public class CreateSensorDialog extends Dialog
    public short getModbusUnitId()
    {
       return modbusUnitId;
+   }
+
+   /**
+    * @return BACnet device instance or -1 if not set
+    */
+   public long getBACnetDeviceInstance()
+   {
+      return bacnetDeviceInstance;
    }
 
    /**

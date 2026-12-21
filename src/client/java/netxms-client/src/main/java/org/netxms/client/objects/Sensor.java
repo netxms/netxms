@@ -33,9 +33,22 @@ import org.netxms.client.objects.interfaces.PollingTarget;
  */
 public class Sensor extends DataCollectionTarget implements PollingTarget
 {
+   // Capabilities
+   public static final int SC_IS_MODBUS = 0x00000001;
+   public static final int SC_IS_BACNET = 0x00000002;
+
+   // State flags
+   public static final int SSF_MODBUS_UNREACHABLE = 0x00800000;
+   public static final int SSF_BACNET_UNREACHABLE = 0x01000000;
+
+   // Device instance value meaning "not set" (BACnet wildcard instance)
+   public static final long BACNET_NO_DEVICE_INSTANCE = 4194303;
+
    private SensorDeviceClass deviceClass;
    private long gatewayId;
    private short modbusUnitId;
+   private long bacnetDeviceInstance;
+   private int capabilities;
    private MacAddress macAddress;
    private String deviceAddress;
 	private String vendor;
@@ -53,6 +66,8 @@ public class Sensor extends DataCollectionTarget implements PollingTarget
 		super(msg, session);
       gatewayId = msg.getFieldAsInt32(NXCPCodes.VID_GATEWAY_NODE);
       modbusUnitId = msg.getFieldAsInt16(NXCPCodes.VID_MODBUS_UNIT_ID);
+      bacnetDeviceInstance = msg.getFieldAsInt64(NXCPCodes.VID_BACNET_DEVICE_INSTANCE);
+      capabilities = msg.getFieldAsInt32(NXCPCodes.VID_CAPABILITIES);
 		macAddress = new MacAddress(msg.getFieldAsBinary(NXCPCodes.VID_MAC_ADDR));
       deviceAddress = msg.getFieldAsString(NXCPCodes.VID_DEVICE_ADDRESS);
       deviceClass = SensorDeviceClass.getByValue(msg.getFieldAsInt16(NXCPCodes.VID_DEVICE_CLASS));
@@ -173,6 +188,46 @@ public class Sensor extends DataCollectionTarget implements PollingTarget
    public short getModbusUnitId()
    {
       return modbusUnitId;
+   }
+
+   /**
+    * Get instance of sensor's BACnet device.
+    *
+    * @return BACnet device instance or -1 if not set
+    */
+   public long getBACnetDeviceInstance()
+   {
+      return (bacnetDeviceInstance == BACNET_NO_DEVICE_INSTANCE) ? -1 : bacnetDeviceInstance;
+   }
+
+   /**
+    * Get sensor capabilities (combination of SC_* flags).
+    *
+    * @return sensor capabilities
+    */
+   public int getCapabilities()
+   {
+      return capabilities;
+   }
+
+   /**
+    * Check if sensor's device responds to Modbus requests.
+    *
+    * @return true if sensor's device responds to Modbus requests
+    */
+   public boolean isModbus()
+   {
+      return (capabilities & SC_IS_MODBUS) != 0;
+   }
+
+   /**
+    * Check if sensor's device responds to BACnet requests.
+    *
+    * @return true if sensor's device responds to BACnet requests
+    */
+   public boolean isBACnet()
+   {
+      return (capabilities & SC_IS_BACNET) != 0;
    }
 
    /**

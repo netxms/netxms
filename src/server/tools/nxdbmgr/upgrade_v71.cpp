@@ -24,6 +24,20 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.53 to 71.54
+ */
+static bool H_UpgradeFromV53()
+{
+   CHK_EXEC(SQLBatch(
+      L"ALTER TABLE sensors ADD bacnet_device_instance integer\n"
+      L"UPDATE sensors SET bacnet_device_instance=4194303\n"
+      L"<END>"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"sensors", L"bacnet_device_instance"));
+   CHK_EXEC(SetMinorSchemaVersion(54));
+   return true;
+}
+
+/**
  * Upgrade from 71.52 to 71.53
  */
 static bool H_UpgradeFromV52()
@@ -1629,6 +1643,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 53, 71, 54, H_UpgradeFromV53 },
    { 52, 71, 53, H_UpgradeFromV52 },
    { 51, 71, 52, H_UpgradeFromV51 },
    { 50, 71, 51, H_UpgradeFromV50 },

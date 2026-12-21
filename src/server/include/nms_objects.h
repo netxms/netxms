@@ -3659,6 +3659,7 @@ protected:
    SensorDeviceClass m_deviceClass; // Internal device class - UPS, meter, etc.
    uint32_t m_gatewayNodeId;
    uint16_t m_modbusUnitId;
+   uint32_t m_bacnetDeviceInstance;   // BACNET_WILDCARD_INSTANCE if not set
    uint32_t m_capabilities;
    MacAddress m_macAddress;
    SharedString m_deviceAddress;
@@ -3678,12 +3679,14 @@ protected:
    virtual void populateInternalCommunicationTopologyMap(NetworkMapObjectList *map, uint32_t currentObjectId, bool agentConnectionOnly, bool checkAllProxies) override;
 
    bool confPollModbus();
+   bool confPollBACnet();
+   DataCollectionError readBACnetProperty(const wchar_t *reference, wchar_t *buffer, size_t size);
 
 public:
    Sensor();
    Sensor(const wchar_t *name, const NXCPMessage& request);
    Sensor(const wchar_t *name, json_t *json);
-   Sensor(const wchar_t *name, SensorDeviceClass deviceClass, uint32_t gatewayNodeId, uint16_t modbusUnitId);
+   Sensor(const wchar_t *name, SensorDeviceClass deviceClass, uint32_t gatewayNodeId, uint16_t modbusUnitId, uint32_t bacnetDeviceInstance);
    virtual ~Sensor();
 
    shared_ptr<Sensor> self() { return static_pointer_cast<Sensor>(NObject::self()); }
@@ -3704,6 +3707,7 @@ public:
    virtual void calculateCompoundStatus(bool forcedRecalc = false) override;
 
    virtual uint16_t getModbusUnitId() const override { return m_modbusUnitId; }
+   uint32_t getBACnetDeviceInstance() const { return m_bacnetDeviceInstance; }
 
    SensorDeviceClass getDeviceClass() const { return m_deviceClass; }
    uint32_t getGatewayNodeId() const { return m_gatewayNodeId; }
@@ -3715,8 +3719,10 @@ public:
    SharedString getSerialNumber() const { return GetAttributeWithLock(m_serialNumber, m_mutexProperties); }
 
    bool isModbusSupported() const { return is_bit_set(m_capabilities, SC_IS_MODBUS); }
+   bool isBACnetSupported() const { return is_bit_set(m_capabilities, SC_IS_BACNET); }
 
    DataCollectionError getMetricFromModbus(const TCHAR *metric, TCHAR *buffer, size_t size);
+   DataCollectionError getMetricFromBACnet(const wchar_t *metric, wchar_t *buffer, size_t size);
 
    virtual json_t *toJson(uint32_t flags = 0) override;
 };
@@ -4707,8 +4713,6 @@ protected:
    bool confPollBACnet(StructArray<FirmwareInfo> *firmware);
    shared_ptr<AgentConnectionEx> acquireBACnetProxyConnection(uint32_t proxyId, bool *connectionFailed);
    bool identifyBACnetDevice(uint32_t *instance, bool probe, StringBuffer *errorText);
-   bool readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, StringBuffer *errorText);
-   DataCollectionError readBACnetProperty(const wchar_t *reference, wchar_t *buffer, size_t size, uint32_t *proxyNodeId = nullptr, bool *proxyConnectionFailed = nullptr);
    DataCollectionError getCachedDhcpScopes(shared_ptr<ObjectArray<DhcpScopeInfo>> *scopes);
    DataCollectionError getDhcpScopeTable(shared_ptr<Table> *result);
    DataCollectionError getDhcpScopeMetric(const wchar_t *name, wchar_t *buffer, size_t size);
@@ -5109,6 +5113,8 @@ public:
    DataCollectionError getMetricFromDeviceDriver(const TCHAR *metric, TCHAR *buffer, size_t size);
    DataCollectionError getMetricFromModbus(const TCHAR *metric, TCHAR *buffer, size_t size, uint16_t defaultUnitId = 0xFFFF);
    DataCollectionError getMetricFromBACnet(const wchar_t *metric, wchar_t *buffer, size_t size);
+   bool readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, StringBuffer *errorText);
+   DataCollectionError readBACnetProperty(const wchar_t *reference, wchar_t *buffer, size_t size, uint32_t *proxyNodeId = nullptr, bool *proxyConnectionFailed = nullptr);
    DataCollectionError getMetricFromEtherNetIP(const TCHAR *metric, TCHAR *buffer, size_t size);
 
    double getMetricFromAgentAsDouble(const TCHAR *name, double defaultValue = 0);

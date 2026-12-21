@@ -7727,6 +7727,7 @@ public class NXCSession
             msg.setField(NXCPCodes.VID_DEVICE_ADDRESS, data.getDeviceAddress());
             msg.setFieldUInt32(NXCPCodes.VID_GATEWAY_NODE, data.getGatewayNodeId());
             msg.setFieldInt32(NXCPCodes.VID_MODBUS_UNIT_ID, data.getModbusUnitId());
+            msg.setFieldUInt32(NXCPCodes.VID_BACNET_DEVICE_INSTANCE, (data.getBACnetDeviceInstance() >= 0) ? data.getBACnetDeviceInstance() : Sensor.BACNET_NO_DEVICE_INSTANCE);
             break;
          case AbstractObject.OBJECT_SUBNET:
             msg.setField(NXCPCodes.VID_IP_ADDRESS, data.getIpAddress());
@@ -8706,6 +8707,11 @@ public class NXCSession
       if (data.getBACnetProxy() != null)
       {
          msg.setFieldUInt32(NXCPCodes.VID_BACNET_PROXY, data.getBACnetProxy());
+      }
+
+      if (data.getBACnetDeviceInstance() != null)
+      {
+         msg.setFieldUInt32(NXCPCodes.VID_BACNET_DEVICE_INSTANCE, (data.getBACnetDeviceInstance() >= 0) ? data.getBACnetDeviceInstance() : Sensor.BACNET_NO_DEVICE_INSTANCE);
       }
 
       if (data.getCertificateMappingData() != null || data.getCertificateMappingMethod() != null)

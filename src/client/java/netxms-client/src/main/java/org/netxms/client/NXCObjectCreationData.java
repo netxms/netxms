@@ -71,6 +71,7 @@ public class NXCObjectCreationData
    private short modbusUnitId;
    private int bacnetPort;
    private long bacnetProxyId;
+   private long bacnetDeviceInstance;
    private int sshPort;
    private int vncPort;
 	private InetAddressEx ipAddress;
@@ -171,6 +172,7 @@ public class NXCObjectCreationData
       modbusUnitId = 1;
       bacnetPort = 47808;
       bacnetProxyId = 0;
+      bacnetDeviceInstance = -1;
       sshPort = 22;
       vncPort = 5900;
 		comments = null;
@@ -256,6 +258,8 @@ public class NXCObjectCreationData
          bacnetPort = data.getBACnetPort();
       if (data.getBACnetProxy() != null)
          bacnetProxyId = data.getBACnetProxy();
+      if (data.getBACnetDeviceInstance() != null)
+         bacnetDeviceInstance = data.getBACnetDeviceInstance();
       if (data.getSshPort() != null)
          sshPort = data.getSshPort();
       if (data.getVncPort() != null)
@@ -1327,6 +1331,26 @@ public class NXCObjectCreationData
    public void setBACnetProxyId(long bacnetProxyId)
    {
       this.bacnetProxyId = bacnetProxyId;
+   }
+
+   /**
+    * Get BACnet device instance of sensor's device.
+    *
+    * @return BACnet device instance or -1 if not set
+    */
+   public long getBACnetDeviceInstance()
+   {
+      return bacnetDeviceInstance;
+   }
+
+   /**
+    * Set BACnet device instance of sensor's device.
+    *
+    * @param bacnetDeviceInstance BACnet device instance or -1 if not set
+    */
+   public void setBACnetDeviceInstance(long bacnetDeviceInstance)
+   {
+      this.bacnetDeviceInstance = bacnetDeviceInstance;
    }
 
    /**

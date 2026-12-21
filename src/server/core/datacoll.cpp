@@ -205,6 +205,10 @@ void GetItemData(DataCollectionTarget *dcTarget, const DCItem& dci, wchar_t *buf
             {
                *error = static_cast<Node*>(dcTarget)->getMetricFromBACnet(dci.getName(), buffer, MAX_RESULT_LENGTH);
             }
+            else if (dcTarget->getObjectClass() == OBJECT_SENSOR)
+            {
+               *error = static_cast<Sensor*>(dcTarget)->getMetricFromBACnet(dci.getName(), buffer, MAX_RESULT_LENGTH);
+            }
             else
             {
                *error = DCE_NOT_SUPPORTED;

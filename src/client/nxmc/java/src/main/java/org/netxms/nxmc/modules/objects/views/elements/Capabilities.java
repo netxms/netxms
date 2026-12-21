@@ -21,6 +21,7 @@ package org.netxms.nxmc.modules.objects.views.elements;
 import org.eclipse.swt.widgets.Composite;
 import org.netxms.client.objects.AbstractNode;
 import org.netxms.client.objects.AbstractObject;
+import org.netxms.client.objects.Sensor;
 import org.netxms.client.snmp.SnmpVersion;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
@@ -58,6 +59,14 @@ public class Capabilities extends TableElement
 	@Override
 	protected void fillTable()
 	{
+      if (getObject() instanceof Sensor)
+      {
+         Sensor sensor = (Sensor)getObject();
+         addFlag("BACnet", sensor.isBACnet());
+         addFlag("Modbus", sensor.isModbus());
+         return;
+      }
+
 		if (!(getObject() instanceof AbstractNode))
 			return;
 		
@@ -134,6 +143,6 @@ public class Capabilities extends TableElement
 	@Override
 	public boolean isApplicableForObject(AbstractObject object)
 	{
-		return object instanceof AbstractNode;
+		return (object instanceof AbstractNode) || (object instanceof Sensor);
 	}
 }

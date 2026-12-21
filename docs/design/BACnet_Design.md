@@ -208,13 +208,31 @@ Reject or Abort, counts as reachable. The value is exposed as internal metric `B
 
 ### 3.6 Sensors through a gateway (stage 2)
 
-- `sensors.bacnet_device_instance`.
-- Sensor created manually beside the gateway node (sensor wizard: gateway node + device instance).
-  To find instances behind a router the operator runs `nxbacnet whois` through the gateway or reads
-  `BACnet.Devices` from the gateway node.
-- Sensor status poll and `DS_BACNET` collection go through the gateway (and its effective proxy),
-  as for Modbus sensors. Routed DNET/DADR is learned by Who-Is through the gateway and cached.
-- Vendor, model and serial number are filled from device info.
+- `sensors.bacnet_device_instance` (schema 71.54, 4194303 = not set), set by the user when the
+  sensor is created (console dialog, WebAPI `bacnet.deviceInstance`, NXSL `createSensor` fifth
+  argument) and changeable later; null in WebAPI removes it.
+- Sensor created manually beside the gateway node. To find instances behind a router the operator
+  runs `nxbacnet -n 65535 whois <router>` (Who-Is to all networks behind that address).
+- The gateway node is either the BACnet router of the device's network or the device itself; it
+  does not have to be a BACnet device of its own (gateway's `NC_IS_BACNET` is not required).
+- `BACnetClient::locateDevice(address, addressInstance, device)`: device with the instance of the
+  device at the address is that address; any other device is resolved by Who-Is for that instance
+  sent to the address with destination network 65535, and the binding (DNET/DADR) is cached and
+  dropped when a request to the device times out. Used by property references and by
+  `readDeviceInfo(address, addressInstance, instance)`.
+- Sensor metrics and status poll references without device prefix get the sensor's instance as
+  prefix (`AI:1` → `3001:AI:1`) and are read by the gateway node, directly or through its effective
+  proxy, so the agent proxy needs nothing new for metrics. `BACnet.DeviceInfo` on the agent takes
+  an optional fourth argument, the target device behind the address.
+- Configuration poll reads device information through the gateway: sets `SC_IS_BACNET`, fills
+  vendor, model and serial number, and the `bacnet.objectName` / `location` / `description`
+  custom attributes; removing the instance clears the capability.
+- Status poll reads `DEV:<instance>.system-status`; no response sets `SSF_BACNET_UNREACHABLE`
+  and posts `SYS_BACNET_UNREACHABLE` on the sensor, `SYS_BACNET_OK` on recovery. BACnet DCIs of
+  the sensor are skipped by the sensor's own state, not the gateway's, and are serialized per
+  sensor (each sensor is a separate device).
+- Not supported, as for Modbus sensors: agent cache mode for sensor DCIs (sensors do not take
+  part in proxy data collection configuration).
 
 ### 3.7 Object browser (stage 3)
 
@@ -234,7 +252,7 @@ New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `obj
   - `BACnet.Property(ip, port, device, reference)` – reference in the DCI metric syntax; resolution of
     routed devices and value conversion are shared with the server (`BACnetClient::readPropertyReference`)
   - `BACnet.DeviceInstance(ip, port[, timeout])` – identification; timeout given = single attempt (probe)
-  - list `BACnet.DeviceInfo(ip, port, device)` – `name=value` elements
+  - list `BACnet.DeviceInfo(ip, port, device[, target])` – `name=value` elements; target is a device behind the address (sensor)
   - list `BACnet.Devices(from, to[, port[, wait]])` – range scan, elements `ip,port,instance,network,mac,vendorId`
 - BACnet origin in agent local data collection (cache mode): server rewrites proxied DCIs to
   `BACnet.Property(...)` metrics, as it does for Modbus.
@@ -247,7 +265,8 @@ New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `obj
 
 - **NXSL:** Node `isBACnet`, `bacnetPort`, `bacnetDeviceInstance` (null while not detected),
   `bacnetProxyId` (increment 3), method `enableBACnet(enabled)`; constants `DataSource::BACNET`,
-  `NodeCapability::BACnet`, `NodeState::BACnetUnreachable`; Sensor `bacnetDeviceInstance`.
+  `NodeCapability::BACnet`, `NodeState::BACnetUnreachable`; Sensor `bacnetDeviceInstance` (null while
+  not set), `isBACnet`, constant `SensorState::BACnetUnreachable`, `createSensor` fifth argument.
 - **WebAPI:** `bacnet` group in node and sensor documents, same shape as `modbus`.
 - **Origin name tables:** AI tools (`aitools/datacoll.cpp`, `aitools/objects.cpp`,
   `aitools/operational.cpp`), InfluxDB and ClickHouse drivers, OTLP metric export, object timeline,

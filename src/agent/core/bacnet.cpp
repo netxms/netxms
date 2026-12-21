@@ -166,7 +166,9 @@ static void AddInfoElement(StringList *list, const TCHAR *name, const MutableStr
 }
 
 /**
- * Handler for BACnet.DeviceInfo(address, port, device) list. Each element is name=value pair.
+ * Handler for BACnet.DeviceInfo(address, port, device[, target]) list. Device is the instance of device at given
+ * address; target, if given and different, is another device located behind that address (for example a device
+ * behind BACnet router). Each element is name=value pair.
  */
 LONG H_BACnetDeviceInfo(const TCHAR *metric, const TCHAR *arg, StringList *value, AbstractCommSession *session)
 {
@@ -174,12 +176,13 @@ LONG H_BACnetDeviceInfo(const TCHAR *metric, const TCHAR *arg, StringList *value
       return SYSINFO_RC_ACCESS_DENIED;
 
    BACnetAddress address;
-   uint32_t device;
-   if (!GetDeviceAddress(metric, &address) || !AgentGetMetricArgAsUInt32(metric, 3, &device, BACNET_WILDCARD_INSTANCE))
+   uint32_t device, target;
+   if (!GetDeviceAddress(metric, &address) || !AgentGetMetricArgAsUInt32(metric, 3, &device, BACNET_WILDCARD_INSTANCE) ||
+       !AgentGetMetricArgAsUInt32(metric, 4, &target, device))
       return SYSINFO_RC_UNSUPPORTED;
 
    BACnetDeviceInfo info;
-   BACnetResult result = s_client.readDeviceInfo(address, device, &info);
+   BACnetResult result = s_client.readDeviceInfo(address, device, target, &info);
    if (!result.isSuccess())
    {
       nxlog_debug_tag(DEBUG_TAG, 6, _T("H_BACnetDeviceInfo(%s): %s"), metric, result.toString().cstr());

@@ -42,6 +42,7 @@ import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.objects.dialogs.ObjectSelectionDialog;
 import org.netxms.nxmc.modules.objects.widgets.ObjectSelector;
 import org.netxms.nxmc.tools.MessageDialogHelper;
+import org.netxms.nxmc.tools.NumericTextFieldValidator;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
@@ -55,6 +56,7 @@ public class SensorProperties extends ObjectPropertyPage
    private LabeledText macAddress;
    private LabeledText deviceAddress;
    private LabeledSpinner modbusUnitId;
+   private LabeledText bacnetDeviceInstance;
    private LabeledText vendor;
    private LabeledText model;
    private LabeledText serialNumber;
@@ -141,8 +143,15 @@ public class SensorProperties extends ObjectPropertyPage
 
       deviceAddress = new LabeledText(dialogArea, SWT.NONE);
       deviceAddress.setLabel(i18n.tr("Device address"));
-      deviceAddress.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+      deviceAddress.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
       deviceAddress.setText(sensor.getDeviceAddress());
+
+      bacnetDeviceInstance = new LabeledText(dialogArea, SWT.NONE);
+      bacnetDeviceInstance.setLabel(i18n.tr("BACnet device instance"));
+      bacnetDeviceInstance.getTextControl().setTextLimit(7);
+      bacnetDeviceInstance.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, false, false));
+      if (sensor.getBACnetDeviceInstance() >= 0)
+         bacnetDeviceInstance.setText(Long.toString(sensor.getBACnetDeviceInstance()));
 
       vendor = new LabeledText(dialogArea, SWT.NONE);
       vendor.setLabel(i18n.tr("Vendor"));
@@ -168,6 +177,10 @@ public class SensorProperties extends ObjectPropertyPage
    @Override
    protected boolean applyChanges(final boolean isApply)
    {
+      String instanceText = bacnetDeviceInstance.getText().trim();
+      if (!instanceText.isEmpty() && !WidgetHelper.validateTextInput(bacnetDeviceInstance, new NumericTextFieldValidator(0, 4194302)))
+         return false;
+
       final NXCObjectModificationData md = new NXCObjectModificationData(sensor.getObjectId());
 
       String macAddressText = macAddress.getText().trim();
@@ -193,6 +206,7 @@ public class SensorProperties extends ObjectPropertyPage
       md.setSerialNumber(serialNumber.getText().trim());
       md.setDeviceAddress(deviceAddress.getText().trim());
       md.setModbusUnitId((short)modbusUnitId.getSelection());
+      md.setBACnetDeviceInstance(instanceText.isEmpty() ? -1L : Long.parseLong(instanceText));
       md.setSensorProxy(gatewayNode.getObjectId());
 
       if (isApply)
@@ -233,6 +247,7 @@ public class SensorProperties extends ObjectPropertyPage
       macAddress.setText("");
       deviceAddress.setText("");
       modbusUnitId.setSelection(255);
+      bacnetDeviceInstance.setText("");
       vendor.setText("");
       model.setText("");
       serialNumber.setText("");

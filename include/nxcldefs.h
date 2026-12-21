@@ -455,11 +455,13 @@ enum RoomElementType
  * Sensor capabilities
  */
 #define SC_IS_MODBUS                   0x00000001
+#define SC_IS_BACNET                   0x00000002
 
 /**
  * Sensor state flags
  */
 #define SSF_MODBUS_UNREACHABLE         0x00800000
+#define SSF_BACNET_UNREACHABLE         0x01000000
 
 /**
  * Auto apply flags

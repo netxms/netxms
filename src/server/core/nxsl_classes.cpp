@@ -6418,11 +6418,11 @@ static int CreateNodeImpl(NXSL_Object *object, int argc, NXSL_Value **argv, NXSL
 
 /**
  * Create sensor object - common method implementation
- * Arguments: name, [deviceClass], [gateway], [modbusUnitId]
+ * Arguments: name, [deviceClass], [gateway], [modbusUnitId], [bacnetDeviceInstance]
  */
 static int CreateSensorImpl(NXSL_Object *object, int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM *vm)
 {
-   if ((argc < 1) || (argc > 4))
+   if ((argc < 1) || (argc > 5))
       return NXSL_ERR_INVALID_ARGUMENT_COUNT;
 
    shared_ptr<NetObj> thisObject = *static_cast<shared_ptr<NetObj>*>(object->getData());
@@ -6439,10 +6439,15 @@ static int CreateSensorImpl(NXSL_Object *object, int argc, NXSL_Value **argv, NX
    if ((argc > 3) && !argv[3]->isInteger())
       return NXSL_ERR_NOT_INTEGER;
 
+   if ((argc > 4) && !argv[4]->isNull() && !argv[4]->isInteger())
+      return NXSL_ERR_NOT_INTEGER;
+
    uint32_t gatewayId = ((argc > 2) && !argv[2]->isNull()) ? static_cast<shared_ptr<NetObj>*>(argv[2]->getValueAsObject()->getData())->get()->getId() : 0;
    SensorDeviceClass deviceClass = (argc > 1) ? SensorDeviceClassFromInt(argv[1]->getValueAsInt32()) : SENSOR_OTHER;
 
-   shared_ptr<Sensor> sensor = make_shared<Sensor>(argv[0]->getValueAsCString(), deviceClass, gatewayId, static_cast<uint16_t>((argc > 3) ? argv[3]->getValueAsUInt32() : 255));
+   uint32_t bacnetDeviceInstance = ((argc > 4) && !argv[4]->isNull()) ? argv[4]->getValueAsUInt32() : BACNET_WILDCARD_INSTANCE;
+   shared_ptr<Sensor> sensor = make_shared<Sensor>(argv[0]->getValueAsCString(), deviceClass, gatewayId,
+            static_cast<uint16_t>((argc > 3) ? argv[3]->getValueAsUInt32() : 255), bacnetDeviceInstance);
    NetObjInsert(sensor, true, false);
    if (!NetObj::linkObjects(thisObject, sensor))
    {
@@ -9496,7 +9501,14 @@ NXSL_Value *NXSL_SensorClass::getAttr(NXSL_Object *object, const NXSL_Identifier
 
    NXSL_VM *vm = object->vm();
    auto sensor = SharedObjectFromData<Sensor>(object);
-   if (NXSL_COMPARE_ATTRIBUTE_NAME("capabilities"))
+   if (NXSL_COMPARE_ATTRIBUTE_NAME("bacnetDeviceInstance"))
+   {
+      if (sensor->getBACnetDeviceInstance() != BACNET_WILDCARD_INSTANCE)
+         value = vm->createValue(sensor->getBACnetDeviceInstance());
+      else
+         value = vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("capabilities"))
    {
       value = vm->createValue(sensor->getCapabilities());
    }
@@ -9516,6 +9528,10 @@ NXSL_Value *NXSL_SensorClass::getAttr(NXSL_Object *object, const NXSL_Identifier
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("gatewayNodeId"))
    {
       value = vm->createValue(sensor->getGatewayNodeId());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("isBACnet"))
+   {
+      value = vm->createValue(sensor->isBACnetSupported());
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("isModbus"))
    {

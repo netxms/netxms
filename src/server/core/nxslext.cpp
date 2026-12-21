@@ -3113,6 +3113,7 @@ NXSL_Value *NXSL_ServerEnv::getConstantValue(const NXSL_Identifier& name, NXSL_V
       NXSL_ENV_CONSTANT("SensorState::Unreachable", DCSF_UNREACHABLE);
       NXSL_ENV_CONSTANT("SensorState::NetworkPathProblem", DCSF_NETWORK_PATH_PROBLEM);
       NXSL_ENV_CONSTANT("SensorState::MODBUSUnreachable", SSF_MODBUS_UNREACHABLE);
+      NXSL_ENV_CONSTANT("SensorState::BACnetUnreachable", SSF_BACNET_UNREACHABLE);
 
       // Severity codes
       NXSL_ENV_CONSTANT("Severity::NORMAL", SEVERITY_NORMAL);

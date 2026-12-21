@@ -1366,7 +1366,7 @@ void DataCollectionTarget::queueItemsForPolling()
                }
                else if (getObjectClass() == OBJECT_SENSOR)
                {
-                  // Sensor collects Modbus data itself, but through its gateway node
+                  // Sensor collects Modbus and BACnet data itself, but through its gateway node
                   sourceNode = FindObjectById(static_cast<Sensor*>(this)->getGatewayNodeId(), OBJECT_NODE);
                   target = static_cast<Node*>(sourceNode.get());
                }
@@ -1426,7 +1426,11 @@ void DataCollectionTarget::queueItemsForPolling()
                      object->clearBusyFlag();
                      continue;  // Skip polling if MODBUS is unreachable
                   }
-                  if ((object->getDataSource() == DS_BACNET) && (!target->isBACnetSupported() || (target->getState() & NSF_BACNET_UNREACHABLE)))
+                  // For sensor its own BACnet device is checked instead of gateway's (gateway can be BACnet router without device of its own)
+                  if ((object->getDataSource() == DS_BACNET) &&
+                      (((getObjectClass() == OBJECT_SENSOR) && (sourceNodeId == 0)) ?
+                         (!static_cast<Sensor*>(this)->isBACnetSupported() || (m_state & SSF_BACNET_UNREACHABLE)) :
+                         (!target->isBACnetSupported() || (target->getState() & NSF_BACNET_UNREACHABLE))))
                   {
                      nxlog_debug_tag(_T("obj.dc.queue"), 8, _T("DataCollectionTarget(%s)->QueueItemsForPolling(): item %d \"%s\" skipped because BACnet is unreachable"),
                               m_name, object->getId(), object->getName().cstr());
