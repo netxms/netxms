@@ -239,6 +239,24 @@ void DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int3
 }
 
 /**
+ * Get first day of window of facility-local days (YYYYMMDD, inclusive) that is in operation: days before entry of
+ * the facility into operation (by declaration in force on the last day of the window) are outside the window.
+ * Start is 0 if no day of the window is in operation (facility is in design on the last day, or enters operation
+ * after it). Window derivation, qualification of ledger entries and gap map use the same start, so that ledger
+ * volumes are counted alike everywhere. Returns false on database failure.
+ */
+bool GetKpiWindowStart(const Facility& facility, int32_t dayFrom, int32_t dayTo, int32_t *start)
+{
+   int32_t clipDay;
+   if (!GetFacilityClipDay(facility, dayTo, &clipDay))
+      return false;
+   if (clipDay > dayFrom)
+      dayFrom = clipDay;
+   *start = ((clipDay == -1) || (dayFrom > dayTo)) ? 0 : dayFrom;
+   return true;
+}
+
+/**
  * Derive KPI of facility for window of facility-local days (YYYYMMDD, inclusive) from stored daily records under
  * given definition set (set in force for the year of the last day if not given) and current entries of energy
  * attribute ledger. Days before entry of the facility into operation are outside the window. Computation providers are not called and nothing is stored.
@@ -251,18 +269,15 @@ bool DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, c
    if (!GetKpiDayNumber(dayFrom, &firstDay) || !GetKpiDayNumber(dayTo, &lastDay) || (firstDay > lastDay))
       return false;
 
-   int32_t clipDay;
-   if (!GetFacilityClipDay(facility, dayTo, &clipDay))
+   int32_t start;
+   if (!GetKpiWindowStart(facility, dayFrom, dayTo, &start))
       return false;
-   if (clipDay == -1)
+   if (start == 0)
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, L"Facility %s [%u] is in design on day %d", facility.getName(), facility.getId(), dayTo);
+      nxlog_debug_tag(DEBUG_TAG, 5, L"Facility %s [%u] is not in operation in days %d - %d", facility.getName(), facility.getId(), dayFrom, dayTo);
       return false;
    }
-   if (clipDay > dayFrom)
-      dayFrom = clipDay;
-   if (dayFrom > dayTo)
-      return false;
+   dayFrom = start;
 
    std::vector<KpiDailyRecord> records;
    if (!ReadKpiDailyRecords(facility.getId(), dayFrom, dayTo, &records))
@@ -271,14 +286,10 @@ bool DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, c
    if (set == nullptr)
       set = DefaultDefinitionSet(dayTo / 10000);
 
-   std::vector<LedgerEntry> entries;
-   std::vector<FacilityDeclaration> declarations;
-   if (!ReadKpiLedgerEntries(facility.getId(), dayFrom, dayTo, &entries) || !LoadFacilityDeclarations(facility.getId(), &declarations))
-      return false;
-
    LedgerTotals ledger;
    std::vector<LedgerContribution> contributions;
-   SumLedgerEntries(entries, declarations, *set, dayFrom, dayTo, &ledger, &contributions);
+   if (!ReadKpiLedgerContributions(facility.getId(), dayFrom, dayTo, *set, &ledger, &contributions))
+      return false;
 
    DeriveKpiWindowFromRecords(records, dayFrom, dayTo, *set, ledger, out);
    out->facilityId = facility.getId();

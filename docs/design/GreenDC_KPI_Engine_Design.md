@@ -766,7 +766,10 @@ Window derivation (§6.5) reads current entries overlapping the window and gives
 each reporting year it touches, the share of the volume qualifying in that year that corresponds
 to the days of the entry in that year lying in the window. A window equal to a calendar year gets
 exactly the yearly qualifying volume; a shorter window gets its share by days, so REF and LEEF
-stay defined for months and rolling windows.
+stay defined for months and rolling windows. Days before entry of the facility into operation are
+outside the window (`GetKpiWindowStart()`), so a facility that enters operation during a year gets
+the share of its days in operation. Derivation, the annual snapshot, the gap map and
+`kpi ledger qualify` use the same start, so they count the same volume.
 
 **Annual snapshots.**
 

@@ -1333,6 +1333,7 @@ static const wchar_t *ParseFacilityAndYear(ServerConsole *console, const wchar_t
 
 /**
  * Show qualification of current ledger entries for a reporting year: kpi ledger qualify <facility> <year> [<set-id>]
+ * Days of the year before entry of the facility into operation are not counted, as in the annual snapshot.
  */
 static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
 {
@@ -1351,20 +1352,29 @@ static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
       return;
    }
 
-   std::vector<LedgerEntry> entries;
-   std::vector<FacilityDeclaration> declarations;
-   if (!ReadKpiLedgerEntries(facility->getId(), year * 10000 + 101, year * 10000 + 1231, &entries) || !LoadFacilityDeclarations(facility->getId(), &declarations))
+   int32_t lastDay = year * 10000 + 1231;
+   int32_t start;
+   if (!GetKpiWindowStart(*facility, year * 10000 + 101, lastDay, &start))
    {
-      ConsoleWrite(console, L"ERROR: Cannot read ledger entries or declarations from database\n\n");
+      ConsoleWrite(console, L"ERROR: Cannot read facility declarations from database\n\n");
+      return;
+   }
+   if (start == 0)
+   {
+      ConsolePrintf(console, L"Facility %s [%u] is not in operation in year %d (in design, or enters operation later)\n\n", facility->getName(), facility->getId(), year);
       return;
    }
 
    LedgerTotals totals;
    std::vector<LedgerContribution> contributions;
-   SumLedgerEntries(entries, declarations, *set, year * 10000 + 101, year * 10000 + 1231, &totals, &contributions);
+   if (!ReadKpiLedgerContributions(facility->getId(), start, lastDay, *set, &totals, &contributions))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read ledger entries or declarations from database\n\n");
+      return;
+   }
 
-   ConsolePrintf(console, L"Qualification of ledger entries of facility %s [%u] for year %d by definition set %s version %s\n\n",
-      facility->getName(), facility->getId(), year, set->id(), set->version());
+   ConsolePrintf(console, L"Qualification of ledger entries of facility %s [%u] for year %d (days %d - %d in operation) by definition set %s version %s\n\n",
+      facility->getName(), facility->getId(), year, start, lastDay, set->id(), set->version());
    if (contributions.empty())
    {
       ConsoleWrite(console, L"No current ledger entries cover days of this year\n\n");
@@ -1372,20 +1382,20 @@ static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
    }
 
    ConsoleWrite(console,
-      L"ID       | Kind   | Type      | Quantity, kWh | Qualifies as | New capacity | Volume, kWh   | Remark\n"
-      L"---------+--------+-----------+---------------+--------------+--------------+---------------+---------------------------\n");
+      L"ID       | Kind   | Type      | Quantity, kWh | Qualifies as | New capacity | Year, kWh     | Counted, kWh  | Remark\n"
+      L"---------+--------+-----------+---------------+--------------+--------------+---------------+---------------+---------------------------\n");
    for(const LedgerContribution& c : contributions)
    {
       bool qualifies = (c.qualification.quantity != -1);
-      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-12s | %-12s | %-13g | %s\n", c.entry.id, LedgerEntryKindName(c.entry.kind),
+      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-12s | %-12s | %-13g | %-13g | %s\n", c.entry.id, LedgerEntryKindName(c.entry.kind),
          (c.entry.energyType == LedgerEnergyType::NUCLEAR) ? L"nuclear" : L"renewable", c.entry.quantity,
          qualifies ? RegQuantityName(static_cast<RegQuantity>(c.qualification.quantity)) : L"-",
-         c.qualification.newCapacity ? L"yes" : L"no", c.qualification.volume,
+         c.qualification.newCapacity ? L"yes" : L"no", c.qualification.volume, c.windowVolume,
          (c.qualification.reason != LedgerReason::NONE) ? LedgerReasonName(c.qualification.reason) : L"");
    }
 
    wchar_t value[32], nc[32];
-   ConsoleWrite(console, L"\nQualifying volumes, kWh (of them from new capacity):\n");
+   ConsoleWrite(console, L"\nQualifying volumes counted for days in operation, kWh (of them from new capacity):\n");
    ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ERES_PPA", FormatNumber(totals.eresPpa, value), FormatNumber(totals.eresPpaNc, nc));
    ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ERES_GOO", FormatNumber(totals.eresGoo, value), FormatNumber(totals.eresGooNc, nc));
    ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ENUC_PPA", FormatNumber(totals.enucPpa, value), FormatNumber(totals.enucPpaNc, nc));

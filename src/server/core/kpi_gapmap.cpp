@@ -489,7 +489,7 @@ static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const Bindin
  * state of the engine and daily records of each day with their diagnostics; reportable data points of the
  * definition set; for each first-class slot the stored profile record, the effective profile entry, summing level, valid bindings
  * with sample presence, rejected bindings with reasons, and proxy declarations in force; achieved IT energy
- * measurement basis; energy attribute ledger entries covering the window with their qualification; state of annual
+ * measurement basis; energy attribute ledger entries covering days of the window in operation with their qualification; state of annual
  * snapshot of each reporting year the window touches; facility declarations missing on the last day of the window. Returns nullptr if window is empty
  * or data cannot be read from database.
  */
@@ -699,18 +699,18 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
 
    json_object_set_new(root, "eitBasis", EitBasisToJson(bindings, proxies, from, to));
 
-   // Energy attribute ledger: current entries covering days of the window, qualified under the definition set
+   // Energy attribute ledger: current entries covering days of the window in operation, qualified under the
+   // definition set as in window derivation (no entries if no day of the window is in operation)
    const RegulatoryDefinitionSet *set = DefaultDefinitionSet(lastDay / 10000);
-   std::vector<LedgerEntry> ledgerEntries;
-   std::vector<FacilityDeclaration> declarations;
-   if (!ReadKpiLedgerEntries(facility.getId(), firstDay, lastDay, &ledgerEntries) || !LoadFacilityDeclarations(facility.getId(), &declarations))
+   LedgerTotals ledgerTotals;
+   std::vector<LedgerContribution> ledger;
+   int32_t ledgerStart;
+   if (!GetKpiWindowStart(facility, firstDay, lastDay, &ledgerStart) ||
+       ((ledgerStart != 0) && !ReadKpiLedgerContributions(facility.getId(), ledgerStart, lastDay, *set, &ledgerTotals, &ledger)))
    {
       json_decref(root);
       return nullptr;
    }
-   LedgerTotals ledgerTotals;
-   std::vector<LedgerContribution> ledger;
-   SumLedgerEntries(ledgerEntries, declarations, *set, firstDay, lastDay, &ledgerTotals, &ledger);
    json_object_set_new(root, "ledger", LedgerContributionsToJson(ledger));
    json_object_set_new(root, "definitionSet", DataPointsToJson(set, bindings, proxies, ledger));
 

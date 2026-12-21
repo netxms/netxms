@@ -346,6 +346,42 @@ void TestKpiSnapshots()
    json_decref(json);
    EndTest();
 
+   StartTest(L"KPI snapshots - ledger counted from entry into operation");
+
+   // Window start as used by the snapshot
+   int32_t start;
+   AssertTrue(GetKpiWindowStart(*facility, 20240101, 20241231, &start));
+   AssertEquals(start, 20241201);
+   AssertTrue(GetKpiWindowStart(*facility, 20241210, 20241231, &start));
+   AssertEquals(start, 20241210);
+   AssertTrue(GetKpiWindowStart(*facility, 20240101, 20241130, &start));   // enters operation after the window
+   AssertEquals(start, 0);
+   AssertTrue(GetKpiWindowStart(*designFacility, 20240101, 20241231, &start));
+   AssertEquals(start, 0);
+
+   // Ledger of the year counted from entry into operation, as in the snapshot (31 of 366 days)
+   LedgerTotals totals;
+   std::vector<LedgerContribution> contributions;
+   AssertTrue(ReadKpiLedgerContributions(facilityId, 20241201, 20241231, *DefaultDefinitionSet(2024), &totals, &contributions));
+   AssertEquals(static_cast<int>(contributions.size()), 1);
+   AssertTrue(fabs(contributions[0].qualification.volume - 3660) < 1e-6);
+   AssertTrue(fabs(totals.eresPpa - 310) < 1e-6);
+
+   // Gap map of November 16 to December 15 counts only 15 days in operation
+   json_t *map = BuildGapMap(*facility, 1731715200, 1734307200);
+   AssertNotNull(map);
+   json_t *mapLedger = json_object_get(map, "ledger");
+   AssertEquals(static_cast<int>(json_array_size(mapLedger)), 1);
+   AssertTrue(fabs(json_real_value(json_object_get(json_array_get(mapLedger, 0), "windowVolume")) - 150) < 1e-6);
+   json_decref(map);
+
+   // Gap map of days before entry into operation has no ledger entries
+   map = BuildGapMap(*facility, 1730419200, 1731283200);
+   AssertNotNull(map);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(map, "ledger"))), 0);
+   json_decref(map);
+   EndTest();
+
    StartTest(L"KPI snapshots - changes after freeze");
 
    // Times of changes are compared with time of freeze in seconds

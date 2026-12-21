@@ -349,6 +349,23 @@ uint32_t SupersedeKpiLedgerEntry(uint32_t id, const LedgerEntry& entry, ClientSe
 }
 
 /**
+ * Read current ledger entries of facility that cover days of window of facility-local days (YYYYMMDD, inclusive),
+ * qualify them under given definition set and sum their qualifying volumes over the window (see SumLedgerEntries).
+ * Window is taken as given: caller clips it at entry of the facility into operation (GetKpiWindowStart).
+ * Returns false on database failure.
+ */
+bool ReadKpiLedgerContributions(uint32_t facilityId, int32_t dayFrom, int32_t dayTo, const RegulatoryDefinitionSet& set,
+      LedgerTotals *totals, std::vector<LedgerContribution> *contributions)
+{
+   std::vector<LedgerEntry> entries;
+   std::vector<FacilityDeclaration> declarations;
+   if (!ReadKpiLedgerEntries(facilityId, dayFrom, dayTo, &entries) || !LoadFacilityDeclarations(facilityId, &declarations))
+      return false;
+   SumLedgerEntries(entries, declarations, set, dayFrom, dayTo, totals, contributions);
+   return true;
+}
+
+/**
  * Sum qualifying volumes of ledger entries over window of facility-local days (YYYYMMDD, inclusive). Each current
  * entry is qualified under given definition set for every reporting year that both the window and the covered
  * period of the entry touch; of the volume qualifying in a year, the window gets the share of days of the entry in

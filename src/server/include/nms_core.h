@@ -2040,11 +2040,14 @@ bool NXCORE_EXPORTABLE LoadKpiLedgerEntries(uint32_t facilityId, std::vector<Led
 bool NXCORE_EXPORTABLE ReadKpiLedgerEntries(uint32_t facilityId, int32_t dayFrom, int32_t dayTo, std::vector<LedgerEntry> *entries);
 void NXCORE_EXPORTABLE SumLedgerEntries(const std::vector<LedgerEntry>& entries, const std::vector<FacilityDeclaration>& declarations,
       const RegulatoryDefinitionSet& set, int32_t dayFrom, int32_t dayTo, LedgerTotals *totals, std::vector<LedgerContribution> *contributions);
+bool NXCORE_EXPORTABLE ReadKpiLedgerContributions(uint32_t facilityId, int32_t dayFrom, int32_t dayTo, const RegulatoryDefinitionSet& set,
+      LedgerTotals *totals, std::vector<LedgerContribution> *contributions);
 const wchar_t NXCORE_EXPORTABLE *EnergyComponentName(EnergyComponent component);
 const wchar_t NXCORE_EXPORTABLE *RegQuantityName(RegQuantity quantity);
 const wchar_t NXCORE_EXPORTABLE *KpiName(KpiId kpi);
 void NXCORE_EXPORTABLE DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int32_t dayFrom, int32_t dayTo,
       const RegulatoryDefinitionSet& set, const LedgerTotals& ledger, KpiWindow *out);
+bool NXCORE_EXPORTABLE GetKpiWindowStart(const Facility& facility, int32_t dayFrom, int32_t dayTo, int32_t *start);
 bool NXCORE_EXPORTABLE DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, const RegulatoryDefinitionSet *set, KpiWindow *out);
 
 /**
