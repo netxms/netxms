@@ -952,7 +952,6 @@ static THREAD_RESULT THREAD_CALL SignalHandler(void *pArg)
 	sigemptyset(&signals);
 	sigaddset(&signals, SIGTERM);
 	sigaddset(&signals, SIGINT);
-	sigaddset(&signals, SIGSEGV);
 	sigaddset(&signals, SIGHUP);
 	sigaddset(&signals, SIGUSR1);
 	sigaddset(&signals, SIGUSR2);
@@ -970,9 +969,6 @@ static THREAD_RESULT THREAD_CALL SignalHandler(void *pArg)
 				case SIGTERM:
 				case SIGINT:
 					goto stop_handler;
-				case SIGSEGV:
-					abort();
-					break;
 				default:
 					break;
 			}
