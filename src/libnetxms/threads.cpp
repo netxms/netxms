@@ -1,4 +1,4 @@
-/* 
+/*
 ** libnetxms - Common NetXMS utility library
 ** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
