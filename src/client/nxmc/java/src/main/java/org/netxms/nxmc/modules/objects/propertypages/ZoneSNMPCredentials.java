@@ -42,6 +42,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Group;
 import org.netxms.client.NXCSession;
+import org.netxms.client.constants.UserAccessRights;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objects.Zone;
 import org.netxms.client.snmp.SnmpUsmCredential;
@@ -118,7 +119,8 @@ public class ZoneSNMPCredentials extends ObjectPropertyPage
    @Override
    public boolean isVisible()
    {
-      return (object instanceof Zone);
+      // Server provides zone credentials only to users who can modify zone
+      return (object instanceof Zone) && ((object.getEffectiveRights() & UserAccessRights.OBJECT_ACCESS_MODIFY) != 0);
    }
 
    /**

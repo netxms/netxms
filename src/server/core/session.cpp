@@ -12097,6 +12097,39 @@ void ClientSession::getScriptDependencies(const NXCPMessage& request)
 }
 
 /**
+ * Find configuration export section requested in given message that cannot be exported with given system access rights.
+ * Sections require same rights as reading their elements with dedicated calls. Returns section name or nullptr if all
+ * requested sections can be exported.
+ */
+static const wchar_t *FindDeniedExportSection(const NXCPMessage& request, uint64_t systemAccessRights)
+{
+   static const struct
+   {
+      uint32_t fieldId;
+      uint64_t accessRights;
+      const wchar_t *name;
+   } sections[] =
+   {
+      { VID_SCRIPT_LIST, SYSTEM_ACCESS_MANAGE_SCRIPTS, L"scripts" },
+      { VID_TOOL_LIST, SYSTEM_ACCESS_MANAGE_TOOLS, L"object tools" },
+      { VID_SUMMARY_TABLE_LIST, SYSTEM_ACCESS_MANAGE_SUMMARY_TBLS, L"DCI summary tables" },
+      { VID_WEB_SERVICE_DEF_LIST, SYSTEM_ACCESS_WEB_SERVICE_DEFINITIONS, L"web service definitions" },
+      { VID_NETCONF_QUERY_LIST, SYSTEM_ACCESS_WEB_SERVICE_DEFINITIONS, L"NETCONF queries" }
+   };
+
+   for(size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++)
+   {
+      if (systemAccessRights & sections[i].accessRights)
+         continue;
+      IntegerArray<uint32_t> idList;
+      request.getFieldAsInt32Array(sections[i].fieldId, &idList);
+      if (!idList.isEmpty())
+         return sections[i].name;
+   }
+   return nullptr;
+}
+
+/**
  * Export server configuration (event, templates, etc.)
  */
 void ClientSession::exportConfiguration(const NXCPMessage& request)
@@ -12108,6 +12141,15 @@ void ClientSession::exportConfiguration(const NXCPMessage& request)
 
    if (checkSystemAccessRights(SYSTEM_ACCESS_CONFIGURE_TRAPS | SYSTEM_ACCESS_VIEW_EVENT_DB | SYSTEM_ACCESS_EPP | SYSTEM_ACCESS_SERVER_CONFIG))
    {
+      const wchar_t *deniedSection = FindDeniedExportSection(request, m_systemAccessRights);
+      if (deniedSection != nullptr)
+      {
+         writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on exporting %s", deniedSection);
+         response.setField(VID_RCC, RCC_ACCESS_DENIED);
+         sendMessage(response);
+         return;
+      }
+
       IntegerArray<uint32_t> templateList;
       request.getFieldAsInt32Array(VID_OBJECT_LIST, &templateList);
 
@@ -19627,8 +19669,10 @@ void ClientSession::getNetworkCredentials(const NXCPMessage& request)
          zone = FindZoneByUIN(zoneUIN);
       if ((zoneUIN == ALL_ZONES) || (zone != nullptr))
       {
+         // Credentials can be read only by users who can change them; well known ports are not secret
+         uint64_t requiredAccess = (request.getCode() == CMD_GET_WELL_KNOWN_PORT_LIST) ? OBJECT_ACCESS_READ : OBJECT_ACCESS_MODIFY;
          if (((zoneUIN == ALL_ZONES) && (m_systemAccessRights & SYSTEM_ACCESS_SERVER_CONFIG)) ||
-             ((zone != nullptr) && zone->checkAccessRights(m_userId, OBJECT_ACCESS_READ)))
+             ((zone != nullptr) && zone->checkAccessRights(m_userId, requiredAccess)))
          {
             TCHAR tag[16];
             switch(request.getCode())
@@ -19654,6 +19698,8 @@ void ClientSession::getNetworkCredentials(const NXCPMessage& request)
          else
          {
             response.setField(VID_RCC, RCC_ACCESS_DENIED);
+            if (zone != nullptr)
+               writeAuditLog(AUDIT_OBJECTS, false, zone->getId(), L"Access denied on reading network credentials of zone %s", zone->getName());
          }
       }
       else
