@@ -1785,9 +1785,10 @@ CREATE TABLE kpi_ledger_entries
    quantity SQL_DOUBLE not null,  // kWh
    period_from integer not null,  // first facility-local day covered (YYYYMMDD)
    period_to integer not null,  // last day covered, inclusive
-   asset_commissioned integer not null,  // commissioning day of production asset; 0 = not stated
+   asset_commissioned integer not null,  // commissioning or last substantial refurbishment day of production asset; 0 = not stated
    production_from integer not null,  // guarantee of origin: first day of production period; 0 = not stated
    production_to integer not null,  // last day of production period, inclusive; 0 = not stated
+   same_zone char(1) not null,  // '1' if production of guarantee of origin is located in the bidding zone or Member State of the facility
    external_ref varchar(127) null,  // certificate or contract number
    justification varchar(1023) not null,
    created_by integer not null,

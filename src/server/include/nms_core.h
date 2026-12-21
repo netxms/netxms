@@ -1903,7 +1903,8 @@ enum class LedgerEntryKind : char
 {
    PPA = '0',        // power purchase agreement
    GOO = '1',        // guarantee of origin
-   OS_ADJ = '2'      // adjustment of energy generated on site (adds generation that no slot sees)
+   OS_ADJ = '2'      // adjustment of energy generated on site: adds generation that no slot sees, or (negative) deducts metered
+                     // generation whose guarantees of origin are not owned and cancelled by the facility
 };
 
 /**
@@ -1927,9 +1928,10 @@ struct LedgerEntry
    double quantity;              // kWh
    int32_t periodFrom;           // first day covered
    int32_t periodTo;             // last day covered, inclusive
-   int32_t assetCommissioned;    // commissioning day of production asset; 0 = not stated
+   int32_t assetCommissioned;    // commissioning or last substantial refurbishment day of production asset; 0 = not stated
    int32_t productionFrom;       // guarantee of origin: first day of production period; 0 = not stated
    int32_t productionTo;         // last day of production period, inclusive; 0 = not stated
+   bool sameZone;                // guarantee of origin: production located in the bidding zone or Member State of the facility (stated by operator)
    wchar_t externalRef[128];     // certificate or contract number
    wchar_t justification[1024];
    uint32_t createdBy;
@@ -1946,11 +1948,13 @@ enum class LedgerReason : int16_t
    NONE = 0,                        // qualifies in full
    OUTSIDE_REPORT_YEAR = 1,         // not qualifying: covered period does not overlap the reporting year
    PERIOD_PARTLY_OUTSIDE = 2,       // qualifies pro rata by days: covered period is partly outside the reporting year
-   ASSET_AGE_UNKNOWN = 3,           // qualifies, not as new capacity: commissioning day of production asset is not stated
-   GRANULARITY_NOT_DECLARED = 4,    // not qualifying: facility has no goGranularity declaration in force
-   PRODUCTION_PERIOD_MISSING = 5,   // not qualifying: guarantee of origin without production period
-   PERIOD_EXCEEDS_GRANULARITY = 6,  // not qualifying: covered period is not within one unit of declared granularity
-   PRODUCTION_PERIOD_MISMATCH = 7   // not qualifying: production period is not within the unit of covered period
+   ASSET_AGE_UNKNOWN = 3,           // qualifies, not for _NC: commissioning day of production asset is not stated
+   GRANULARITY_NOT_DECLARED = 4,    // qualifies, not for _NC: facility has no goGranularity declaration in force
+   PRODUCTION_PERIOD_MISSING = 5,   // qualifies, not for _NC: guarantee of origin without production period
+   PERIOD_EXCEEDS_GRANULARITY = 6,  // qualifies, not for _NC: covered period is not within one unit of declared granularity
+   PRODUCTION_PERIOD_MISMATCH = 7,  // qualifies, not for _NC: production period is not within the unit of covered period
+   ZONE_NOT_MATCHED = 8,            // qualifies, not for _NC: guarantee of origin production is not stated to be in the bidding zone or Member State of the facility
+   ASSET_TOO_OLD = 9                // qualifies, not for _NC: production asset was commissioned too long before the reporting year
 };
 
 /**
@@ -1959,7 +1963,7 @@ enum class LedgerReason : int16_t
 struct LedgerQualification
 {
    int16_t quantity;       // RegQuantity fed by the entry (ERES_OS or ENUC_OS for adjustment); -1 if entry does not qualify
-   bool newCapacity;       // entry also feeds the new capacity (_NC) quantity
+   bool nc;                // entry meets the stricter requirements and also feeds the _NC quantity
    double volume;          // qualifying volume in the reporting year, kWh
    LedgerReason reason;
 };

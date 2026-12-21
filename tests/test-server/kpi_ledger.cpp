@@ -110,6 +110,9 @@ void TestKpiLedgerStore()
    e = MakeEntry(100);
    wcscpy(e.justification, L"   ");
    AssertRefused(*facility, e);
+   e = MakeEntry(100);
+   e.sameZone = true;   // bidding zone or Member State of production only for guarantees of origin
+   AssertRefused(*facility, e);
 
    std::vector<LedgerEntry> entries;
    AssertTrue(LoadKpiLedgerEntries(facility->getId(), &entries));
@@ -125,9 +128,10 @@ void TestKpiLedgerStore()
    e = MakeEntry(1000);
    e.kind = LedgerEntryKind::GOO;
    e.energyType = LedgerEnergyType::NUCLEAR;
-   e.assetCommissioned = 0;
+   e.assetCommissioned = 20250101;
    e.productionFrom = 20260301;
    e.productionTo = 20260331;
+   e.sameZone = true;
    e.externalRef[0] = 0;
    AssertEquals(AddKpiLedgerEntry(*facility, e, nullptr, &id2), RCC_SUCCESS);
    AssertEquals(id2, id1 + 1);
@@ -150,6 +154,7 @@ void TestKpiLedgerStore()
    AssertEquals(entries[0].periodTo, 20261231);
    AssertEquals(entries[0].assetCommissioned, 20200515);
    AssertEquals(entries[0].productionFrom, 0);
+   AssertFalse(entries[0].sameZone);
    AssertEquals(entries[0].externalRef, L"PPA-2026/17");
    AssertEquals(entries[0].justification, L"contract with wind farm");   // trimmed
    AssertEquals(entries[0].createdBy, static_cast<uint32_t>(0));
@@ -159,6 +164,7 @@ void TestKpiLedgerStore()
    AssertTrue(entries[1].energyType == LedgerEnergyType::NUCLEAR);
    AssertEquals(entries[1].productionFrom, 20260301);
    AssertEquals(entries[1].productionTo, 20260331);
+   AssertTrue(entries[1].sameZone);
    AssertEquals(entries[1].externalRef, L"");
 
    // Correction: new entry, old one stays and points to it
@@ -227,27 +233,41 @@ void TestKpiLedgerStore()
       AssertTrue(WriteKpiDailyRecords(records, std::vector<ComputationDiagnostic>()));
    }
 
-   // Guarantee of origin does not qualify without declared granularity
+   // Guarantee of origin counts without declared granularity (1000 * 2 / 365), but not for _NC
    KpiWindow w;
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, nullptr, &w));
    AssertEquals(static_cast<int>(w.ledger.size()), 2);   // entries 2 and 5; entry 4 does not cover the window
    AssertEquals(w.ledger[0].entry.id, id2);
    AssertTrue(w.ledger[0].qualification.reason == LedgerReason::GRANULARITY_NOT_DECLARED);
-   AssertEquals(static_cast<int>(w.ledgerEntryIds.size()), 1);
-   AssertEquals(w.ledgerEntryIds[0], id5);
+   AssertFalse(w.ledger[0].qualification.nc);
+   AssertEquals(static_cast<int>(w.ledgerEntryIds.size()), 2);
    AssertTrue(fabs(w.quantities[static_cast<int>(RegQuantity::ERES_PPA)].value - 40) < 1e-9);   // 7300 * 2 / 365
    AssertTrue(fabs(w.quantities[static_cast<int>(RegQuantity::ERES_PPA_NC)].value) < 1e-9);    // asset of 2010
-   AssertTrue(fabs(w.quantities[static_cast<int>(RegQuantity::ENUC_GOO)].value) < 1e-9);
+   AssertTrue(fabs(w.quantities[static_cast<int>(RegQuantity::ENUC_GOO)].value - 2000.0 / 365) < 1e-9);
+   AssertTrue(fabs(w.quantities[static_cast<int>(RegQuantity::ENUC_GOO_NC)].value) < 1e-9);
    AssertTrue(fabs(w.kpis[static_cast<int>(KpiId::REF)].value - 0.4) < 1e-9);
-   AssertTrue(fabs(w.kpis[static_cast<int>(KpiId::LEEF)].value - 0.4) < 1e-9);
+   AssertTrue(fabs(w.kpis[static_cast<int>(KpiId::LEEF)].value - (40 + 2000.0 / 365) / 100) < 1e-9);
 
-   // With annual granularity it does: 1000 * 2 / 365
+   // With annual granularity it meets the stricter requirements as well
    AssertEquals(SetFacilityDeclaration(*facility, L"goGranularity", 20260101, L"ANNUAL", nullptr), RCC_SUCCESS);
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, nullptr, &w));
    AssertEquals(static_cast<int>(w.ledgerEntryIds.size()), 2);
+   AssertTrue(w.ledger[0].qualification.nc && (w.ledger[0].qualification.reason == LedgerReason::NONE));
    AssertTrue(fabs(w.quantities[static_cast<int>(RegQuantity::ENUC_GOO)].value - 2000.0 / 365) < 1e-9);
+   AssertTrue(fabs(w.quantities[static_cast<int>(RegQuantity::ENUC_GOO_NC)].value - 2000.0 / 365) < 1e-9);
    AssertTrue(fabs(w.kpis[static_cast<int>(KpiId::REF)].value - 0.4) < 1e-9);
    AssertTrue(fabs(w.kpis[static_cast<int>(KpiId::LEEF)].value - (40 + 2000.0 / 365) / 100) < 1e-9);
+
+   // Negative on-site adjustment is stored as given
+   uint32_t id7 = 0;
+   e = MakeEntry(-10);
+   e.kind = LedgerEntryKind::OS_ADJ;
+   e.assetCommissioned = 0;
+   AssertEquals(AddKpiLedgerEntry(*otherFacility, e, nullptr, &id7), RCC_SUCCESS);
+   bool found = false;
+   LedgerEntry stored;
+   AssertTrue(FindKpiLedgerEntry(id7, &stored, &found));
+   AssertTrue(found && (stored.quantity == -10) && (stored.kind == LedgerEntryKind::OS_ADJ));
 
    // Facility without entries
    AssertTrue(LoadKpiLedgerEntries(otherFacility->getId() + 100000, &entries));

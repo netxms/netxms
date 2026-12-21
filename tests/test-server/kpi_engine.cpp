@@ -554,7 +554,7 @@ void TestKpiEngine()
    if (!success)
       WriteToTerminalEx(L"\n   Script error: %s\n", vm->getErrorText());
    AssertTrue(success);
-   AssertEquals(vm->getResult()->getValueAsCString(), L"kpidirect|2026-03-27|2|PROXY|EED-2026|ok|null|1");
+   AssertEquals(vm->getResult()->getValueAsCString(), L"kpidirect|2026-03-27|2|PROXY|EED-2026|ok|null|2");
    delete vm;
    EndTest();
 

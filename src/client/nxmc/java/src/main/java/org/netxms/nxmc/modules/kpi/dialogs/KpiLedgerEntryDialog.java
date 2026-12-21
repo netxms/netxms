@@ -61,6 +61,7 @@ public class KpiLedgerEntryDialog extends Dialog
    private Button productionPeriodCheck;
    private DateTime productionFromSelector;
    private DateTime productionToSelector;
+   private Button sameZoneCheck;
    private LabeledText externalRef;
    private LabeledText justification;
    private List<String> kinds = new ArrayList<>(); // kind of each kind selector entry
@@ -155,7 +156,7 @@ public class KpiLedgerEntryDialog extends Dialog
       energyTypeSelector.setLayoutData(gd);
 
       quantity = new LabeledText(dialogArea, SWT.NONE);
-      quantity.setLabel(i18n.tr("Quantity (kWh)"));
+      quantity.setLabel(i18n.tr("Quantity (kWh, negative on-site adjustment deducts generation)"));
       quantity.setText((current != null) ? Double.toString(current.getQuantity()) : "");
       gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
       gd.horizontalSpan = 2;
@@ -170,7 +171,7 @@ public class KpiLedgerEntryDialog extends Dialog
             new GridData(SWT.FILL, SWT.BOTTOM, true, false));
 
       assetCommissionedCheck = new Button(dialogArea, SWT.CHECK);
-      assetCommissionedCheck.setText(i18n.tr("Commissioning day of production asset (not for on-site adjustment)"));
+      assetCommissionedCheck.setText(i18n.tr("Commissioning or last substantial refurbishment day of production asset (not for on-site adjustment)"));
       assetCommissionedCheck.setSelection((current != null) && (current.getAssetCommissioned() != null));
       gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
       gd.horizontalSpan = 2;
@@ -210,6 +211,13 @@ public class KpiLedgerEntryDialog extends Dialog
       productionToSelector.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
       KpiDisplay.setDate(productionToSelector, ((current != null) && (current.getProductionTo() != null)) ? current.getProductionTo() : yearEnd);
 
+      sameZoneCheck = new Button(dialogArea, SWT.CHECK);
+      sameZoneCheck.setText(i18n.tr("Production located in bidding zone or Member State of the facility (guarantee of origin only)"));
+      sameZoneCheck.setSelection((current != null) && current.isSameZone());
+      gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
+      gd.horizontalSpan = 2;
+      sameZoneCheck.setLayoutData(gd);
+
       externalRef = new LabeledText(dialogArea, SWT.NONE);
       externalRef.setLabel(i18n.tr("External reference (certificate or contract number)"));
       externalRef.setTextLimit(127);
@@ -245,7 +253,7 @@ public class KpiLedgerEntryDialog extends Dialog
 
    /**
     * Update enabled state of controls that depend on selected kind: commissioning day of production asset does not apply
-    * to on-site adjustments, and production period applies to guarantees of origin only.
+    * to on-site adjustments, and production period and its location apply to guarantees of origin only.
     */
    private void updateKindDependentControls()
    {
@@ -259,6 +267,7 @@ public class KpiLedgerEntryDialog extends Dialog
       boolean enabled = goo && productionPeriodCheck.getSelection();
       productionFromSelector.setEnabled(enabled);
       productionToSelector.setEnabled(enabled);
+      sameZoneCheck.setEnabled(goo);
    }
 
    /**
@@ -284,9 +293,9 @@ public class KpiLedgerEntryDialog extends Dialog
          MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Quantity must be a number."));
          return;
       }
-      if (!Double.isFinite(value) || (value < 0))
+      if (!Double.isFinite(value) || ((value < 0) && !"OS_ADJ".equals(kind)))
       {
-         MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Quantity must be a non-negative number."));
+         MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Quantity must be a non-negative number (only on-site adjustment can be negative)."));
          return;
       }
 
@@ -322,7 +331,7 @@ public class KpiLedgerEntryDialog extends Dialog
 
       String ref = externalRef.getText().trim();
       entry = new KpiLedgerEntry(kind, energyTypes.get(energyTypeSelector.getSelectionIndex()), value, periodFrom, periodTo, assetCommissioned, productionFrom, productionTo,
-            ref.isEmpty() ? null : ref, text);
+            "GOO".equals(kind) && sameZoneCheck.getSelection(), ref.isEmpty() ? null : ref, text);
       super.okPressed();
    }
 

@@ -24890,7 +24890,7 @@ components:
           enum: [RENEWABLE, NUCLEAR]
         quantity:
           type: number
-          description: kWh
+          description: kWh; negative only for on-site adjustment (deducts metered on-site generation whose guarantees of origin are not owned and cancelled by the facility)
         periodFrom:
           type: string
           format: date
@@ -24901,6 +24901,7 @@ components:
           type: string
           format: date
           nullable: true
+          description: Commissioning or last substantial refurbishment day of production asset
         productionFrom:
           type: string
           format: date
@@ -24909,6 +24910,9 @@ components:
           type: string
           format: date
           nullable: true
+        sameZone:
+          type: boolean
+          description: Guarantee of origin only - production is located in the bidding zone or Member State of the facility (stated by operator)
         externalRef:
           type: string
         justification:
@@ -24933,12 +24937,15 @@ components:
         quantity:
           type: string
           nullable: true
-        newCapacity:
+        nc:
           type: boolean
+          description: Entry meets the stricter requirements and also feeds the _NC quantity
         volume:
           type: number
         reason:
           type: string
+          enum: [NONE, OUTSIDE_REPORT_YEAR, PERIOD_PARTLY_OUTSIDE, ASSET_AGE_UNKNOWN, GRANULARITY_NOT_DECLARED, PRODUCTION_PERIOD_MISSING, PERIOD_EXCEEDS_GRANULARITY, PRODUCTION_PERIOD_MISMATCH, ZONE_NOT_MATCHED, ASSET_TOO_OLD]
+          description: OUTSIDE_REPORT_YEAR means the entry does not qualify; PERIOD_PARTLY_OUTSIDE means it qualifies pro rata by days; all other values except NONE name the first stricter (_NC) requirement that is not met
         reasonCode:
           type: integer
         windowVolume:

@@ -322,7 +322,7 @@ INSERT INTO kpi_daily_records (facility_id,record_day,component,value,quality,lo
 INSERT INTO kpi_daily_diagnostics (facility_id,record_day,seq,component,dci_id,code,time_from,time_to,detail) VALUES (999156,20260101,0,0,0,102,0,0,NULL);
 INSERT INTO kpi_facility_declarations (facility_id,decl_key,effective_from,decl_value,created_at,created_by) VALUES (999248,'dcType',20260101,'x',1700000000,1);
 INSERT INTO kpi_proxy_declarations (id,facility_id,slot_tag,kind,daily_quantity,valid_from,valid_to,justification,created_by,created_at,superseded_by) VALUES (999249,999249,'eed.eit','0',1,20260101,0,'x',1,1700000000,0);
-INSERT INTO kpi_ledger_entries (id,facility_id,kind,energy_type,quantity,period_from,period_to,asset_commissioned,production_from,production_to,external_ref,justification,created_by,created_at,superseded_by) VALUES (999250,999250,'0','0',1,20260101,20261231,0,0,0,NULL,'x',1,1700000000,0);
+INSERT INTO kpi_ledger_entries (id,facility_id,kind,energy_type,quantity,period_from,period_to,asset_commissioned,production_from,production_to,same_zone,external_ref,justification,created_by,created_at,superseded_by) VALUES (999250,999250,'0','0',1,20260101,20261231,0,0,0,'0',NULL,'x',1,1700000000,0);
 INSERT INTO kpi_annual_snapshots (id,facility_id,reporting_year,version,supersedes,set_id,set_version,frozen_at,frozen_by,reason,content) VALUES (999251,999251,2026,1,0,'EED-2026','1',1700000000,0,NULL,'{}');
 /* Retention policy references to non-existing policies, reset to the built-in policy 1 */
 UPDATE items SET retention_policy_id=999310 WHERE item_id=990010;

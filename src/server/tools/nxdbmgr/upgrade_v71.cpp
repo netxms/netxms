@@ -24,6 +24,18 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.54 to 71.55
+ */
+static bool H_UpgradeFromV54()
+{
+   CHK_EXEC(SQLQuery(L"ALTER TABLE kpi_ledger_entries ADD same_zone char(1)"));
+   CHK_EXEC(SQLQuery(L"UPDATE kpi_ledger_entries SET same_zone='0'"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"kpi_ledger_entries", L"same_zone"));
+   CHK_EXEC(SetMinorSchemaVersion(55));
+   return true;
+}
+
+/**
  * Upgrade from 71.53 to 71.54
  */
 static bool H_UpgradeFromV53()
@@ -1643,6 +1655,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 54, 71, 55, H_UpgradeFromV54 },
    { 53, 71, 54, H_UpgradeFromV53 },
    { 52, 71, 53, H_UpgradeFromV52 },
    { 51, 71, 52, H_UpgradeFromV51 },

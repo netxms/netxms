@@ -43,7 +43,7 @@ static bool IsClose(double a, double b)
  * Create ledger entry
  */
 static LedgerEntry MakeEntry(uint32_t id, LedgerEntryKind kind, LedgerEnergyType energyType, double quantity, int32_t periodFrom, int32_t periodTo,
-      int32_t assetCommissioned = 0, int32_t productionFrom = 0, int32_t productionTo = 0)
+      int32_t assetCommissioned = 0, int32_t productionFrom = 0, int32_t productionTo = 0, bool sameZone = false)
 {
    LedgerEntry e;
    memset(&e, 0, sizeof(e));
@@ -57,6 +57,7 @@ static LedgerEntry MakeEntry(uint32_t id, LedgerEntryKind kind, LedgerEnergyType
    e.assetCommissioned = assetCommissioned;
    e.productionFrom = productionFrom;
    e.productionTo = productionTo;
+   e.sameZone = sameZone;
    wcscpy(e.justification, L"test");
    return e;
 }
@@ -122,7 +123,7 @@ void TestKpiLedger()
       LedgerQualification q = set->qualify(MakeEntry(1, PPA, RES, 1000, 20260101, 20261231), 2026, none);
       AssertTrue(QUALIFIES_AS(q, ERES_PPA));
       AssertTrue(IsClose(q.volume, 1000));
-      AssertFalse(q.newCapacity);
+      AssertFalse(q.nc);
       AssertTrue(q.reason == LedgerReason::ASSET_AGE_UNKNOWN);
 
       q = set->qualify(MakeEntry(2, PPA, NUC, 1000, 20260101, 20261231, 20200101), 2026, none);
@@ -134,18 +135,23 @@ void TestKpiLedger()
       q = set->qualify(MakeEntry(4, GOO, NUC, 1000, 20260101, 20261231, 20200101, 20260101, 20261231), 2026, annual);
       AssertTrue(QUALIFIES_AS(q, ENUC_GOO));
 
-      // Adjustment adds to energy generated on site and is never new capacity
+      // Adjustment adds to (or deducts from) energy generated on site and never feeds _NC quantities
       q = set->qualify(MakeEntry(5, OS_ADJ, RES, 50, 20260101, 20261231), 2026, none);
       AssertTrue(QUALIFIES_AS(q, ERES_OS));
       AssertTrue(IsClose(q.volume, 50));
-      AssertFalse(q.newCapacity);
+      AssertFalse(q.nc);
       AssertTrue(q.reason == LedgerReason::NONE);
       q = set->qualify(MakeEntry(6, OS_ADJ, NUC, 50, 20260101, 20261231), 2026, none);
       AssertTrue(QUALIFIES_AS(q, ENUC_OS));
+      q = set->qualify(MakeEntry(7, OS_ADJ, RES, -30, 20260101, 20261231), 2026, none);
+      AssertTrue(QUALIFIES_AS(q, ERES_OS) && IsClose(q.volume, -30) && !q.nc && (q.reason == LedgerReason::NONE));
 
       AssertEquals(LedgerReasonName(LedgerReason::PRODUCTION_PERIOD_MISMATCH), L"PRODUCTION_PERIOD_MISMATCH");
       AssertEquals(LedgerReasonName(static_cast<LedgerReason>(99)), L"UNKNOWN");
       AssertEquals(static_cast<int>(LedgerReason::PRODUCTION_PERIOD_MISMATCH), 7);   // stored in snapshots
+      AssertEquals(LedgerReasonName(LedgerReason::ZONE_NOT_MATCHED), L"ZONE_NOT_MATCHED");
+      AssertEquals(LedgerReasonName(LedgerReason::ASSET_TOO_OLD), L"ASSET_TOO_OLD");
+      AssertEquals(static_cast<int>(LedgerReason::ASSET_TOO_OLD), 9);
       AssertEquals(LedgerEntryKindName(GOO), L"GOO");
    }
    EndTest();
@@ -175,61 +181,74 @@ void TestKpiLedger()
    }
    EndTest();
 
-   StartTest(_T("KPI ledger - new capacity"));
+   StartTest(_T("KPI ledger - stricter (_NC) requirements"));
    {
-      // For 2026 asset is new capacity if commissioned on January 1, 2016 or later
+      // For 2026 asset meets the age requirement if commissioned on January 1, 2016 or later
       LedgerQualification q = set->qualify(MakeEntry(1, PPA, RES, 100, 20260101, 20261231, 20160101), 2026, none);
-      AssertTrue(q.newCapacity && (q.reason == LedgerReason::NONE));
+      AssertTrue(q.nc && (q.reason == LedgerReason::NONE));
       q = set->qualify(MakeEntry(2, PPA, RES, 100, 20260101, 20261231, 20151231), 2026, none);
       AssertTrue(QUALIFIES_AS(q, ERES_PPA));
-      AssertFalse(q.newCapacity);
-      AssertTrue(q.reason == LedgerReason::NONE);
+      AssertFalse(q.nc);
+      AssertTrue(q.reason == LedgerReason::ASSET_TOO_OLD);
       q = set->qualify(MakeEntry(3, PPA, RES, 100, 20270101, 20271231, 20160101), 2027, none);
-      AssertFalse(q.newCapacity);
-      q = set->qualify(MakeEntry(4, GOO, NUC, 100, 20260101, 20261231, 20250601, 20260101, 20261231), 2026, annual);
-      AssertTrue(q.newCapacity);
-      q = set->qualify(MakeEntry(5, GOO, NUC, 100, 20260101, 20261231, 0, 20260101, 20261231), 2026, annual);
-      AssertTrue(QUALIFIES_AS(q, ENUC_GOO) && !q.newCapacity && (q.reason == LedgerReason::ASSET_AGE_UNKNOWN));
+      AssertFalse(q.nc);
+      AssertTrue(q.reason == LedgerReason::ASSET_TOO_OLD);
+      q = set->qualify(MakeEntry(4, GOO, NUC, 100, 20260101, 20261231, 20250601, 20260101, 20261231, true), 2026, annual);
+      AssertTrue(q.nc && (q.reason == LedgerReason::NONE));
+      q = set->qualify(MakeEntry(5, GOO, NUC, 100, 20260101, 20261231, 0, 20260101, 20261231, true), 2026, annual);
+      AssertTrue(QUALIFIES_AS(q, ENUC_GOO) && !q.nc && (q.reason == LedgerReason::ASSET_AGE_UNKNOWN));
+
+      // Guarantee of origin from outside of bidding zone and Member State of the facility counts, but not for _NC
+      q = set->qualify(MakeEntry(6, GOO, RES, 100, 20260101, 20261231, 20250601, 20260101, 20261231), 2026, annual);
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100) && !q.nc && (q.reason == LedgerReason::ZONE_NOT_MATCHED));
+
+      // Pro rata remark takes precedence over failed _NC requirement
+      q = set->qualify(MakeEntry(7, PPA, RES, 620, 20251201, 20260131, 20100101), 2026, none);
+      AssertTrue(IsClose(q.volume, 310) && !q.nc && (q.reason == LedgerReason::PERIOD_PARTLY_OUTSIDE));
    }
    EndTest();
 
    StartTest(_T("KPI ledger - temporal matching of guarantees of origin"));
    {
-      LedgerQualification q = set->qualify(MakeEntry(1, GOO, RES, 100, 20260101, 20261231, 20200101, 20260101, 20261231), 2026, none);
-      AssertEquals(static_cast<int>(q.quantity), -1);
+      // Guarantee of origin that does not match in time counts in full, but not for _NC
+      LedgerQualification q = set->qualify(MakeEntry(1, GOO, RES, 100, 20260101, 20261231, 20200101, 20260101, 20261231, true), 2026, none);
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100) && !q.nc);
       AssertTrue(q.reason == LedgerReason::GRANULARITY_NOT_DECLARED);
 
       // Declaration that takes effect after the reporting year does not count
       std::vector<FacilityDeclaration> late;
       late.push_back(MakeGranularity(20270101, L"ANNUAL"));
-      q = set->qualify(MakeEntry(1, GOO, RES, 100, 20260101, 20261231, 20200101, 20260101, 20261231), 2026, late);
+      q = set->qualify(MakeEntry(1, GOO, RES, 100, 20260101, 20261231, 20200101, 20260101, 20261231, true), 2026, late);
       AssertTrue(q.reason == LedgerReason::GRANULARITY_NOT_DECLARED);
 
-      q = set->qualify(MakeEntry(2, GOO, RES, 100, 20260101, 20261231, 20200101), 2026, annual);
-      AssertTrue((q.quantity == -1) && (q.reason == LedgerReason::PRODUCTION_PERIOD_MISSING));
+      q = set->qualify(MakeEntry(2, GOO, RES, 100, 20260101, 20261231, 20200101, 0, 0, true), 2026, annual);
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && !q.nc && (q.reason == LedgerReason::PRODUCTION_PERIOD_MISSING));
 
       // Annual: covered period and production period within the same calendar year
-      q = set->qualify(MakeEntry(3, GOO, RES, 100, 20260201, 20261130, 20200101, 20260301, 20260930), 2026, annual);
-      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100) && (q.reason == LedgerReason::NONE));
-      q = set->qualify(MakeEntry(4, GOO, RES, 100, 20260101, 20261231, 20200101, 20250101, 20251231), 2026, annual);
-      AssertTrue((q.quantity == -1) && (q.reason == LedgerReason::PRODUCTION_PERIOD_MISMATCH));
-      q = set->qualify(MakeEntry(5, GOO, RES, 100, 20260101, 20261231, 20200101, 20251201, 20260131), 2026, annual);
+      q = set->qualify(MakeEntry(3, GOO, RES, 100, 20260201, 20261130, 20200101, 20260301, 20260930, true), 2026, annual);
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100) && q.nc && (q.reason == LedgerReason::NONE));
+      q = set->qualify(MakeEntry(4, GOO, RES, 100, 20260101, 20261231, 20200101, 20250101, 20251231, true), 2026, annual);
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && !q.nc && (q.reason == LedgerReason::PRODUCTION_PERIOD_MISMATCH));
+      q = set->qualify(MakeEntry(5, GOO, RES, 100, 20260101, 20261231, 20200101, 20251201, 20260131, true), 2026, annual);
       AssertTrue(q.reason == LedgerReason::PRODUCTION_PERIOD_MISMATCH);
-      q = set->qualify(MakeEntry(6, GOO, RES, 100, 20251201, 20260131, 20200101, 20260101, 20260131), 2026, annual);
-      AssertTrue((q.quantity == -1) && (q.reason == LedgerReason::PERIOD_EXCEEDS_GRANULARITY));
+      // Covered period across the year boundary: pro rata remark is reported, _NC is still refused
+      q = set->qualify(MakeEntry(6, GOO, RES, 100, 20251201, 20260131, 20200101, 20260101, 20260131, true), 2026, annual);
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 50) && !q.nc && (q.reason == LedgerReason::PERIOD_PARTLY_OUTSIDE));
+      q = set->qualify(MakeEntry(6, GOO, RES, 100, 20260101, 20260331, 20200101, 20260101, 20260331, true), 2026, std::vector<FacilityDeclaration>(1, MakeGranularity(20200101, L"MONTHLY")));
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100) && !q.nc && (q.reason == LedgerReason::PERIOD_EXCEEDS_GRANULARITY));
 
       // Granularity in force on December 31 of the reporting year: annual for 2026, monthly from 2027
       std::vector<FacilityDeclaration> changed = annual;
       changed.push_back(MakeGranularity(20270701, L"MONTHLY"));
-      q = set->qualify(MakeEntry(7, GOO, RES, 100, 20260101, 20261231, 20200101, 20260101, 20261231), 2026, changed);
+      q = set->qualify(MakeEntry(7, GOO, RES, 100, 20260101, 20261231, 20200101, 20260101, 20261231, true), 2026, changed);
       AssertTrue(QUALIFIES_AS(q, ERES_GOO));
-      q = set->qualify(MakeEntry(8, GOO, RES, 100, 20270101, 20271231, 20200101, 20270101, 20271231), 2027, changed);
+      q = set->qualify(MakeEntry(8, GOO, RES, 100, 20270101, 20271231, 20200101, 20270101, 20271231, true), 2027, changed);
       AssertTrue(q.reason == LedgerReason::PERIOD_EXCEEDS_GRANULARITY);
-      q = set->qualify(MakeEntry(9, GOO, RES, 100, 20270301, 20270331, 20200101, 20270305, 20270320), 2027, changed);
-      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100));
-      q = set->qualify(MakeEntry(10, GOO, RES, 100, 20270301, 20270331, 20200101, 20270401, 20270430), 2027, changed);
+      q = set->qualify(MakeEntry(9, GOO, RES, 100, 20270301, 20270331, 20200101, 20270305, 20270320, true), 2027, changed);
+      AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100) && q.nc);
+      q = set->qualify(MakeEntry(10, GOO, RES, 100, 20270301, 20270331, 20200101, 20270401, 20270430, true), 2027, changed);
       AssertTrue(q.reason == LedgerReason::PRODUCTION_PERIOD_MISMATCH);
-      q = set->qualify(MakeEntry(11, GOO, RES, 100, 20270301, 20270331, 20200101, 20260301, 20260331), 2027, changed);
+      q = set->qualify(MakeEntry(11, GOO, RES, 100, 20270301, 20270331, 20200101, 20260301, 20260331, true), 2027, changed);
       AssertTrue(q.reason == LedgerReason::PRODUCTION_PERIOD_MISMATCH);
 
       // Daily and hourly: one day
@@ -237,11 +256,11 @@ void TestKpiLedger()
       {
          std::vector<FacilityDeclaration> daily;
          daily.push_back(MakeGranularity(20200101, value));
-         q = set->qualify(MakeEntry(12, GOO, RES, 100, 20260305, 20260305, 20200101, 20260305, 20260305), 2026, daily);
-         AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100));
-         q = set->qualify(MakeEntry(13, GOO, RES, 100, 20260305, 20260306, 20200101, 20260305, 20260305), 2026, daily);
+         q = set->qualify(MakeEntry(12, GOO, RES, 100, 20260305, 20260305, 20200101, 20260305, 20260305, true), 2026, daily);
+         AssertTrue(QUALIFIES_AS(q, ERES_GOO) && IsClose(q.volume, 100) && q.nc);
+         q = set->qualify(MakeEntry(13, GOO, RES, 100, 20260305, 20260306, 20200101, 20260305, 20260305, true), 2026, daily);
          AssertTrue(q.reason == LedgerReason::PERIOD_EXCEEDS_GRANULARITY);
-         q = set->qualify(MakeEntry(14, GOO, RES, 100, 20260305, 20260305, 20200101, 20260304, 20260305), 2026, daily);
+         q = set->qualify(MakeEntry(14, GOO, RES, 100, 20260305, 20260305, 20200101, 20260304, 20260305, true), 2026, daily);
          AssertTrue(q.reason == LedgerReason::PRODUCTION_PERIOD_MISMATCH);
       }
 
@@ -260,27 +279,27 @@ void TestKpiLedger()
       entries.push_back(MakeEntry(4, OS_ADJ, RES, 365, 20260101, 20261231));
       entries.push_back(MakeEntry(5, PPA, RES, 99999, 20260101, 20261231, 20200101));
       entries[4].supersededBy = 6;
-      entries.push_back(MakeEntry(7, GOO, NUC, 555, 20260101, 20261231, 20200101));   // no production period
+      entries.push_back(MakeEntry(7, GOO, NUC, 365, 20260101, 20261231, 20200101));   // no production period: counts, not for _NC
 
       LedgerTotals totals;
       std::vector<LedgerContribution> contributions;
       SumLedgerEntries(entries, annual, *set, 20260101, 20261231, &totals, &contributions);
-      AssertEquals(static_cast<int>(contributions.size()), 5);   // superseded entry is left out, not qualifying one is listed
+      AssertEquals(static_cast<int>(contributions.size()), 5);   // superseded entry is left out
       AssertTrue(IsClose(totals.eresPpa, 3650) && IsClose(totals.eresPpaNc, 3650));
       AssertTrue(IsClose(totals.eresGoo, 1825) && IsClose(totals.eresGooNc, 0));
       AssertTrue(IsClose(totals.enucPpa, 7300) && IsClose(totals.enucPpaNc, 0));
-      AssertTrue(IsClose(totals.enucGoo, 0) && IsClose(totals.enucGooNc, 0));
+      AssertTrue(IsClose(totals.enucGoo, 365) && IsClose(totals.enucGooNc, 0));
       AssertTrue(IsClose(totals.osAdjRes, 365) && IsClose(totals.osAdjNuc, 0));
       AssertEquals(contributions[4].entry.id, static_cast<uint32_t>(7));
       AssertEquals(contributions[4].reportYear, 2026);
       AssertTrue(contributions[4].qualification.reason == LedgerReason::PRODUCTION_PERIOD_MISSING);
-      AssertTrue(IsClose(contributions[4].windowVolume, 0));
+      AssertTrue(IsClose(contributions[4].windowVolume, 365));
       AssertTrue(IsClose(contributions[0].windowVolume, 3650));
 
       // Two days get 2/365 of volumes of the year
       SumLedgerEntries(entries, annual, *set, 20260301, 20260302, &totals, &contributions);
       AssertEquals(static_cast<int>(contributions.size()), 5);
-      AssertTrue(IsClose(totals.eresPpa, 20) && IsClose(totals.eresPpaNc, 20) && IsClose(totals.eresGoo, 10) && IsClose(totals.enucPpa, 40) && IsClose(totals.osAdjRes, 2));
+      AssertTrue(IsClose(totals.eresPpa, 20) && IsClose(totals.eresPpaNc, 20) && IsClose(totals.eresGoo, 10) && IsClose(totals.enucPpa, 40) && IsClose(totals.enucGoo, 2) && IsClose(totals.osAdjRes, 2));
       AssertTrue(IsClose(contributions[0].qualification.volume, 3650) && IsClose(contributions[0].windowVolume, 20));
 
       std::vector<KpiDailyRecord> records;
@@ -297,8 +316,18 @@ void TestKpiLedger()
       AssertTrue(IsClose(QUANTITY(w, ERES_GOO).value, 10) && IsClose(QUANTITY(w, ERES_GOO_NC).value, 0));
       AssertTrue(IsClose(QUANTITY(w, ENUC_PPA).value, 40));
       AssertTrue(IsClose(QUANTITY(w, ERES_OS).value, 2));
-      AssertTrue(IsClose(QUANTITY(w, ERES_TOT).value, 32) && IsClose(QUANTITY(w, ELE_TOT).value, 72));
-      AssertTrue(IsClose(KPI(w, REF).value, 0.32) && IsClose(KPI(w, LEEF).value, 0.72));
+      AssertTrue(IsClose(QUANTITY(w, ENUC_GOO).value, 2) && IsClose(QUANTITY(w, ENUC_GOO_NC).value, 0));
+      AssertTrue(IsClose(QUANTITY(w, ERES_TOT).value, 32) && IsClose(QUANTITY(w, ELE_TOT).value, 74));
+      AssertTrue(IsClose(KPI(w, REF).value, 0.32) && IsClose(KPI(w, LEEF).value, 0.74));
+
+      // Negative adjustment deducts metered on-site generation whose guarantees of origin are not owned and cancelled
+      std::vector<LedgerEntry> deduction = entries;
+      deduction.push_back(MakeEntry(9, OS_ADJ, RES, -1095, 20260101, 20261231));
+      LedgerTotals deductionTotals;
+      SumLedgerEntries(deduction, annual, *set, 20260301, 20260302, &deductionTotals, &contributions);
+      AssertTrue(IsClose(deductionTotals.osAdjRes, -4));
+      DeriveKpiWindowFromRecords(records, 20260301, 20260302, *set, deductionTotals, &w);
+      AssertTrue(IsClose(QUANTITY(w, ERES_OS).value, -4) && IsClose(QUANTITY(w, ERES_TOT).value, 26));
 
       // REF is limited to 1
       entries.push_back(MakeEntry(8, PPA, RES, 365000, 20260101, 20261231, 20200101));

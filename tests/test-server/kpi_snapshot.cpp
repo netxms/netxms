@@ -366,7 +366,7 @@ void TestKpiSnapshots()
    json_t *contribution = json_array_get(ledger, 0);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(contribution, "entry"), "id"))), entryId);
    AssertTrue(json_is_true(json_object_get(contribution, "qualifies")));
-   AssertTrue(json_is_true(json_object_get(contribution, "newCapacity")));
+   AssertTrue(json_is_true(json_object_get(contribution, "nc")));
    AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "quantity")), "ERES_PPA"));
    AssertTrue(fabs(json_real_value(json_object_get(contribution, "volume")) - 3660) < 1e-6);
    AssertTrue(fabs(json_real_value(json_object_get(contribution, "windowVolume")) - 310) < 1e-6);
@@ -584,6 +584,15 @@ void TestKpiSnapshots()
    AssertEquals(parsed.periodTo, entries[0].periodTo);
    AssertEquals(parsed.assetCommissioned, entries[0].assetCommissioned);
    AssertTrue(parsed.kind == entries[0].kind);
+   AssertTrue(parsed.sameZone == entries[0].sameZone);
+   json_object_set_new(entryJson, "sameZone", json_true());
+   AssertEquals(LedgerEntryFromJson(entryJson, &parsed, &errorText), RCC_SUCCESS);
+   AssertTrue(parsed.sameZone);
+   json_object_set_new(entryJson, "sameZone", json_string("yes"));
+   AssertEquals(LedgerEntryFromJson(entryJson, &parsed, &errorText), RCC_INVALID_ARGUMENT);
+   json_object_del(entryJson, "sameZone");
+   AssertEquals(LedgerEntryFromJson(entryJson, &parsed, &errorText), RCC_SUCCESS);
+   AssertFalse(parsed.sameZone);
    json_object_set_new(entryJson, "periodTo", json_string("2024-13-01"));
    AssertEquals(LedgerEntryFromJson(entryJson, &parsed, &errorText), RCC_INVALID_ARGUMENT);
    json_decref(entryJson);

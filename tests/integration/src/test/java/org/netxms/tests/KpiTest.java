@@ -282,16 +282,16 @@ public class KpiTest extends AbstractSessionTest
                UserAccessRights.OBJECT_ACCESS_ACL | UserAccessRights.OBJECT_ACCESS_MANAGE_KPI);
 
          KpiLedgerEntry entry = new KpiLedgerEntry("PPA", "RENEWABLE", 3650, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31), LocalDate.of(2023, 6, 1),
-               null, null, "PPA-2024-1", "supply contract");
+               null, null, false, "PPA-2024-1", "supply contract");
          long id = session.addKpiLedgerEntry(facilityId, entry);
          KpiLedgerEntry correction = new KpiLedgerEntry("PPA", "RENEWABLE", 3000, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31), LocalDate.of(2023, 6, 1),
-               null, null, "PPA-2024-1", "final invoice");
+               null, null, false, "PPA-2024-1", "final invoice");
          long newId = session.supersedeKpiLedgerEntry(facilityId, id, correction);
          NXCException e = assertThrows(NXCException.class, () -> session.supersedeKpiLedgerEntry(facilityId, id, correction));
          assertEquals(RCC.INVALID_ARGUMENT, e.getErrorCode());
          assertTrue(e.getMessage().contains("already superseded"), e.getMessage());
          e = assertThrows(NXCException.class, () -> session.addKpiLedgerEntry(facilityId,
-               new KpiLedgerEntry("PPA", "RENEWABLE", 1, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31), null, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31), "", "x")));
+               new KpiLedgerEntry("PPA", "RENEWABLE", 1, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31), null, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31), false, "", "x")));
          assertTrue(e.getMessage().contains("Production period is allowed only for guarantees of origin"), e.getMessage());
 
          List<KpiLedgerEntry> ledger = session.getKpiLedger(facilityId, 2024, 2024);
@@ -306,6 +306,7 @@ public class KpiTest extends AbstractSessionTest
          assertEquals(1, qualification.getContributions().size());
          assertEquals(newId, qualification.getContributions().get(0).getEntry().getId());
          assertTrue(qualification.getContributions().get(0).isQualifies());
+         assertTrue(qualification.getContributions().get(0).isNc());   // asset commissioned in 2023
          assertEquals(3000, qualification.getVolumes().get("ERES_PPA"), 1e-6);
 
          // Year without settled records cannot be frozen

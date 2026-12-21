@@ -307,6 +307,7 @@ json_t *LedgerEntryToJson(const LedgerEntry& e)
    json_object_set_new(json, "assetCommissioned", KpiDayToJson(e.assetCommissioned));
    json_object_set_new(json, "productionFrom", KpiDayToJson(e.productionFrom));
    json_object_set_new(json, "productionTo", KpiDayToJson(e.productionTo));
+   json_object_set_new(json, "sameZone", json_boolean(e.sameZone));
    json_object_set_new(json, "externalRef", json_string_w(e.externalRef));
    json_object_set_new(json, "justification", json_string_w(e.justification));
    json_object_set_new(json, "createdBy", json_integer(e.createdBy));
@@ -328,7 +329,7 @@ json_t *LedgerContributionsToJson(const std::vector<LedgerContribution>& contrib
       json_object_set_new(json, "reportYear", json_integer(c.reportYear));
       json_object_set_new(json, "qualifies", json_boolean(c.qualification.quantity != -1));
       json_object_set_new(json, "quantity", (c.qualification.quantity != -1) ? json_string_w(RegQuantityName(static_cast<RegQuantity>(c.qualification.quantity))) : json_null());
-      json_object_set_new(json, "newCapacity", json_boolean(c.qualification.newCapacity));
+      json_object_set_new(json, "nc", json_boolean(c.qualification.nc));
       json_object_set_new(json, "volume", json_real(c.qualification.volume));
       json_object_set_new(json, "reason", json_string_w(LedgerReasonName(c.qualification.reason)));
       json_object_set_new(json, "reasonCode", json_integer(static_cast<int>(c.qualification.reason)));
@@ -726,6 +727,10 @@ uint32_t LedgerEntryFromJson(json_t *json, LedgerEntry *e, StringBuffer *errorTe
       return InvalidKpiRequest(errorText, L"Commissioning day of production asset is not a valid day (YYYY-MM-DD)");
    if (!OptionalKpiDayFromJson(json, "productionFrom", &e->productionFrom) || !OptionalKpiDayFromJson(json, "productionTo", &e->productionTo))
       return InvalidKpiRequest(errorText, L"Production period is not valid (days as YYYY-MM-DD)");
+   json_t *sameZone = json_object_get(json, "sameZone");
+   if ((sameZone != nullptr) && !json_is_null(sameZone) && !json_is_boolean(sameZone))
+      return InvalidKpiRequest(errorText, L"Element sameZone must be a boolean");
+   e->sameZone = json_is_true(sameZone);
 
    String externalRef = json_object_get_string(json, "externalRef", L"");
    if (externalRef.length() > 127)

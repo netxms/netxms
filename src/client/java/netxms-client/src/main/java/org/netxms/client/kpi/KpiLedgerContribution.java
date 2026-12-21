@@ -27,7 +27,7 @@ public class KpiLedgerContribution
    private int reportYear;
    private boolean qualifies;
    private String quantity;
-   private boolean newCapacity;
+   private boolean nc;
    private double volume;
    private String reason;
    private int reasonCode;
@@ -66,11 +66,11 @@ public class KpiLedgerContribution
    }
 
    /**
-    * @return true if entry also feeds new capacity quantity
+    * @return true if entry meets the stricter requirements and also feeds the _NC quantity
     */
-   public boolean isNewCapacity()
+   public boolean isNc()
    {
-      return newCapacity;
+      return nc;
    }
 
    /**

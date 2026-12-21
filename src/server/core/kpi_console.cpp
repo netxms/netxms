@@ -1197,8 +1197,8 @@ static void ShowLedger(ServerConsole *console, const wchar_t *args)
    }
 
    ConsoleWrite(console,
-      L"ID       | Kind   | Type      | Quantity, kWh | From     | To       | Asset    | Production        | State             | Reference            | Justification\n"
-      L"---------+--------+-----------+---------------+----------+----------+----------+-------------------+-------------------+----------------------+---------------------------\n");
+      L"ID       | Kind   | Type      | Quantity, kWh | From     | To       | Asset    | Production [zone]      | State             | Reference            | Justification\n"
+      L"---------+--------+-----------+---------------+----------+----------+----------+------------------------+-------------------+----------------------+---------------------------\n");
    for(const LedgerEntry& e : entries)
    {
       wchar_t state[32], asset[16], production[32];
@@ -1211,10 +1211,10 @@ static void ShowLedger(ServerConsole *console, const wchar_t *args)
       else
          wcscpy(asset, L"-");
       if (e.productionFrom != 0)
-         nx_swprintf(production, 32, L"%d-%d", e.productionFrom, e.productionTo);
+         nx_swprintf(production, 32, L"%d-%d%s", e.productionFrom, e.productionTo, e.sameZone ? L" zone" : L"");
       else
-         wcscpy(production, L"-");
-      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-8d | %-8d | %-8s | %-17s | %-17s | %-20s | %s\n", e.id, LedgerEntryKindName(e.kind),
+         wcscpy(production, e.sameZone ? L"zone" : L"-");
+      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-8d | %-8d | %-8s | %-22s | %-17s | %-20s | %s\n", e.id, LedgerEntryKindName(e.kind),
          (e.energyType == LedgerEnergyType::NUCLEAR) ? L"nuclear" : L"renewable", e.quantity, e.periodFrom, e.periodTo, asset, production, state, e.externalRef, e.justification);
    }
    ConsoleWrite(console, L"\n");
@@ -1222,7 +1222,9 @@ static void ShowLedger(ServerConsole *console, const wchar_t *args)
 
 /**
  * Parse content of ledger entry:
- *    ppa|goo|os_adj renewable|nuclear <quantity> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] "<justification>"
+ *    ppa|goo|os_adj renewable|nuclear <quantity> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [zone=same] [ref=<reference>] "<justification>"
+ * Quantity can be negative for on-site adjustment; zone=same states that production of guarantee of origin is located in the
+ * bidding zone or Member State of the facility.
  * Reports error to console and returns false if arguments are not valid.
  */
 static bool ParseLedgerEntry(ServerConsole *console, const wchar_t *args, LedgerEntry *entry)
@@ -1294,6 +1296,10 @@ static bool ParseLedgerEntry(ServerConsole *console, const wchar_t *args, Ledger
             valid = (*eptr == 0) && (entry->productionTo != 0);
          }
       }
+      else if (!wcsicmp(buffer, L"zone=same"))
+      {
+         entry->sameZone = true;
+      }
       else if (!wcsnicmp(buffer, L"ref=", 4))
       {
          valid = (wcslen(&buffer[4]) < 128);
@@ -1305,7 +1311,7 @@ static bool ParseLedgerEntry(ServerConsole *console, const wchar_t *args, Ledger
       }
       if (!valid)
       {
-         ConsolePrintf(console, L"ERROR: Invalid attribute \"%s\" (expected asset=<day>, production=<from-day>-<to-day>, or ref=<reference of at most 127 characters>)\n\n", buffer);
+         ConsolePrintf(console, L"ERROR: Invalid attribute \"%s\" (expected asset=<day>, production=<from-day>-<to-day>, zone=same, or ref=<reference of at most 127 characters>)\n\n", buffer);
          return false;
       }
       args = next;
@@ -1458,7 +1464,7 @@ static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
    }
 
    ConsoleWrite(console,
-      L"ID       | Kind   | Type      | Quantity, kWh | Qualifies as | New capacity | Year, kWh     | Counted, kWh  | Remark\n"
+      L"ID       | Kind   | Type      | Quantity, kWh | Qualifies as | NC           | Year, kWh     | Counted, kWh  | Remark\n"
       L"---------+--------+-----------+---------------+--------------+--------------+---------------+---------------+---------------------------\n");
    size_t i;
    json_t *c;
@@ -1471,13 +1477,13 @@ static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
       String reason = json_object_get_string(c, "reason", L"");
       ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-12s | %-12s | %-13g | %-13g | %s\n", json_object_get_uint32(entry, "id", 0), kind.cstr(),
          !wcscmp(type, L"NUCLEAR") ? L"nuclear" : L"renewable", json_real_value(json_object_get(entry, "quantity")),
-         quantity.cstr(), json_is_true(json_object_get(c, "newCapacity")) ? L"yes" : L"no", json_real_value(json_object_get(c, "volume")),
+         quantity.cstr(), json_is_true(json_object_get(c, "nc")) ? L"yes" : L"no", json_real_value(json_object_get(c, "volume")),
          json_real_value(json_object_get(c, "windowVolume")), wcscmp(reason, L"NONE") ? reason.cstr() : L"");
    }
 
    json_t *volumes = json_object_get(document, "volumes");
    wchar_t value[32], nc[32];
-   ConsoleWrite(console, L"\nQualifying volumes counted for days in operation, kWh (of them from new capacity):\n");
+   ConsoleWrite(console, L"\nQualifying volumes counted for days in operation, kWh (of them meeting _NC requirements):\n");
    static const char *quantities[] = { "ERES_PPA", "ERES_GOO", "ENUC_PPA", "ENUC_GOO" };
    for(const char *q : quantities)
    {
@@ -1763,8 +1769,8 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   diagnostics <facility> <day>\n"
          L"   gapmap <facility> [<from-day> [<to-day>]]\n"
          L"   ledger list <facility> [<year>]\n"
-         L"   ledger add <facility> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] \"<justification>\"\n"
-         L"   ledger supersede <id> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] \"<justification>\"\n"
+         L"   ledger add <facility> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [zone=same] [ref=<reference>] \"<justification>\"\n"
+         L"   ledger supersede <id> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [zone=same] [ref=<reference>] \"<justification>\"\n"
          L"   ledger qualify <facility> <year> [<set-id>]\n"
          L"   profile <facility>\n"
          L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"

@@ -147,7 +147,7 @@ void TestKpiGapMap()
    AssertEquals(AddProxyDeclaration(*facility, L"eed.eit", ProxyKind::ADD, 5, 20200101, 20200131, L"old", nullptr, &expiredProxyId), RCC_SUCCESS);
    AssertEquals(SetFacilityDeclaration(*facility, L"reportedName", 20200101, L"Gap DC", nullptr), RCC_SUCCESS);
 
-   // Power purchase agreement covering the window, and guarantee of origin that does not qualify (no declared granularity)
+   // Power purchase agreement covering the window, and guarantee of origin that qualifies, but not for _NC (no declared granularity)
    LedgerEntry ledgerEntry;
    memset(&ledgerEntry, 0, sizeof(ledgerEntry));
    ledgerEntry.kind = LedgerEntryKind::PPA;
@@ -264,8 +264,9 @@ void TestKpiGapMap()
    AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "reason")), "ASSET_AGE_UNKNOWN"));
    contribution = json_array_get(ledger, 1);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(contribution, "entry"), "id"))), gooId);
-   AssertTrue(json_is_false(json_object_get(contribution, "qualifies")));
-   AssertTrue(json_is_null(json_object_get(contribution, "quantity")));
+   AssertTrue(json_is_true(json_object_get(contribution, "qualifies")));
+   AssertTrue(json_is_false(json_object_get(contribution, "nc")));
+   AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "quantity")), "ENUC_GOO"));
    AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "reason")), "GRANULARITY_NOT_DECLARED"));
    contribution = nullptr;
    for(size_t i = 0; (i < json_array_size(ledger)) && (contribution == nullptr); i++)
@@ -286,7 +287,7 @@ void TestKpiGapMap()
       if (json_is_null(json_object_get(point, "ledger")))
          continue;
       ledgerPoints++;
-      AssertTrue(json_is_true(json_object_get(point, "satisfied")) == !strcmp(pointId, "E_RES_PPA"));
+      AssertTrue(json_is_true(json_object_get(point, "satisfied")) == (!strcmp(pointId, "E_RES_PPA") || !strcmp(pointId, "E_NUC_GOO")));
    }
    AssertEquals(ledgerPoints, 4);
 

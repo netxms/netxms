@@ -207,7 +207,7 @@ public class KpiLedgerView extends ObjectView
       qualificationSash.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
       final String[] contributionNames = { i18n.tr("Entry ID"), i18n.tr("Kind"), i18n.tr("Energy type"), i18n.tr("Qualifies"), i18n.tr("Regulatory quantity"),
-            i18n.tr("New capacity"), i18n.tr("Volume (kWh)"), i18n.tr("Reason") };
+            i18n.tr("Stricter requirements (NC)"), i18n.tr("Volume (kWh)"), i18n.tr("Reason") };
       final int[] contributionWidths = { 80, 170, 100, 80, 150, 100, 130, 300 };
       contributionViewer = new SortableTableViewer(qualificationSash, contributionNames, contributionWidths, 0, SWT.UP, SWT.FULL_SELECTION | SWT.MULTI);
       contributionViewer.setContentProvider(new ArrayContentProvider());
@@ -713,7 +713,10 @@ public class KpiLedgerView extends ObjectView
             case 5:
                return KpiDisplay.formatDay(e.getAssetCommissioned());
             case 6:
-               return KpiDisplay.formatPeriod(e.getProductionFrom(), e.getProductionTo());
+               if (e.getProductionFrom() == null)
+                  return e.isSameZone() ? i18n.tr("same zone") : "";
+               return e.isSameZone() ? i18n.tr("{0} (same zone)", KpiDisplay.formatPeriod(e.getProductionFrom(), e.getProductionTo())) :
+                     KpiDisplay.formatPeriod(e.getProductionFrom(), e.getProductionTo());
             case 7:
                return (e.getExternalRef() != null) ? e.getExternalRef() : "";
             case 8:
@@ -858,7 +861,7 @@ public class KpiLedgerView extends ObjectView
             case 4:
                return (c.getQuantity() != null) ? c.getQuantity() : "";
             case 5:
-               return c.isNewCapacity() ? i18n.tr("Yes") : i18n.tr("No");
+               return c.isNc() ? i18n.tr("Yes") : i18n.tr("No");
             case 6:
                return KpiDisplay.formatNumber(c.getVolume(), 1);
             case 7:

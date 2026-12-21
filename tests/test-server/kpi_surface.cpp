@@ -92,6 +92,8 @@ void TestKpiConsoleAttribution()
    ExecuteKpiCommand(&console, L"kpi declare %u dcType colocation 20260101", facility->getId());
    ExecuteKpiCommand(&console, L"kpi proxy add %u eed.win add 10 20260101 \"unmetered tap\"", facility->getId());
    ExecuteKpiCommand(&console, L"kpi ledger add %u ppa renewable 1000 20260101 20261231 ref=PPA-1 \"supply contract\"", facility->getId());
+   ExecuteKpiCommand(&console, L"kpi ledger add %u goo renewable 500 20260101 20261231 production=20260101-20261231 zone=same \"certificates\"", facility->getId());
+   ExecuteKpiCommand(&console, L"kpi ledger add %u os_adj renewable -200 20260101 20261231 \"PV certificates sold\"", facility->getId());
 
    std::vector<FacilityDeclaration> declarations;
    AssertTrue(LoadFacilityDeclarations(facility->getId(), &declarations));
@@ -105,10 +107,12 @@ void TestKpiConsoleAttribution()
 
    std::vector<LedgerEntry> entries;
    AssertTrue(LoadKpiLedgerEntries(facility->getId(), &entries));
-   AssertEquals(static_cast<int>(entries.size()), 1);
+   AssertEquals(static_cast<int>(entries.size()), 3);
    AssertEquals(entries[0].createdBy, 1u);
+   AssertTrue((entries[1].kind == LedgerEntryKind::GOO) && entries[1].sameZone && (entries[1].productionTo == 20261231));
+   AssertTrue((entries[2].kind == LedgerEntryKind::OS_ADJ) && (entries[2].quantity == -200));
 
-   AssertEquals(CountAuditRecords(facility->getId(), 1, L"kpi-test-workstation", 4), 4);
+   AssertEquals(CountAuditRecords(facility->getId(), 1, L"kpi-test-workstation", 6), 6);
 
    // Local console has no session: system user
    StringBufferConsole localConsole;

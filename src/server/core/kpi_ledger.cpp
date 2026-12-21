@@ -31,7 +31,7 @@
  */
 static Mutex s_ledgerLock(MutexType::FAST);
 
-#define LEDGER_ENTRY_COLUMNS L"id,facility_id,kind,energy_type,quantity,period_from,period_to,asset_commissioned,production_from,production_to,external_ref,justification,created_by,created_at,superseded_by"
+#define LEDGER_ENTRY_COLUMNS L"id,facility_id,kind,energy_type,quantity,period_from,period_to,asset_commissioned,production_from,production_to,same_zone,external_ref,justification,created_by,created_at,superseded_by"
 
 /**
  * Read ledger entry from query result
@@ -51,11 +51,13 @@ static void ReadLedgerEntry(DB_RESULT hResult, int row, LedgerEntry *e)
    e->assetCommissioned = DBGetFieldLong(hResult, row, 7);
    e->productionFrom = DBGetFieldLong(hResult, row, 8);
    e->productionTo = DBGetFieldLong(hResult, row, 9);
-   DBGetField(hResult, row, 10, e->externalRef, 128);
-   DBGetField(hResult, row, 11, e->justification, 1024);
-   e->createdBy = DBGetFieldULong(hResult, row, 12);
-   e->createdAt = static_cast<time_t>(DBGetFieldInt64(hResult, row, 13));
-   e->supersededBy = DBGetFieldULong(hResult, row, 14);
+   DBGetField(hResult, row, 10, code, 2);
+   e->sameZone = (code[0] == L'1');
+   DBGetField(hResult, row, 11, e->externalRef, 128);
+   DBGetField(hResult, row, 12, e->justification, 1024);
+   e->createdBy = DBGetFieldULong(hResult, row, 13);
+   e->createdAt = static_cast<time_t>(DBGetFieldInt64(hResult, row, 14));
+   e->supersededBy = DBGetFieldULong(hResult, row, 15);
 }
 
 /**
@@ -125,8 +127,10 @@ static bool ValidateLedgerEntry(LedgerEntry *e, StringBuffer *errorText)
       return SetKpiErrorText(errorText, L"Invalid entry kind");
    if ((e->energyType != LedgerEnergyType::RENEWABLE) && (e->energyType != LedgerEnergyType::NUCLEAR))
       return SetKpiErrorText(errorText, L"Invalid energy type");
-   if (!std::isfinite(e->quantity) || (e->quantity < 0))
-      return SetKpiErrorText(errorText, L"Quantity must be a non-negative number");
+   if (!std::isfinite(e->quantity))
+      return SetKpiErrorText(errorText, L"Quantity must be a number");
+   if ((e->quantity < 0) && (e->kind != LedgerEntryKind::OS_ADJ))
+      return SetKpiErrorText(errorText, L"Quantity can be negative only for on-site adjustment");
    if (!IsValidDay(e->periodFrom) || !IsValidDay(e->periodTo) || (e->periodTo < e->periodFrom))
       return SetKpiErrorText(errorText, L"Invalid covered period (last day must not be before the first day)");
    if ((e->assetCommissioned != 0) && (!IsValidDay(e->assetCommissioned) || (e->kind == LedgerEntryKind::OS_ADJ)))
@@ -138,6 +142,8 @@ static bool ValidateLedgerEntry(LedgerEntry *e, StringBuffer *errorText)
       if (!IsValidDay(e->productionFrom) || !IsValidDay(e->productionTo) || (e->productionTo < e->productionFrom))
          return SetKpiErrorText(errorText, L"Invalid production period (both days are required, last day must not be before the first day)");
    }
+   if (e->sameZone && (e->kind != LedgerEntryKind::GOO))
+      return SetKpiErrorText(errorText, L"Production in bidding zone or Member State of the facility can be stated only for guarantees of origin");
 
    TrimW(e->externalRef);
    TrimW(e->justification);
@@ -164,7 +170,7 @@ static uint32_t StoreLedgerEntry(LedgerEntry *e, uint32_t supersededId)
       if (DBBegin(hdb))
       {
          bool success = false;
-         DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO kpi_ledger_entries (" LEDGER_ENTRY_COLUMNS L") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)");
+         DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO kpi_ledger_entries (" LEDGER_ENTRY_COLUMNS L") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)");
          if (hStmt != nullptr)
          {
             wchar_t kind[2] = { static_cast<wchar_t>(e->kind), 0 };
@@ -179,10 +185,11 @@ static uint32_t StoreLedgerEntry(LedgerEntry *e, uint32_t supersededId)
             DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, e->assetCommissioned);
             DBBind(hStmt, 9, DB_SQLTYPE_INTEGER, e->productionFrom);
             DBBind(hStmt, 10, DB_SQLTYPE_INTEGER, e->productionTo);
-            DBBind(hStmt, 11, DB_SQLTYPE_VARCHAR, e->externalRef, DB_BIND_STATIC);
-            DBBind(hStmt, 12, DB_SQLTYPE_VARCHAR, e->justification, DB_BIND_STATIC);
-            DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, e->createdBy);
-            DBBind(hStmt, 14, DB_SQLTYPE_BIGINT, static_cast<int64_t>(e->createdAt));
+            DBBind(hStmt, 11, DB_SQLTYPE_VARCHAR, e->sameZone ? L"1" : L"0", DB_BIND_STATIC);
+            DBBind(hStmt, 12, DB_SQLTYPE_VARCHAR, e->externalRef, DB_BIND_STATIC);
+            DBBind(hStmt, 13, DB_SQLTYPE_VARCHAR, e->justification, DB_BIND_STATIC);
+            DBBind(hStmt, 14, DB_SQLTYPE_INTEGER, e->createdBy);
+            DBBind(hStmt, 15, DB_SQLTYPE_BIGINT, static_cast<int64_t>(e->createdAt));
             success = DBExecute(hStmt);
             DBFreeStatement(hStmt);
          }
@@ -388,22 +395,22 @@ void SumLedgerEntries(const std::vector<LedgerEntry>& entries, const std::vector
          {
             case RegQuantity::ERES_PPA:
                totals->eresPpa += c.windowVolume;
-               if (c.qualification.newCapacity)
+               if (c.qualification.nc)
                   totals->eresPpaNc += c.windowVolume;
                break;
             case RegQuantity::ERES_GOO:
                totals->eresGoo += c.windowVolume;
-               if (c.qualification.newCapacity)
+               if (c.qualification.nc)
                   totals->eresGooNc += c.windowVolume;
                break;
             case RegQuantity::ENUC_PPA:
                totals->enucPpa += c.windowVolume;
-               if (c.qualification.newCapacity)
+               if (c.qualification.nc)
                   totals->enucPpaNc += c.windowVolume;
                break;
             case RegQuantity::ENUC_GOO:
                totals->enucGoo += c.windowVolume;
-               if (c.qualification.newCapacity)
+               if (c.qualification.nc)
                   totals->enucGooNc += c.windowVolume;
                break;
             case RegQuantity::ERES_OS:

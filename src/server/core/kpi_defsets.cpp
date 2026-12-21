@@ -81,7 +81,7 @@ public:
    }
 
    virtual const wchar_t *id() const override { return L"EED-2026"; }
-   virtual const wchar_t *version() const override { return L"1"; }
+   virtual const wchar_t *version() const override { return L"2"; }
    virtual const wchar_t *displayName() const override { return L"Delegated Regulation (EU) 2024/1364 with data centre rating scheme"; }
    virtual const DefinitionSetParameters& parameters() const override { return m_parameters; }
 

@@ -35,6 +35,7 @@ public class KpiLedgerEntry
    private LocalDate assetCommissioned;
    private LocalDate productionFrom;
    private LocalDate productionTo;
+   private boolean sameZone;
    private String externalRef;
    private String justification;
    private int createdBy;
@@ -66,7 +67,7 @@ public class KpiLedgerEntry
    }
 
    /**
-    * @return quantity in kWh
+    * @return quantity in kWh (negative only for on-site adjustment)
     */
    public double getQuantity()
    {
@@ -90,7 +91,7 @@ public class KpiLedgerEntry
    }
 
    /**
-    * @return commissioning day of production asset or null
+    * @return commissioning or last substantial refurbishment day of production asset or null
     */
    public LocalDate getAssetCommissioned()
    {
@@ -111,6 +112,14 @@ public class KpiLedgerEntry
    public LocalDate getProductionTo()
    {
       return productionTo;
+   }
+
+   /**
+    * @return true if production of guarantee of origin is located in the bidding zone or Member State of the facility
+    */
+   public boolean isSameZone()
+   {
+      return sameZone;
    }
 
    /**
@@ -165,17 +174,18 @@ public class KpiLedgerEntry
     *
     * @param kind kind (PPA, GOO, OS_ADJ)
     * @param energyType type of energy (RENEWABLE, NUCLEAR)
-    * @param quantity quantity in kWh
+    * @param quantity quantity in kWh (negative only for on-site adjustment)
     * @param periodFrom first day covered
     * @param periodTo last day covered
-    * @param assetCommissioned commissioning day of production asset or null
+    * @param assetCommissioned commissioning or last substantial refurbishment day of production asset or null
     * @param productionFrom first day of production period (guarantee of origin) or null
     * @param productionTo last day of production period (guarantee of origin) or null
+    * @param sameZone true if production of guarantee of origin is located in the bidding zone or Member State of the facility
     * @param externalRef certificate or contract number
     * @param justification justification
     */
    public KpiLedgerEntry(String kind, String energyType, double quantity, LocalDate periodFrom, LocalDate periodTo, LocalDate assetCommissioned,
-         LocalDate productionFrom, LocalDate productionTo, String externalRef, String justification)
+         LocalDate productionFrom, LocalDate productionTo, boolean sameZone, String externalRef, String justification)
    {
       this.kind = kind;
       this.energyType = energyType;
@@ -185,6 +195,7 @@ public class KpiLedgerEntry
       this.assetCommissioned = assetCommissioned;
       this.productionFrom = productionFrom;
       this.productionTo = productionTo;
+      this.sameZone = sameZone;
       this.externalRef = externalRef;
       this.justification = justification;
    }
