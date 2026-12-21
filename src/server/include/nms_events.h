@@ -827,7 +827,7 @@ private:
 
    uint32_t getErrors() const;
 
-   void checkFlapDetectionSettings(ImportContext *context);
+   void checkAlarmSettings(ImportContext *context);
 
 public:
    EPRule(uint32_t id);

@@ -103,6 +103,11 @@ int H_EventTemplateCreate(Context *context)
       context->setErrorResponse("Invalid event name");
       return 400;
    }
+   if (rcc == RCC_INVALID_ARGUMENT)
+   {
+      context->setErrorResponse("Invalid event severity");
+      return 400;
+   }
    if (rcc == RCC_NAME_ALEARDY_EXISTS)
    {
       context->setErrorResponse("Event with this name already exists");
@@ -154,6 +159,11 @@ int H_EventTemplateUpdate(Context *context)
    if (rcc == RCC_INVALID_OBJECT_NAME)
    {
       context->setErrorResponse("Invalid event name");
+      return 400;
+   }
+   if (rcc == RCC_INVALID_ARGUMENT)
+   {
+      context->setErrorResponse("Invalid event severity");
       return 400;
    }
    if (rcc == RCC_NAME_ALEARDY_EXISTS)

@@ -17246,7 +17246,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/EventTemplate'
         '400':
-          description: Invalid event name
+          description: Invalid event name or severity
         '401':
           description: Unauthorized
         '403':
@@ -17315,7 +17315,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/EventTemplate'
         '400':
-          description: Invalid event code or invalid event name
+          description: Invalid event code, event name or severity
         '401':
           description: Unauthorized
         '403':
@@ -21956,6 +21956,8 @@ components:
           description: Event name (must be a valid object name, unique across all event templates)
         severity:
           type: integer
+          minimum: 0
+          maximum: 4
           description: "Default event severity (0=Normal, 1=Warning, 2=Minor, 3=Major, 4=Critical)"
         flags:
           type: integer

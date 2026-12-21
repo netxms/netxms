@@ -267,6 +267,13 @@ static bool ValidateConfig(const Config& config, uint32_t flags, ImportContext *
 					success = false;
 				}
 			}
+
+         int severity = event->getSubEntryValueAsInt(_T("severity"));
+         if ((severity < EVENT_SEVERITY_NORMAL) || (severity > EVENT_SEVERITY_CRITICAL))
+         {
+            context->log(NXLOG_ERROR, _T("ValidateConfig()"), _T("Event template \"%s\" has invalid severity %d"), event->getSubEntryValue(_T("name"), 0, _T("<unnamed>")), severity);
+            success = false;
+         }
       }
    }
 

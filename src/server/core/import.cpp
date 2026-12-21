@@ -417,6 +417,13 @@ static bool ValidateConfig(json_t *root, uint32_t flags, ImportContext *context)
                success = false;
             }
          }
+
+         int severity = json_object_get_int32(event, "severity", EVENT_SEVERITY_NORMAL);
+         if ((severity < EVENT_SEVERITY_NORMAL) || (severity > EVENT_SEVERITY_CRITICAL))
+         {
+            context->log(NXLOG_ERROR, _T("ValidateConfig()"), _T("Event template \"%s\" has invalid severity %d"), json_object_get_string(event, "name", _T("<unnamed>")).cstr(), severity);
+            success = false;
+         }
       }
    }
 

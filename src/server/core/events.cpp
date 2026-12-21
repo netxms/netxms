@@ -98,6 +98,13 @@ EventTemplate::EventTemplate(DB_RESULT hResult, int row)
    m_flags = DBGetFieldLong(hResult, row, 5);
    m_messageTemplate = DBGetField(hResult, row, 6, nullptr, 0);
    m_tags = DBGetField(hResult, row, 7, nullptr, 0);
+
+   if ((m_severity < SEVERITY_NORMAL) || (m_severity > SEVERITY_CRITICAL))
+   {
+      int severity = (m_severity < SEVERITY_NORMAL) ? SEVERITY_NORMAL : SEVERITY_CRITICAL;
+      nxlog_write_tag(NXLOG_WARNING, L"event.db", L"Event template %s [%u] has invalid severity %d - changed to %s", m_name, m_code, m_severity, GetStatusAsText(severity, false));
+      m_severity = severity;
+   }
 }
 
 /**
@@ -1214,6 +1221,10 @@ uint32_t UpdateEventTemplate(const NXCPMessage& request, NXCPMessage *response, 
    if (!IsValidObjectName(name, TRUE))
       return RCC_INVALID_OBJECT_NAME;
 
+   int severity = request.getFieldAsInt32(VID_SEVERITY);
+   if ((severity < SEVERITY_NORMAL) || (severity > SEVERITY_CRITICAL))
+      return RCC_INVALID_ARGUMENT;
+
    uint32_t eventCode = request.getFieldAsUInt32(VID_EVENT_CODE);
    shared_ptr<EventTemplate> et = FindEventTemplate(name);
    if ((et != nullptr) && (et->getCode() != eventCode))
@@ -1286,6 +1297,10 @@ uint32_t NXCORE_EXPORTABLE CreateEventTemplateFromJson(const json_t *json, json_
    if (!IsValidObjectName(name, TRUE))
       return RCC_INVALID_OBJECT_NAME;
 
+   int severity = json_object_get_int32(const_cast<json_t*>(json), "severity", SEVERITY_NORMAL);
+   if ((severity < SEVERITY_NORMAL) || (severity > SEVERITY_CRITICAL))
+      return RCC_INVALID_ARGUMENT;
+
    shared_ptr<EventTemplate> et = FindEventTemplate(name);
    if (et != nullptr)
       return RCC_NAME_ALEARDY_EXISTS;
@@ -1325,6 +1340,13 @@ uint32_t NXCORE_EXPORTABLE CreateEventTemplateFromJson(const json_t *json, json_
  */
 uint32_t NXCORE_EXPORTABLE ModifyEventTemplateFromJson(uint32_t eventCode, const json_t *json, json_t **oldValue, json_t **newValue)
 {
+   if (json_object_get(const_cast<json_t*>(json), "severity") != nullptr)
+   {
+      int severity = json_object_get_int32(const_cast<json_t*>(json), "severity", -1);
+      if ((severity < SEVERITY_NORMAL) || (severity > SEVERITY_CRITICAL))
+         return RCC_INVALID_ARGUMENT;
+   }
+
    const char *nameUtf8 = json_object_get_string_utf8(const_cast<json_t*>(json), "name", nullptr);
    if (nameUtf8 != nullptr)
    {
