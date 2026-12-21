@@ -8,6 +8,7 @@ Upgrade procedures and the multi-branch backport procedure: [src/server/tools/nx
 - After any schema change, add an upgrade procedure in `src/server/tools/nxdbmgr/upgrade_v<major>.cpp` and bump `DB_SCHEMA_VERSION_MINOR` in `include/netxmsdb.h`.
 - A new server configuration variable goes in both places: a `CreateConfigParam(...)` call in the upgrade step (existing installs) and an `INSERT INTO config (...)` row in `setup.in` (fresh installs, which never run the upgrade path). Keep `setup.in` rows alphabetical within their section.
 - Small enums stored as `CHAR(1)` store the ASCII digit of the value (`'0'`, `'1'`, `'2'`…), not letter mnemonics — so `DBGetFieldULong()` returns the value directly and save is `buf[0] = value + '0'`. Match `retention_type` / `m_retentionType` in `dcitem.cpp`.
+- The message template of a new event (`events.in` and its `CreateEventTemplate()` upgrade step) uses named parameter macros (`%<role>`, `%<oldVersion>`), not positional ones (`%3`); the server posts the parameters with names (`EventBuilder::param(L"role", ...)`). Existing events with positional macros stay as they are.
 - Do not use `DEFAULT` clauses in column definitions, neither here nor in nxdbmgr upgrade scripts. Oracle handles `DEFAULT` with `NOT NULL` differently from other databases, and the server code always provides explicit values on insert. The legacy `config` table predates this rule.
 
 ## SQL Type Macros

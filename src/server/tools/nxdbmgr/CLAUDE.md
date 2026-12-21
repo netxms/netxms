@@ -151,6 +151,15 @@ One commit per branch. Branches are independent — never merge stable branches 
 - **Fix unreleased upgrades in place.** When a bug is found in an upgrade procedure whose schema version has not shipped in a production release, edit the original `H_UpgradeFromVxx` (and its helpers) directly. Do not add a new upgrade step to convert data produced by the buggy version — only dev/tester databases ran it, and a conversion step is permanent chain surface area added just for them.
 - **Empty-string filters on TEXT/CLOB columns must branch on `g_dbSyntax`.** Oracle maps `SQL_TEXT` to CLOB, which does not support `<>` comparison (`ORA-00932`), and stores empty strings as NULL — so use `WHERE col IS NOT NULL` for `DB_SYNTAX_ORACLE` and `WHERE col IS NOT NULL AND col<>''` for everything else (on other databases empty string is a real value, so the `<>''` filter must stay).
 
+## Dropping old upgrade chains
+
+Upgrade chains for very old versions are not kept forever; drop them with a stepping-stone release (first done in #3203 for pre-2.1 schemas, stepping stone NetXMS 6.1):
+
+1. Pick the last release that ships the full old chain.
+2. In `nxdbmgr upgrade`, add a pre-check that detects the old major schema version and stops with an error telling the user to install that release, run `nxdbmgr upgrade` there, and then continue. Name the stepping-stone version explicitly; "the previous release" stops being true with the next release.
+3. Delete the `upgrade_v<N>.cpp` file, its entry in the dispatch table in `upgrade.cpp`, and helper files whose only callers were in it (removing `upgrade_v0.cpp` orphaned `reindex.cpp`).
+4. Update `Makefile.am` (and `Makefile.w32`).
+
 ## Verification checklist
 
 1. Every `SetMinorSchemaVersion(n)` argument matches its own procedure's target minor **in that file**. Copying a procedure from another branch and keeping the source branch's minor is the classic backport bug. Eyeball that each `Upgrade from X.Y to X.Z` comment matches `SetMinorSchemaVersion(Z)`.

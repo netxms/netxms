@@ -8,6 +8,8 @@ NetXMS is an enterprise-grade, open-source network and infrastructure monitoring
 
 A full-stack feature can touch server-side C++, the Java client library, the SWT UI, the RWT (web) UI, NXSL scripting bindings, the WebAPI layer and the database schema — check each.
 
+A console feature that reads or changes server state needs a WebAPI endpoint (and its `openapi.yaml` entry) in the same change as the NXCP command — it is not optional follow-up work. The new Vue web UI (`netxms/web-ui`, see below) is replacing the RWT console and talks to the server only through the WebAPI. Put shared logic (object resolution, error mapping, failure logging, derived values the UI needs) in a core function called by both the NXCP and the WebAPI handler, so the web UI does not reimplement console-side logic.
+
 ## Design Principles
 
 Do not introduce unnecessary abstraction layers or wrapper functions. Call existing methods directly unless there is a clear architectural reason for indirection. When in doubt, prefer the simpler approach.
@@ -139,7 +141,7 @@ Prefer NetXMS containers for object collections and ownership management. For ma
 
 ### Network and SNMP
 
-- For a MAC address or bridge ID member, use `MacAddress`, not a raw `BYTE[MAC_ADDR_LENGTH]` — it provides `isValid()`, `equals()`, `parse()`, `toString()`, `toJson()`. When persisting, `MacAddressNotation::FLAT_STRING` matches the old `BinToStr` flat-hex format, so converting an existing `BYTE[]` field keeps on-disk values compatible.
+- For a MAC address or bridge ID member, use `MacAddress`, not a raw `BYTE[MAC_ADDR_LENGTH]` — it provides `isValid()`, `equals()`, `parse()`, `toString()`, `toJson()`. When persisting, `MacAddressNotation::FLAT_STRING` matches the old `BinToStr` flat-hex format, so converting an existing `BYTE[]` field keeps on-disk values compatible. On NXCP, send a fixed-width field with `setField(VID_x, mac.value(), 6)`: the `setField(uint32_t, const MacAddress&)` overload sends `length()` bytes, which is 0 for an empty address.
 - Pass OIDs to `SnmpGet`, `SNMP_Variable`, `CheckSNMPIntegerValue` etc. in binary form — a `uint32_t oid[N]` array, an `SNMP_ObjectId`, or the `{1, 3, 6, ...}` initializer-list overload. Do not build a text OID with `_sntprintf` to splice in a row index; that re-parses the string on every call. For a per-row OID: `uint32_t oid[N] = { ..., 0 }; oid[N-1] = ifIndex;` (example: `getInterfaceState` in `src/server/libnxsrv/ndd.cpp`).
 
 ### JSON (jansson)
@@ -180,7 +182,7 @@ Prefer NetXMS containers for object collections and ownership management. For ma
 - 3-space indentation
 - Opening brace on new line (except for anonymous class opening bracket)
 - Minimize external dependencies
-- Desktop client uses SWT, web client uses RWT
+- Desktop client uses SWT, legacy web client uses RWT. The new web UI is a separate Vue repository (`netxms/web-ui`); a developer checkout may have it cloned as the gitignored `webui/` directory, with its own CLAUDE.md
 - Always add an `import` for any class referenced in code — never write a fully-qualified name inline (e.g. `org.netxms.nxmc.modules.X.Y.method()`). Exceptions: `java.lang.*` and same-package classes.
 
 ## CI / Static Analysis
@@ -195,11 +197,13 @@ When adding a new NXCP command code or renaming an existing one, update the `NXC
 
 When adding an NXCP field that semantically matches an existing `VID_*` constant (e.g. "ID of a mapping table" → `VID_MAPPING_TABLE_ID`), reuse the existing constant rather than minting a new one. NXCP fields are not typed by ID, so a duplicate just bloats the constant table.
 
-Do not insert a new field into the middle of an existing NXCP record layout (for example the fixed-stride DCI last-value summary entry). Shifting subsequent fields breaks every released client, and compensating with a `CLIENT_PROTOCOL_VERSION_*` bump is a product version change that is not acceptable in a maintenance release. Prefer a dedicated command that returns exactly what the new feature needs; if a shared record really must grow, use a fixed unused trailing offset and leave the protocol version alone.
+By contract, client and server need to be protocol-compatible only within the same major.minor version. In a feature release (work on master), changing a record layout, or removing and replacing NXCP commands, is fine — no transitional support for older clients and no workaround designs to avoid the change.
+
+On maintenance branches, do not insert a new field into the middle of an existing NXCP record layout (for example the fixed-stride DCI last-value summary entry). Shifting subsequent fields breaks every released client of that version, and compensating with a `CLIENT_PROTOCOL_VERSION_*` bump is a product version change that is not acceptable in a maintenance release. Prefer a dedicated command that returns exactly what the new feature needs; if a shared record really must grow, use a fixed unused trailing offset and leave the protocol version alone.
 
 ## Translations
 
-Console PO files live in `src/client/nxmc/java/src/main/resources/po/`. Use `msgfmt --statistics` to check completeness and `msgfmt -c` to validate format specifiers. Technical terms (SNMP, SSH, DCI) stay untranslated.
+Console PO files live in `src/client/nxmc/java/src/main/resources/po/`. Use `msgfmt --statistics` to check completeness and `msgfmt -c` to validate format specifiers; edit them programmatically with Python `polib`. Technical terms (SNMP, SSH, DCI) stay untranslated. Translate long sentences as whole phrases, not word by word. Spanish uses the formal "usted" and "No es posible ..." for failures.
 
 ## Filing Bugs
 
@@ -211,4 +215,4 @@ Commit subjects reference the tracked issue at the end: `fixed incorrect handlin
 
 Commit on the currently checked-out branch, including `master` — do not create a branch first unless asked to.
 
-`private/` is gitignored and holds separate nested git checkouts (enterprise modules). `git status` in this repository does not show changes under it; commit those inside the nested repository.
+`private/` is gitignored and holds separate nested git checkouts (enterprise modules). `git status` in this repository does not show changes under it; commit those inside the nested repository. The same applies to `webui/` (new web UI). Private modules are not built by the top-level `make`: build and install them with `make -C <module dir> install` (for example `private/atm/src/server/atmcore`), also after a change to a server header they include.

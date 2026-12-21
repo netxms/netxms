@@ -90,6 +90,14 @@ symbolize allocations made in libraries the server unloads at shutdown;
 without it those show up as false leaks and fail the run. Run a sanitizer
 build of `test-server` by hand the same way, not directly.
 
+ThreadSanitizer (`-fsanitize=thread` in `CFLAGS`/`CXXFLAGS`/`LDFLAGS`, in a separate
+build tree) aborts at start with `FATAL: ThreadSanitizer: unexpected memory mapping`
+on kernels with high mmap randomization. Run `configure`, `make` (the build runs
+generated programs) and every test binary under `setarch -R`; the failure is
+intermittent for small programs, so without it `configure` fails with "cannot run C
+compiled programs". Helgrind is no substitute for code using `shared_ptr`: it reports
+destruction after the last release as a race with earlier reads by other holders.
+
 ## Adding a new unit test
 
 For a **new test binary** five places must stay in sync — updating the

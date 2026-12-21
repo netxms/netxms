@@ -16,7 +16,13 @@ For formatting into a `wchar_t *` buffer, use `nx_swprintf(buffer, size, L"...",
 
 **Opaque pass-through blobs stay UTF-8.** When a string member is an opaque blob the server only stores and forwards without processing (XML/JSON configuration blobs like `Node::m_chassisPlacementConf`), declare it as UTF-8 `char*`, not `wchar_t*` — this avoids wide↔UTF-8 conversion on every DB and NXCP round-trip. Load with `DBGetFieldUTF8`, bind with `DB_CTYPE_UTF8_STRING`, use `setFieldFromUtf8String` / `getFieldAsUtf8String` on NXCP, and emit to JSON with `json_string()` directly (no conversion).
 
+**Database text going straight to JSON** (AI tools, WebAPI handlers, `toJson()` methods) is read with `DBGetFieldUTF8(hResult, row, col, charBuffer, size)` and wrapped with `json_string()`, not read with `DBGetField()` into a `wchar_t` buffer and wrapped with `json_string_t()` — most databases store UTF-8 natively, so the wide round trip is two pointless conversions. Size the `char` buffer in UTF-8 bytes for the widest column it serves.
+
 ## Server Core Conventions
+
+- **Polls on one object never overlap.** `pollerLock(name, output)` / `pollerUnlock()` (`nms_objects.h`) take a single object-wide `m_pollerMutex`; `name` only selects the `PollState` used for timing. The macros also install and clear `NetObj::m_pollOutputWriter` (`PollOutputWriter`, levels `PollOutputLevel::NORMAL` / `INFO` / `WARNING` / `FAILURE` — there is no `ERROR`, it collides with a Windows macro). Child objects polled under the parent's lock (`Interface`, `NetworkService`) set and clear the writer themselves. Poll output messages are single lines without a terminator. Shared forced-poll dispatch: `ValidateForcedPoll` / `ExecuteForcedPoll` / `PollTypeFromName` in `core/poll.cpp`.
+
+- **Database API details.** There is no `DBIsNull()`: integer getters return 0 for NULL. `DBIsTableExist()` returns `DBIsTableExist_Found` / `DBIsTableExist_NotFound` / `DBIsTableExist_Failure` (1 / 0 / -1), so do not test it as a boolean. `Timestamp` holds milliseconds, and binding one with `DBBind` binds milliseconds.
 
 - **Cache hot-path config, refresh on change.** For a `config` DB variable read on a hot path, cache it in a file-scoped static loaded at init and refresh it from `OnConfigVariableChange` (`core/config.cpp`) — do not call `ConfigReadInt`/`ConfigReadStr` on every use. Add an `else if` prefix-match branch dispatching to a per-subsystem handler (mirrors the existing OTLP/Syslog/SNMP/WindowsEvents branches); the config cache is updated before the handler runs, so a fresh `ConfigReadInt` inside it returns the new value. This keeps the variable runtime-tunable (`need_server_restart=0`).
 
@@ -87,6 +93,10 @@ Skill prompts (`RegisterAISkill`, `skills/*.md`) and `AddAIAssistantPrompt` frag
 - Do not list a skill's own reference documents (skills registered as `<skill>:<document>`). `Chat::loadSkill` appends the list for the chat; the MCP module serves them as `skill://<skill>/references/<document>.md` and lists them in the generated `SKILL.md`.
 - Skill and reference document names use lowercase letters, digits and single hyphens (at most 64 characters), descriptions are at most 1024 characters (Agent Skills specification). The MCP module skips skills that do not conform.
 - Chat-only guidance (memory, sign-off) is added in the `Chat` constructor, not through `AddAIAssistantPrompt`.
+
+## AI Tool Arguments
+
+A point-in-time argument of an AI tool, and any time format a prompt or skill text describes, goes through `ParseTimestamp()` (libnetxms) and is documented with its full format set: relative `[+|-]N[s|m|h|d|w]`, `now`, UNIX seconds, ISO 8601 with `Z`, a UTC offset, or none (server local time). When a prompt advertises a narrower format than the consumer accepts, route the consumer through `ParseTimestamp()` instead of removing the format from the prompt; separate parsers are how AI history queries with relative times broke before. Check the real consumer (WebAPI handler, the web UI renderer of `netxms-viz` blocks) before changing a format description.
 
 ## AI Tool Results
 
