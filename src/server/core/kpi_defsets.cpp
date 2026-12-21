@@ -251,3 +251,21 @@ void RegisterDefinitionSets()
    }
    DBConnectionPoolReleaseConnection(hdb);
 }
+
+/**
+ * Create JSON array describing definition sets compiled into the server
+ */
+json_t *DefinitionSetsToJson()
+{
+   json_t *array = json_array();
+   for(const RegulatoryDefinitionSet *set : s_definitionSets)
+   {
+      json_t *json = json_object();
+      json_object_set_new(json, "id", json_string_w(set->id()));
+      json_object_set_new(json, "version", json_string_w(set->version()));
+      json_object_set_new(json, "displayName", json_string_w(set->displayName()));
+      json_object_set_new(json, "parameters", DefinitionSetParametersToJson(set->parameters()));
+      json_array_append_new(array, json);
+   }
+   return array;
+}

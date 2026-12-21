@@ -613,6 +613,7 @@ public class NXCPCodes
    public static final int CMD_UPDATE_DCI_RETENTION_POLICY = 0x0253;
    public static final int CMD_DELETE_DCI_RETENTION_POLICY = 0x0254;
    public static final int CMD_BACNET_GET_DEVICE_OBJECTS = 0x0255;
+   public static final int CMD_GET_KPI_CATALOG = 0x0256;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;
@@ -1737,6 +1738,7 @@ public class NXCPCodes
    public static final long VID_BACNET_PORT = 1117;
    public static final long VID_BACNET_DEVICE_INSTANCE = 1118;
    public static final long VID_BACNET_PROXY = 1119;
+   public static final long VID_JSON_DOCUMENT = 1120;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;

@@ -27,6 +27,8 @@
 #include <nxcpapi.h>
 #include <nxsrvapi.h>
 
+class GenericClientSession;
+
 /**
  * Abstract console
  */
@@ -42,6 +44,11 @@ public:
    virtual ~ServerConsole();
 
    bool isRemote() { return m_remote; }
+
+   /**
+    * Get client session this console runs in (nullptr for local console). Commands that change data record the user of this session.
+    */
+   virtual const GenericClientSession *getClientSession() const { return nullptr; }
 
    void print(const TCHAR *text) { write(text); }
    void printf(const TCHAR *format, ...);

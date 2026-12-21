@@ -466,7 +466,7 @@ void TestKpiEngine()
    AssertTrue(json_is_true(json_object_get(engine, "enabled")));
    AssertTrue(!strcmp(json_string_value(json_object_get(engine, "providerId")), "kpidirect"));
    AssertTrue(json_is_null(json_object_get(engine, "skipReason")));
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(engine, "lastSettledDay"))), 20260327);
+   AssertEquals(json_string_value(json_object_get(engine, "lastSettledDay")), "2026-03-27");
    json_t *days = json_object_get(map, "days");
    AssertEquals(static_cast<int>(json_array_size(days)), 2);
    AssertTrue(!strcmp(json_string_value(json_object_get(json_array_get(days, 0), "state")), "PROVISIONAL"));

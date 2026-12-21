@@ -854,6 +854,10 @@ public class AclReport extends AbstractAclReport
       cell.setCellStyle(headerStyle);
       cell.setCellValue("Execute Scripts");
 
+      cell = headerRow.createCell(PermissionsSheetCells.MANAGE_KPI.ordinal());
+      cell.setCellStyle(headerStyle);
+      cell.setCellValue("Manage Energy KPI");
+
       sheet.setColumnWidth(PermissionsSheetCells.OBJECT_NAME.ordinal(), 20480);
       sheet.setColumnWidth(PermissionsSheetCells.USER_OR_GROUP_NAME.ordinal(), 4096);
 
@@ -895,6 +899,7 @@ public class AclReport extends AbstractAclReport
          createPermissionCell(row, PermissionsSheetCells.READ_DEVICE_CONFIG, UserAccessRights.OBJECT_ACCESS_READ_DEVICE_CONFIG, element);
          createPermissionCell(row, PermissionsSheetCells.READ_DC_CONFIG, UserAccessRights.OBJECT_ACCESS_READ_DC_CONFIG, element);
          createPermissionCell(row, PermissionsSheetCells.EXECUTE_SCRIPT, UserAccessRights.OBJECT_ACCESS_EXECUTE_SCRIPT, element);
+         createPermissionCell(row, PermissionsSheetCells.MANAGE_KPI, UserAccessRights.OBJECT_ACCESS_MANAGE_KPI, element);
       }
    }
 }

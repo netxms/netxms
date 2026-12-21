@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Writer;
+import java.lang.reflect.Type;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -184,6 +185,8 @@ import org.netxms.client.events.Incident;
 import org.netxms.client.events.IncidentActivity;
 import org.netxms.client.events.IncidentSummary;
 import org.netxms.client.events.SyslogRecord;
+import org.netxms.client.kpi.KpiCatalog;
+import org.netxms.client.kpi.KpiJson;
 import org.netxms.client.log.Log;
 import org.netxms.client.maps.MapDCIInstance;
 import org.netxms.client.maps.NetworkMapLink;
@@ -11720,6 +11723,34 @@ public class NXCSession
       for(int i = 0; i < count; i++, fieldId += 10)
          list.add(new BACnetObject(response, fieldId));
       return list;
+   }
+
+   /**
+    * Send KPI request and parse JSON document from response.
+    *
+    * @param msg request message
+    * @param type type of response document
+    * @return parsed response document or null if response has no document
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   private <T> T executeKpiRequest(NXCPMessage msg, Type type) throws IOException, NXCException
+   {
+      sendMessage(msg);
+      final NXCPMessage response = waitForRCC(msg.getMessageId());
+      return KpiJson.fromJson(response.getFieldAsString(NXCPCodes.VID_JSON_DOCUMENT), type);
+   }
+
+   /**
+    * Get KPI catalog: slots, registered computation providers, regulatory definition sets and facility declaration keys.
+    *
+    * @return KPI catalog
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiCatalog getKpiCatalog() throws IOException, NXCException
+   {
+      return executeKpiRequest(newMessage(NXCPCodes.CMD_GET_KPI_CATALOG), KpiCatalog.class);
    }
 
    /**

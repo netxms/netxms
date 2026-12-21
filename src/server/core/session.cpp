@@ -174,6 +174,14 @@ ClientSessionConsole::~ClientSessionConsole()
 }
 
 /**
+ * Get client session this console runs in
+ */
+const GenericClientSession *ClientSessionConsole::getClientSession() const
+{
+   return m_session;
+}
+
+/**
  * Client session console constructor
  */
 void ClientSessionConsole::write(const TCHAR *text)
@@ -2369,6 +2377,9 @@ void ClientSession::processRequest(NXCPMessage *request)
          break;
       case CMD_BACNET_GET_DEVICE_OBJECTS:
          getBACnetDeviceObjects(*request);
+         break;
+      case CMD_GET_KPI_CATALOG:
+         processKpiRequest(*request);
          break;
       case CMD_GET_INTERFACE_TRAFFIC_DCIS:
          getInterfaceTrafficDcis(*request);

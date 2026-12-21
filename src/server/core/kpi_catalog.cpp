@@ -102,3 +102,48 @@ const SlotDefinition *FindSlotDefinition(const wchar_t *tag)
          return &s_catalog[i];
    return nullptr;
 }
+
+/**
+ * Get name of object class for each SLOT_BIND_* bit set in given mask as JSON array
+ */
+static json_t *BindingClassesToJson(uint32_t mask)
+{
+   static const int classes[] = { OBJECT_FACILITY, OBJECT_POWERDOMAIN, OBJECT_COOLINGZONE, OBJECT_RACK };
+   json_t *array = json_array();
+   for(int c : classes)
+      if (mask & SlotBindingClassBit(c))
+         json_array_append_new(array, json_string(NetObj::getObjectClassNameA(c)));
+   return array;
+}
+
+/**
+ * Get KPI catalog document: slots in catalog order, registered computation providers, regulatory definition sets
+ * compiled into the server, and facility declaration keys
+ */
+json_t *GetKpiCatalog()
+{
+   static const char *kinds[] = { "ENERGY", "POWER", "VOLUME", "FLOW", "TEMPERATURE", "HUMIDITY" };
+   static const char *tiers[] = { "FIRST_CLASS", "DEFERRED", "RETIRED" };
+
+   json_t *slots = json_array();
+   for(const SlotDefinition& slot : s_catalog)
+   {
+      json_t *json = json_object();
+      json_object_set_new(json, "tag", json_string_w(slot.tag));
+      json_object_set_new(json, "kind", json_string(kinds[static_cast<int>(slot.kind)]));
+      json_object_set_new(json, "unit", json_string_w(slot.canonicalUnit));
+      json_object_set_new(json, "tier", json_string(tiers[static_cast<int>(slot.tier)]));
+      json_object_set_new(json, "component", (slot.component >= 0) ? json_string_w(EnergyComponentName(static_cast<EnergyComponent>(slot.component))) : json_null());
+      json_object_set_new(json, "bindableAt", BindingClassesToJson(slot.bindableClasses));
+      json_object_set_new(json, "qualifierRequiredAt", BindingClassesToJson(slot.qualifierRequiredAt));
+      json_object_set_new(json, "parent", (slot.parentTag != nullptr) ? json_string_w(slot.parentTag) : json_null());
+      json_array_append_new(slots, json);
+   }
+
+   json_t *catalog = json_object();
+   json_object_set_new(catalog, "slots", slots);
+   json_object_set_new(catalog, "providers", ComputationProvidersToJson());
+   json_object_set_new(catalog, "definitionSets", DefinitionSetsToJson());
+   json_object_set_new(catalog, "declarationKeys", FacilityDeclarationKeysToJson());
+   return catalog;
+}

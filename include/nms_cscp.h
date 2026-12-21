@@ -803,6 +803,7 @@ __PACK_END__
 #define CMD_UPDATE_DCI_RETENTION_POLICY   0x0253
 #define CMD_DELETE_DCI_RETENTION_POLICY   0x0254
 #define CMD_BACNET_GET_DEVICE_OBJECTS     0x0255
+#define CMD_GET_KPI_CATALOG               0x0256
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101
@@ -1935,6 +1936,7 @@ __PACK_END__
 #define VID_BACNET_PORT             ((uint32_t)1117)
 #define VID_BACNET_DEVICE_INSTANCE  ((uint32_t)1118)
 #define VID_BACNET_PROXY            ((uint32_t)1119)
+#define VID_JSON_DOCUMENT           ((uint32_t)1120)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)

@@ -18,6 +18,9 @@
  */
 package org.netxms.nxmc.modules.datacollection.propertypages;
 
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
@@ -26,9 +29,13 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.netxms.client.NXCSession;
 import org.netxms.client.constants.AgentCacheMode;
 import org.netxms.client.datacollection.DataCollectionItem;
+import org.netxms.client.kpi.KpiCatalog;
 import org.netxms.client.objects.GenericObject;
+import org.netxms.nxmc.Registry;
+import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.widgets.LabeledCombo;
 import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
@@ -43,9 +50,10 @@ import org.xnap.commons.i18n.I18n;
 public class OtherOptions extends AbstractDCIPropertyPage
 {
    /**
-    * System tags offered by the interpretation selector, in display order, as pairs of tag and display label. Labels are marked
-    * for translation here and translated when shown. Tags not in this list (retired tags such as "eed.ren", or tags set via API)
-    * are still shown and preserved as entered.
+    * Known system tags as pairs of tag and display label, in display order. Labels are marked for translation here and
+    * translated when shown. Interpretation selector offers interface tags from this list and the slots of KPI catalog
+    * received from the server (labelled from this list when known). Tags offered by neither (retired tags such as
+    * "eed.ren", or tags set via API) are still shown and preserved as entered.
     */
    public static final String[][] TAGS = {
       { "iface.inbound.bits", I18n.marktr("Interface traffic - Inbound - bits/sec") },
@@ -97,7 +105,7 @@ public class OtherOptions extends AbstractDCIPropertyPage
    private LabeledCombo agentCacheMode;
    private LabeledCombo interpretation;
    private LabeledText feedQualifier;
-   private String unlistedTag = null; // base tag of the DCI if it is not in TAGS; preserved on save
+   private List<String> selectorTags = new ArrayList<>(); // base tag of each selector entry after "Other"
    private LabeledText userTag;
    private ObjectSelector relatedObject;
    private LabeledText aiHint;
@@ -207,12 +215,6 @@ public class OtherOptions extends AbstractDCIPropertyPage
       String systemTag = (dci.getSystemTag() != null) ? dci.getSystemTag() : "";
       int separator = systemTag.indexOf('/');
       String baseTag = (separator >= 0) ? systemTag.substring(0, separator) : systemTag;
-      int tagIndex = interpretationFromTag(baseTag);
-      if ((tagIndex == 0) && !baseTag.isEmpty())
-      {
-         unlistedTag = baseTag;
-         tagIndex = TAGS.length + 1;
-      }
 
       Composite interpretationArea = new Composite(dialogArea, SWT.NONE);
       GridLayout interpretationAreaLayout = new GridLayout();
@@ -228,12 +230,7 @@ public class OtherOptions extends AbstractDCIPropertyPage
 
       interpretation = new LabeledCombo(interpretationArea, SWT.NONE);
       interpretation.setLabel(i18n.tr("Interpretation"));
-      interpretation.add(i18n.tr("Other"));
-      for(String[] entry : TAGS)
-         interpretation.add(i18n.tr(entry[1]));
-      if (unlistedTag != null)
-         interpretation.add(unlistedTag);
-      interpretation.select(tagIndex);
+      fillInterpretationSelector(null, baseTag);
       interpretation.addSelectionListener(new SelectionAdapter() {
          @Override
          public void widgetSelected(SelectionEvent e)
@@ -250,7 +247,7 @@ public class OtherOptions extends AbstractDCIPropertyPage
       feedQualifier.setLabel(i18n.tr("Feed qualifier"));
       feedQualifier.getTextControl().setTextLimit(15);
       feedQualifier.setText((separator >= 0) ? systemTag.substring(separator + 1) : "");
-      feedQualifier.setEnabled(tagIndex > 0);
+      feedQualifier.setEnabled(!baseTag.isEmpty());
       gd = new GridData();
       gd.horizontalAlignment = SWT.FILL;
       feedQualifier.setLayoutData(gd);
@@ -272,7 +269,103 @@ public class OtherOptions extends AbstractDCIPropertyPage
       gd.horizontalSpan = 2;
       aiHint.setLayoutData(gd);
 
+      loadKpiCatalog();
       return dialogArea;
+   }
+
+   /**
+    * Load KPI catalog from server and offer its slots in interpretation selector
+    */
+   private void loadKpiCatalog()
+   {
+      final NXCSession session = Registry.getSession();
+      Job job = new Job(i18n.tr("Loading KPI catalog"), null) {
+         @Override
+         protected void run(IProgressMonitor monitor) throws Exception
+         {
+            final KpiCatalog catalog = session.getKpiCatalog();
+            runInUIThread(() -> {
+               if (!interpretation.isDisposed())
+                  fillInterpretationSelector(catalog, tagFromInterpretation(interpretation.getSelectionIndex()));
+            });
+         }
+
+         @Override
+         protected String getErrorMessage()
+         {
+            return i18n.tr("Cannot load KPI catalog");
+         }
+      };
+      job.setUser(false);
+      job.start();
+   }
+
+   /**
+    * Fill interpretation selector: interface tags, then slots of KPI catalog that are not retired, then given tag if it is
+    * offered by neither. Given tag is selected.
+    *
+    * @param catalog KPI catalog or null if not available
+    * @param selectedTag base tag to select (empty string selects "Other")
+    */
+   private void fillInterpretationSelector(KpiCatalog catalog, String selectedTag)
+   {
+      selectorTags.clear();
+      interpretation.removeAll();
+      interpretation.add(i18n.tr("Other"));
+      for(String[] entry : TAGS)
+      {
+         if (entry[0].startsWith("iface."))
+         {
+            selectorTags.add(entry[0]);
+            interpretation.add(i18n.tr(entry[1]));
+         }
+      }
+      if (catalog != null)
+      {
+         for(KpiCatalog.Slot slot : catalog.getSlots())
+         {
+            if (slot.isRetired())
+               continue;
+            selectorTags.add(slot.getTag());
+            String label = labelFromTag(slot.getTag());
+            interpretation.add((label != null) ? label : slot.getTag() + " [" + slot.getUnit() + "]");
+         }
+      }
+
+      int index = 0;
+      if (!selectedTag.isEmpty())
+      {
+         for(int i = 0; i < selectorTags.size(); i++)
+         {
+            if (selectorTags.get(i).equalsIgnoreCase(selectedTag))
+            {
+               index = i + 1;
+               break;
+            }
+         }
+         if (index == 0)
+         {
+            selectorTags.add(selectedTag);
+            String label = labelFromTag(selectedTag);
+            interpretation.add((label != null) ? label : selectedTag);
+            index = selectorTags.size();
+         }
+      }
+      interpretation.select(index);
+   }
+
+   /**
+    * Get localized label of known system tag.
+    *
+    * @param tag base tag
+    * @return label or null if tag is not known
+    */
+   private String labelFromTag(String tag)
+   {
+      for(String[] entry : TAGS)
+         if (tag.equalsIgnoreCase(entry[0]))
+            return i18n.tr(entry[1]);
+      return null;
    }
 
 	/**
@@ -323,20 +416,6 @@ public class OtherOptions extends AbstractDCIPropertyPage
 	}
 
    /**
-    * Get interpretation selector index from base DCI tag (without qualifier).
-    *
-    * @param tag base DCI tag
-    * @return index in selector, or 0 if tag is not in TAGS
-    */
-   private static int interpretationFromTag(String tag)
-   {
-      for(int i = 0; i < TAGS.length; i++)
-         if (tag.equalsIgnoreCase(TAGS[i][0]))
-            return i + 1;
-      return 0;
-   }
-
-   /**
     * Get base DCI tag from interpretation selector index.
     *
     * @param index index in selector
@@ -344,10 +423,6 @@ public class OtherOptions extends AbstractDCIPropertyPage
     */
    private String tagFromInterpretation(int index)
    {
-      if ((index > 0) && (index <= TAGS.length))
-         return TAGS[index - 1][0];
-      if ((index == TAGS.length + 1) && (unlistedTag != null))
-         return unlistedTag;
-      return "";
+      return ((index > 0) && (index <= selectorTags.size())) ? selectorTags.get(index - 1) : "";
    }
 }

@@ -389,7 +389,7 @@ static void SetProfileRecord(ServerConsole *console, const wchar_t *args)
    }
    wcsncpy(record.comments, args, length);
 
-   uint32_t rcc = SetMeteringProfileRecord(*facility, record, nullptr);
+   uint32_t rcc = SetMeteringProfileRecord(*facility, record, console->getClientSession());
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Metering profile record for slot %s set\n\n", record.slotTag);
    else if (rcc == RCC_INVALID_ARGUMENT)
@@ -410,7 +410,7 @@ static void ClearProfileRecord(ServerConsole *console, const wchar_t *args)
       return;
 
    ExtractWord(args, buffer);
-   uint32_t rcc = DeleteMeteringProfileRecord(*facility, buffer, nullptr);
+   uint32_t rcc = DeleteMeteringProfileRecord(*facility, buffer, console->getClientSession());
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Metering profile record for slot %s deleted\n\n", buffer);
    else if (rcc == RCC_INVALID_ARGUMENT)
@@ -479,7 +479,7 @@ static void DeclareFacilityAttribute(ServerConsole *console, const wchar_t *args
       day = GetFacilityLocalDay(*facility, time(nullptr));
    }
 
-   uint32_t rcc = SetFacilityDeclaration(*facility, key, day, value, nullptr);
+   uint32_t rcc = SetFacilityDeclaration(*facility, key, day, value, console->getClientSession());
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Declaration %s set to \"%s\", effective from %d\n\n", key, value.cstr(), day);
    else if (rcc == RCC_INVALID_ARGUMENT)
@@ -677,7 +677,7 @@ static void AddProxy(ServerConsole *console, const wchar_t *args)
       return;
 
    uint32_t id = 0;
-   uint32_t rcc = AddProxyDeclaration(*facility, slotTag, kind, quantity, validFrom, validTo, justification, nullptr, &id);
+   uint32_t rcc = AddProxyDeclaration(*facility, slotTag, kind, quantity, validFrom, validTo, justification, console->getClientSession(), &id);
    ReportProxyResult(console, rcc, id,
       L"Declaration is not valid (slot that feeds no component, negative quantity, invalid days, missing justification, or deduction on slot that is not metered in facility profile)");
 }
@@ -698,7 +698,7 @@ static void SupersedeProxy(ServerConsole *console, const wchar_t *args)
       return;
 
    uint32_t newId = 0;
-   uint32_t rcc = SupersedeProxyDeclaration(id, quantity, validFrom, validTo, justification, nullptr, &newId);
+   uint32_t rcc = SupersedeProxyDeclaration(id, quantity, validFrom, validTo, justification, console->getClientSession(), &newId);
    ReportProxyResult(console, rcc, newId, L"Declaration does not exist, is already superseded, or new content is not valid");
 }
 
@@ -721,7 +721,7 @@ static void EndProxy(ServerConsole *console, const wchar_t *args)
    }
 
    uint32_t newId = 0;
-   uint32_t rcc = EndProxyDeclaration(id, lastDay, nullptr, &newId);
+   uint32_t rcc = EndProxyDeclaration(id, lastDay, console->getClientSession(), &newId);
    ReportProxyResult(console, rcc, newId, L"Declaration does not exist, is already superseded, or last day is not valid (it cannot precede the first day)");
 }
 
@@ -986,7 +986,7 @@ static void RecomputeDays(ServerConsole *console, const wchar_t *args)
       return;
    }
 
-   uint32_t rcc = RecomputeKpiDays(*facility, dayFrom, dayTo, reason, nullptr);
+   uint32_t rcc = RecomputeKpiDays(*facility, dayFrom, dayTo, reason, console->getClientSession());
    if (rcc == RCC_SUCCESS)
       ConsoleWrite(console, L"Days recomputed\n\n");
    else
@@ -1330,7 +1330,7 @@ static void AddLedgerEntry(ServerConsole *console, const wchar_t *args)
       return;
 
    uint32_t id = 0;
-   uint32_t rcc = AddKpiLedgerEntry(*facility, entry, nullptr, &id);
+   uint32_t rcc = AddKpiLedgerEntry(*facility, entry, console->getClientSession(), &id);
    ReportLedgerResult(console, rcc, id, L"Entry is not valid (" INVALID_LEDGER_ENTRY_TEXT L")");
 }
 
@@ -1348,7 +1348,7 @@ static void SupersedeLedgerEntry(ServerConsole *console, const wchar_t *args)
       return;
 
    uint32_t newId = 0;
-   uint32_t rcc = SupersedeKpiLedgerEntry(id, entry, nullptr, &newId);
+   uint32_t rcc = SupersedeKpiLedgerEntry(id, entry, console->getClientSession(), &newId);
    ReportLedgerResult(console, rcc, newId, L"Entry does not exist, is already superseded, or new content is not valid (" INVALID_LEDGER_ENTRY_TEXT L")");
 }
 
@@ -1552,7 +1552,7 @@ static void FreezeSnapshot(ServerConsole *console, const wchar_t *args)
    }
 
    uint32_t id = 0;
-   uint32_t rcc = FreezeKpiSnapshot(*facility, year, reason, nullptr, &id);
+   uint32_t rcc = FreezeKpiSnapshot(*facility, year, reason, console->getClientSession(), &id);
    if (rcc == RCC_SUCCESS)
    {
       ConsolePrintf(console, L"Snapshot [%u] frozen\n\n", id);

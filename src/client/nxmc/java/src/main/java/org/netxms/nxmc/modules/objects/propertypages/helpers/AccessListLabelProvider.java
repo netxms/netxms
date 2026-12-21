@@ -69,7 +69,8 @@ public class AccessListLabelProvider extends LabelProvider implements ITableLabe
       new AccessBit(UserAccessRights.OBJECT_ACCESS_MANAGE_POLICIES, 'Y'),
       new AccessBit(UserAccessRights.OBJECT_ACCESS_MANAGE_INCIDENTS, 'i'),
       new AccessBit(UserAccessRights.OBJECT_ACCESS_QUERY_WEBSVC, 'q'),
-      new AccessBit(UserAccessRights.OBJECT_ACCESS_EXECUTE_SCRIPT, 'X')
+      new AccessBit(UserAccessRights.OBJECT_ACCESS_EXECUTE_SCRIPT, 'X'),
+      new AccessBit(UserAccessRights.OBJECT_ACCESS_MANAGE_KPI, 'e')
    };
 
    private final NXCSession session = Registry.getSession();

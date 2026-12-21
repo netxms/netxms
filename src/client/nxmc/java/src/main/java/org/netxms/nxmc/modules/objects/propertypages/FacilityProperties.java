@@ -18,6 +18,8 @@
  */
 package org.netxms.nxmc.modules.objects.propertypages;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
@@ -26,12 +28,13 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.netxms.client.NXCObjectModificationData;
 import org.netxms.client.NXCSession;
+import org.netxms.client.kpi.KpiCatalog;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objects.Facility;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.jobs.Job;
+import org.netxms.nxmc.base.widgets.LabeledCombo;
 import org.netxms.nxmc.base.widgets.LabeledSpinner;
-import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
@@ -45,7 +48,8 @@ public class FacilityProperties extends ObjectPropertyPage
 
    private Facility facility;
    private LabeledSpinner settlementLag;
-   private LabeledText providerId;
+   private LabeledCombo provider;
+   private List<String> providerIds = new ArrayList<>(); // provider ID of each selector entry; empty string disables the engine
 
    /**
     * Create new page.
@@ -109,16 +113,78 @@ public class FacilityProperties extends ObjectPropertyPage
       gd.horizontalAlignment = SWT.FILL;
       settlementLag.setLayoutData(gd);
 
-      providerId = new LabeledText(dialogArea, SWT.NONE);
-      providerId.setLabel(i18n.tr("Computation provider (empty to disable KPI engine)"));
-      providerId.getTextControl().setTextLimit(63);
-      providerId.setText(facility.getProviderId());
+      provider = new LabeledCombo(dialogArea, SWT.NONE);
+      provider.setLabel(i18n.tr("Computation provider"));
       gd = new GridData();
       gd.grabExcessHorizontalSpace = true;
       gd.horizontalAlignment = SWT.FILL;
-      providerId.setLayoutData(gd);
+      provider.setLayoutData(gd);
+      fillProviderSelector(null, facility.getProviderId());
+
+      final NXCSession session = Registry.getSession();
+      Job job = new Job(i18n.tr("Loading KPI catalog"), null) {
+         @Override
+         protected void run(IProgressMonitor monitor) throws Exception
+         {
+            final KpiCatalog catalog = session.getKpiCatalog();
+            runInUIThread(() -> {
+               if (!provider.isDisposed())
+                  fillProviderSelector(catalog, getSelectedProviderId());
+            });
+         }
+
+         @Override
+         protected String getErrorMessage()
+         {
+            return i18n.tr("Cannot load KPI catalog");
+         }
+      };
+      job.setUser(false);
+      job.start();
 
       return dialogArea;
+   }
+
+   /**
+    * Fill provider selector: "None" (engine disabled), registered providers, then given provider if it is not registered.
+    * Given provider is selected.
+    *
+    * @param catalog KPI catalog or null if not available
+    * @param selectedId ID of provider to select (empty string selects "None")
+    */
+   private void fillProviderSelector(KpiCatalog catalog, String selectedId)
+   {
+      providerIds.clear();
+      provider.removeAll();
+      providerIds.add("");
+      provider.add(i18n.tr("None (KPI engine disabled)"));
+      if (catalog != null)
+      {
+         for(KpiCatalog.Provider p : catalog.getProviders())
+         {
+            providerIds.add(p.getId());
+            provider.add(p.getDisplayName() + " (" + p.getId() + " " + p.getVersion() + ")");
+         }
+      }
+      int index = providerIds.indexOf((selectedId != null) ? selectedId : "");
+      if (index < 0)
+      {
+         providerIds.add(selectedId);
+         provider.add(i18n.tr("{0} (not registered)", selectedId));
+         index = providerIds.size() - 1;
+      }
+      provider.select(index);
+   }
+
+   /**
+    * Get ID of selected provider.
+    *
+    * @return ID of selected provider or empty string if engine is disabled
+    */
+   private String getSelectedProviderId()
+   {
+      int index = provider.getSelectionIndex();
+      return (index >= 0) ? providerIds.get(index) : "";
    }
 
    /**
@@ -132,7 +198,7 @@ public class FacilityProperties extends ObjectPropertyPage
 
       final NXCObjectModificationData md = new NXCObjectModificationData(facility.getObjectId());
       md.setSettlementLag(settlementLag.getSelection());
-      md.setProviderId(providerId.getText().trim());
+      md.setProviderId(getSelectedProviderId());
 
       final NXCSession session = Registry.getSession();
       new Job(i18n.tr("Updating properties of facility {0}", facility.getObjectName()), null, messageArea) {
@@ -166,6 +232,6 @@ public class FacilityProperties extends ObjectPropertyPage
    {
       super.performDefaults();
       settlementLag.setSelection(5);
-      providerId.setText("");
+      provider.select(0);
    }
 }

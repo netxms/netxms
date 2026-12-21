@@ -158,6 +158,49 @@ static bool (*s_validators[])(const wchar_t *) =
 };
 
 /**
+ * Value formats of declarations (index = index of key) and allowed values of enumerated formats
+ */
+static const char *s_formats[] =
+{
+   "TEXT", "TEXT", "TEXT", "NUTS3", "ENTRY_INTO_OPERATION", "CERTIFICATION", "YES_NO", "YES_NO", "YES_NO", "ENUM", "ENUM"
+};
+static const char *s_freshwaterBasisValues[] = { "NATIONAL", "REGULATION", nullptr };
+static const char *s_goGranularityValues[] = { "ANNUAL", "MONTHLY", "DAILY", "HOURLY", nullptr };
+static const char *s_yesNoValues[] = { "YES", "NO", nullptr };
+static const char **s_values[] =
+{
+   nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, s_yesNoValues, s_yesNoValues, s_yesNoValues, s_freshwaterBasisValues, s_goGranularityValues
+};
+
+/**
+ * Create JSON array describing declaration keys in order of presentation: key, value format, and allowed values for
+ * enumerated formats (null for others)
+ */
+json_t *FacilityDeclarationKeysToJson()
+{
+   json_t *array = json_array();
+   for(size_t i = 0; i < sizeof(s_keys) / sizeof(s_keys[0]); i++)
+   {
+      json_t *json = json_object();
+      json_object_set_new(json, "key", json_string_w(s_keys[i]));
+      json_object_set_new(json, "format", json_string(s_formats[i]));
+      if (s_values[i] != nullptr)
+      {
+         json_t *values = json_array();
+         for(const char **v = s_values[i]; *v != nullptr; v++)
+            json_array_append_new(values, json_string(*v));
+         json_object_set_new(json, "values", values);
+      }
+      else
+      {
+         json_object_set_new(json, "values", json_null());
+      }
+      json_array_append_new(array, json);
+   }
+   return array;
+}
+
+/**
  * Get list of declaration keys
  */
 const wchar_t * const *GetFacilityDeclarationKeys(size_t *count)
@@ -301,9 +344,9 @@ bool GetFacilityClipDay(const Facility& facility, int32_t day, int32_t *clipDay)
  * Declare value of given key for facility, effective from given facility-local day (YYYYMMDD). Declarations are
  * insert only: a correction is a new record with a later day. Declaration made again for the same day replaces the record,
  * unless that record is in effect in a reporting year that has an annual snapshot (RCC_INCOMPATIBLE_OPERATION).
- * Session can be null for changes made by the system or from server console. Returns RCC.
+ * Session can be null for changes made by the system or from the local server console. Returns RCC.
  */
-uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, ClientSession *session)
+uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, const GenericClientSession *session)
 {
    size_t keyIndex = 0;
    while((keyIndex < sizeof(s_keys) / sizeof(s_keys[0])) && (wcscmp(s_keys[keyIndex], key) != 0))
@@ -557,22 +600,6 @@ static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r)
 }
 
 /**
- * Create JSON document from proxy declaration record (for audit log and annual snapshots)
- */
-json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "id", json_integer(r.id));
-   json_object_set_new(json, "slot", json_string_t(r.slotTag));
-   json_object_set_new(json, "kind", json_string((r.kind == ProxyKind::DEDUCT) ? "DEDUCT" : "ADD"));
-   json_object_set_new(json, "dailyQuantity", json_real(r.dailyQuantity));
-   json_object_set_new(json, "validFrom", json_integer(r.validFrom));
-   json_object_set_new(json, "validTo", json_integer(r.validTo));
-   json_object_set_new(json, "justification", json_string_t(r.justification));
-   return json;
-}
-
-/**
  * Store new proxy declaration record with newly allocated ID. If ID of superseded record is given, that record is
  * marked as superseded by the new one in the same transaction; it must still be current at that moment.
  * Returns RCC; RCC_INVALID_ARGUMENT if record to supersede is not current.
@@ -658,7 +685,7 @@ static uint32_t StoreProxyDeclaration(ProxyDeclarationRecord *r, uint32_t supers
 /**
  * Write audit record for new proxy declaration. Takes ownership of JSON documents.
  */
-static void AuditProxyDeclaration(const Facility& facility, ClientSession *session, json_t *oldValue, json_t *newValue, const wchar_t *action, uint32_t id, const wchar_t *slotTag)
+static void AuditProxyDeclaration(const Facility& facility, const GenericClientSession *session, json_t *oldValue, json_t *newValue, const wchar_t *action, uint32_t id, const wchar_t *slotTag)
 {
    WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, (session != nullptr) ? session->getUserId() : 0, (session != nullptr) ? session->getWorkstation() : nullptr,
       (session != nullptr) ? session->getId() : 0, facility.getId(), oldValue, newValue, L"Proxy declaration [%u] for slot %s of facility %s %s", id, slotTag, facility.getName(), action);
@@ -671,10 +698,10 @@ static void AuditProxyDeclaration(const Facility& facility, ClientSession *sessi
  * the slot per 24 hours) that the slot should contain but no meter sees (ADD) or that a meter sees but the slot
  * must exclude (DEDUCT), valid from first to last facility-local day inclusive (last day 0 = open).
  * Declarations are append only; overlapping declarations on one slot are allowed. Session can be null for
- * changes made by the system or from server console. Returns RCC and ID of the new declaration.
+ * changes made by the system or from the local server console. Returns RCC and ID of the new declaration.
  */
 uint32_t AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, ProxyKind kind, double dailyQuantity,
-      int32_t validFrom, int32_t validTo, const wchar_t *justification, ClientSession *session, uint32_t *id)
+      int32_t validFrom, int32_t validTo, const wchar_t *justification, const GenericClientSession *session, uint32_t *id)
 {
    if (wcslen(justification) > 1023)
       return RCC_INVALID_ARGUMENT;
@@ -708,7 +735,7 @@ uint32_t AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, P
  * the new declaration; RCC_INVALID_ARGUMENT if declaration does not exist, is already superseded, or new content is not valid.
  */
 uint32_t SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t validFrom, int32_t validTo,
-      const wchar_t *justification, ClientSession *session, uint32_t *newId)
+      const wchar_t *justification, const GenericClientSession *session, uint32_t *newId)
 {
    if (wcslen(justification) > 1023)
       return RCC_INVALID_ARGUMENT;
@@ -748,7 +775,7 @@ uint32_t SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t va
  * End current proxy declaration on given facility-local day (last day it is in force). Stored records are never
  * changed, so declaration is superseded by a copy with given last day. Returns RCC and ID of the new declaration.
  */
-uint32_t EndProxyDeclaration(uint32_t id, int32_t lastDay, ClientSession *session, uint32_t *newId)
+uint32_t EndProxyDeclaration(uint32_t id, int32_t lastDay, const GenericClientSession *session, uint32_t *newId)
 {
    if (lastDay == 0)
       return RCC_INVALID_ARGUMENT;

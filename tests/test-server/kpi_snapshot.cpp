@@ -28,6 +28,7 @@
 #include <nxcpapi.h>
 #include <nms_core.h>
 #include <testtools.h>
+#include "kpi_test_session.h"
 #include <netxms-version.h>
 #include <cmath>
 
@@ -47,6 +48,15 @@ static String RunConsoleCommand(const wchar_t *command)
 static bool OutputContains(const wchar_t *command, const wchar_t *text)
 {
    return wcsstr(RunConsoleCommand(command), text) != nullptr;
+}
+
+/**
+ * Get facility-local day ("YYYY-MM-DD") from element of JSON object as YYYYMMDD; 0 if element is not a valid day
+ */
+static int32_t JsonDay(json_t *json, const char *key)
+{
+   int32_t day;
+   return KpiDayFromJson(json, key, &day) ? day : 0;
 }
 
 /**
@@ -275,7 +285,7 @@ void TestKpiSnapshots()
    AssertEquals(info.version, 1);
    json_t *json = json_loads(content1, 0, nullptr);
    AssertNotNull(json);
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "format"))), 2);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "format"))), 3);
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "reportingYear"))), 2024);
    json_t *facilityJson = json_object_get(json, "facility");
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(facilityJson, "id"))), facilityId);
@@ -289,8 +299,8 @@ void TestKpiSnapshots()
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(json_object_get(json_object_get(json, "definitionSet"), "parameters"), "ncMaxAssetAgeYears"))), 10);
 
    json_t *window = json_object_get(json, "window");
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(window, "dayFrom"))), 20241201);
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(window, "dayTo"))), 20241231);
+   AssertEquals(JsonDay(window, "dayFrom"), 20241201);
+   AssertEquals(JsonDay(window, "dayTo"), 20241231);
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "quantities"), "EDC"), "value")) - 1550) < 1e-6);
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "quantities"), "ERES_PPA"), "value")) - 310) < 1e-6);
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "kpis"), "PUE"), "value")) - 1.25) < 1e-9);
@@ -303,7 +313,7 @@ void TestKpiSnapshots()
    json_t *days = json_object_get(json, "days");
    AssertEquals(static_cast<int>(json_array_size(days)), 31);
    json_t *day = json_array_get(days, 14);
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(day, "day"))), 20241215);
+   AssertEquals(JsonDay(day, "day"), 20241215);
    AssertTrue(!strcmp(json_string_value(json_object_get(day, "state")), "SETTLED"));
    AssertTrue(!strcmp(json_string_value(json_object_get(day, "inputDigest")), "snapshot-test"));
    json_t *eit = json_object_get(json_object_get(day, "components"), "EIT");
@@ -313,7 +323,7 @@ void TestKpiSnapshots()
    AssertEquals(static_cast<int>(json_object_size(json_object_get(day, "components"))), ENERGY_COMPONENT_COUNT);
    AssertEquals(static_cast<int>(json_array_size(json_object_get(day, "diagnostics"))), 0);
    day = json_array_get(days, 19);
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(day, "day"))), 20241220);
+   AssertEquals(JsonDay(day, "day"), 20241220);
    AssertEquals(static_cast<int>(json_array_size(json_object_get(day, "diagnostics"))), 1);
    json_t *diagnosticJson = json_array_get(json_object_get(day, "diagnostics"), 0);
    AssertTrue(!strcmp(json_string_value(json_object_get(diagnosticJson, "code")), "PROXY_USED"));
@@ -343,15 +353,15 @@ void TestKpiSnapshots()
    json_t *proxy = json_array_get(proxies, 0);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "id"))), proxyId);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "supersededBy"))), newProxyId);
-   AssertTrue(json_integer_value(json_object_get(proxy, "createdAt")) > 0);
+   AssertTrue(json_object_get_time(proxy, "createdAt") > 0);
    proxy = json_array_get(proxies, 1);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "id"))), newProxyId);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "supersededBy"))), static_cast<uint32_t>(0));
    AssertTrue(json_real_value(json_object_get(proxy, "dailyQuantity")) == 6);
-   AssertEquals(static_cast<int64_t>(json_integer_value(json_object_get(json, "profileAsOf"))), static_cast<int64_t>(info.frozenAt));
+   AssertEquals(static_cast<int64_t>(json_object_get_time(json, "profileAsOf")), static_cast<int64_t>(info.frozenAt));
    AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "declarations"))), 2);
 
-   json_t *ledger = json_object_get(json, "ledger");
+   json_t *ledger = json_object_get(window, "ledger");
    AssertEquals(static_cast<int>(json_array_size(ledger)), 1);
    json_t *contribution = json_array_get(ledger, 0);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(contribution, "entry"), "id"))), entryId);
@@ -465,7 +475,8 @@ void TestKpiSnapshots()
    AssertEquals(FreezeKpiSnapshot(*facility, 2024, nullptr, nullptr, &id2), RCC_INVALID_ARGUMENT);   // reason is mandatory
    AssertEquals(FreezeKpiSnapshot(*facility, 2024, L"   ", nullptr, &id2), RCC_INVALID_ARGUMENT);
    AssertEquals(id2, static_cast<uint32_t>(0));
-   AssertEquals(FreezeKpiSnapshot(*facility, 2024, L"  ledger corrected by final invoice ", nullptr, &id2), RCC_SUCCESS);
+   KpiTestSession session(1, L"admin");
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, L"  ledger corrected by final invoice ", &session, &id2), RCC_SUCCESS);
    AssertTrue(id2 > id1);
 
    AssertTrue(ReadKpiSnapshots(facilityId, &snapshots));
@@ -475,6 +486,8 @@ void TestKpiSnapshots()
    AssertEquals(snapshots[1].version, 2);
    AssertEquals(snapshots[1].supersedes, id1);
    AssertEquals(snapshots[1].reason, L"ledger corrected by final invoice");
+   AssertEquals(snapshots[0].frozenBy, 0u);
+   AssertEquals(snapshots[1].frozenBy, 1u);
 
    AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
    AssertTrue(status.state == KpiSnapshotState::FROZEN);
@@ -497,8 +510,8 @@ void TestKpiSnapshots()
    window = json_object_get(json, "window");
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "quantities"), "ERES_PPA"), "value")) - 620) < 1e-6);
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(window, "kpis"), "REF"), "value")) - 0.4) < 1e-9);
-   AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "ledger"))), 1);
-   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(json_array_get(json_object_get(json, "ledger"), 0), "entry"), "id"))), newEntryId);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(window, "ledger"))), 1);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(json_array_get(json_object_get(window, "ledger"), 0), "entry"), "id"))), newEntryId);
    AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "declarations"))), 3);   // dcType is effective after the year
    json_decref(json);
 

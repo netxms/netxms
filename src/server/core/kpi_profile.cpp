@@ -115,24 +115,9 @@ static bool ValidateMeteringProfileRecord(const MeteringProfileRecord& r)
 }
 
 /**
- * Create JSON document from metering profile record (for audit log)
- */
-static json_t *MeteringProfileRecordToJson(const MeteringProfileRecord& r)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "slot", json_string_t(r.slotTag));
-   json_object_set_new(json, "state", json_string_t(SlotStateName(r.state)));
-   json_object_set_new(json, "expectedBindings", json_integer(r.expectedBindings));
-   json_object_set_new(json, "summingClass", json_integer(r.summingClass));
-   json_object_set_new(json, "summingDomainType", json_integer(r.summingDomainType));
-   json_object_set_new(json, "comments", json_string_t(r.comments));
-   return json;
-}
-
-/**
  * Write audit record for metering profile change. Takes ownership of JSON documents.
  */
-static void AuditMeteringProfileChange(const Facility& facility, ClientSession *session, const wchar_t *slotTag, json_t *oldValue, json_t *newValue)
+static void AuditMeteringProfileChange(const Facility& facility, const GenericClientSession *session, const wchar_t *slotTag, json_t *oldValue, json_t *newValue)
 {
    WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, (session != nullptr) ? session->getUserId() : 0, (session != nullptr) ? session->getWorkstation() : nullptr,
       (session != nullptr) ? session->getId() : 0, facility.getId(), oldValue, newValue,
@@ -154,9 +139,9 @@ const MeteringProfileRecord *FindMeteringProfileRecord(const std::vector<Meterin
 
 /**
  * Set metering profile record for a slot (create or replace). Session can be null for changes made by the system
- * or from server console. Returns RCC.
+ * or from the local server console. Returns RCC.
  */
-uint32_t SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, ClientSession *session)
+uint32_t SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, const GenericClientSession *session)
 {
    if (!ValidateMeteringProfileRecord(record))
       return RCC_INVALID_ARGUMENT;
@@ -196,7 +181,7 @@ uint32_t SetMeteringProfileRecord(const Facility& facility, const MeteringProfil
 /**
  * Delete metering profile record for a slot. Returns RCC (RCC_INVALID_ARGUMENT if there is no record for the slot).
  */
-uint32_t DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, ClientSession *session)
+uint32_t DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, const GenericClientSession *session)
 {
    std::vector<MeteringProfileRecord> profile;
    if (!LoadMeteringProfile(facility.getId(), &profile))

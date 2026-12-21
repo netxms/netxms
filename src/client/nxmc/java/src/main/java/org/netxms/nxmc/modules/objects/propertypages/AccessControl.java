@@ -241,6 +241,7 @@ public class AccessControl extends ObjectPropertyPage
       createAccessCheck(rights, i18n.tr("Edit maintenance journal"), UserAccessRights.OBJECT_ACCESS_EDIT_MNT_JOURNAL);
       createAccessCheck(rights, i18n.tr("Manage policies"), UserAccessRights.OBJECT_ACCESS_MANAGE_POLICIES);
       createAccessCheck(rights, i18n.tr("Manage incidents"), UserAccessRights.OBJECT_ACCESS_MANAGE_INCIDENTS);
+      createAccessCheck(rights, i18n.tr("Manage energy KPI"), UserAccessRights.OBJECT_ACCESS_MANAGE_KPI);
 
       userList.addSelectionChangedListener(new ISelectionChangedListener() {
 			@Override

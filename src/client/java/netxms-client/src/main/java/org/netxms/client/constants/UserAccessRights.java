@@ -121,4 +121,5 @@ public final class UserAccessRights
    public static final long OBJECT_ACCESS_READ_DEVICE_CONFIG   = 0x20000000L;
    public static final long OBJECT_ACCESS_READ_DC_CONFIG       = 0x40000000L;
    public static final long OBJECT_ACCESS_EXECUTE_SCRIPT       = 0x80000000L;
+   public static final long OBJECT_ACCESS_MANAGE_KPI           = 0x100000000L;
 }

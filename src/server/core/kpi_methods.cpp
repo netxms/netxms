@@ -169,3 +169,26 @@ shared_ptr<ComputationProvider> NXCORE_EXPORTABLE FindComputationProvider(const 
       *methodId = rp->methodId;
    return rp->provider;
 }
+
+/**
+ * Create JSON array describing registered computation providers, ordered by ID
+ */
+json_t *ComputationProvidersToJson()
+{
+   json_t *array = json_array();
+   LockGuard lockGuard(s_registrationLock);
+   StringList keys = s_providers.keys();
+   keys.sort(true, true);
+   for(int i = 0; i < keys.size(); i++)
+   {
+      const ComputationProvider *p = s_providers.get(keys.get(i))->provider.get();
+      json_t *json = json_object();
+      json_object_set_new(json, "id", json_string_w(p->id()));
+      json_object_set_new(json, "version", json_string_w(p->version()));
+      json_object_set_new(json, "displayName", json_string_w(p->displayName()));
+      json_object_set_new(json, "commercial", json_boolean(p->isCommercial()));
+      json_object_set_new(json, "coverageLevel", (p->coverageLevel() > 0) ? json_real(p->coverageLevel()) : json_null());
+      json_array_append_new(array, json);
+   }
+   return array;
+}

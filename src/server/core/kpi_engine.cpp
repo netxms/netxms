@@ -523,25 +523,12 @@ static void WriteMirrorSamples(const shared_ptr<DCItem> *mirrors, const KpiDaily
 }
 
 /**
- * Describe component of daily record for audit log
- */
-static json_t *RecordToJson(const KpiDailyRecord *record)
-{
-   if (record == nullptr)
-      return json_null();
-   json_t *json = json_object();
-   json_object_set_new(json, "value", (record->attributes.quality != SampleQuality::MISSING) ? json_real(record->value) : json_null());
-   json_object_set_new(json, "quality", json_string_w(SampleQualityName(record->attributes.quality)));
-   return json;
-}
-
-/**
  * Add description of changed day to audit data: components that differ, with digest of the day
  */
 static void AddAuditEntry(json_t *audit, int32_t day, const char *digest, json_t *components)
 {
    json_t *entry = json_object();
-   json_object_set_new(entry, "day", json_integer(day));
+   json_object_set_new(entry, "day", KpiDayToJson(day));
    json_object_set_new(entry, "digest", (digest != nullptr) ? json_string(digest) : json_null());
    json_object_set_new(entry, "components", components);
    json_array_append_new(audit, entry);
@@ -631,8 +618,8 @@ static DayResult ProcessDay(const FacilityContext& context, const Facility& faci
             continue;
          char name[32];
          wchar_to_utf8(EnergyComponentName(records[i].component), -1, name, sizeof(name));
-         json_object_set_new(oldComponents, name, RecordToJson(old));
-         json_object_set_new(newComponents, name, RecordToJson(&records[i]));
+         json_object_set_new(oldComponents, name, KpiDailyRecordToAuditJson(old));
+         json_object_set_new(newComponents, name, KpiDailyRecordToAuditJson(&records[i]));
          if (firstDifference == nullptr)
             firstDifference = EnergyComponentName(records[i].component);
       }
@@ -796,10 +783,10 @@ uint32_t ComputeKpiDays(const Facility& facility, int32_t dayFrom, int32_t dayTo
  * Recompute every computable day of given range (facility-local days as YYYYMMDD, inclusive), provisional and settled.
  * Days keep their state. If recomputation from the same input by the same method version gives another result,
  * stored records of that day are kept and SYS_KPI_NONDETERMINISTIC_METHOD is posted. Reason is mandatory.
- * Session can be null for requests made by the system or from server console. Returns RCC (RCC_INTERNAL_ERROR if
+ * Session can be null for requests made by the system or from the local server console. Returns RCC (RCC_INTERNAL_ERROR if
  * the provider could not compute a day, days before it are recomputed).
  */
-uint32_t RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, const wchar_t *reason, ClientSession *session)
+uint32_t RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, const wchar_t *reason, const GenericClientSession *session)
 {
    StringBuffer trimmedReason(reason);
    trimmedReason.trim();

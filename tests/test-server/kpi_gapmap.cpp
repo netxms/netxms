@@ -28,6 +28,15 @@
 #include <cmath>
 
 /**
+ * Get facility-local day ("YYYY-MM-DD") from element of JSON object as YYYYMMDD; 0 if element is not a valid day
+ */
+static int32_t JsonDay(json_t *json, const char *key)
+{
+   int32_t day;
+   return KpiDayFromJson(json, key, &day) ? day : 0;
+}
+
+/**
  * Create tagged DCI on given object, bound to given spatial object
  */
 static shared_ptr<DCItem> CreateItem(const shared_ptr<Collector>& owner, const wchar_t *tag, const wchar_t *unit, uint32_t relatedObject)
@@ -179,8 +188,8 @@ void TestKpiGapMap()
       ThreadSleepMs(100);
    }
 
-   AssertEquals(static_cast<int32_t>(json_integer_value(json_object_get(map, "firstDay"))), firstDay);
-   AssertEquals(static_cast<int32_t>(json_integer_value(json_object_get(map, "lastDay"))), lastDay);
+   AssertEquals(JsonDay(map, "firstDay"), firstDay);
+   AssertEquals(JsonDay(map, "lastDay"), lastDay);
 
    // Slot with profile record, valid and rejected bindings, proxy
    AssertEquals(json_string_value(json_object_get(json_object_get(eit, "profile"), "state")), "METERED");
@@ -286,7 +295,7 @@ void TestKpiGapMap()
    json_t *snapshot = json_array_get(snapshots, 0);
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(snapshot, "year"))), firstDay / 10000);
    AssertTrue(!strcmp(json_string_value(json_object_get(snapshot, "status")), "BLOCKED"));
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(snapshot, "firstUnsettledDay"))), (firstDay / 10000) * 10000 + 101);
+   AssertEquals(JsonDay(snapshot, "firstUnsettledDay"), (firstDay / 10000) * 10000 + 101);
    AssertTrue(json_is_null(json_object_get(snapshot, "version")));
    AssertTrue(json_is_null(json_object_get(snapshot, "stale")));
 
@@ -308,7 +317,7 @@ void TestKpiGapMap()
    // End of window in the future is cut at current time
    map = BuildGapMap(*facility, from, time(nullptr) + 86400);
    AssertNotNull(map);
-   AssertTrue(json_integer_value(json_object_get(map, "to")) <= static_cast<json_int_t>(time(nullptr)));
+   AssertTrue(json_object_get_time(map, "to") <= time(nullptr));
    samples = json_object_get(json_array_get(json_object_get(FindSlot(map, "eed.eit"), "bindings"), 0), "samples");
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(samples, "observed"))), 7);
    json_decref(map);

@@ -3231,7 +3231,7 @@ components:
           format: int64
           description: |
             Bit flags. Attribute is 64 bit wide since schema version 70.25. All 32 low bits
-            are allocated, including bit 31 (0x80000000) for EXECUTE_SCRIPT.
+            are allocated, including bit 31 (0x80000000) for EXECUTE_SCRIPT; bit 32 is MANAGE_KPI.
 
             - 0x00000001: READ
             - 0x00000002: MODIFY
@@ -3265,6 +3265,7 @@ components:
             - 0x20000000: READ_DEVICE_CONFIG
             - 0x40000000: READ_DC_CONFIG
             - 0x80000000: EXECUTE_SCRIPT
+            - 0x100000000: MANAGE_KPI
 
     CustomAttribute:
       type: object

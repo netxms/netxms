@@ -89,6 +89,7 @@ static struct
    { OBJECT_ACCESS_READ_DEVICE_CONFIG, "readDeviceConfig" },
    { OBJECT_ACCESS_READ_DC_CONFIG, "readDataCollectionConfig" },
    { OBJECT_ACCESS_EXECUTE_SCRIPT, "executeScript" },
+   { OBJECT_ACCESS_MANAGE_KPI, "manageKpi" },
    { 0, nullptr }
 };
 

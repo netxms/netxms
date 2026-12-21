@@ -122,6 +122,11 @@ tags:
     description: >-
       Vulnerabilities from imported advisory data and their findings on objects, advisory rules, import of
       assessment bundles and keys trusted for their signatures. Available only when the ASSESS module is loaded.
+  - name: Energy KPI
+    description: >-
+      Energy KPI engine of facilities (EED data points PUE, WUE, ERF, REF, LEEF): catalog, engine state, daily records,
+      derived windows, gap map, configuration, energy attribute ledger and annual snapshots. Facility-local days are
+      strings in form YYYY-MM-DD. Reads need read access to the facility, changes need the manageKpi right.
 paths:
   /:
     get:
@@ -15180,6 +15185,26 @@ paths:
         - BearerAuth: []
       tags:
         - Chat Bots
+  /v1/kpi/catalog:
+    get:
+      operationId: getKpiCatalog
+      summary: Get KPI catalog
+      description: >-
+        Slot catalog (system tags of DCIs that feed the KPI engine), registered computation providers, regulatory
+        definition sets and facility declaration keys.
+      responses:
+        '200':
+          description: KPI catalog
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KpiCatalog'
+        '401':
+          description: Not authenticated
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
   /v1/log-parsers/{parser-type}:
     parameters:
       - name: parser-type
@@ -23422,6 +23447,9 @@ components:
         executeScript:
           type: boolean
           description: Execute ad-hoc scripts in the context of the object
+        manageKpi:
+          type: boolean
+          description: Change energy KPI configuration and records of a facility (metering profile, declarations, proxies, ledger, recomputation, annual snapshots)
     ObjectAccessRights:
       type: object
       description: Object access control list and the flag controlling inheritance of access rights from parent objects.
@@ -23503,6 +23531,95 @@ components:
           type: boolean
           readOnly: true
           description: True when a computation provider is selected.
+    KpiCatalog:
+      type: object
+      properties:
+        slots:
+          type: array
+          description: Slots in catalog order. Slot tag is the DCI system tag, optionally followed by /<feed qualifier>.
+          items:
+            type: object
+            properties:
+              tag:
+                type: string
+                example: eed.eit
+              kind:
+                type: string
+                enum: [ENERGY, POWER, VOLUME, FLOW, TEMPERATURE, HUMIDITY]
+              unit:
+                type: string
+                description: Canonical unit of values resolved for the slot.
+              tier:
+                type: string
+                enum: [FIRST_CLASS, DEFERRED, RETIRED]
+                description: FIRST_CLASS slots are computed, DEFERRED slots feed nothing yet, RETIRED tags are no longer in use.
+              component:
+                type: string
+                nullable: true
+                enum: [EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE]
+                description: Energy component fed by the slot.
+              bindableAt:
+                type: array
+                items:
+                  type: string
+                description: Object classes the slot can be bound at.
+              qualifierRequiredAt:
+                type: array
+                items:
+                  type: string
+                description: Object classes at which a feed qualifier is mandatory.
+              parent:
+                type: string
+                nullable: true
+                description: Slot this one is a subset of.
+        providers:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              version:
+                type: string
+              displayName:
+                type: string
+              commercial:
+                type: boolean
+              coverageLevel:
+                type: number
+                nullable: true
+                description: Coverage level of produced bounds; null if the provider produces no bounds.
+        definitionSets:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              version:
+                type: string
+              displayName:
+                type: string
+              parameters:
+                type: object
+                additionalProperties: true
+        declarationKeys:
+          type: array
+          description: Facility declaration keys in order of presentation.
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+              format:
+                type: string
+                enum: [TEXT, NUTS3, ENTRY_INTO_OPERATION, CERTIFICATION, YES_NO, ENUM]
+              values:
+                type: array
+                nullable: true
+                items:
+                  type: string
+                description: Allowed values of enumerated formats.
     PowerDomainConfig:
       type: object
       additionalProperties: false

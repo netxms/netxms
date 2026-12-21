@@ -30,7 +30,7 @@
 /**
  * Format of snapshot content written by this server version
  */
-#define SNAPSHOT_FORMAT 2
+#define SNAPSHOT_FORMAT 3
 
 extern Mutex g_kpiEngineLock;
 
@@ -272,160 +272,6 @@ bool IsFacilityDeclarationFrozen(uint32_t facilityId, const wchar_t *key, int32_
 }
 
 /**
- * Create JSON number or null for value that is not a number
- */
-static inline json_t *NumberToJson(double value)
-{
-   return std::isfinite(value) ? json_real(value) : json_null();
-}
-
-/**
- * Set element of JSON object with key given as wide character string
- */
-static void SetNamedElement(json_t *object, const wchar_t *name, json_t *value)
-{
-   char key[64];
-   size_t bytes = wchar_to_utf8(name, -1, key, sizeof(key) - 1);
-   key[bytes] = 0;
-   json_object_set_new(object, key, value);
-}
-
-/**
- * Create JSON document from derived quantity or KPI
- */
-static json_t *KpiValueToJson(const KpiValue& v)
-{
-   static const char *reasons[] = { "", "MISSING_INPUT", "ZERO_DENOMINATOR", "NOT_IN_SET" };
-   bool defined = (v.undefined == Undefined::NONE);
-   json_t *json = json_object();
-   json_object_set_new(json, "value", defined ? NumberToJson(v.value) : json_null());
-   json_object_set_new(json, "undefined", defined ? json_null() : json_string(reasons[static_cast<int>(v.undefined)]));
-   json_object_set_new(json, "lower", (defined && v.bounded) ? NumberToJson(v.lower) : json_null());
-   json_object_set_new(json, "upper", (defined && v.bounded) ? NumberToJson(v.upper) : json_null());
-   return json;
-}
-
-/**
- * Create JSON document from rating class
- */
-static json_t *RatingClassToJson(const RatingClass& c)
-{
-   if (!c.defined)
-      return json_null();
-   json_t *json = json_object();
-   json_object_set_new(json, "value", json_stringn(&c.value, 1));
-   json_object_set_new(json, "low", json_stringn(&c.low, 1));
-   json_object_set_new(json, "high", json_stringn(&c.high, 1));
-   json_object_set_new(json, "margin", NumberToJson(c.margin));
-   return json;
-}
-
-/**
- * Create JSON document from IT energy measurement basis
- */
-static json_t *EitBasisToJson(const EitBasis& basis)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "lowest", json_integer(basis.lowest));
-   json_t *shares = json_array();
-   for(int i = 0; i < 4; i++)
-      json_array_append_new(shares, NumberToJson(basis.share[i]));
-   json_object_set_new(json, "shares", shares);
-   return json;
-}
-
-/**
- * Create JSON document from KPI window
- */
-static json_t *WindowToJson(const KpiWindow& w)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "dayFrom", json_integer(w.dayFrom));
-   json_object_set_new(json, "dayTo", json_integer(w.dayTo));
-
-   json_t *components = json_object();
-   for(int i = 0; i < ENERGY_COMPONENT_COUNT; i++)
-   {
-      const ComponentTotal& c = w.components[i];
-      json_t *component = json_object();
-      json_object_set_new(component, "value", NumberToJson(c.value));
-      json_object_set_new(component, "quality", json_string_w(SampleQualityName(c.quality)));
-      json_object_set_new(component, "lower", c.bounded ? NumberToJson(c.lower) : json_null());
-      json_object_set_new(component, "upper", c.bounded ? NumberToJson(c.upper) : json_null());
-      json_object_set_new(component, "completeness", NumberToJson(c.completeness));
-      json_object_set_new(component, "daysTotal", json_integer(c.daysTotal));
-      json_object_set_new(component, "daysMissing", json_integer(c.daysMissing));
-      SetNamedElement(components, EnergyComponentName(static_cast<EnergyComponent>(i)), component);
-   }
-   json_object_set_new(json, "components", components);
-
-   json_t *quantities = json_object();
-   for(int i = 0; i < REG_QUANTITY_COUNT; i++)
-      SetNamedElement(quantities, RegQuantityName(static_cast<RegQuantity>(i)), KpiValueToJson(w.quantities[i]));
-   json_object_set_new(json, "quantities", quantities);
-
-   json_t *kpis = json_object();
-   for(int i = 0; i < KPI_COUNT; i++)
-      SetNamedElement(kpis, KpiName(static_cast<KpiId>(i)), KpiValueToJson(w.kpis[i]));
-   json_object_set_new(json, "kpis", kpis);
-
-   json_object_set_new(json, "eitBasis", EitBasisToJson(w.eitBasis));
-   json_object_set_new(json, "nonConformantBasis", json_boolean(w.nonConformantBasis));
-   json_object_set_new(json, "classApplicable", json_boolean(w.classApplicable));
-   json_object_set_new(json, "pueClass", RatingClassToJson(w.pueClass));
-   json_object_set_new(json, "wueClass", RatingClassToJson(w.wueClass));
-   return json;
-}
-
-/**
- * Create JSON array from daily records (ordered by day and component) and their diagnostics (ordered by day): one
- * element per day. IDs of computation methods the records refer to are added to given set.
- */
-static json_t *DailyRecordsToJson(const std::vector<KpiDailyRecord>& records, const std::vector<std::pair<int32_t, ComputationDiagnostic>>& diagnostics,
-      std::set<uint32_t> *methods)
-{
-   json_t *days = json_array();
-   json_t *components = nullptr;
-   int32_t day = 0;
-   size_t diagnosticIndex = 0;
-   for(const KpiDailyRecord& r : records)
-   {
-      if (r.day != day)
-      {
-         day = r.day;
-         json_t *json = json_object();
-         json_object_set_new(json, "day", json_integer(r.day));
-         json_object_set_new(json, "state", json_string((r.state == KpiDayState::SETTLED) ? "SETTLED" : "PROVISIONAL"));
-         json_object_set_new(json, "inputDigest", json_string(r.inputDigest));
-         components = json_object();
-         json_object_set_new(json, "components", components);
-
-         while((diagnosticIndex < diagnostics.size()) && (diagnostics[diagnosticIndex].first < day))
-            diagnosticIndex++;
-         json_t *list = json_array();
-         for(; (diagnosticIndex < diagnostics.size()) && (diagnostics[diagnosticIndex].first == day); diagnosticIndex++)
-            json_array_append_new(list, ComputationDiagnosticToJson(diagnostics[diagnosticIndex].second));
-         json_object_set_new(json, "diagnostics", list);
-
-         json_array_append_new(days, json);
-      }
-
-      json_t *component = json_object();
-      json_object_set_new(component, "value", NumberToJson(r.value));
-      json_object_set_new(component, "quality", json_string_w(SampleQualityName(r.attributes.quality)));
-      json_object_set_new(component, "lower", r.attributes.bounded ? NumberToJson(r.attributes.lower) : json_null());
-      json_object_set_new(component, "upper", r.attributes.bounded ? NumberToJson(r.attributes.upper) : json_null());
-      json_object_set_new(component, "completeness", NumberToJson(r.attributes.completeness));
-      json_object_set_new(component, "methodId", json_integer(r.attributes.methodId));
-      if (r.component == EnergyComponent::EIT)
-         json_object_set_new(component, "basis", EitBasisToJson(r.basis));
-      SetNamedElement(components, EnergyComponentName(r.component), component);
-      methods->insert(r.attributes.methodId);
-   }
-   return days;
-}
-
-/**
  * Create JSON array from registry records of given computation methods. Returns nullptr on database failure.
  */
 static json_t *MethodsToJson(const std::set<uint32_t>& methods)
@@ -455,7 +301,7 @@ static json_t *MethodsToJson(const std::set<uint32_t>& methods)
          json_object_set_new(json, "engine", json_string_w(DBGetField(hResult, i, 3, buffer, 256)));
          json_object_set_new(json, "displayName", json_string_w(DBGetField(hResult, i, 4, buffer, 256)));
          json_object_set_new(json, "tier", json_string((DBGetFieldLong(hResult, i, 5) == 1) ? "COMMERCIAL" : "OPEN"));
-         json_object_set_new(json, "coverageLevel", NumberToJson(DBGetFieldDouble(hResult, i, 6)));
+         json_object_set_new(json, "coverageLevel", json_real(DBGetFieldDouble(hResult, i, 6)));
          json_array_append_new(array, json);
       }
       DBFreeResult(hResult);
@@ -467,49 +313,6 @@ static json_t *MethodsToJson(const std::set<uint32_t>& methods)
    }
    DBConnectionPoolReleaseConnection(hdb);
    return array;
-}
-
-/**
- * Create JSON document from binding set: valid bindings, rejected candidates, and summing levels
- */
-static json_t *BindingSetToJson(const BindingSet& bindings)
-{
-   json_t *root = json_object();
-
-   json_t *list = json_array();
-   for(const ResolvedBinding& b : bindings.bindings)
-   {
-      shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
-      json_t *json = ResolvedBindingToJson(b, dci.get());
-      json_object_set_new(json, "slot", json_string_w(b.slotTag));
-      json_object_set_new(json, "component", (static_cast<int>(b.component) >= 0) ? json_string_w(EnergyComponentName(b.component)) : json_null());
-      json_object_set_new(json, "bindingObjectClass", json_integer(b.bindingObjectClass));
-      json_array_append_new(list, json);
-   }
-   json_object_set_new(root, "valid", list);
-
-   list = json_array();
-   for(const RejectedBinding& r : bindings.rejected)
-      json_array_append_new(list, RejectedBindingToJson(r));
-   json_object_set_new(root, "rejected", list);
-
-   list = json_array();
-   for(const SlotLevel& l : bindings.levels)
-   {
-      json_t *json = json_object();
-      json_object_set_new(json, "slot", json_string_w(l.slot->tag));
-      json_object_set_new(json, "declared", json_boolean(l.declared));
-      json_object_set_new(json, "ambiguous", json_boolean(l.ambiguous));
-      json_object_set_new(json, "profileContradiction", json_boolean(l.profileContradiction));
-      json_object_set_new(json, "basisBelowMinimum", json_boolean(l.basisBelowMinimum));
-      json_object_set_new(json, "waterUnclassified", json_boolean(l.waterUnclassified));
-      json_object_set_new(json, "nuclearUnmetered", json_boolean(l.nuclearUnmetered));
-      json_object_set_new(json, "summingClass", l.ambiguous ? json_null() : json_integer(l.summingClass));
-      json_object_set_new(json, "summingDomainType", (l.ambiguous || (l.summingDomainType == -1)) ? json_null() : json_integer(l.summingDomainType));
-      json_array_append_new(list, json);
-   }
-   json_object_set_new(root, "levels", list);
-   return root;
 }
 
 /**
@@ -531,7 +334,7 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
       return nullptr;
 
    std::set<uint32_t> methodIds;
-   json_t *days = DailyRecordsToJson(records, diagnostics, &methodIds);
+   json_t *days = KpiDailyRecordsToJson(records, &diagnostics, &methodIds);
    json_t *methods = MethodsToJson(methodIds);
    if (methods == nullptr)
    {
@@ -565,7 +368,7 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    json_object_set_new(json, "parameters", DefinitionSetParametersToJson(set.parameters()));
    json_object_set_new(root, "definitionSet", json);
 
-   json_object_set_new(root, "window", WindowToJson(window));
+   json_object_set_new(root, "window", KpiWindowToJson(window));
    json_object_set_new(root, "days", days);
    json_object_set_new(root, "methods", methods);
 
@@ -577,18 +380,9 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    }
    json_t *profile = json_array();
    for(const MeteringProfileEntry& e : bindings.profile)
-   {
-      json = json_object();
-      json_object_set_new(json, "slot", json_string_w(e.slotTag));
-      json_object_set_new(json, "state", json_string_w(SlotStateName(e.state)));
-      json_object_set_new(json, "expectedBindings", json_integer(e.expectedBindings));
-      json_object_set_new(json, "summingClass", json_integer(e.summingClass));
-      json_object_set_new(json, "summingDomainType", json_integer(e.summingDomainType));
-      json_object_set_new(json, "measurementBasis", json_integer(e.measurementBasis));
-      json_array_append_new(profile, json);
-   }
+      json_array_append_new(profile, MeteringProfileEntryToJson(e));
    json_object_set_new(root, "profile", profile);
-   json_object_set_new(root, "profileAsOf", json_integer(static_cast<int64_t>(frozenAt)));
+   json_object_set_new(root, "profileAsOf", json_time_string(frozenAt));
    json_object_set_new(root, "bindings", BindingSetToJson(bindings));
 
    // Declarations in effect on any day of the window: for each key the record in force on the first day and
@@ -601,13 +395,7 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
          continue;
       if ((i + 1 < declarations.size()) && !wcscmp(declarations[i + 1].key, d.key) && (declarations[i + 1].effectiveFrom <= window.dayFrom))
          continue;
-      json = json_object();
-      json_object_set_new(json, "key", json_string_w(d.key));
-      json_object_set_new(json, "effectiveFrom", json_integer(d.effectiveFrom));
-      json_object_set_new(json, "value", json_string_w(d.value));
-      json_object_set_new(json, "createdAt", json_integer(static_cast<int64_t>(d.createdAt)));
-      json_object_set_new(json, "createdBy", json_integer(d.createdBy));
-      json_array_append_new(list, json);
+      json_array_append_new(list, FacilityDeclarationToJson(d));
    }
    json_object_set_new(root, "declarations", list);
 
@@ -619,33 +407,10 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    {
       if ((p.validFrom > window.dayTo) || ((p.validTo != 0) && (p.validTo < window.dayFrom)))
          continue;
-      json = ProxyDeclarationToJson(p);
-      json_object_set_new(json, "createdAt", json_integer(static_cast<int64_t>(p.createdAt)));
-      json_object_set_new(json, "createdBy", json_integer(p.createdBy));
-      json_object_set_new(json, "supersededBy", json_integer(p.supersededBy));
-      json_array_append_new(list, json);
+      json_array_append_new(list, ProxyDeclarationToJson(p));
    }
    json_object_set_new(root, "proxyDeclarations", list);
-
-   json_object_set_new(root, "ledger", LedgerContributionsToJson(window.ledger));
    return root;
-}
-
-/**
- * Create JSON document from snapshot header (for audit log)
- */
-static json_t *SnapshotInfoToJson(const KpiSnapshotInfo& s)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "id", json_integer(s.id));
-   json_object_set_new(json, "reportingYear", json_integer(s.reportingYear));
-   json_object_set_new(json, "version", json_integer(s.version));
-   json_object_set_new(json, "supersedes", json_integer(s.supersedes));
-   json_object_set_new(json, "setId", json_string_w(s.setId));
-   json_object_set_new(json, "setVersion", json_string_w(s.setVersion));
-   json_object_set_new(json, "frozenAt", json_integer(static_cast<int64_t>(s.frozenAt)));
-   json_object_set_new(json, "reason", json_string_w(s.reason));
-   return json;
 }
 
 /**
@@ -688,11 +453,11 @@ static bool InsertSnapshot(KpiSnapshotInfo *s, const char *content)
  * records and energy attribute ledger under definition set in force for it, and store the result with everything
  * it was derived from. Every day of the year from entry of the facility into operation must be settled. Snapshots
  * are never changed or deleted: if the year already has a snapshot, new version is stored that supersedes the
- * latest one, and reason is mandatory. Session can be null for requests made by the system or from server console.
+ * latest one, and reason is mandatory. Session can be null for requests made by the system or from the local server console.
  * Returns RCC and ID of the new snapshot; RCC_INCOMPATIBLE_OPERATION if the year cannot be frozen,
  * RCC_INVALID_ARGUMENT if year is not valid or reason is missing or too long.
  */
-uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, ClientSession *session, uint32_t *id)
+uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, const GenericClientSession *session, uint32_t *id)
 {
    StringBuffer trimmedReason((reason != nullptr) ? reason : L"");
    trimmedReason.trim();
@@ -748,8 +513,8 @@ uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t
 
    nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: snapshot [%u] of year %d frozen (version %d)", facility.getName(), facility.getId(), s.id, year, s.version);
 
-   json_t *oldValue = (previous != nullptr) ? SnapshotInfoToJson(*previous) : nullptr;
-   json_t *newValue = SnapshotInfoToJson(s);
+   json_t *oldValue = (previous != nullptr) ? KpiSnapshotInfoToJson(*previous) : nullptr;
+   json_t *newValue = KpiSnapshotInfoToJson(s);
    WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, s.frozenBy, (session != nullptr) ? session->getWorkstation() : nullptr,
       (session != nullptr) ? session->getId() : 0, facility.getId(), oldValue, newValue, L"Annual snapshot [%u] of facility %s frozen for year %d (version %d)",
       s.id, facility.getName(), year, s.version);

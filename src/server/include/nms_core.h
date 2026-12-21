@@ -35,6 +35,7 @@
 
 #include <nms_common.h>
 #include <iosfwd>
+#include <set>
 
 #include <openssl/ssl.h>
 
@@ -489,6 +490,8 @@ protected:
 public:
    ClientSessionConsole(ClientSession *session, uint16_t msgCode = CMD_ADM_MESSAGE);
    virtual ~ClientSessionConsole();
+
+   virtual const GenericClientSession *getClientSession() const override;
 };
 
 /**
@@ -1123,6 +1126,7 @@ private:
    void deleteAiMemoryEntry(const NXCPMessage& request);
    void getSmclpProperties(const NXCPMessage& request);
    void getBACnetDeviceObjects(const NXCPMessage& request);
+   void processKpiRequest(const NXCPMessage& request);
    void getInterfaceTrafficDcis(const NXCPMessage& request);
    void autoConnectNetworkMapNodes(const NXCPMessage& request);
    void getCloudConnectorNames(const NXCPMessage& request);
@@ -1684,8 +1688,8 @@ bool NXCORE_EXPORTABLE ResolveFacilityBindings(const Facility& facility, Binding
 const wchar_t NXCORE_EXPORTABLE *SlotStateName(SlotState state);
 bool NXCORE_EXPORTABLE LoadMeteringProfile(uint32_t facilityId, std::vector<MeteringProfileRecord> *profile);
 const MeteringProfileRecord NXCORE_EXPORTABLE *FindMeteringProfileRecord(const std::vector<MeteringProfileRecord>& profile, const wchar_t *slotTag);
-uint32_t NXCORE_EXPORTABLE SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, ClientSession *session);
-uint32_t NXCORE_EXPORTABLE DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, ClientSession *session);
+uint32_t NXCORE_EXPORTABLE SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, const GenericClientSession *session);
+uint32_t NXCORE_EXPORTABLE DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, const GenericClientSession *session);
 
 /**
  * Facility declaration record (kpi_facility_declarations)
@@ -1702,7 +1706,7 @@ struct FacilityDeclaration
 int32_t NXCORE_EXPORTABLE GetFacilityLocalDay(const Facility& facility, time_t t);
 time_t NXCORE_EXPORTABLE GetFacilityLocalDayStart(const Facility& facility, int32_t day);
 const wchar_t NXCORE_EXPORTABLE * const *GetFacilityDeclarationKeys(size_t *count);
-uint32_t NXCORE_EXPORTABLE SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, ClientSession *session);
+uint32_t NXCORE_EXPORTABLE SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, const GenericClientSession *session);
 bool NXCORE_EXPORTABLE GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day, MutableString *value);
 bool NXCORE_EXPORTABLE LoadFacilityDeclarations(uint32_t facilityId, std::vector<FacilityDeclaration> *declarations);
 
@@ -1727,11 +1731,10 @@ struct ProxyDeclarationRecord
 };
 
 uint32_t NXCORE_EXPORTABLE AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, ProxyKind kind, double dailyQuantity,
-      int32_t validFrom, int32_t validTo, const wchar_t *justification, ClientSession *session, uint32_t *id);
+      int32_t validFrom, int32_t validTo, const wchar_t *justification, const GenericClientSession *session, uint32_t *id);
 uint32_t NXCORE_EXPORTABLE SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t validFrom, int32_t validTo,
-      const wchar_t *justification, ClientSession *session, uint32_t *newId);
-uint32_t NXCORE_EXPORTABLE EndProxyDeclaration(uint32_t id, int32_t lastDay, ClientSession *session, uint32_t *newId);
-json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r);
+      const wchar_t *justification, const GenericClientSession *session, uint32_t *newId);
+uint32_t NXCORE_EXPORTABLE EndProxyDeclaration(uint32_t id, int32_t lastDay, const GenericClientSession *session, uint32_t *newId);
 bool NXCORE_EXPORTABLE LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations);
 bool NXCORE_EXPORTABLE GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations);
 int32_t NXCORE_EXPORTABLE ParseEntryIntoOperation(const wchar_t *value);
@@ -2032,10 +2035,8 @@ void ComposeEed2026(const DefinitionSetParameters& parameters, const ComponentTo
 LedgerQualification QualifyEed2026(const DefinitionSetParameters& parameters, const LedgerEntry& entry, int reportYear, const std::vector<FacilityDeclaration>& declarations);
 const wchar_t NXCORE_EXPORTABLE *LedgerReasonName(LedgerReason reason);
 const wchar_t NXCORE_EXPORTABLE *LedgerEntryKindName(LedgerEntryKind kind);
-json_t NXCORE_EXPORTABLE *LedgerEntryToJson(const LedgerEntry& e);
-json_t NXCORE_EXPORTABLE *LedgerContributionsToJson(const std::vector<LedgerContribution>& contributions);
-uint32_t NXCORE_EXPORTABLE AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, ClientSession *session, uint32_t *id);
-uint32_t NXCORE_EXPORTABLE SupersedeKpiLedgerEntry(uint32_t id, const LedgerEntry& entry, ClientSession *session, uint32_t *newId);
+uint32_t NXCORE_EXPORTABLE AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *id);
+uint32_t NXCORE_EXPORTABLE SupersedeKpiLedgerEntry(uint32_t id, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *newId);
 bool NXCORE_EXPORTABLE LoadKpiLedgerEntries(uint32_t facilityId, std::vector<LedgerEntry> *entries);
 bool NXCORE_EXPORTABLE ReadKpiLedgerEntries(uint32_t facilityId, int32_t dayFrom, int32_t dayTo, std::vector<LedgerEntry> *entries);
 void NXCORE_EXPORTABLE SumLedgerEntries(const std::vector<LedgerEntry>& entries, const std::vector<FacilityDeclaration>& declarations,
@@ -2113,13 +2114,10 @@ bool NXCORE_EXPORTABLE IsKpiDayUpToDate(const std::vector<KpiDailyRecord>& store
 bool NXCORE_EXPORTABLE ReadKpiDayStates(uint32_t facilityId, std::vector<std::pair<int32_t, KpiDayState>> *days);
 void NXCORE_EXPORTABLE RunKpiEngineCycle(time_t now);
 uint32_t NXCORE_EXPORTABLE ComputeKpiDays(const Facility& facility, int32_t dayFrom, int32_t dayTo, int32_t *computedDays);
-uint32_t NXCORE_EXPORTABLE RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, const wchar_t *reason, ClientSession *session);
+uint32_t NXCORE_EXPORTABLE RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, const wchar_t *reason, const GenericClientSession *session);
 uint32_t NXCORE_EXPORTABLE ResyncKpiDcis(const Facility& facility);
 bool NXCORE_EXPORTABLE GetKpiEngineStatus(const Facility& facility, KpiEngineStatus *status);
 shared_ptr<DCItem> NXCORE_EXPORTABLE FindKpiBoundItem(uint32_t ownerId, uint32_t dciId);
-json_t *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci);
-json_t *RejectedBindingToJson(const RejectedBinding& r);
-json_t *ComputationDiagnosticToJson(const ComputationDiagnostic& d);
 json_t NXCORE_EXPORTABLE *BuildGapMap(const Facility& facility, time_t from, time_t to);
 
 /**
@@ -2163,13 +2161,43 @@ struct KpiSnapshotStatus
 };
 
 const wchar_t NXCORE_EXPORTABLE *KpiSnapshotStateName(KpiSnapshotState state);
-uint32_t NXCORE_EXPORTABLE FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, ClientSession *session, uint32_t *id);
+uint32_t NXCORE_EXPORTABLE FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, const GenericClientSession *session, uint32_t *id);
 void NXCORE_EXPORTABLE FreezeDueKpiSnapshots();
 bool NXCORE_EXPORTABLE ReadKpiSnapshots(uint32_t facilityId, std::vector<KpiSnapshotInfo> *snapshots);
 bool NXCORE_EXPORTABLE ReadKpiSnapshot(uint32_t id, KpiSnapshotInfo *info, char **content);
 bool NXCORE_EXPORTABLE GetKpiSnapshotStatus(const Facility& facility, int32_t year, KpiSnapshotStatus *status);
 bool IsFacilityDeclarationFrozen(uint32_t facilityId, const wchar_t *key, int32_t effectiveFrom, bool *frozen);
 bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, Timestamp to, std::vector<AttributedSample>& samples);
+
+/**
+ * JSON documents of KPI entities (kpi_json.cpp)
+ */
+json_t NXCORE_EXPORTABLE *KpiDayToJson(int32_t day);
+bool NXCORE_EXPORTABLE ParseKpiDay(const char *text, int32_t *day);
+bool NXCORE_EXPORTABLE ParseKpiDay(const wchar_t *text, int32_t *day);
+bool NXCORE_EXPORTABLE KpiDayFromJson(json_t *json, const char *key, int32_t *day);
+json_t NXCORE_EXPORTABLE *KpiLevelToJson(int32_t objectClass, int32_t domainType);
+json_t NXCORE_EXPORTABLE *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci);
+json_t NXCORE_EXPORTABLE *RejectedBindingToJson(const RejectedBinding& r);
+json_t NXCORE_EXPORTABLE *BindingSetToJson(const BindingSet& bindings);
+json_t NXCORE_EXPORTABLE *ComputationDiagnosticToJson(const ComputationDiagnostic& d);
+json_t NXCORE_EXPORTABLE *MeteringProfileRecordToJson(const MeteringProfileRecord& r);
+json_t NXCORE_EXPORTABLE *MeteringProfileEntryToJson(const MeteringProfileEntry& e);
+json_t NXCORE_EXPORTABLE *FacilityDeclarationToJson(const FacilityDeclaration& d);
+json_t NXCORE_EXPORTABLE *ProxyDeclarationToJson(const ProxyDeclarationRecord& r);
+json_t NXCORE_EXPORTABLE *LedgerEntryToJson(const LedgerEntry& e);
+json_t NXCORE_EXPORTABLE *LedgerContributionsToJson(const std::vector<LedgerContribution>& contributions);
+json_t NXCORE_EXPORTABLE *KpiWindowToJson(const KpiWindow& w);
+json_t NXCORE_EXPORTABLE *KpiDailyRecordsToJson(const std::vector<KpiDailyRecord>& records, const std::vector<std::pair<int32_t, ComputationDiagnostic>> *diagnostics,
+      std::set<uint32_t> *methods);
+json_t NXCORE_EXPORTABLE *KpiDailyRecordToAuditJson(const KpiDailyRecord *record);
+json_t NXCORE_EXPORTABLE *KpiEngineStatusToJson(const KpiEngineStatus& status);
+json_t NXCORE_EXPORTABLE *KpiSnapshotStatusToJson(int32_t year, const KpiSnapshotStatus& status);
+json_t NXCORE_EXPORTABLE *KpiSnapshotInfoToJson(const KpiSnapshotInfo& s);
+json_t NXCORE_EXPORTABLE *GetKpiCatalog();
+json_t *ComputationProvidersToJson();
+json_t *DefinitionSetsToJson();
+json_t *FacilityDeclarationKeysToJson();
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);
 DciTier NXCORE_EXPORTABLE ResolveDciTier(DciTier requested, const DCObject& dci, int dciType, int64_t timeFrom, int64_t timeTo,

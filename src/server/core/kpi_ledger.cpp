@@ -143,51 +143,6 @@ static bool ValidateLedgerEntry(LedgerEntry *e)
 }
 
 /**
- * Create JSON document from ledger entry (for audit log and annual snapshots)
- */
-json_t *LedgerEntryToJson(const LedgerEntry& e)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "id", json_integer(e.id));
-   json_object_set_new(json, "kind", json_string_t(LedgerEntryKindName(e.kind)));
-   json_object_set_new(json, "energyType", json_string((e.energyType == LedgerEnergyType::NUCLEAR) ? "NUCLEAR" : "RENEWABLE"));
-   json_object_set_new(json, "quantity", json_real(e.quantity));
-   json_object_set_new(json, "periodFrom", json_integer(e.periodFrom));
-   json_object_set_new(json, "periodTo", json_integer(e.periodTo));
-   json_object_set_new(json, "assetCommissioned", json_integer(e.assetCommissioned));
-   json_object_set_new(json, "productionFrom", json_integer(e.productionFrom));
-   json_object_set_new(json, "productionTo", json_integer(e.productionTo));
-   json_object_set_new(json, "externalRef", json_string_t(e.externalRef));
-   json_object_set_new(json, "justification", json_string_t(e.justification));
-   json_object_set_new(json, "createdBy", json_integer(e.createdBy));
-   json_object_set_new(json, "createdAt", json_integer(static_cast<int64_t>(e.createdAt)));
-   return json;
-}
-
-/**
- * Create JSON array from contributions of ledger entries to a window
- */
-json_t *LedgerContributionsToJson(const std::vector<LedgerContribution>& contributions)
-{
-   json_t *array = json_array();
-   for(const LedgerContribution& c : contributions)
-   {
-      json_t *json = json_object();
-      json_object_set_new(json, "entry", LedgerEntryToJson(c.entry));
-      json_object_set_new(json, "reportYear", json_integer(c.reportYear));
-      json_object_set_new(json, "qualifies", json_boolean(c.qualification.quantity != -1));
-      json_object_set_new(json, "quantity", (c.qualification.quantity != -1) ? json_string_t(RegQuantityName(static_cast<RegQuantity>(c.qualification.quantity))) : json_null());
-      json_object_set_new(json, "newCapacity", json_boolean(c.qualification.newCapacity));
-      json_object_set_new(json, "volume", json_real(c.qualification.volume));
-      json_object_set_new(json, "reason", json_string_t(LedgerReasonName(c.qualification.reason)));
-      json_object_set_new(json, "reasonCode", json_integer(static_cast<int>(c.qualification.reason)));
-      json_object_set_new(json, "windowVolume", json_real(c.windowVolume));
-      json_array_append_new(array, json);
-   }
-   return array;
-}
-
-/**
  * Store new ledger entry with newly allocated ID. If ID of superseded entry is given, that entry is marked as
  * superseded by the new one in the same transaction; it must still be current at that moment.
  * Returns RCC; RCC_INVALID_ARGUMENT if entry to supersede is not current.
@@ -278,7 +233,7 @@ static uint32_t StoreLedgerEntry(LedgerEntry *e, uint32_t supersededId)
 /**
  * Write audit record for new ledger entry. Takes ownership of JSON documents.
  */
-static void AuditLedgerEntry(const NetObj& facility, ClientSession *session, json_t *oldValue, json_t *newValue, const wchar_t *action, uint32_t id)
+static void AuditLedgerEntry(const NetObj& facility, const GenericClientSession *session, json_t *oldValue, json_t *newValue, const wchar_t *action, uint32_t id)
 {
    WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, (session != nullptr) ? session->getUserId() : 0, (session != nullptr) ? session->getWorkstation() : nullptr,
       (session != nullptr) ? session->getId() : 0, facility.getId(), oldValue, newValue, L"Energy attribute ledger entry [%u] of facility %s %s", id, facility.getName(), action);
@@ -289,9 +244,9 @@ static void AuditLedgerEntry(const NetObj& facility, ClientSession *session, jso
 /**
  * Add entry to energy attribute ledger of given facility. ID, facility, creation data and superseded state of given
  * entry are ignored. Ledger is append only: an entry is corrected or withdrawn (quantity 0) by superseding it.
- * Session can be null for changes made by the system or from server console. Returns RCC and ID of the new entry.
+ * Session can be null for changes made by the system or from the local server console. Returns RCC and ID of the new entry.
  */
-uint32_t AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, ClientSession *session, uint32_t *id)
+uint32_t AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *id)
 {
    LedgerEntry e = entry;
    e.facilityId = facility.getId();
@@ -316,7 +271,7 @@ uint32_t AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, C
  * state of given entry are ignored. Returns RCC and ID of the new entry; RCC_INVALID_ARGUMENT if entry does not exist,
  * is already superseded, or new content is not valid.
  */
-uint32_t SupersedeKpiLedgerEntry(uint32_t id, const LedgerEntry& entry, ClientSession *session, uint32_t *newId)
+uint32_t SupersedeKpiLedgerEntry(uint32_t id, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *newId)
 {
    wchar_t condition[32];
    nx_swprintf(condition, 32, L"id=%u", id);

@@ -30,32 +30,7 @@
  */
 #define MAX_WINDOW_DAYS 3700
 
-static const char *s_roleNames[] = { "PRIMARY", "AUXILIARY" };
-static const char *s_kindNames[] = { "RATE", "COUNTER", "INTERVAL" };
 static const char *s_qualityNames[] = { "MEASURED", "PROXY", "ESTIMATED", "INTERPOLATED", "MISSING" };
-
-/**
- * Create JSON description of level (object class and power domain type)
- */
-static json_t *LevelToJson(int32_t objectClass, int32_t domainType)
-{
-   if (objectClass == 0)
-      return json_null();
-   json_t *level = json_object();
-   json_object_set_new(level, "class", json_string(NetObj::getObjectClassNameA(objectClass)));
-   json_object_set_new(level, "domainType", (domainType != -1) ? json_string(PowerDomainTypeName(static_cast<PowerDomainType>(domainType))) : json_null());
-   return level;
-}
-
-/**
- * Add object ID and name to JSON object
- */
-static void SetObjectReference(json_t *json, const char *idKey, const char *nameKey, uint32_t id)
-{
-   json_object_set_new(json, idKey, json_integer(id));
-   shared_ptr<NetObj> object = (id != 0) ? FindObjectById(id) : shared_ptr<NetObj>();
-   json_object_set_new(json, nameKey, (object != nullptr) ? json_string_w(object->getName()) : json_null());
-}
 
 /**
  * Find DCI of given binding
@@ -69,55 +44,6 @@ shared_ptr<DCItem> FindKpiBoundItem(uint32_t ownerId, uint32_t dciId)
    if ((dci == nullptr) || (dci->getType() != DCO_TYPE_ITEM))
       return shared_ptr<DCItem>();
    return static_pointer_cast<DCItem>(dci);
-}
-
-/**
- * Create JSON description of valid binding. Names are those of the objects and the DCI as they are now.
- */
-json_t *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "dciId", json_integer(b.dciId));
-   json_object_set_new(json, "dciName", (dci != nullptr) ? json_string_w(dci->getName().cstr()) : json_null());
-   SetObjectReference(json, "ownerId", "ownerName", b.ownerId);
-   SetObjectReference(json, "bindingObjectId", "bindingObjectName", b.bindingObjectId);
-   json_object_set_new(json, "qualifier", (b.qualifier[0] != 0) ? json_string_w(b.qualifier) : json_null());
-   json_object_set_new(json, "role", json_string(s_roleNames[static_cast<int>(b.role)]));
-   json_object_set_new(json, "kind", json_string(s_kindNames[static_cast<int>(b.kind)]));
-   json_object_set_new(json, "unitFactor", json_real(b.unitFactor));
-   json_object_set_new(json, "nominalInterval", json_integer(b.nominalInterval));
-   json_object_set_new(json, "measurementBasis", (b.measurementBasis != -1) ? json_integer(b.measurementBasis) : json_null());
-   json_object_set_new(json, "ratedPower", (b.ratedPower > 0) ? json_integer(b.ratedPower) : json_null());
-   return json;
-}
-
-/**
- * Create JSON description of rejected candidate binding
- */
-json_t *RejectedBindingToJson(const RejectedBinding& r)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "systemTag", json_string_w(r.systemTag));
-   json_object_set_new(json, "dciId", json_integer(r.dciId));
-   SetObjectReference(json, "ownerId", "ownerName", r.ownerId);
-   SetObjectReference(json, "bindingObjectId", "bindingObjectName", r.bindingObjectId);
-   json_object_set_new(json, "reason", json_string(BindingReasonName(r.reason)));
-   return json;
-}
-
-/**
- * Create JSON description of computation diagnostic
- */
-json_t *ComputationDiagnosticToJson(const ComputationDiagnostic& d)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "code", json_string_w(ComputationDiagnosticCodeName(d.code)));
-   json_object_set_new(json, "component", (d.component >= 0) ? json_string_w(EnergyComponentName(static_cast<EnergyComponent>(d.component))) : json_null());
-   json_object_set_new(json, "dciId", (d.dciId != 0) ? json_integer(d.dciId) : json_null());
-   json_object_set_new(json, "from", (d.from != 0) ? json_integer(d.from) : json_null());
-   json_object_set_new(json, "to", (d.to != 0) ? json_integer(d.to) : json_null());
-   json_object_set_new(json, "detail", std::isnan(d.detail) ? json_null() : json_real(d.detail));
-   return json;
 }
 
 /**
@@ -295,7 +221,7 @@ struct WindowProxy
  * Energy is estimated from stored samples and is not the value a computation provider would record for the same days.
  * Returns null when IT energy slot is not metered or proxied, or when energy cannot be estimated.
  */
-static json_t *EitBasisToJson(const BindingSet& bindings, const std::vector<WindowProxy>& proxies, time_t from, time_t to)
+static json_t *AchievedEitBasisToJson(const BindingSet& bindings, const std::vector<WindowProxy>& proxies, time_t from, time_t to)
 {
    const MeteringProfileEntry *entry = nullptr;
    for(const MeteringProfileEntry& e : bindings.profile)
@@ -357,22 +283,6 @@ static json_t *EitBasisToJson(const BindingSet& bindings, const std::vector<Wind
 }
 
 /**
- * Describe state of the engine for facility
- */
-static json_t *EngineStatusToJson(const KpiEngineStatus& status)
-{
-   json_t *json = json_object();
-   json_object_set_new(json, "enabled", json_boolean(status.enabled));
-   json_object_set_new(json, "providerId", status.enabled ? json_string_w(status.providerId) : json_null());
-   json_object_set_new(json, "methodVersion", (status.methodId != 0) ? json_string_w(status.methodVersion) : json_null());
-   json_object_set_new(json, "skipReason", (status.enabled && (status.skipReason != KpiSkipReason::NONE)) ? json_string_w(KpiSkipReasonName(status.skipReason)) : json_null());
-   json_object_set_new(json, "clipDay", (status.clipDay > 0) ? json_integer(status.clipDay) : json_null());
-   json_object_set_new(json, "lastComputedDay", (status.lastComputedDay != 0) ? json_integer(status.lastComputedDay) : json_null());
-   json_object_set_new(json, "lastSettledDay", (status.lastSettledDay != 0) ? json_integer(status.lastSettledDay) : json_null());
-   return json;
-}
-
-/**
  * Describe daily records of the window: state, quality of each component and stored diagnostics for each day.
  * Returns nullptr on database failure.
  */
@@ -389,7 +299,7 @@ static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
    for(int32_t day : days)
    {
       json_t *json = json_object();
-      json_object_set_new(json, "day", json_integer(day));
+      json_object_set_new(json, "day", KpiDayToJson(day));
 
       while((index < records.size()) && (records[index].day < day))
          index++;
@@ -539,10 +449,10 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
    json_t *root = json_object();
    json_object_set_new(root, "facilityId", json_integer(facility.getId()));
    json_object_set_new(root, "facilityName", json_string_w(facility.getName()));
-   json_object_set_new(root, "from", json_integer(from));
-   json_object_set_new(root, "to", json_integer(to));
-   json_object_set_new(root, "firstDay", json_integer(firstDay));
-   json_object_set_new(root, "lastDay", json_integer(lastDay));
+   json_object_set_new(root, "from", json_time_string(from));
+   json_object_set_new(root, "to", json_time_string(to));
+   json_object_set_new(root, "firstDay", KpiDayToJson(firstDay));
+   json_object_set_new(root, "lastDay", KpiDayToJson(lastDay));
 
    KpiEngineStatus engineStatus;
    json_t *dayRecords = GetKpiEngineStatus(facility, &engineStatus) ? DaysToJson(facility.getId(), days) : nullptr;
@@ -551,7 +461,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
       json_decref(root);
       return nullptr;
    }
-   json_object_set_new(root, "engine", EngineStatusToJson(engineStatus));
+   json_object_set_new(root, "engine", KpiEngineStatusToJson(engineStatus));
    json_object_set_new(root, "days", dayRecords);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
@@ -588,19 +498,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
 
       // Stored profile record
       const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, slot.tag);
-      if (record != nullptr)
-      {
-         json_t *json = json_object();
-         json_object_set_new(json, "state", json_string_w(SlotStateName(record->state)));
-         json_object_set_new(json, "expectedBindings", json_integer(record->expectedBindings));
-         json_object_set_new(json, "summingLevel", LevelToJson(record->summingClass, record->summingDomainType));
-         json_object_set_new(json, "comments", json_string_w(record->comments));
-         json_object_set_new(slotJson, "profile", json);
-      }
-      else
-      {
-         json_object_set_new(slotJson, "profile", json_null());
-      }
+      json_object_set_new(slotJson, "profile", (record != nullptr) ? MeteringProfileRecordToJson(*record) : json_null());
 
       // Effective entry as handed to computation provider; slot without stored record is taken as absent
       const MeteringProfileEntry *entry = nullptr;
@@ -618,9 +516,9 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
          json_object_set_new(json, "state", json_string_w(SlotStateName((entry != nullptr) ? entry->state : SlotState::ABSENT)));
          json_object_set_new(json, "expectedBindings", json_integer((entry != nullptr) ? entry->expectedBindings : 0));
          if (entry != nullptr)
-            json_object_set_new(json, "summingLevel", LevelToJson(entry->summingClass, entry->summingDomainType));
+            json_object_set_new(json, "summingLevel", KpiLevelToJson(entry->summingClass, entry->summingDomainType));
          else if ((level != nullptr) && !level->ambiguous)
-            json_object_set_new(json, "summingLevel", LevelToJson(level->summingClass, level->summingDomainType));
+            json_object_set_new(json, "summingLevel", KpiLevelToJson(level->summingClass, level->summingDomainType));
          else
             json_object_set_new(json, "summingLevel", json_null());
          json_object_set_new(json, "summingLevelDeclared", json_boolean((level != nullptr) ? level->declared : ((record != nullptr) && (record->summingClass != 0))));
@@ -683,8 +581,8 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
          json_object_set_new(json, "id", json_integer(p.record->id));
          json_object_set_new(json, "kind", json_string((p.record->kind == ProxyKind::ADD) ? "ADD" : "DEDUCT"));
          json_object_set_new(json, "dailyEffect", json_real((p.record->kind == ProxyKind::ADD) ? p.record->dailyQuantity : -p.record->dailyQuantity));
-         json_object_set_new(json, "validFrom", json_integer(p.record->validFrom));
-         json_object_set_new(json, "validTo", (p.record->validTo != 0) ? json_integer(p.record->validTo) : json_null());
+         json_object_set_new(json, "validFrom", KpiDayToJson(p.record->validFrom));
+         json_object_set_new(json, "validTo", KpiDayToJson(p.record->validTo));
          json_object_set_new(json, "daysInForce", json_integer(p.daysInForce));
          json_object_set_new(json, "justification", json_string_w(p.record->justification));
          json_array_append_new(slotProxies, json);
@@ -697,7 +595,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
 
    DBConnectionPoolReleaseConnection(hdb);
 
-   json_object_set_new(root, "eitBasis", EitBasisToJson(bindings, proxies, from, to));
+   json_object_set_new(root, "eitBasis", AchievedEitBasisToJson(bindings, proxies, from, to));
 
    // Energy attribute ledger: current entries covering days of the window in operation, qualified under the
    // definition set as in window derivation (no entries if no day of the window is in operation)
@@ -725,16 +623,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
          json_decref(root);
          return nullptr;
       }
-      bool frozen = (status.state == KpiSnapshotState::FROZEN);
-      json_t *json = json_object();
-      json_object_set_new(json, "year", json_integer(year));
-      json_object_set_new(json, "status", json_string_w(KpiSnapshotStateName(status.state)));
-      json_object_set_new(json, "snapshotId", frozen ? json_integer(status.snapshotId) : json_null());
-      json_object_set_new(json, "version", frozen ? json_integer(status.version) : json_null());
-      json_object_set_new(json, "frozenAt", frozen ? json_integer(static_cast<int64_t>(status.frozenAt)) : json_null());
-      json_object_set_new(json, "stale", frozen ? json_boolean(status.stale) : json_null());
-      json_object_set_new(json, "firstUnsettledDay", (status.firstUnsettledDay != 0) ? json_integer(status.firstUnsettledDay) : json_null());
-      json_array_append_new(snapshots, json);
+      json_array_append_new(snapshots, KpiSnapshotStatusToJson(year, status));
    }
    json_object_set_new(root, "snapshots", snapshots);
 

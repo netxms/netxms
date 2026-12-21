@@ -49,6 +49,26 @@ static const wchar_t *ValidateConsoleCommand(const wchar_t *command)
 }
 
 /**
+ * Console for single command executed through WebAPI request. Output is collected in a buffer, and the request is the client session.
+ */
+class RequestConsole : public StringBufferConsole
+{
+private:
+   const Context *m_context;
+
+public:
+   RequestConsole(const Context *context) : StringBufferConsole()
+   {
+      m_context = context;
+   }
+
+   virtual const GenericClientSession *getClientSession() const override
+   {
+      return m_context;
+   }
+};
+
+/**
  * Handler for POST /v1/server-console/execute
  */
 int H_ServerConsoleExecute(Context *context)
@@ -73,7 +93,7 @@ int H_ServerConsoleExecute(Context *context)
 
    nxlog_debug_tag(DEBUG_TAG, 4, L"User %s [%u] executing console command \"%s\"", context->getLoginName(), context->getUserId(), command.cstr());
 
-   StringBufferConsole console;
+   RequestConsole console(context);
    bool shutdown = (ProcessConsoleCommand(command, &console) == CMD_EXIT_SHUTDOWN);
    if (shutdown)
       ThreadCreate(InitiateShutdown, ShutdownReason::FROM_REMOTE_CONSOLE);
@@ -89,7 +109,7 @@ int H_ServerConsoleExecute(Context *context)
 /**
  * WebSocket server console session
  */
-class ServerConsoleWebSocketSession : public ServerConsole
+class ServerConsoleWebSocketSession : public ServerConsole, public GenericClientSession
 {
 private:
    MHD_UpgradeResponseHandle *m_responseHandle;
@@ -98,8 +118,6 @@ private:
    bool m_closed;
    Mutex m_closeMutex;
    uint16_t m_closeStatus;
-   uint32_t m_userId;
-   wchar_t m_loginName[MAX_USER_NAME];
    time_t m_creationTime;
 
    void sendTextFrame(const char *text);
@@ -110,19 +128,25 @@ protected:
    virtual void write(const wchar_t *text) override;
 
 public:
-   ServerConsoleWebSocketSession(uint32_t userId, const wchar_t *loginName);
+   ServerConsoleWebSocketSession(uint32_t userId, const wchar_t *loginName, const wchar_t *workstation);
 
    void start(MHD_UpgradeResponseHandle *responseHandle, SOCKET s);
    void run();
    void close();
 
    time_t getCreationTime() const { return m_creationTime; }
+
+   virtual const GenericClientSession *getClientSession() const override { return this; }
+
+   virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const override;
+   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const override;
+   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, json_t *oldValue, json_t *newValue, const wchar_t *format, ...) const override;
 };
 
 /**
  * Session constructor
  */
-ServerConsoleWebSocketSession::ServerConsoleWebSocketSession(uint32_t userId, const wchar_t *loginName) :
+ServerConsoleWebSocketSession::ServerConsoleWebSocketSession(uint32_t userId, const wchar_t *loginName, const wchar_t *workstation) :
          m_socketMutex(MutexType::FAST), m_closeMutex(MutexType::FAST)
 {
    m_responseHandle = nullptr;
@@ -131,7 +155,43 @@ ServerConsoleWebSocketSession::ServerConsoleWebSocketSession(uint32_t userId, co
    m_closeStatus = WS_CLOSE_NORMAL;
    m_userId = userId;
    wcslcpy(m_loginName, loginName, MAX_USER_NAME);
+   wcslcpy(m_workstation, workstation, 64);
    m_creationTime = time(nullptr);
+}
+
+/**
+ * Write audit log
+ */
+void ServerConsoleWebSocketSession::writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const
+{
+   va_list args;
+   va_start(args, format);
+   WriteAuditLog2(subsys, success, m_userId, m_workstation, 0, objectId, format, args);
+   va_end(args);
+}
+
+/**
+ * Write audit log with old and new values for changed entity
+ */
+void ServerConsoleWebSocketSession::writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue,
+      char valueType, const wchar_t *format, ...) const
+{
+   va_list args;
+   va_start(args, format);
+   WriteAuditLogWithValues2(subsys, success, m_userId, m_workstation, 0, objectId, oldValue, newValue, valueType, format, args);
+   va_end(args);
+}
+
+/**
+ * Write audit log with old and new values for changed entity
+ */
+void ServerConsoleWebSocketSession::writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, json_t *oldValue, json_t *newValue,
+      const wchar_t *format, ...) const
+{
+   va_list args;
+   va_start(args, format);
+   WriteAuditLogWithJsonValues2(subsys, success, m_userId, m_workstation, 0, objectId, oldValue, newValue, format, args);
+   va_end(args);
 }
 
 /**
@@ -351,7 +411,7 @@ int H_ServerConsoleSessionCreate(Context *context)
 
    uuid token = uuid::generate();
    s_pendingSessionsLock.lock();
-   s_pendingSessions.set(token, new ServerConsoleWebSocketSession(context->getUserId(), context->getLoginName()));
+   s_pendingSessions.set(token, new ServerConsoleWebSocketSession(context->getUserId(), context->getLoginName(), context->getWorkstation()));
    s_pendingSessionsLock.unlock();
 
    context->writeAuditLog(AUDIT_CONSOLE, true, 0, L"Server console session opened (WebSocket pending)");

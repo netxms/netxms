@@ -640,7 +640,8 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_LIST_DCI_RETENTION_POLICIES"),
       _T("CMD_UPDATE_DCI_RETENTION_POLICY"),
       _T("CMD_DELETE_DCI_RETENTION_POLICY"),
-      _T("CMD_BACNET_GET_DEVICE_OBJECTS")
+      _T("CMD_BACNET_GET_DEVICE_OBJECTS"),
+      _T("CMD_GET_KPI_CATALOG")
    };
    static const TCHAR *reportingMessageNames[] =
    {
@@ -656,7 +657,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_RS_DEPLOY_REPORT_PACKAGE")
    };
 
-   if ((code >= CMD_LOGIN) && (code <= CMD_BACNET_GET_DEVICE_OBJECTS))
+   if ((code >= CMD_LOGIN) && (code <= CMD_GET_KPI_CATALOG))
    {
       _tcscpy(buffer, messageNames[code - CMD_LOGIN]);
    }

@@ -141,6 +141,7 @@ public class EffectiveRightsDialog extends Dialog
       rightDefinitions.add(new RightDefinition(UserAccessRights.OBJECT_ACCESS_EDIT_MNT_JOURNAL, i18n.tr("Edit maintenance journal")));
       rightDefinitions.add(new RightDefinition(UserAccessRights.OBJECT_ACCESS_MANAGE_POLICIES, i18n.tr("Manage policies")));
       rightDefinitions.add(new RightDefinition(UserAccessRights.OBJECT_ACCESS_MANAGE_INCIDENTS, i18n.tr("Manage incidents")));
+      rightDefinitions.add(new RightDefinition(UserAccessRights.OBJECT_ACCESS_MANAGE_KPI, i18n.tr("Manage energy KPI")));
    }
 
    /**

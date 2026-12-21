@@ -205,6 +205,7 @@ int H_IncidentAddComment(Context *context);
 int H_IncidentLinkAlarm(Context *context);
 int H_IncidentUnlinkAlarm(Context *context);
 int H_IncidentActivity(Context *context);
+int H_KpiCatalog(Context *context);
 int H_Logs(Context *context);
 int H_MappingTables(Context *context);
 int H_MappingTableCreate(Context *context);
@@ -839,6 +840,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/chat-bot-drivers")
       .GET(H_ChatBotDrivers)
+      .build();
+   RouteBuilder("v1/kpi/catalog")
+      .GET(H_KpiCatalog)
       .build();
    RouteBuilder("v1/log-parsers/:parser-type")
       .GET(H_LogParser)

@@ -1122,6 +1122,7 @@ enum SessionState
 #define OBJECT_ACCESS_READ_DEVICE_CONFIG   _ULL(0x20000000)
 #define OBJECT_ACCESS_READ_DC_CONFIG       _ULL(0x40000000)
 #define OBJECT_ACCESS_EXECUTE_SCRIPT       _ULL(0x80000000)
+#define OBJECT_ACCESS_MANAGE_KPI           _ULL(0x100000000)
 
 /**
  * Event processing policy chain access rights
