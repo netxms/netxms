@@ -25,12 +25,9 @@ import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
-import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
-import org.eclipse.swt.widgets.Group;
-import org.eclipse.swt.widgets.Label;
 import org.netxms.client.Table;
 import org.netxms.client.TableRow;
 import org.netxms.client.constants.DataOrigin;
@@ -39,13 +36,16 @@ import org.netxms.client.objects.ObservationPoint;
 import org.netxms.client.objects.TrafficObserver;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.View;
+import org.netxms.nxmc.base.widgets.Section;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.charts.api.ChartType;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficBreakdownChart;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficHistoryChart;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficQueryTable;
+import org.netxms.nxmc.modules.traffic.widgets.TrafficStatTiles;
 import org.netxms.nxmc.resources.ResourceManager;
+import org.netxms.nxmc.resources.ThemeEngine;
 import org.xnap.commons.i18n.I18n;
 
 /**
@@ -57,9 +57,14 @@ public class ObservationPointView extends ObjectView
 {
    private final I18n i18n = LocalizationHelper.getI18n(ObservationPointView.class);
 
+   /**
+    * Spacing between cards and around view content (same as in dashboards)
+    */
+   static final int SPACING = 8;
+
    private static final String[] STAT_METRICS = { "ThroughputIn", "ThroughputOut", "ActiveHosts", "ActiveFlows", "Drops", "TcpRetransmits" };
 
-   private Label[] statLabels = new Label[STAT_METRICS.length];
+   private TrafficStatTiles statTiles;
    private TrafficHistoryChart historyChart;
    private TrafficQueryTable activeHostsTable;
    private TrafficBreakdownChart l7Chart;
@@ -112,50 +117,35 @@ public class ObservationPointView extends ObjectView
    @Override
    protected void createContent(Composite parent)
    {
+      parent.setBackground(ThemeEngine.getBackgroundColor("Dashboard"));
       GridLayout layout = new GridLayout();
-      layout.marginWidth = 0;
-      layout.marginHeight = 0;
+      layout.marginWidth = SPACING;
+      layout.marginHeight = SPACING;
+      layout.verticalSpacing = SPACING;
       parent.setLayout(layout);
 
-      final String[] statTitles = {
+      statTiles = new TrafficStatTiles(parent, SPACING, new String[] {
             i18n.tr("Throughput (in)"),
             i18n.tr("Throughput (out)"),
             i18n.tr("Active hosts"),
             i18n.tr("Active flows"),
             i18n.tr("Drops"),
             i18n.tr("TCP retransmits")
-      };
+      });
+      statTiles.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
 
-      Composite header = new Composite(parent, SWT.NONE);
-      header.setLayout(new GridLayout(STAT_METRICS.length, true));
-      header.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-      for(int i = 0; i < STAT_METRICS.length; i++)
-      {
-         Composite cell = new Composite(header, SWT.NONE);
-         cell.setLayout(new GridLayout());
-         cell.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-
-         Label title = new Label(cell, SWT.CENTER);
-         title.setText(statTitles[i]);
-         title.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, true, false));
-
-         statLabels[i] = new Label(cell, SWT.CENTER);
-         statLabels[i].setText("-");
-         statLabels[i].setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, true, false));
-      }
-
-      SashForm content = new SashForm(parent, SWT.VERTICAL);
+      SashForm content = createSashForm(parent, SWT.VERTICAL);
       content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
-      historyChart = new TrafficHistoryChart(content, SWT.NONE, this, i18n.tr("Throughput"));
+      Section historyCard = createCard(content, i18n.tr("Throughput history"));
+      historyChart = new TrafficHistoryChart(historyCard.getClient(), SWT.NONE, this);
       historyChart.setNoDataMessage(i18n.tr("No history available. Traffic analyzer keeps no timeseries for this observation point, and there are no DCIs ThroughputIn and ThroughputOut on it."));
 
-      SashForm breakdown = new SashForm(content, SWT.HORIZONTAL);
+      SashForm breakdown = createSashForm(content, SWT.HORIZONTAL);
 
-      Group l7Group = new Group(breakdown, SWT.NONE);
-      l7Group.setText(i18n.tr("Application breakdown"));
-      l7Group.setLayout(new FillLayout());
-      SashForm l7Area = new SashForm(l7Group, SWT.VERTICAL);
+      Section l7Card = createCard(breakdown, i18n.tr("Application breakdown"));
+      SashForm l7Area = new SashForm(l7Card.getClient(), SWT.VERTICAL);
+      l7Area.setBackground(l7Card.getBackground());
       l7Chart = new TrafficBreakdownChart(l7Area, SWT.NONE, ChartType.BAR, "APPLICATION", new String[] { "BYTES_SENT", "BYTES_RCVD" }, 10);
       l7Table = new TrafficQueryTable(l7Area, SWT.NONE, this, "PointL7", i18n.tr("Reading application breakdown"),
             () -> queryPointTable("L7Breakdown", TrafficObserver.CAP_POINT_L7));
@@ -176,10 +166,9 @@ public class ObservationPointView extends ObjectView
       });
       l7Area.setWeights(new int[] { 50, 50 });
 
-      Group topTalkersGroup = new Group(breakdown, SWT.NONE);
-      topTalkersGroup.setText(i18n.tr("Top talkers"));
-      topTalkersGroup.setLayout(new FillLayout());
-      SashForm topTalkersArea = new SashForm(topTalkersGroup, SWT.VERTICAL);
+      Section topTalkersCard = createCard(breakdown, i18n.tr("Top talkers"));
+      SashForm topTalkersArea = new SashForm(topTalkersCard.getClient(), SWT.VERTICAL);
+      topTalkersArea.setBackground(topTalkersCard.getBackground());
       topTalkersChart = new TrafficBreakdownChart(topTalkersArea, SWT.NONE, ChartType.BAR, "HOST", new String[] { "BYTES" }, 10);
       topTalkersTable = new TrafficQueryTable(topTalkersArea, SWT.NONE, this, "TopTalkers", i18n.tr("Reading top talkers"),
             () -> queryPointTable("TopTalkers", TrafficObserver.CAP_POINT_TOP_TALKERS));
@@ -191,10 +180,8 @@ public class ObservationPointView extends ObjectView
       });
       topTalkersArea.setWeights(new int[] { 50, 50 });
 
-      Group activeHostsGroup = new Group(content, SWT.NONE);
-      activeHostsGroup.setText(i18n.tr("Active hosts"));
-      activeHostsGroup.setLayout(new FillLayout());
-      activeHostsTable = new TrafficQueryTable(activeHostsGroup, SWT.NONE, this, "ActiveHosts", i18n.tr("Reading active host list"),
+      Section activeHostsCard = createCard(content, i18n.tr("Active hosts"));
+      activeHostsTable = new TrafficQueryTable(activeHostsCard.getClient(), SWT.NONE, this, "ActiveHosts", i18n.tr("Reading active host list"),
             () -> (getObject() != null) ? session.getActiveTrafficHosts(getObjectId()) : null);
       activeHostsTable.setObjectResolver((data, row) -> {
          int column = data.getColumnIndex("NODE_ID");
@@ -202,6 +189,35 @@ public class ObservationPointView extends ObjectView
       });
 
       content.setWeights(new int[] { 30, 40, 30 });
+   }
+
+   /**
+    * Create sash form for placing cards, with dashboard background between them.
+    *
+    * @param parent parent composite
+    * @param style sash form style
+    * @return new sash form
+    */
+   static SashForm createSashForm(Composite parent, int style)
+   {
+      SashForm sashForm = new SashForm(parent, style);
+      sashForm.setBackground(parent.getBackground());
+      sashForm.setSashWidth(SPACING);
+      return sashForm;
+   }
+
+   /**
+    * Create card with client area background matching card background.
+    *
+    * @param parent parent composite
+    * @param title card title
+    * @return new card
+    */
+   static Section createCard(Composite parent, String title)
+   {
+      Section card = new Section(parent, title, false);
+      card.getClient().setBackground(card.getBackground());
+      return card;
    }
 
    /**
@@ -337,18 +353,16 @@ public class ObservationPointView extends ObjectView
                }
             }
             runInUIThread(() -> {
-               if (statLabels[0].isDisposed() || (getObjectId() != objectId))
+               if (statTiles.isDisposed() || (getObjectId() != objectId))
                   return;
                for(int i = 0; i < STAT_METRICS.length; i++)
                {
-                  if (values[i] == null)
-                     statLabels[i].setText("-");
-                  else if (STAT_METRICS[i].startsWith("Throughput"))
-                     statLabels[i].setText(formatThroughput(values[i], i18n));
+                  if ((values[i] != null) && STAT_METRICS[i].startsWith("Throughput"))
+                     statTiles.setValue(i, formatThroughput(values[i], i18n));
                   else
-                     statLabels[i].setText(values[i]);
+                     statTiles.setValue(i, values[i]);
                }
-               statLabels[0].getParent().getParent().layout(true, true);
+               statTiles.layout(true, true);
             });
          }
 

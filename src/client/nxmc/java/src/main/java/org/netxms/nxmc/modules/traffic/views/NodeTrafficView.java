@@ -32,8 +32,6 @@ import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
-import org.eclipse.swt.widgets.Group;
-import org.eclipse.swt.widgets.Label;
 import org.netxms.client.Table;
 import org.netxms.client.TableRow;
 import org.netxms.client.constants.DataOrigin;
@@ -43,13 +41,16 @@ import org.netxms.client.objects.ObservationPoint;
 import org.netxms.client.objects.TrafficObserver;
 import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.View;
+import org.netxms.nxmc.base.widgets.Section;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.charts.api.ChartType;
 import org.netxms.nxmc.modules.objects.views.ObjectView;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficBreakdownChart;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficHistoryChart;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficQueryTable;
+import org.netxms.nxmc.modules.traffic.widgets.TrafficStatTiles;
 import org.netxms.nxmc.resources.ResourceManager;
+import org.netxms.nxmc.resources.ThemeEngine;
 import org.xnap.commons.i18n.I18n;
 
 /**
@@ -63,7 +64,7 @@ public class NodeTrafficView extends ObjectView
    private static final String[] STAT_METRICS = { "Throughput", "BytesIn", "BytesOut", "ActiveFlows", "TcpRetransmits", "Alerts" };
 
    private TrafficQueryTable hostRecordsTable;
-   private Label[] statLabels = new Label[STAT_METRICS.length];
+   private TrafficStatTiles statTiles;
    private TrafficHistoryChart historyChart;
    private TrafficBreakdownChart l7Chart;
    private TrafficQueryTable l7Table;
@@ -115,14 +116,16 @@ public class NodeTrafficView extends ObjectView
    @Override
    protected void createContent(Composite parent)
    {
-      parent.setLayout(new FillLayout());
+      parent.setBackground(ThemeEngine.getBackgroundColor("Dashboard"));
+      FillLayout parentLayout = new FillLayout();
+      parentLayout.marginWidth = ObservationPointView.SPACING;
+      parentLayout.marginHeight = ObservationPointView.SPACING;
+      parent.setLayout(parentLayout);
 
-      SashForm content = new SashForm(parent, SWT.VERTICAL);
+      SashForm content = ObservationPointView.createSashForm(parent, SWT.VERTICAL);
 
-      Group recordsGroup = new Group(content, SWT.NONE);
-      recordsGroup.setText(i18n.tr("Observation points"));
-      recordsGroup.setLayout(new FillLayout());
-      hostRecordsTable = new TrafficQueryTable(recordsGroup, SWT.NONE, this, "NodeTrafficRecords", i18n.tr("Reading observation point records"),
+      Section recordsCard = ObservationPointView.createCard(content, i18n.tr("Observation points"));
+      hostRecordsTable = new TrafficQueryTable(recordsCard.getClient(), SWT.NONE, this, "NodeTrafficRecords", i18n.tr("Reading observation point records"),
             () -> (getObject() != null) ? session.queryTable(getObjectId(), DataOrigin.INTERNAL, "Traffic.ObservationPoints") : null);
       hostRecordsTable.getViewer().addSelectionChangedListener((event) -> {
          IStructuredSelection selection = (IStructuredSelection)event.getSelection();
@@ -147,50 +150,35 @@ public class NodeTrafficView extends ObjectView
       });
 
       Composite details = new Composite(content, SWT.NONE);
+      details.setBackground(content.getBackground());
       GridLayout detailsLayout = new GridLayout();
       detailsLayout.marginWidth = 0;
       detailsLayout.marginHeight = 0;
+      detailsLayout.verticalSpacing = ObservationPointView.SPACING;
       details.setLayout(detailsLayout);
 
-      final String[] statTitles = {
+      statTiles = new TrafficStatTiles(details, ObservationPointView.SPACING, new String[] {
             i18n.tr("Throughput"),
             i18n.tr("Bytes (in)"),
             i18n.tr("Bytes (out)"),
             i18n.tr("Active flows"),
             i18n.tr("TCP retransmits"),
             i18n.tr("Alerts")
-      };
+      });
+      statTiles.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
 
-      Composite statHeader = new Composite(details, SWT.NONE);
-      statHeader.setLayout(new GridLayout(STAT_METRICS.length, true));
-      statHeader.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-      for(int i = 0; i < STAT_METRICS.length; i++)
-      {
-         Composite cell = new Composite(statHeader, SWT.NONE);
-         cell.setLayout(new GridLayout());
-         cell.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-
-         Label title = new Label(cell, SWT.CENTER);
-         title.setText(statTitles[i]);
-         title.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, true, false));
-
-         statLabels[i] = new Label(cell, SWT.CENTER);
-         statLabels[i].setText("-");
-         statLabels[i].setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, true, false));
-      }
-
-      SashForm detailsArea = new SashForm(details, SWT.VERTICAL);
+      SashForm detailsArea = ObservationPointView.createSashForm(details, SWT.VERTICAL);
       detailsArea.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
-      historyChart = new TrafficHistoryChart(detailsArea, SWT.NONE, this, i18n.tr("Throughput"));
+      Section historyCard = ObservationPointView.createCard(detailsArea, i18n.tr("Throughput history"));
+      historyChart = new TrafficHistoryChart(historyCard.getClient(), SWT.NONE, this);
       historyChart.setNoDataMessage(i18n.tr("No history available. Traffic analyzer keeps no timeseries for this host (enable host timeseries in the traffic analyzer to get history of non-local hosts), and there is no DCI Host.Throughput for this record."));
 
-      SashForm tables = new SashForm(detailsArea, SWT.HORIZONTAL);
+      SashForm tables = ObservationPointView.createSashForm(detailsArea, SWT.HORIZONTAL);
 
-      Group l7Group = new Group(tables, SWT.NONE);
-      l7Group.setText(i18n.tr("Application breakdown"));
-      l7Group.setLayout(new FillLayout());
-      SashForm l7Area = new SashForm(l7Group, SWT.HORIZONTAL);
+      Section l7Card = ObservationPointView.createCard(tables, i18n.tr("Application breakdown"));
+      SashForm l7Area = new SashForm(l7Card.getClient(), SWT.HORIZONTAL);
+      l7Area.setBackground(l7Card.getBackground());
       l7Chart = new TrafficBreakdownChart(l7Area, SWT.NONE, ChartType.PIE, "APPLICATION", new String[] { "BYTES_SENT", "BYTES_RCVD" }, 8);
       l7Table = new TrafficQueryTable(l7Area, SWT.NONE, this, "NodeTrafficL7", i18n.tr("Reading host application breakdown"),
             () -> queryHostTable("L7Breakdown", TrafficObserver.CAP_HOST_L7));
@@ -210,10 +198,8 @@ public class NodeTrafficView extends ObjectView
       });
       l7Area.setWeights(new int[] { 40, 60 });
 
-      Group peersGroup = new Group(tables, SWT.NONE);
-      peersGroup.setText(i18n.tr("Peers"));
-      peersGroup.setLayout(new FillLayout());
-      peersTable = new TrafficQueryTable(peersGroup, SWT.NONE, this, "NodeTrafficPeers", i18n.tr("Reading host peers"),
+      Section peersCard = ObservationPointView.createCard(tables, i18n.tr("Peers"));
+      peersTable = new TrafficQueryTable(peersCard.getClient(), SWT.NONE, this, "NodeTrafficPeers", i18n.tr("Reading host peers"),
             () -> queryHostTable("Peers", TrafficObserver.CAP_HOST_PEERS));
       peersTable.setNoDataMessage(i18n.tr("Select observation point record"));
       peersTable.setSortColumn("BYTES_SENT", SWT.DOWN);
@@ -427,8 +413,7 @@ public class NodeTrafficView extends ObjectView
 
       if ((instance == null) || (objectId == 0))
       {
-         for(Label l : statLabels)
-            l.setText("-");
+         statTiles.clear();
          return;
       }
 
@@ -449,18 +434,16 @@ public class NodeTrafficView extends ObjectView
                }
             }
             runInUIThread(() -> {
-               if (statLabels[0].isDisposed() || !instance.equals(selectedInstance))
+               if (statTiles.isDisposed() || !instance.equals(selectedInstance))
                   return;
                for(int i = 0; i < STAT_METRICS.length; i++)
                {
-                  if (values[i] == null)
-                     statLabels[i].setText("-");
-                  else if (STAT_METRICS[i].equals("Throughput"))
-                     statLabels[i].setText(ObservationPointView.formatThroughput(values[i], i18n));
+                  if ((values[i] != null) && STAT_METRICS[i].equals("Throughput"))
+                     statTiles.setValue(i, ObservationPointView.formatThroughput(values[i], i18n));
                   else
-                     statLabels[i].setText(values[i]);
+                     statTiles.setValue(i, values[i]);
                }
-               statLabels[0].getParent().getParent().layout(true, true);
+               statTiles.layout(true, true);
             });
          }
 

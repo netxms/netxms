@@ -103,7 +103,6 @@ public class TrafficHistoryChart extends Composite
    private final I18n i18n = LocalizationHelper.getI18n(TrafficHistoryChart.class);
 
    private ObjectView view;
-   private Label titleLabel;
    private Label sourceLabel;
    private Combo timeRangeSelector;
    private Composite chartArea;
@@ -125,22 +124,18 @@ public class TrafficHistoryChart extends Composite
     * @param parent parent composite
     * @param style widget style
     * @param view owning view
-    * @param title chart title
     */
-   public TrafficHistoryChart(Composite parent, int style, ObjectView view, String title)
+   public TrafficHistoryChart(Composite parent, int style, ObjectView view)
    {
       super(parent, style);
       this.view = view;
       noDataMessage = i18n.tr("No history available");
 
-      GridLayout layout = new GridLayout(3, false);
-      layout.marginWidth = 0;
-      layout.marginHeight = 0;
-      setLayout(layout);
+      setBackground(parent.getBackground());
+      setBackgroundMode(SWT.INHERIT_DEFAULT);
 
-      titleLabel = new Label(this, SWT.NONE);
-      titleLabel.setText(title);
-      titleLabel.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false));
+      GridLayout layout = new GridLayout(2, false);
+      setLayout(layout);
 
       sourceLabel = new Label(this, SWT.NONE);
       sourceLabel.setLayoutData(new GridData(SWT.RIGHT, SWT.CENTER, true, false));
@@ -156,7 +151,7 @@ public class TrafficHistoryChart extends Composite
       chartAreaLayout = new StackLayout();
       chartArea.setLayout(chartAreaLayout);
       GridData gd = new GridData(SWT.FILL, SWT.FILL, true, true);
-      gd.horizontalSpan = 3;
+      gd.horizontalSpan = 2;
       chartArea.setLayoutData(gd);
 
       chartConfiguration = new ChartConfiguration();
