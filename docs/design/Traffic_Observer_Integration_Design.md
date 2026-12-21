@@ -337,6 +337,7 @@ component id `TRAFFIC` (consumed by the client via
 | `HISTORICAL_TIMESERIES` | connector serves metric history through `GetTimeseries` (§17.2) |
 | `SYNC_HOST_ALIASES` | push of host aliases supported |
 | `HOST_SET_AUTHORITATIVE` | `GetActiveHosts` returns the complete active host set (live table with idle age-out), not a top-N approximation from a query/store-based backend |
+| `POINT_CONVERSATIONS` | per-point table of host pairs (§18) |
 
 `HOST_SET_AUTHORITATIVE` exists because host-set semantics is the main axis separating
 backend types: ntopng-style live tables are authoritative; query-based flow stores
@@ -1204,7 +1205,8 @@ menu and position-keeping refresh). The web console was compiled, not run.
 
 ## 18. Conversation Circle
 
-**Status:** design agreed 2026-12-21, not implemented. Tracked in #4319.
+**Status:** design agreed and implemented 2026-12-21; §18.7 lists where the implementation
+differs from the text above. Tracked in #4319.
 
 ### 18.1 Goal
 
@@ -1319,4 +1321,34 @@ in `observation_point_hosts` of the point and the same per-user access filter.
 
 ### 18.7 Implementation notes
 
-(filled in during implementation)
+- **Endpoint:** `get/flow/active_list.lua` (`start`, `length`, `sort=bytes`, `order=desc`;
+  Community). It has per-direction bytes (`bytes.cli_bytes` / `srv_bytes`), the local
+  flag (`client.localhost`) and `application.name`. VLAN is in `client.vlan` /
+  `server.vlan` in the ntopng source; the dev build (7.1 Community) omits it, and the
+  connector then uses VLAN 0. The capability probe calls it with `start=0&length=1`
+  (without `ifid` it serves the default interface).
+- **Catalog entry** is `Conversations(100)`; `Conversations` without a limit returns 1000
+  pairs. Columns `HOST_x_LOCAL` are integers (1/0), `THROUGHPUT` is bits per second.
+- **Labels:** ntopng label of the host (`HOST_x_NAME`, the IP when empty); hosts that share
+  a label get the IP appended; labels longer than 220 px are shortened with an ellipsis.
+  Matched hosts have a blue dot, others grey.
+- **Hosts on one side only:** when all shown hosts are local (or all remote), they are
+  split over both halves in address order instead of leaving half of the ring empty.
+- **Hosts without shown conversations** (all their peers hidden or outside the top N) are
+  not drawn; the status line counts drawn hosts.
+- **Line scale:** width is logarithmic between the smallest and the largest drawn pair
+  (not from zero), 1-8 px, and 1-4 px with semi-transparent lines when more than 300
+  pairs are drawn. A host limit of 500 on a busy point is still dense; 100 is the
+  readable default.
+- **Hover in RWT:** RAP has no mouse move events; hover highlight and tooltips use
+  `WidgetHelper.attachMouseTrackListener` (hover events in both toolkits, plus mouse
+  move in SWT). Click-to-select and the information line below the ring work the same
+  in both.
+- **Host limit** is a console preference (`TrafficConversations.HostLimit`), not view state.
+- **Tested** 2026-12-21: connector live against the dev ntopng (`Conversations(8)` and the
+  full table, pairs merged from both directions, node annotation of both ends, capability
+  bit `0x100` detected by the configuration poll, invalid limit rejected); desktop console
+  on Xvfb (layout, hover highlight and tooltips for hosts and lines, click lock and
+  information line, context menu, Hide host, double-click to node, label ellipsis); 500
+  hosts / 2500 pairs and 100 hosts / 500 pairs with synthetic tables in a harness feeding
+  the widget. Web console compiled, not run.

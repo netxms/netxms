@@ -48,6 +48,7 @@ public class TrafficObserver extends DataCollectionTarget implements PollingTarg
    public static final long CAP_HISTORICAL_TIMESERIES = 0x00000020L;
    public static final long CAP_SYNC_HOST_ALIASES = 0x00000040L;
    public static final long CAP_HOST_SET_AUTHORITATIVE = 0x00000080L;
+   public static final long CAP_POINT_CONVERSATIONS = 0x00000100L;
 
    private String connectorName;
    private boolean connectorLoaded;

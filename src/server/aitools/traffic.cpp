@@ -106,6 +106,7 @@ static json_t *CapabilitiesToJson(uint64_t capabilities)
       { TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES, "historical-timeseries" },
       { TRAFFIC_CAPABILITY_SYNC_HOST_ALIASES, "sync-host-aliases" },
       { TRAFFIC_CAPABILITY_HOST_SET_AUTHORITATIVE, "authoritative-host-set" },
+      { TRAFFIC_CAPABILITY_POINT_CONVERSATIONS, "point-conversations" },
       { 0, nullptr }
    };
 

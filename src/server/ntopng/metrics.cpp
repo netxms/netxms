@@ -23,6 +23,7 @@
 #include "ntopng.h"
 #include <functional>
 #include <algorithm>
+#include <map>
 #include <vector>
 
 static json_t *GetCachedInterfaceData(json_t *credentials, const char *ifid);
@@ -382,6 +383,174 @@ static bool HostKeyFromLink(const char *link, char *hostKey, size_t size)
 }
 
 /**
+ * End of conversation (host pair)
+ */
+struct ConversationHost
+{
+   std::string key;
+   std::string ip;
+   std::string name;
+   bool local;
+};
+
+/**
+ * Conversation (host pair) built from active flows. Host A is the host with the lower key.
+ */
+struct Conversation
+{
+   ConversationHost a;
+   ConversationHost b;
+   uint64_t bytesAtoB;
+   uint64_t bytesBtoA;
+   uint64_t flows;
+   double throughput;
+   std::map<std::string, uint64_t> applications;
+};
+
+/**
+ * Maximum number of active flows read for conversation table, and page size
+ */
+#define CONVERSATION_FLOW_LIMIT     5000
+#define CONVERSATION_FLOW_PAGE_SIZE 500
+
+/**
+ * Read end of flow from active flow list entry
+ */
+static void ReadFlowEndpoint(json_t *endpoint, ConversationHost *host)
+{
+   host->ip = json_object_get_string_utf8(endpoint, "ip", "");
+   host->name = json_object_get_string_utf8(endpoint, "name", "");
+   host->local = json_object_get_boolean(endpoint, "localhost", false);
+   char key[192];
+   snprintf(key, sizeof(key), "%s@%d", host->ip.c_str(), json_object_get_int32(endpoint, "vlan", 0));
+   host->key = key;
+}
+
+/**
+ * Build conversation table (host pairs) from active flows of an interface: the flows with
+ * most bytes are merged into host pairs (both directions of a pair in one row) and the top
+ * pairs by bytes are returned.
+ */
+static DataCollectionError GetConversationTable(json_t *credentials, const char *ifid, int limit, Table *table)
+{
+   std::map<std::string, Conversation> conversations;
+   for (int start = 0; start < CONVERSATION_FLOW_LIMIT; start += CONVERSATION_FLOW_PAGE_SIZE)
+   {
+      // Validated against ntopng 7.1: {"rsp":[{"client":{"ip","name","localhost"[,"vlan"]},"server":{...},
+      // "bytes":{"cli_bytes","srv_bytes","total"},"throughput":{"bps"},"application":{"name"},...}],"recordsTotal"}
+      char path[512];
+      snprintf(path, sizeof(path), "/lua/rest/v2/get/flow/active_list.lua?ifid=%s&start=%d&length=%d&sort=bytes&order=desc",
+         ifid, start, CONVERSATION_FLOW_PAGE_SIZE);
+      json_t *response = NtopngApiGet(credentials, path);
+      json_t *data = json_object_get(response, "rsp");
+      if (!json_is_array(data))
+      {
+         json_decref(response);
+         if (start == 0)
+            return DCE_COMM_ERROR;
+         // Flows already read still give the largest conversations
+         nxlog_debug_tag(DEBUG_TAG, 5, L"GetConversationTable(%hs): cannot read flows from position %d, table built from %d flows", ifid, start, start);
+         break;
+      }
+
+      size_t count = json_array_size(data);
+      size_t i;
+      json_t *flow;
+      json_array_foreach(data, i, flow)
+      {
+         ConversationHost client, server;
+         ReadFlowEndpoint(json_object_get(flow, "client"), &client);
+         ReadFlowEndpoint(json_object_get(flow, "server"), &server);
+         if (client.ip.empty() || server.ip.empty())
+            continue;
+
+         json_t *bytes = json_object_get(flow, "bytes");
+         uint64_t clientBytes = json_object_get_uint64(bytes, "cli_bytes", 0);
+         uint64_t serverBytes = json_object_get_uint64(bytes, "srv_bytes", 0);
+
+         bool clientIsA = (client.key <= server.key);
+         std::string pairKey = clientIsA ? client.key + "|" + server.key : server.key + "|" + client.key;
+         auto it = conversations.find(pairKey);
+         if (it == conversations.end())
+         {
+            Conversation c;
+            c.a = clientIsA ? client : server;
+            c.b = clientIsA ? server : client;
+            c.bytesAtoB = 0;
+            c.bytesBtoA = 0;
+            c.flows = 0;
+            c.throughput = 0;
+            it = conversations.emplace(pairKey, c).first;
+         }
+
+         Conversation& c = it->second;
+         c.bytesAtoB += clientIsA ? clientBytes : serverBytes;
+         c.bytesBtoA += clientIsA ? serverBytes : clientBytes;
+         c.flows++;
+         c.throughput += json_number_value(json_object_get(json_object_get(flow, "throughput"), "bps"));
+         c.applications[json_object_get_string_utf8(json_object_get(flow, "application"), "name", "Unknown")] += clientBytes + serverBytes;
+      }
+      json_decref(response);
+
+      if (count < CONVERSATION_FLOW_PAGE_SIZE)
+         break;
+   }
+
+   std::vector<const Conversation*> sorted;
+   sorted.reserve(conversations.size());
+   for (const auto& e : conversations)
+      sorted.push_back(&e.second);
+   std::sort(sorted.begin(), sorted.end(),
+      [] (const Conversation *x, const Conversation *y) -> bool { return x->bytesAtoB + x->bytesBtoA > y->bytesAtoB + y->bytesBtoA; });
+   if (sorted.size() > static_cast<size_t>(limit))
+      sorted.resize(limit);
+
+   table->addColumn(L"HOST_A_KEY", DCI_DT_STRING, L"Host A key", true);
+   table->addColumn(L"HOST_A_IP", DCI_DT_STRING, L"Host A IP");
+   table->addColumn(L"HOST_A_NAME", DCI_DT_STRING, L"Host A name");
+   table->addColumn(L"HOST_A_LOCAL", DCI_DT_INT, L"Host A local");
+   table->addColumn(L"HOST_B_KEY", DCI_DT_STRING, L"Host B key", true);
+   table->addColumn(L"HOST_B_IP", DCI_DT_STRING, L"Host B IP");
+   table->addColumn(L"HOST_B_NAME", DCI_DT_STRING, L"Host B name");
+   table->addColumn(L"HOST_B_LOCAL", DCI_DT_INT, L"Host B local");
+   table->addColumn(L"BYTES_A_TO_B", DCI_DT_UINT64, L"Bytes A to B");
+   table->addColumn(L"BYTES_B_TO_A", DCI_DT_UINT64, L"Bytes B to A");
+   table->addColumn(L"FLOWS", DCI_DT_UINT64, L"Flows");
+   table->addColumn(L"THROUGHPUT", DCI_DT_FLOAT, L"Throughput");
+   table->addColumn(L"APPLICATION", DCI_DT_STRING, L"Application");
+
+   for (const Conversation *c : sorted)
+   {
+      const std::string *application = nullptr;
+      uint64_t applicationBytes = 0;
+      for (const auto& a : c->applications)
+      {
+         if ((application == nullptr) || (a.second > applicationBytes))
+         {
+            application = &a.first;
+            applicationBytes = a.second;
+         }
+      }
+
+      table->addRow();
+      SetCellUTF8(table, 0, c->a.key.c_str());
+      SetCellUTF8(table, 1, c->a.ip.c_str());
+      SetCellUTF8(table, 2, c->a.name.c_str());
+      table->set(3, c->a.local ? 1 : 0);
+      SetCellUTF8(table, 4, c->b.key.c_str());
+      SetCellUTF8(table, 5, c->b.ip.c_str());
+      SetCellUTF8(table, 6, c->b.name.c_str());
+      table->set(7, c->b.local ? 1 : 0);
+      table->set(8, c->bytesAtoB);
+      table->set(9, c->bytesBtoA);
+      table->set(10, c->flows);
+      table->set(11, c->throughput);
+      SetCellUTF8(table, 12, (application != nullptr) ? application->c_str() : "");
+   }
+   return DCE_SUCCESS;
+}
+
+/**
  * Point level table collection
  */
 DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metric, shared_ptr<Table> *value, json_t *credentials)
@@ -477,6 +646,12 @@ DataCollectionError NtopngGetPointTable(const char *pointId, const wchar_t *metr
          }
       }
       json_decref(response);
+   }
+   else if (ParseRowLimit(metric, L"Conversations", &limit))
+   {
+      DataCollectionError rc = GetConversationTable(credentials, ifid, (limit > 0) ? limit : 1000, table.get());
+      if (rc != DCE_SUCCESS)
+         return rc;
    }
    else
    {
@@ -1086,6 +1261,7 @@ static const MetricCatalogEntry s_pointCatalog[] =
    { L"L7Breakdown(20)", L"L7 breakdown (top 20)", L"", L"Top 20 applications by bytes and row \"Other\" with the rest (change the number for another limit)", true, TRAFFIC_CAPABILITY_POINT_L7 },
    { L"TopTalkers", L"Top talkers", L"", L"Top hosts by traffic", true, TRAFFIC_CAPABILITY_POINT_TOP_TALKERS },
    { L"DSCPBreakdown", L"DSCP breakdown", L"", L"Traffic by DSCP class", true, TRAFFIC_CAPABILITY_POINT_DSCP },
+   { L"Conversations(100)", L"Conversations (top 100)", L"", L"Top 100 host pairs by bytes of their active flows (change the number for another limit)", true, TRAFFIC_CAPABILITY_POINT_CONVERSATIONS },
    { nullptr, nullptr, nullptr, nullptr, false, 0 }
 };
 

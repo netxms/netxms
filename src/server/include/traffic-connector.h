@@ -83,6 +83,7 @@ enum class TrafficMetricLevel
 #define TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES _ULL(0x00000020)  // GetTimeseries serves metric history
 #define TRAFFIC_CAPABILITY_SYNC_HOST_ALIASES     _ULL(0x00000040)
 #define TRAFFIC_CAPABILITY_HOST_SET_AUTHORITATIVE _ULL(0x00000080)  // GetActiveHosts returns the complete active host set, not a top-N approximation
+#define TRAFFIC_CAPABILITY_POINT_CONVERSATIONS   _ULL(0x00000100)  // point table "Conversations" (host pairs)
 
 /**
  * Backend information filled by TestConnection
@@ -215,8 +216,9 @@ struct TrafficTimeseriesPoint
  *
  * Tables returned by GetPointTable and GetHostTable that identify hosts carry the host key in a column named
  * HOST_KEY (the host itself) or PEER_KEY (the other side of a conversation), in the same form GetActiveHosts
- * uses. The core appends NODE_ID and NODE columns to such tables, resolved through the host records of the
- * observation point, so connectors never deal with nodes.
+ * uses; tables of host pairs carry the keys of both ends in columns HOST_A_KEY and HOST_B_KEY. The core appends
+ * NODE_ID and NODE columns (HOST_A_NODE_ID, HOST_A_NODE, HOST_B_NODE_ID, HOST_B_NODE for host pairs) to such
+ * tables, resolved through the host records of the observation point, so connectors never deal with nodes.
  */
 struct TrafficConnectorInterface
 {

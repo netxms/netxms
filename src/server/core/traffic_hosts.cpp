@@ -558,20 +558,16 @@ uint32_t GetObservationPointActiveHosts(ObservationPoint *point, uint32_t userId
 }
 
 /**
- * Append NODE_ID and NODE columns to a connector table that identifies hosts by key (column HOST_KEY or
- * PEER_KEY), resolved through the host records of given observation point. Matched node is only disclosed
- * to users with read access to it (user ID 0 is the system account).
+ * Append node ID and node name columns for host keys in given column of connector table
  */
-void AnnotateTrafficTable(uint32_t pointId, Table *table, uint32_t userId)
+static void AnnotateTrafficTableColumn(uint32_t pointId, Table *table, int keyColumn, const wchar_t *nodeIdColumnName,
+   const wchar_t *nodeIdDisplayName, const wchar_t *nodeColumnName, const wchar_t *nodeDisplayName, uint32_t userId)
 {
-   int keyColumn = table->getColumnIndex(L"HOST_KEY");
-   if (keyColumn == -1)
-      keyColumn = table->getColumnIndex(L"PEER_KEY");
-   if ((keyColumn == -1) || (table->getColumnIndex(L"NODE_ID") != -1))
+   if (table->getColumnIndex(nodeIdColumnName) != -1)
       return;
 
-   int nodeIdColumn = table->addColumn(L"NODE_ID", DCI_DT_UINT, L"Node ID");
-   int nodeColumn = table->addColumn(L"NODE", DCI_DT_STRING, L"Node");
+   int nodeIdColumn = table->addColumn(nodeIdColumnName, DCI_DT_UINT, nodeIdDisplayName);
+   int nodeColumn = table->addColumn(nodeColumnName, DCI_DT_STRING, nodeDisplayName);
    for (int i = 0; i < table->getNumRows(); i++)
    {
       const wchar_t *hostKey = table->getAsString(i, keyColumn, L"");
@@ -594,6 +590,31 @@ void AnnotateTrafficTable(uint32_t pointId, Table *table, uint32_t userId)
          table->setAt(i, nodeColumn, node->getName());
       }
    }
+}
+
+/**
+ * Append node columns to a connector table that identifies hosts by key, resolved through the host records
+ * of given observation point: NODE_ID and NODE for key column HOST_KEY or PEER_KEY; HOST_A_NODE_ID, HOST_A_NODE,
+ * HOST_B_NODE_ID and HOST_B_NODE for key columns HOST_A_KEY and HOST_B_KEY of host pair tables. Matched node
+ * is only disclosed to users with read access to it (user ID 0 is the system account).
+ */
+void AnnotateTrafficTable(uint32_t pointId, Table *table, uint32_t userId)
+{
+   int keyColumn = table->getColumnIndex(L"HOST_KEY");
+   if (keyColumn == -1)
+      keyColumn = table->getColumnIndex(L"PEER_KEY");
+   if (keyColumn != -1)
+   {
+      AnnotateTrafficTableColumn(pointId, table, keyColumn, L"NODE_ID", L"Node ID", L"NODE", L"Node", userId);
+      return;
+   }
+
+   keyColumn = table->getColumnIndex(L"HOST_A_KEY");
+   if (keyColumn != -1)
+      AnnotateTrafficTableColumn(pointId, table, keyColumn, L"HOST_A_NODE_ID", L"Host A node ID", L"HOST_A_NODE", L"Host A node", userId);
+   keyColumn = table->getColumnIndex(L"HOST_B_KEY");
+   if (keyColumn != -1)
+      AnnotateTrafficTableColumn(pointId, table, keyColumn, L"HOST_B_NODE_ID", L"Host B node ID", L"HOST_B_NODE", L"Host B node", userId);
 }
 
 /**

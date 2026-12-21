@@ -343,6 +343,8 @@ public class TrafficObserverView extends ObjectView
          caps.add(i18n.tr("top talkers"));
       if (observer.hasCapability(TrafficObserver.CAP_POINT_DSCP))
          caps.add(i18n.tr("DSCP"));
+      if (observer.hasCapability(TrafficObserver.CAP_POINT_CONVERSATIONS))
+         caps.add(i18n.tr("conversations"));
       if (observer.hasCapability(TrafficObserver.CAP_HOST_L7))
          caps.add(i18n.tr("host L7"));
       if (observer.hasCapability(TrafficObserver.CAP_HOST_PEERS))

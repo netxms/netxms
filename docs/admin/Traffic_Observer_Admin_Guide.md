@@ -152,10 +152,14 @@ the core-served sync status metrics `Sync.HostAliases.LastRun`,
 **Observation point level:** `ThroughputIn`/`ThroughputOut` (bits per
 second), `PacketsIn`/`PacketsOut`, `BytesIn`/`BytesOut`, `ActiveHosts`,
 `ActiveFlows`, `Drops`, `TcpRetransmits`; tables `L7Breakdown`, `TopTalkers`,
-`DSCPBreakdown` (capability-gated). Direction is relative to the monitored
+`DSCPBreakdown`, `Conversations(N)` (capability-gated). Direction is relative to the monitored
 network (download = In, upload = Out). `L7Breakdown(N)` returns the top N
 applications by bytes and one row `Other` with the rest; use it for table
 DCIs, because plain `L7Breakdown` lists every application ever seen.
+`Conversations(N)` lists the top N host pairs by bytes of their active flows
+(both directions in one row, dominant application, matched nodes of both
+ends); it is built from at most 5000 largest active flows, so it is meant
+for the *Conversations* view and ad-hoc queries rather than for history.
 
 **Host level** (on nodes, instance = `<pointId>:<hostKey>`):
 `Host.Throughput(...)` (bits per second, sent and received),
@@ -239,6 +243,19 @@ sync* (ntopng: admin token).
   peers*) to add its peers; each host shows its top 10 peers and a group
   *N other hosts* for the rest, and a map is limited to 150 elements. The map
   shows live flows only and refreshes every 30 seconds.
+- **Conversations** (on an observation point, backend capability
+  *conversations*) — all conversations of the point on one ring: local hosts
+  on the left half, remote hosts on the right half, one line per host pair.
+  Line width grows with volume, line colour shows the application carrying
+  most bytes (legend below the ring). The view shows the top 50, 100, 200 or
+  500 hosts by traffic (selector, remembered); the status line shows how many
+  hosts and which share of traffic are shown. Hover over a host or line for
+  details; click a host to highlight its conversations (details in the line
+  below the ring), click empty space to release. Right click: *Hide host*
+  (for example a broadcast or backup host that dwarfs everything else;
+  hidden hosts are shown again with *Show all hidden hosts* or when the view
+  is reopened), *Open node* and *Traffic conversations* for matched hosts.
+  Double-click a matched host to open its node. Refreshes every 30 seconds.
 
 Current values in all views come from live queries and work with zero DCIs
 configured. History charts read the traffic analyzer's own timeseries when it

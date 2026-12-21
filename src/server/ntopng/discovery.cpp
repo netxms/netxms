@@ -118,6 +118,12 @@ TrafficConnectorStatus NtopngGetCapabilities(json_t *credentials, uint64_t *capa
    if (available)
       result |= TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES;
 
+   // flow/active_list.lua without "ifid" serves the default interface; one flow keeps the probe cheap
+   if (!ProbeEndpoint(credentials, "/lua/rest/v2/get/flow/active_list.lua?start=0&length=1", nullptr, &available))
+      return TrafficConnectorStatus::API_ERROR;
+   if (available)
+      result |= TRAFFIC_CAPABILITY_POINT_CONVERSATIONS;
+
    nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngGetCapabilities: capability set 0x%08X", static_cast<uint32_t>(result));
    *capabilities = result;
    return TrafficConnectorStatus::SUCCESS;
