@@ -153,6 +153,12 @@ void TestKpiGapMap()
    ledgerEntry.energyType = LedgerEnergyType::NUCLEAR;
    AssertEquals(AddKpiLedgerEntry(*facility, ledgerEntry, nullptr, &gooId), RCC_SUCCESS);
 
+   // Withdrawn power purchase agreement (quantity 0) qualifies but does not satisfy its data point
+   uint32_t withdrawnId;
+   ledgerEntry.kind = LedgerEntryKind::PPA;
+   ledgerEntry.quantity = 0;
+   AssertEquals(AddKpiLedgerEntry(*facility, ledgerEntry, nullptr, &withdrawnId), RCC_SUCCESS);
+
    // Wait for background database writers
    json_t *map = nullptr;
    json_t *eit = nullptr, *samples = nullptr;
@@ -241,7 +247,7 @@ void TestKpiGapMap()
 
    // Ledger entries with qualification, data points they satisfy, and state of annual snapshot
    json_t *ledger = json_object_get(map, "ledger");
-   AssertTrue(static_cast<int>(json_array_size(ledger)) >= 2);
+   AssertTrue(static_cast<int>(json_array_size(ledger)) >= 3);
    json_t *contribution = json_array_get(ledger, 0);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(contribution, "entry"), "id"))), ppaId);
    AssertTrue(json_is_true(json_object_get(contribution, "qualifies")));
@@ -252,6 +258,14 @@ void TestKpiGapMap()
    AssertTrue(json_is_false(json_object_get(contribution, "qualifies")));
    AssertTrue(json_is_null(json_object_get(contribution, "quantity")));
    AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "reason")), "GRANULARITY_NOT_DECLARED"));
+   contribution = nullptr;
+   for(size_t i = 0; (i < json_array_size(ledger)) && (contribution == nullptr); i++)
+      if (static_cast<uint32_t>(json_integer_value(json_object_get(json_object_get(json_array_get(ledger, i), "entry"), "id"))) == withdrawnId)
+         contribution = json_array_get(ledger, i);
+   AssertNotNull(contribution);
+   AssertTrue(json_is_true(json_object_get(contribution, "qualifies")));
+   AssertTrue(!strcmp(json_string_value(json_object_get(contribution, "quantity")), "ENUC_PPA"));
+   AssertTrue(json_real_value(json_object_get(contribution, "windowVolume")) == 0);
 
    json_t *dataPoints = json_object_get(json_object_get(map, "definitionSet"), "dataPoints");
    int ledgerPoints = 0;

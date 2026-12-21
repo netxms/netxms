@@ -426,7 +426,7 @@ static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
  * satisfy each of them and whether it does. Data point provided by a slot is satisfied when the slot is metered
  * and has primary bindings, is proxied and has a proxy declaration in force within the window, or is declared
  * not applicable. Data point provided by energy attribute ledger is satisfied when an entry that qualifies for
- * its quantity covers days of the window.
+ * its quantity contributes volume to the window (entry withdrawn by superseding it with quantity 0 does not).
  */
 static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const BindingSet& bindings, const std::vector<WindowProxy>& proxies,
       const std::vector<LedgerContribution>& ledger)
@@ -469,7 +469,7 @@ static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const Bindin
       else
       {
          for(const LedgerContribution& c : ledger)
-            if (c.qualification.quantity == p.ledgerQuantity)
+            if ((c.qualification.quantity == p.ledgerQuantity) && (c.windowVolume > 0))
                satisfied = true;
       }
 

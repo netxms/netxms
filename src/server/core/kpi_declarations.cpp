@@ -25,6 +25,8 @@
 
 #define DEBUG_TAG L"kpi.profile"
 
+extern Mutex g_kpiSnapshotLock;
+
 /**
  * Check that string of given length consists of decimal digits only
  */
@@ -326,6 +328,9 @@ uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, in
       return RCC_INVALID_ARGUMENT;
 
    uint32_t userId = (session != nullptr) ? session->getUserId() : 0;
+
+   // Check against existing snapshots and update are not interleaved with freeze of a snapshot
+   LockGuard lockGuard(g_kpiSnapshotLock);
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    wchar_t previousValue[256];

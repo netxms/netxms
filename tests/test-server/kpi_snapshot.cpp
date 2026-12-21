@@ -210,6 +210,12 @@ void TestKpiSnapshots()
    uint32_t entryId = 0;
    AssertEquals(AddKpiLedgerEntry(*facility, entry, nullptr, &entryId), RCC_SUCCESS);
 
+   // Proxy declaration of the year superseded after days were settled, and declaration of another year
+   uint32_t proxyId = 0, newProxyId = 0, otherProxyId = 0;
+   AssertEquals(AddProxyDeclaration(*facility, L"eed.eit", ProxyKind::ADD, 5, 20241201, 20241231, L"estimate", nullptr, &proxyId), RCC_SUCCESS);
+   AssertEquals(SupersedeProxyDeclaration(proxyId, 6, 20241201, 20241231, L"corrected estimate", nullptr, &newProxyId), RCC_SUCCESS);
+   AssertEquals(AddProxyDeclaration(*facility, L"eed.eit", ProxyKind::ADD, 5, 20230101, 20231231, L"old", nullptr, &otherProxyId), RCC_SUCCESS);
+
    AssertTrue(SettleKpiDay(facilityId, 20241215));
    AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
    AssertTrue(status.state == KpiSnapshotState::NONE);
@@ -313,7 +319,17 @@ void TestKpiSnapshots()
 
    AssertTrue(json_is_array(json_object_get(json, "methods")));
    AssertTrue(json_is_array(json_object_get(json, "profile")));
-   AssertTrue(json_is_array(json_object_get(json, "proxyDeclarations")));
+   // Superseded proxy declaration is kept, since settled days may have been computed with it
+   json_t *proxies = json_object_get(json, "proxyDeclarations");
+   AssertEquals(static_cast<int>(json_array_size(proxies)), 2);
+   json_t *proxy = json_array_get(proxies, 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "id"))), proxyId);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "supersededBy"))), newProxyId);
+   AssertTrue(json_integer_value(json_object_get(proxy, "createdAt")) > 0);
+   proxy = json_array_get(proxies, 1);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "id"))), newProxyId);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "supersededBy"))), static_cast<uint32_t>(0));
+   AssertTrue(json_real_value(json_object_get(proxy, "dailyQuantity")) == 6);
    AssertEquals(static_cast<int64_t>(json_integer_value(json_object_get(json, "profileAsOf"))), static_cast<int64_t>(info.frozenAt));
    AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "declarations"))), 2);
 

@@ -34,6 +34,13 @@
 
 extern Mutex g_kpiEngineLock;
 
+/**
+ * Lock held while a snapshot is frozen (from reading its inputs to storing it) and while a facility declaration
+ * is checked against existing snapshots and stored, so that a declaration a snapshot is built from cannot be
+ * replaced in between. Taken after engine lock when both are needed.
+ */
+Mutex g_kpiSnapshotLock(MutexType::FAST);
+
 #define SNAPSHOT_INFO_COLUMNS L"id,facility_id,reporting_year,version,supersedes,set_id,set_version,frozen_at,frozen_by,reason"
 
 /**
@@ -604,10 +611,20 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    }
    json_object_set_new(root, "declarations", list);
 
+   // Proxy declarations valid on any day of the window, superseded ones included: settled days are not computed
+   // again, so a day may have been computed with a record that was superseded later (supersededBy and createdAt of
+   // the superseding record tell when it stopped being in force)
    list = json_array();
    for(const ProxyDeclarationRecord& p : proxies)
-      if ((p.supersededBy == 0) && (p.validFrom <= window.dayTo) && ((p.validTo == 0) || (p.validTo >= window.dayFrom)))
-         json_array_append_new(list, ProxyDeclarationToJson(p));
+   {
+      if ((p.validFrom > window.dayTo) || ((p.validTo != 0) && (p.validTo < window.dayFrom)))
+         continue;
+      json = ProxyDeclarationToJson(p);
+      json_object_set_new(json, "createdAt", json_integer(static_cast<int64_t>(p.createdAt)));
+      json_object_set_new(json, "createdBy", json_integer(p.createdBy));
+      json_object_set_new(json, "supersededBy", json_integer(p.supersededBy));
+      json_array_append_new(list, json);
+   }
    json_object_set_new(root, "proxyDeclarations", list);
 
    json_object_set_new(root, "ledger", LedgerContributionsToJson(window.ledger));
@@ -682,8 +699,10 @@ uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t
    if ((year < 1900) || (year > 9999) || (trimmedReason.length() > 1023))
       return RCC_INVALID_ARGUMENT;
 
-   // Year is not read in the middle of computation, and versions are allocated one at a time
-   LockGuard lockGuard(g_kpiEngineLock);
+   // Year is not read in the middle of computation, versions are allocated one at a time, and declarations
+   // cannot be replaced until the snapshot is stored
+   LockGuard engineLockGuard(g_kpiEngineLock);
+   LockGuard snapshotLockGuard(g_kpiSnapshotLock);
 
    int32_t unsettledDay;
    std::vector<KpiSnapshotInfo> snapshots;

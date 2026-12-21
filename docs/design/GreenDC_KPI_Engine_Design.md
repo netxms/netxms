@@ -795,14 +795,17 @@ with bounds, rating classes, EIT basis); every day with state, input digest, per
 quality, bounds, completeness and method, and the diagnostics stored with the day; the method
 registry rows referred to; effective metering profile and binding set (valid bindings, rejected
 candidates, summing levels) at freeze time (`profileAsOf`); declarations in effect during the year;
-proxy declarations in force; and ledger entries with their qualification. Time zone, provider,
+proxy declarations valid on any day of the year, superseded ones included with `supersededBy` and
+`createdAt` (settled days are not computed again, so a day may have been computed with a record
+that was superseded later); and ledger entries with their qualification. Time zone, provider,
 profile and bindings have no history, so those at freeze time are recorded; the input digest of each
 day covers what the day was computed from. Per-day values are included because daily records are
 deleted with the facility and the snapshot is what remains.
 
 Rows are insert-only: the server has no `UPDATE` or `DELETE` for the table, and snapshots are kept
 after the facility is deleted. Freeze runs under the engine lock, so a year is never read in the
-middle of a recomputation. The scheduled task `System.KPISnapshotFreeze` (hourly) freezes
+middle of a recomputation, and under a snapshot lock that a same-day replacement of a facility
+declaration also takes, so a declaration cannot be replaced between its check and the insert. The scheduled task `System.KPISnapshotFreeze` (hourly) freezes
 version 1 of every year with settled December 31 that has no snapshot; it never supersedes. A
 manual freeze of a year that has a snapshot creates version n+1 with `supersedes` set and needs a
 reason. `SYS_KPI_SNAPSHOT_FROZEN` and `SYS_KPI_SNAPSHOT_SUPERSEDED` are posted with the facility
