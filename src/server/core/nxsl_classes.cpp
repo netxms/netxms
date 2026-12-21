@@ -6723,21 +6723,21 @@ static int SetAutoBindScriptImpl(NXSL_Object *object, int argc, NXSL_Value **arg
  * Get auto bind related attribute of data collection target with auto bind support.
  * Returns nullptr if attribute name is not recognized.
  */
-NXSL_Value *NXSL_DCTargetClass::getAutoBindAttr(NXSL_VM *vm, const AutoBindTarget& target, const NXSL_Identifier& attr)
+NXSL_Value *NXSL_DCTargetClass::getAutoBindAttr(NXSL_VM *vm, const AutoBindTarget *target, const NXSL_Identifier& attr)
 {
    NXSL_Value *value = nullptr;
    if (NXSL_COMPARE_ATTRIBUTE_NAME("autoBindScript"))
    {
-      const TCHAR *script = target.getAutoBindFilterSource();
+      const TCHAR *script = target->getAutoBindFilterSource();
       value = vm->createValue(CHECK_NULL_EX(script));
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("isAutoBindEnabled"))
    {
-      value = vm->createValue(target.isAutoBindEnabled());
+      value = vm->createValue(target->isAutoBindEnabled());
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("isAutoUnbindEnabled"))
    {
-      value = vm->createValue(target.isAutoUnbindEnabled());
+      value = vm->createValue(target->isAutoUnbindEnabled());
    }
    return value;
 }
@@ -6784,7 +6784,7 @@ NXSL_Value *NXSL_CollectorClass::getAttr(NXSL_Object *object, const NXSL_Identif
    NXSL_Value *value = NXSL_DCTargetClass::getAttr(object, attr);
    if (value != nullptr)
       return value;
-   return getAutoBindAttr(object->vm(), *SharedObjectFromData<Collector>(object), attr);
+   return getAutoBindAttr(object->vm(), SharedObjectFromData<Collector>(object), attr);
 }
 
 /**
@@ -6916,7 +6916,7 @@ NXSL_Value *NXSL_FacilityClass::getAttr(NXSL_Object *object, const NXSL_Identifi
    }
    else
    {
-      value = getAutoBindAttr(vm, *facility, attr);
+      value = getAutoBindAttr(vm, facility, attr);
    }
    return value;
 }
@@ -7029,7 +7029,7 @@ NXSL_Value *NXSL_PowerDomainClass::getAttr(NXSL_Object *object, const NXSL_Ident
    }
    else
    {
-      value = getAutoBindAttr(vm, *domain, attr);
+      value = getAutoBindAttr(vm, domain, attr);
    }
    return value;
 }
@@ -7130,7 +7130,7 @@ NXSL_Value *NXSL_CoolingZoneClass::getAttr(NXSL_Object *object, const NXSL_Ident
    }
    else
    {
-      value = getAutoBindAttr(vm, *zone, attr);
+      value = getAutoBindAttr(vm, zone, attr);
    }
    return value;
 }
@@ -7301,7 +7301,7 @@ NXSL_Value *NXSL_RoomClass::getAttr(NXSL_Object *object, const NXSL_Identifier& 
    }
    else
    {
-      value = getAutoBindAttr(vm, *room, attr);
+      value = getAutoBindAttr(vm, room, attr);
    }
    return value;
 }
@@ -10321,7 +10321,7 @@ NXSL_Value *NXSL_ClientSessionClass::getAttr(NXSL_Object *object, const NXSL_Ide
    // attributes that exist only in NXCP sessions are null for other session types
    NXSL_VM *vm = object->vm();
    GenericClientSession *session = static_cast<GenericClientSession*>(object->getData());
-   ClientSession *nxcpSession = session->toClientSession();
+   ClientSession *nxcpSession = (session != nullptr) ? session->toClientSession() : nullptr;  // Session can be null if called by scanAttributes()
 
    if (NXSL_COMPARE_ATTRIBUTE_NAME("clientInfo"))
    {

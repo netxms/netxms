@@ -53,7 +53,7 @@ public:
 class NXSL_DCTargetClass : public NXSL_NetObjClass
 {
 protected:
-   NXSL_Value *getAutoBindAttr(NXSL_VM *vm, const AutoBindTarget& target, const NXSL_Identifier& attr);
+   NXSL_Value *getAutoBindAttr(NXSL_VM *vm, const AutoBindTarget *target, const NXSL_Identifier& attr);
 
 public:
    NXSL_DCTargetClass();
