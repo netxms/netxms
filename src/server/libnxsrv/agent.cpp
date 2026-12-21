@@ -122,10 +122,14 @@ public:
 
    void start();
 
+   /**
+    * Detach receiver from connection. Weak pointer to connection is not reset here because detach() can be called
+    * concurrently with lock() on receiver thread; once detached, receiver checks m_attached (message processing) or
+    * connection's current receiver (finalization) before touching connection.
+    */
    void detach()
    {
       m_attached = false;
-      m_connection.reset();
    }
 };
 
@@ -212,10 +216,10 @@ MessageReceiverResult AgentConnectionReceiver::readMessage(bool allowChannelRead
    }
 
    shared_ptr<AgentConnection> connection = m_connection.lock();
-   if (connection == nullptr)
+   if ((connection == nullptr) || !m_attached)
    {
       delete msg;
-      return MSGRECV_COMM_FAILURE;   // Parent connection was destroyed
+      return MSGRECV_COMM_FAILURE;   // Parent connection was destroyed or receiver was detached from it
    }
 
    uint64_t totalBytesReceived = m_messageReceiver->getTotalBytesReceived();
@@ -480,22 +484,31 @@ void AgentConnectionReceiver::finalize()
    if (connection != nullptr)
    {
       connection->lock();
-      debugPrintf(6, _T("Closing communication channel"));
-      connection->m_isConnected = false;
-      if (connection->m_hCurrFile != -1)
+      if (connection->m_receiver.get() == this)
       {
-         _close(connection->m_hCurrFile);
-         connection->m_hCurrFile = -1;
-         connection->onFileDownload(false);
-      }
-      else if (connection->m_sendToClientMessageCallback != nullptr)
-      {
-         connection->m_sendToClientMessageCallback = nullptr;
-         connection->onFileDownload(false);
-      }
-      connection->unlock();
+         debugPrintf(6, _T("Closing communication channel"));
+         connection->m_isConnected = false;
+         if (connection->m_hCurrFile != -1)
+         {
+            _close(connection->m_hCurrFile);
+            connection->m_hCurrFile = -1;
+            connection->onFileDownload(false);
+         }
+         else if (connection->m_sendToClientMessageCallback != nullptr)
+         {
+            connection->m_sendToClientMessageCallback = nullptr;
+            connection->onFileDownload(false);
+         }
+         connection->unlock();
 
-      connection->onDisconnect();
+         connection->onDisconnect();
+      }
+      else
+      {
+         // Receiver was detached, connection may be already re-established with new receiver
+         connection->unlock();
+         debugPrintf(6, L"Receiver detached from connection, connection state not changed");
+      }
    }
 
    debugPrintf(6, _T("Receiver cleanup completed"));
