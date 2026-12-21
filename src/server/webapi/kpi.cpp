@@ -60,9 +60,10 @@ static shared_ptr<Facility> FindFacility(Context *context, uint64_t requiredRigh
 }
 
 /**
- * Send KPI document or error for given RCC. Takes ownership of the document.
+ * Send KPI document or error for given RCC. Takes ownership of the document. Reason of rejected request is taken
+ * from error text if it is not empty.
  */
-static int KpiResponse(Context *context, uint32_t rcc, json_t *document, int successCode = 200)
+static int KpiResponse(Context *context, uint32_t rcc, json_t *document, const StringBuffer& errorText = StringBuffer(), int successCode = 200)
 {
    int httpCode;
    switch(rcc)
@@ -73,7 +74,7 @@ static int KpiResponse(Context *context, uint32_t rcc, json_t *document, int suc
          httpCode = successCode;
          break;
       case RCC_INVALID_ARGUMENT:
-         context->setErrorResponse("Invalid request parameters");
+         context->setErrorResponse(!errorText.isEmpty() ? errorText.cstr() : L"Invalid request parameters");
          httpCode = 400;
          break;
       case RCC_ACCESS_DENIED:
@@ -83,7 +84,7 @@ static int KpiResponse(Context *context, uint32_t rcc, json_t *document, int suc
          httpCode = 404;
          break;
       case RCC_INCOMPATIBLE_OPERATION:
-         context->setErrorResponse("Operation is not possible in current state of the facility");
+         context->setErrorResponse(!errorText.isEmpty() ? errorText.cstr() : L"Operation is not possible in current state of the facility");
          httpCode = 409;
          break;
       case RCC_DB_FAILURE:
@@ -91,12 +92,20 @@ static int KpiResponse(Context *context, uint32_t rcc, json_t *document, int suc
          httpCode = 500;
          break;
       default:
-         context->setErrorResponse("Internal error");
+         context->setErrorResponse(!errorText.isEmpty() ? errorText.cstr() : L"Internal error");
          httpCode = 500;
          break;
    }
    json_decref(document);
    return httpCode;
+}
+
+/**
+ * Get day range from query parameters "from" and "to"
+ */
+static inline uint32_t GetQueryDayRange(Context *context, const Facility& facility, int32_t *dayFrom, int32_t *dayTo)
+{
+   return GetKpiDayRange(facility, context->getQueryParameter("from"), context->getQueryParameter("to"), dayFrom, dayTo);
 }
 
 /**
@@ -126,7 +135,7 @@ int H_KpiDailyRecords(Context *context)
 
    int32_t dayFrom, dayTo;
    json_t *document = nullptr;
-   uint32_t rcc = GetKpiDayRange(*facility, context->getQueryParameter("from"), context->getQueryParameter("to"), &dayFrom, &dayTo);
+   uint32_t rcc = GetQueryDayRange(context, *facility, &dayFrom, &dayTo);
    if (rcc == RCC_SUCCESS)
       rcc = GetKpiDailyRecordsDocument(*facility, dayFrom, dayTo, context->getQueryParameterAsBoolean("diagnostics"), &document);
    return KpiResponse(context, rcc, document);
@@ -144,7 +153,7 @@ int H_KpiWindow(Context *context)
 
    int32_t dayFrom, dayTo;
    json_t *document = nullptr;
-   uint32_t rcc = GetKpiDayRange(*facility, context->getQueryParameter("from"), context->getQueryParameter("to"), &dayFrom, &dayTo);
+   uint32_t rcc = GetQueryDayRange(context, *facility, &dayFrom, &dayTo);
    if (rcc == RCC_SUCCESS)
    {
       const char *set = context->getQueryParameter("definitionSet");
@@ -171,8 +180,380 @@ int H_KpiGapMap(Context *context)
 
    int32_t dayFrom, dayTo;
    json_t *document = nullptr;
-   uint32_t rcc = GetKpiDayRange(*facility, context->getQueryParameter("from"), context->getQueryParameter("to"), &dayFrom, &dayTo);
+   uint32_t rcc = GetQueryDayRange(context, *facility, &dayFrom, &dayTo);
    if (rcc == RCC_SUCCESS)
       rcc = GetKpiGapMapDocument(*facility, dayFrom, dayTo, context->getUserId(), &document);
    return KpiResponse(context, rcc, document);
+}
+
+/**
+ * Send element of KPI configuration document of facility
+ */
+static int KpiConfigurationElement(Context *context, const char *element)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_READ, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *document = nullptr;
+   uint32_t rcc = GetKpiConfigurationDocument(*facility, &document);
+   if (rcc == RCC_SUCCESS)
+   {
+      json_t *part = json_incref(json_object_get(document, element));
+      json_decref(document);
+      document = part;
+   }
+   return KpiResponse(context, rcc, document);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/metering-profile
+ */
+int H_KpiMeteringProfile(Context *context)
+{
+   return KpiConfigurationElement(context, "profile");
+}
+
+/**
+ * Handler for PUT /v1/objects/:object-id/kpi/metering-profile/:slot
+ */
+int H_KpiMeteringProfileRecordUpdate(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   if (request == nullptr)
+   {
+      context->setErrorResponse("Missing or invalid JSON body");
+      return 400;
+   }
+
+   StringBuffer errorText;
+   uint32_t rcc = SetKpiProfileRecordFromJson(*facility, context->getPlaceholderValue(L"slot"), request, context, &errorText);
+   if (rcc != RCC_SUCCESS)
+      return KpiResponse(context, rcc, nullptr, errorText);
+
+   std::vector<MeteringProfileRecord> profile;
+   if (!LoadMeteringProfile(facility->getId(), &profile))
+      return KpiResponse(context, RCC_DB_FAILURE, nullptr);
+   const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, context->getPlaceholderValue(L"slot"));
+   return KpiResponse(context, RCC_SUCCESS, (record != nullptr) ? MeteringProfileRecordToJson(*record) : nullptr);
+}
+
+/**
+ * Handler for DELETE /v1/objects/:object-id/kpi/metering-profile/:slot
+ */
+int H_KpiMeteringProfileRecordDelete(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   StringBuffer errorText;
+   uint32_t rcc = DeleteMeteringProfileRecord(*facility, context->getPlaceholderValue(L"slot"), context, &errorText);
+   if (rcc == RCC_INVALID_ARGUMENT)
+   {
+      context->setErrorResponse(errorText.cstr());
+      return 404;
+   }
+   return KpiResponse(context, rcc, nullptr, errorText, 204);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/declarations
+ */
+int H_KpiDeclarations(Context *context)
+{
+   return KpiConfigurationElement(context, "declarations");
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/declarations
+ */
+int H_KpiDeclarationCreate(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   if (request == nullptr)
+   {
+      context->setErrorResponse("Missing or invalid JSON body");
+      return 400;
+   }
+
+   StringBuffer errorText;
+   uint32_t rcc = SetKpiDeclarationFromJson(*facility, request, context, &errorText);
+   return KpiResponse(context, rcc, nullptr, errorText, 204);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/proxies
+ */
+int H_KpiProxies(Context *context)
+{
+   return KpiConfigurationElement(context, "proxies");
+}
+
+/**
+ * Common part of proxy declaration change handlers
+ */
+static int ModifyKpiProxy(Context *context, uint32_t (*handler)(const Facility&, uint32_t, json_t*, const GenericClientSession*, uint32_t*, StringBuffer*))
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   if (request == nullptr)
+   {
+      context->setErrorResponse("Missing or invalid JSON body");
+      return 400;
+   }
+
+   uint32_t id = 0;
+   StringBuffer errorText;
+   uint32_t rcc = handler(*facility, context->getPlaceholderValueAsUInt32(L"proxy-id"), request, context, &id, &errorText);
+   return KpiResponse(context, rcc, (rcc == RCC_SUCCESS) ? json_pack("{s:I}", "id", static_cast<json_int_t>(id)) : nullptr, errorText, 201);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/proxies
+ */
+int H_KpiProxyCreate(Context *context)
+{
+   return ModifyKpiProxy(context,
+      [] (const Facility& facility, uint32_t id, json_t *request, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText) -> uint32_t
+      {
+         return AddKpiProxyFromJson(facility, request, session, newId, errorText);
+      });
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/proxies/:proxy-id/supersede
+ */
+int H_KpiProxySupersede(Context *context)
+{
+   return ModifyKpiProxy(context, SupersedeKpiProxyFromJson);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/proxies/:proxy-id/end
+ */
+int H_KpiProxyEnd(Context *context)
+{
+   return ModifyKpiProxy(context, EndKpiProxyFromJson);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/compute and /v1/objects/:object-id/kpi/recompute
+ */
+static int ComputeKpiDays(Context *context, bool recompute)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   if (request == nullptr)
+   {
+      context->setErrorResponse("Missing or invalid JSON body");
+      return 400;
+   }
+
+   int32_t dayFrom, dayTo;
+   json_t *document = nullptr;
+   StringBuffer errorText;
+   uint32_t rcc = GetKpiDayRange(*facility, json_object_get_string_utf8(request, "from", nullptr), json_object_get_string_utf8(request, "to", nullptr), &dayFrom, &dayTo);
+   if (rcc == RCC_SUCCESS)
+   {
+      rcc = recompute ?
+         StartKpiRecomputation(facility, dayFrom, dayTo, json_object_get_string(request, "reason", L""), context, &document, &errorText) :
+         StartKpiComputation(facility, dayFrom, dayTo, context, &document, &errorText);
+   }
+   int successCode = (json_integer_value(json_object_get(document, "taskId")) != 0) ? 202 : 200;
+   return KpiResponse(context, rcc, document, errorText, successCode);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/compute
+ */
+int H_KpiCompute(Context *context)
+{
+   return ComputeKpiDays(context, false);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/recompute
+ */
+int H_KpiRecompute(Context *context)
+{
+   return ComputeKpiDays(context, true);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/resync
+ */
+int H_KpiResync(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+   return KpiResponse(context, ResyncKpiDcis(*facility), nullptr, StringBuffer(L"KPI engine does not process the facility"), 204);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/ledger?yearFrom=&yearTo=
+ */
+int H_KpiLedger(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_READ, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *document = nullptr;
+   uint32_t rcc = GetKpiLedgerDocument(*facility, context->getQueryParameterAsInt32("yearFrom", 0), context->getQueryParameterAsInt32("yearTo", 0), &document);
+   if (rcc == RCC_SUCCESS)
+   {
+      json_t *entries = json_incref(json_object_get(document, "entries"));
+      json_decref(document);
+      document = entries;
+   }
+   return KpiResponse(context, rcc, document);
+}
+
+/**
+ * Common part of ledger entry change handlers
+ */
+static int ModifyKpiLedger(Context *context, bool supersede)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   if (request == nullptr)
+   {
+      context->setErrorResponse("Missing or invalid JSON body");
+      return 400;
+   }
+
+   uint32_t id = 0;
+   StringBuffer errorText;
+   uint32_t rcc = supersede ?
+      SupersedeKpiLedgerEntryFromJson(*facility, context->getPlaceholderValueAsUInt32(L"entry-id"), request, context, &id, &errorText) :
+      AddKpiLedgerEntryFromJson(*facility, request, context, &id, &errorText);
+   return KpiResponse(context, rcc, (rcc == RCC_SUCCESS) ? json_pack("{s:I}", "id", static_cast<json_int_t>(id)) : nullptr, errorText, 201);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/ledger
+ */
+int H_KpiLedgerEntryCreate(Context *context)
+{
+   return ModifyKpiLedger(context, false);
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/ledger/:entry-id/supersede
+ */
+int H_KpiLedgerEntrySupersede(Context *context)
+{
+   return ModifyKpiLedger(context, true);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/ledger/qualification?year=&definitionSet=
+ */
+int H_KpiLedgerQualification(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_READ, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   const char *set = context->getQueryParameter("definitionSet");
+   wchar_t setId[64] = L"";
+   if (set != nullptr)
+   {
+      size_t chars = utf8_to_wchar(set, -1, setId, 63);
+      setId[chars] = 0;
+   }
+   json_t *document = nullptr;
+   uint32_t rcc = QualifyKpiLedger(*facility, context->getQueryParameterAsInt32("year", 0), setId, &document);
+   return KpiResponse(context, rcc, document);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/snapshots
+ */
+int H_KpiSnapshots(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_READ, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *document = nullptr;
+   uint32_t rcc = GetKpiSnapshotsDocument(*facility, &document);
+   return KpiResponse(context, rcc, document);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/snapshots/:snapshot-id - snapshot content exactly as frozen
+ */
+int H_KpiSnapshotContent(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_READ, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *header;
+   char *content = nullptr;
+   uint32_t rcc = GetKpiSnapshot(*facility, context->getPlaceholderValueAsUInt32(L"snapshot-id"), &header, &content);
+   if (rcc != RCC_SUCCESS)
+   {
+      context->setErrorResponse("Facility has no snapshot with given ID");
+      return 404;
+   }
+   json_decref(header);
+   context->setResponseData(content, strlen(content), "application/json");
+   MemFree(content);
+   return 200;
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/snapshots
+ */
+int H_KpiSnapshotFreeze(Context *context)
+{
+   int httpCode;
+   shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
+   if (facility == nullptr)
+      return httpCode;
+
+   json_t *request = context->getRequestDocument();
+   if (request == nullptr)
+   {
+      context->setErrorResponse("Missing or invalid JSON body");
+      return 400;
+   }
+
+   uint32_t id = 0;
+   StringBuffer errorText;
+   uint32_t rcc = FreezeKpiSnapshot(*facility, json_object_get_int32(request, "year", 0), json_object_get_string(request, "reason", L""), context, &id, &errorText);
+   return KpiResponse(context, rcc, (rcc == RCC_SUCCESS) ? json_pack("{s:I}", "id", static_cast<json_int_t>(id)) : nullptr, errorText, 201);
 }

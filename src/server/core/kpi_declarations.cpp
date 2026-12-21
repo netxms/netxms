@@ -346,16 +346,22 @@ bool GetFacilityClipDay(const Facility& facility, int32_t day, int32_t *clipDay)
  * unless that record is in effect in a reporting year that has an annual snapshot (RCC_INCOMPATIBLE_OPERATION).
  * Session can be null for changes made by the system or from the local server console. Returns RCC.
  */
-uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, const GenericClientSession *session)
+uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, const GenericClientSession *session, StringBuffer *errorText)
 {
    size_t keyIndex = 0;
    while((keyIndex < sizeof(s_keys) / sizeof(s_keys[0])) && (wcscmp(s_keys[keyIndex], key) != 0))
       keyIndex++;
    if (keyIndex == sizeof(s_keys) / sizeof(s_keys[0]))
+   {
+      SetKpiErrorText(errorText, L"Unknown declaration key");
       return RCC_INVALID_ARGUMENT;
+   }
 
    if (!IsValidDate(effectiveFrom / 10000, (effectiveFrom / 100) % 100, effectiveFrom % 100))
+   {
+      SetKpiErrorText(errorText, L"Invalid effective day");
       return RCC_INVALID_ARGUMENT;
+   }
 
    while(iswspace(*value))
       value++;
@@ -363,12 +369,18 @@ uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, in
    while((length > 0) && iswspace(value[length - 1]))
       length--;
    if ((length == 0) || (length > 255))
+   {
+      SetKpiErrorText(errorText, L"Declared value must be 1 to 255 characters long");
       return RCC_INVALID_ARGUMENT;
+   }
    wchar_t trimmedValue[256];
    wcsncpy(trimmedValue, value, length);
    trimmedValue[length] = 0;
    if (!s_validators[keyIndex](trimmedValue))
+   {
+      SetKpiErrorText(errorText, L"Declared value does not match format of the key");
       return RCC_INVALID_ARGUMENT;
+   }
 
    uint32_t userId = (session != nullptr) ? session->getUserId() : 0;
 
@@ -385,6 +397,7 @@ uint32_t SetFacilityDeclaration(const Facility& facility, const wchar_t *key, in
    if (frozen)
    {
       DBConnectionPoolReleaseConnection(hdb);
+      SetKpiErrorText(errorText, L"Declaration for this day is in effect in a reporting year with annual snapshot and cannot be replaced; declare correction with a later day");
       return RCC_INCOMPATIBLE_OPERATION;
    }
    if (success)
@@ -546,7 +559,7 @@ bool GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<P
 /**
  * Find proxy declaration by ID. Returns false on database failure.
  */
-static bool FindProxyDeclaration(uint32_t id, ProxyDeclarationRecord *record, bool *found)
+bool FindProxyDeclaration(uint32_t id, ProxyDeclarationRecord *record, bool *found)
 {
    *found = false;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
@@ -569,23 +582,43 @@ static bool FindProxyDeclaration(uint32_t id, ProxyDeclarationRecord *record, bo
  * Validate content of new proxy declaration record and trim justification. Deduction needs a metered flow to deduct from,
  * so it is accepted only for slot that is METERED in facility's metering profile.
  */
-static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r)
+static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r, StringBuffer *errorText)
 {
    const SlotDefinition *slot = FindSlotDefinition(r->slotTag);
    if ((slot == nullptr) || (slot->tier != SlotTier::FIRST_CLASS) || (slot->component == -1))
+   {
+      SetKpiErrorText(errorText, L"Slot does not feed an energy component");
       return RCC_INVALID_ARGUMENT;
+   }
 
-   if (((r->kind != ProxyKind::ADD) && (r->kind != ProxyKind::DEDUCT)) || !std::isfinite(r->dailyQuantity) || (r->dailyQuantity < 0))
+   if ((r->kind != ProxyKind::ADD) && (r->kind != ProxyKind::DEDUCT))
+   {
+      SetKpiErrorText(errorText, L"Invalid proxy kind");
       return RCC_INVALID_ARGUMENT;
+   }
+   if (!std::isfinite(r->dailyQuantity) || (r->dailyQuantity < 0))
+   {
+      SetKpiErrorText(errorText, L"Daily quantity must be a non-negative number");
+      return RCC_INVALID_ARGUMENT;
+   }
 
    if (!IsValidDate(r->validFrom / 10000, (r->validFrom / 100) % 100, r->validFrom % 100))
+   {
+      SetKpiErrorText(errorText, L"Invalid first day");
       return RCC_INVALID_ARGUMENT;
+   }
    if ((r->validTo != 0) && (!IsValidDate(r->validTo / 10000, (r->validTo / 100) % 100, r->validTo % 100) || (r->validTo < r->validFrom)))
+   {
+      SetKpiErrorText(errorText, L"Invalid last day (must not be before the first day)");
       return RCC_INVALID_ARGUMENT;
+   }
 
    TrimW(r->justification);
    if (r->justification[0] == 0)
+   {
+      SetKpiErrorText(errorText, L"Justification is mandatory");
       return RCC_INVALID_ARGUMENT;
+   }
 
    if (r->kind == ProxyKind::DEDUCT)
    {
@@ -594,7 +627,10 @@ static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r)
          return RCC_DB_FAILURE;
       const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, r->slotTag);
       if ((record == nullptr) || (record->state != SlotState::METERED))
+      {
+         SetKpiErrorText(errorText, L"Deduction is allowed only for slot that is metered in metering profile");
          return RCC_INVALID_ARGUMENT;
+      }
    }
    return RCC_SUCCESS;
 }
@@ -701,10 +737,13 @@ static void AuditProxyDeclaration(const Facility& facility, const GenericClientS
  * changes made by the system or from the local server console. Returns RCC and ID of the new declaration.
  */
 uint32_t AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, ProxyKind kind, double dailyQuantity,
-      int32_t validFrom, int32_t validTo, const wchar_t *justification, const GenericClientSession *session, uint32_t *id)
+      int32_t validFrom, int32_t validTo, const wchar_t *justification, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText)
 {
    if (wcslen(justification) > 1023)
+   {
+      SetKpiErrorText(errorText, L"Justification is too long (at most 1023 characters)");
       return RCC_INVALID_ARGUMENT;
+   }
 
    ProxyDeclarationRecord r;
    memset(&r, 0, sizeof(r));
@@ -718,7 +757,7 @@ uint32_t AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, P
    r.createdBy = (session != nullptr) ? session->getUserId() : 0;
    r.createdAt = time(nullptr);
 
-   uint32_t rcc = ValidateProxyDeclaration(&r);
+   uint32_t rcc = ValidateProxyDeclaration(&r, errorText);
    if (rcc == RCC_SUCCESS)
       rcc = StoreProxyDeclaration(&r, 0);
    if (rcc != RCC_SUCCESS)
@@ -731,25 +770,45 @@ uint32_t AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, P
 }
 
 /**
- * Supersede current proxy declaration with a new one for the same facility, slot and kind. Returns RCC and ID of
- * the new declaration; RCC_INVALID_ARGUMENT if declaration does not exist, is already superseded, or new content is not valid.
+ * Find current proxy declaration of given facility by ID. Returns RCC (RCC_INVALID_ARGUMENT if facility has no such
+ * declaration or it is already superseded).
  */
-uint32_t SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t validFrom, int32_t validTo,
-      const wchar_t *justification, const GenericClientSession *session, uint32_t *newId)
+static uint32_t FindCurrentProxyDeclaration(const Facility& facility, uint32_t id, ProxyDeclarationRecord *record, StringBuffer *errorText)
+{
+   bool found;
+   if (!FindProxyDeclaration(id, record, &found))
+      return RCC_DB_FAILURE;
+   if (!found || (record->facilityId != facility.getId()))
+   {
+      SetKpiErrorText(errorText, L"Facility has no proxy declaration with given ID");
+      return RCC_INVALID_ARGUMENT;
+   }
+   if (record->supersededBy != 0)
+   {
+      SetKpiErrorText(errorText, L"Proxy declaration is already superseded");
+      return RCC_INVALID_ARGUMENT;
+   }
+   return RCC_SUCCESS;
+}
+
+/**
+ * Supersede current proxy declaration of given facility with a new one for the same slot and kind. Returns RCC and ID
+ * of the new declaration; RCC_INVALID_ARGUMENT if facility has no such declaration, it is already superseded, or new
+ * content is not valid.
+ */
+uint32_t SupersedeProxyDeclaration(const Facility& facility, uint32_t id, double dailyQuantity, int32_t validFrom, int32_t validTo,
+      const wchar_t *justification, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText)
 {
    if (wcslen(justification) > 1023)
+   {
+      SetKpiErrorText(errorText, L"Justification is too long (at most 1023 characters)");
       return RCC_INVALID_ARGUMENT;
+   }
 
    ProxyDeclarationRecord current;
-   bool found;
-   if (!FindProxyDeclaration(id, &current, &found))
-      return RCC_DB_FAILURE;
-   if (!found || (current.supersededBy != 0))
-      return RCC_INVALID_ARGUMENT;
-
-   shared_ptr<NetObj> facility = FindObjectById(current.facilityId, OBJECT_FACILITY);
-   if (facility == nullptr)
-      return RCC_INVALID_OBJECT_ID;
+   uint32_t rcc = FindCurrentProxyDeclaration(facility, id, &current, errorText);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
 
    ProxyDeclarationRecord r = current;
    r.dailyQuantity = dailyQuantity;
@@ -758,33 +817,40 @@ uint32_t SupersedeProxyDeclaration(uint32_t id, double dailyQuantity, int32_t va
    wcslcpy(r.justification, justification, 1024);
    r.createdBy = (session != nullptr) ? session->getUserId() : 0;
    r.createdAt = time(nullptr);
+   r.supersededBy = 0;
 
-   uint32_t rcc = ValidateProxyDeclaration(&r);
+   rcc = ValidateProxyDeclaration(&r, errorText);
    if (rcc == RCC_SUCCESS)
+   {
       rcc = StoreProxyDeclaration(&r, id);
+      if (rcc == RCC_INVALID_ARGUMENT)
+         SetKpiErrorText(errorText, L"Proxy declaration is already superseded");
+   }
    if (rcc != RCC_SUCCESS)
       return rcc;
 
-   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: proxy declaration [%u] superseded by [%u]", facility->getName(), facility->getId(), id, r.id);
-   AuditProxyDeclaration(static_cast<Facility&>(*facility), session, ProxyDeclarationToJson(current), ProxyDeclarationToJson(r), L"superseded", id, r.slotTag);
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: proxy declaration [%u] superseded by [%u]", facility.getName(), facility.getId(), id, r.id);
+   AuditProxyDeclaration(facility, session, ProxyDeclarationToJson(current), ProxyDeclarationToJson(r), L"superseded", id, r.slotTag);
    *newId = r.id;
    return RCC_SUCCESS;
 }
 
 /**
- * End current proxy declaration on given facility-local day (last day it is in force). Stored records are never
- * changed, so declaration is superseded by a copy with given last day. Returns RCC and ID of the new declaration.
+ * End current proxy declaration of given facility on given facility-local day (last day it is in force). Stored
+ * records are never changed, so declaration is superseded by a copy with given last day. Returns RCC and ID of the
+ * new declaration.
  */
-uint32_t EndProxyDeclaration(uint32_t id, int32_t lastDay, const GenericClientSession *session, uint32_t *newId)
+uint32_t EndProxyDeclaration(const Facility& facility, uint32_t id, int32_t lastDay, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText)
 {
    if (lastDay == 0)
+   {
+      SetKpiErrorText(errorText, L"Last day is mandatory");
       return RCC_INVALID_ARGUMENT;
+   }
 
    ProxyDeclarationRecord current;
-   bool found;
-   if (!FindProxyDeclaration(id, &current, &found))
-      return RCC_DB_FAILURE;
-   if (!found)
-      return RCC_INVALID_ARGUMENT;
-   return SupersedeProxyDeclaration(id, current.dailyQuantity, current.validFrom, lastDay, current.justification, session, newId);
+   uint32_t rcc = FindCurrentProxyDeclaration(facility, id, &current, errorText);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+   return SupersedeProxyDeclaration(facility, id, current.dailyQuantity, current.validFrom, lastDay, current.justification, session, newId, errorText);
 }

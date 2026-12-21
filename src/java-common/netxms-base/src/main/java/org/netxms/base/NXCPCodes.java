@@ -618,6 +618,22 @@ public class NXCPCodes
    public static final int CMD_GET_KPI_DAILY_RECORDS = 0x0258;
    public static final int CMD_DERIVE_KPI_WINDOW = 0x0259;
    public static final int CMD_GET_KPI_GAP_MAP = 0x025A;
+   public static final int CMD_GET_KPI_CONFIGURATION = 0x025B;
+   public static final int CMD_SET_KPI_PROFILE_RECORD = 0x025C;
+   public static final int CMD_DELETE_KPI_PROFILE_RECORD = 0x025D;
+   public static final int CMD_SET_KPI_DECLARATION = 0x025E;
+   public static final int CMD_MODIFY_KPI_PROXY = 0x025F;
+   public static final int CMD_COMPUTE_KPI_DAYS = 0x0260;
+   public static final int CMD_RECOMPUTE_KPI_DAYS = 0x0261;
+   public static final int CMD_RESYNC_KPI_DCIS = 0x0262;
+   public static final int CMD_GET_KPI_LEDGER = 0x0263;
+   public static final int CMD_ADD_KPI_LEDGER_ENTRY = 0x0264;
+   public static final int CMD_SUPERSEDE_KPI_LEDGER_ENTRY = 0x0265;
+   public static final int CMD_GET_KPI_LEDGER_QUALIFICATION = 0x0266;
+   public static final int CMD_GET_KPI_SNAPSHOTS = 0x0267;
+   public static final int CMD_GET_KPI_SNAPSHOT = 0x0268;
+   public static final int CMD_FREEZE_KPI_SNAPSHOT = 0x0269;
+   public static final int CMD_GET_DCI_SAMPLE_ATTRIBUTES = 0x026A;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;

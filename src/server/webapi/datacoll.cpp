@@ -320,6 +320,20 @@ int H_DataCollectionHistory(Context *context)
       json_integer(((dataSource != DS_PUSH_AGENT) && (dataSource != DS_OTLP) && (dataSource != DS_COMPUTED)) ? dci->getEffectivePollingInterval() : 0));
    json_object_set_new(response, "storeChangesOnly", json_boolean(dci->isStoreChangesOnly()));
 
+   // Sparse list of samples with non-default attributes (quality, bounds, completeness, method)
+   if (context->getQueryParameterAsBoolean("attributes") && (dciType == DCO_TYPE_ITEM))
+   {
+      json_t *attributes = ReadSampleAttributesAsJson(dci->getId(), timeFrom.isNull() ? 0 : timeFrom.asMilliseconds(),
+            timeTo.isNull() ? INT64_MAX : timeTo.asMilliseconds(), MAX_DCI_DATA_RECORDS);
+      if (attributes == nullptr)
+      {
+         json_decref(response);
+         context->setErrorResponse("Database failure");
+         return 500;
+      }
+      json_object_set_new(response, "sampleAttributes", attributes);
+   }
+
    json_t *values = json_array();
    json_object_set_new(response, "values", values);
 

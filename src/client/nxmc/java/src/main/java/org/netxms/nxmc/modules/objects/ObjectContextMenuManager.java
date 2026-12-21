@@ -57,6 +57,7 @@ import org.netxms.client.objects.DashboardGroup;
 import org.netxms.client.objects.DashboardRoot;
 import org.netxms.client.objects.DataCollectionContainer;
 import org.netxms.client.objects.DataCollectionTarget;
+import org.netxms.client.objects.Facility;
 import org.netxms.client.objects.Interface;
 import org.netxms.client.objects.LoadingObject;
 import org.netxms.client.objects.Node;
@@ -93,6 +94,10 @@ import org.netxms.nxmc.modules.dashboards.ImportDashboardAction;
 import org.netxms.nxmc.modules.filemanager.FileDownloadHelper;
 import org.netxms.nxmc.modules.filemanager.UploadFileToAgent;
 import org.netxms.nxmc.modules.filemanager.views.AgentLogViewer;
+import org.netxms.nxmc.modules.kpi.KpiDisplay;
+import org.netxms.nxmc.modules.kpi.actions.ComputeMissingKpiDaysAction;
+import org.netxms.nxmc.modules.kpi.actions.RecomputeKpiDaysAction;
+import org.netxms.nxmc.modules.kpi.actions.ResyncKpiDcisAction;
 import org.netxms.nxmc.modules.networkmaps.views.IPTopologyMapView;
 import org.netxms.nxmc.modules.networkmaps.views.InternalTopologyMapView;
 import org.netxms.nxmc.modules.networkmaps.views.L2TopologyMapView;
@@ -208,6 +213,9 @@ public class ObjectContextMenuManager extends MenuManager
    private ObjectAction<?> actionUploadFileToAgent;
    private ObjectAction<?> actionSetInterfacePeer;
    private ObjectAction<?> actionClearInterfacePeer;
+   private ObjectAction<?> actionRecomputeKpiDays;
+   private ObjectAction<?> actionComputeMissingKpiDays;
+   private ObjectAction<?> actionResyncKpiDcis;
    private Action actionExpandAllChildren;
    private List<ObjectAction<?>> actionContributions = new ArrayList<>();
 
@@ -651,6 +659,9 @@ public class ObjectContextMenuManager extends MenuManager
       actionSetInterfacePeer = new SetInterfacePeerInformation(viewPlacement, selectionProvider);
       actionClearInterfacePeer = new ClearInterfacePeerInformation(viewPlacement, selectionProvider);
       actionUploadFileToAgent = new UploadFileToAgent(viewPlacement, selectionProvider);
+      actionRecomputeKpiDays = new RecomputeKpiDaysAction(viewPlacement, selectionProvider);
+      actionComputeMissingKpiDays = new ComputeMissingKpiDaysAction(viewPlacement, selectionProvider);
+      actionResyncKpiDcis = new ResyncKpiDcisAction(viewPlacement, selectionProvider);
 
       NXCSession session = Registry.getSession();
       ServiceLoader<ObjectActionDescriptor> actionLoader = ServiceLoader.load(ObjectActionDescriptor.class, getClass().getClassLoader());
@@ -923,6 +934,18 @@ public class ObjectContextMenuManager extends MenuManager
       if (actionCreateInterfaceDCI.isValidForSelection(selection))
       {
          add(actionCreateInterfaceDCI);
+      }
+
+      if (object instanceof Facility)
+      {
+         boolean canManageKpi = KpiDisplay.canManageKpi(object);
+         MenuManager kpiMenu = new MenuManager(i18n.tr("Energy &KPI"));
+         for(ObjectAction<?> a : new ObjectAction<?>[] { actionRecomputeKpiDays, actionComputeMissingKpiDays, actionResyncKpiDcis })
+         {
+            a.setEnabled(canManageKpi);
+            kpiMenu.add(a);
+         }
+         add(kpiMenu);
       }
 
       add(new Separator());

@@ -211,6 +211,50 @@ bool NXCORE_EXPORTABLE ReadAttributedSamples(const DCItem& dci, Timestamp from, 
 }
 
 /**
+ * Read attributes of samples of given DCI that have non-default attributes (quality other than MEASURED, bounds,
+ * completeness or method) within given time range (milliseconds, inclusive), oldest first, as JSON array. At most
+ * given number of samples is returned. Returns nullptr on database failure.
+ */
+json_t NXCORE_EXPORTABLE *ReadSampleAttributesAsJson(uint32_t dciId, int64_t from, int64_t to, uint32_t maxSamples)
+{
+   json_t *samples = nullptr;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb,
+      L"SELECT sample_timestamp,quality,flags,lower_bound,upper_bound,completeness,method_id "
+      L"FROM dci_sample_attributes WHERE item_id=? AND sample_timestamp>=? AND sample_timestamp<=? ORDER BY sample_timestamp");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, dciId);
+      DBBind(hStmt, 2, DB_SQLTYPE_BIGINT, from);
+      DBBind(hStmt, 3, DB_SQLTYPE_BIGINT, to);
+      DB_UNBUFFERED_RESULT hResult = DBSelectPreparedUnbuffered(hStmt);
+      if (hResult != nullptr)
+      {
+         samples = json_array();
+         uint32_t count = 0;
+         while(DBFetch(hResult) && (count < maxSamples))
+         {
+            json_t *sample = json_object();
+            json_object_set_new(sample, "timestamp", json_time_string_ms(DBGetFieldInt64(hResult, 0)));
+            json_object_set_new(sample, "quality", json_string_w(SampleQualityName(static_cast<SampleQuality>(DBGetFieldLong(hResult, 1)))));
+            bool bounded = (DBGetFieldULong(hResult, 2) & SAMPLE_ATTR_FLAG_BOUNDED) != 0;
+            json_object_set_new(sample, "lower", bounded ? json_real(DBGetFieldDouble(hResult, 3)) : json_null());
+            json_object_set_new(sample, "upper", bounded ? json_real(DBGetFieldDouble(hResult, 4)) : json_null());
+            json_object_set_new(sample, "completeness", json_real(DBGetFieldDouble(hResult, 5)));
+            uint32_t methodId = DBGetFieldULong(hResult, 6);
+            json_object_set_new(sample, "methodId", (methodId != 0) ? json_integer(methodId) : json_null());
+            json_array_append_new(samples, sample);
+            count++;
+         }
+         DBFreeResult(hResult);
+      }
+      DBFreeStatement(hStmt);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return samples;
+}
+
+/**
  * Format predicate that excludes idata rows whose value in given column (idata_value or raw_value)
  * cannot be cast to a number.
  * A numeric DCI may still have empty-string rows (e.g. failed collections), and strict

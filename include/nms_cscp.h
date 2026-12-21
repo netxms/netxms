@@ -808,6 +808,22 @@ __PACK_END__
 #define CMD_GET_KPI_DAILY_RECORDS         0x0258
 #define CMD_DERIVE_KPI_WINDOW             0x0259
 #define CMD_GET_KPI_GAP_MAP               0x025A
+#define CMD_GET_KPI_CONFIGURATION         0x025B
+#define CMD_SET_KPI_PROFILE_RECORD        0x025C
+#define CMD_DELETE_KPI_PROFILE_RECORD     0x025D
+#define CMD_SET_KPI_DECLARATION           0x025E
+#define CMD_MODIFY_KPI_PROXY              0x025F
+#define CMD_COMPUTE_KPI_DAYS              0x0260
+#define CMD_RECOMPUTE_KPI_DAYS            0x0261
+#define CMD_RESYNC_KPI_DCIS               0x0262
+#define CMD_GET_KPI_LEDGER                0x0263
+#define CMD_ADD_KPI_LEDGER_ENTRY          0x0264
+#define CMD_SUPERSEDE_KPI_LEDGER_ENTRY    0x0265
+#define CMD_GET_KPI_LEDGER_QUALIFICATION  0x0266
+#define CMD_GET_KPI_SNAPSHOTS             0x0267
+#define CMD_GET_KPI_SNAPSHOT              0x0268
+#define CMD_FREEZE_KPI_SNAPSHOT           0x0269
+#define CMD_GET_DCI_SAMPLE_ATTRIBUTES     0x026A
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101

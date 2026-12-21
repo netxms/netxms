@@ -178,3 +178,143 @@ void TestKpiCatalog()
 
    EndTest();
 }
+
+/**
+ * Parse JSON request text
+ */
+static json_t *Request(const char *text)
+{
+   json_t *json = json_loads(text, 0, nullptr);
+   AssertNotNull(json);
+   return json;
+}
+
+/**
+ * Test KPI configuration requests (JSON parsers, specific reasons of rejected requests, configuration document)
+ */
+void TestKpiConfigurationRequests()
+{
+   StartTest(L"KPI configuration requests - metering profile");
+   shared_ptr<Facility> facility = make_shared<Facility>(L"kpi-config-facility");
+   NetObjInsert(facility, true, false);
+   shared_ptr<Facility> otherFacility = make_shared<Facility>(L"kpi-config-other-facility");
+   NetObjInsert(otherFacility, true, false);
+   KpiTestSession session(1, L"admin");
+   StringBuffer errorText;
+
+   json_t *request = Request("{\"state\":\"METERED\",\"expectedBindings\":0}");
+   AssertEquals(SetKpiProfileRecordFromJson(*facility, L"eed.eit", request, &session, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Metered slot requires expected number of bindings");
+   json_decref(request);
+
+   request = Request("{\"state\":\"METERED\",\"expectedBindings\":2,\"summingLevel\":{\"class\":\"Node\"}}");
+   AssertEquals(SetKpiProfileRecordFromJson(*facility, L"eed.eit", request, &session, &errorText), RCC_INVALID_ARGUMENT);
+   AssertTrue(errorText.startsWith(L"Invalid summing level"));
+   json_decref(request);
+
+   request = Request("{\"state\":\"BROKEN\"}");
+   AssertEquals(SetKpiProfileRecordFromJson(*facility, L"eed.eit", request, &session, &errorText), RCC_INVALID_ARGUMENT);
+   AssertTrue(errorText.startsWith(L"Invalid or missing slot state"));
+   json_decref(request);
+
+   request = Request("{\"state\":\"ABSENT\"}");
+   AssertEquals(SetKpiProfileRecordFromJson(*facility, L"eed.nuc_os", request, &session, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Slot is not configurable (unknown, deferred or retired slot)");
+   json_decref(request);
+
+   request = Request("{\"slot\":\"ignored\",\"state\":\"metered\",\"expectedBindings\":2,\"summingLevel\":{\"class\":\"PowerDomain\",\"domainType\":\"PDU\"},\"comments\":\"two PDUs\"}");
+   AssertEquals(SetKpiProfileRecordFromJson(*facility, L"eed.eit", request, &session, &errorText), RCC_SUCCESS);
+   json_decref(request);
+
+   std::vector<MeteringProfileRecord> profile;
+   AssertTrue(LoadMeteringProfile(facility->getId(), &profile));
+   AssertEquals(static_cast<int>(profile.size()), 1);
+   AssertEquals(profile[0].slotTag, L"eed.eit");
+   AssertEquals(profile[0].expectedBindings, 2);
+   AssertEquals(profile[0].summingClass, OBJECT_POWERDOMAIN);
+   AssertEquals(profile[0].summingDomainType, static_cast<int32_t>(POWER_DOMAIN_PDU));
+   AssertEquals(profile[0].comments, L"two PDUs");
+
+   // Serialized record is accepted back
+   json_t *json = MeteringProfileRecordToJson(profile[0]);
+   MeteringProfileRecord parsed;
+   AssertEquals(MeteringProfileRecordFromJson(json, L"eed.eit", &parsed, &errorText), RCC_SUCCESS);
+   AssertEquals(parsed.summingDomainType, profile[0].summingDomainType);
+   json_decref(json);
+
+   AssertEquals(DeleteMeteringProfileRecord(*facility, L"eed.win", &session, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Facility has no metering profile record for the slot");
+   EndTest();
+
+   StartTest(L"KPI configuration requests - declarations");
+   request = Request("{\"key\":\"dcType\",\"effectiveFrom\":\"2026-01-01\",\"value\":\"colocation\"}");
+   AssertEquals(SetKpiDeclarationFromJson(*facility, request, &session, &errorText), RCC_SUCCESS);
+   json_decref(request);
+   request = Request("{\"key\":\"noSuchKey\",\"value\":\"x\"}");
+   AssertEquals(SetKpiDeclarationFromJson(*facility, request, &session, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Unknown declaration key");
+   json_decref(request);
+   request = Request("{\"key\":\"wasteHeatReuseReady\",\"value\":\"maybe\"}");
+   AssertEquals(SetKpiDeclarationFromJson(*facility, request, &session, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Declared value does not match format of the key");
+   json_decref(request);
+   request = Request("{\"key\":\"dcType\",\"effectiveFrom\":\"20260101\",\"value\":\"x\"}");
+   AssertEquals(SetKpiDeclarationFromJson(*facility, request, &session, &errorText), RCC_INVALID_ARGUMENT);
+   json_decref(request);
+   EndTest();
+
+   StartTest(L"KPI configuration requests - proxy declarations");
+   uint32_t id, newId;
+   request = Request("{\"slot\":\"eed.win\",\"kind\":\"ADD\",\"dailyQuantity\":12.5,\"validFrom\":\"2026-02-01\",\"validTo\":null,\"justification\":\" garden tap \"}");
+   AssertEquals(AddKpiProxyFromJson(*facility, request, &session, &id, &errorText), RCC_SUCCESS);
+   json_decref(request);
+
+   request = Request("{\"slot\":\"eed.win\",\"kind\":\"DEDUCT\",\"dailyQuantity\":1,\"validFrom\":\"2026-02-01\",\"justification\":\"x\"}");
+   AssertEquals(AddKpiProxyFromJson(*facility, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Deduction is allowed only for slot that is metered in metering profile");
+   json_decref(request);
+
+   request = Request("{\"slot\":\"eed.win\",\"kind\":\"ADD\",\"dailyQuantity\":\"many\",\"validFrom\":\"2026-02-01\",\"justification\":\"x\"}");
+   AssertEquals(AddKpiProxyFromJson(*facility, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Daily quantity is missing or is not a number");
+   json_decref(request);
+
+   request = Request("{\"dailyQuantity\":14,\"validFrom\":\"2026-02-01\",\"justification\":\"measured\"}");
+   AssertEquals(SupersedeKpiProxyFromJson(*otherFacility, id, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Facility has no proxy declaration with given ID");
+   AssertEquals(SupersedeKpiProxyFromJson(*facility, id, request, &session, &newId, &errorText), RCC_SUCCESS);
+   AssertEquals(SupersedeKpiProxyFromJson(*facility, id, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Proxy declaration is already superseded");
+   json_decref(request);
+
+   request = Request("{\"lastDay\":\"2026-06-30\"}");
+   uint32_t endedId;
+   AssertEquals(EndKpiProxyFromJson(*facility, newId, request, &session, &endedId, &errorText), RCC_SUCCESS);
+   json_decref(request);
+
+   json_t *document = nullptr;
+   AssertEquals(GetKpiConfigurationDocument(*facility, &document), RCC_SUCCESS);
+   AssertEquals(json_array_size(json_object_get(document, "profile")), static_cast<size_t>(1));
+   json_t *declarations = json_object_get(document, "declarations");
+   AssertEquals(json_array_size(declarations), static_cast<size_t>(1));
+   AssertEquals(json_string_value(json_object_get(json_array_get(declarations, 0), "effectiveFrom")), "2026-01-01");
+   AssertTrue(json_is_false(json_object_get(json_array_get(declarations, 0), "frozen")));
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_array_get(declarations, 0), "createdBy"))), 1u);
+   json_t *proxies = json_object_get(document, "proxies");
+   AssertEquals(json_array_size(proxies), static_cast<size_t>(3));
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_array_get(proxies, 0), "supersededBy"))), newId);
+   AssertEquals(json_string_value(json_object_get(json_array_get(proxies, 0), "justification")), "garden tap");
+   AssertEquals(json_string_value(json_object_get(json_array_get(proxies, 2), "validTo")), "2026-06-30");
+   AssertTrue(json_is_null(json_object_get(json_array_get(proxies, 2), "supersededBy")));
+   json_decref(document);
+   EndTest();
+
+   StartTest(L"KPI configuration requests - computation");
+   document = nullptr;
+   AssertEquals(StartKpiComputation(facility, 20260101, 20260131, &session, &document, &errorText), RCC_INCOMPATIBLE_OPERATION);
+   AssertEquals(errorText.cstr(), L"KPI engine does not process the facility (ENGINE_DISABLED)");
+   AssertNull(document);
+   AssertEquals(StartKpiRecomputation(facility, 20260101, 20260131, L"  ", &session, &document, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Reason is mandatory");
+   EndTest();
+}

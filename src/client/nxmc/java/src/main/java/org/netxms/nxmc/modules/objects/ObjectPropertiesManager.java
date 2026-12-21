@@ -33,6 +33,8 @@ import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.businessservice.propertypages.DCIAutoBind;
 import org.netxms.nxmc.modules.businessservice.propertypages.InstanceDiscovery;
 import org.netxms.nxmc.modules.businessservice.propertypages.ObjectAutoBind;
+import org.netxms.nxmc.modules.kpi.propertypages.KpiDeclarations;
+import org.netxms.nxmc.modules.kpi.propertypages.KpiMeteringProfile;
 import org.netxms.nxmc.modules.objects.propertypages.AccessControl;
 import org.netxms.nxmc.modules.objects.propertypages.Agent;
 import org.netxms.nxmc.modules.objects.propertypages.AutoApply;
@@ -157,6 +159,8 @@ public class ObjectPropertiesManager
       pageClasses.add(RackProperties.class);
       pageClasses.add(RoomProperties.class);
       pageClasses.add(FacilityProperties.class);
+      pageClasses.add(KpiDeclarations.class);
+      pageClasses.add(KpiMeteringProfile.class);
       pageClasses.add(PowerDomainProperties.class);
       pageClasses.add(CoolingZoneProperties.class);
       pageClasses.add(ResponsibleUsers.class);

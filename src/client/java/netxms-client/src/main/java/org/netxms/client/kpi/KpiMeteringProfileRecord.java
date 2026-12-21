@@ -68,4 +68,29 @@ public class KpiMeteringProfileRecord
    {
       return comments;
    }
+
+   /**
+    * Default constructor for JSON deserialization
+    */
+   protected KpiMeteringProfileRecord()
+   {
+   }
+
+   /**
+    * Create new record.
+    *
+    * @param slot slot tag
+    * @param state declared state (METERED, PROXIED, ABSENT, NOT_APPLICABLE)
+    * @param expectedBindings expected number of primary bindings (0 = unspecified)
+    * @param summingLevel declared summing level or null
+    * @param comments comments
+    */
+   public KpiMeteringProfileRecord(String slot, String state, int expectedBindings, KpiLevel summingLevel, String comments)
+   {
+      this.slot = slot;
+      this.state = state;
+      this.expectedBindings = expectedBindings;
+      this.summingLevel = summingLevel;
+      this.comments = comments;
+   }
 }

@@ -390,11 +390,12 @@ static void SetProfileRecord(ServerConsole *console, const wchar_t *args)
    }
    wcsncpy(record.comments, args, length);
 
-   uint32_t rcc = SetMeteringProfileRecord(*facility, record, console->getClientSession());
+   StringBuffer errorText;
+   uint32_t rcc = SetMeteringProfileRecord(*facility, record, console->getClientSession(), &errorText);
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Metering profile record for slot %s set\n\n", record.slotTag);
    else if (rcc == RCC_INVALID_ARGUMENT)
-      ConsoleWrite(console, L"ERROR: Record is not valid (unknown slot, state not allowed for the slot, missing expected binding count for metered slot, or summing level at which the slot cannot be bound)\n\n");
+      ConsolePrintf(console, L"ERROR: %s\n\n", errorText.cstr());
    else
       ConsolePrintf(console, L"ERROR: Cannot set metering profile record (RCC %u)\n\n", rcc);
 }
@@ -480,13 +481,12 @@ static void DeclareFacilityAttribute(ServerConsole *console, const wchar_t *args
       day = GetFacilityLocalDay(*facility, time(nullptr));
    }
 
-   uint32_t rcc = SetFacilityDeclaration(*facility, key, day, value, console->getClientSession());
+   StringBuffer errorText;
+   uint32_t rcc = SetFacilityDeclaration(*facility, key, day, value, console->getClientSession(), &errorText);
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Declaration %s set to \"%s\", effective from %d\n\n", key, value.cstr(), day);
-   else if (rcc == RCC_INVALID_ARGUMENT)
-      ConsoleWrite(console, L"ERROR: Declaration is not valid (unknown key, value not accepted for the key, or invalid day)\n\n");
-   else if (rcc == RCC_INCOMPATIBLE_OPERATION)
-      ConsoleWrite(console, L"ERROR: Declaration made for this day is in effect in a reporting year that has an annual snapshot and cannot be replaced (declare new value from another day)\n\n");
+   else if ((rcc == RCC_INVALID_ARGUMENT) || (rcc == RCC_INCOMPATIBLE_OPERATION))
+      ConsolePrintf(console, L"ERROR: %s\n\n", errorText.cstr());
    else
       ConsolePrintf(console, L"ERROR: Cannot set declaration (RCC %u)\n\n", rcc);
 }
@@ -635,16 +635,35 @@ static bool ParseProxyArguments(ServerConsole *console, const wchar_t *args, dou
 /**
  * Report result of proxy declaration command
  */
-static void ReportProxyResult(ServerConsole *console, uint32_t rcc, uint32_t id, const wchar_t *invalidArgumentText)
+static void ReportProxyResult(ServerConsole *console, uint32_t rcc, uint32_t id, const StringBuffer& errorText)
 {
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Proxy declaration [%u] created\n\n", id);
    else if (rcc == RCC_INVALID_ARGUMENT)
-      ConsolePrintf(console, L"ERROR: %s\n\n", invalidArgumentText);
-   else if (rcc == RCC_INVALID_OBJECT_ID)
-      ConsoleWrite(console, L"ERROR: Facility of this declaration does not exist\n\n");
+      ConsolePrintf(console, L"ERROR: %s\n\n", errorText.cstr());
    else
       ConsolePrintf(console, L"ERROR: Cannot store proxy declaration (RCC %u)\n\n", rcc);
+}
+
+/**
+ * Find facility of proxy declaration given by ID. Reports errors to console.
+ */
+static shared_ptr<Facility> FindProxyFacility(ServerConsole *console, uint32_t id)
+{
+   ProxyDeclarationRecord record;
+   bool found;
+   if (!FindProxyDeclaration(id, &record, &found))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read proxy declaration (database failure)\n\n");
+      return shared_ptr<Facility>();
+   }
+   shared_ptr<NetObj> facility = found ? FindObjectById(record.facilityId, OBJECT_FACILITY) : shared_ptr<NetObj>();
+   if (facility == nullptr)
+   {
+      ConsolePrintf(console, L"ERROR: Proxy declaration [%u] does not exist\n\n", id);
+      return shared_ptr<Facility>();
+   }
+   return static_pointer_cast<Facility>(facility);
 }
 
 /**
@@ -678,9 +697,9 @@ static void AddProxy(ServerConsole *console, const wchar_t *args)
       return;
 
    uint32_t id = 0;
-   uint32_t rcc = AddProxyDeclaration(*facility, slotTag, kind, quantity, validFrom, validTo, justification, console->getClientSession(), &id);
-   ReportProxyResult(console, rcc, id,
-      L"Declaration is not valid (slot that feeds no component, negative quantity, invalid days, missing justification, or deduction on slot that is not metered in facility profile)");
+   StringBuffer errorText;
+   uint32_t rcc = AddProxyDeclaration(*facility, slotTag, kind, quantity, validFrom, validTo, justification, console->getClientSession(), &id, &errorText);
+   ReportProxyResult(console, rcc, id, errorText);
 }
 
 /**
@@ -698,9 +717,14 @@ static void SupersedeProxy(ServerConsole *console, const wchar_t *args)
    if (!ParseProxyArguments(console, args, &quantity, &validFrom, &validTo, &justification))
       return;
 
+   shared_ptr<Facility> facility = FindProxyFacility(console, id);
+   if (facility == nullptr)
+      return;
+
    uint32_t newId = 0;
-   uint32_t rcc = SupersedeProxyDeclaration(id, quantity, validFrom, validTo, justification, console->getClientSession(), &newId);
-   ReportProxyResult(console, rcc, newId, L"Declaration does not exist, is already superseded, or new content is not valid");
+   StringBuffer errorText;
+   uint32_t rcc = SupersedeProxyDeclaration(*facility, id, quantity, validFrom, validTo, justification, console->getClientSession(), &newId, &errorText);
+   ReportProxyResult(console, rcc, newId, errorText);
 }
 
 /**
@@ -721,9 +745,14 @@ static void EndProxy(ServerConsole *console, const wchar_t *args)
       return;
    }
 
+   shared_ptr<Facility> facility = FindProxyFacility(console, id);
+   if (facility == nullptr)
+      return;
+
    uint32_t newId = 0;
-   uint32_t rcc = EndProxyDeclaration(id, lastDay, console->getClientSession(), &newId);
-   ReportProxyResult(console, rcc, newId, L"Declaration does not exist, is already superseded, or last day is not valid (it cannot precede the first day)");
+   StringBuffer errorText;
+   uint32_t rcc = EndProxyDeclaration(*facility, id, lastDay, console->getClientSession(), &newId, &errorText);
+   ReportProxyResult(console, rcc, newId, errorText);
 }
 
 /**
@@ -1301,19 +1330,15 @@ static bool ParseLedgerEntry(ServerConsole *console, const wchar_t *args, Ledger
 /**
  * Report result of ledger command
  */
-static void ReportLedgerResult(ServerConsole *console, uint32_t rcc, uint32_t id, const wchar_t *invalidArgumentText)
+static void ReportLedgerResult(ServerConsole *console, uint32_t rcc, uint32_t id, const StringBuffer& errorText)
 {
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Ledger entry [%u] created\n\n", id);
    else if (rcc == RCC_INVALID_ARGUMENT)
-      ConsolePrintf(console, L"ERROR: %s\n\n", invalidArgumentText);
-   else if (rcc == RCC_INVALID_OBJECT_ID)
-      ConsoleWrite(console, L"ERROR: Facility of this entry does not exist\n\n");
+      ConsolePrintf(console, L"ERROR: %s\n\n", errorText.cstr());
    else
       ConsolePrintf(console, L"ERROR: Cannot store ledger entry (RCC %u)\n\n", rcc);
 }
-
-#define INVALID_LEDGER_ENTRY_TEXT L"negative quantity, invalid days, production period on entry that is not a guarantee of origin, asset on adjustment, or missing justification"
 
 /**
  * Add ledger entry: kpi ledger add <facility> <content> (see ParseLedgerEntry)
@@ -1331,8 +1356,9 @@ static void AddLedgerEntry(ServerConsole *console, const wchar_t *args)
       return;
 
    uint32_t id = 0;
-   uint32_t rcc = AddKpiLedgerEntry(*facility, entry, console->getClientSession(), &id);
-   ReportLedgerResult(console, rcc, id, L"Entry is not valid (" INVALID_LEDGER_ENTRY_TEXT L")");
+   StringBuffer errorText;
+   uint32_t rcc = AddKpiLedgerEntry(*facility, entry, console->getClientSession(), &id, &errorText);
+   ReportLedgerResult(console, rcc, id, errorText);
 }
 
 /**
@@ -1344,13 +1370,28 @@ static void SupersedeLedgerEntry(ServerConsole *console, const wchar_t *args)
    args = ExtractWord(args, buffer);
    uint32_t id = wcstoul(buffer, nullptr, 0);
 
+   LedgerEntry current;
+   bool found;
+   if (!FindKpiLedgerEntry(id, &current, &found))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read ledger entry (database failure)\n\n");
+      return;
+   }
+   shared_ptr<NetObj> facility = found ? FindObjectById(current.facilityId, OBJECT_FACILITY) : shared_ptr<NetObj>();
+   if (facility == nullptr)
+   {
+      ConsolePrintf(console, L"ERROR: Ledger entry [%u] does not exist\n\n", id);
+      return;
+   }
+
    LedgerEntry entry;
    if (!ParseLedgerEntry(console, args, &entry))
       return;
 
    uint32_t newId = 0;
-   uint32_t rcc = SupersedeKpiLedgerEntry(id, entry, console->getClientSession(), &newId);
-   ReportLedgerResult(console, rcc, newId, L"Entry does not exist, is already superseded, or new content is not valid (" INVALID_LEDGER_ENTRY_TEXT L")");
+   StringBuffer errorText;
+   uint32_t rcc = SupersedeKpiLedgerEntry(static_cast<Facility&>(*facility), id, entry, console->getClientSession(), &newId, &errorText);
+   ReportLedgerResult(console, rcc, newId, errorText);
 }
 
 /**
@@ -1381,65 +1422,73 @@ static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
    if (args == nullptr)
       return;
 
-   wchar_t buffer[256];
-   ExtractWord(args, buffer);
-   const RegulatoryDefinitionSet *set = (buffer[0] != 0) ? FindDefinitionSet(buffer) : DefaultDefinitionSet(year);
-   if (set == nullptr)
+   wchar_t setId[256];
+   ExtractWord(args, setId);
+   json_t *document;
+   uint32_t rcc = QualifyKpiLedger(*facility, year, setId, &document);
+   if (rcc == RCC_INVALID_ARGUMENT)
    {
-      ConsolePrintf(console, L"ERROR: Definition set \"%s\" does not exist\n\n", buffer);
+      ConsolePrintf(console, L"ERROR: Definition set \"%s\" does not exist\n\n", setId);
       return;
    }
-
-   int32_t lastDay = year * 10000 + 1231;
-   int32_t start;
-   if (!GetKpiWindowStart(*facility, year * 10000 + 101, lastDay, &start))
-   {
-      ConsoleWrite(console, L"ERROR: Cannot read facility declarations from database\n\n");
-      return;
-   }
-   if (start == 0)
-   {
-      ConsolePrintf(console, L"Facility %s [%u] is not in operation in year %d (in design, or enters operation later)\n\n", facility->getName(), facility->getId(), year);
-      return;
-   }
-
-   LedgerTotals totals;
-   std::vector<LedgerContribution> contributions;
-   if (!ReadKpiLedgerContributions(facility->getId(), start, lastDay, *set, &totals, &contributions))
+   if (rcc != RCC_SUCCESS)
    {
       ConsoleWrite(console, L"ERROR: Cannot read ledger entries or declarations from database\n\n");
       return;
    }
 
+   int32_t dayFrom, dayTo;
+   if (!KpiDayFromJson(document, "dayFrom", &dayFrom) || !KpiDayFromJson(document, "dayTo", &dayTo))
+   {
+      ConsolePrintf(console, L"Facility %s [%u] is not in operation in year %d (in design, or enters operation later)\n\n", facility->getName(), facility->getId(), year);
+      json_decref(document);
+      return;
+   }
+
+   String set = json_object_get_string(document, "setId", L"");
+   String version = json_object_get_string(document, "setVersion", L"");
    ConsolePrintf(console, L"Qualification of ledger entries of facility %s [%u] for year %d (days %d - %d in operation) by definition set %s version %s\n\n",
-      facility->getName(), facility->getId(), year, start, lastDay, set->id(), set->version());
-   if (contributions.empty())
+      facility->getName(), facility->getId(), year, dayFrom, dayTo, set.cstr(), version.cstr());
+   json_t *contributions = json_object_get(document, "contributions");
+   if (json_array_size(contributions) == 0)
    {
       ConsoleWrite(console, L"No current ledger entries cover days of this year\n\n");
+      json_decref(document);
       return;
    }
 
    ConsoleWrite(console,
       L"ID       | Kind   | Type      | Quantity, kWh | Qualifies as | New capacity | Year, kWh     | Counted, kWh  | Remark\n"
       L"---------+--------+-----------+---------------+--------------+--------------+---------------+---------------+---------------------------\n");
-   for(const LedgerContribution& c : contributions)
+   size_t i;
+   json_t *c;
+   json_array_foreach(contributions, i, c)
    {
-      bool qualifies = (c.qualification.quantity != -1);
-      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-12s | %-12s | %-13g | %-13g | %s\n", c.entry.id, LedgerEntryKindName(c.entry.kind),
-         (c.entry.energyType == LedgerEnergyType::NUCLEAR) ? L"nuclear" : L"renewable", c.entry.quantity,
-         qualifies ? RegQuantityName(static_cast<RegQuantity>(c.qualification.quantity)) : L"-",
-         c.qualification.newCapacity ? L"yes" : L"no", c.qualification.volume, c.windowVolume,
-         (c.qualification.reason != LedgerReason::NONE) ? LedgerReasonName(c.qualification.reason) : L"");
+      json_t *entry = json_object_get(c, "entry");
+      String kind = json_object_get_string(entry, "kind", L"");
+      String type = json_object_get_string(entry, "energyType", L"");
+      String quantity = json_object_get_string(c, "quantity", L"-");
+      String reason = json_object_get_string(c, "reason", L"");
+      ConsolePrintf(console, L"%-8u | %-6s | %-9s | %-13g | %-12s | %-12s | %-13g | %-13g | %s\n", json_object_get_uint32(entry, "id", 0), kind.cstr(),
+         !wcscmp(type, L"NUCLEAR") ? L"nuclear" : L"renewable", json_real_value(json_object_get(entry, "quantity")),
+         quantity.cstr(), json_is_true(json_object_get(c, "newCapacity")) ? L"yes" : L"no", json_real_value(json_object_get(c, "volume")),
+         json_real_value(json_object_get(c, "windowVolume")), wcscmp(reason, L"NONE") ? reason.cstr() : L"");
    }
 
+   json_t *volumes = json_object_get(document, "volumes");
    wchar_t value[32], nc[32];
    ConsoleWrite(console, L"\nQualifying volumes counted for days in operation, kWh (of them from new capacity):\n");
-   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ERES_PPA", FormatNumber(totals.eresPpa, value), FormatNumber(totals.eresPpaNc, nc));
-   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ERES_GOO", FormatNumber(totals.eresGoo, value), FormatNumber(totals.eresGooNc, nc));
-   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ENUC_PPA", FormatNumber(totals.enucPpa, value), FormatNumber(totals.enucPpaNc, nc));
-   ConsolePrintf(console, L"   %-12s %s (%s)\n", L"ENUC_GOO", FormatNumber(totals.enucGoo, value), FormatNumber(totals.enucGooNc, nc));
-   ConsolePrintf(console, L"   %-12s %s\n", L"ERES_OS adj.", FormatNumber(totals.osAdjRes, value));
-   ConsolePrintf(console, L"   %-12s %s\n\n", L"ENUC_OS adj.", FormatNumber(totals.osAdjNuc, value));
+   static const char *quantities[] = { "ERES_PPA", "ERES_GOO", "ENUC_PPA", "ENUC_GOO" };
+   for(const char *q : quantities)
+   {
+      char ncKey[32];
+      snprintf(ncKey, sizeof(ncKey), "%s_NC", q);
+      ConsolePrintf(console, L"   %-12hs %s (%s)\n", q, FormatNumber(json_real_value(json_object_get(volumes, q)), value),
+         FormatNumber(json_real_value(json_object_get(volumes, ncKey)), nc));
+   }
+   ConsolePrintf(console, L"   %-12s %s\n", L"ERES_OS adj.", FormatNumber(json_real_value(json_object_get(volumes, "ERES_OS_ADJ")), value));
+   ConsolePrintf(console, L"   %-12s %s\n\n", L"ENUC_OS adj.", FormatNumber(json_real_value(json_object_get(volumes, "ENUC_OS_ADJ")), value));
+   json_decref(document);
 }
 
 /**
@@ -1553,27 +1602,14 @@ static void FreezeSnapshot(ServerConsole *console, const wchar_t *args)
    }
 
    uint32_t id = 0;
-   uint32_t rcc = FreezeKpiSnapshot(*facility, year, reason, console->getClientSession(), &id);
+   StringBuffer errorText;
+   uint32_t rcc = FreezeKpiSnapshot(*facility, year, reason, console->getClientSession(), &id, &errorText);
    if (rcc == RCC_SUCCESS)
-   {
       ConsolePrintf(console, L"Snapshot [%u] frozen\n\n", id);
-   }
-   else if (rcc == RCC_INCOMPATIBLE_OPERATION)
-   {
-      KpiSnapshotStatus status;
-      if (GetKpiSnapshotStatus(*facility, year, &status) && (status.firstUnsettledDay != 0))
-         ConsolePrintf(console, L"ERROR: Year cannot be frozen: day %d has no settled records\n\n", status.firstUnsettledDay);
-      else
-         ConsoleWrite(console, L"ERROR: Year cannot be frozen: facility is in design or not in operation in that year\n\n");
-   }
-   else if (rcc == RCC_INVALID_ARGUMENT)
-   {
-      ConsoleWrite(console, L"ERROR: Reason is required to supersede existing snapshot (at most 1023 characters)\n\n");
-   }
+   else if ((rcc == RCC_INCOMPATIBLE_OPERATION) || (rcc == RCC_INVALID_ARGUMENT))
+      ConsolePrintf(console, L"ERROR: %s\n\n", errorText.cstr());
    else
-   {
       ConsolePrintf(console, L"ERROR: Cannot freeze snapshot (RCC %u)\n\n", rcc);
-   }
 }
 
 /**

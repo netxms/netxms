@@ -6858,6 +6858,79 @@ NXSL_METHOD_DEFINITION(Facility, createSensor)
 }
 
 /**
+ * Create NXSL value from KPI document (JsonObject or JsonArray, takes ownership of the document); null if document is null
+ */
+static NXSL_Value *KpiDocumentToNXSL(NXSL_VM *vm, json_t *document)
+{
+   if (document == nullptr)
+      return vm->createValue();
+   return vm->createValue(vm->createObject(json_is_array(document) ? static_cast<NXSL_Class*>(&g_nxslJsonArrayClass) : static_cast<NXSL_Class*>(&g_nxslJsonObjectClass), document));
+}
+
+/**
+ * Get window of facility-local days from method arguments ("YYYY-MM-DD" strings). Returns NXSL error code or 0.
+ * Window that is not valid gives *valid set to false.
+ */
+static int GetKpiWindowArguments(const Facility& facility, NXSL_Value **argv, int32_t *dayFrom, int32_t *dayTo, bool *valid)
+{
+   if (!argv[0]->isString() || !argv[1]->isString())
+      return NXSL_ERR_NOT_STRING;
+   char from[16], to[16];
+   wchar_to_utf8(argv[0]->getValueAsCString(), -1, from, sizeof(from) - 1);
+   from[sizeof(from) - 1] = 0;
+   wchar_to_utf8(argv[1]->getValueAsCString(), -1, to, sizeof(to) - 1);
+   to[sizeof(to) - 1] = 0;
+   *valid = (GetKpiDayRange(facility, from, to, dayFrom, dayTo) == RCC_SUCCESS);
+   return 0;
+}
+
+/**
+ * Facility::deriveKpi(from, to, [definitionSet]) method - derive KPI for window of facility-local days ("YYYY-MM-DD")
+ * from stored daily records and energy attribute ledger. Returns JsonObject of the same form as WebAPI window, or null
+ * if window is not valid, facility is in design or not in operation in the window, or data cannot be read.
+ */
+NXSL_METHOD_DEFINITION(Facility, deriveKpi)
+{
+   if ((argc < 2) || (argc > 3))
+      return NXSL_ERR_INVALID_ARGUMENT_COUNT;
+   if ((argc == 3) && !argv[2]->isString())
+      return NXSL_ERR_NOT_STRING;
+
+   const Facility& facility = *static_cast<shared_ptr<Facility>*>(object->getData())->get();
+   int32_t dayFrom, dayTo;
+   bool valid;
+   int rc = GetKpiWindowArguments(facility, argv, &dayFrom, &dayTo, &valid);
+   if (rc != 0)
+      return rc;
+
+   json_t *document = nullptr;
+   if (valid)
+      DeriveKpiWindowDocument(facility, dayFrom, dayTo, (argc == 3) ? argv[2]->getValueAsCString() : L"", &document);
+   *result = KpiDocumentToNXSL(vm, document);
+   return 0;
+}
+
+/**
+ * Facility::kpiRecords(from, to) method - daily KPI records of facility-local days ("YYYY-MM-DD") with diagnostics.
+ * Returns JsonArray with one element per day that has records, or null if window is not valid or data cannot be read.
+ */
+NXSL_METHOD_DEFINITION(Facility, kpiRecords)
+{
+   const Facility& facility = *static_cast<shared_ptr<Facility>*>(object->getData())->get();
+   int32_t dayFrom, dayTo;
+   bool valid;
+   int rc = GetKpiWindowArguments(facility, argv, &dayFrom, &dayTo, &valid);
+   if (rc != 0)
+      return rc;
+
+   json_t *document = nullptr;
+   if (valid)
+      GetKpiDailyRecordsDocument(facility, dayFrom, dayTo, true, &document);
+   *result = KpiDocumentToNXSL(vm, document);
+   return 0;
+}
+
+/**
  * Facility::setAutoBindMode() method
  */
 NXSL_METHOD_DEFINITION(Facility, setAutoBindMode)
@@ -6887,6 +6960,8 @@ NXSL_FacilityClass::NXSL_FacilityClass() : NXSL_DCTargetClass()
    NXSL_REGISTER_METHOD(Facility, createRack, -1);
    NXSL_REGISTER_METHOD(Facility, createRoom, -1);
    NXSL_REGISTER_METHOD(Facility, createSensor, -1);
+   NXSL_REGISTER_METHOD(Facility, deriveKpi, -1);
+   NXSL_REGISTER_METHOD(Facility, kpiRecords, 2);
    NXSL_REGISTER_METHOD(Facility, setAutoBindMode, 2);
    NXSL_REGISTER_METHOD(Facility, setAutoBindScript, 1);
 }
@@ -6905,6 +6980,12 @@ NXSL_Value *NXSL_FacilityClass::getAttr(NXSL_Object *object, const NXSL_Identifi
    if (NXSL_COMPARE_ATTRIBUTE_NAME("isEngineEnabled"))
    {
       value = vm->createValue(facility->isEngineEnabled());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("kpiStatus"))
+   {
+      json_t *document = nullptr;
+      GetKpiStatusDocument(*facility, &document);
+      value = KpiDocumentToNXSL(vm, document);
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("providerId"))
    {

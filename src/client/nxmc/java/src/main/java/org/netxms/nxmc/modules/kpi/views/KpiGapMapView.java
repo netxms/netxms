@@ -465,15 +465,7 @@ public class KpiGapMapView extends AbstractKpiView
          level = s.getProfile().getSummingLevel();
       if (level == null)
          return "";
-      StringBuilder sb = new StringBuilder();
-      if (level.getObjectClass() != null)
-         sb.append(level.getObjectClass());
-      if (level.getDomainType() != null)
-      {
-         if (sb.length() > 0)
-            sb.append(" / ");
-         sb.append(level.getDomainType());
-      }
+      StringBuilder sb = new StringBuilder(KpiDisplay.formatLevel(level));
       if ((s.getEffective() != null) && !s.getEffective().isSummingLevelDeclared())
          sb.append(i18n.tr(" (default)"));
       return sb.toString();

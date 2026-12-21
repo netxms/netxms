@@ -457,12 +457,20 @@ static bool InsertSnapshot(KpiSnapshotInfo *s, const char *content)
  * Returns RCC and ID of the new snapshot; RCC_INCOMPATIBLE_OPERATION if the year cannot be frozen,
  * RCC_INVALID_ARGUMENT if year is not valid or reason is missing or too long.
  */
-uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, const GenericClientSession *session, uint32_t *id)
+uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText)
 {
    StringBuffer trimmedReason((reason != nullptr) ? reason : L"");
    trimmedReason.trim();
-   if ((year < 1900) || (year > 9999) || (trimmedReason.length() > 1023))
+   if ((year < 1900) || (year > 9999))
+   {
+      SetKpiErrorText(errorText, L"Invalid reporting year");
       return RCC_INVALID_ARGUMENT;
+   }
+   if (trimmedReason.length() > 1023)
+   {
+      SetKpiErrorText(errorText, L"Reason is too long (at most 1023 characters)");
+      return RCC_INVALID_ARGUMENT;
+   }
 
    // Year is not read in the middle of computation, versions are allocated one at a time, and declarations
    // cannot be replaced until the snapshot is stored
@@ -475,6 +483,13 @@ uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t
       return RCC_DB_FAILURE;
    if (unsettledDay != 0)
    {
+      if (errorText != nullptr)
+      {
+         if (unsettledDay > 0)
+            errorText->appendFormattedString(L"Year cannot be frozen: day %04d-%02d-%02d has no settled records", unsettledDay / 10000, (unsettledDay / 100) % 100, unsettledDay % 100);
+         else
+            *errorText = L"Year cannot be frozen: facility is in design or not in operation in that year";
+      }
       nxlog_debug_tag(DEBUG_TAG, 5, L"Facility %s [%u]: year %d cannot be frozen (%s %d)", facility.getName(), facility.getId(), year,
          (unsettledDay > 0) ? L"first unsettled day is" : L"facility is not in operation, code", unsettledDay);
       return RCC_INCOMPATIBLE_OPERATION;
@@ -482,7 +497,10 @@ uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t
 
    const KpiSnapshotInfo *previous = FindLatestSnapshot(snapshots, year);
    if ((previous != nullptr) && trimmedReason.isEmpty())
+   {
+      SetKpiErrorText(errorText, L"Reason is required to supersede existing snapshot");
       return RCC_INVALID_ARGUMENT;
+   }
 
    const RegulatoryDefinitionSet *set = DefaultDefinitionSet(year);
    KpiWindow window;

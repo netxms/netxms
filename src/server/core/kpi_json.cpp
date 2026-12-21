@@ -552,3 +552,189 @@ json_t *KpiSnapshotInfoToJson(const KpiSnapshotInfo& s)
    json_object_set_new(json, "reason", json_string_w(s.reason));
    return json;
 }
+
+/**
+ * Set reason of invalid request to given buffer (if not null) and return RCC_INVALID_ARGUMENT
+ */
+static inline uint32_t InvalidKpiRequest(StringBuffer *errorText, const wchar_t *text)
+{
+   SetKpiErrorText(errorText, text);
+   return RCC_INVALID_ARGUMENT;
+}
+
+/**
+ * Get summing level (object class and power domain type) from JSON description created by KpiLevelToJson. Null or
+ * missing level means unspecified level. Returns false if level is not valid.
+ */
+static bool KpiLevelFromJson(json_t *level, int32_t *objectClass, int32_t *domainType)
+{
+   *objectClass = 0;
+   *domainType = -1;
+   if ((level == nullptr) || json_is_null(level))
+      return true;
+   if (!json_is_object(level))
+      return false;
+
+   const char *className = json_object_get_string_utf8(level, "class", "");
+   int c = NetObj::getObjectClassByNameA(className);
+   if (SlotBindingClassBit(c) == 0)
+      return false;
+   *objectClass = c;
+
+   json_t *type = json_object_get(level, "domainType");
+   if ((type == nullptr) || json_is_null(type))
+      return true;
+   PowerDomainType t;
+   if ((c != OBJECT_POWERDOMAIN) || !json_is_string(type) || !PowerDomainTypeFromName(json_string_value(type), &t))
+      return false;
+   *domainType = t;
+   return true;
+}
+
+/**
+ * Create metering profile record for given slot from JSON document of the same form as created by
+ * MeteringProfileRecordToJson (slot element is ignored). Content is validated when the record is stored.
+ * Returns RCC_INVALID_ARGUMENT with reason in errorText if document cannot be parsed.
+ */
+uint32_t MeteringProfileRecordFromJson(json_t *json, const wchar_t *slotTag, MeteringProfileRecord *r, StringBuffer *errorText)
+{
+   memset(r, 0, sizeof(MeteringProfileRecord));
+   r->summingDomainType = -1;
+   wcslcpy(r->slotTag, slotTag, MAX_DCI_TAG_LENGTH);
+
+   if (!json_is_object(json))
+      return InvalidKpiRequest(errorText, L"Request must be a JSON object");
+
+   static const char *states[] = { "METERED", "PROXIED", "ABSENT", "NOT_APPLICABLE" };
+   const char *state = json_object_get_string_utf8(json, "state", "");
+   int i;
+   for(i = 0; i < 4; i++)
+      if (!stricmp(state, states[i]))
+         break;
+   if (i == 4)
+      return InvalidKpiRequest(errorText, L"Invalid or missing slot state (expected METERED, PROXIED, ABSENT, or NOT_APPLICABLE)");
+   r->state = static_cast<SlotState>(i);
+
+   if (!json_object_update_integer(json, "expectedBindings", &r->expectedBindings))
+      return InvalidKpiRequest(errorText, L"Expected number of bindings must be an integer");
+
+   if (!KpiLevelFromJson(json_object_get(json, "summingLevel"), &r->summingClass, &r->summingDomainType))
+      return InvalidKpiRequest(errorText, L"Invalid summing level (expected object with class Facility, PowerDomain, CoolingZone, or Rack and optional power domain type)");
+
+   json_t *comments = json_object_get(json, "comments");
+   if ((comments != nullptr) && !json_is_null(comments))
+   {
+      if (!json_is_string(comments) || (strlen(json_string_value(comments)) > 255 * 4))
+         return InvalidKpiRequest(errorText, L"Comments must be a string of at most 255 characters");
+      String text = json_object_get_string(json, "comments", L"");
+      if (text.length() > 255)
+         return InvalidKpiRequest(errorText, L"Comments must be a string of at most 255 characters");
+      wcslcpy(r->comments, text, 256);
+   }
+   return RCC_SUCCESS;
+}
+
+/**
+ * Create proxy declaration record from JSON document of the same form as created by ProxyDeclarationToJson (ID,
+ * creation and supersede elements are ignored; slot and kind are not required when record supersedes another one).
+ * Content is validated when the record is stored. Returns RCC_INVALID_ARGUMENT with reason in errorText if document
+ * cannot be parsed.
+ */
+uint32_t ProxyDeclarationFromJson(json_t *json, ProxyDeclarationRecord *r, StringBuffer *errorText)
+{
+   memset(r, 0, sizeof(ProxyDeclarationRecord));
+   if (!json_is_object(json))
+      return InvalidKpiRequest(errorText, L"Request must be a JSON object");
+
+   String slot = json_object_get_string(json, "slot", L"");
+   wcslcpy(r->slotTag, slot, MAX_DCI_TAG_LENGTH);
+
+   const char *kind = json_object_get_string_utf8(json, "kind", "");
+   if (!stricmp(kind, "ADD"))
+      r->kind = ProxyKind::ADD;
+   else if (!stricmp(kind, "DEDUCT"))
+      r->kind = ProxyKind::DEDUCT;
+   else if (*kind != 0)
+      return InvalidKpiRequest(errorText, L"Invalid proxy kind (expected ADD or DEDUCT)");
+
+   json_t *quantity = json_object_get(json, "dailyQuantity");
+   if (!json_is_number(quantity))
+      return InvalidKpiRequest(errorText, L"Daily quantity is missing or is not a number");
+   r->dailyQuantity = json_number_value(quantity);
+
+   if (!KpiDayFromJson(json, "validFrom", &r->validFrom))
+      return InvalidKpiRequest(errorText, L"First day is missing or is not a valid day (YYYY-MM-DD)");
+   json_t *validTo = json_object_get(json, "validTo");
+   if ((validTo != nullptr) && !json_is_null(validTo) && !KpiDayFromJson(json, "validTo", &r->validTo))
+      return InvalidKpiRequest(errorText, L"Last day is not a valid day (YYYY-MM-DD)");
+
+   String justification = json_object_get_string(json, "justification", L"");
+   if (justification.length() > 1023)
+      return InvalidKpiRequest(errorText, L"Justification is too long (at most 1023 characters)");
+   wcslcpy(r->justification, justification, 1024);
+   return RCC_SUCCESS;
+}
+
+/**
+ * Get optional facility-local day from JSON object (null or missing element gives 0). Returns false if element is
+ * present and is not a valid day.
+ */
+static bool OptionalKpiDayFromJson(json_t *json, const char *key, int32_t *day)
+{
+   *day = 0;
+   json_t *element = json_object_get(json, key);
+   return (element == nullptr) || json_is_null(element) || KpiDayFromJson(json, key, day);
+}
+
+/**
+ * Create energy attribute ledger entry from JSON document of the same form as created by LedgerEntryToJson (ID,
+ * creation and supersede elements are ignored). Content is validated when the entry is stored. Returns
+ * RCC_INVALID_ARGUMENT with reason in errorText if document cannot be parsed.
+ */
+uint32_t LedgerEntryFromJson(json_t *json, LedgerEntry *e, StringBuffer *errorText)
+{
+   memset(e, 0, sizeof(LedgerEntry));
+   if (!json_is_object(json))
+      return InvalidKpiRequest(errorText, L"Request must be a JSON object");
+
+   const char *kind = json_object_get_string_utf8(json, "kind", "");
+   if (!stricmp(kind, "PPA"))
+      e->kind = LedgerEntryKind::PPA;
+   else if (!stricmp(kind, "GOO"))
+      e->kind = LedgerEntryKind::GOO;
+   else if (!stricmp(kind, "OS_ADJ"))
+      e->kind = LedgerEntryKind::OS_ADJ;
+   else
+      return InvalidKpiRequest(errorText, L"Invalid or missing entry kind (expected PPA, GOO, or OS_ADJ)");
+
+   const char *energyType = json_object_get_string_utf8(json, "energyType", "");
+   if (!stricmp(energyType, "RENEWABLE"))
+      e->energyType = LedgerEnergyType::RENEWABLE;
+   else if (!stricmp(energyType, "NUCLEAR"))
+      e->energyType = LedgerEnergyType::NUCLEAR;
+   else
+      return InvalidKpiRequest(errorText, L"Invalid or missing energy type (expected RENEWABLE or NUCLEAR)");
+
+   json_t *quantity = json_object_get(json, "quantity");
+   if (!json_is_number(quantity))
+      return InvalidKpiRequest(errorText, L"Quantity is missing or is not a number");
+   e->quantity = json_number_value(quantity);
+
+   if (!KpiDayFromJson(json, "periodFrom", &e->periodFrom) || !KpiDayFromJson(json, "periodTo", &e->periodTo))
+      return InvalidKpiRequest(errorText, L"Covered period is missing or is not valid (days as YYYY-MM-DD)");
+   if (!OptionalKpiDayFromJson(json, "assetCommissioned", &e->assetCommissioned))
+      return InvalidKpiRequest(errorText, L"Commissioning day of production asset is not a valid day (YYYY-MM-DD)");
+   if (!OptionalKpiDayFromJson(json, "productionFrom", &e->productionFrom) || !OptionalKpiDayFromJson(json, "productionTo", &e->productionTo))
+      return InvalidKpiRequest(errorText, L"Production period is not valid (days as YYYY-MM-DD)");
+
+   String externalRef = json_object_get_string(json, "externalRef", L"");
+   if (externalRef.length() > 127)
+      return InvalidKpiRequest(errorText, L"External reference is too long (at most 127 characters)");
+   wcslcpy(e->externalRef, externalRef, 128);
+
+   String justification = json_object_get_string(json, "justification", L"");
+   if (justification.length() > 1023)
+      return InvalidKpiRequest(errorText, L"Justification is too long (at most 1023 characters)");
+   wcslcpy(e->justification, justification, 1024);
+   return RCC_SUCCESS;
+}

@@ -58,6 +58,7 @@ import org.netxms.client.datacollection.ChartDciConfig;
 import org.netxms.client.datacollection.HistoricalDataReceiver;
 import org.netxms.client.datacollection.DataSeries;
 import org.netxms.client.datacollection.GraphDefinition;
+import org.netxms.client.datacollection.SampleAttributes;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.xml.XMLTools;
 import org.netxms.nxmc.Memento;
@@ -554,11 +555,37 @@ public class HistoricalGraphView extends ViewWithContext implements ChartConfigu
                   session.getCollectedData(item.nodeId, item.dciId, timeFrom, timeTo, HistoricalDataType.PROCESSED,
                         requestedTier, function, 0, receiver);
                }
+               if (!loadCancelled)
+                  loadSampleAttributes(index, item);
             }
             else
             {
                session.getCollectedTableData(item.nodeId, item.dciId, item.instance, item.column, timeFrom, timeTo, 0, receiver);
             }
+         }
+
+         /**
+          * Load attributes (quality, bounds) of DCI samples for the same time range. Failure is logged and does not
+          * affect display of the history itself.
+          */
+         private void loadSampleAttributes(final int index, final ChartDciConfig item)
+         {
+            List<SampleAttributes> attributes;
+            try
+            {
+               attributes = session.getDciSampleAttributes(item.nodeId, item.dciId, timeFrom, timeTo);
+            }
+            catch(Exception e)
+            {
+               logger.warn("Cannot get sample attributes for DCI [" + item.dciId + "]", e);
+               attributes = null;
+            }
+            final List<SampleAttributes> result = attributes;
+            runInUIThread(() -> {
+               if (!((Widget)chart).isDisposed())
+                  chart.setSampleAttributes(index, result);
+            });
+            scheduleChartRefresh();
          }
 
          /**

@@ -2378,11 +2378,29 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_BACNET_GET_DEVICE_OBJECTS:
          getBACnetDeviceObjects(*request);
          break;
+      case CMD_GET_DCI_SAMPLE_ATTRIBUTES:
+         getDciSampleAttributes(*request);
+         break;
       case CMD_GET_KPI_CATALOG:
       case CMD_GET_KPI_STATUS:
       case CMD_GET_KPI_DAILY_RECORDS:
       case CMD_DERIVE_KPI_WINDOW:
       case CMD_GET_KPI_GAP_MAP:
+      case CMD_GET_KPI_CONFIGURATION:
+      case CMD_SET_KPI_PROFILE_RECORD:
+      case CMD_DELETE_KPI_PROFILE_RECORD:
+      case CMD_SET_KPI_DECLARATION:
+      case CMD_MODIFY_KPI_PROXY:
+      case CMD_COMPUTE_KPI_DAYS:
+      case CMD_RECOMPUTE_KPI_DAYS:
+      case CMD_RESYNC_KPI_DCIS:
+      case CMD_GET_KPI_LEDGER:
+      case CMD_ADD_KPI_LEDGER_ENTRY:
+      case CMD_SUPERSEDE_KPI_LEDGER_ENTRY:
+      case CMD_GET_KPI_LEDGER_QUALIFICATION:
+      case CMD_GET_KPI_SNAPSHOTS:
+      case CMD_GET_KPI_SNAPSHOT:
+      case CMD_FREEZE_KPI_SNAPSHOT:
          processKpiRequest(*request);
          break;
       case CMD_GET_INTERFACE_TRAFFIC_DCIS:
@@ -6538,6 +6556,45 @@ read_from_db:
 	}
 	DBConnectionPoolReleaseConnection(hdb);
 	return success;
+}
+
+/**
+ * Get attributes of samples of a DCI that have non-default attributes (quality, bounds, completeness, method) within
+ * time range given in milliseconds. Samples are sent as JSON array in field VID_JSON_DOCUMENT.
+ */
+void ClientSession::getDciSampleAttributes(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+
+   uint32_t dciId = request.getFieldAsUInt32(VID_DCI_ID);
+   shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
+   if (object == nullptr)
+   {
+      response.setField(VID_RCC, RCC_INVALID_OBJECT_ID);
+   }
+   else if (!object->checkAccessRights(m_userId, OBJECT_ACCESS_READ) && !checkDelegatedDciAccess(*object, request.getFieldAsUInt32(VID_DELEGATE_OBJECT_ID), dciId))
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+   }
+   else if (!object->isDataCollectionTarget() || (static_cast<DataCollectionTarget&>(*object).getDCObjectById(dciId, 0) == nullptr))
+   {
+      response.setField(VID_RCC, RCC_INVALID_DCI_ID);
+   }
+   else
+   {
+      json_t *samples = ReadSampleAttributesAsJson(dciId, request.getFieldAsInt64(VID_TIME_FROM), request.getFieldAsInt64(VID_TIME_TO), 100000);
+      if (samples != nullptr)
+      {
+         response.setField(VID_RCC, RCC_SUCCESS);
+         response.setField(VID_JSON_DOCUMENT, samples);
+         json_decref(samples);
+      }
+      else
+      {
+         response.setField(VID_RCC, RCC_DB_FAILURE);
+      }
+   }
+   sendMessage(response);
 }
 
 /**

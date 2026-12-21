@@ -32,6 +32,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -56,7 +57,6 @@ import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -159,6 +159,7 @@ import org.netxms.client.datacollection.PerfTabDci;
 import org.netxms.client.datacollection.RetentionPolicy;
 import org.netxms.client.datacollection.ReconciliationStatus;
 import org.netxms.client.datacollection.RemoteChangeListener;
+import org.netxms.client.datacollection.SampleAttributes;
 import org.netxms.client.datacollection.SimpleDciValue;
 import org.netxms.client.datacollection.Threshold;
 import org.netxms.client.datacollection.ThresholdStateChange;
@@ -188,10 +189,20 @@ import org.netxms.client.events.IncidentActivity;
 import org.netxms.client.events.IncidentSummary;
 import org.netxms.client.events.SyslogRecord;
 import org.netxms.client.kpi.KpiCatalog;
+import org.netxms.client.kpi.KpiComputationResult;
+import org.netxms.client.kpi.KpiConfiguration;
 import org.netxms.client.kpi.KpiDailyRecord;
 import org.netxms.client.kpi.KpiEngineStatus;
 import org.netxms.client.kpi.KpiGapMap;
 import org.netxms.client.kpi.KpiJson;
+import org.netxms.client.kpi.KpiLedgerEntry;
+import org.netxms.client.kpi.KpiLedgerQualification;
+import org.netxms.client.kpi.KpiMeteringProfileRecord;
+import org.netxms.client.kpi.KpiProxyDeclaration;
+import org.netxms.client.kpi.KpiRequestException;
+import org.netxms.client.kpi.KpiSnapshot;
+import org.netxms.client.kpi.KpiSnapshotInfo;
+import org.netxms.client.kpi.KpiSnapshots;
 import org.netxms.client.kpi.KpiWindow;
 import org.netxms.client.log.Log;
 import org.netxms.client.maps.MapDCIInstance;
@@ -302,6 +313,7 @@ import org.netxms.client.users.User;
 import org.netxms.client.users.UserGroup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import com.jcraft.jzlib.Deflater;
 import com.jcraft.jzlib.JZlib;
@@ -11739,12 +11751,22 @@ public class NXCSession
     * @param type type of response document
     * @return parsed response document or null if response has no document
     * @throws IOException  if socket I/O error occurs
-    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (KpiRequestException with server's reason for rejected request)
     */
    private <T> T executeKpiRequest(NXCPMessage msg, Type type) throws IOException, NXCException
    {
       sendMessage(msg);
-      final NXCPMessage response = waitForRCC(msg.getMessageId());
+      final NXCPMessage response;
+      try
+      {
+         response = waitForRCC(msg.getMessageId());
+      }
+      catch(NXCException e)
+      {
+         if ((e.getAdditionalInfo() != null) && !e.getAdditionalInfo().isEmpty())
+            throw new KpiRequestException(e.getErrorCode(), e.getAdditionalInfo());
+         throw e;
+      }
       return KpiJson.fromJson(response.getFieldAsString(NXCPCodes.VID_JSON_DOCUMENT), type);
    }
 
@@ -11760,25 +11782,6 @@ public class NXCSession
       return executeKpiRequest(newMessage(NXCPCodes.CMD_GET_KPI_CATALOG), KpiCatalog.class);
    }
 
-   /**
-    * Create KPI request for given facility with parameters.
-    *
-    * @param code command code
-    * @param facilityId facility object ID
-    * @param parameters request parameters (null values are omitted)
-    * @return request message
-    */
-   private NXCPMessage newKpiRequest(int code, long facilityId, Map<String, Object> parameters)
-   {
-      NXCPMessage msg = newMessage(code);
-      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, facilityId);
-      if (parameters != null)
-      {
-         parameters.values().removeIf(Objects::isNull);
-         msg.setField(NXCPCodes.VID_JSON_DOCUMENT, KpiJson.getGson().toJson(parameters));
-      }
-      return msg;
-   }
 
    /**
     * Create parameters of KPI request for window of facility-local days.
@@ -11857,6 +11860,357 @@ public class NXCSession
    public KpiGapMap getKpiGapMap(long facilityId, LocalDate from, LocalDate to) throws IOException, NXCException
    {
       return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_GAP_MAP, facilityId, kpiWindowParameters(from, to)), KpiGapMap.class);
+   }
+
+   /**
+    * Get KPI configuration of facility: metering profile, declarations and proxy declarations with history.
+    *
+    * @param facilityId facility object ID
+    * @return KPI configuration
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiConfiguration getKpiConfiguration(long facilityId) throws IOException, NXCException
+   {
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_CONFIGURATION, facilityId, null), KpiConfiguration.class);
+   }
+
+   /**
+    * Create KPI request for given facility. Parameters are sent as JSON document (null values are omitted).
+    *
+    * @param code command code
+    * @param facilityId facility object ID
+    * @param parameters request parameters (object serialized to JSON) or null
+    * @return request message
+    */
+   private NXCPMessage newKpiRequest(int code, long facilityId, Object parameters)
+   {
+      NXCPMessage msg = newMessage(code);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, facilityId);
+      if (parameters != null)
+         msg.setField(NXCPCodes.VID_JSON_DOCUMENT, KpiJson.getGson().toJson(parameters));
+      return msg;
+   }
+
+   /**
+    * Set (create or replace) metering profile record of a slot. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param record metering profile record
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected record)
+    */
+   public void setKpiMeteringProfileRecord(long facilityId, KpiMeteringProfileRecord record) throws IOException, NXCException
+   {
+      executeKpiRequest(newKpiRequest(NXCPCodes.CMD_SET_KPI_PROFILE_RECORD, facilityId, record), Object.class);
+   }
+
+   /**
+    * Delete metering profile record of a slot. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param slot slot tag
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void deleteKpiMeteringProfileRecord(long facilityId, String slot) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = new HashMap<>();
+      parameters.put("slot", slot);
+      executeKpiRequest(newKpiRequest(NXCPCodes.CMD_DELETE_KPI_PROFILE_RECORD, facilityId, parameters), Object.class);
+   }
+
+   /**
+    * Declare value of facility attribute effective from given facility-local day. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param key declaration key
+    * @param effectiveFrom first day the value is in effect or null for current facility-local day
+    * @param value declared value
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected declaration)
+    */
+   public void setKpiDeclaration(long facilityId, String key, LocalDate effectiveFrom, String value) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = new HashMap<>();
+      parameters.put("key", key);
+      parameters.put("effectiveFrom", (effectiveFrom != null) ? KpiJson.formatDay(effectiveFrom) : null);
+      parameters.put("value", value);
+      executeKpiRequest(newKpiRequest(NXCPCodes.CMD_SET_KPI_DECLARATION, facilityId, parameters), Object.class);
+   }
+
+   /**
+    * Modify proxy declaration of facility.
+    *
+    * @param facilityId facility object ID
+    * @param action action (add, supersede, end)
+    * @param id ID of current declaration (supersede and end)
+    * @param declaration declaration content (add and supersede) or null
+    * @param lastDay last day (end) or null
+    * @return ID of created declaration
+    */
+   private long modifyKpiProxy(long facilityId, String action, long id, KpiProxyDeclaration declaration, LocalDate lastDay) throws IOException, NXCException
+   {
+      JsonObject parameters = (declaration != null) ? KpiJson.getGson().toJsonTree(declaration).getAsJsonObject() : new JsonObject();
+      parameters.addProperty("action", action);
+      parameters.addProperty("id", id);
+      if (lastDay != null)
+         parameters.addProperty("lastDay", KpiJson.formatDay(lastDay));
+      JsonObject response = executeKpiRequest(newKpiRequest(NXCPCodes.CMD_MODIFY_KPI_PROXY, facilityId, parameters), JsonObject.class);
+      return response.get("id").getAsLong();
+   }
+
+   /**
+    * Add proxy declaration to facility. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param declaration new declaration (ID and creation data are ignored)
+    * @return ID of new declaration
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected declaration)
+    */
+   public long addKpiProxyDeclaration(long facilityId, KpiProxyDeclaration declaration) throws IOException, NXCException
+   {
+      return modifyKpiProxy(facilityId, "add", 0, declaration, null);
+   }
+
+   /**
+    * Supersede current proxy declaration of facility with new quantity, days and justification (slot and kind are kept).
+    * Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param id ID of current declaration
+    * @param dailyQuantity quantity in canonical unit of the slot per 24 hours
+    * @param validFrom first day in force
+    * @param validTo last day in force or null for open declaration
+    * @param justification justification
+    * @return ID of new declaration
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected declaration)
+    */
+   public long supersedeKpiProxyDeclaration(long facilityId, long id, double dailyQuantity, LocalDate validFrom, LocalDate validTo, String justification) throws IOException, NXCException
+   {
+      return modifyKpiProxy(facilityId, "supersede", id, new KpiProxyDeclaration(null, null, dailyQuantity, validFrom, validTo, justification), null);
+   }
+
+   /**
+    * End current proxy declaration of facility on given day. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param id ID of current declaration
+    * @param lastDay last day in force
+    * @return ID of new declaration (copy of ended one with given last day)
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public long endKpiProxyDeclaration(long facilityId, long id, LocalDate lastDay) throws IOException, NXCException
+   {
+      return modifyKpiProxy(facilityId, "end", id, null, lastDay);
+   }
+
+   /**
+    * Compute days of facility that have no daily records. Windows longer than 31 days are processed by background task.
+    * Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param from first day
+    * @param to last day
+    * @return result with ID of background task or number of computed days
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiComputationResult computeKpiDays(long facilityId, LocalDate from, LocalDate to) throws IOException, NXCException
+   {
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_COMPUTE_KPI_DAYS, facilityId, kpiWindowParameters(from, to)), KpiComputationResult.class);
+   }
+
+   /**
+    * Recompute every computable day of given window, provisional and settled. Windows longer than 31 days are processed by
+    * background task. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param from first day
+    * @param to last day
+    * @param reason reason (mandatory, recorded in audit log)
+    * @return result with ID of background task
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiComputationResult recomputeKpiDays(long facilityId, LocalDate from, LocalDate to, String reason) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = kpiWindowParameters(from, to);
+      parameters.put("reason", reason);
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_RECOMPUTE_KPI_DAYS, facilityId, parameters), KpiComputationResult.class);
+   }
+
+   /**
+    * Rebuild DCIs mirroring daily KPI records of facility. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void resyncKpiDcis(long facilityId) throws IOException, NXCException
+   {
+      executeKpiRequest(newKpiRequest(NXCPCodes.CMD_RESYNC_KPI_DCIS, facilityId, null), Object.class);
+   }
+
+   /**
+    * Get energy attribute ledger of facility: every entry (current and superseded) with covered period overlapping given
+    * range of reporting years.
+    *
+    * @param facilityId facility object ID
+    * @param yearFrom first reporting year or 0 for no limit
+    * @param yearTo last reporting year or 0 for no limit
+    * @return ledger entries ordered by ID
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<KpiLedgerEntry> getKpiLedger(long facilityId, int yearFrom, int yearTo) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = new HashMap<>();
+      parameters.put("yearFrom", yearFrom);
+      parameters.put("yearTo", yearTo);
+      JsonObject document = executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_LEDGER, facilityId, parameters), JsonObject.class);
+      return KpiJson.getGson().fromJson(document.get("entries"), new TypeToken<List<KpiLedgerEntry>>(){}.getType());
+   }
+
+   /**
+    * Add entry to energy attribute ledger of facility. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param entry new entry (ID and creation data are ignored)
+    * @return ID of new entry
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected entry)
+    */
+   public long addKpiLedgerEntry(long facilityId, KpiLedgerEntry entry) throws IOException, NXCException
+   {
+      JsonObject response = executeKpiRequest(newKpiRequest(NXCPCodes.CMD_ADD_KPI_LEDGER_ENTRY, facilityId, entry), JsonObject.class);
+      return response.get("id").getAsLong();
+   }
+
+   /**
+    * Supersede current energy attribute ledger entry of facility (correction, or withdrawal with quantity 0). Requires
+    * KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param id ID of current entry
+    * @param entry new content (ID and creation data are ignored)
+    * @return ID of new entry
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected entry)
+    */
+   public long supersedeKpiLedgerEntry(long facilityId, long id, KpiLedgerEntry entry) throws IOException, NXCException
+   {
+      JsonObject parameters = KpiJson.getGson().toJsonTree(entry).getAsJsonObject();
+      parameters.addProperty("id", id);
+      JsonObject response = executeKpiRequest(newKpiRequest(NXCPCodes.CMD_SUPERSEDE_KPI_LEDGER_ENTRY, facilityId, parameters), JsonObject.class);
+      return response.get("id").getAsLong();
+   }
+
+   /**
+    * Qualify current energy attribute ledger entries of facility for reporting year.
+    *
+    * @param facilityId facility object ID
+    * @param year reporting year
+    * @param definitionSet ID of regulatory definition set or null for the set in force for the year
+    * @return qualification of entries and qualifying volumes
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiLedgerQualification getKpiLedgerQualification(long facilityId, int year, String definitionSet) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = new HashMap<>();
+      parameters.put("year", year);
+      parameters.put("definitionSet", definitionSet);
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_LEDGER_QUALIFICATION, facilityId, parameters), KpiLedgerQualification.class);
+   }
+
+   /**
+    * Get annual snapshots of facility: headers of every version and state of each reporting year.
+    *
+    * @param facilityId facility object ID
+    * @return annual snapshots
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiSnapshots getKpiSnapshots(long facilityId) throws IOException, NXCException
+   {
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_SNAPSHOTS, facilityId, null), KpiSnapshots.class);
+   }
+
+   /**
+    * Get annual snapshot of facility with its content exactly as frozen.
+    *
+    * @param facilityId facility object ID
+    * @param snapshotId snapshot ID
+    * @return snapshot
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiSnapshot getKpiSnapshot(long facilityId, long snapshotId) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = new HashMap<>();
+      parameters.put("id", snapshotId);
+      NXCPMessage msg = newKpiRequest(NXCPCodes.CMD_GET_KPI_SNAPSHOT, facilityId, parameters);
+      KpiSnapshotInfo info = executeKpiRequest(msg, KpiSnapshotInfo.class);
+      ReceivedFile file = waitForFile(msg.getMessageId(), 120000);
+      if (file.isFailed())
+         throw new NXCException(RCC.IO_ERROR);
+      try
+      {
+         return new KpiSnapshot(info, Files.readAllBytes(file.getFile().toPath()));
+      }
+      finally
+      {
+         file.getFile().delete();
+      }
+   }
+
+   /**
+    * Freeze annual snapshot of reporting year. If the year already has a snapshot, new version is stored that supersedes
+    * the latest one, and reason is mandatory. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param year reporting year
+    * @param reason reason (mandatory for re-freeze)
+    * @return ID of new snapshot
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected freeze)
+    */
+   public long freezeKpiSnapshot(long facilityId, int year, String reason) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = new HashMap<>();
+      parameters.put("year", year);
+      parameters.put("reason", reason);
+      JsonObject response = executeKpiRequest(newKpiRequest(NXCPCodes.CMD_FREEZE_KPI_SNAPSHOT, facilityId, parameters), JsonObject.class);
+      return response.get("id").getAsLong();
+   }
+
+   /**
+    * Get attributes of DCI history samples that have non-default attributes (quality other than measured, bounds,
+    * completeness or computation method), for example samples written by the KPI engine. Samples without stored
+    * attributes are measured ones.
+    *
+    * @param objectId DCI owner object ID
+    * @param dciId DCI ID
+    * @param from start of time range
+    * @param to end of time range
+    * @return sample attributes, oldest first
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<SampleAttributes> getDciSampleAttributes(long objectId, long dciId, Date from, Date to) throws IOException, NXCException
+   {
+      NXCPMessage msg = newMessage(NXCPCodes.CMD_GET_DCI_SAMPLE_ATTRIBUTES);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, objectId);
+      msg.setFieldUInt32(NXCPCodes.VID_DCI_ID, dciId);
+      msg.setFieldInt64(NXCPCodes.VID_TIME_FROM, from.getTime());
+      msg.setFieldInt64(NXCPCodes.VID_TIME_TO, to.getTime());
+      sendMessage(msg);
+      NXCPMessage response = waitForRCC(msg.getMessageId());
+      return KpiJson.fromJson(response.getFieldAsString(NXCPCodes.VID_JSON_DOCUMENT), new TypeToken<List<SampleAttributes>>(){}.getType());
    }
 
    /**

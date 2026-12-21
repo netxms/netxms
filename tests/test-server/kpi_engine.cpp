@@ -411,7 +411,7 @@ void TestKpiEngine()
 
    // Superseded proxy changes provisional days only
    uint32_t newProxyId;
-   AssertEquals(SupersedeProxyDeclaration(proxyId, 48, 20260326, 0, L"Corrected estimate", nullptr, &newProxyId), RCC_SUCCESS);
+   AssertEquals(SupersedeProxyDeclaration(*facility, proxyId, 48, 20260326, 0, L"Corrected estimate", nullptr, &newProxyId), RCC_SUCCESS);
    RunKpiEngineCycle(now);
    AssertRecord(id, 20260327, EnergyComponent::EIT, 168, SampleQuality::PROXY, KpiDayState::SETTLED);
    AssertRecord(id, 20260328, EnergyComponent::EIT, 192, SampleQuality::PROXY, KpiDayState::PROVISIONAL);
@@ -534,6 +534,28 @@ void TestKpiEngine()
    AssertTrue(json_is_object(json_object_get(binding, "samples")));
    json_decref(document);
    AssertEquals(GetKpiGapMapDocument(*facility, 20990101, 20990102, 0, &document), RCC_INVALID_ARGUMENT);   // in the future
+   EndTest();
+
+   StartTest(L"KPI engine - NXSL access");
+   NXSL_CompilationDiagnostic diag;
+   NXSL_VM *vm = NXSLCompileAndCreateVM(
+      L"s = $object.kpiStatus;\n"
+      L"r = $object.kpiRecords(\"2026-03-28\", \"2026-03-29\");\n"
+      L"w = $object.deriveKpi(\"2026-03-28\", \"2026-03-29\");\n"
+      L"invalid = $object.deriveKpi(\"2026-03-29\", \"2026-03-28\");\n"
+      L"return s.providerId .. \"|\" .. s.lastSettledDay .. \"|\" .. r.size .. \"|\" .. r.get(0).components.EIT.quality .. \"|\" .. w.setId .. \"|\" ..\n"
+      L"   ((abs(w.kpis.PUE.value - 1.25) < 0.01) ? \"ok\" : \"bad\") .. \"|\" .. ((invalid == null) ? \"null\" : \"value\") .. \"|\" .. $object.deriveKpi(\"2026-03-28\", \"2026-03-29\", \"EED-2026\").setVersion;",
+      new NXSL_ServerEnv(), &diag);
+   if (vm == nullptr)
+      WriteToTerminalEx(L"\n   Compilation error: %s\n", diag.errorText.cstr());
+   AssertNotNull(vm);
+   SetupServerScriptVM(vm, facility, shared_ptr<DCObjectInfo>());
+   bool success = vm->run();
+   if (!success)
+      WriteToTerminalEx(L"\n   Script error: %s\n", vm->getErrorText());
+   AssertTrue(success);
+   AssertEquals(vm->getResult()->getValueAsCString(), L"kpidirect|2026-03-27|2|PROXY|EED-2026|ok|null|1");
+   delete vm;
    EndTest();
 
    StartTest(L"KPI engine - gap map for user without access to bound objects");

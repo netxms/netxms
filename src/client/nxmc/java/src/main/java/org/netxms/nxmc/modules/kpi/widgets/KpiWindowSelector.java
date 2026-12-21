@@ -29,6 +29,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.DateTime;
 import org.eclipse.swt.widgets.Label;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.kpi.KpiDisplay;
 import org.xnap.commons.i18n.I18n;
 
 /**
@@ -109,13 +110,13 @@ public class KpiWindowSelector extends Composite
       label = new Label(customArea, SWT.NONE);
       label.setText(i18n.tr("From:"));
       dateFrom = new DateTime(customArea, SWT.DATE | SWT.DROP_DOWN | SWT.BORDER);
-      setDate(dateFrom, firstDay);
+      KpiDisplay.setDate(dateFrom, firstDay);
       dateFrom.addSelectionListener(dateListener);
 
       label = new Label(customArea, SWT.NONE);
       label.setText(i18n.tr("To:"));
       dateTo = new DateTime(customArea, SWT.DATE | SWT.DROP_DOWN | SWT.BORDER);
-      setDate(dateTo, yesterday);
+      KpiDisplay.setDate(dateTo, yesterday);
       dateTo.addSelectionListener(dateListener);
    }
 
@@ -141,28 +142,6 @@ public class KpiWindowSelector extends Composite
    }
 
    /**
-    * Set date of date selector.
-    *
-    * @param control date selector
-    * @param date date to set
-    */
-   private static void setDate(DateTime control, LocalDate date)
-   {
-      control.setDate(date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth());
-   }
-
-   /**
-    * Get date from date selector.
-    *
-    * @param control date selector
-    * @return selected date
-    */
-   private static LocalDate getDate(DateTime control)
-   {
-      return LocalDate.of(control.getYear(), control.getMonth() + 1, control.getDay());
-   }
-
-   /**
     * Check if selected window is valid (first day not after last day).
     *
     * @return true if selected window is valid
@@ -171,7 +150,7 @@ public class KpiWindowSelector extends Composite
    {
       if (modeSelector.getSelectionIndex() != MODE_CUSTOM)
          return true;
-      return !getDate(dateFrom).isAfter(getDate(dateTo));
+      return !KpiDisplay.getDate(dateFrom).isAfter(KpiDisplay.getDate(dateTo));
    }
 
    /**
@@ -188,7 +167,7 @@ public class KpiWindowSelector extends Composite
          case MODE_LAST_12_MONTHS:
             return LocalDate.now().minusDays(1).minusYears(1).plusDays(1);
          case MODE_CUSTOM:
-            return getDate(dateFrom);
+            return KpiDisplay.getDate(dateFrom);
          default:
             return null;
       }
@@ -208,7 +187,7 @@ public class KpiWindowSelector extends Composite
          case MODE_LAST_12_MONTHS:
             return LocalDate.now().minusDays(1);
          case MODE_CUSTOM:
-            return getDate(dateTo);
+            return KpiDisplay.getDate(dateTo);
          default:
             return null;
       }

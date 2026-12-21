@@ -152,4 +152,48 @@ public class KpiLedgerEntry
    {
       return supersededBy;
    }
+
+   /**
+    * Default constructor for JSON deserialization
+    */
+   protected KpiLedgerEntry()
+   {
+   }
+
+   /**
+    * Create new entry for adding to ledger or superseding existing entry.
+    *
+    * @param kind kind (PPA, GOO, OS_ADJ)
+    * @param energyType type of energy (RENEWABLE, NUCLEAR)
+    * @param quantity quantity in kWh
+    * @param periodFrom first day covered
+    * @param periodTo last day covered
+    * @param assetCommissioned commissioning day of production asset or null
+    * @param productionFrom first day of production period (guarantee of origin) or null
+    * @param productionTo last day of production period (guarantee of origin) or null
+    * @param externalRef certificate or contract number
+    * @param justification justification
+    */
+   public KpiLedgerEntry(String kind, String energyType, double quantity, LocalDate periodFrom, LocalDate periodTo, LocalDate assetCommissioned,
+         LocalDate productionFrom, LocalDate productionTo, String externalRef, String justification)
+   {
+      this.kind = kind;
+      this.energyType = energyType;
+      this.quantity = quantity;
+      this.periodFrom = periodFrom;
+      this.periodTo = periodTo;
+      this.assetCommissioned = assetCommissioned;
+      this.productionFrom = productionFrom;
+      this.productionTo = productionTo;
+      this.externalRef = externalRef;
+      this.justification = justification;
+   }
+
+   /**
+    * @return true if entry is current (not superseded)
+    */
+   public boolean isCurrent()
+   {
+      return supersededBy == null;
+   }
 }

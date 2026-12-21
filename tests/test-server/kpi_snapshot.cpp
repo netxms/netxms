@@ -241,7 +241,7 @@ void TestKpiSnapshots()
    // Proxy declaration of the year superseded after days were settled, and declaration of another year
    uint32_t proxyId = 0, newProxyId = 0, otherProxyId = 0;
    AssertEquals(AddProxyDeclaration(*facility, L"eed.eit", ProxyKind::ADD, 5, 20241201, 20241231, L"estimate", nullptr, &proxyId), RCC_SUCCESS);
-   AssertEquals(SupersedeProxyDeclaration(proxyId, 6, 20241201, 20241231, L"corrected estimate", nullptr, &newProxyId), RCC_SUCCESS);
+   AssertEquals(SupersedeProxyDeclaration(*facility, proxyId, 6, 20241201, 20241231, L"corrected estimate", nullptr, &newProxyId), RCC_SUCCESS);
    AssertEquals(AddProxyDeclaration(*facility, L"eed.eit", ProxyKind::ADD, 5, 20230101, 20231231, L"old", nullptr, &otherProxyId), RCC_SUCCESS);
 
    AssertTrue(SettleKpiDay(facilityId, 20241215));
@@ -459,7 +459,7 @@ void TestKpiSnapshots()
    entry.quantity = 7320;
    wcscpy(entry.justification, L"final invoice");
    uint32_t newEntryId = 0;
-   AssertEquals(SupersedeKpiLedgerEntry(entryId, entry, nullptr, &newEntryId), RCC_SUCCESS);
+   AssertEquals(SupersedeKpiLedgerEntry(*facility, entryId, entry, nullptr, &newEntryId), RCC_SUCCESS);
 
    // Automatic freeze never supersedes, stored snapshot is not changed
    FreezeDueKpiSnapshots();
@@ -516,6 +516,91 @@ void TestKpiSnapshots()
    json_decref(json);
 
    AssertFalse(ReadKpiSnapshot(id2 + 1000, &info, &content));
+   EndTest();
+
+   StartTest(L"KPI snapshots - documents for clients");
+   json_t *document;
+   AssertEquals(GetKpiSnapshotsDocument(*facility, &document), RCC_SUCCESS);
+   json_t *headers = json_object_get(document, "snapshots");
+   AssertEquals(json_array_size(headers), static_cast<size_t>(2));
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_array_get(headers, 1), "supersedes"))), id1);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_array_get(headers, 1), "frozenBy"))), 1u);
+   json_t *years = json_object_get(document, "years");
+   bool found = false;
+   for(size_t i = 0; i < json_array_size(years); i++)
+   {
+      json_t *y = json_array_get(years, i);
+      if (json_integer_value(json_object_get(y, "year")) == 2024)
+      {
+         AssertEquals(json_string_value(json_object_get(y, "status")), "FROZEN");
+         AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(y, "snapshotId"))), id2);
+         found = true;
+      }
+   }
+   AssertTrue(found);
+   json_decref(document);
+
+   // Content is served exactly as stored
+   json_t *header;
+   char *served;
+   AssertEquals(GetKpiSnapshot(*facility, id2, &header, &served), RCC_SUCCESS);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(header, "version"))), 2);
+   json_decref(header);
+   char *stored = ReadContent(id2, &info);
+   AssertTrue(!strcmp(served, stored));
+   MemFree(served);
+   MemFree(stored);
+   AssertEquals(GetKpiSnapshot(*designFacility, id2, &header, &served), RCC_INVALID_ARGUMENT);   // snapshot of another facility
+
+   // Year that has a snapshot cannot be re-frozen without reason; reason is reported
+   StringBuffer errorText;
+   uint32_t id3;
+   AssertEquals(FreezeKpiSnapshot(*facility, 2024, L"", &session, &id3, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Reason is required to supersede existing snapshot");
+   AssertEquals(FreezeKpiSnapshot(*designFacility, 2024, L"x", &session, &id3, &errorText), RCC_INCOMPATIBLE_OPERATION);
+   AssertEquals(errorText.cstr(), L"Year cannot be frozen: facility is in design or not in operation in that year");
+
+   // Qualification is the same from console and API
+   AssertEquals(QualifyKpiLedger(*facility, 2024, nullptr, &document), RCC_SUCCESS);
+   AssertEquals(json_array_size(json_object_get(document, "contributions")), static_cast<size_t>(1));
+   double volume = json_real_value(json_object_get(json_object_get(document, "volumes"), "ERES_PPA"));
+   AssertTrue(volume > 0);
+   json_decref(document);
+   KpiTestConsole console(&session);
+   nx_swprintf(command, 128, L"kpi ledger qualify %u 2024", facilityId);
+   ProcessConsoleCommand(command, &console);
+   wchar_t expected[64];
+   nx_swprintf(expected, 64, L"ERES_PPA     %.6g", volume);
+   AssertEx(console.getOutput().find(expected) != String::npos, console.getOutput().cstr());
+   AssertEquals(QualifyKpiLedger(*facility, 2024, L"NO-SUCH-SET", &document), RCC_INVALID_ARGUMENT);
+
+   // Ledger entries are parsed from the form they are serialized in
+   std::vector<LedgerEntry> entries;
+   AssertTrue(LoadKpiLedgerEntries(facilityId, &entries));
+   json_t *entryJson = LedgerEntryToJson(entries[0]);
+   LedgerEntry parsed;
+   AssertEquals(LedgerEntryFromJson(entryJson, &parsed, &errorText), RCC_SUCCESS);
+   AssertEquals(parsed.periodFrom, entries[0].periodFrom);
+   AssertEquals(parsed.periodTo, entries[0].periodTo);
+   AssertEquals(parsed.assetCommissioned, entries[0].assetCommissioned);
+   AssertTrue(parsed.kind == entries[0].kind);
+   json_object_set_new(entryJson, "periodTo", json_string("2024-13-01"));
+   AssertEquals(LedgerEntryFromJson(entryJson, &parsed, &errorText), RCC_INVALID_ARGUMENT);
+   json_decref(entryJson);
+   uint32_t newId;
+   json_t *request = json_loads("{\"kind\":\"GOO\",\"energyType\":\"RENEWABLE\",\"quantity\":10,\"periodFrom\":\"2024-01-01\",\"periodTo\":\"2024-01-31\",\"justification\":\"\"}", 0, nullptr);
+   AssertEquals(AddKpiLedgerEntryFromJson(*facility, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Justification is mandatory");
+   AssertEquals(SupersedeKpiLedgerEntryFromJson(*designFacility, newEntryId, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Facility has no ledger entry with given ID");
+   json_decref(request);
+
+   AssertEquals(GetKpiLedgerDocument(*facility, 2024, 2024, &document), RCC_SUCCESS);
+   AssertEquals(json_array_size(json_object_get(document, "entries")), static_cast<size_t>(2));   // current and superseded
+   json_decref(document);
+   AssertEquals(GetKpiLedgerDocument(*facility, 2030, 0, &document), RCC_SUCCESS);
+   AssertEquals(json_array_size(json_object_get(document, "entries")), static_cast<size_t>(0));
+   json_decref(document);
    EndTest();
 
    StartTest(L"KPI snapshots - retention after facility is deleted");

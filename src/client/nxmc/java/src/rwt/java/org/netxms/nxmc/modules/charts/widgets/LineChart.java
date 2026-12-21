@@ -22,7 +22,11 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.MouseEvent;
 import org.eclipse.swt.events.MouseListener;
@@ -57,6 +61,7 @@ import org.netxms.client.datacollection.DataFormatter;
 import org.netxms.client.datacollection.DataSeries;
 import org.netxms.client.datacollection.DciDataRow;
 import org.netxms.client.datacollection.MeasurementUnit;
+import org.netxms.client.datacollection.SampleAttributes;
 import org.netxms.client.datacollection.Threshold;
 import org.netxms.client.events.EventTemplate;
 import org.netxms.nxmc.PreferenceStore;
@@ -65,6 +70,7 @@ import org.netxms.nxmc.localization.DateFormatFactory;
 import org.netxms.nxmc.modules.charts.api.ChartColor;
 import org.netxms.nxmc.modules.charts.api.ChartMarker;
 import org.netxms.nxmc.modules.charts.api.DataPoint;
+import org.netxms.nxmc.modules.charts.widgets.internal.SampleProvenance;
 import org.netxms.nxmc.modules.charts.widgets.internal.SelectionRectangle;
 import org.netxms.nxmc.resources.StatusDisplayInfo;
 import org.netxms.nxmc.resources.ThemeEngine;
@@ -104,6 +110,7 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
 
    private static final int MARKER_HIT_TOLERANCE = 4;
    private final List<ChartMarker> markers = new ArrayList<ChartMarker>();
+   private final Map<Integer, SampleProvenance> provenance = new HashMap<Integer, SampleProvenance>();
    private int lastMouseX = -1;
    private int lastMouseY = -1;
 
@@ -205,6 +212,9 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
    					String sampleInfo = formatSampleCountForTooltip(series, timestamp);
    					if (sampleInfo != null)
    					   text = text + "\n" + sampleInfo;
+   					String provenanceInfo = formatProvenanceForTooltip(series, timestamp, unit);
+   					if (provenanceInfo != null)
+   					   text = text + "\n" + provenanceInfo;
    					getPlotArea().setToolTipText(text);
    					tooltipShown = true;
 				   }
@@ -271,6 +281,21 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
 
       setZoomEnabled(parent.getConfiguration().isZoomEnabled());
 
+      // Sample quality and uncertainty bands are drawn behind everything else.
+      ((IPlotArea)plotArea).addCustomPaintListener(new ICustomPaintListener() {
+         @Override
+         public void paintControl(PaintEvent e)
+         {
+            paintSampleProvenance(e, xAxis, yAxis);
+         }
+
+         @Override
+         public boolean drawBehindSeries()
+         {
+            return true;
+         }
+      });
+
 		((IPlotArea)plotArea).addCustomPaintListener(new ICustomPaintListener() {
 			@Override
 			public void paintControl(PaintEvent e)
@@ -291,6 +316,21 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
          public void paintControl(PaintEvent e)
          {
             paintPercentile(e, yAxis);
+         }
+
+         @Override
+         public boolean drawBehindSeries()
+         {
+            return false;
+         }
+      });
+
+      // Caption naming sample qualities and uncertainty band is drawn on top of the series.
+      ((IPlotArea)plotArea).addCustomPaintListener(new ICustomPaintListener() {
+         @Override
+         public void paintControl(PaintEvent e)
+         {
+            paintSampleProvenanceCaption(e);
          }
 
          @Override
@@ -494,6 +534,88 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
 		xTick.setFormat(format);
       xTick.setDayStepFormat(DateFormatFactory.getDateFormat());
 	}
+
+   /**
+    * Paint sample quality bands and uncertainty bands of DCIs with sample attributes.
+    */
+   private void paintSampleProvenance(PaintEvent e, IAxis xAxis, IAxis yAxis)
+   {
+      if (provenance.isEmpty())
+         return;
+
+      GC gc = e.gc;
+      Rectangle clientArea = ((Composite)getPlotArea().getControl()).getClientArea();
+      List<ChartDciConfig> items = chart.getItems();
+      for(int i = 0; i < items.size(); i++)
+      {
+         SampleProvenance p = provenance.get(i);
+         if ((p != null) && chart.isItemEnabled(i))
+            p.paintQualityBands(gc, xAxis, clientArea);
+      }
+
+      // Bounds of individual series do not apply to stacked values
+      if (configuration.isStacked())
+         return;
+
+      for(int i = 0; i < items.size(); i++)
+      {
+         SampleProvenance p = provenance.get(i);
+         if ((p != null) && p.hasBounds() && chart.isItemEnabled(i))
+            p.paintUncertaintyBand(gc, xAxis, yAxis, items.get(i).invertValues, getSeriesColor(i));
+      }
+   }
+
+   /**
+    * Paint caption naming sample qualities and uncertainty band shown on chart.
+    */
+   private void paintSampleProvenanceCaption(PaintEvent e)
+   {
+      if (provenance.isEmpty())
+         return;
+
+      Set<String> qualities = new HashSet<String>();
+      Color uncertaintyColor = null;
+      List<ChartDciConfig> items = chart.getItems();
+      for(int i = 0; i < items.size(); i++)
+      {
+         SampleProvenance p = provenance.get(i);
+         if ((p == null) || !chart.isItemEnabled(i))
+            continue;
+         p.collectShadedQualities(qualities);
+         if ((uncertaintyColor == null) && p.hasBounds() && !configuration.isStacked())
+            uncertaintyColor = getSeriesColor(i);
+      }
+      SampleProvenance.paintCaption(e.gc, ((Composite)getPlotArea().getControl()).getClientArea(), qualities, uncertaintyColor);
+   }
+
+   /**
+    * Get line color of series for given item.
+    */
+   private Color getSeriesColor(int index)
+   {
+      ISeries<?> series = getSeriesSet().getSeries(Integer.toString(index));
+      return (series instanceof ILineSeries) ? ((ILineSeries<?>)series).getLineColor() : ThemeEngine.getForegroundColor("Chart.PlotArea");
+   }
+
+   /**
+    * Format sample quality and bounds for tooltip. Returns null when sample at given time is measured and unbounded.
+    */
+   private String formatProvenanceForTooltip(ISeries<?> series, Date timestamp, MeasurementUnit unit)
+   {
+      int index;
+      try
+      {
+         index = Integer.parseInt(series.getId());
+      }
+      catch(NumberFormatException e)
+      {
+         return null;
+      }
+      SampleProvenance p = provenance.get(index);
+      if (p == null)
+         return null;
+      return p.getTooltipText(timestamp.getTime(), (v) -> useMultipliers ? DataFormatter.roundDecimalValue(v, cachedTickStep, 5, unit) : Double.toString(v));
+   }
 
    /**
      * Paint DCI thresholds
@@ -784,6 +906,15 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
       {
          suspendUpdate(false); // resume executes updateLayout() and updateStackAndRiserData()
       }
+
+      provenance.clear();
+      for(int i = 0; i < items.size(); i++)
+      {
+         List<SampleAttributes> attributes = chart.getSampleAttributes(i);
+         if (attributes != null)
+            provenance.put(i, new SampleProvenance(chart.getDataSeries().get(i), attributes));
+      }
+
       if (configuration.isAutoScale() && !zoomedToSelectionY)
 	      adjustYAxis(true);
 	   else
@@ -1061,7 +1192,12 @@ public class LineChart extends org.eclipse.swtchart.Chart implements PlotArea
          for(int i = 0; i < items.size(); i++)
          {
             ChartDciConfig item = items.get(i);
-            if (!item.showThresholds || !chart.isItemEnabled(i))
+            if (!chart.isItemEnabled(i))
+               continue;
+            SampleProvenance p = provenance.get(i);
+            if (p != null)
+               p.extendRange(range, item.invertValues);
+            if (!item.showThresholds)
                continue;
             Threshold[] tr = chart.getThreshold(i);
             if (tr == null)

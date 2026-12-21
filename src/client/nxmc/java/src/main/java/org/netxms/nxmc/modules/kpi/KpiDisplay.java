@@ -21,12 +21,26 @@ package org.netxms.nxmc.modules.kpi;
 import java.time.LocalDate;
 import java.util.Date;
 import java.util.List;
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.DateTime;
+import org.netxms.client.NXCException;
+import org.netxms.client.constants.PowerDomainType;
+import org.netxms.client.constants.UserAccessRights;
+import org.netxms.client.kpi.KpiComputationResult;
 import org.netxms.client.kpi.KpiEitBasis;
 import org.netxms.client.kpi.KpiEngineStatus;
+import org.netxms.client.kpi.KpiLevel;
+import org.netxms.client.kpi.KpiRatingClass;
+import org.netxms.client.objects.AbstractObject;
+import org.netxms.client.users.AbstractUserObject;
+import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.localization.DateFormatFactory;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.objects.widgets.helpers.PowerDomainTypeLabels;
 import org.netxms.nxmc.resources.ThemeEngine;
+import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
 /**
@@ -43,6 +57,36 @@ public final class KpiDisplay
     * KPIs in display order
     */
    public static final String[] KPIS = { "PUE", "WUE", "ERF", "REF", "LEEF" };
+
+   /**
+    * Metering profile slot states
+    */
+   public static final String[] SLOT_STATES = { "METERED", "PROXIED", "ABSENT", "NOT_APPLICABLE" };
+
+   /**
+    * Kinds of proxy declarations
+    */
+   public static final String[] PROXY_KINDS = { "ADD", "DEDUCT" };
+
+   /**
+    * Object classes of summing levels
+    */
+   public static final String[] LEVEL_CLASSES = { "Facility", "PowerDomain", "CoolingZone", "Rack" };
+
+   /**
+    * Kinds of energy attribute ledger entries
+    */
+   public static final String[] LEDGER_KINDS = { "PPA", "GOO", "OS_ADJ" };
+
+   /**
+    * Energy types of energy attribute ledger entries
+    */
+   public static final String[] ENERGY_TYPES = { "RENEWABLE", "NUCLEAR" };
+
+   /**
+    * Qualifying volumes of energy attribute ledger in display order
+    */
+   public static final String[] LEDGER_VOLUMES = { "ERES_PPA", "ERES_PPA_NC", "ERES_GOO", "ERES_GOO_NC", "ERES_OS_ADJ", "ENUC_PPA", "ENUC_PPA_NC", "ENUC_GOO", "ENUC_GOO_NC", "ENUC_OS_ADJ" };
 
    /**
     * Private constructor
@@ -326,5 +370,406 @@ public final class KpiDisplay
       if (basis == null)
          return i18n.tr("not available");
       return i18n.tr("lowest basis {0}; shares by basis: {1}", (basis.getLowest() != null) ? basis.getLowest().toString() : i18n.tr("none"), formatBasisShares(basis.getShares()));
+   }
+
+   /**
+    * Check if current user can manage KPI configuration of given object.
+    *
+    * @param object object to check (may be null)
+    * @return true if user has KPI management right on the object
+    */
+   public static boolean canManageKpi(AbstractObject object)
+   {
+      return (object != null) && ((object.getEffectiveRights() & UserAccessRights.OBJECT_ACCESS_MANAGE_KPI) != 0);
+   }
+
+   /**
+    * Set date of date selector.
+    *
+    * @param control date selector
+    * @param date date to set
+    */
+   public static void setDate(DateTime control, LocalDate date)
+   {
+      control.setDate(date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth());
+   }
+
+   /**
+    * Create labeled selector of a day.
+    *
+    * @param parent parent composite
+    * @param label label text
+    * @param initialDay initially selected day
+    * @param layoutData layout data for labeled control
+    * @return date selector
+    */
+   public static DateTime createDaySelector(Composite parent, String label, LocalDate initialDay, Object layoutData)
+   {
+      DateTime control = (DateTime)WidgetHelper.createLabeledControl(parent, SWT.DATE | SWT.DROP_DOWN | SWT.BORDER, (p, s) -> new DateTime(p, s), label, layoutData);
+      setDate(control, initialDay);
+      return control;
+   }
+
+   /**
+    * Get date from date selector.
+    *
+    * @param control date selector
+    * @return selected date
+    */
+   public static LocalDate getDate(DateTime control)
+   {
+      return LocalDate.of(control.getYear(), control.getMonth() + 1, control.getDay());
+   }
+
+   /**
+    * Get error text for failed KPI request, including reason reported by server.
+    *
+    * @param e exception
+    * @return error text
+    */
+   public static String getErrorText(Exception e)
+   {
+      String text = e.getLocalizedMessage();
+      if (e instanceof NXCException)
+      {
+         String reason = ((NXCException)e).getAdditionalInfo();
+         if ((reason != null) && !reason.isEmpty() && ((text == null) || !text.contains(reason)))
+            return (text != null) ? text + " (" + reason + ")" : reason;
+      }
+      return text;
+   }
+
+   /**
+    * Get human readable text for metering profile slot state.
+    *
+    * @param state state name (may be null)
+    * @return human readable text
+    */
+   public static String getSlotStateText(String state)
+   {
+      if (state == null)
+         return "";
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(state)
+      {
+         case "METERED":
+            return i18n.tr("Metered");
+         case "PROXIED":
+            return i18n.tr("Proxied");
+         case "ABSENT":
+            return i18n.tr("Absent");
+         case "NOT_APPLICABLE":
+            return i18n.tr("Not applicable");
+         default:
+            return state;
+      }
+   }
+
+   /**
+    * Get human readable text for kind of proxy declaration.
+    *
+    * @param kind kind name (may be null)
+    * @return human readable text
+    */
+   public static String getProxyKindText(String kind)
+   {
+      if (kind == null)
+         return "";
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(kind)
+      {
+         case "ADD":
+            return i18n.tr("Add");
+         case "DEDUCT":
+            return i18n.tr("Deduct");
+         default:
+            return kind;
+      }
+   }
+
+   /**
+    * Get human readable name of object class of summing level.
+    *
+    * @param objectClass object class name (may be null)
+    * @return human readable name
+    */
+   public static String getLevelClassText(String objectClass)
+   {
+      if (objectClass == null)
+         return "";
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(objectClass)
+      {
+         case "Facility":
+            return i18n.tr("Facility");
+         case "PowerDomain":
+            return i18n.tr("Power domain");
+         case "CoolingZone":
+            return i18n.tr("Cooling zone");
+         case "Rack":
+            return i18n.tr("Rack");
+         default:
+            return objectClass;
+      }
+   }
+
+   /**
+    * Get human readable name of power domain type given by its symbolic name.
+    *
+    * @param domainType symbolic name of power domain type (may be null)
+    * @return human readable name
+    */
+   public static String getDomainTypeText(String domainType)
+   {
+      if (domainType == null)
+         return "";
+      try
+      {
+         return PowerDomainTypeLabels.get(PowerDomainType.valueOf(domainType));
+      }
+      catch(IllegalArgumentException e)
+      {
+         return domainType;
+      }
+   }
+
+   /**
+    * Format summing level.
+    *
+    * @param level level (may be null)
+    * @return formatted level or empty string for null
+    */
+   public static String formatLevel(KpiLevel level)
+   {
+      if (level == null)
+         return "";
+      String text = getLevelClassText(level.getObjectClass());
+      if (level.getDomainType() != null)
+         text = (text.isEmpty() ? "" : text + " / ") + getDomainTypeText(level.getDomainType());
+      return text;
+   }
+
+   /**
+    * Get human readable name of facility declaration key.
+    *
+    * @param key declaration key
+    * @return human readable name
+    */
+   public static String getDeclarationKeyText(String key)
+   {
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(key)
+      {
+         case "reportedName":
+            return i18n.tr("Reported name");
+         case "operatorName":
+            return i18n.tr("Operator name");
+         case "dcType":
+            return i18n.tr("Data center type");
+         case "locationNuts3":
+            return i18n.tr("Location (NUTS 3 code)");
+         case "entryIntoOperation":
+            return i18n.tr("Entry into operation");
+         case "certification":
+            return i18n.tr("Certification");
+         case "gridFlexibility":
+            return i18n.tr("Grid flexibility");
+         case "wasteHeatReuseReady":
+            return i18n.tr("Ready for waste heat reuse");
+         case "mixedUseBuilding":
+            return i18n.tr("Mixed-use building");
+         case "freshwaterBasis":
+            return i18n.tr("Freshwater classification basis");
+         case "goGranularity":
+            return i18n.tr("Granularity of guarantees of origin");
+         default:
+            return key;
+      }
+   }
+
+   /**
+    * Get description of expected value of declaration with given format.
+    *
+    * @param format value format
+    * @return description of expected value or null if format has no specific rules
+    */
+   public static String getDeclarationFormatHint(String format)
+   {
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(format)
+      {
+         case "NUTS3":
+            return i18n.tr("NUTS level 3 code: two letter country code followed by three letters or digits (for example DE300)");
+         case "ENTRY_INTO_OPERATION":
+            return i18n.tr("YYYY-MM or YYYY-MM-DD, or DESIGN:YYYY for facility that is not in operation yet");
+         case "CERTIFICATION":
+            return i18n.tr("NONE, SELF:<scheme>, or THIRD_PARTY:<scheme>");
+         default:
+            return null;
+      }
+   }
+
+   /**
+    * Get human readable text for value of declaration from enumerated vocabulary.
+    *
+    * @param value declared value (may be null)
+    * @return human readable text
+    */
+   public static String getDeclarationValueText(String value)
+   {
+      if (value == null)
+         return "";
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(value)
+      {
+         case "YES":
+            return i18n.tr("Yes");
+         case "NO":
+            return i18n.tr("No");
+         default:
+            return value;
+      }
+   }
+
+   /**
+    * Format result of KPI computation request.
+    *
+    * @param result computation result
+    * @return formatted result
+    */
+   public static String formatComputationResult(KpiComputationResult result)
+   {
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      if (result.getTaskId() != null)
+         return i18n.tr("Window is processed by background task {0}", result.getTaskId().toString());
+      if (result.getComputedDays() != null)
+         return i18n.tr("{0} days computed", result.getComputedDays().toString());
+      return i18n.tr("Computation completed");
+   }
+
+   /**
+    * Format rating class.
+    *
+    * @param ratingClass rating class
+    * @return formatted rating class
+    */
+   public static String formatRatingClass(KpiRatingClass ratingClass)
+   {
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      String low = (ratingClass.getLow() != null) ? ratingClass.getLow() : ratingClass.getValue();
+      String high = (ratingClass.getHigh() != null) ? ratingClass.getHigh() : ratingClass.getValue();
+      if (!low.equals(ratingClass.getValue()) || !high.equals(ratingClass.getValue()))
+         return i18n.tr("Class {0} (low {1}, high {2})", ratingClass.getValue(), low, high);
+      return i18n.tr("Class {0}", ratingClass.getValue());
+   }
+
+   /**
+    * Format period of days.
+    *
+    * @param from first day (may be null)
+    * @param to last day (may be null)
+    * @return formatted period or empty string if both days are null
+    */
+   public static String formatPeriod(LocalDate from, LocalDate to)
+   {
+      if ((from == null) && (to == null))
+         return "";
+      return formatDay(from) + " \u2013 " + formatDay(to);
+   }
+
+   /**
+    * Get name of user with given ID. If user is not yet synchronized with the client, synchronization is started and
+    * given callback is called when it completes.
+    *
+    * @param userId user ID
+    * @param callback synchronization completion callback (may be null)
+    * @return user name or user ID in brackets if user is not known
+    */
+   public static String getUserName(int userId, Runnable callback)
+   {
+      AbstractUserObject user = Registry.getSession().findUserDBObjectById(userId, callback);
+      return (user != null) ? user.getName() : ("[" + userId + "]");
+   }
+
+   /**
+    * Get text for user who froze annual snapshot.
+    *
+    * @param userId user ID (0 if snapshot was frozen automatically)
+    * @param callback user synchronization completion callback (may be null)
+    * @return user name or text indicating automatic freeze
+    */
+   public static String getFrozenByText(int userId, Runnable callback)
+   {
+      return (userId == 0) ? LocalizationHelper.getI18n(KpiDisplay.class).tr("automatic") : getUserName(userId, callback);
+   }
+
+   /**
+    * Get human readable text for kind of energy attribute ledger entry.
+    *
+    * @param kind kind name (may be null)
+    * @return human readable text
+    */
+   public static String getLedgerKindText(String kind)
+   {
+      if (kind == null)
+         return "";
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(kind)
+      {
+         case "PPA":
+            return i18n.tr("Power purchase agreement");
+         case "GOO":
+            return i18n.tr("Guarantee of origin");
+         case "OS_ADJ":
+            return i18n.tr("On-site adjustment");
+         default:
+            return kind;
+      }
+   }
+
+   /**
+    * Get human readable text for energy type of energy attribute ledger entry.
+    *
+    * @param energyType energy type name (may be null)
+    * @return human readable text
+    */
+   public static String getEnergyTypeText(String energyType)
+   {
+      if (energyType == null)
+         return "";
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(energyType)
+      {
+         case "RENEWABLE":
+            return i18n.tr("Renewable");
+         case "NUCLEAR":
+            return i18n.tr("Nuclear");
+         default:
+            return energyType;
+      }
+   }
+
+   /**
+    * Get human readable text for state of annual snapshot of reporting year.
+    *
+    * @param state state name (may be null)
+    * @return human readable text
+    */
+   public static String getSnapshotStateText(String state)
+   {
+      if (state == null)
+         return "";
+      I18n i18n = LocalizationHelper.getI18n(KpiDisplay.class);
+      switch(state)
+      {
+         case "NONE":
+            return i18n.tr("Not frozen");
+         case "FROZEN":
+            return i18n.tr("Frozen");
+         case "BLOCKED":
+            return i18n.tr("Blocked");
+         default:
+            return state;
+      }
    }
 }

@@ -70,6 +70,7 @@ void TestKpiLedgerStore();
 void TestKpiSnapshots();
 void TestKpiCatalog();
 void TestKpiConsoleAttribution();
+void TestKpiConfigurationRequests();
 void TestObjectHierarchy();
 void TestRecommission();
 void TestRetentionPolicies();
@@ -384,6 +385,7 @@ int main(int argc, char *argv[])
    TestKpiSnapshots();
    TestKpiCatalog();
    TestKpiConsoleAttribution();
+   TestKpiConfigurationRequests();
    TestSshKeys();
    TestSubnetBinding();
    TestUserGroups();

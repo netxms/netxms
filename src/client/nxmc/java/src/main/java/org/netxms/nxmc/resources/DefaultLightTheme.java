@@ -59,6 +59,9 @@ public class DefaultLightTheme extends Theme
       elements.put("Chart.Grid", new ThemeElement(null, new RGB(232, 232, 232)));
       elements.put("Chart.Marker", new ThemeElement(null, new RGB(72, 96, 132)));
       elements.put("Chart.PlotArea", new ThemeElement(new RGB(255, 255, 255), new RGB(22, 22, 22)));
+      elements.put("Chart.Quality.Estimated", new ThemeElement(new RGB(255, 179, 0), null));
+      elements.put("Chart.Quality.Missing", new ThemeElement(new RGB(229, 57, 53), null));
+      elements.put("Chart.Quality.Proxy", new ThemeElement(new RGB(30, 136, 229), null));
       elements.put("Chart.Selection", new ThemeElement(new RGB(0, 0, 128), null));
       elements.put("Dashboard", new ThemeElement(new RGB(240, 240, 240), null));
       elements.put("DeviceView.Port", new ThemeElement(new RGB(224, 224, 224), null));

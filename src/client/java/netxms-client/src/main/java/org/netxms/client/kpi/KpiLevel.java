@@ -44,4 +44,32 @@ public class KpiLevel
    {
       return domainType;
    }
+
+   /**
+    * Default constructor for JSON deserialization
+    */
+   protected KpiLevel()
+   {
+   }
+
+   /**
+    * Create level.
+    *
+    * @param objectClass object class name (Facility, PowerDomain, CoolingZone, Rack)
+    * @param domainType power domain type (for power domain level) or null
+    */
+   public KpiLevel(String objectClass, String domainType)
+   {
+      this.objectClass = objectClass;
+      this.domainType = domainType;
+   }
+
+   /**
+    * @see java.lang.Object#toString()
+    */
+   @Override
+   public String toString()
+   {
+      return (domainType != null) ? objectClass + ":" + domainType : objectClass;
+   }
 }

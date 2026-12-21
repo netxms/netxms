@@ -20,8 +20,10 @@ package org.netxms.nxmc.modules.charts.widgets;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
@@ -44,6 +46,7 @@ import org.eclipse.swt.widgets.Shell;
 import org.netxms.client.datacollection.ChartConfiguration;
 import org.netxms.client.datacollection.ChartDciConfig;
 import org.netxms.client.datacollection.DataSeries;
+import org.netxms.client.datacollection.SampleAttributes;
 import org.netxms.client.datacollection.Threshold;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objects.Dashboard;
@@ -70,6 +73,7 @@ public class Chart extends Composite
    protected ChartColor[] palette = null;
    private List<ChartDciConfig> items = new ArrayList<ChartDciConfig>();
    private List<DataSeries> dataSeries = new ArrayList<DataSeries>();
+   private Map<Integer, List<SampleAttributes>> sampleAttributes = new HashMap<Integer, List<SampleAttributes>>();
    private Set<Integer> disabledItems = new HashSet<Integer>();
    private long drillDownObjectId = 0;
    private ColorCache colorCache;
@@ -547,6 +551,7 @@ public class Chart extends Composite
    {
       items.clear();
       dataSeries.clear();
+      sampleAttributes.clear();
       disabledItems.clear();
    }
 
@@ -557,6 +562,7 @@ public class Chart extends Composite
    {
       for(int i = 0; i < dataSeries.size(); i++)
          dataSeries.set(i, new DataSeries(0));
+      sampleAttributes.clear();
    }
 
    /**
@@ -585,6 +591,32 @@ public class Chart extends Composite
       dataSeries.set(index, new DataSeries(values));
       if (updateChart)
          refresh();
+   }
+
+   /**
+    * Set attributes of history samples (quality, bounds) for parameter. Only samples with non-default attributes are
+    * expected in the list; all other samples are treated as measured and unbounded. Chart is not repainted.
+    *
+    * @param index parameter's index
+    * @param attributes sample attributes ordered by timestamp (empty list or null to clear)
+    */
+   public void setSampleAttributes(int index, List<SampleAttributes> attributes)
+   {
+      if ((attributes == null) || attributes.isEmpty())
+         sampleAttributes.remove(index);
+      else
+         sampleAttributes.put(index, attributes);
+   }
+
+   /**
+    * Get attributes of history samples for parameter.
+    *
+    * @param index parameter's index
+    * @return sample attributes or null if parameter has no samples with non-default attributes
+    */
+   protected List<SampleAttributes> getSampleAttributes(int index)
+   {
+      return sampleAttributes.get(index);
    }
 
    /**

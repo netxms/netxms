@@ -117,29 +117,31 @@ static inline bool IsValidDay(int32_t day)
 }
 
 /**
- * Validate content of new ledger entry and trim its texts
+ * Validate content of new ledger entry and trim its texts. Reason is written to errorText (if not null) for entry that is not valid.
  */
-static bool ValidateLedgerEntry(LedgerEntry *e)
+static bool ValidateLedgerEntry(LedgerEntry *e, StringBuffer *errorText)
 {
    if ((e->kind != LedgerEntryKind::PPA) && (e->kind != LedgerEntryKind::GOO) && (e->kind != LedgerEntryKind::OS_ADJ))
-      return false;
+      return SetKpiErrorText(errorText, L"Invalid entry kind");
    if ((e->energyType != LedgerEnergyType::RENEWABLE) && (e->energyType != LedgerEnergyType::NUCLEAR))
-      return false;
+      return SetKpiErrorText(errorText, L"Invalid energy type");
    if (!std::isfinite(e->quantity) || (e->quantity < 0))
-      return false;
+      return SetKpiErrorText(errorText, L"Quantity must be a non-negative number");
    if (!IsValidDay(e->periodFrom) || !IsValidDay(e->periodTo) || (e->periodTo < e->periodFrom))
-      return false;
+      return SetKpiErrorText(errorText, L"Invalid covered period (last day must not be before the first day)");
    if ((e->assetCommissioned != 0) && (!IsValidDay(e->assetCommissioned) || (e->kind == LedgerEntryKind::OS_ADJ)))
-      return false;
+      return SetKpiErrorText(errorText, L"Commissioning day of production asset is not valid or is given for on-site adjustment");
    if ((e->productionFrom != 0) || (e->productionTo != 0))
    {
-      if ((e->kind != LedgerEntryKind::GOO) || !IsValidDay(e->productionFrom) || !IsValidDay(e->productionTo) || (e->productionTo < e->productionFrom))
-         return false;
+      if (e->kind != LedgerEntryKind::GOO)
+         return SetKpiErrorText(errorText, L"Production period is allowed only for guarantees of origin");
+      if (!IsValidDay(e->productionFrom) || !IsValidDay(e->productionTo) || (e->productionTo < e->productionFrom))
+         return SetKpiErrorText(errorText, L"Invalid production period (both days are required, last day must not be before the first day)");
    }
 
    TrimW(e->externalRef);
    TrimW(e->justification);
-   return e->justification[0] != 0;
+   return (e->justification[0] != 0) || SetKpiErrorText(errorText, L"Justification is mandatory");
 }
 
 /**
@@ -246,14 +248,14 @@ static void AuditLedgerEntry(const NetObj& facility, const GenericClientSession 
  * entry are ignored. Ledger is append only: an entry is corrected or withdrawn (quantity 0) by superseding it.
  * Session can be null for changes made by the system or from the local server console. Returns RCC and ID of the new entry.
  */
-uint32_t AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *id)
+uint32_t AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText)
 {
    LedgerEntry e = entry;
    e.facilityId = facility.getId();
    e.createdBy = (session != nullptr) ? session->getUserId() : 0;
    e.createdAt = time(nullptr);
    e.supersededBy = 0;
-   if (!ValidateLedgerEntry(&e))
+   if (!ValidateLedgerEntry(&e, errorText))
       return RCC_INVALID_ARGUMENT;
 
    uint32_t rcc = StoreLedgerEntry(&e, 0);
@@ -267,38 +269,46 @@ uint32_t AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, c
 }
 
 /**
- * Supersede current ledger entry with a new one for the same facility. ID, facility, creation data and superseded
- * state of given entry are ignored. Returns RCC and ID of the new entry; RCC_INVALID_ARGUMENT if entry does not exist,
- * is already superseded, or new content is not valid.
+ * Supersede current ledger entry of given facility with a new one. ID, facility, creation data and superseded state
+ * of given entry are ignored. Returns RCC and ID of the new entry; RCC_INVALID_ARGUMENT if facility has no such
+ * entry, entry is already superseded, or new content is not valid.
  */
-uint32_t SupersedeKpiLedgerEntry(uint32_t id, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *newId)
+uint32_t SupersedeKpiLedgerEntry(const Facility& facility, uint32_t id, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText)
 {
    wchar_t condition[32];
    nx_swprintf(condition, 32, L"id=%u", id);
    std::vector<LedgerEntry> current;
    if (!SelectLedgerEntries(condition, &current))
       return RCC_DB_FAILURE;
-   if (current.empty() || (current[0].supersededBy != 0))
+   if (current.empty() || (current[0].facilityId != facility.getId()))
+   {
+      SetKpiErrorText(errorText, L"Facility has no ledger entry with given ID");
       return RCC_INVALID_ARGUMENT;
-
-   shared_ptr<NetObj> facility = FindObjectById(current[0].facilityId, OBJECT_FACILITY);
-   if (facility == nullptr)
-      return RCC_INVALID_OBJECT_ID;
+   }
+   if (current[0].supersededBy != 0)
+   {
+      SetKpiErrorText(errorText, L"Ledger entry is already superseded");
+      return RCC_INVALID_ARGUMENT;
+   }
 
    LedgerEntry e = entry;
-   e.facilityId = current[0].facilityId;
+   e.facilityId = facility.getId();
    e.createdBy = (session != nullptr) ? session->getUserId() : 0;
    e.createdAt = time(nullptr);
    e.supersededBy = 0;
-   if (!ValidateLedgerEntry(&e))
+   if (!ValidateLedgerEntry(&e, errorText))
       return RCC_INVALID_ARGUMENT;
 
    uint32_t rcc = StoreLedgerEntry(&e, id);
    if (rcc != RCC_SUCCESS)
+   {
+      if (rcc == RCC_INVALID_ARGUMENT)
+         SetKpiErrorText(errorText, L"Ledger entry is already superseded");
       return rcc;
+   }
 
-   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: ledger entry [%u] superseded by [%u]", facility->getName(), facility->getId(), id, e.id);
-   AuditLedgerEntry(*facility, session, LedgerEntryToJson(current[0]), LedgerEntryToJson(e), L"superseded", id);
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: ledger entry [%u] superseded by [%u]", facility.getName(), facility.getId(), id, e.id);
+   AuditLedgerEntry(facility, session, LedgerEntryToJson(current[0]), LedgerEntryToJson(e), L"superseded", id);
    *newId = e.id;
    return RCC_SUCCESS;
 }
@@ -317,6 +327,22 @@ bool ReadKpiLedgerContributions(uint32_t facilityId, int32_t dayFrom, int32_t da
    if (!ReadKpiLedgerEntries(facilityId, dayFrom, dayTo, &entries) || !LoadFacilityDeclarations(facilityId, &declarations))
       return false;
    SumLedgerEntries(entries, declarations, set, dayFrom, dayTo, totals, contributions);
+   return true;
+}
+
+/**
+ * Find ledger entry by ID (current or superseded). Returns false on database failure.
+ */
+bool FindKpiLedgerEntry(uint32_t id, LedgerEntry *entry, bool *found)
+{
+   wchar_t condition[32];
+   nx_swprintf(condition, 32, L"id=%u", id);
+   std::vector<LedgerEntry> entries;
+   if (!SelectLedgerEntries(condition, &entries))
+      return false;
+   *found = !entries.empty();
+   if (*found)
+      *entry = entries[0];
    return true;
 }
 

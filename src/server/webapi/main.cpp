@@ -206,8 +206,27 @@ int H_IncidentLinkAlarm(Context *context);
 int H_IncidentUnlinkAlarm(Context *context);
 int H_IncidentActivity(Context *context);
 int H_KpiCatalog(Context *context);
+int H_KpiCompute(Context *context);
 int H_KpiDailyRecords(Context *context);
+int H_KpiDeclarationCreate(Context *context);
+int H_KpiDeclarations(Context *context);
 int H_KpiGapMap(Context *context);
+int H_KpiLedger(Context *context);
+int H_KpiLedgerEntryCreate(Context *context);
+int H_KpiLedgerEntrySupersede(Context *context);
+int H_KpiLedgerQualification(Context *context);
+int H_KpiMeteringProfile(Context *context);
+int H_KpiMeteringProfileRecordDelete(Context *context);
+int H_KpiMeteringProfileRecordUpdate(Context *context);
+int H_KpiProxies(Context *context);
+int H_KpiProxyCreate(Context *context);
+int H_KpiProxyEnd(Context *context);
+int H_KpiProxySupersede(Context *context);
+int H_KpiRecompute(Context *context);
+int H_KpiResync(Context *context);
+int H_KpiSnapshotContent(Context *context);
+int H_KpiSnapshotFreeze(Context *context);
+int H_KpiSnapshots(Context *context);
 int H_KpiStatus(Context *context);
 int H_KpiWindow(Context *context);
 int H_Logs(Context *context);
@@ -1127,11 +1146,58 @@ static bool InitModule(Config *config)
    RouteBuilder("v1/objects/:object-id/kpi")
       .GET(H_KpiStatus)
       .build();
+   RouteBuilder("v1/objects/:object-id/kpi/compute")
+      .POST(H_KpiCompute)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/declarations")
+      .GET(H_KpiDeclarations)
+      .POST(H_KpiDeclarationCreate)
+      .build();
    RouteBuilder("v1/objects/:object-id/kpi/gap-map")
       .GET(H_KpiGapMap)
       .build();
+   RouteBuilder("v1/objects/:object-id/kpi/ledger")
+      .GET(H_KpiLedger)
+      .POST(H_KpiLedgerEntryCreate)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/ledger/qualification")
+      .GET(H_KpiLedgerQualification)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/ledger/:entry-id/supersede")
+      .POST(H_KpiLedgerEntrySupersede)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/metering-profile")
+      .GET(H_KpiMeteringProfile)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/metering-profile/:slot")
+      .PUT(H_KpiMeteringProfileRecordUpdate)
+      .DELETE(H_KpiMeteringProfileRecordDelete)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/proxies")
+      .GET(H_KpiProxies)
+      .POST(H_KpiProxyCreate)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/proxies/:proxy-id/end")
+      .POST(H_KpiProxyEnd)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/proxies/:proxy-id/supersede")
+      .POST(H_KpiProxySupersede)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/recompute")
+      .POST(H_KpiRecompute)
+      .build();
    RouteBuilder("v1/objects/:object-id/kpi/records")
       .GET(H_KpiDailyRecords)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/resync")
+      .POST(H_KpiResync)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/snapshots")
+      .GET(H_KpiSnapshots)
+      .POST(H_KpiSnapshotFreeze)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/snapshots/:snapshot-id")
+      .GET(H_KpiSnapshotContent)
       .build();
    RouteBuilder("v1/objects/:object-id/kpi/window")
       .GET(H_KpiWindow)

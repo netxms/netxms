@@ -645,7 +645,23 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_GET_KPI_STATUS"),
       _T("CMD_GET_KPI_DAILY_RECORDS"),
       _T("CMD_DERIVE_KPI_WINDOW"),
-      _T("CMD_GET_KPI_GAP_MAP")
+      _T("CMD_GET_KPI_GAP_MAP"),
+      _T("CMD_GET_KPI_CONFIGURATION"),
+      _T("CMD_SET_KPI_PROFILE_RECORD"),
+      _T("CMD_DELETE_KPI_PROFILE_RECORD"),
+      _T("CMD_SET_KPI_DECLARATION"),
+      _T("CMD_MODIFY_KPI_PROXY"),
+      _T("CMD_COMPUTE_KPI_DAYS"),
+      _T("CMD_RECOMPUTE_KPI_DAYS"),
+      _T("CMD_RESYNC_KPI_DCIS"),
+      _T("CMD_GET_KPI_LEDGER"),
+      _T("CMD_ADD_KPI_LEDGER_ENTRY"),
+      _T("CMD_SUPERSEDE_KPI_LEDGER_ENTRY"),
+      _T("CMD_GET_KPI_LEDGER_QUALIFICATION"),
+      _T("CMD_GET_KPI_SNAPSHOTS"),
+      _T("CMD_GET_KPI_SNAPSHOT"),
+      _T("CMD_FREEZE_KPI_SNAPSHOT"),
+      _T("CMD_GET_DCI_SAMPLE_ATTRIBUTES")
    };
    static const TCHAR *reportingMessageNames[] =
    {
@@ -661,7 +677,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_RS_DEPLOY_REPORT_PACKAGE")
    };
 
-   if ((code >= CMD_LOGIN) && (code <= CMD_GET_KPI_GAP_MAP))
+   if ((code >= CMD_LOGIN) && (code <= CMD_GET_DCI_SAMPLE_ATTRIBUTES))
    {
       _tcscpy(buffer, messageNames[code - CMD_LOGIN]);
    }

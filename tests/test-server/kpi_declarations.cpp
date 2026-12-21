@@ -340,7 +340,7 @@ void TestKpiProxyDeclarations()
 
    // New quantity from 1 April: old declaration is no longer in force on any day
    uint32_t replacement = 0;
-   AssertEquals(SupersedeProxyDeclaration(open, 150, 20260110, 0, L"floor extended", nullptr, &replacement), RCC_SUCCESS);
+   AssertEquals(SupersedeProxyDeclaration(*facility, open, 150, 20260110, 0, L"floor extended", nullptr, &replacement), RCC_SUCCESS);
    AssertTrue(replacement > other);
    AssertTrue(InForce(*facility, 20260110).equals(StringBuffer().append(replacement)));
    AssertTrue(LoadProxyDeclarations(facility->getId(), &records));
@@ -356,15 +356,18 @@ void TestKpiProxyDeclarations()
 
    // Record can be superseded once; invalid content supersedes nothing
    uint32_t ignored = 0;
-   AssertEquals(SupersedeProxyDeclaration(open, 1, 20260110, 0, L"again", nullptr, &ignored), RCC_INVALID_ARGUMENT);
-   AssertEquals(SupersedeProxyDeclaration(replacement, -1, 20260110, 0, L"negative", nullptr, &ignored), RCC_INVALID_ARGUMENT);
-   AssertEquals(SupersedeProxyDeclaration(replacement, 1, 20260110, 0, L"", nullptr, &ignored), RCC_INVALID_ARGUMENT);
-   AssertEquals(SupersedeProxyDeclaration(4000000000U, 1, 20260110, 0, L"missing", nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeProxyDeclaration(*facility, open, 1, 20260110, 0, L"again", nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeProxyDeclaration(*facility, replacement, -1, 20260110, 0, L"negative", nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeProxyDeclaration(*facility, replacement, 1, 20260110, 0, L"", nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeProxyDeclaration(*facility, 4000000000U, 1, 20260110, 0, L"missing", nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   StringBuffer errorText;
+   AssertEquals(SupersedeProxyDeclaration(*otherFacility, replacement, 1, 20260110, 0, L"other facility", nullptr, &ignored, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Facility has no proxy declaration with given ID");
    AssertTrue(InForce(*facility, 20260110).equals(StringBuffer().append(replacement)));
 
    // End on 30 June: in force through that day
    uint32_t ended = 0;
-   AssertEquals(EndProxyDeclaration(replacement, 20260630, nullptr, &ended), RCC_SUCCESS);
+   AssertEquals(EndProxyDeclaration(*facility, replacement, 20260630, nullptr, &ended), RCC_SUCCESS);
    AssertTrue(InForce(*facility, 20260630).equals(StringBuffer().append(deduct).append(L',').append(ended)));
    AssertTrue(InForce(*facility, 20260701).equals(StringBuffer().append(deduct)));
    AssertTrue(LoadProxyDeclarations(facility->getId(), &records));
@@ -376,15 +379,15 @@ void TestKpiProxyDeclarations()
    AssertEquals(records[5].justification, L"floor extended");
    AssertEquals(records[4].supersededBy, ended);
 
-   AssertEquals(EndProxyDeclaration(replacement, 20260731, nullptr, &ignored), RCC_INVALID_ARGUMENT);   // already superseded
-   AssertEquals(EndProxyDeclaration(ended, 20260109, nullptr, &ignored), RCC_INVALID_ARGUMENT);   // before the first day
-   AssertEquals(EndProxyDeclaration(ended, 0, nullptr, &ignored), RCC_INVALID_ARGUMENT);
-   AssertEquals(EndProxyDeclaration(ended, 20260631, nullptr, &ignored), RCC_INVALID_ARGUMENT);
-   AssertEquals(EndProxyDeclaration(4000000000U, 20260630, nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(EndProxyDeclaration(*facility, replacement, 20260731, nullptr, &ignored), RCC_INVALID_ARGUMENT);   // already superseded
+   AssertEquals(EndProxyDeclaration(*facility, ended, 20260109, nullptr, &ignored), RCC_INVALID_ARGUMENT);   // before the first day
+   AssertEquals(EndProxyDeclaration(*facility, ended, 0, nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(EndProxyDeclaration(*facility, ended, 20260631, nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(EndProxyDeclaration(*facility, 4000000000U, 20260630, nullptr, &ignored), RCC_INVALID_ARGUMENT);
 
    // Deduction cannot be continued once the slot is no longer metered
    SetSlotState(*facility, L"eed.edc", SlotState::ABSENT);
-   AssertEquals(SupersedeProxyDeclaration(deduct, 50, 20260301, 0, L"more tenants", nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeProxyDeclaration(*facility, deduct, 50, 20260301, 0, L"more tenants", nullptr, &ignored), RCC_INVALID_ARGUMENT);
    AssertTrue(InForce(*facility, 20260701).equals(StringBuffer().append(deduct)));
 
    AssertTrue(LoadProxyDeclarations(otherFacility->getId(), &records));

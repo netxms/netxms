@@ -90,6 +90,8 @@ AIToolResult F_GetObservationPoints(json_t *arguments, uint32_t userId);
 AIToolResult F_GetTrafficObservers(json_t *arguments, uint32_t userId);
 AIToolResult F_GetObject(json_t *arguments, uint32_t userId);
 AIToolResult F_GetObjectTimeline(json_t *arguments, uint32_t userId);
+AIToolResult F_GetFacilityKpi(json_t *arguments, uint32_t userId);
+AIToolResult F_GetKpiGapMap(json_t *arguments, uint32_t userId);
 AIToolResult F_GetNodeHealth(json_t *arguments, uint32_t userId);
 AIToolResult F_CheckConnectivity(json_t *arguments, uint32_t userId);
 AIToolResult F_SendNotification(json_t *arguments, uint32_t userId);
@@ -231,6 +233,35 @@ static void CreateAIToolList()
          { "limit_per_category", "maximum number of records per category, 1-200 (default: 50)", "integer" }
       },
       F_GetObjectTimeline, AI_TOOL_READ_ONLY);
+   RegisterAITool(
+      "get-facility-kpi",
+      "Get energy KPIs of a data centre facility (EED indicators PUE, WUE, ERF, REF, LEEF) for a window of facility-local days: "
+      "state of the KPI engine (selected computation provider, reason the facility is not processed, last computed and settled days, "
+      "annual snapshot state of each reporting year) and the window derived from stored daily records and the energy attribute ledger - "
+      "component totals with quality and completeness, regulatory quantities, KPIs with bounds or the reason they are undefined, "
+      "indicative PUE/WUE rating classes, IT energy measurement basis and ledger contributions. "
+      "Days before entry of the facility into operation are left out. Use get-kpi-gap-map to find out why data is missing.",
+      {
+         { "object", "mandatory name or ID of a facility" },
+         { "from", "first facility-local day as YYYY-MM-DD (default: January 1 of the year of the last day)" },
+         { "to", "last facility-local day as YYYY-MM-DD (default: yesterday); the window is at most one year" },
+         { "definitionSet", "ID of regulatory definition set (default: set in force for the year of the last day)" }
+      },
+      F_GetFacilityKpi, AI_TOOL_READ_ONLY);
+   RegisterAITool(
+      "get-kpi-gap-map",
+      "Get gap map of a data centre facility for a window of facility-local days: what energy KPI computation has and lacks. "
+      "Includes engine state and per-day record quality with computation diagnostics, every slot of the metering profile with "
+      "its stored and effective state and summing level, bound DCIs with sample presence and warnings, rejected DCI bindings with reasons, "
+      "static proxy declarations in force, achieved IT energy measurement basis, energy attribute ledger entries with qualification, "
+      "reportable data points of the definition set and whether each is satisfied, annual snapshot state and missing facility declarations. "
+      "Bindings on objects the user cannot read are reduced to IDs.",
+      {
+         { "object", "mandatory name or ID of a facility" },
+         { "from", "first facility-local day as YYYY-MM-DD (default: January 1 of the year of the last day)" },
+         { "to", "last facility-local day as YYYY-MM-DD (default: yesterday); the window is at most one year and must not start in the future" }
+      },
+      F_GetKpiGapMap, AI_TOOL_READ_ONLY);
    RegisterAITool(
       "get-node-health",
       "Get one-call OS-level health snapshot of a node (server, workstation, VM) with pre-evaluated findings. "

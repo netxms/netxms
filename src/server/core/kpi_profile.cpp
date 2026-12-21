@@ -73,45 +73,46 @@ bool LoadMeteringProfile(uint32_t facilityId, std::vector<MeteringProfileRecord>
 }
 
 /**
- * Validate metering profile record
+ * Validate metering profile record. Reason is written to errorText (if not null) for record that is not valid.
  */
-static bool ValidateMeteringProfileRecord(const MeteringProfileRecord& r)
+static bool ValidateMeteringProfileRecord(const MeteringProfileRecord& r, StringBuffer *errorText)
 {
    const SlotDefinition *slot = FindSlotDefinition(r.slotTag);
    if ((slot == nullptr) || (slot->tier != SlotTier::FIRST_CLASS))
-      return false;
+      return SetKpiErrorText(errorText, L"Slot is not configurable (unknown, deferred or retired slot)");
 
    switch(r.state)
    {
       case SlotState::METERED:
          if (r.expectedBindings < 1)
-            return false;
+            return SetKpiErrorText(errorText, L"Metered slot requires expected number of bindings");
          break;
       case SlotState::NOT_APPLICABLE:
          // IT energy and total energy exist at every facility and cannot be a declared zero
          if ((slot->component == static_cast<int16_t>(EnergyComponent::EIT)) || (slot->component == static_cast<int16_t>(EnergyComponent::EDC_GROSS)))
-            return false;
+            return SetKpiErrorText(errorText, L"IT energy and total energy slots cannot be declared not applicable");
          break;
       case SlotState::PROXIED:
       case SlotState::ABSENT:
          break;
       default:
-         return false;
+         return SetKpiErrorText(errorText, L"Invalid slot state");
    }
    if (r.expectedBindings < 0)
-      return false;
+      return SetKpiErrorText(errorText, L"Expected number of bindings cannot be negative");
 
    if (r.summingClass == 0)
-      return r.summingDomainType == -1;
+      return (r.summingDomainType == -1) || SetKpiErrorText(errorText, L"Power domain type is given without summing level");
 
    if ((slot->bindableClasses & SlotBindingClassBit(r.summingClass)) == 0)
-      return false;
+      return SetKpiErrorText(errorText, L"Slot cannot be bound at given summing level");
 
    if (r.summingClass != OBJECT_POWERDOMAIN)
-      return r.summingDomainType == -1;
+      return (r.summingDomainType == -1) || SetKpiErrorText(errorText, L"Power domain type is allowed only for power domain summing level");
    if ((r.summingDomainType < POWER_DOMAIN_GRID_ENTRY) || (r.summingDomainType > POWER_DOMAIN_OTHER))
-      return false;
-   return (slot->domainTypeMask == 0) || ((slot->domainTypeMask & (1 << r.summingDomainType)) != 0);
+      return SetKpiErrorText(errorText, L"Invalid power domain type");
+   return (slot->domainTypeMask == 0) || ((slot->domainTypeMask & (1 << r.summingDomainType)) != 0) ||
+      SetKpiErrorText(errorText, L"Slot cannot be bound at power domains of given type");
 }
 
 /**
@@ -141,9 +142,9 @@ const MeteringProfileRecord *FindMeteringProfileRecord(const std::vector<Meterin
  * Set metering profile record for a slot (create or replace). Session can be null for changes made by the system
  * or from the local server console. Returns RCC.
  */
-uint32_t SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, const GenericClientSession *session)
+uint32_t SetMeteringProfileRecord(const Facility& facility, const MeteringProfileRecord& record, const GenericClientSession *session, StringBuffer *errorText)
 {
-   if (!ValidateMeteringProfileRecord(record))
+   if (!ValidateMeteringProfileRecord(record, errorText))
       return RCC_INVALID_ARGUMENT;
 
    std::vector<MeteringProfileRecord> profile;
@@ -181,14 +182,17 @@ uint32_t SetMeteringProfileRecord(const Facility& facility, const MeteringProfil
 /**
  * Delete metering profile record for a slot. Returns RCC (RCC_INVALID_ARGUMENT if there is no record for the slot).
  */
-uint32_t DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, const GenericClientSession *session)
+uint32_t DeleteMeteringProfileRecord(const Facility& facility, const wchar_t *slotTag, const GenericClientSession *session, StringBuffer *errorText)
 {
    std::vector<MeteringProfileRecord> profile;
    if (!LoadMeteringProfile(facility.getId(), &profile))
       return RCC_DB_FAILURE;
    const MeteringProfileRecord *current = FindMeteringProfileRecord(profile, slotTag);
    if (current == nullptr)
+   {
+      SetKpiErrorText(errorText, L"Facility has no metering profile record for the slot");
       return RCC_INVALID_ARGUMENT;
+   }
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    DB_STATEMENT hStmt = DBPrepare(hdb, L"DELETE FROM kpi_metering_profiles WHERE facility_id=? AND slot_tag=?");

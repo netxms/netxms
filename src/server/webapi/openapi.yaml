@@ -9048,6 +9048,15 @@ paths:
           schema:
             type: string
             description: End time for data retrieval, same formats as `timeFrom`.
+        - name: attributes
+          in: query
+          schema:
+            type: boolean
+            default: false
+            description: >-
+              Include `sampleAttributes`: samples of the time range with non-default attributes (quality other
+              than MEASURED, bounds, completeness or method), for example samples written by the KPI engine.
+              Item DCIs only.
         - name: maxRows
           in: query
           schema:
@@ -9123,6 +9132,29 @@ paths:
                     description: |
                       `true` if only changed values are stored, so samples are sparse by design
                       and the distance between them does not indicate missing data.
+                  sampleAttributes:
+                    type: array
+                    description: Present only with `attributes=true`. Samples with non-default attributes, oldest first.
+                    items:
+                      type: object
+                      properties:
+                        timestamp:
+                          type: string
+                          format: date-time
+                        quality:
+                          type: string
+                          enum: [MEASURED, PROXY, ESTIMATED, INTERPOLATED, MISSING]
+                        lower:
+                          type: number
+                          nullable: true
+                        upper:
+                          type: number
+                          nullable: true
+                        completeness:
+                          type: number
+                        methodId:
+                          type: integer
+                          nullable: true
                   tierServed:
                     type: string
                     enum: [raw, hourly, daily]
@@ -15386,6 +15418,865 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KpiGapMap'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/metering-profile:
+    get:
+      operationId: getKpiMeteringProfile
+      summary: Get metering profile of facility
+      description: >-
+        Stored metering profile records, ordered by slot tag. Effective profile (with inferred summing levels) is part of the gap map.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      responses:
+        '200':
+          description: Metering profile records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KpiMeteringProfileRecord'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/metering-profile/{slot}:
+    put:
+      operationId: setKpiMeteringProfileRecord
+      summary: Set metering profile record of a slot
+      description: >-
+        Create or replace metering profile record of a first-class slot. Slot element of the body is ignored. Changes are audited
+        with the calling user.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: slot
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Slot tag (e.g. eed.eit)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KpiMeteringProfileRecord'
+      responses:
+        '200':
+          description: Stored record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KpiMeteringProfileRecord'
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+    delete:
+      operationId: deleteKpiMeteringProfileRecord
+      summary: Delete metering profile record of a slot
+      description: >-
+        Delete metering profile record of a slot (slot becomes absent).
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: slot
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Slot tag (e.g. eed.eit)
+      responses:
+        '204':
+          description: Record deleted
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/declarations:
+    get:
+      operationId: getKpiDeclarations
+      summary: Get facility declarations
+      description: >-
+        All declaration records with history, ordered by key and effective day. Records in effect in a frozen reporting year are marked as frozen.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      responses:
+        '200':
+          description: Declarations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KpiDeclaration'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+    post:
+      operationId: setKpiDeclaration
+      summary: Declare facility attribute
+      description: >-
+        Declare value of a key effective from a facility-local day (current day if not given). Declarations are insert only;
+        declaration made again for the same day replaces the record unless it is in effect in a frozen reporting year (409).
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, value]
+              properties:
+                key:
+                  type: string
+                  description: Declaration key (see declarationKeys of KPI catalog)
+                effectiveFrom:
+                  type: string
+                  format: date
+                value:
+                  type: string
+      responses:
+        '204':
+          description: Declaration stored
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/proxies:
+    get:
+      operationId: getKpiProxies
+      summary: Get proxy declarations of facility
+      description: >-
+        All operator-declared static proxies with history (superseded records have supersededBy set), ordered by ID.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      responses:
+        '200':
+          description: Proxy declarations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KpiProxyDeclaration'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+    post:
+      operationId: addKpiProxy
+      summary: Add proxy declaration
+      description: >-
+        Add operator-declared static proxy: flow of given daily quantity (canonical unit of the slot per 24 hours) that the slot should
+        contain but no meter sees (ADD) or that a meter sees but the slot must exclude (DEDUCT; slot must be metered).
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KpiProxyDeclaration'
+      responses:
+        '201':
+          description: Declaration created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/proxies/{proxy-id}/end:
+    post:
+      operationId: endKpiProxy
+      summary: End proxy declaration
+      description: >-
+        End current proxy declaration on given last day. The declaration is superseded by a copy with that last day.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: proxy-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: ID of current proxy declaration of the facility
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lastDay]
+              properties:
+                lastDay:
+                  type: string
+                  format: date
+      responses:
+        '201':
+          description: Superseding declaration created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/proxies/{proxy-id}/supersede:
+    post:
+      operationId: supersedeKpiProxy
+      summary: Supersede proxy declaration
+      description: >-
+        Supersede current proxy declaration with new quantity, days and justification. Slot and kind are kept.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: proxy-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: ID of current proxy declaration of the facility
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KpiProxyDeclaration'
+      responses:
+        '201':
+          description: Superseding declaration created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/compute:
+    post:
+      operationId: computeKpiDays
+      summary: Compute missing KPI days
+      description: >-
+        Compute days of the window that have no records; existing records are never touched. Windows longer than 31 days are
+        processed by a background task (response 202). Returns 409 if the KPI engine does not process the facility.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+      responses:
+        '200':
+          description: Days computed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taskId:
+                    type: integer
+                    nullable: true
+                    description: ID of background task (see /v1/background-tasks) or null if days were processed synchronously
+                  computedDays:
+                    type: integer
+                    description: Number of computed days (synchronous computation only)
+        '202':
+          description: Background task started
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/recompute:
+    post:
+      operationId: recomputeKpiDays
+      summary: Recompute KPI days
+      description: >-
+        Recompute every computable day of the window, provisional and settled; days keep their state. Reason is mandatory and is
+        recorded in the audit log. Windows longer than 31 days are processed by a background task (response 202).
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Days recomputed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taskId:
+                    type: integer
+                    nullable: true
+                    description: ID of background task (see /v1/background-tasks) or null if days were processed synchronously
+                  computedDays:
+                    type: integer
+                    description: Number of computed days (synchronous computation only)
+        '202':
+          description: Background task started
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/resync:
+    post:
+      operationId: resyncKpiDcis
+      summary: Rebuild mirrored KPI DCIs
+      description: >-
+        Rebuild DCIs that mirror daily records (data origin Computed) of the facility from stored daily records.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      responses:
+        '204':
+          description: DCIs rebuilt
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/ledger:
+    get:
+      operationId: getKpiLedger
+      summary: Get energy attribute ledger of facility
+      description: >-
+        Every ledger entry (current and superseded, see supersededBy) with covered period overlapping the given reporting years, ordered by ID.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: yearFrom
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: First reporting year (no limit if not given)
+      - name: yearTo
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Last reporting year (no limit if not given)
+      responses:
+        '200':
+          description: Ledger entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KpiLedgerEntry'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+    post:
+      operationId: addKpiLedgerEntry
+      summary: Add energy attribute ledger entry
+      description: >-
+        Add power purchase agreement, guarantee of origin or on-site adjustment entry. The ledger is append only: an entry is
+        corrected or withdrawn (quantity 0) by superseding it.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KpiLedgerEntry'
+      responses:
+        '201':
+          description: Entry created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/ledger/qualification:
+    get:
+      operationId: getKpiLedgerQualification
+      summary: Qualify ledger for reporting year
+      description: >-
+        Qualification of current ledger entries covering days of the reporting year under a definition set, and qualifying volumes.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+      - name: definitionSet
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ID of regulatory definition set (default is the set in force for the year)
+      responses:
+        '200':
+          description: Qualification
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  facilityId:
+                    type: integer
+                  year:
+                    type: integer
+                  setId:
+                    type: string
+                  setVersion:
+                    type: string
+                  contributions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/KpiLedgerContribution'
+                  volumes:
+                    type: object
+                    description: Qualifying volumes in kWh (ERES_PPA, ERES_PPA_NC, ERES_GOO, ERES_GOO_NC, ENUC_PPA, ENUC_PPA_NC, ENUC_GOO, ENUC_GOO_NC, ERES_OS_ADJ, ENUC_OS_ADJ)
+                    additionalProperties:
+                      type: number
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/ledger/{entry-id}/supersede:
+    post:
+      operationId: supersedeKpiLedgerEntry
+      summary: Supersede energy attribute ledger entry
+      description: >-
+        Supersede current ledger entry with new content (correction, or withdrawal with quantity 0).
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: entry-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: ID of current ledger entry of the facility
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KpiLedgerEntry'
+      responses:
+        '201':
+          description: Superseding entry created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/snapshots:
+    get:
+      operationId: getKpiSnapshots
+      summary: Get annual snapshots of facility
+      description: >-
+        Headers of all annual snapshots (every version) ordered by reporting year and version, and state of annual snapshot of each
+        reporting year from the year of the first daily record to the current one.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      responses:
+        '200':
+          description: Annual snapshots
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  facilityId:
+                    type: integer
+                  snapshots:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/KpiSnapshotInfo'
+                  years:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/KpiSnapshotStatus'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+    post:
+      operationId: freezeKpiSnapshot
+      summary: Freeze annual snapshot
+      description: >-
+        Freeze annual snapshot of a reporting year: every day of the year from entry into operation must be settled (409 otherwise).
+        Snapshots are never changed or deleted; if the year already has a snapshot, a new version supersedes the latest one and
+        reason is mandatory.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year]
+              properties:
+                year:
+                  type: integer
+                reason:
+                  type: string
+                  maxLength: 1023
+      responses:
+        '201':
+          description: Snapshot frozen
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/snapshots/{snapshot-id}:
+    get:
+      operationId: getKpiSnapshot
+      summary: Get annual snapshot content
+      description: >-
+        Content of annual snapshot exactly as frozen (JSON document with format version, facility, definition set, window, daily
+        records, methods, metering profile, bindings, declarations, proxy declarations).
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: snapshot-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Snapshot ID
+      responses:
+        '200':
+          description: Snapshot content (stored bytes)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
         '400':
           description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
         '403':
@@ -23669,9 +24560,9 @@ components:
                 format: int64
                 description: |
                   Bit mask of access rights granted to the user or group on this object.
-                  Attribute is 64 bit wide since schema version 70.25, although only low
-                  32 bits are allocated so far - bit 31 (0x80000000) is a valid access bit
-                  (execute script), not a flag.
+                  Attribute is 64 bit wide since schema version 70.25. Bit 31 (0x80000000) is a
+                  valid access bit (execute script), not a flag; bit 32 (0x100000000) is KPI
+                  management (manageKpi).
     CustomAttribute:
       type: object
       description: A single custom attribute as embedded in an object document and returned by the custom-attributes sub-resource.
@@ -24371,6 +25262,87 @@ components:
           type: array
           items:
             type: string
+    KpiDeclaration:
+      type: object
+      properties:
+        key:
+          type: string
+        effectiveFrom:
+          type: string
+          format: date
+        value:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: integer
+        frozen:
+          type: boolean
+          description: Record is in effect in a reporting year that has an annual snapshot and cannot be replaced
+    KpiProxyDeclaration:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        slot:
+          type: string
+          description: Slot tag (ignored when superseding)
+        kind:
+          type: string
+          enum: [ADD, DEDUCT]
+          description: Ignored when superseding
+        dailyQuantity:
+          type: number
+          minimum: 0
+          description: Quantity in canonical unit of the slot per 24 hours
+        validFrom:
+          type: string
+          format: date
+        validTo:
+          type: string
+          format: date
+          nullable: true
+          description: Last day in force (inclusive); null for open declaration
+        justification:
+          type: string
+          maxLength: 1023
+        createdBy:
+          type: integer
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        supersededBy:
+          type: integer
+          nullable: true
+          readOnly: true
+    KpiSnapshotInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+        reportingYear:
+          type: integer
+        version:
+          type: integer
+        supersedes:
+          type: integer
+          nullable: true
+        setId:
+          type: string
+        setVersion:
+          type: string
+        frozenAt:
+          type: string
+          format: date-time
+        frozenBy:
+          type: integer
+          description: ID of user who froze the snapshot (0 if frozen automatically)
+        reason:
+          type: string
     PowerDomainConfig:
       type: object
       additionalProperties: false

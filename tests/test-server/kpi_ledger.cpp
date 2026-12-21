@@ -166,12 +166,12 @@ void TestKpiLedgerStore()
    e = MakeEntry(7300);
    e.assetCommissioned = 20100101;
    wcscpy(e.justification, L"quantity corrected by final invoice");
-   AssertEquals(SupersedeKpiLedgerEntry(id1, e, nullptr, &id5), RCC_SUCCESS);
+   AssertEquals(SupersedeKpiLedgerEntry(*facility, id1, e, nullptr, &id5), RCC_SUCCESS);
    AssertTrue(id5 > id4);
-   AssertEquals(SupersedeKpiLedgerEntry(id1, e, nullptr, &id6), RCC_INVALID_ARGUMENT);   // already superseded
-   AssertEquals(SupersedeKpiLedgerEntry(id5 + 1000, e, nullptr, &id6), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeKpiLedgerEntry(*facility, id1, e, nullptr, &id6), RCC_INVALID_ARGUMENT);   // already superseded
+   AssertEquals(SupersedeKpiLedgerEntry(*facility, id5 + 1000, e, nullptr, &id6), RCC_INVALID_ARGUMENT);
    e.quantity = -5;
-   AssertEquals(SupersedeKpiLedgerEntry(id5, e, nullptr, &id6), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeKpiLedgerEntry(*facility, id5, e, nullptr, &id6), RCC_INVALID_ARGUMENT);
    AssertEquals(id6, static_cast<uint32_t>(0));
 
    AssertTrue(LoadKpiLedgerEntries(facility->getId(), &entries));
