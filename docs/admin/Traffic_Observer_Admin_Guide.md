@@ -266,6 +266,20 @@ ntopng keeps interface timeseries by default; host traffic timeseries are kept
 only for local hosts, and per-host application timeseries only when enabled in
 ntopng preferences.
 
+The same data is available over the REST API (see `openapi.yaml`): observer
+and observation point objects (`GET /v1/objects/<id>`; observer property
+`capabilities` is an object of named booleans such as `pointConversations`),
+live tables and values via `GET /v1/objects/<id>/data-collection/query-table`
+and `query-metric` with `origin=trafficobserver` (for example `Conversations(100)`
+on a point or `Host.Peers(<instance>)` on a node), and three traffic specific
+endpoints:
+
+- `GET /v1/objects/<point>/traffic/active-hosts` — active hosts of a point;
+- `GET /v1/objects/<point>/traffic/peers?host=<host key>` — peers of one host;
+- `GET /v1/objects/<id>/traffic/timeseries?metric=<name>[&instance=<point>:<host key>]`
+  — the traffic analyzer's own history of a point or host metric (`timeFrom`,
+  `timeTo`, `maxDataPoints` as for DCI history).
+
 ## 9. Events
 
 | Event | Raised by | Meaning |

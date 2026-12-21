@@ -139,7 +139,10 @@ int H_BusinessServiceCheckDetails(Context *context);
 int H_BusinessServiceChecks(Context *context);
 int H_BusinessServiceCheckUpdate(Context *context);
 int H_CloudConnectors(Context *context);
+int H_TrafficActiveHosts(Context *context);
 int H_TrafficConnectors(Context *context);
+int H_TrafficHostPeers(Context *context);
+int H_TrafficTimeseries(Context *context);
 int H_GetConnectionHistory(Context *context);
 int H_DataCollectionCurrentValues(Context *context);
 int H_DataCollectionCurrentValuesBulk(Context *context);
@@ -1244,6 +1247,15 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/objects/:object-id/wireless/stations")
       .GET(H_WirelessStations)
+      .build();
+   RouteBuilder("v1/objects/:object-id/traffic/active-hosts")
+      .GET(H_TrafficActiveHosts)
+      .build();
+   RouteBuilder("v1/objects/:object-id/traffic/peers")
+      .GET(H_TrafficHostPeers)
+      .build();
+   RouteBuilder("v1/objects/:object-id/traffic/timeseries")
+      .GET(H_TrafficTimeseries)
       .build();
    RouteBuilder("v1/objects/:object-id/hardware-inventory")
       .GET(H_HardwareInventory)

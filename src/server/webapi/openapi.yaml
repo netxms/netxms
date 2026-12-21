@@ -12599,6 +12599,183 @@ paths:
           description: Object with given ID does not exist
       security:
         - BearerAuth: []
+  /v1/objects/{object-id}/traffic/active-hosts:
+    get:
+      operationId: getTrafficActiveHosts
+      summary: Get active hosts of observation point
+      description: |
+        Read the hosts currently seen by the traffic analyzer on an observation point, directly from the
+        analyzer. Columns: `HOST_KEY` (instance column), `NAME`, `IP`, `VLAN`, `MAC`, `FLAGS`, `NODE_ID`,
+        `NODE` (node matched to the host, 0 and empty when there is no match or the user has no read access
+        to the node), `FIRST_SEEN` and `LAST_SEEN`.
+        Requires read access to the observation point.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Observation point ID
+      responses:
+        '200':
+          description: Active hosts retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  table:
+                    $ref: '#/components/schemas/TableData'
+        '400':
+          description: Object is not an observation point, or its traffic connector does not support the operation
+        '401':
+          description: Unauthorized
+        '403':
+          description: Access denied
+        '404':
+          description: Object with given ID does not exist
+        '502':
+          description: Traffic analyzer returned an error or did not answer
+      security:
+        - BearerAuth: []
+      tags:
+        - Traffic Observers
+  /v1/objects/{object-id}/traffic/peers:
+    get:
+      operationId: getTrafficHostPeers
+      summary: Get peers of host on observation point
+      description: |
+        Read the hosts a given host currently talks to on an observation point, directly from the traffic
+        analyzer. Rows carry `PEER`, `VLAN` and `ROLE` (role of the host in the conversation, client or server)
+        as instance columns, `PEER_KEY`, `IP` and traffic counters; the server adds columns `NODE_ID` and `NODE` with the node matched to the peer (0 and empty when there
+        is no match or the user has no read access to the node). Requires read access to the observation point.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Observation point ID
+        - name: host
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Host key as reported by the traffic analyzer (for ntopng `<ip>@<vlan>`)
+      responses:
+        '200':
+          description: Peers retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  table:
+                    $ref: '#/components/schemas/TableData'
+        '400':
+          description: Missing host key, object is not an observation point, or its traffic connector does not support the operation
+        '401':
+          description: Unauthorized
+        '403':
+          description: Access denied
+        '404':
+          description: Object with given ID does not exist, or host is not known to the traffic analyzer
+        '502':
+          description: Traffic analyzer returned an error or did not answer
+      security:
+        - BearerAuth: []
+      tags:
+        - Traffic Observers
+  /v1/objects/{object-id}/traffic/timeseries:
+    get:
+      operationId: getTrafficTimeseries
+      summary: Get metric history from traffic analyzer
+      description: |
+        Read history of a traffic metric kept by the traffic analyzer itself (not DCI history). Available when
+        the observer reports capability `historicalTimeseries`.
+
+        For an observation point, point level metrics are read: `ThroughputIn`, `ThroughputOut`,
+        `ActiveHosts`, `ActiveFlows`, `L7:<application>`. For a node, metrics of one of the node's host
+        records are read: `Throughput`, `ThroughputIn`, `ThroughputOut`, `L7:<application>`, with the host
+        record selected by `instance` (`<observation point ID>:<host key>`, as in the instance column of
+        internal table `Traffic.ObservationPoints`). Throughput values are in bits per second.
+
+        An empty `values` array means that the analyzer keeps no history for this metric or host.
+        Requires read access to the object.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Observation point or node ID
+        - name: metric
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Metric name
+        - name: instance
+          in: query
+          schema:
+            type: string
+          description: Host record (`<observation point ID>:<host key>`), required for nodes and ignored for observation points
+        - name: timeFrom
+          in: query
+          schema:
+            type: string
+          description: >-
+            Start time. UNIX timestamp, ISO 8601 (server local time unless Z or UTC offset is given), relative
+            offset such as `-1h`, or `now`. Default is one hour before `timeTo`.
+        - name: timeTo
+          in: query
+          schema:
+            type: string
+          description: End time, same formats as `timeFrom`. Default is current time.
+        - name: maxDataPoints
+          in: query
+          schema:
+            type: integer
+            default: 500
+          description: Maximum number of data points; a hint for downsampling by the traffic analyzer
+      responses:
+        '200':
+          description: Metric history retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timeFrom:
+                    type: string
+                    format: date-time
+                  timeTo:
+                    type: string
+                    format: date-time
+                  values:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        timestamp:
+                          type: string
+                          format: date-time
+                        value:
+                          type: number
+        '400':
+          description: Missing metric, invalid instance, or object is neither an observation point nor a node, or its traffic connector does not serve history
+        '401':
+          description: Unauthorized
+        '403':
+          description: Access denied
+        '404':
+          description: Object with given ID does not exist, metric is not known to the traffic analyzer, or node is not observed as given host
+        '502':
+          description: Traffic analyzer returned an error or did not answer
+      security:
+        - BearerAuth: []
+      tags:
+        - Traffic Observers
   /v1/objects/{object-id}/dhcp/scopes:
     get:
       operationId: getDhcpScopes
@@ -24217,6 +24394,11 @@ components:
         gracePeriod:
           type: integer
           description: (CloudDomain) Grace period in seconds before removing vanished resources.
+        lastDiscoveryTime:
+          type: string
+          format: date-time
+          nullable: true
+          description: (CloudDomain, Resource, TrafficObserver, ObservationPoint) Time of last discovery run (CloudDomain, TrafficObserver) or of last time the object was seen by discovery (Resource, ObservationPoint); null when never. Runtime data, present in object details only.
         settlementLag:
           type: integer
           minimum: 0
@@ -24529,9 +24711,10 @@ components:
           format: uuid
           description: (Node) ID of the bound agent tunnel; nil UUID when not bound.
         capabilities:
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/NodeCapabilities'
-          description: (Node) Node capabilities.
+            - $ref: '#/components/schemas/TrafficObserverCapabilities'
+          description: (Node) Node capabilities. (TrafficObserver) Features supported by the traffic analyzer, as reported by its connector.
         capabilityFlags:
           type: integer
           format: int64
@@ -25131,6 +25314,37 @@ components:
           allOf:
             - $ref: '#/components/schemas/RackRoomPlacement'
           description: (Rack) Placement of the rack on the floor plan of its room.
+    TrafficObserverCapabilities:
+      type: object
+      description: Features supported by the traffic analyzer of a traffic observer. Every key is always present.
+      properties:
+        hostL7Breakdown:
+          type: boolean
+          description: Per-host application breakdown (table `Host.L7Breakdown`).
+        hostPeers:
+          type: boolean
+          description: Per-host peer list (table `Host.Peers`, endpoint `traffic/peers`).
+        pointL7Breakdown:
+          type: boolean
+          description: Application breakdown of observation point (table `L7Breakdown`).
+        pointTopTalkers:
+          type: boolean
+          description: Top talkers of observation point (table `TopTalkers`).
+        pointDscpBreakdown:
+          type: boolean
+          description: DSCP breakdown of observation point (table `DSCPBreakdown`).
+        historicalTimeseries:
+          type: boolean
+          description: Analyzer keeps metric history (endpoint `traffic/timeseries`).
+        syncHostAliases:
+          type: boolean
+          description: Node names can be pushed to the analyzer as host aliases.
+        authoritativeHostSet:
+          type: boolean
+          description: Active host list is the complete host set, not a top-N approximation.
+        pointConversations:
+          type: boolean
+          description: Host pairs of observation point (table `Conversations`).
     NodeCapabilities:
       type: object
       description: Node capabilities. Every key is always present.

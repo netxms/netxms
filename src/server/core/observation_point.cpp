@@ -179,7 +179,7 @@ json_t *ObservationPoint::toJson(uint32_t flags)
    {
       json_object_set_new(root, "pointState", json_integer(m_pointState));
       json_object_set_new(root, "providerState", json_string(m_providerState.c_str()));
-      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+      json_object_set_new(root, "lastDiscoveryTime", json_time_string(m_lastDiscoveryTime));
    }
    unlockProperties();
 

@@ -226,7 +226,7 @@ json_t *Resource::toJson(uint32_t flags)
    {
       json_object_set_new(root, "resourceState", json_integer(m_resourceState));
       json_object_set_new(root, "providerState", json_string(m_providerState.c_str()));
-      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+      json_object_set_new(root, "lastDiscoveryTime", json_time_string(m_lastDiscoveryTime));
    }
    json_object_set_new(root, "linkedNodeId", json_integer(m_linkedNodeId));
    json_object_set_new(root, "accountId", json_string(m_accountId.c_str()));

@@ -245,7 +245,7 @@ json_t *CloudDomain::toJson(uint32_t flags)
    if (flags & OBJECT_JSON_RUNTIME_DATA)
    {
       json_object_set_new(root, "lastDiscoveryStatus", json_integer(m_lastDiscoveryStatus));
-      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+      json_object_set_new(root, "lastDiscoveryTime", json_time_string(m_lastDiscoveryTime));
       json_object_set_new(root, "lastDiscoveryMessage", json_string(m_lastDiscoveryMessage.c_str()));
    }
    unlockProperties();

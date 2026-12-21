@@ -360,6 +360,23 @@ NXSL_Value *TrafficObserver::createNXSLObject(NXSL_VM *vm)
 }
 
 /**
+ * Connector capability to JSON field name mapping
+ */
+static FlagNameMapping s_capabilityMapping[] =
+{
+   { TRAFFIC_CAPABILITY_HOST_L7, "hostL7Breakdown" },
+   { TRAFFIC_CAPABILITY_HOST_PEERS, "hostPeers" },
+   { TRAFFIC_CAPABILITY_POINT_L7, "pointL7Breakdown" },
+   { TRAFFIC_CAPABILITY_POINT_TOP_TALKERS, "pointTopTalkers" },
+   { TRAFFIC_CAPABILITY_POINT_DSCP, "pointDscpBreakdown" },
+   { TRAFFIC_CAPABILITY_HISTORICAL_TIMESERIES, "historicalTimeseries" },
+   { TRAFFIC_CAPABILITY_SYNC_HOST_ALIASES, "syncHostAliases" },
+   { TRAFFIC_CAPABILITY_HOST_SET_AUTHORITATIVE, "authoritativeHostSet" },
+   { TRAFFIC_CAPABILITY_POINT_CONVERSATIONS, "pointConversations" },
+   { 0, nullptr }
+};
+
+/**
  * Serialize to JSON
  */
 json_t *TrafficObserver::toJson(uint32_t flags)
@@ -373,7 +390,7 @@ json_t *TrafficObserver::toJson(uint32_t flags)
    {
       json_object_set_new(root, "connectorLoaded", json_boolean(connector != nullptr));
       json_object_set_new(root, "lastDiscoveryStatus", json_integer(m_lastDiscoveryStatus));
-      json_object_set_new(root, "lastDiscoveryTime", json_integer(m_lastDiscoveryTime));
+      json_object_set_new(root, "lastDiscoveryTime", json_time_string(m_lastDiscoveryTime));
       json_object_set_new(root, "lastDiscoveryMessage", json_string(m_lastDiscoveryMessage.c_str()));
       json_object_set_new(root, "connectionState", json_integer(m_connectionState));
    }
@@ -391,7 +408,7 @@ json_t *TrafficObserver::toJson(uint32_t flags)
    json_object_set_new(root, "backendProduct", json_string(m_backendProduct.c_str()));
    json_object_set_new(root, "backendVersion", json_string(m_backendVersion.c_str()));
    json_object_set_new(root, "backendEdition", json_string(m_backendEdition.c_str()));
-   json_object_set_new(root, "capabilities", json_integer(m_capabilities));
+   json_object_set_new(root, "capabilities", json_boolean_object(m_capabilities, s_capabilityMapping));
    unlockProperties();
 
    return root;
