@@ -945,6 +945,7 @@ public class ObjectContextMenuManager extends MenuManager
             a.setEnabled(canManageKpi);
             kpiMenu.add(a);
          }
+         add(new Separator());
          add(kpiMenu);
       }
 

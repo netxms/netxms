@@ -67,7 +67,7 @@ public class FacilityProperties extends ObjectPropertyPage
    @Override
    public String getId()
    {
-      return "facilityProperties";
+      return "facility";
    }
 
    /**
@@ -76,7 +76,7 @@ public class FacilityProperties extends ObjectPropertyPage
    @Override
    public int getPriority()
    {
-      return 1;
+      return 2;
    }
 
    /**
