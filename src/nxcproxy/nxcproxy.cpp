@@ -1,4 +1,4 @@
-/* 
+/*
 ** NetXMS client proxy
 ** Copyright (C) 2003-2026 Victor Kirhenshtein
 **
@@ -257,7 +257,7 @@ void Shutdown()
 #ifdef _WIN32
    m_condShutdown.set();
 #endif
-   
+
    // Remove PID file
 #if !defined(_WIN32)
    _tremove(g_pidFile);
@@ -441,7 +441,7 @@ int main(int argc, char *argv[])
                if (g_flags & AF_CATCH_EXCEPTIONS)
                   StartCrashHandler(_T("nxcproxy"), s_dumpDir, (g_flags & AF_WRITE_FULL_DUMP) != 0);
 #endif
-					if ((!_tcsicmp(g_logFile, _T("{syslog}"))) || 
+					if ((!_tcsicmp(g_logFile, _T("{syslog}"))) ||
 						 (!_tcsicmp(g_logFile, _T("{eventlog}"))))
 						g_flags |= AF_USE_SYSLOG;
 
@@ -483,7 +483,7 @@ int main(int argc, char *argv[])
 							{
 								_ftprintf(fp, _T("%d"), m_pid);
 								fclose(fp);
-							}   
+							}
 							Main();
 							Shutdown();
 						}
