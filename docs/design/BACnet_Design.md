@@ -1,6 +1,6 @@
 # BACnet Support — Design
 
-**Status:** Approved design, ready for implementation
+**Status:** Implemented (increments 1-5)
 **Issue:** #4318
 **Scope:** Reading data from BACnet devices as a data collection origin, device reachability and
 inventory, discovery, collection through agent proxy and through gateway nodes. Feature parity with
@@ -236,9 +236,26 @@ Reject or Abort, counts as reachable. The value is exposed as internal metric `B
 
 ### 3.7 Object browser (stage 3)
 
-New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `object-name`, `units`,
-`description` of each object with ReadPropertyMultiple. Mirrored into `NXCPCodes.java` and
-`NXCPMessageCodeName()`.
+- Library: `BACnetClient::readDeviceObjects(address, addressInstance, instance, objects)` locates the
+  device (§3.6), reads `object-list`, then `object-name`, `description`, `units` and `present-value`
+  of 16 objects per ReadPropertyMultiple. Shared by server, agent and `nxbacnet objects`; units are
+  shown by name (`BACnetEngineeringUnitsName`, table of the standard units).
+- Agent: table `BACnet.Objects(ip, port, device[, target])`, columns `OBJECT` (reference such as
+  `AI:3`, instance column), `NAME`, `DESCRIPTION`, `UNITS` (-1 if none), `VALUE`.
+- NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS` (0x0255) for a node or a sensor (sensor's device is
+  read through its gateway node, directly or through the gateway's effective BACnet proxy). Requires
+  `OBJECT_ACCESS_READ_AGENT` (as live SM-CLP reads); `RCC_INCOMPATIBLE_OPERATION` for objects that
+  are not BACnet devices, `RCC_COMM_FAILURE` when the device cannot be read. Response: element
+  list at `VID_ELEMENT_LIST_BASE` with stride 10 (type, instance, reference, type name, name,
+  description, units, units name, present value). Java client
+  `NXCSession.getBACnetDeviceObjects()` waits up to 120 s for large devices behind slow networks.
+- Console: "Select" button of the DCI metric field for BACnet origin opens a filterable list of
+  device objects; selecting an object fills the metric (object reference), description (object
+  name), and data type (real for analog objects, unsigned for binary, multi-state and accumulator
+  objects, string otherwise).
+- The device is read again on every open; nothing is cached on the server.
+- Through the agent proxy the table request is subject to the agent connection's command timeout,
+  so very large devices on slow networks may need the direct path.
 
 ---
 
@@ -254,6 +271,7 @@ New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `obj
   - `BACnet.DeviceInstance(ip, port[, timeout])` – identification; timeout given = single attempt (probe)
   - list `BACnet.DeviceInfo(ip, port, device[, target])` – `name=value` elements; target is a device behind the address (sensor)
   - list `BACnet.Devices(from, to[, port[, wait]])` – range scan, elements `ip,port,instance,network,mac,vendorId`
+  - table `BACnet.Objects(ip, port, device[, target])` – device objects for the object browser (§3.7)
 - BACnet origin in agent local data collection (cache mode): server rewrites proxied DCIs to
   `BACnet.Property(...)` metrics, as it does for Modbus.
 - Server: `nodes.bacnet_proxy` (schema 71.52), node proxy then zone proxy, primary/backup; proxy
@@ -278,7 +296,7 @@ New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `obj
   instance, proxy from increment 3); disable flag on the Polling page with the other protocols and in
   the create-node dialog with the port; expected capability; capability and BACnet status in object
   overview; sensor wizard device instance field;
-  capability in object overview; scan probe checkbox; stage 3 "Select..." object browser dialog in
+  capability in object overview; scan probe checkbox; object browser dialog (metric "Select" button) in
   the DCI editor.
 
 ---

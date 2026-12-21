@@ -612,6 +612,7 @@ public class NXCPCodes
    public static final int CMD_LIST_DCI_RETENTION_POLICIES = 0x0252;
    public static final int CMD_UPDATE_DCI_RETENTION_POLICY = 0x0253;
    public static final int CMD_DELETE_DCI_RETENTION_POLICY = 0x0254;
+   public static final int CMD_BACNET_GET_DEVICE_OBJECTS = 0x0255;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;

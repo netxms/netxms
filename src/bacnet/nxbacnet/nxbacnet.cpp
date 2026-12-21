@@ -336,32 +336,28 @@ static int ListObjects(BACnetClient *client, const char *host)
    if (!GetDeviceInstance(client, address, &instance))
       return 3;
 
-   StructArray<BACnetObjectId> objects(0, 64);
-   BACnetResult result = client->readObjectList(address, instance, &objects);
+   ObjectArray<BACnetObjectInfo> objects(64, 64, Ownership::True);
+   BACnetResult result = client->readDeviceObjects(address, instance, instance, &objects);
    if (!result.isSuccess())
    {
       _tprintf(_T("Cannot read object list (%s)\n"), result.toString().cstr());
       return 3;
    }
 
-   ObjectArray<BACnetPropertyAccess> requests(objects.size() * 2, 64, Ownership::True);
-   for(int i = 0; i < objects.size(); i++)
-   {
-      requests.add(new BACnetPropertyAccess(*objects.get(i), BACNET_PROP_OBJECT_NAME));
-      requests.add(new BACnetPropertyAccess(*objects.get(i), BACNET_PROP_PRESENT_VALUE));
-   }
-   client->readPropertyMultiple(address, &requests);
-
    _tprintf(_T("%d object%s\n\n"), objects.size(), objects.size() == 1 ? _T("") : _T("s"));
-   _tprintf(_T(" Object       | Name                             | Present value\n"));
-   _tprintf(_T("--------------+----------------------------------+--------------\n"));
+   _tprintf(_T(" Object       | Name                             | Present value        | Units\n"));
+   _tprintf(_T("--------------+----------------------------------+----------------------+------------------\n"));
    for(int i = 0; i < objects.size(); i++)
    {
-      BACnetPropertyAccess *name = requests.get(i * 2);
-      BACnetPropertyAccess *value = requests.get(i * 2 + 1);
-      _tprintf(_T(" %-12s | %-32s | %s\n"), objects.get(i)->toString().cstr(),
-         (name->value != nullptr) ? name->value->toString().cstr() : _T(""),
-         (value->value != nullptr) ? value->value->toString().cstr() : _T(""));
+      BACnetObjectInfo *object = objects.get(i);
+      const TCHAR *units = (object->units >= 0) ? BACnetEngineeringUnitsName(object->units) : _T("");
+      TCHAR unitsCode[16];
+      if (units == nullptr)
+      {
+         _sntprintf(unitsCode, 16, _T("%d"), object->units);
+         units = unitsCode;
+      }
+      _tprintf(_T(" %-12s | %-32s | %-20s | %s\n"), object->id.toString().cstr(), object->name.cstr(), object->presentValue.cstr(), units);
    }
    return 0;
 }

@@ -1122,6 +1122,7 @@ private:
    void modifyAiMemoryEntry(const NXCPMessage& request);
    void deleteAiMemoryEntry(const NXCPMessage& request);
    void getSmclpProperties(const NXCPMessage& request);
+   void getBACnetDeviceObjects(const NXCPMessage& request);
    void getInterfaceTrafficDcis(const NXCPMessage& request);
    void autoConnectNetworkMapNodes(const NXCPMessage& request);
    void getCloudConnectorNames(const NXCPMessage& request);

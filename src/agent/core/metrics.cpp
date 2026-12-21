@@ -104,6 +104,7 @@ LONG H_ZoneProxies(const TCHAR *param, const TCHAR *arg, Table *value, AbstractC
 
 LONG H_BACnetDeviceInfo(const TCHAR *metric, const TCHAR *arg, StringList *value, AbstractCommSession *session);
 LONG H_BACnetDevices(const TCHAR *metric, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_BACnetObjects(const TCHAR *metric, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_BACnetDeviceInstance(const TCHAR *metric, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_BACnetProperty(const TCHAR *metric, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_EtherNetIPAttribute(const TCHAR *metric, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
@@ -705,6 +706,7 @@ static NETXMS_SUBAGENT_TABLE s_standardTables[] =
    { _T("Agent.SubAgents"), H_SubAgentTable, nullptr, _T("NAME"), DCTDESC_AGENT_SUBAGENTS },
    { _T("Agent.ZoneConfigurations"), H_ZoneConfigurations, nullptr, _T("SERVER_ID"), DCTDESC_AGENT_ZONE_CONFIGURATIONS },
    { _T("Agent.ZoneProxies"), H_ZoneProxies, nullptr, _T("SERVER_ID,PROXY_ID"), DCTDESC_AGENT_ZONE_PROXIES },
+   { _T("BACnet.Objects(*)"), H_BACnetObjects, nullptr, _T("OBJECT"), _T("Objects of BACnet device {instance}") },
    { _T("ExternalCheck.PerfData(*)"), H_ExternalCheckPerfData, nullptr, _T("LABEL"), _T("External check {instance}: performance data") },
    { _T("PhysicalDisk.Devices"), H_PhysicalDiskTable, nullptr, _T("NAME"), DCTDESC_PHYSICALDISK_DEVICES },
 #ifdef _WIN32

@@ -39,6 +39,7 @@ class GenericClientSession;
 class ClientSession;
 class AgentConnectionEx;
 struct BACnetDeviceInfo;
+struct BACnetObjectInfo;
 class Queue;
 class DataCollectionTarget;
 class Cluster;
@@ -5114,6 +5115,7 @@ public:
    DataCollectionError getMetricFromModbus(const TCHAR *metric, TCHAR *buffer, size_t size, uint16_t defaultUnitId = 0xFFFF);
    DataCollectionError getMetricFromBACnet(const wchar_t *metric, wchar_t *buffer, size_t size);
    bool readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, StringBuffer *errorText);
+   bool readBACnetDeviceObjects(uint32_t instance, ObjectArray<BACnetObjectInfo> *objects, StringBuffer *errorText);
    DataCollectionError readBACnetProperty(const wchar_t *reference, wchar_t *buffer, size_t size, uint32_t *proxyNodeId = nullptr, bool *proxyConnectionFailed = nullptr);
    DataCollectionError getMetricFromEtherNetIP(const TCHAR *metric, TCHAR *buffer, size_t size);
 

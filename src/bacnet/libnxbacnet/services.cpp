@@ -28,6 +28,11 @@
 #define OBJECT_LIST_BATCH_SIZE   16
 
 /**
+ * Number of objects which properties are read by one ReadPropertyMultiple request when listing device objects
+ */
+#define OBJECT_INFO_BATCH_SIZE   16
+
+/**
  * Read property value enclosed in opening/closing tag with given number
  */
 static BACnetValue *ReadEnclosedValue(BACnetReader *reader, uint8_t tagNumber)
@@ -421,6 +426,67 @@ BACnetResult BACnetClient::readDeviceInfo(const BACnetAddress& device, uint32_t 
       }
    }
    return requests.get(0)->result;
+}
+
+/**
+ * Read list of device objects with their names, descriptions, units, and present values. Device is located at given
+ * address or behind it (see locateDevice). Properties that object does not have or that cannot be read are left at
+ * default values. Returns result of reading object list.
+ */
+BACnetResult BACnetClient::readDeviceObjects(const BACnetAddress& address, uint32_t addressInstance, uint32_t instance, ObjectArray<BACnetObjectInfo> *objects)
+{
+   BACnetAddress deviceAddress;
+   if (!locateDevice(address, addressInstance, instance, &deviceAddress))
+      return BACnetResult(BACnetStatus::TIMEOUT);
+
+   StructArray<BACnetObjectId> ids(0, 64);
+   BACnetResult result = readObjectList(deviceAddress, instance, &ids);
+   if (!result.isSuccess())
+   {
+      if ((result.status == BACnetStatus::TIMEOUT) && (instance != addressInstance))
+         invalidateBinding(instance);
+      return result;
+   }
+
+   static const uint32_t properties[] = { BACNET_PROP_OBJECT_NAME, BACNET_PROP_DESCRIPTION, BACNET_PROP_UNITS, BACNET_PROP_PRESENT_VALUE };
+   static const int propertyCount = sizeof(properties) / sizeof(properties[0]);
+   for(int start = 0; start < ids.size(); start += OBJECT_INFO_BATCH_SIZE)
+   {
+      int end = std::min(start + OBJECT_INFO_BATCH_SIZE, ids.size());
+      ObjectArray<BACnetPropertyAccess> requests(OBJECT_INFO_BATCH_SIZE * propertyCount, 16, Ownership::True);
+      for(int i = start; i < end; i++)
+         for(int p = 0; p < propertyCount; p++)
+            requests.add(new BACnetPropertyAccess(*ids.get(i), properties[p]));
+      readPropertyMultiple(deviceAddress, &requests);
+
+      for(int i = start; i < end; i++)
+      {
+         auto object = new BACnetObjectInfo(*ids.get(i));
+         for(int p = 0; p < propertyCount; p++)
+         {
+            BACnetPropertyAccess *r = requests.get((i - start) * propertyCount + p);
+            if (!r->result.isSuccess() || (r->value == nullptr) || r->value->isNull())
+               continue;
+            switch(r->property)
+            {
+               case BACNET_PROP_OBJECT_NAME:
+                  object->name = r->value->toString();
+                  break;
+               case BACNET_PROP_DESCRIPTION:
+                  object->description = r->value->toString();
+                  break;
+               case BACNET_PROP_UNITS:
+                  object->units = static_cast<int32_t>(r->value->getAsUInt64());
+                  break;
+               case BACNET_PROP_PRESENT_VALUE:
+                  object->presentValue = r->value->toString();
+                  break;
+            }
+         }
+         objects->add(object);
+      }
+   }
+   return result;
 }
 
 /**

@@ -209,6 +209,48 @@ LONG H_BACnetDeviceInfo(const TCHAR *metric, const TCHAR *arg, StringList *value
 }
 
 /**
+ * Handler for BACnet.Objects(address, port, device[, target]) table. Device and target have the same meaning as for
+ * BACnet.DeviceInfo. Lists objects of target device with their names, descriptions, units (-1 if object has no units),
+ * and present values; OBJECT column holds object reference in DCI metric syntax (for example AI:3).
+ */
+LONG H_BACnetObjects(const TCHAR *metric, const TCHAR *arg, Table *value, AbstractCommSession *session)
+{
+   if (!(g_dwFlags & AF_ENABLE_BACNET_PROXY))
+      return SYSINFO_RC_ACCESS_DENIED;
+
+   BACnetAddress address;
+   uint32_t device, target;
+   if (!GetDeviceAddress(metric, &address) || !AgentGetMetricArgAsUInt32(metric, 3, &device, BACNET_WILDCARD_INSTANCE) ||
+       !AgentGetMetricArgAsUInt32(metric, 4, &target, device))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   ObjectArray<BACnetObjectInfo> objects(64, 64, Ownership::True);
+   BACnetResult result = s_client.readDeviceObjects(address, device, target, &objects);
+   if (!result.isSuccess())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("H_BACnetObjects(%s): %s"), metric, result.toString().cstr());
+      return result.deviceResponded() ? SYSINFO_RC_UNSUPPORTED : SYSINFO_RC_ERROR;
+   }
+
+   value->addColumn(_T("OBJECT"), DCI_DT_STRING, _T("Object"), true);
+   value->addColumn(_T("NAME"), DCI_DT_STRING, _T("Name"));
+   value->addColumn(_T("DESCRIPTION"), DCI_DT_STRING, _T("Description"));
+   value->addColumn(_T("UNITS"), DCI_DT_INT, _T("Units"));
+   value->addColumn(_T("VALUE"), DCI_DT_STRING, _T("Present value"));
+   for(int i = 0; i < objects.size(); i++)
+   {
+      BACnetObjectInfo *object = objects.get(i);
+      value->addRow();
+      value->set(0, object->id.toString());
+      value->set(1, object->name);
+      value->set(2, object->description);
+      value->set(3, object->units);
+      value->set(4, object->presentValue);
+   }
+   return SYSINFO_RC_SUCCESS;
+}
+
+/**
  * Default time to wait for I-Am responses when scanning address range
  */
 #define SCAN_WAIT_TIME  3000

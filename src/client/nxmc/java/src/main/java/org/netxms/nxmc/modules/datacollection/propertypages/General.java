@@ -64,6 +64,7 @@ import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.datacollection.DataCollectionObjectEditor;
 import org.netxms.nxmc.modules.datacollection.dialogs.IParameterSelectionDialog;
 import org.netxms.nxmc.modules.datacollection.dialogs.SelectAgentParamDlg;
+import org.netxms.nxmc.modules.datacollection.dialogs.SelectBACnetObjectDlg;
 import org.netxms.nxmc.modules.datacollection.dialogs.SelectInternalParamDlg;
 import org.netxms.nxmc.modules.datacollection.dialogs.SelectOtlpMetricDlg;
 import org.netxms.nxmc.modules.datacollection.dialogs.SelectParameterScriptDialog;
@@ -573,6 +574,7 @@ public class General extends AbstractDCIPropertyPage
 		      (dataOrigin == DataOrigin.SCRIPT) ||
             (dataOrigin == DataOrigin.OTLP) ||
             (dataOrigin == DataOrigin.TRAFFIC_OBSERVER) ||
+            (dataOrigin == DataOrigin.BACNET) ||
 		      (dataOrigin == DataOrigin.SMCLP));
 
       editor.setOrigin(dataOrigin);
@@ -878,6 +880,10 @@ public class General extends AbstractDCIPropertyPage
             case OTLP:
                if (!isTable)
                   dlg = new SelectOtlpMetricDlg(getShell(), (sourceNode.getObjectId() != 0) ? sourceNode.getObjectId() : dco.getNodeId());
+               break;
+            case BACNET:
+               if (!isTable)
+                  dlg = new SelectBACnetObjectDlg(getShell(), (sourceNode.getObjectId() != 0) ? sourceNode.getObjectId() : dco.getNodeId());
                break;
             case TRAFFIC_OBSERVER:
                dlg = new SelectTrafficMetricDlg(getShell(), (sourceNode.getObjectId() != 0) ? sourceNode.getObjectId() : dco.getNodeId(), isTable);

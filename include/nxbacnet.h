@@ -491,6 +491,27 @@ struct LIBNXBACNET_EXPORTABLE BACnetDeviceInfo
    }
 };
 
+/**
+ * Object of a device with its descriptive properties (as listed by object browser)
+ */
+struct LIBNXBACNET_EXPORTABLE BACnetObjectInfo
+{
+   BACnetObjectId id;
+   MutableString name;
+   MutableString description;
+   int32_t units;             // engineering units, -1 if object has no units
+   MutableString presentValue;   // empty if object has no present value or it cannot be read
+
+   BACnetObjectInfo() : id()
+   {
+      units = -1;
+   }
+   BACnetObjectInfo(const BACnetObjectId& _id) : id(_id)
+   {
+      units = -1;
+   }
+};
+
 struct BACnetTransaction;
 struct BACnetIAmCollector;
 
@@ -552,6 +573,7 @@ public:
    BACnetResult identifyDevice(const BACnetAddress& device, uint32_t *instance, uint32_t timeout, int retries);
    BACnetResult readDeviceInfo(const BACnetAddress& device, uint32_t instance, BACnetDeviceInfo *info);
    BACnetResult readDeviceInfo(const BACnetAddress& address, uint32_t addressInstance, uint32_t instance, BACnetDeviceInfo *info);
+   BACnetResult readDeviceObjects(const BACnetAddress& address, uint32_t addressInstance, uint32_t instance, ObjectArray<BACnetObjectInfo> *objects);
    BACnetResult readPropertyReference(const BACnetAddress& address, uint32_t deviceInstance, const TCHAR *reference, BACnetValue **value);
 
    StructArray<BACnetDeviceBinding> *whoIs(const BACnetAddress& target, uint32_t lowLimit, uint32_t highLimit, uint32_t waitTime);
@@ -576,6 +598,7 @@ const TCHAR LIBNXBACNET_EXPORTABLE *BACnetAbortReasonName(uint8_t reason);
 const TCHAR LIBNXBACNET_EXPORTABLE *BACnetSystemStatusName(int32_t status);
 const TCHAR LIBNXBACNET_EXPORTABLE *BACnetSegmentationName(int32_t segmentation);
 const TCHAR LIBNXBACNET_EXPORTABLE *BACnetStatusName(BACnetStatus status);
+const TCHAR LIBNXBACNET_EXPORTABLE *BACnetEngineeringUnitsName(int32_t units);
 
 /**
  * Parse property reference in form [device:]object-type:instance[.property][[index]].

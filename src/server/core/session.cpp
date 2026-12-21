@@ -30,6 +30,7 @@
 #include <nxcore_netconf.h>
 #include <nxcore_logs.h>
 #include <nxcore_syslog.h>
+#include <nxbacnet.h>
 #include <nxcore_ps.h>
 #include <nxcore_discovery.h>
 #include <nms_pkg.h>
@@ -2365,6 +2366,9 @@ void ClientSession::processRequest(NXCPMessage *request)
          break;
       case CMD_GET_SMCLP_PROPERTIES:
          getSmclpProperties(*request);
+         break;
+      case CMD_BACNET_GET_DEVICE_OBJECTS:
+         getBACnetDeviceObjects(*request);
          break;
       case CMD_GET_INTERFACE_TRAFFIC_DCIS:
          getInterfaceTrafficDcis(*request);
@@ -22700,6 +22704,80 @@ void ClientSession::getSmclpProperties(const NXCPMessage& request)
       response.setField(VID_RCC, RCC_INVALID_OBJECT_ID);
    }
 
+   sendMessage(response);
+}
+
+/**
+ * Get list of objects of BACnet device of given node or sensor (sensor's device is read through its gateway node)
+ */
+void ClientSession::getBACnetDeviceObjects(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+
+   shared_ptr<NetObj> object = FindObjectById(request.getFieldAsUInt32(VID_OBJECT_ID));
+   if (object == nullptr)
+   {
+      response.setField(VID_RCC, RCC_INVALID_OBJECT_ID);
+      sendMessage(response);
+      return;
+   }
+
+   if (!object->checkAccessRights(m_userId, OBJECT_ACCESS_READ_AGENT))
+   {
+      response.setField(VID_RCC, RCC_ACCESS_DENIED);
+      sendMessage(response);
+      return;
+   }
+
+   shared_ptr<Node> node;
+   uint32_t instance = BACNET_WILDCARD_INSTANCE;
+   if (object->getObjectClass() == OBJECT_NODE)
+   {
+      node = static_pointer_cast<Node>(object);
+      if (node->isBACnetSupported())
+         instance = node->getBACnetDeviceInstance();
+   }
+   else if (object->getObjectClass() == OBJECT_SENSOR)
+   {
+      node = static_pointer_cast<Node>(FindObjectById(static_cast<Sensor&>(*object).getGatewayNodeId(), OBJECT_NODE));
+      instance = static_cast<Sensor&>(*object).getBACnetDeviceInstance();
+   }
+
+   if ((node == nullptr) || (instance == BACNET_WILDCARD_INSTANCE))
+   {
+      response.setField(VID_RCC, RCC_INCOMPATIBLE_OPERATION);
+      sendMessage(response);
+      return;
+   }
+
+   ObjectArray<BACnetObjectInfo> objects(64, 64, Ownership::True);
+   StringBuffer errorText;
+   if (node->readBACnetDeviceObjects(instance, &objects, &errorText))
+   {
+      response.setField(VID_RCC, RCC_SUCCESS);
+      response.setField(VID_NUM_ELEMENTS, objects.size());
+      uint32_t fieldId = VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < objects.size(); i++, fieldId += 10)
+      {
+         BACnetObjectInfo *o = objects.get(i);
+         response.setField(fieldId, o->id.type);
+         response.setField(fieldId + 1, o->id.instance);
+         response.setField(fieldId + 2, o->id.toString());
+         const wchar_t *typeName = BACnetObjectTypeName(o->id.type);
+         response.setField(fieldId + 3, CHECK_NULL_EX(typeName));
+         response.setField(fieldId + 4, o->name);
+         response.setField(fieldId + 5, o->description);
+         response.setField(fieldId + 6, o->units);
+         const wchar_t *unitsName = (o->units >= 0) ? BACnetEngineeringUnitsName(o->units) : nullptr;
+         response.setField(fieldId + 7, CHECK_NULL_EX(unitsName));
+         response.setField(fieldId + 8, o->presentValue);
+      }
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 5, L"Cannot read objects of BACnet device %u for %s [%u] (%s)", instance, object->getName(), object->getId(), errorText.cstr());
+      response.setField(VID_RCC, RCC_COMM_FAILURE);
+   }
    sendMessage(response);
 }
 

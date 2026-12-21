@@ -11699,6 +11699,30 @@ public class NXCSession
    }
 
    /**
+    * Get list of objects of BACnet device of given node or sensor (sensor's device is read through its gateway node).
+    * Server reads object list and object properties from device on each call, so this call can take long time.
+    *
+    * @param objectId node or sensor ID
+    * @return list of device objects
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error, object is not BACnet device, or device cannot be read
+    */
+   public List<BACnetObject> getBACnetDeviceObjects(long objectId) throws IOException, NXCException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_BACNET_GET_DEVICE_OBJECTS);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, objectId);
+      sendMessage(msg);
+      // Large devices behind slow networks (MS/TP) can take long time to read
+      final NXCPMessage response = waitForRCC(msg.getMessageId(), Math.max(commandTimeout, 120000));
+      int count = response.getFieldAsInt32(NXCPCodes.VID_NUM_ELEMENTS);
+      List<BACnetObject> list = new ArrayList<BACnetObject>(count);
+      long fieldId = NXCPCodes.VID_ELEMENT_LIST_BASE;
+      for(int i = 0; i < count; i++, fieldId += 10)
+         list.add(new BACnetObject(response, fieldId));
+      return list;
+   }
+
+   /**
     * Get list of OTLP metrics observed by the server for given node. The server maintains an
     * in-memory catalog of metric names, types, and attribute keys seen on the OTLP ingest
     * stream; this is used to populate the OTLP metric selector when configuring a DCI.

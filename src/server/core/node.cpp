@@ -7829,6 +7829,62 @@ bool Node::readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, Strin
 }
 
 /**
+ * Read list of objects of BACnet device with given instance (directly or through proxy). Device can be either device
+ * of this node or device behind it (see readBACnetDeviceInfo).
+ */
+bool Node::readBACnetDeviceObjects(uint32_t instance, ObjectArray<BACnetObjectInfo> *objects, StringBuffer *errorText)
+{
+   uint32_t proxyId = getEffectiveBACnetProxy();
+   if (proxyId == 0)
+   {
+      BACnetResult result = g_bacnetClient.readDeviceObjects(BACnetAddress(m_ipAddress, m_bacnetPort), m_bacnetDeviceInstance, instance, objects);
+      if (!result.isSuccess())
+         errorText->append(result.toString());
+      return result.isSuccess();
+   }
+
+   bool connectionFailed;
+   shared_ptr<AgentConnectionEx> conn = acquireBACnetProxyConnection(proxyId, &connectionFailed);
+   if (conn == nullptr)
+   {
+      errorText->append(L"BACnet proxy is not available");
+      return false;
+   }
+
+   wchar_t metric[256];
+   nx_swprintf(metric, 256, L"BACnet.Objects(%s,%u,%u,%u)", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort, m_bacnetDeviceInstance, instance);
+   Table *table;
+   uint32_t rcc = conn->getTable(metric, &table);
+   if (rcc != ERR_SUCCESS)
+   {
+      errorText->append(L"proxy error: ");
+      errorText->append(AgentErrorCodeToText(rcc));
+      return false;
+   }
+
+   int cObject = table->getColumnIndex(L"OBJECT");
+   int cName = table->getColumnIndex(L"NAME");
+   int cDescription = table->getColumnIndex(L"DESCRIPTION");
+   int cUnits = table->getColumnIndex(L"UNITS");
+   int cValue = table->getColumnIndex(L"VALUE");
+   for(int i = 0; i < table->getNumRows(); i++)
+   {
+      uint32_t property, index;
+      BACnetObjectId id;
+      if ((cObject == -1) || !BACnetParsePropertyReference(table->getAsString(i, cObject, L""), nullptr, &id, &property, &index))
+         continue;
+      auto object = new BACnetObjectInfo(id);
+      object->name = table->getAsString(i, cName, L"");
+      object->description = table->getAsString(i, cDescription, L"");
+      object->units = (cUnits != -1) ? table->getAsInt(i, cUnits) : -1;
+      object->presentValue = table->getAsString(i, cValue, L"");
+      objects->add(object);
+   }
+   delete table;
+   return true;
+}
+
+/**
  * Read BACnet property given by reference (see BACnetParsePropertyReference) directly or through proxy.
  * Returns DCE_COMM_ERROR only if device or proxy did not respond.
  */

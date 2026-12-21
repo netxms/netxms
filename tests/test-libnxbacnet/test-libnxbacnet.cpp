@@ -1009,6 +1009,24 @@ static void TestClient()
    AssertNull(value);
    EndTest();
 
+   StartTest(_T("Client - device objects"));
+   ObjectArray<BACnetObjectInfo> deviceObjects(64, 64, Ownership::True);
+   result = client.readDeviceObjects(device, FAKE_DEVICE_INSTANCE, FAKE_DEVICE_INSTANCE, &deviceObjects);
+   AssertTrue(result.isSuccess());
+   AssertEquals(deviceObjects.size(), FAKE_OBJECT_COUNT);
+   AssertEquals(deviceObjects.get(4)->id.toString().cstr(), _T("AI:4"));
+   AssertEquals(deviceObjects.get(4)->presentValue.cstr(), _T("25.5"));
+   AssertTrue(deviceObjects.get(4)->name.isEmpty());   // fake device has no object names
+   AssertEquals(deviceObjects.get(4)->units, -1);
+   AssertTrue(deviceObjects.get(50)->presentValue.isEmpty());   // unknown object
+   deviceObjects.clear();
+   result = client.readDeviceObjects(device, FAKE_DEVICE_INSTANCE, 4321, &deviceObjects);
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::TIMEOUT));
+   AssertEquals(deviceObjects.size(), 0);
+   AssertEquals(BACnetEngineeringUnitsName(62), _T("degrees-celsius"));
+   AssertNull(BACnetEngineeringUnitsName(20000));
+   EndTest();
+
    client.stop();
    s_deviceStop = true;
    ThreadJoin(deviceThread);
