@@ -873,6 +873,29 @@ bool Alarm::checkScriptAccess(NXSL_VM *vm, uint64_t requiredAccess) const
 }
 
 /**
+ * Check if user can use this alarm as context for macro expansion on given object. Alarm should be raised
+ * on that object, and user should have access to object's alarms and to alarm's category.
+ */
+bool Alarm::checkContextAccess(const NetObj& object, uint32_t userId, uint64_t systemAccessRights) const
+{
+   if (m_sourceObject != object.getId())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Alarm::checkContextAccess: alarm %u raised on object [%u] cannot be used as context for object %s [%u] (user ID %u)",
+         m_alarmId, m_sourceObject, object.getName(), object.getId(), userId);
+      return false;
+   }
+   return object.checkAccessRights(userId, OBJECT_ACCESS_READ_ALARMS) && checkCategoryAccess(userId, systemAccessRights);
+}
+
+/**
+ * Check if user of given session can use this alarm as context for macro expansion on given object
+ */
+bool Alarm::checkContextAccess(const NetObj& object, GenericClientSession *session) const
+{
+   return checkContextAccess(object, session->getUserId(), session->getSystemAccessRights());
+}
+
+/**
  * Create a snapshot of alarm fields for asynchronous database write
  */
 AlarmDbWriteRequest *Alarm::createDbWriteSnapshot(int type)

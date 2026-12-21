@@ -10326,7 +10326,7 @@ void ClientSession::executeAction(const NXCPMessage& request)
                {
                   inputFields.addAllFromMessage(request, VID_INPUT_FIELD_BASE, VID_INPUT_FIELD_COUNT);
                   alarm = FindAlarmById(request.getFieldAsUInt32(VID_ALARM_ID));
-                  if ((alarm != nullptr) && (!object->checkAccessRights(m_userId, OBJECT_ACCESS_READ_ALARMS) || !alarm->checkCategoryAccess(this)))
+                  if ((alarm != nullptr) && !alarm->checkContextAccess(*object, this))
                   {
                      response.setField(VID_RCC, RCC_ACCESS_DENIED);
                      sendMessage(response);
@@ -13107,7 +13107,7 @@ void ClientSession::getAgentFile(const NXCPMessage& request)
                StringMap inputFields;
                inputFields.addAllFromMessage(request, VID_INPUT_FIELD_BASE, VID_INPUT_FIELD_COUNT);
                Alarm *alarm = FindAlarmById(request.getFieldAsUInt32(VID_ALARM_ID));
-               if ((alarm != nullptr) && !object->checkAccessRights(m_userId, OBJECT_ACCESS_READ_ALARMS) && !alarm->checkCategoryAccess(this))
+               if ((alarm != nullptr) && !alarm->checkContextAccess(*object, this))
                {
                   response.setField(VID_RCC, RCC_ACCESS_DENIED);
                }
@@ -13616,7 +13616,7 @@ void ClientSession::executeLibraryScript(const NXCPMessage& request)
                if (object->isEventSource())
                {
                   alarm = FindAlarmById(request.getFieldAsUInt32(VID_ALARM_ID));
-                  if ((alarm != nullptr) && !object->checkAccessRights(m_userId, OBJECT_ACCESS_READ_ALARMS) && !alarm->checkCategoryAccess(this))
+                  if ((alarm != nullptr) && !alarm->checkContextAccess(*object, this))
                   {
                      response.setField(VID_RCC, RCC_ACCESS_DENIED);
                      sendMessage(response);
@@ -14751,7 +14751,7 @@ void ClientSession::executeServerCommand(const NXCPMessage& request)
 			         (object->getObjectClass() == OBJECT_ZONE))
 			{
 		      unique_ptr<Alarm> alarm(FindAlarmById(request.getFieldAsUInt32(VID_ALARM_ID)));
-		      if ((alarm != nullptr) && !object->checkAccessRights(m_userId, OBJECT_ACCESS_READ_ALARMS) && !alarm->checkCategoryAccess(this))
+		      if ((alarm != nullptr) && !alarm->checkContextAccess(*object, this))
 		      {
 		         response.setField(VID_RCC, RCC_ACCESS_DENIED);
 		         sendMessage(response);
@@ -17891,7 +17891,7 @@ void ClientSession::expandMacros(const NXCPMessage& request)
       }
       Alarm *alarm = FindAlarmById(request.getFieldAsUInt32(inFieldId++));
       if (!object->checkAccessRights(m_userId, OBJECT_ACCESS_READ) ||
-          ((alarm != nullptr) && !object->checkAccessRights(m_userId, OBJECT_ACCESS_READ_ALARMS) && !alarm->checkCategoryAccess(this)))
+          ((alarm != nullptr) && !alarm->checkContextAccess(*object, this)))
       {
          msg.setField(VID_RCC, RCC_ACCESS_DENIED);
          sendMessage(&msg);
@@ -20490,7 +20490,7 @@ void ClientSession::executeSshCommand(const NXCPMessage& request)
    }
 
    Alarm *alarm = FindAlarmById(request.getFieldAsUInt32(VID_ALARM_ID));
-   if ((alarm != nullptr) && !node->checkAccessRights(m_userId, OBJECT_ACCESS_READ_ALARMS) && !alarm->checkCategoryAccess(this))
+   if ((alarm != nullptr) && !alarm->checkContextAccess(*sourceObject, this))
    {
       msg.setField(VID_RCC, RCC_ACCESS_DENIED);
       sendMessage(msg);

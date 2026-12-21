@@ -864,7 +864,7 @@ int H_ObjectExecuteAgentCommand(Context *context)
 
    uint32_t alarmId = json_object_get_uint32(request, "alarmId", 0);
    Alarm *alarm = (alarmId != 0) ? FindAlarmById(alarmId) : 0;
-   if ((alarm != nullptr) && (!node->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ_ALARMS) || !alarm->checkCategoryAccess(context->getUserId(), context->getSystemAccessRights())))
+   if ((alarm != nullptr) && !alarm->checkContextAccess(*node, context->getUserId(), context->getSystemAccessRights()))
    {
       nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, _T("H_ObjectExecuteAgentCommand: alarm ID is provided but user has no access to that alarm"));
       context->setErrorResponse("Alarm ID is provided but user has no access to that alarm");
@@ -1086,7 +1086,7 @@ int H_ObjectExpandText(Context *context)
 
    uint32_t alarmId = json_object_get_uint32(request, "alarmId", 0);
    Alarm *alarm = (alarmId != 0) ? FindAlarmById(alarmId) : nullptr;
-   if ((alarm != nullptr) && (!object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ_ALARMS) || !alarm->checkCategoryAccess(context->getUserId(), context->getSystemAccessRights())))
+   if ((alarm != nullptr) && !alarm->checkContextAccess(*object, context->getUserId(), context->getSystemAccessRights()))
    {
       nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, _T("H_ObjectExpandText: alarm ID is provided but user has no access to that alarm"));
       context->setErrorResponse("Alarm ID is provided but user has no access to that alarm");

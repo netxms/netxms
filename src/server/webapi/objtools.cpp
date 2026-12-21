@@ -980,7 +980,7 @@ int H_ObjectToolExecute(Context *context)
    // Handle alarm context and input fields for macro expansion
    uint32_t alarmId = json_object_get_uint32(request, "alarmId", 0);
    Alarm *alarm = (alarmId != 0) ? FindAlarmById(alarmId) : nullptr;
-   if ((alarm != nullptr) && (!object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ_ALARMS) || !alarm->checkCategoryAccess(context->getUserId(), context->getSystemAccessRights())))
+   if ((alarm != nullptr) && !alarm->checkContextAccess(*object, context->getUserId(), context->getSystemAccessRights()))
    {
       delete alarm;
       MemFree(toolData);

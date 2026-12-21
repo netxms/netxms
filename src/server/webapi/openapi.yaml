@@ -8463,7 +8463,7 @@ paths:
                   description: Command line to execute. Supports macro expansion; the command name is the first token, remaining tokens are passed as arguments.
                 alarmId:
                   type: integer
-                  description: Optional alarm ID used as context for macro expansion. Requires read access to the alarm.
+                  description: Optional alarm ID used as context for macro expansion. The alarm must be raised on this object; requires read access to the object's alarms and to the alarm's category (403 otherwise).
                 inputFields:
                   type: object
                   additionalProperties:
@@ -9890,7 +9890,7 @@ paths:
                   description: Text containing macros to expand
                 alarmId:
                   type: integer
-                  description: Optional alarm ID for alarm-related macro expansion
+                  description: Optional alarm ID for alarm-related macro expansion. The alarm must be raised on this object; requires read access to the object's alarms and to the alarm's category (403 otherwise).
                 inputFields:
                   type: object
                   description: Optional key-value pairs for custom macro substitution
@@ -16708,7 +16708,7 @@ paths:
                   description: ID of the target object to execute the tool on
                 alarmId:
                   type: integer
-                  description: Optional alarm ID for macro expansion context
+                  description: Optional alarm ID for macro expansion context. The alarm must be raised on the target object; requires read access to the object's alarms and to the alarm's category (403 otherwise).
                   default: 0
                 inputFields:
                   type: object

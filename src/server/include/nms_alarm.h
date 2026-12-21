@@ -170,6 +170,8 @@ public:
    bool checkCategoryAccess(uint32_t userId, uint64_t systemAccessRights) const;
    bool checkCategoryAccess(GenericClientSession *session) const;
    bool checkScriptAccess(NXSL_VM *vm, uint64_t requiredAccess) const;
+   bool checkContextAccess(const NetObj& object, uint32_t userId, uint64_t systemAccessRights) const;
+   bool checkContextAccess(const NetObj& object, GenericClientSession *session) const;
 };
 
 /**
