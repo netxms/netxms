@@ -28,6 +28,7 @@ import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
+import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -51,6 +52,8 @@ import org.netxms.nxmc.modules.traffic.widgets.TrafficQueryTable;
 import org.netxms.nxmc.modules.traffic.widgets.TrafficStatTiles;
 import org.netxms.nxmc.resources.ResourceManager;
 import org.netxms.nxmc.resources.ThemeEngine;
+import org.netxms.nxmc.tools.ColorCache;
+import org.netxms.nxmc.tools.ColorConverter;
 import org.xnap.commons.i18n.I18n;
 
 /**
@@ -62,6 +65,8 @@ public class NodeTrafficView extends ObjectView
    private final I18n i18n = LocalizationHelper.getI18n(NodeTrafficView.class);
 
    private static final String[] STAT_METRICS = { "Throughput", "BytesIn", "BytesOut", "ActiveFlows", "TcpRetransmits", "Alerts" };
+   private static final RGB SEPARATOR_COLOR_LIGHT = new RGB(216, 218, 222);
+   private static final RGB SEPARATOR_COLOR_DARK = new RGB(80, 81, 85);
 
    private TrafficQueryTable hostRecordsTable;
    private TrafficStatTiles statTiles;
@@ -177,11 +182,30 @@ public class NodeTrafficView extends ObjectView
       SashForm tables = ObservationPointView.createSashForm(detailsArea, SWT.HORIZONTAL);
 
       Section l7Card = ObservationPointView.createCard(tables, i18n.tr("Application breakdown"));
-      SashForm l7Area = new SashForm(l7Card.getClient(), SWT.HORIZONTAL);
+      Composite l7Area = new Composite(l7Card.getClient(), SWT.NONE);
       l7Area.setBackground(l7Card.getBackground());
+      GridLayout l7Layout = new GridLayout(3, false);
+      l7Layout.marginWidth = 0;
+      l7Layout.marginHeight = 0;
+      l7Layout.horizontalSpacing = 0;
+      l7Area.setLayout(l7Layout);
+
       l7Chart = new TrafficBreakdownChart(l7Area, SWT.NONE, ChartType.PIE, "APPLICATION", new String[] { "BYTES_SENT", "BYTES_RCVD" }, 8);
+      GridData gd = new GridData(SWT.FILL, SWT.FILL, true, true);
+      gd.widthHint = 240;
+      l7Chart.setLayoutData(gd);
+
+      Composite separator = new Composite(l7Area, SWT.NONE);
+      separator.setBackground(new ColorCache(separator).create(ColorConverter.isDarkColor(l7Card.getBackground()) ? SEPARATOR_COLOR_DARK : SEPARATOR_COLOR_LIGHT));
+      gd = new GridData(SWT.CENTER, SWT.FILL, false, true);
+      gd.widthHint = 1;
+      separator.setLayoutData(gd);
+
       l7Table = new TrafficQueryTable(l7Area, SWT.NONE, this, "NodeTrafficL7", i18n.tr("Reading host application breakdown"),
             () -> queryHostTable("L7Breakdown", TrafficObserver.CAP_HOST_L7));
+      gd = new GridData(SWT.FILL, SWT.FILL, true, true);
+      gd.widthHint = 360;
+      l7Table.setLayoutData(gd);
       l7Table.setNoDataMessage(i18n.tr("Select observation point record"));
       l7Table.setSortColumn("BYTES_RCVD", SWT.DOWN);
       l7Table.getViewer().addSelectionChangedListener((event) -> {
@@ -196,7 +220,6 @@ public class NodeTrafficView extends ObjectView
             refreshHistory();
          }
       });
-      l7Area.setWeights(new int[] { 40, 60 });
 
       Section peersCard = ObservationPointView.createCard(tables, i18n.tr("Peers"));
       peersTable = new TrafficQueryTable(peersCard.getClient(), SWT.NONE, this, "NodeTrafficPeers", i18n.tr("Reading host peers"),
