@@ -54,7 +54,6 @@ void LIBNETXMS_EXPORTABLE BlockAllSignals(bool processWide, bool allowInterrupt)
    sigaddset(&signals, SIGTERM);
    if (!allowInterrupt)
       sigaddset(&signals, SIGINT);
-   sigaddset(&signals, SIGSEGV);
    sigaddset(&signals, SIGCHLD);
    sigaddset(&signals, SIGHUP);
    sigaddset(&signals, SIGUSR1);
