@@ -3883,6 +3883,7 @@ protected:
    std::string m_backendVersion;
    std::string m_backendEdition;
    uint64_t m_capabilities;
+   bool m_capabilitiesKnown;     // capability set read from the backend since server start (guarded by properties lock)
    time_t m_aliasSyncLastRun;    // host alias sync status - runtime state, not persisted
    uint32_t m_aliasSyncRecords;
    uint32_t m_aliasSyncErrors;
@@ -3896,6 +3897,7 @@ protected:
    json_t *sanitizedCredentials(TrafficConnectorInterface *connector) const;
    void updateBackendInfo(const TrafficBackendInfo& info);
    void updateCapabilities(uint64_t capabilities);
+   void readCapabilities(TrafficConnectorInterface *connector, json_t *credentials, const wchar_t *pollName);
    void updateConnectionState(int16_t newState, const wchar_t *details);
    bool isHostAliasSyncEnabled(uint32_t *interval) const;
    void syncHostAliases();

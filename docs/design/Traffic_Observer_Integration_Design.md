@@ -268,7 +268,8 @@ struct TrafficConnectorInterface
    TrafficConnectorStatus (*TestConnection)(json_t *credentials, TrafficBackendInfo *info);
       // cheap health check; fills backend product, version, edition/build string
    TrafficConnectorStatus (*GetCapabilities)(json_t *credentials, uint64_t *capabilities);
-      // configuration poll only; failure keeps the stored capability set
+      // configuration poll, and status poll until it first succeeds after server start
+      // (the set is runtime state, not persisted); failure keeps the stored capability set
 
    // Discovery
    ObservationPointDescriptor *(*DiscoverPoints)(json_t *credentials);   // linked list, caller owns
@@ -409,7 +410,9 @@ already exist via `SysConfig:Objects.StatusPollingInterval` /
 
 Cheap health check: `TestConnection` (or a lightweight system-stats call), updates
 connection state, API latency measurement, generates up/down events (§12), refreshes
-health metric cache. Follows the `pollerLock(status)` / `pollerUnlock()` +
+health metric cache. Until the capability set has been read once since server start,
+a successful connection test is followed by `GetCapabilities`, so the set is not empty until
+the first configuration poll. Follows the `pollerLock(status)` / `pollerUnlock()` +
 shutdown/delete-guard prologue used by `WirelessDomain::statusPoll`.
 
 ### 5.2 TrafficObserver::configurationPoll (default 3600 s, forceable)

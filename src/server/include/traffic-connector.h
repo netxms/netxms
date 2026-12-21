@@ -225,7 +225,8 @@ struct TrafficConnectorInterface
    TrafficConnectorStatus (*Initialize)();   // cleanup, if needed, goes into the providing module's pfShutdown hook
 
    // Instance level. TestConnection is the cheap health check run by every status poll. GetCapabilities
-   // (TRAFFIC_CAPABILITY_* bitmask) is called by the configuration poll after a successful connection test;
+   // (TRAFFIC_CAPABILITY_* bitmask) is called by the configuration poll after a successful connection test,
+   // and by the status poll until it first succeeds after server start (the set is not persisted);
    // status other than SUCCESS means the set could not be determined, and the stored set is kept.
    TrafficConnectorStatus (*TestConnection)(json_t *credentials, TrafficBackendInfo *info);
    TrafficConnectorStatus (*GetCapabilities)(json_t *credentials, uint64_t *capabilities);

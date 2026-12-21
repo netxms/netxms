@@ -51,6 +51,7 @@ TrafficObserver::TrafficObserver() : super(Pollable::STATUS | Pollable::CONFIGUR
    m_lastDiscoveryTime = 0;
    m_connectionState = TRAFFIC_OBSERVER_STATE_UNKNOWN;
    m_capabilities = 0;
+   m_capabilitiesKnown = false;
    m_aliasSyncLastRun = 0;
    m_aliasSyncRecords = 0;
    m_aliasSyncErrors = 0;
@@ -78,6 +79,7 @@ TrafficObserver::TrafficObserver(const wchar_t *name, const NXCPMessage& request
    m_lastDiscoveryTime = 0;
    m_connectionState = TRAFFIC_OBSERVER_STATE_UNKNOWN;
    m_capabilities = 0;
+   m_capabilitiesKnown = false;
    m_aliasSyncLastRun = 0;
    m_aliasSyncRecords = 0;
    m_aliasSyncErrors = 0;
@@ -138,6 +140,7 @@ TrafficObserver::TrafficObserver(const wchar_t *name, json_t *json) : super(name
    m_lastDiscoveryTime = 0;
    m_connectionState = TRAFFIC_OBSERVER_STATE_UNKNOWN;
    m_capabilities = 0;
+   m_capabilitiesKnown = false;
    m_aliasSyncLastRun = 0;
    m_aliasSyncRecords = 0;
    m_aliasSyncErrors = 0;
@@ -662,9 +665,33 @@ void TrafficObserver::updateCapabilities(uint64_t capabilities)
    lockProperties();
    bool changed = (m_capabilities != capabilities);
    m_capabilities = capabilities;
+   m_capabilitiesKnown = true;
    unlockProperties();
    if (changed)
       setModified(MODIFY_RUNTIME);
+}
+
+/**
+ * Read capability set from the backend. A set that cannot be determined now keeps the previous one.
+ */
+void TrafficObserver::readCapabilities(TrafficConnectorInterface *connector, json_t *credentials, const wchar_t *pollName)
+{
+   if (connector->GetCapabilities == nullptr)
+      return;
+
+   uint64_t capabilities;
+   TrafficConnectorStatus status = connector->GetCapabilities(credentials, &capabilities);
+   if (status == TrafficConnectorStatus::SUCCESS)
+   {
+      updateCapabilities(capabilities);
+      sendPollerMsg(L"   Backend capabilities 0x%08X", static_cast<uint32_t>(capabilities));
+   }
+   else
+   {
+      const wchar_t *errorMessage = GetTrafficConnectorErrorMessage(status);
+      sendPollerMsg(PollOutputLevel::WARNING, L"   Cannot determine backend capabilities (%s), previous capability set kept", errorMessage);
+      nxlog_debug_tag(DEBUG_TAG_TRAFFIC_POLL, 5, L"TrafficObserver::%s(%s [%u]): cannot determine capability set (%s)", pollName, m_name, m_id, errorMessage);
+   }
 }
 
 /**
@@ -736,13 +763,20 @@ void TrafficObserver::statusPoll(PollerInfo *poller, PollOutputWriter *output)
       json_t *credentials = getCredentials();
       TrafficBackendInfo info;
       TrafficConnectorStatus status = connector->TestConnection(credentials, &info);
-      json_decref(credentials);
 
       if (status == TrafficConnectorStatus::SUCCESS)
       {
          updateBackendInfo(info);
          updateConnectionState(TRAFFIC_OBSERVER_STATE_CONNECTED, nullptr);
          sendPollerMsg(L"   Analyzer API is reachable (%hs %hs %hs)", info.product, info.version, info.edition);
+
+         // Capabilities are not persisted; reading them here keeps them from being empty after server start
+         // until the first configuration poll
+         lockProperties();
+         bool capabilitiesKnown = m_capabilitiesKnown;
+         unlockProperties();
+         if (!capabilitiesKnown)
+            readCapabilities(connector, credentials, L"statusPoll");
       }
       else
       {
@@ -751,6 +785,7 @@ void TrafficObserver::statusPoll(PollerInfo *poller, PollOutputWriter *output)
          sendPollerMsg(PollOutputLevel::FAILURE, L"   Analyzer API is not reachable (%s)", errorMessage);
          nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 5, L"TrafficObserver::statusPoll(%s [%u]): connection test failed (%s)", m_name, m_id, errorMessage);
       }
+      json_decref(credentials);
    }
    else
    {
@@ -817,23 +852,8 @@ void TrafficObserver::configurationPoll(PollerInfo *poller, PollOutputWriter *ou
          updateConnectionState(TRAFFIC_OBSERVER_STATE_CONNECTED, nullptr);
          sendPollerMsg(L"   Backend: %hs %hs (%hs)", info.product, info.version, info.edition);
 
-         // Capability set is refreshed here only; a set that cannot be determined now keeps the stored one
-         if (connector->GetCapabilities != nullptr)
-         {
-            uint64_t capabilities;
-            TrafficConnectorStatus capabilityStatus = connector->GetCapabilities(credentials, &capabilities);
-            if (capabilityStatus == TrafficConnectorStatus::SUCCESS)
-            {
-               updateCapabilities(capabilities);
-               sendPollerMsg(L"   Backend capabilities 0x%08X", static_cast<uint32_t>(capabilities));
-            }
-            else
-            {
-               const wchar_t *errorMessage = GetTrafficConnectorErrorMessage(capabilityStatus);
-               sendPollerMsg(PollOutputLevel::WARNING, L"   Cannot determine backend capabilities (%s), previous capability set kept", errorMessage);
-               nxlog_debug_tag(DEBUG_TAG_TRAFFIC_POLL, 5, L"TrafficObserver::configurationPoll(%s [%u]): cannot determine capability set (%s)", m_name, m_id, errorMessage);
-            }
-         }
+         // Capability set is refreshed by every configuration poll; the status poll reads it only until it is known
+         readCapabilities(connector, credentials, L"configurationPoll");
       }
       else if (status != TrafficConnectorStatus::NOT_IMPLEMENTED)
       {
