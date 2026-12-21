@@ -564,7 +564,7 @@ void TestKpiBindingResolution()
    AssertTrue(FindBinding(set, edc)->role == BindingRole::PRIMARY);   // binding itself is valid
    AssertFalse(FindLevel(set, L"eed.eit")->nuclearUnmetered);
 
-   json_t *map = BuildGapMap(*facility, 1774562400, 1774648800);
+   json_t *map = BuildGapMap(*facility, 1774562400, 1774648800, 0);
    AssertNotNull(map);
    bool issueReported = false, deferredReported = false;
    json_t *slots = json_object_get(map, "slots");

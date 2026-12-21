@@ -15205,6 +15205,199 @@ paths:
         - BearerAuth: []
       tags:
         - Energy KPI
+  /v1/objects/{object-id}/kpi:
+    get:
+      operationId: getKpiStatus
+      summary: Get KPI engine state of facility
+      description: >-
+        State of the KPI engine for the facility (selected provider, skip reason, last computed and settled days) and state of
+        annual snapshot of each reporting year from the year of the first daily record to the current one.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      responses:
+        '200':
+          description: KPI engine state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KpiEngineStatus'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/records:
+    get:
+      operationId: getKpiDailyRecords
+      summary: Get daily KPI records of facility
+      description: >-
+        Daily component records of facility-local days of the window, one element per day with records.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: First facility-local day (YYYY-MM-DD). Default is January 1 of the year of the last day.
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: Last facility-local day (YYYY-MM-DD). Default is the day before the current facility-local day.
+      - name: diagnostics
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: Include diagnostics of each day
+      responses:
+        '200':
+          description: Daily records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KpiDailyRecord'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/window:
+    get:
+      operationId: deriveKpiWindow
+      summary: Derive KPI of facility for window
+      description: >-
+        Derive regulatory quantities, KPIs and rating classes for the window from stored daily records and the energy attribute
+        ledger. Days before entry of the facility into operation are left out. Nothing is stored. Returns 409 if the facility
+        is in design on the last day or the window lies before its entry into operation.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: First facility-local day (YYYY-MM-DD). Default is January 1 of the year of the last day.
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: Last facility-local day (YYYY-MM-DD). Default is the day before the current facility-local day.
+      - name: definitionSet
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ID of regulatory definition set (default is the set in force for the year of the last day)
+      responses:
+        '200':
+          description: Derived window
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KpiWindow'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '409':
+          description: Facility is in design or not in operation in the window
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/gap-map:
+    get:
+      operationId: getKpiGapMap
+      summary: Get KPI gap map of facility
+      description: >-
+        What KPI computation has and lacks for the window: engine state and daily records, metering profile, bindings with
+        sample presence, rejected bindings, proxies in force, achieved IT energy measurement basis, energy attribute ledger,
+        reportable data points, snapshot states and missing declarations. Bindings on objects the user cannot read are
+        reduced to IDs (names, sample presence and warnings are null). The window must not start in the future.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: First facility-local day (YYYY-MM-DD). Default is January 1 of the year of the last day.
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: Last facility-local day (YYYY-MM-DD). Default is the day before the current facility-local day.
+      responses:
+        '200':
+          description: Gap map
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KpiGapMap'
+        '400':
+          description: Object is not a facility, or request parameters are invalid (window longer than 3660 days, first day after the last one)
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
   /v1/log-parsers/{parser-type}:
     parameters:
       - name: parser-type
@@ -23620,6 +23813,564 @@ components:
                 items:
                   type: string
                 description: Allowed values of enumerated formats.
+    KpiSnapshotStatus:
+      type: object
+      properties:
+        year:
+          type: integer
+        status:
+          type: string
+          enum: [NONE, FROZEN, BLOCKED]
+        snapshotId:
+          type: integer
+          nullable: true
+        version:
+          type: integer
+          nullable: true
+        frozenAt:
+          type: string
+          format: date-time
+          nullable: true
+        stale:
+          type: boolean
+          nullable: true
+          description: Records, ledger or declarations of the year changed after the latest version was frozen
+        firstUnsettledDay:
+          type: string
+          format: date
+          nullable: true
+    KpiEngineStatus:
+      type: object
+      properties:
+        facilityId:
+          type: integer
+        enabled:
+          type: boolean
+        providerId:
+          type: string
+          nullable: true
+        methodVersion:
+          type: string
+          nullable: true
+        skipReason:
+          type: string
+          nullable: true
+          enum: [ENGINE_DISABLED, PROVIDER_NOT_REGISTERED, TIME_ZONE_UNAVAILABLE, FACILITY_IN_DESIGN, DATABASE_FAILURE]
+        inDesign:
+          type: boolean
+        clipDay:
+          type: string
+          format: date
+          nullable: true
+          description: First day of operation
+        firstDay:
+          type: string
+          format: date
+          nullable: true
+        lastComputedDay:
+          type: string
+          format: date
+          nullable: true
+        lastSettledDay:
+          type: string
+          format: date
+          nullable: true
+        provisionalDays:
+          type: integer
+        snapshots:
+          type: array
+          items:
+            $ref: '#/components/schemas/KpiSnapshotStatus'
+    KpiDiagnostic:
+      type: object
+      properties:
+        code:
+          type: string
+        component:
+          type: string
+          nullable: true
+        dciId:
+          type: integer
+          nullable: true
+        from:
+          type: string
+          format: date-time
+          nullable: true
+        to:
+          type: string
+          format: date-time
+          nullable: true
+        detail:
+          type: number
+          nullable: true
+    KpiEitBasis:
+      type: object
+      properties:
+        lowest:
+          type: integer
+          nullable: true
+          description: Lowest IT energy measurement basis (0 other, 1 UPS, 2 PDU or busway, 3 rack)
+        shares:
+          type: array
+          items:
+            type: number
+          description: Energy share at basis 0..3
+    KpiDailyRecord:
+      type: object
+      properties:
+        day:
+          type: string
+          format: date
+        state:
+          type: string
+          enum: [PROVISIONAL, SETTLED]
+        inputDigest:
+          type: string
+        computedAt:
+          type: string
+          format: date-time
+        components:
+          type: object
+          description: Values by energy component (EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE)
+          additionalProperties:
+            type: object
+            properties:
+              value:
+                type: number
+                nullable: true
+              quality:
+                type: string
+                enum: [MEASURED, PROXY, ESTIMATED, INTERPOLATED, MISSING]
+              lower:
+                type: number
+                nullable: true
+              upper:
+                type: number
+                nullable: true
+              completeness:
+                type: number
+              methodId:
+                type: integer
+              basis:
+                $ref: '#/components/schemas/KpiEitBasis'
+        diagnostics:
+          type: array
+          description: Present only when diagnostics are requested
+          items:
+            $ref: '#/components/schemas/KpiDiagnostic'
+    KpiValue:
+      type: object
+      properties:
+        value:
+          type: number
+          nullable: true
+        undefined:
+          type: string
+          nullable: true
+          enum: [MISSING_INPUT, ZERO_DENOMINATOR, NOT_IN_SET]
+        lower:
+          type: number
+          nullable: true
+        upper:
+          type: number
+          nullable: true
+    KpiRatingClass:
+      type: object
+      nullable: true
+      properties:
+        value:
+          type: string
+        low:
+          type: string
+        high:
+          type: string
+        margin:
+          type: number
+    KpiLedgerEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        kind:
+          type: string
+          enum: [PPA, GOO, OS_ADJ]
+        energyType:
+          type: string
+          enum: [RENEWABLE, NUCLEAR]
+        quantity:
+          type: number
+          description: kWh
+        periodFrom:
+          type: string
+          format: date
+        periodTo:
+          type: string
+          format: date
+        assetCommissioned:
+          type: string
+          format: date
+          nullable: true
+        productionFrom:
+          type: string
+          format: date
+          nullable: true
+        productionTo:
+          type: string
+          format: date
+          nullable: true
+        externalRef:
+          type: string
+        justification:
+          type: string
+        createdBy:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        supersededBy:
+          type: integer
+          nullable: true
+    KpiLedgerContribution:
+      type: object
+      properties:
+        entry:
+          $ref: '#/components/schemas/KpiLedgerEntry'
+        reportYear:
+          type: integer
+        qualifies:
+          type: boolean
+        quantity:
+          type: string
+          nullable: true
+        newCapacity:
+          type: boolean
+        volume:
+          type: number
+        reason:
+          type: string
+        reasonCode:
+          type: integer
+        windowVolume:
+          type: number
+    KpiWindow:
+      type: object
+      properties:
+        facilityId:
+          type: integer
+        clipDay:
+          type: string
+          format: date
+          nullable: true
+        dayFrom:
+          type: string
+          format: date
+          description: First day after clipping to entry into operation
+        dayTo:
+          type: string
+          format: date
+        setId:
+          type: string
+        setVersion:
+          type: string
+        components:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              value:
+                type: number
+                nullable: true
+              quality:
+                type: string
+              lower:
+                type: number
+                nullable: true
+              upper:
+                type: number
+                nullable: true
+              completeness:
+                type: number
+              daysTotal:
+                type: integer
+              daysMissing:
+                type: integer
+        quantities:
+          type: object
+          description: Regulatory quantities by name (EDC, EIT, WIN, ...)
+          additionalProperties:
+            $ref: '#/components/schemas/KpiValue'
+        kpis:
+          type: object
+          description: KPIs by name (PUE, WUE, ERF, REF, LEEF)
+          additionalProperties:
+            $ref: '#/components/schemas/KpiValue'
+        eitBasis:
+          $ref: '#/components/schemas/KpiEitBasis'
+        nonConformantBasis:
+          type: boolean
+        classApplicable:
+          type: boolean
+        pueClass:
+          $ref: '#/components/schemas/KpiRatingClass'
+        wueClass:
+          $ref: '#/components/schemas/KpiRatingClass'
+        ledger:
+          type: array
+          items:
+            $ref: '#/components/schemas/KpiLedgerContribution'
+        ledgerEntryIds:
+          type: array
+          items:
+            type: integer
+    KpiLevel:
+      type: object
+      nullable: true
+      properties:
+        class:
+          type: string
+        domainType:
+          type: string
+          nullable: true
+    KpiMeteringProfileRecord:
+      type: object
+      properties:
+        slot:
+          type: string
+        state:
+          type: string
+          enum: [METERED, PROXIED, ABSENT, NOT_APPLICABLE]
+        expectedBindings:
+          type: integer
+        summingLevel:
+          $ref: '#/components/schemas/KpiLevel'
+        comments:
+          type: string
+    KpiGapMap:
+      type: object
+      properties:
+        facilityId:
+          type: integer
+        facilityName:
+          type: string
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        firstDay:
+          type: string
+          format: date
+        lastDay:
+          type: string
+          format: date
+        engine:
+          $ref: '#/components/schemas/KpiEngineStatus'
+        days:
+          type: array
+          items:
+            type: object
+            properties:
+              day:
+                type: string
+                format: date
+              state:
+                type: string
+                nullable: true
+              components:
+                type: object
+                additionalProperties:
+                  type: string
+              diagnostics:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KpiDiagnostic'
+        slots:
+          type: array
+          items:
+            type: object
+            properties:
+              tag:
+                type: string
+              unit:
+                type: string
+              retired:
+                type: boolean
+              deferred:
+                type: boolean
+              profile:
+                $ref: '#/components/schemas/KpiMeteringProfileRecord'
+              effective:
+                type: object
+                nullable: true
+                properties:
+                  state:
+                    type: string
+                  expectedBindings:
+                    type: integer
+                  summingLevel:
+                    $ref: '#/components/schemas/KpiLevel'
+                  summingLevelDeclared:
+                    type: boolean
+                  measurementBasis:
+                    type: integer
+                    nullable: true
+              issues:
+                type: array
+                items:
+                  type: string
+              primaryBindings:
+                type: integer
+              bindings:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    dciId:
+                      type: integer
+                    dciName:
+                      type: string
+                      nullable: true
+                    ownerId:
+                      type: integer
+                    ownerName:
+                      type: string
+                      nullable: true
+                    bindingObjectId:
+                      type: integer
+                    bindingObjectName:
+                      type: string
+                      nullable: true
+                    qualifier:
+                      type: string
+                      nullable: true
+                    role:
+                      type: string
+                      enum: [PRIMARY, AUXILIARY]
+                    kind:
+                      type: string
+                      enum: [RATE, COUNTER, INTERVAL]
+                    unitFactor:
+                      type: number
+                    nominalInterval:
+                      type: integer
+                    measurementBasis:
+                      type: integer
+                      nullable: true
+                    ratedPower:
+                      type: integer
+                      nullable: true
+                    samples:
+                      type: object
+                      nullable: true
+                      properties:
+                        expected:
+                          type: integer
+                          nullable: true
+                        observed:
+                          type: integer
+                          nullable: true
+                        quality:
+                          type: object
+                          nullable: true
+                          additionalProperties:
+                            type: integer
+                    warnings:
+                      type: array
+                      nullable: true
+                      items:
+                        type: string
+              rejected:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    systemTag:
+                      type: string
+                    dciId:
+                      type: integer
+                    ownerId:
+                      type: integer
+                    ownerName:
+                      type: string
+                      nullable: true
+                    bindingObjectId:
+                      type: integer
+                    bindingObjectName:
+                      type: string
+                      nullable: true
+                    reason:
+                      type: string
+              proxies:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+                    kind:
+                      type: string
+                      enum: [ADD, DEDUCT]
+                    dailyEffect:
+                      type: number
+                    validFrom:
+                      type: string
+                      format: date
+                    validTo:
+                      type: string
+                      format: date
+                      nullable: true
+                    daysInForce:
+                      type: integer
+                    justification:
+                      type: string
+        eitBasis:
+          type: object
+          nullable: true
+          properties:
+            lowest:
+              type: integer
+              nullable: true
+            estimatedEnergy:
+              type: number
+            share:
+              type: array
+              items:
+                type: number
+        ledger:
+          type: array
+          items:
+            $ref: '#/components/schemas/KpiLedgerContribution'
+        definitionSet:
+          type: object
+          properties:
+            setId:
+              type: string
+            setVersion:
+              type: string
+            dataPoints:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  slot:
+                    type: string
+                    nullable: true
+                  ledger:
+                    type: string
+                    nullable: true
+                  satisfied:
+                    type: boolean
+        snapshots:
+          type: array
+          items:
+            $ref: '#/components/schemas/KpiSnapshotStatus'
+        missingDeclarations:
+          type: array
+          items:
+            type: string
     PowerDomainConfig:
       type: object
       additionalProperties: false

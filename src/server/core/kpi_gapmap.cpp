@@ -400,10 +400,11 @@ static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const Bindin
  * definition set; for each first-class slot the stored profile record, the effective profile entry, summing level, valid bindings
  * with sample presence, rejected bindings with reasons, and proxy declarations in force; achieved IT energy
  * measurement basis; energy attribute ledger entries covering days of the window in operation with their qualification; state of annual
- * snapshot of each reporting year the window touches; facility declarations missing on the last day of the window. Returns nullptr if window is empty
- * or data cannot be read from database.
+ * snapshot of each reporting year the window touches; facility declarations missing on the last day of the window.
+ * Bindings on objects that given user cannot read are reduced to IDs: names, sample presence and warnings are null
+ * (user 0 sees everything). Returns nullptr if window is empty or data cannot be read from database.
  */
-json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
+json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t userId)
 {
    time_t now = time(nullptr);
    if (to > now)
@@ -480,7 +481,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
       {
          if (wcsncmp(r.systemTag, slot.tag, tagLength) || ((r.systemTag[tagLength] != 0) && (r.systemTag[tagLength] != L'/')))
             continue;
-         json_array_append_new(rejected, RejectedBindingToJson(r));
+         json_array_append_new(rejected, RejectedBindingToJson(r, userId));
       }
 
       // Retired and deferred slots are shown only when something is tagged with them
@@ -558,13 +559,20 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to)
 
          shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
 
-         json_t *json = ResolvedBindingToJson(b, dci.get());
-         json_object_set_new(json, "samples", SamplePresenceToJson(hdb, b, dci.get(), from, to));
-
-         json_t *warnings = json_array();
-         if ((dci != nullptr) && IsRatedPowerExceeded(slot, b, dci.get()))
-            json_array_append_new(warnings, json_string("RATED_POWER_EXCEEDED"));
-         json_object_set_new(json, "warnings", warnings);
+         json_t *json = ResolvedBindingToJson(b, dci.get(), userId);
+         if (IsKpiObjectAccessible(b.ownerId, userId))
+         {
+            json_object_set_new(json, "samples", SamplePresenceToJson(hdb, b, dci.get(), from, to));
+            json_t *warnings = json_array();
+            if ((dci != nullptr) && IsRatedPowerExceeded(slot, b, dci.get()))
+               json_array_append_new(warnings, json_string("RATED_POWER_EXCEEDED"));
+            json_object_set_new(json, "warnings", warnings);
+         }
+         else
+         {
+            json_object_set_new(json, "samples", json_null());
+            json_object_set_new(json, "warnings", json_null());
+         }
          json_array_append_new(valid, json);
       }
       json_object_set_new(slotJson, "primaryBindings", json_integer(primaryCount));

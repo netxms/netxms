@@ -174,7 +174,7 @@ void TestKpiGapMap()
    for(int i = 0; i < 100; i++)
    {
       json_decref(map);
-      map = BuildGapMap(*facility, from, to);
+      map = BuildGapMap(*facility, from, to, 0);
       AssertNotNull(map);
       eit = FindSlot(map, "eed.eit");
       AssertNotNull(eit);
@@ -311,11 +311,11 @@ void TestKpiGapMap()
 
    StartTest(L"KPI gap map - window");
 
-   AssertNull(BuildGapMap(*facility, to, from));
-   AssertNull(BuildGapMap(*facility, time(nullptr) + 3600, time(nullptr) + 7200));
+   AssertNull(BuildGapMap(*facility, to, from, 0));
+   AssertNull(BuildGapMap(*facility, time(nullptr) + 3600, time(nullptr) + 7200, 0));
 
    // End of window in the future is cut at current time
-   map = BuildGapMap(*facility, from, time(nullptr) + 86400);
+   map = BuildGapMap(*facility, from, time(nullptr) + 86400, 0);
    AssertNotNull(map);
    AssertTrue(json_object_get_time(map, "to") <= time(nullptr));
    samples = json_object_get(json_array_get(json_object_get(FindSlot(map, "eed.eit"), "bindings"), 0), "samples");

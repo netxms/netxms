@@ -230,7 +230,8 @@ static void ShowGapMap(ServerConsole *console, const wchar_t *args)
       return;
    }
 
-   json_t *map = BuildGapMap(*facility, from, to);
+   const GenericClientSession *session = console->getClientSession();
+   json_t *map = BuildGapMap(*facility, from, to, (session != nullptr) ? session->getUserId() : 0);
    if (map == nullptr)
    {
       ConsoleWrite(console, L"ERROR: Cannot build gap map (database failure)\n\n");

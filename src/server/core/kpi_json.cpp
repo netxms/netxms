@@ -118,25 +118,38 @@ json_t *KpiLevelToJson(int32_t objectClass, int32_t domainType)
 }
 
 /**
- * Add object ID and name to JSON object
+ * Add object ID and name to JSON object. Name is null if object does not exist or given user has no read access to it.
+ * Returns true if name is included.
  */
-static void SetObjectReference(json_t *json, const char *idKey, const char *nameKey, uint32_t id)
+static bool SetObjectReference(json_t *json, const char *idKey, const char *nameKey, uint32_t id, uint32_t userId)
 {
    json_object_set_new(json, idKey, json_integer(id));
    shared_ptr<NetObj> object = (id != 0) ? FindObjectById(id) : shared_ptr<NetObj>();
-   json_object_set_new(json, nameKey, (object != nullptr) ? json_string_w(object->getName()) : json_null());
+   bool accessible = (object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ);
+   json_object_set_new(json, nameKey, accessible ? json_string_w(object->getName()) : json_null());
+   return accessible;
 }
 
 /**
- * Create JSON description of valid binding. Names are those of the objects and the DCI as they are now.
+ * Check if given user can read given object
  */
-json_t *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci)
+bool IsKpiObjectAccessible(uint32_t objectId, uint32_t userId)
+{
+   shared_ptr<NetObj> object = FindObjectById(objectId);
+   return (object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ);
+}
+
+/**
+ * Create JSON description of valid binding for given user (0 for full description). Names are those of the objects
+ * and the DCI as they are now; names of objects the user cannot read and of DCIs on such objects are null.
+ */
+json_t *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci, uint32_t userId)
 {
    json_t *json = json_object();
    json_object_set_new(json, "dciId", json_integer(b.dciId));
-   json_object_set_new(json, "dciName", (dci != nullptr) ? json_string_w(dci->getName().cstr()) : json_null());
-   SetObjectReference(json, "ownerId", "ownerName", b.ownerId);
-   SetObjectReference(json, "bindingObjectId", "bindingObjectName", b.bindingObjectId);
+   bool ownerAccessible = SetObjectReference(json, "ownerId", "ownerName", b.ownerId, userId);
+   json_object_set_new(json, "dciName", ((dci != nullptr) && ownerAccessible) ? json_string_w(dci->getName().cstr()) : json_null());
+   SetObjectReference(json, "bindingObjectId", "bindingObjectName", b.bindingObjectId, userId);
    json_object_set_new(json, "qualifier", (b.qualifier[0] != 0) ? json_string_w(b.qualifier) : json_null());
    json_object_set_new(json, "role", json_string(s_roleNames[static_cast<int>(b.role)]));
    json_object_set_new(json, "kind", json_string(s_kindNames[static_cast<int>(b.kind)]));
@@ -148,15 +161,15 @@ json_t *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci)
 }
 
 /**
- * Create JSON description of rejected candidate binding
+ * Create JSON description of rejected candidate binding for given user (0 for full description)
  */
-json_t *RejectedBindingToJson(const RejectedBinding& r)
+json_t *RejectedBindingToJson(const RejectedBinding& r, uint32_t userId)
 {
    json_t *json = json_object();
    json_object_set_new(json, "systemTag", json_string_w(r.systemTag));
    json_object_set_new(json, "dciId", json_integer(r.dciId));
-   SetObjectReference(json, "ownerId", "ownerName", r.ownerId);
-   SetObjectReference(json, "bindingObjectId", "bindingObjectName", r.bindingObjectId);
+   SetObjectReference(json, "ownerId", "ownerName", r.ownerId, userId);
+   SetObjectReference(json, "bindingObjectId", "bindingObjectName", r.bindingObjectId, userId);
    json_object_set_new(json, "reason", json_string(BindingReasonName(r.reason)));
    return json;
 }
@@ -172,7 +185,7 @@ json_t *BindingSetToJson(const BindingSet& bindings)
    for(const ResolvedBinding& b : bindings.bindings)
    {
       shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
-      json_t *json = ResolvedBindingToJson(b, dci.get());
+      json_t *json = ResolvedBindingToJson(b, dci.get(), 0);
       json_object_set_new(json, "slot", json_string_w(b.slotTag));
       json_object_set_new(json, "component", (static_cast<int>(b.component) >= 0) ? json_string_w(EnergyComponentName(b.component)) : json_null());
       json_object_set_new(json, "bindingObjectClass", json_string(NetObj::getObjectClassNameA(b.bindingObjectClass)));
@@ -182,7 +195,7 @@ json_t *BindingSetToJson(const BindingSet& bindings)
 
    list = json_array();
    for(const RejectedBinding& r : bindings.rejected)
-      json_array_append_new(list, RejectedBindingToJson(r));
+      json_array_append_new(list, RejectedBindingToJson(r, 0));
    json_object_set_new(root, "rejected", list);
 
    list = json_array();

@@ -206,6 +206,10 @@ int H_IncidentLinkAlarm(Context *context);
 int H_IncidentUnlinkAlarm(Context *context);
 int H_IncidentActivity(Context *context);
 int H_KpiCatalog(Context *context);
+int H_KpiDailyRecords(Context *context);
+int H_KpiGapMap(Context *context);
+int H_KpiStatus(Context *context);
+int H_KpiWindow(Context *context);
 int H_Logs(Context *context);
 int H_MappingTables(Context *context);
 int H_MappingTableCreate(Context *context);
@@ -1119,6 +1123,18 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/objects/:object-id/data-collection/available-metrics/device-driver")
       .GET(H_AvailableDeviceDriverMetrics)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi")
+      .GET(H_KpiStatus)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/gap-map")
+      .GET(H_KpiGapMap)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/records")
+      .GET(H_KpiDailyRecords)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/window")
+      .GET(H_KpiWindow)
       .build();
    RouteBuilder("v1/objects/:object-id/data-collection/current-values")
       .GET(H_DataCollectionCurrentValues)

@@ -2379,6 +2379,10 @@ void ClientSession::processRequest(NXCPMessage *request)
          getBACnetDeviceObjects(*request);
          break;
       case CMD_GET_KPI_CATALOG:
+      case CMD_GET_KPI_STATUS:
+      case CMD_GET_KPI_DAILY_RECORDS:
+      case CMD_DERIVE_KPI_WINDOW:
+      case CMD_GET_KPI_GAP_MAP:
          processKpiRequest(*request);
          break;
       case CMD_GET_INTERFACE_TRAFFIC_DCIS:

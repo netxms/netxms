@@ -804,6 +804,10 @@ __PACK_END__
 #define CMD_DELETE_DCI_RETENTION_POLICY   0x0254
 #define CMD_BACNET_GET_DEVICE_OBJECTS     0x0255
 #define CMD_GET_KPI_CATALOG               0x0256
+#define CMD_GET_KPI_STATUS                0x0257
+#define CMD_GET_KPI_DAILY_RECORDS         0x0258
+#define CMD_DERIVE_KPI_WINDOW             0x0259
+#define CMD_GET_KPI_GAP_MAP               0x025A
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101

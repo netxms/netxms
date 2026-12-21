@@ -2118,7 +2118,7 @@ uint32_t NXCORE_EXPORTABLE RecomputeKpiDays(const Facility& facility, int dayFro
 uint32_t NXCORE_EXPORTABLE ResyncKpiDcis(const Facility& facility);
 bool NXCORE_EXPORTABLE GetKpiEngineStatus(const Facility& facility, KpiEngineStatus *status);
 shared_ptr<DCItem> NXCORE_EXPORTABLE FindKpiBoundItem(uint32_t ownerId, uint32_t dciId);
-json_t NXCORE_EXPORTABLE *BuildGapMap(const Facility& facility, time_t from, time_t to);
+json_t NXCORE_EXPORTABLE *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t userId);
 
 /**
  * Header of annual snapshot (kpi_annual_snapshots)
@@ -2177,8 +2177,9 @@ bool NXCORE_EXPORTABLE ParseKpiDay(const char *text, int32_t *day);
 bool NXCORE_EXPORTABLE ParseKpiDay(const wchar_t *text, int32_t *day);
 bool NXCORE_EXPORTABLE KpiDayFromJson(json_t *json, const char *key, int32_t *day);
 json_t NXCORE_EXPORTABLE *KpiLevelToJson(int32_t objectClass, int32_t domainType);
-json_t NXCORE_EXPORTABLE *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci);
-json_t NXCORE_EXPORTABLE *RejectedBindingToJson(const RejectedBinding& r);
+bool NXCORE_EXPORTABLE IsKpiObjectAccessible(uint32_t objectId, uint32_t userId);
+json_t NXCORE_EXPORTABLE *ResolvedBindingToJson(const ResolvedBinding& b, const DCItem *dci, uint32_t userId);
+json_t NXCORE_EXPORTABLE *RejectedBindingToJson(const RejectedBinding& r, uint32_t userId);
 json_t NXCORE_EXPORTABLE *BindingSetToJson(const BindingSet& bindings);
 json_t NXCORE_EXPORTABLE *ComputationDiagnosticToJson(const ComputationDiagnostic& d);
 json_t NXCORE_EXPORTABLE *MeteringProfileRecordToJson(const MeteringProfileRecord& r);
@@ -2195,6 +2196,15 @@ json_t NXCORE_EXPORTABLE *KpiEngineStatusToJson(const KpiEngineStatus& status);
 json_t NXCORE_EXPORTABLE *KpiSnapshotStatusToJson(int32_t year, const KpiSnapshotStatus& status);
 json_t NXCORE_EXPORTABLE *KpiSnapshotInfoToJson(const KpiSnapshotInfo& s);
 json_t NXCORE_EXPORTABLE *GetKpiCatalog();
+
+/**
+ * KPI documents served to clients (kpi_api.cpp)
+ */
+uint32_t NXCORE_EXPORTABLE GetKpiDayRange(const Facility& facility, const char *from, const char *to, int32_t *dayFrom, int32_t *dayTo);
+uint32_t NXCORE_EXPORTABLE GetKpiStatusDocument(const Facility& facility, json_t **document);
+uint32_t NXCORE_EXPORTABLE GetKpiDailyRecordsDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, bool diagnostics, json_t **document);
+uint32_t NXCORE_EXPORTABLE DeriveKpiWindowDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, const wchar_t *setId, json_t **document);
+uint32_t NXCORE_EXPORTABLE GetKpiGapMapDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, uint32_t userId, json_t **document);
 json_t *ComputationProvidersToJson();
 json_t *DefinitionSetsToJson();
 json_t *FacilityDeclarationKeysToJson();

@@ -396,7 +396,7 @@ void TestKpiSnapshots()
    AssertTrue(fabs(totals.eresPpa - 310) < 1e-6);
 
    // Gap map of November 16 to December 15 counts only 15 days in operation
-   json_t *map = BuildGapMap(*facility, 1731715200, 1734307200);
+   json_t *map = BuildGapMap(*facility, 1731715200, 1734307200, 0);
    AssertNotNull(map);
    json_t *mapLedger = json_object_get(map, "ledger");
    AssertEquals(static_cast<int>(json_array_size(mapLedger)), 1);
@@ -404,7 +404,7 @@ void TestKpiSnapshots()
    json_decref(map);
 
    // Gap map of days before entry into operation has no ledger entries
-   map = BuildGapMap(*facility, 1730419200, 1731283200);
+   map = BuildGapMap(*facility, 1730419200, 1731283200, 0);
    AssertNotNull(map);
    AssertEquals(static_cast<int>(json_array_size(json_object_get(map, "ledger"))), 0);
    json_decref(map);

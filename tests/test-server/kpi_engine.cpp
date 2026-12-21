@@ -27,6 +27,7 @@
 #include <nms_util.h>
 #include <nxcpapi.h>
 #include <nms_core.h>
+#include <nms_users.h>
 #include <testtools.h>
 #include <cmath>
 
@@ -460,7 +461,7 @@ void TestKpiEngine()
    AssertEquals(static_cast<int>(window.kpis[static_cast<int>(KpiId::PUE)].undefined), static_cast<int>(Undefined::NONE));
    AssertTrue(fabs(window.kpis[static_cast<int>(KpiId::PUE)].value - 470.0 / 376.0) < 1e-6);   // (240 + 230) / (192 + 184): daily proxy quantity is per 24 hours, second day has 23
 
-   json_t *map = BuildGapMap(*facility, START_20260328, START_20260330);
+   json_t *map = BuildGapMap(*facility, START_20260328, START_20260330, 0);
    AssertNotNull(map);
    json_t *engine = json_object_get(map, "engine");
    AssertTrue(json_is_true(json_object_get(engine, "enabled")));
@@ -475,6 +476,85 @@ void TestKpiEngine()
    AssertTrue(json_array_size(dataPoints) > 0);
    AssertTrue(json_is_true(json_object_get(json_array_get(dataPoints, 0), "satisfied")));
    json_decref(map);
+   EndTest();
+
+   StartTest(L"KPI engine - documents for clients");
+   json_t *document = nullptr;
+   AssertEquals(GetKpiStatusDocument(*facility, &document), RCC_SUCCESS);
+   AssertEquals(json_string_value(json_object_get(document, "providerId")), "kpidirect");
+   AssertEquals(json_string_value(json_object_get(document, "lastSettledDay")), "2026-03-27");
+   AssertEquals(json_string_value(json_object_get(document, "firstDay")), "2026-03-20");
+   json_t *snapshotStates = json_object_get(document, "snapshots");
+   AssertTrue(json_array_size(snapshotStates) >= 1);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json_array_get(snapshotStates, 0), "year"))), 2026);
+   AssertEquals(json_string_value(json_object_get(json_array_get(snapshotStates, 0), "status")), "BLOCKED");
+   json_decref(document);
+
+   int32_t dayFrom, dayTo;
+   AssertEquals(GetKpiDayRange(*facility, "2026-03-28", "2026-03-29", &dayFrom, &dayTo), RCC_SUCCESS);
+   AssertEquals(dayFrom, 20260328);
+   AssertEquals(dayTo, 20260329);
+   AssertEquals(GetKpiDayRange(*facility, "2026-03-29", "2026-03-28", &dayFrom, &dayTo), RCC_INVALID_ARGUMENT);
+   AssertEquals(GetKpiDayRange(*facility, "2026-03-28", "20260329", &dayFrom, &dayTo), RCC_INVALID_ARGUMENT);
+   AssertEquals(GetKpiDayRange(*facility, "2000-01-01", "2026-03-29", &dayFrom, &dayTo), RCC_INVALID_ARGUMENT);   // longer than maximum window
+   AssertEquals(GetKpiDayRange(*facility, nullptr, "2026-03-29", &dayFrom, &dayTo), RCC_SUCCESS);
+   AssertEquals(dayFrom, 20260101);
+
+   AssertEquals(GetKpiDailyRecordsDocument(*facility, 20260328, 20260329, true, &document), RCC_SUCCESS);
+   AssertEquals(static_cast<int>(json_array_size(document)), 2);
+   json_t *day = json_array_get(document, 0);
+   AssertEquals(json_string_value(json_object_get(day, "day")), "2026-03-28");
+   AssertEquals(json_string_value(json_object_get(day, "state")), "PROVISIONAL");
+   AssertEquals(json_string_value(json_object_get(json_object_get(json_object_get(day, "components"), "EIT"), "quality")), "PROXY");
+   AssertTrue(json_is_array(json_object_get(day, "diagnostics")));
+   json_decref(document);
+   AssertEquals(GetKpiDailyRecordsDocument(*facility, 20260328, 20260329, false, &document), RCC_SUCCESS);
+   AssertNull(json_object_get(json_array_get(document, 0), "diagnostics"));
+   json_decref(document);
+
+   AssertEquals(DeriveKpiWindowDocument(*facility, 20260328, 20260329, L"", &document), RCC_SUCCESS);
+   AssertEquals(json_string_value(json_object_get(document, "dayFrom")), "2026-03-28");
+   AssertEquals(json_string_value(json_object_get(document, "setId")), "EED-2026");
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(json_object_get(document, "kpis"), "PUE"), "value")) - 470.0 / 376.0) < 1e-6);
+   AssertTrue(json_is_array(json_object_get(document, "ledger")));
+   json_decref(document);
+   AssertEquals(DeriveKpiWindowDocument(*facility, 20260328, 20260329, L"NO-SUCH-SET", &document), RCC_INVALID_ARGUMENT);
+
+   AssertEquals(GetKpiGapMapDocument(*facility, 20260328, 20260329, 0, &document), RCC_SUCCESS);
+   json_t *eitSlot = nullptr;
+   json_t *slots = json_object_get(document, "slots");
+   for(size_t i = 0; i < json_array_size(slots); i++)
+      if (!strcmp(json_string_value(json_object_get(json_array_get(slots, i), "tag")), "eed.eit"))
+         eitSlot = json_array_get(slots, i);
+   AssertNotNull(eitSlot);
+   json_t *binding = json_array_get(json_object_get(eitSlot, "bindings"), 0);
+   AssertEquals(json_string_value(json_object_get(binding, "ownerName")), "kpi-engine-meter");
+   AssertEquals(json_string_value(json_object_get(binding, "bindingObjectName")), "kpi-engine-pdu");
+   AssertNotNull(json_string_value(json_object_get(binding, "dciName")));
+   AssertTrue(json_is_object(json_object_get(binding, "samples")));
+   json_decref(document);
+   AssertEquals(GetKpiGapMapDocument(*facility, 20990101, 20990102, 0, &document), RCC_INVALID_ARGUMENT);   // in the future
+   EndTest();
+
+   StartTest(L"KPI engine - gap map for user without access to bound objects");
+   uint32_t userId;
+   AssertEquals(CreateNewUser(L"kpi-gapmap-user", false, &userId), static_cast<uint32_t>(RCC_SUCCESS));
+   AssertFalse(meter->checkAccessRights(userId, OBJECT_ACCESS_READ));
+   AssertEquals(GetKpiGapMapDocument(*facility, 20260328, 20260329, userId, &document), RCC_SUCCESS);
+   slots = json_object_get(document, "slots");
+   for(size_t i = 0; i < json_array_size(slots); i++)
+      if (!strcmp(json_string_value(json_object_get(json_array_get(slots, i), "tag")), "eed.eit"))
+         eitSlot = json_array_get(slots, i);
+   binding = json_array_get(json_object_get(eitSlot, "bindings"), 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(binding, "ownerId"))), meter->getId());
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(binding, "bindingObjectId"))), pdu->getId());
+   AssertTrue(json_is_null(json_object_get(binding, "ownerName")));
+   AssertTrue(json_is_null(json_object_get(binding, "bindingObjectName")));
+   AssertTrue(json_is_null(json_object_get(binding, "dciName")));
+   AssertTrue(json_is_null(json_object_get(binding, "samples")));
+   AssertTrue(json_is_null(json_object_get(binding, "warnings")));
+   json_decref(document);
+   AssertEquals(DeleteUserDatabaseObject(userId), static_cast<uint32_t>(RCC_SUCCESS));
    EndTest();
 
    StartTest(L"KPI engine - rebuild of mirrored DCIs");
@@ -562,7 +642,7 @@ void TestKpiEngine()
    AssertRecord(id, 20260329, EnergyComponent::EDC_GROSS, 230, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
    AssertEquals(ComputeKpiDays(*facility, 20260320, 20260328, &computedDays), RCC_DB_FAILURE);
    AssertEquals(RecomputeKpiDays(*facility, 20260329, 20260329, L"Profile cannot be read", nullptr), RCC_DB_FAILURE);
-   AssertNull(BuildGapMap(*facility, START_20260328, START_20260330));
+   AssertNull(BuildGapMap(*facility, START_20260328, START_20260330, 0));
    RenameTable(L"kpi_metering_profiles_hidden", L"kpi_metering_profiles");
    RunKpiEngineCycle(now + 2 * 86400);
    AssertRecord(id, 20260329, EnergyComponent::EDC_GROSS, 230, SampleQuality::MEASURED, KpiDayState::SETTLED);
@@ -579,7 +659,7 @@ void TestKpiEngine()
    AssertRecord(id, 20260330, EnergyComponent::EDC_GROSS, 240, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
    AssertEquals(ResyncKpiDcis(*facility), RCC_DB_FAILURE);
    AssertFalse(DeriveKpiWindow(*facility, 20260328, 20260329, nullptr, &window));
-   AssertNull(BuildGapMap(*facility, START_20260328, START_20260330));
+   AssertNull(BuildGapMap(*facility, START_20260328, START_20260330, 0));
    RenameTable(L"kpi_facility_declarations_hidden", L"kpi_facility_declarations");
    RunKpiEngineCycle(now + 3 * 86400);
    AssertRecord(id, 20260330, EnergyComponent::EDC_GROSS, 240, SampleQuality::MEASURED, KpiDayState::SETTLED);

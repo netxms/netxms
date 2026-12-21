@@ -614,6 +614,10 @@ public class NXCPCodes
    public static final int CMD_DELETE_DCI_RETENTION_POLICY = 0x0254;
    public static final int CMD_BACNET_GET_DEVICE_OBJECTS = 0x0255;
    public static final int CMD_GET_KPI_CATALOG = 0x0256;
+   public static final int CMD_GET_KPI_STATUS = 0x0257;
+   public static final int CMD_GET_KPI_DAILY_RECORDS = 0x0258;
+   public static final int CMD_DERIVE_KPI_WINDOW = 0x0259;
+   public static final int CMD_GET_KPI_GAP_MAP = 0x025A;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;

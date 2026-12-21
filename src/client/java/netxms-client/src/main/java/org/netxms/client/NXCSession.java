@@ -40,6 +40,7 @@ import java.security.SignatureException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
 import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,6 +56,7 @@ import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -186,7 +188,11 @@ import org.netxms.client.events.IncidentActivity;
 import org.netxms.client.events.IncidentSummary;
 import org.netxms.client.events.SyslogRecord;
 import org.netxms.client.kpi.KpiCatalog;
+import org.netxms.client.kpi.KpiDailyRecord;
+import org.netxms.client.kpi.KpiEngineStatus;
+import org.netxms.client.kpi.KpiGapMap;
 import org.netxms.client.kpi.KpiJson;
+import org.netxms.client.kpi.KpiWindow;
 import org.netxms.client.log.Log;
 import org.netxms.client.maps.MapDCIInstance;
 import org.netxms.client.maps.NetworkMapLink;
@@ -296,6 +302,7 @@ import org.netxms.client.users.User;
 import org.netxms.client.users.UserGroup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.google.gson.reflect.TypeToken;
 import com.jcraft.jzlib.Deflater;
 import com.jcraft.jzlib.JZlib;
 
@@ -11751,6 +11758,105 @@ public class NXCSession
    public KpiCatalog getKpiCatalog() throws IOException, NXCException
    {
       return executeKpiRequest(newMessage(NXCPCodes.CMD_GET_KPI_CATALOG), KpiCatalog.class);
+   }
+
+   /**
+    * Create KPI request for given facility with parameters.
+    *
+    * @param code command code
+    * @param facilityId facility object ID
+    * @param parameters request parameters (null values are omitted)
+    * @return request message
+    */
+   private NXCPMessage newKpiRequest(int code, long facilityId, Map<String, Object> parameters)
+   {
+      NXCPMessage msg = newMessage(code);
+      msg.setFieldUInt32(NXCPCodes.VID_OBJECT_ID, facilityId);
+      if (parameters != null)
+      {
+         parameters.values().removeIf(Objects::isNull);
+         msg.setField(NXCPCodes.VID_JSON_DOCUMENT, KpiJson.getGson().toJson(parameters));
+      }
+      return msg;
+   }
+
+   /**
+    * Create parameters of KPI request for window of facility-local days.
+    *
+    * @param from first day or null for default (January 1 of the year of the last day)
+    * @param to last day or null for default (day before current facility-local day)
+    * @return request parameters
+    */
+   private static Map<String, Object> kpiWindowParameters(LocalDate from, LocalDate to)
+   {
+      Map<String, Object> parameters = new HashMap<>();
+      parameters.put("from", (from != null) ? KpiJson.formatDay(from) : null);
+      parameters.put("to", (to != null) ? KpiJson.formatDay(to) : null);
+      return parameters;
+   }
+
+   /**
+    * Get state of KPI engine for facility, with state of annual snapshot of each reporting year.
+    *
+    * @param facilityId facility object ID
+    * @return state of KPI engine
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiEngineStatus getKpiStatus(long facilityId) throws IOException, NXCException
+   {
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_STATUS, facilityId, null), KpiEngineStatus.class);
+   }
+
+   /**
+    * Get daily KPI records of facility for window of facility-local days.
+    *
+    * @param facilityId facility object ID
+    * @param from first day or null for default (January 1 of the year of the last day)
+    * @param to last day or null for default (day before current facility-local day)
+    * @param diagnostics true to include diagnostics of each day
+    * @return daily records, one element per day with records
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public List<KpiDailyRecord> getKpiDailyRecords(long facilityId, LocalDate from, LocalDate to, boolean diagnostics) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = kpiWindowParameters(from, to);
+      parameters.put("diagnostics", diagnostics);
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_DAILY_RECORDS, facilityId, parameters), new TypeToken<List<KpiDailyRecord>>(){}.getType());
+   }
+
+   /**
+    * Derive KPI of facility for window of facility-local days from stored daily records and energy attribute ledger.
+    *
+    * @param facilityId facility object ID
+    * @param from first day or null for default (January 1 of the year of the last day)
+    * @param to last day or null for default (day before current facility-local day)
+    * @param definitionSet ID of regulatory definition set or null for the set in force for the year of the last day
+    * @return derived window
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiWindow deriveKpiWindow(long facilityId, LocalDate from, LocalDate to, String definitionSet) throws IOException, NXCException
+   {
+      Map<String, Object> parameters = kpiWindowParameters(from, to);
+      parameters.put("definitionSet", definitionSet);
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_DERIVE_KPI_WINDOW, facilityId, parameters), KpiWindow.class);
+   }
+
+   /**
+    * Get gap map of facility for window of facility-local days. Bindings on objects the user cannot read are reduced to IDs.
+    *
+    * @param facilityId facility object ID
+    * @param from first day or null for default (January 1 of the year of the last day)
+    * @param to last day or null for default (day before current facility-local day)
+    * @return gap map
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public KpiGapMap getKpiGapMap(long facilityId, LocalDate from, LocalDate to) throws IOException, NXCException
+   {
+      return executeKpiRequest(newKpiRequest(NXCPCodes.CMD_GET_KPI_GAP_MAP, facilityId, kpiWindowParameters(from, to)), KpiGapMap.class);
    }
 
    /**
