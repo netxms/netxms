@@ -216,6 +216,9 @@ compile_commands.json
 /src/libnxjava/java/.classpath
 /src/libnxjava/java/.project
 /src/libnxjava/java/.settings
+/src/libnxjava/java/base/netxms-base/.classpath
+/src/libnxjava/java/base/netxms-base/.project
+/src/libnxjava/java/base/netxms-base/.settings
 /src/libnxsl/lex.parser.cpp
 /src/libnxsl/lex.yy.cpp
 /src/libnxsl/parser.output
@@ -313,9 +316,7 @@ compile_commands.json
 /tests/test-nxshell/test-nxshell
 /tests/test-server/test-server
 /tools/inst.tar.gz
-/src/libnxjava/java/base/netxms-base/.classpath
-/src/libnxjava/java/base/netxms-base/.project
-/src/libnxjava/java/base/netxms-base/.settings/
+/webui
 
 # Eclipse CDT
 .metadata
