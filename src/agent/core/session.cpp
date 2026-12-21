@@ -129,6 +129,7 @@ CommSession::CommSession(const shared_ptr<AbstractCommChannel>& channel, const I
    m_allowCompression = false;
    m_acceptKeepalive = false;
    m_timestamp = GetMonotonicClockTime();
+   m_startTime = m_timestamp;
    m_responseQueue = new MsgWaitQueue();
    m_requestId = 0;
 }

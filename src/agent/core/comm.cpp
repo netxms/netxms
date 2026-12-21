@@ -24,9 +24,17 @@
 #include <socket_listener.h>
 
 /**
- * Setup inbound tunnel on incoming TLS connection (implemented in tunnel.cpp)
+ * Setup inbound tunnel on incoming TLS connection (implemented in tunnel.cpp). Returns tunnel object, which
+ * then owns the socket, or nullptr if tunnel was not created; in that case the socket is left open for the caller.
  */
-void SetupInboundTunnel(SOCKET s, const InetAddress& peer);
+class InboundTunnel;
+shared_ptr<InboundTunnel> SetupInboundTunnel(SOCKET s, const InetAddress& peer);
+
+/**
+ * Upper limit for number of accepted connections waiting for protocol detection, TLS handshake or tunnel
+ * setup (each of them occupies a thread from communication thread pool, which has at most 512 threads)
+ */
+static const uint32_t MAX_PENDING_CONNECTIONS = 256;
 
 /**
  * Session list
@@ -96,6 +104,22 @@ bool IsValidServerAddress(const InetAddress &addr, bool *pbMasterServer, bool *p
 bool RegisterSession(const shared_ptr<CommSession>& session)
 {
    g_sessionLock.lock();
+   if (g_sessions.size() >= static_cast<int>(g_maxCommSessions))
+   {
+      // Make room by closing the oldest session that is not authenticated yet, so that peers
+      // that connect without authenticating cannot block sessions from real servers
+      for(int i = 0; i < g_sessions.size(); i++)
+      {
+         CommSession *s = g_sessions.get(i);
+         if (!s->isAuthenticated())
+         {
+            s->debugPrintf(4, _T("Session closed to make room for new session (peer did not authenticate)"));
+            s->disconnect();
+            g_sessions.remove(i);
+            break;
+         }
+      }
+   }
    if (g_sessions.size() < static_cast<int>(g_maxCommSessions))
    {
       g_sessions.add(session);
@@ -235,12 +259,47 @@ struct IncomingConnectionRequest
    bool upgradeServer;
 };
 
+/**
+ * Accepted connections that are not yet handed over to a session or a tunnel, in accept order
+ */
+static ObjectArray<IncomingConnectionRequest> s_pendingConnections(0, 64, Ownership::False);
+static Mutex s_pendingConnectionLock(MutexType::FAST);
+
+/**
+ * Add accepted connection to the list of pending connections. If the list is full, the oldest pending
+ * connection is shut down to make room, so that peers that connect and stay silent cannot hold
+ * communication threads and block connections from other servers.
+ */
+static void AddPendingConnection(IncomingConnectionRequest *request)
+{
+   LockGuard lockGuard(s_pendingConnectionLock);
+   if (s_pendingConnections.size() >= static_cast<int>(std::min(g_maxCommSessions, MAX_PENDING_CONNECTIONS)))
+   {
+      IncomingConnectionRequest *oldest = s_pendingConnections.get(0);
+      TCHAR buffer[64];
+      nxlog_debug_tag(DEBUG_TAG_COMM, 4, _T("Too many pending connections, closing oldest pending connection from %s"), oldest->addr.toString(buffer));
+      shutdown(oldest->socket, SHUT_RDWR);
+      s_pendingConnections.remove(0);
+   }
+   s_pendingConnections.add(request);
+}
+
+/**
+ * Remove connection from the list of pending connections. Must be called before connection's socket is
+ * closed or handed over. Returns false if the connection was already removed to make room for another one.
+ */
+static bool RemovePendingConnection(IncomingConnectionRequest *request)
+{
+   LockGuard lockGuard(s_pendingConnectionLock);
+   return s_pendingConnections.remove(request);
+}
+
 
 /**
  * Reject legacy NXCP connection when TLS is required by agent configuration. Speaks minimal NXCP
  * so that connecting server can learn agent capabilities and the reason for rejection: responds to
  * protocol version negotiation normally (advertising TLS support) and to the first regular request
- * with ERR_TLS_REQUIRED, then closes the connection.
+ * with ERR_TLS_REQUIRED. Socket is closed by the caller.
  */
 static void RejectLegacyConnection(SOCKET socket, const InetAddress& addr)
 {
@@ -288,9 +347,6 @@ static void RejectLegacyConnection(SOCKET socket, const InetAddress& addr)
          delete msg;
       }
    }
-
-   shutdown(socket, SHUT_RDWR);
-   closesocket(socket);
 }
 
 
@@ -318,17 +374,26 @@ static void SetupIncomingConnection(IncomingConnectionRequest *request)
    if (firstByte == 0x16)
    {
       nxlog_debug_tag(DEBUG_TAG_COMM, 5, _T("TLS connection detected from %s"), request->addr.toString(buffer));
-      SetupInboundTunnel(request->socket, request->addr);
-   }
-   else
-   {
-      if (g_dwFlags & AF_REQUIRE_TLS)
+      shared_ptr<InboundTunnel> tunnel = SetupInboundTunnel(request->socket, request->addr);
+      if (!RemovePendingConnection(request))
+         nxlog_debug_tag(DEBUG_TAG_COMM, 5, _T("Pending connection from %s was closed to make room for other connections"), request->addr.toString(buffer));
+      if (tunnel == nullptr)
       {
-         nxlog_debug_tag(DEBUG_TAG_COMM, 5, _T("Rejecting legacy connection from %s (TLS required by agent configuration)"), request->addr.toString(buffer));
-         RejectLegacyConnection(request->socket, request->addr);
-         delete request;
-         return;
+         shutdown(request->socket, SHUT_RDWR);
+         closesocket(request->socket);
       }
+      // Otherwise socket is owned by tunnel object
+   }
+   else if (g_dwFlags & AF_REQUIRE_TLS)
+   {
+      nxlog_debug_tag(DEBUG_TAG_COMM, 5, _T("Rejecting legacy connection from %s (TLS required by agent configuration)"), request->addr.toString(buffer));
+      RejectLegacyConnection(request->socket, request->addr);
+      RemovePendingConnection(request);
+      shutdown(request->socket, SHUT_RDWR);
+      closesocket(request->socket);
+   }
+   else if (RemovePendingConnection(request))
+   {
       shared_ptr<SocketCommChannel> channel = make_shared<SocketCommChannel>(request->socket, nullptr, Ownership::True);
       shared_ptr<CommSession> session = MakeSharedCommSession<CommSession>(channel, request->addr, request->masterServer, request->controlServer, request->upgradeServer);
       if (RegisterSession(session))
@@ -336,6 +401,12 @@ static void SetupIncomingConnection(IncomingConnectionRequest *request)
          nxlog_debug_tag(DEBUG_TAG_COMM, 9, _T("Session registered for %s"), request->addr.toString(buffer));
          session->run();
       }
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG_COMM, 5, _T("Pending connection from %s was closed to make room for other connections"), request->addr.toString(buffer));
+      shutdown(request->socket, SHUT_RDWR);
+      closesocket(request->socket);
    }
    delete request;
 }
@@ -373,6 +444,7 @@ protected:
       request->masterServer = m_masterServer;
       request->controlServer = m_controlServer;
       request->upgradeServer = m_upgradeServer;
+      AddPendingConnection(request);
       ThreadPoolExecute(g_commThreadPool, SetupIncomingConnection, request);
       return CPR_BACKGROUND;
    }
@@ -471,7 +543,14 @@ void SessionWatchdog()
       for(int i = 0; i < g_sessions.size(); i++)
       {
          CommSession *session = g_sessions.get(i);
-         if (session->getTimeStamp() + timeout < now)
+         if (!session->isAuthenticated() && (session->getStartTime() + PEER_AUTHENTICATION_TIMEOUT < now))
+         {
+            session->debugPrintf(4, _T("Session disconnected by watchdog (peer did not authenticate within %d seconds)"), PEER_AUTHENTICATION_TIMEOUT / 1000);
+            session->disconnect();
+            g_sessions.remove(i);
+            i--;
+         }
+         else if (session->getTimeStamp() + timeout < now)
          {
             session->debugPrintf(4, _T("Session disconnected by watchdog (timestamp = ") INT64_FMT _T(", now = ") INT64_FMT _T(")"), session->getTimeStamp(), now);
             session->disconnect();

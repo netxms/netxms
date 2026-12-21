@@ -79,6 +79,9 @@
 #define MAX_ESA_USER_NAME  64
 #define MAX_AGENT_MSG_SIZE (16 * 1024 * 1024)   // 16MB
 
+// Time given to a peer to authenticate a session (or a session in an inbound tunnel) when authentication is required, in milliseconds
+#define PEER_AUTHENTICATION_TIMEOUT 30000
+
 #define AF_DAEMON                   0x00000001
 #define AF_DISABLE_LOCAL_DATABASE   0x00000002
 #define AF_SUBAGENT_LOADER          0x00000004
@@ -411,6 +414,7 @@ private:
    uint32_t m_pendingUpgradeRequestId; // Request ID used to upload staging file
 	shared_ptr<NXCPEncryptionContext> m_encryptionContext;
    int64_t m_timestamp;       // Last activity timestamp
+   int64_t m_startTime;       // Session creation time
    SOCKET m_hProxySocket;     // Socket for proxy connection
 	Mutex m_socketWriteMutex;
    VolatileCounter m_requestId;
@@ -500,6 +504,8 @@ public:
 
    int64_t getTimeStamp() { return m_timestamp; }
 	void updateTimeStamp() { m_timestamp = GetMonotonicClockTime(); }
+   int64_t getStartTime() const { return m_startTime; }
+   bool isAuthenticated() const { return m_authenticated; }
 
    bool sendMessage(const NXCPMessage& msg) { return sendMessage(&msg); }
    void postMessage(const NXCPMessage& msg) { postMessage(&msg); }

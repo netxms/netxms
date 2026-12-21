@@ -64,6 +64,7 @@ class TunnelCommChannel : public AbstractCommChannel
 {
 private:
    shared_ptr<Tunnel> m_tunnel;  // Keeps tunnel alive while channel is in use
+   weak_ptr<CommSession> m_session;
    uint32_t m_id;
    bool m_active;
    VolatileCounter m_closed;
@@ -88,6 +89,13 @@ public:
    virtual void close() override;
 
    uint32_t getId() const { return m_id; }
+
+   void setSession(const shared_ptr<CommSession>& session) { m_session = session; }
+   bool isSessionAuthenticated() const
+   {
+      shared_ptr<CommSession> session = m_session.lock();
+      return (session != nullptr) && session->isAuthenticated();
+   }
 
    void putData(const BYTE *data, size_t size);
 };
@@ -115,6 +123,7 @@ protected:
    SharedHashMap<uint32_t, TunnelCommChannel> m_channels;
    Mutex m_channelLock;
    int64_t m_lastMessageTime;
+   bool m_peerAuthenticated;  // Set once any session in this tunnel was authenticated
 
    Tunnel(const InetAddress& address);
 
@@ -131,6 +140,7 @@ protected:
 
    virtual bool processCustomMessage(NXCPMessage *msg) = 0;  // returns true if message was consumed
    virtual bool isIdleTimeoutReached() { return false; }
+   virtual bool isAuthenticationTimeoutReached() { return false; }
 
 public:
    virtual ~Tunnel();
@@ -142,6 +152,7 @@ public:
 
    shared_ptr<TunnelCommChannel> createChannel();
    void closeChannel(TunnelCommChannel *channel);
+   bool isPeerAuthenticated();
    ssize_t sendChannelData(uint32_t id, const void *data, size_t len);
 
    void debugPrintf(int level, const TCHAR *format, ...);
@@ -204,6 +215,7 @@ class InboundTunnel : public Tunnel
 {
 private:
    TCHAR m_displayName[64];
+   int64_t m_startTime;
 
    InboundTunnel(SOCKET socket, SSL *ssl, const InetAddress& peer);
 
@@ -212,6 +224,7 @@ private:
 protected:
    virtual bool processCustomMessage(NXCPMessage *msg) override;
    virtual bool isIdleTimeoutReached() override;
+   virtual bool isAuthenticationTimeoutReached() override;
 
 public:
    virtual ~InboundTunnel() = default;
@@ -229,15 +242,6 @@ public:
  */
 static SharedObjectArray<InboundTunnel> s_inboundTunnels(0, 16);
 static Mutex s_inboundTunnelLock;
-
-/**
- * Register inbound tunnel
- */
-static void RegisterInboundTunnel(const shared_ptr<InboundTunnel>& tunnel)
-{
-   LockGuard lockGuard(s_inboundTunnelLock);
-   s_inboundTunnels.add(tunnel);
-}
 
 /**
  * Unregister inbound tunnel
@@ -269,6 +273,7 @@ Tunnel::Tunnel(const InetAddress& address) : m_channelLock(MutexType::FAST)
    m_recvThread = INVALID_THREAD_HANDLE;
    m_queue = nullptr;
    m_lastMessageTime = 0;
+   m_peerAuthenticated = false;
 }
 
 /**
@@ -385,6 +390,13 @@ void Tunnel::recvThread()
    TlsMessageReceiver receiver(m_socket, m_ssl, &m_sslLock, 8192, MAX_AGENT_MSG_SIZE);
    while(m_connected)
    {
+      if (isAuthenticationTimeoutReached())
+      {
+         debugPrintf(4, _T("Receiver thread stopped (peer did not authenticate any session within %d seconds)"), PEER_AUTHENTICATION_TIMEOUT / 1000);
+         m_reset = true;
+         break;
+      }
+
       MessageReceiverResult result;
       NXCPMessage *msg = receiver.readMessage(1000, &result);
       if (msg != nullptr)
@@ -1611,6 +1623,9 @@ void Tunnel::createSession(const NXCPMessage& request)
    if (channel != nullptr)
    {
       shared_ptr<CommSession> session = MakeSharedCommSession<CommSession>(channel, m_address, masterServer, controlServer, upgradeServer);
+      m_channelLock.lock();
+      channel->setSession(session);
+      m_channelLock.unlock();
       if (RegisterSession(session))
       {
          response.setField(VID_RCC, ERR_SUCCESS);
@@ -1649,6 +1664,27 @@ shared_ptr<TunnelCommChannel> Tunnel::createChannel()
 }
 
 /**
+ * Check if peer has authenticated at least one session in this tunnel (current or already closed)
+ */
+bool Tunnel::isPeerAuthenticated()
+{
+   if (m_peerAuthenticated)
+      return true;   // Flag is never reset once set
+
+   LockGuard lockGuard(m_channelLock);
+   auto it = m_channels.begin();
+   while(it.hasNext())
+   {
+      if (it.next()->isSessionAuthenticated())
+      {
+         m_peerAuthenticated = true;
+         break;
+      }
+   }
+   return m_peerAuthenticated;
+}
+
+/**
  * Process server's channel close request
  */
 void Tunnel::processChannelCloseRequest(const NXCPMessage& request)
@@ -1675,6 +1711,8 @@ void Tunnel::closeChannel(TunnelCommChannel *channel)
    {
       id = channel->getId();
       debugPrintf(5, _T("Channel %d closed"), id);
+      if (channel->isSessionAuthenticated())
+         m_peerAuthenticated = true;
       m_channels.remove(id);
    }
    m_channelLock.unlock();
@@ -1803,6 +1841,7 @@ InboundTunnel::InboundTunnel(SOCKET socket, SSL *ssl, const InetAddress& peer) :
    m_socket = socket;
    m_ssl = ssl;
    peer.toString(m_displayName);
+   m_startTime = 0;
 }
 
 /**
@@ -1810,9 +1849,27 @@ InboundTunnel::InboundTunnel(SOCKET socket, SSL *ssl, const InetAddress& peer) :
  */
 shared_ptr<InboundTunnel> InboundTunnel::create(SOCKET socket, SSL *ssl, const InetAddress& peer)
 {
+   LockGuard lockGuard(s_inboundTunnelLock);
+   if (s_inboundTunnels.size() >= static_cast<int>(g_maxCommSessions))
+   {
+      // Make room by closing the oldest tunnel without authenticated sessions, so that peers
+      // that open tunnels without authenticating cannot block tunnels from real servers
+      int i;
+      for(i = 0; i < s_inboundTunnels.size(); i++)
+         if (!s_inboundTunnels.get(i)->isPeerAuthenticated())
+            break;
+      if (i == s_inboundTunnels.size())
+         return shared_ptr<InboundTunnel>();
+
+      InboundTunnel *oldest = s_inboundTunnels.get(i);
+      oldest->debugPrintf(4, _T("Tunnel closed to make room for new tunnel (peer did not authenticate)"));
+      oldest->disconnect();
+      s_inboundTunnels.remove(i);
+   }
+
    auto tunnel = shared_ptr<InboundTunnel>(new InboundTunnel(socket, ssl, peer));
    tunnel->m_self = tunnel;
-   RegisterInboundTunnel(tunnel);
+   s_inboundTunnels.add(tunnel);
    return tunnel;
 }
 
@@ -1850,6 +1907,14 @@ bool InboundTunnel::isIdleTimeoutReached()
 }
 
 /**
+ * Check if peer failed to authenticate any session within allowed time (only when authentication is required)
+ */
+bool InboundTunnel::isAuthenticationTimeoutReached()
+{
+   return (g_dwFlags & AF_REQUIRE_AUTH) && (GetMonotonicClockTime() - m_startTime > PEER_AUTHENTICATION_TIMEOUT) && !isPeerAuthenticated();
+}
+
+/**
  * Receiver thread wrapper for inbound tunnel
  */
 void InboundTunnel::recvThreadWrapper()
@@ -1867,7 +1932,8 @@ bool InboundTunnel::setup()
 {
    m_queue = new MsgWaitQueue();
    m_connected = true;
-   m_lastMessageTime = GetMonotonicClockTime();
+   m_startTime = GetMonotonicClockTime();
+   m_lastMessageTime = m_startTime;
    ThreadCreate(static_pointer_cast<InboundTunnel>(self()), &InboundTunnel::recvThreadWrapper);
 
    NXCPMessage msg(CMD_SETUP_AGENT_TUNNEL, InterlockedIncrement(&m_requestId), 4);  // Use version 4 during setup
@@ -1879,10 +1945,14 @@ bool InboundTunnel::setup()
       return false;
    }
 
-   NXCPMessage *response = waitForMessage(CMD_REQUEST_COMPLETED, msg.getId());
+   // Wait in short intervals to release the thread soon if the tunnel is closed in the meantime
+   NXCPMessage *response = nullptr;
+   int64_t deadline = m_startTime + REQUEST_TIMEOUT;
+   while((response == nullptr) && m_connected && (GetMonotonicClockTime() < deadline))
+      response = m_queue->waitForMessage(CMD_REQUEST_COMPLETED, msg.getId(), 500);
    if (response == nullptr)
    {
-      debugPrintf(4, _T("Cannot configure tunnel (request timeout)"));
+      debugPrintf(4, _T("Cannot configure tunnel (%s)"), m_connected ? _T("request timeout") : _T("tunnel closed"));
       disconnect();
       return false;
    }
@@ -2121,9 +2191,11 @@ static SSL_CTX *GetListenerSslContext()
 }
 
 /**
- * Setup inbound tunnel on incoming TLS connection (called from listener's connection processor)
+ * Setup inbound tunnel on incoming TLS connection (called from listener's connection processor). Returns tunnel
+ * object, which then owns the socket, or nullptr if tunnel was not created; in that case the socket is left open
+ * and the caller must close it.
  */
-void SetupInboundTunnel(SOCKET s, const InetAddress& peer)
+shared_ptr<InboundTunnel> SetupInboundTunnel(SOCKET s, const InetAddress& peer)
 {
    TCHAR peerName[64];
    peer.toString(peerName);
@@ -2132,18 +2204,14 @@ void SetupInboundTunnel(SOCKET s, const InetAddress& peer)
    if (context == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("Cannot accept inbound tunnel from %s (TLS context not available)"), peerName);
-      shutdown(s, SHUT_RDWR);
-      closesocket(s);
-      return;
+      return shared_ptr<InboundTunnel>();
    }
 
    SSL *ssl = SSL_new(context);
    if (ssl == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("Cannot accept inbound tunnel from %s (cannot create SSL object)"), peerName);
-      shutdown(s, SHUT_RDWR);
-      closesocket(s);
-      return;
+      return shared_ptr<InboundTunnel>();
    }
 
    SSL_set_accept_state(ssl);
@@ -2175,16 +2243,22 @@ void SetupInboundTunnel(SOCKET s, const InetAddress& peer)
    if (!success)
    {
       SSL_free(ssl);
-      shutdown(s, SHUT_RDWR);
-      closesocket(s);
-      return;
+      return shared_ptr<InboundTunnel>();
    }
 
    nxlog_debug_tag(DEBUG_TAG, 6, _T("TLS handshake with %s completed"), peerName);
 
    shared_ptr<InboundTunnel> tunnel = InboundTunnel::create(s, ssl, peer);
+   if (tunnel == nullptr)
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Too many inbound tunnels open - unable to accept new tunnel from %s"), peerName);
+      SSL_free(ssl);
+      return tunnel;
+   }
+
    if (tunnel->setup())
       nxlog_debug_tag(DEBUG_TAG, 3, _T("Inbound tunnel from %s is active"), peerName);
+   return tunnel;
 }
 
 /**
