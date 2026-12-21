@@ -18,6 +18,7 @@
  */
 package org.netxms.nxmc.modules.objecttools;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -749,25 +750,31 @@ public final class ObjectToolExecutor
       if (node.isNode() && ((tool.getFlags() & ObjectTool.SETUP_TCP_TUNNEL) != 0))
       {
          final NXCSession session = Registry.getSession();
+         final String clientAddressText = Registry.getClientAddress(); // null for desktop client
          Job job = new Job(i18n.tr("Setup TCP port forwarding"), null, viewPlacement.getMessageAreaHolder()) {
             @Override
             protected void run(IProgressMonitor monitor) throws Exception
             {
-               TcpPortForwarder tcpPortForwarder;
-               if ((tool.getFlags() & ObjectTool.TCP_TUNNEL_TO_REMOTE_HOST) != 0)
+               // Browser connects to the address it used for reaching the console, and only that browser is allowed to use the listener
+               final String localAddress = ExternalWebBrowser.getLocalAddress(getDisplay());
+               InetAddress clientAddress = (clientAddressText != null) ? InetAddress.getByName(clientAddressText) : InetAddress.getLoopbackAddress();
+               if (clientAddress.isLoopbackAddress() && !InetAddress.getByName(localAddress).isLoopbackAddress())
                {
-                  InetAddress remoteHost = InetAddress.getByName(tool.getRemoteHost());
-                  tcpPortForwarder = new TcpPortForwarder(session, node.object.getObjectId(), true, remoteHost, tool.getRemotePort(), 600000);
+                  // Console was reached through a reverse proxy on the same host, so the address of the browser is unknown
+                  throw new IOException(i18n.tr("Cannot determine browser address (web console is behind a reverse proxy that does not forward client address)"));
                }
-               else
-               {
-                  tcpPortForwarder = new TcpPortForwarder(session, node.object.getObjectId(), tool.getRemotePort(), 600000); // 10 minutes
-               }
+
+               InetAddress remoteHost = ((tool.getFlags() & ObjectTool.TCP_TUNNEL_TO_REMOTE_HOST) != 0) ? InetAddress.getByName(tool.getRemoteHost()) : InetAddress.getLoopbackAddress();
+               final TcpPortForwarder tcpPortForwarder = new TcpPortForwarder(session, node.object.getObjectId(), (tool.getFlags() & ObjectTool.TCP_TUNNEL_TO_REMOTE_HOST) != 0,
+                     remoteHost, tool.getRemotePort(), 600000, clientAddress); // 10 minutes
                tcpPortForwarder.setDisplay(getDisplay());
                tcpPortForwarder.setMessageArea(viewPlacement.getMessageAreaHolder());
                tcpPortForwarder.run();
-               final String realUrl = url.replace("${local-address}", ExternalWebBrowser.getLocalAddress(getDisplay())).replace("${local-port}", Integer.toString(tcpPortForwarder.getLocalPort()));
-               runInUIThread(() -> ExternalWebBrowser.open(realUrl));
+               final String realUrl = url.replace("${local-address}", localAddress).replace("${local-port}", Integer.toString(tcpPortForwarder.getLocalPort()));
+               runInUIThread(() -> {
+                  tcpPortForwarder.closeOnDisplayDispose();
+                  ExternalWebBrowser.open(realUrl);
+               });
             }
 
             @Override

@@ -1,6 +1,6 @@
 /**
  * NetXMS - open source network management system
- * Copyright (C) 2003-2022 Raden Solutions
+ * Copyright (C) 2003-2026 Raden Solutions
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,12 +23,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Listener;
 import org.netxms.client.NXCSession;
 import org.netxms.client.TcpProxy;
 import org.netxms.client.TextOutputListener;
@@ -44,6 +47,11 @@ public class TcpPortForwarder
 {
    private static final Logger logger = LoggerFactory.getLogger(TcpPortForwarder.class);
 
+   /**
+    * Loopback address used by forwarder clients (they connect to 127.0.0.1 explicitly)
+    */
+   private static final InetAddress LOOPBACK_ADDRESS = getIPv4LoopbackAddress();
+
    private UUID id;
    private Display display = null;
    private MessageAreaHolder messageArea = null;
@@ -52,7 +60,9 @@ public class TcpPortForwarder
    private int remotePort;
    private InetAddress remoteAddress;
    private boolean useLocalAgent;
+   private InetAddress clientAddress;
    private ServerSocket listener;
+   private Listener displayDisposeListener = null;
    private int sessionId = 0;
    private int messageId = 0;
    private Map<Integer, Session> sessions = new HashMap<>();
@@ -89,7 +99,7 @@ public class TcpPortForwarder
    }
 
    /**
-    * Create new port forwarder instance.
+    * Create new port forwarder instance listening on loopback address.
     *
     * @param session client session
     * @param nodeId target node ID
@@ -101,13 +111,43 @@ public class TcpPortForwarder
     */
    public TcpPortForwarder(NXCSession session, long nodeId, boolean useLocalAgent, InetAddress remoteAddress, int remotePort, int listenerTimeout) throws IOException
    {
+      this(session, nodeId, useLocalAgent, remoteAddress, remotePort, listenerTimeout, LOOPBACK_ADDRESS);
+   }
+
+   /**
+    * Create new port forwarder instance for given client. If client address is a loopback address, forwarder listens on loopback
+    * address and accepts any local connection. Otherwise it listens on all interfaces and accepts connections only from given
+    * client address.
+    *
+    * @param session client session
+    * @param nodeId target node ID
+    * @param useLocalAgent if true, use agent directly on destination node
+    * @param remoteAddress IP address to connect to from target node (ignored if useLocalAgent is false)
+    * @param remotePort port number on target node
+    * @param listenerTimeout listener timeout (0 for infinite)
+    * @param clientAddress address of the only client allowed to connect
+    * @throws IOException if cannot setup local TCP port listener
+    */
+   public TcpPortForwarder(NXCSession session, long nodeId, boolean useLocalAgent, InetAddress remoteAddress, int remotePort, int listenerTimeout,
+         InetAddress clientAddress) throws IOException
+   {
       this.id = UUID.randomUUID();
       this.session = session;
       this.nodeId = nodeId;
       this.remoteAddress = remoteAddress;
       this.remotePort = remotePort;
       this.useLocalAgent = useLocalAgent;
-      listener = new ServerSocket(0);
+      if (clientAddress.isLoopbackAddress())
+      {
+         this.clientAddress = null;
+         listener = new ServerSocket(0, 0, LOOPBACK_ADDRESS);
+      }
+      else
+      {
+         this.clientAddress = clientAddress;
+         listener = new ServerSocket();
+         listener.bind(new InetSocketAddress(0));
+      }
       listener.setSoTimeout(listenerTimeout);
    }
 
@@ -134,6 +174,13 @@ public class TcpPortForwarder
                while(true)
                {
                   final Socket socket = listener.accept();
+                  if ((clientAddress != null) && !clientAddress.equals(socket.getInetAddress()))
+                  {
+                     logger.warn("TCP port forwarder on port " + listener.getLocalPort() + " rejected connection from " + socket.getInetAddress().getHostAddress() +
+                           " (only " + clientAddress.getHostAddress() + " is allowed)");
+                     socket.close();
+                     continue;
+                  }
                   try
                   {
                      final TcpProxy proxy = useLocalAgent ? session.setupTcpProxy(nodeId, remoteAddress, remotePort) : session.setupTcpProxy(nodeId, remotePort);
@@ -213,6 +260,7 @@ public class TcpPortForwarder
                catch(IOException e)
                {
                }
+               removeDisplayDisposeListener();
             }
          }
       }, "TcpForwarder");
@@ -246,6 +294,65 @@ public class TcpPortForwarder
          for(Session s : sessions.values())
             s.close();
          sessions.clear();
+      }
+   }
+
+   /**
+    * Close this port forwarder when its display is disposed (on desktop when application exits, on web when user session ends).
+    * Display must be set before calling this method. Must be called from UI thread.
+    */
+   public void closeOnDisplayDispose()
+   {
+      final Listener l = (e) -> close();
+      synchronized(this)
+      {
+         if (closed || listener.isClosed())
+            return;
+         displayDisposeListener = l;
+      }
+      display.addListener(SWT.Dispose, l);
+   }
+
+   /**
+    * Remove display dispose listener (if set) after listener loop stops
+    */
+   private void removeDisplayDisposeListener()
+   {
+      final Listener l;
+      synchronized(this)
+      {
+         l = displayDisposeListener;
+         displayDisposeListener = null;
+      }
+      if (l == null)
+         return;
+      try
+      {
+         display.asyncExec(() -> {
+            if (!display.isDisposed())
+               display.removeListener(SWT.Dispose, l);
+         });
+      }
+      catch(Exception e)
+      {
+         // Display already disposed
+      }
+   }
+
+   /**
+    * Get IPv4 loopback address (127.0.0.1).
+    *
+    * @return IPv4 loopback address
+    */
+   private static InetAddress getIPv4LoopbackAddress()
+   {
+      try
+      {
+         return InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 });
+      }
+      catch(Exception e)
+      {
+         return InetAddress.getLoopbackAddress();
       }
    }
 
