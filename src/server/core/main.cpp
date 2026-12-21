@@ -1918,7 +1918,6 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL SignalHandler(void *pArg)
 	sigemptyset(&signals);
 	sigaddset(&signals, SIGTERM);
 	sigaddset(&signals, SIGINT);
-	sigaddset(&signals, SIGSEGV);
 	sigaddset(&signals, SIGCHLD);
 	sigaddset(&signals, SIGHUP);
 	sigaddset(&signals, SIGUSR1);
@@ -1952,9 +1951,6 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL SignalHandler(void *pArg)
                   }
 				   }
 				   break;
-				case SIGSEGV:
-					abort();
-					break;
 				case SIGCHLD:
 					while (waitpid(-1, NULL, WNOHANG) > 0)
 						;
