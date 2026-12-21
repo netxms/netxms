@@ -26,11 +26,11 @@ public class CspFilter implements Filter
             "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
             "style-src 'self' 'unsafe-inline'; " +
             "img-src 'self' data:; " +
-            "font-src 'self' data:; " +
+            "font-src 'self'; " +
             "connect-src 'self'; " +
             "frame-ancestors 'self'; " +
             "form-action 'self'; " +
-            "base-uri 'self'");
+            "base-uri 'none'");
       defaults.put("X-Content-Type-Options", "nosniff");
       defaults.put("X-Frame-Options", "SAMEORIGIN");
       defaults.put("Referrer-Policy", "strict-origin-when-cross-origin");
