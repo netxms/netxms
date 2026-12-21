@@ -2596,6 +2596,21 @@ void DataCollectionTarget::addProxyDataCollectionElement(ProxyInfo *info, const 
          info->msg->setField(info->baseInfoFieldId++, _T("invalid_metric"));
       }
    }
+   else if ((dco->getDataSource() == DS_BACNET) && (getObjectClass() == OBJECT_NODE))
+   {
+      // Agent resolves and reads property itself, see BACnet.Property metric on agent
+      const Node *node = static_cast<const Node*>(this);
+      StringBuffer metric(L"BACnet.Property(");
+      metric.append(getPrimaryIpAddress().toString());
+      metric.append(L',');
+      metric.append(node->getBACnetPort());
+      metric.append(L',');
+      metric.append(node->getBACnetDeviceInstance());
+      metric.append(L",\"");
+      metric.append(dco->getName().cstr());
+      metric.append(L"\")");
+      info->msg->setField(info->baseInfoFieldId++, metric);
+   }
    else
    {
       info->msg->setField(info->baseInfoFieldId++, dco->getName());

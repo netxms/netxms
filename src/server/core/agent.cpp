@@ -837,7 +837,7 @@ uint32_t AgentConnectionEx::processCollectedData(NXCPMessage *msg)
    }
 
    int origin = msg->getFieldAsInt16(VID_DCI_SOURCE_TYPE);
-   if ((origin != DS_NATIVE_AGENT) && (origin != DS_SNMP_AGENT) && (origin != DS_MODBUS))
+   if ((origin != DS_NATIVE_AGENT) && (origin != DS_SNMP_AGENT) && (origin != DS_MODBUS) && (origin != DS_BACNET))
    {
       debugPrintf(5, _T("AgentConnectionEx::processCollectedData: unsupported data source type %d"), origin);
       return ERR_INTERNAL_ERROR;
@@ -1009,7 +1009,7 @@ uint32_t AgentConnectionEx::processBulkCollectedData(NXCPMessage *request, NXCPM
       }
 
       int origin = request->getFieldAsInt16(fieldId + 1);
-      if ((origin != DS_NATIVE_AGENT) && (origin != DS_SNMP_AGENT) && (origin != DS_MODBUS))
+      if ((origin != DS_NATIVE_AGENT) && (origin != DS_SNMP_AGENT) && (origin != DS_MODBUS) && (origin != DS_BACNET))
       {
          debugPrintf(5, _T("AgentConnectionEx::processBulkCollectedData: unsupported data source type %d (element %d)"), origin, i);
          status[i] = BULK_DATA_REC_FAILURE;

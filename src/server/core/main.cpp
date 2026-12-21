@@ -1707,8 +1707,15 @@ bool ActivateServer()
    LoadPerfDataStorageDrivers();
    LoadWebServiceDefinitions();
    LoadNetconfQueryDefinitions();
-   if (!g_bacnetClient.start())
-      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_STARTUP, L"Cannot start BACnet/IP client, communication with BACnet devices will not be possible");
+   // BACnet client listens on standard port if possible to receive broadcast I-Am messages
+   uint16_t bacnetListenPort = static_cast<uint16_t>(ConfigReadULong(L"BACnet.ListenPort", BACNET_DEFAULT_PORT));
+   if ((bacnetListenPort == 0) || !g_bacnetClient.start(InetAddress(), bacnetListenPort))
+   {
+      if (bacnetListenPort != 0)
+         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_STARTUP, L"Cannot open UDP port %u for BACnet/IP, broadcast I-Am messages will not be received", bacnetListenPort);
+      if (!g_bacnetClient.start())
+         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_STARTUP, L"Cannot start BACnet/IP client, communication with BACnet devices will not be possible");
+   }
    InitDataCollector();
    if ((g_dbSyntax == DB_SYNTAX_TSDB) && (g_flags & AF_SINGLE_TABLE_PERF_DATA))
       InitStorageClassMigration();

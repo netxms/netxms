@@ -1474,7 +1474,7 @@ void DCObject::setTransformationScriptInternal(const wchar_t *source)
  */
 int16_t DCObject::getAgentCacheMode()
 {
-   if ((m_source != DS_NATIVE_AGENT) && (m_source != DS_SNMP_AGENT) && (m_source != DS_MODBUS))
+   if ((m_source != DS_NATIVE_AGENT) && (m_source != DS_SNMP_AGENT) && (m_source != DS_MODBUS) && (m_source != DS_BACNET))
       return AGENT_CACHE_OFF;
 
    shared_ptr<Node> node;
@@ -1501,6 +1501,9 @@ int16_t DCObject::getAgentCacheMode()
       return AGENT_CACHE_OFF;
 
    if ((m_source == DS_MODBUS) && (node->getEffectiveModbusProxy() == 0))
+      return AGENT_CACHE_OFF;
+
+   if ((m_source == DS_BACNET) && (node->getEffectiveBACnetProxy() == 0))
       return AGENT_CACHE_OFF;
 
    uint32_t mode = DCF_GET_CACHE_MODE(m_flags);

@@ -952,6 +952,33 @@ static void TestClient()
    AssertFalse(client.resolveDevice(4321, device, 300, &binding));
    EndTest();
 
+   StartTest(_T("Client - range scan"));
+   devices = client.scanRange(InetAddress::LOOPBACK, InetAddress::LOOPBACK, devicePort, 300);
+   AssertEquals(devices->size(), 1);
+   AssertEquals(devices->get(0)->instance, static_cast<uint32_t>(FAKE_DEVICE_INSTANCE));
+   delete devices;
+   devices = client.scanRange(InetAddress::parse("127.0.0.2"), InetAddress::parse("127.0.0.3"), devicePort, 200);
+   AssertEquals(devices->size(), 0);
+   delete devices;
+   EndTest();
+
+   StartTest(_T("Client - read property by reference"));
+   result = client.readPropertyReference(device, FAKE_DEVICE_INSTANCE, _T("AI:4"), &value);
+   AssertTrue(result.isSuccess());
+   AssertEquals(value->toString().cstr(), _T("25.5"));
+   delete value;
+   result = client.readPropertyReference(device, FAKE_DEVICE_INSTANCE, _T("1234:AI:1.units"), &value);
+   AssertTrue(result.isSuccess());
+   AssertEquals(value->toString().cstr(), _T("62"));
+   delete value;
+   result = client.readPropertyReference(device, FAKE_DEVICE_INSTANCE, _T("no such object"), &value);
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::INVALID_ARGUMENT));
+   AssertNull(value);
+   result = client.readPropertyReference(device, FAKE_DEVICE_INSTANCE, _T("AI:99"), &value);
+   AssertTrue(result.deviceResponded());
+   AssertTrue(result.isUnknownObjectOrProperty());
+   EndTest();
+
    client.stop();
    s_deviceStop = true;
    ThreadJoin(deviceThread);

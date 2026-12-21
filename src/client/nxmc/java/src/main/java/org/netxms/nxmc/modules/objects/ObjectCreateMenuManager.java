@@ -629,6 +629,7 @@ public class ObjectCreateMenuManager extends MenuManager
                cd.setBACnetPort(dlg.getBACnetPort());
                cd.setModbusUnitId(dlg.getModbusUnitId());
                cd.setModbusProxyId(dlg.getModbusProxy());
+               cd.setBACnetProxyId(dlg.getBACnetProxy());
                cd.setIcmpProxyId(dlg.getIcmpProxy());
                cd.setWebServiceProxyId(dlg.getWebServiceProxy());
                cd.setSshPort(dlg.getSshPort());

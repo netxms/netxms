@@ -738,6 +738,53 @@ StructArray<BACnetDeviceBinding> *BACnetClient::whoIs(const BACnetAddress& targe
 }
 
 /**
+ * Send unicast Who-Is to every IPv4 address in given range and collect I-Am responses for given time. Responses
+ * coming from addresses outside the range (for example broadcast I-Am of unrelated devices) are ignored. Device
+ * that answers with broadcast I-Am is found only if it is on the same subnet and client listens on standard port.
+ */
+StructArray<BACnetDeviceBinding> *BACnetClient::scanRange(const InetAddress& from, const InetAddress& to, uint16_t port, uint32_t waitTime)
+{
+   auto devices = new StructArray<BACnetDeviceBinding>(0, 16);
+   if ((from.getFamily() != AF_INET) || (to.getFamily() != AF_INET) || (from.getAddressV4() > to.getAddressV4()))
+      return devices;
+
+   auto collector = new BACnetIAmCollector(0, BACNET_WILDCARD_INSTANCE, nullptr);
+   m_mutex.lock();
+   m_collectors.add(collector);
+   m_mutex.unlock();
+
+   ByteStream npdu(32);
+   EncodeNPDUHeader(&npdu, BACnetAddress(), false);
+   npdu.write(static_cast<BYTE>(PDU_TYPE_UNCONFIRMED_REQUEST));
+   npdu.write(static_cast<BYTE>(SERVICE_UNCONFIRMED_WHO_IS));
+
+   uint32_t first = from.getAddressV4();
+   uint32_t last = to.getAddressV4();
+   for(uint32_t addr = first; !m_stop; addr++)
+   {
+      sendPDU(BACnetAddress(InetAddress(addr), port), npdu);
+      if (addr == last)
+         break;
+   }
+   ThreadSleepMs(waitTime);
+
+   m_mutex.lock();
+   m_collectors.remove(collector);
+   m_mutex.unlock();
+
+   for(int i = 0; i < collector->results->size(); i++)
+   {
+      BACnetDeviceBinding *d = collector->results->get(i);
+      uint32_t addr = d->address.ip.getAddressV4();
+      if ((addr >= first) && (addr <= last))
+         devices->add(d);
+   }
+   delete collector->results;
+   delete collector;
+   return devices;
+}
+
+/**
  * Resolve device address by instance. Uses cached binding if available, otherwise sends Who-Is
  * for that instance to given target and waits for I-Am.
  */

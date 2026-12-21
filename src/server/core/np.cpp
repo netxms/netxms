@@ -43,6 +43,7 @@ NewNodeData::NewNodeData(const InetAddress& ipAddress) : ipAddr(ipAddress)
    snmpProxyId = 0;
    mqttProxyId = 0;
    modbusProxyId = 0;
+   bacnetProxyId = 0;
    eipProxyId = 0;
    icmpProxyId = 0;
    sshProxyId = 0;
@@ -79,6 +80,7 @@ NewNodeData::NewNodeData(const InetAddress& ipAddress, const MacAddress& macAddr
    snmpProxyId = 0;
    mqttProxyId = 0;
    modbusProxyId = 0;
+   bacnetProxyId = 0;
    eipProxyId = 0;
    icmpProxyId = 0;
    sshProxyId = 0;
@@ -119,6 +121,7 @@ NewNodeData::NewNodeData(const NXCPMessage& msg, const InetAddress& ipAddress) :
    snmpProxyId = msg.getFieldAsUInt32(VID_SNMP_PROXY);
    mqttProxyId = msg.getFieldAsUInt32(VID_MQTT_PROXY);
    modbusProxyId = msg.getFieldAsUInt32(VID_MODBUS_PROXY);
+   bacnetProxyId = msg.getFieldAsUInt32(VID_BACNET_PROXY);
    eipProxyId = msg.getFieldAsUInt32(VID_ETHERNET_IP_PROXY);
    icmpProxyId = msg.getFieldAsUInt32(VID_ICMP_PROXY);
    sshProxyId = msg.getFieldAsUInt32(VID_SSH_PROXY);
@@ -167,7 +170,9 @@ NewNodeData::NewNodeData(json_t *json, const InetAddress& ipAddress) : ipAddr(ip
    modbusUnitId = static_cast<uint16_t>(json_object_get_uint32(modbus, "unitId", 255));
    modbusProxyId = json_object_get_uint32(modbus, "proxy");
 
-   bacnetPort = static_cast<uint16_t>(json_object_get_uint32(json_object_get(json, "bacnet"), "port", BACNET_DEFAULT_PORT));
+   json_t *bacnet = json_object_get(json, "bacnet");
+   bacnetPort = static_cast<uint16_t>(json_object_get_uint32(bacnet, "port", BACNET_DEFAULT_PORT));
+   bacnetProxyId = json_object_get_uint32(bacnet, "proxy");
 
    icmpProxyId = json_object_get_uint32(json_object_get(json, "icmp"), "proxy");
 

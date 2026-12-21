@@ -78,17 +78,18 @@ public class NetworkScanView extends View
 {
    private final I18n i18n = LocalizationHelper.getI18n(NetworkScanView.class);
 
-   private final String[] columnNames = { i18n.tr("IP Address"), i18n.tr("RTT (ms)"), i18n.tr("Agent"), i18n.tr("SNMP"), i18n.tr("Modbus"), i18n.tr("EtherNet/IP"), i18n.tr("Open TCP ports"), i18n.tr("Node"), i18n.tr("Node creation status") };
-   private static final int[] COLUMN_WIDTHS = { 130, 80, 60, 80, 60, 80, 200, 150, 200 };
+   private final String[] columnNames = { i18n.tr("IP Address"), i18n.tr("RTT (ms)"), i18n.tr("Agent"), i18n.tr("SNMP"), i18n.tr("Modbus"), i18n.tr("EtherNet/IP"), i18n.tr("BACnet"), i18n.tr("Open TCP ports"), i18n.tr("Node"), i18n.tr("Node creation status") };
+   private static final int[] COLUMN_WIDTHS = { 130, 80, 60, 80, 60, 80, 70, 200, 150, 200 };
    private static final int COLUMN_IP = 0;
    private static final int COLUMN_RTT = 1;
    private static final int COLUMN_AGENT = 2;
    private static final int COLUMN_SNMP = 3;
    private static final int COLUMN_MODBUS = 4;
    private static final int COLUMN_ETHERNET_IP = 5;
-   private static final int COLUMN_PORTS = 6;
-   private static final int COLUMN_NODE = 7;
-   private static final int COLUMN_ADD_STATUS = 8;
+   private static final int COLUMN_BACNET = 6;
+   private static final int COLUMN_PORTS = 7;
+   private static final int COLUMN_NODE = 8;
+   private static final int COLUMN_ADD_STATUS = 9;
 
    private LabeledText startAddressEditor;
    private LabeledText endAddressEditor;
@@ -98,6 +99,7 @@ public class NetworkScanView extends View
    private Button probeSnmpButton;
    private Button probeModbusButton;
    private Button probeEtherNetIpButton;
+   private Button probeBACnetButton;
    private Button scanButton;
    private SortableTableViewer viewer;
    private Label statusLabel;
@@ -190,7 +192,7 @@ public class NetworkScanView extends View
       scanButton.addListener(SWT.Selection, e -> doScan());
 
       Composite probeBar = new Composite(searchBar, SWT.NONE);
-      GridLayout probeLayout = new GridLayout(4, false);
+      GridLayout probeLayout = new GridLayout(5, false);
       probeLayout.marginHeight = 0;
       probeLayout.marginWidth = 0;
       probeBar.setLayout(probeLayout);
@@ -213,6 +215,10 @@ public class NetworkScanView extends View
       probeEtherNetIpButton = new Button(probeBar, SWT.CHECK);
       probeEtherNetIpButton.setText(i18n.tr("Probe EtherNet/IP"));
       probeEtherNetIpButton.setSelection(false);
+
+      probeBACnetButton = new Button(probeBar, SWT.CHECK);
+      probeBACnetButton.setText(i18n.tr("Probe BACnet"));
+      probeBACnetButton.setSelection(false);
 
       new Label(parent, SWT.SEPARATOR | SWT.HORIZONTAL).setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
@@ -412,6 +418,8 @@ public class NetworkScanView extends View
          flags |= NetworkScanResult.PROBE_MODBUS;
       if (probeEtherNetIpButton.getSelection())
          flags |= NetworkScanResult.PROBE_ETHERNET_IP;
+      if (probeBACnetButton.getSelection())
+         flags |= NetworkScanResult.PROBE_BACNET;
       final int scanFlags = flags;
 
       clearResults();
@@ -484,6 +492,8 @@ public class NetworkScanView extends View
             return i18n.tr("Modbus/TCP");
          case NetworkScanResult.HAS_ETHERNET_IP:
             return i18n.tr("EtherNet/IP");
+         case NetworkScanResult.HAS_BACNET:
+            return i18n.tr("BACnet");
       }
       return i18n.tr("Unknown");
    }
@@ -690,6 +700,8 @@ public class NetworkScanView extends View
                return r.isModbusDetected() ? i18n.tr("Yes") : "";
             case COLUMN_ETHERNET_IP:
                return r.isEtherNetIpDetected() ? i18n.tr("Yes") : "";
+            case COLUMN_BACNET:
+               return r.isBACnetDetected() ? i18n.tr("Yes") : "";
             case COLUMN_PORTS:
                int[] ports = r.getOpenTcpPorts();
                if ((ports == null) || (ports.length == 0))

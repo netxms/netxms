@@ -23806,6 +23806,10 @@ components:
           maximum: 4194302
           readOnly: true
           description: Device instance detected by configuration poll. Absent if not detected yet.
+        proxy:
+          type: integer
+          nullable: true
+          description: ID of the node used as BACnet proxy, or 0 for default (zone proxy).
     EtherNetIpConfig:
       type: object
       additionalProperties: false

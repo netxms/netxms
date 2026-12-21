@@ -413,6 +413,7 @@ Node::Node() : super(Pollable::STATUS | Pollable::CONFIGURATION | Pollable::DISC
    m_eipProxy = 0;
    m_mqttProxy = 0;
    m_modbusProxy = 0;
+   m_bacnetProxy = 0;
    m_icmpProxy = 0;
    memset(m_lastEvents, 0, sizeof(m_lastEvents));
    m_routingLoopEvents = new ObjectArray<RoutingLoopEvent>(0, 16, Ownership::True);
@@ -567,6 +568,7 @@ Node::Node(const NewNodeData *newNodeData, uint32_t flags) : super(Pollable::STA
    m_eipProxy = newNodeData->eipProxyId;
    m_mqttProxy = newNodeData->mqttProxyId;
    m_modbusProxy = newNodeData->modbusProxyId;
+   m_bacnetProxy = newNodeData->bacnetProxyId;
    m_icmpProxy = newNodeData->icmpProxyId;
    memset(m_lastEvents, 0, sizeof(m_lastEvents));
    m_routingLoopEvents = new ObjectArray<RoutingLoopEvent>(0, 16, Ownership::True);
@@ -718,7 +720,7 @@ bool Node::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedSt
       _T("mqtt_proxy,modbus_proxy,modbus_tcp_port,modbus_unit_id,snmp_context_engine_id,vnc_password,vnc_port,")
       _T("vnc_proxy,path_check_reason,path_check_node_id,path_check_iface_id,expected_capabilities,last_events,decommission_time,")
       _T("eip_address,trap_snmp_version,trap_community,trap_usm_auth_password,trap_usm_priv_password,trap_usm_methods,agent_platform_name,stp_bridge_id,netconf_proxy,netconf_port,fail_time_netconf,")
-      _T("agent_tls_mode,agent_cert_fingerprint,bacnet_port,bacnet_device_instance FROM nodes WHERE id=?"));
+      _T("agent_tls_mode,agent_cert_fingerprint,bacnet_port,bacnet_device_instance,bacnet_proxy FROM nodes WHERE id=?"));
    if (hStmt == nullptr)
       return false;
 
@@ -808,6 +810,7 @@ bool Node::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedSt
    m_agentCertFingerprintSet = (StrToBin(fingerprintText, m_agentCertFingerprint, SHA256_DIGEST_SIZE) == SHA256_DIGEST_SIZE);
    m_bacnetPort = DBGetFieldUInt16(hResult, 0, 105);
    m_bacnetDeviceInstance = DBGetFieldUInt32(hResult, 0, 106);
+   m_bacnetProxy = DBGetFieldUInt32(hResult, 0, 107);
    m_savedDownSince = m_downSince = DBGetFieldLong(hResult, 0, 22);
    m_bootTime = DBGetFieldLong(hResult, 0, 23);
 
@@ -1478,7 +1481,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
          L"path_check_iface_id", L"expected_capabilities", L"last_events", L"decommission_time",
          L"trap_snmp_version", L"trap_community", L"trap_usm_auth_password", L"trap_usm_priv_password", L"trap_usm_methods",
          L"eip_address", L"agent_platform_name", L"stp_bridge_id", L"netconf_proxy", L"netconf_port", L"fail_time_netconf",
-         L"agent_tls_mode", L"agent_cert_fingerprint", L"bacnet_port", L"bacnet_device_instance", nullptr
+         L"agent_tls_mode", L"agent_cert_fingerprint", L"bacnet_port", L"bacnet_device_instance", L"bacnet_proxy", nullptr
       };
 
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"nodes", L"id", m_id, columns);
@@ -1654,7 +1657,8 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
             DBBind(hStmt, 105, DB_SQLTYPE_VARCHAR, _T(""), DB_BIND_STATIC);
          DBBind(hStmt, 106, DB_SQLTYPE_INTEGER, m_bacnetPort);
          DBBind(hStmt, 107, DB_SQLTYPE_INTEGER, m_bacnetDeviceInstance);
-         DBBind(hStmt, 108, DB_SQLTYPE_INTEGER, m_id);
+         DBBind(hStmt, 108, DB_SQLTYPE_INTEGER, m_bacnetProxy);
+         DBBind(hStmt, 109, DB_SQLTYPE_INTEGER, m_id);
 
          success = DBExecute(hStmt);
          DBFreeStatement(hStmt);
@@ -3797,21 +3801,15 @@ restart_status_poll:
       poller->setStatus(L"check BACnet");
       sendPollerMsg(L"Checking BACnet connectivity");
 
-      BACnetValue *value;
-      BACnetResult result = g_bacnetClient.readProperty(BACnetAddress(m_ipAddress, m_bacnetPort),
-            BACnetObjectId(BACNET_OBJECT_DEVICE, m_bacnetDeviceInstance), BACNET_PROP_SYSTEM_STATUS, BACNET_NO_INDEX, &value);
-      if (result.isSuccess() || (result.status == BACnetStatus::DEVICE_ERROR) || (result.status == BACnetStatus::REJECT) || (result.status == BACnetStatus::ABORT))
+      wchar_t reference[64], systemStatus[MAX_RESULT_LENGTH];
+      nx_swprintf(reference, 64, L"DEV:%u.system-status", m_bacnetDeviceInstance);
+      uint32_t bacnetProxyId;
+      bool bacnetProxyConnectionFailed;
+      DataCollectionError rc = readBACnetProperty(reference, systemStatus, MAX_RESULT_LENGTH, &bacnetProxyId, &bacnetProxyConnectionFailed);
+      if (rc != DCE_COMM_ERROR)
       {
-         if (value != nullptr)
-         {
-            m_bacnetSystemStatus = static_cast<int32_t>(value->getAsInt64());
-            delete value;
-         }
-         else
-         {
-            m_bacnetSystemStatus = -1;
-         }
-         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, L"StatusPoll(%s): BACnet device responded (%s), system status %d", m_name, result.toString().cstr(), m_bacnetSystemStatus);
+         m_bacnetSystemStatus = (rc == DCE_SUCCESS) ? wcstol(systemStatus, nullptr, 10) : -1;
+         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, L"StatusPoll(%s): BACnet device responded (rc=%d), system status %d", m_name, rc, m_bacnetSystemStatus);
          if (m_state & NSF_BACNET_UNREACHABLE)
          {
             m_pollCountBACnet++;
@@ -3831,9 +3829,9 @@ restart_status_poll:
       else
       {
          m_bacnetSystemStatus = -1;
-         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): BACnet is unreachable (%s), poll count %d of %d",
-                  m_name, result.toString().cstr(), m_pollCountBACnet, requiredPolls);
-         sendPollerMsg(PollOutputLevel::FAILURE, L"Cannot communicate with device via BACnet (%s)", result.toString().cstr());
+         proxyEvidence.record(bacnetProxyId, bacnetProxyConnectionFailed);
+         nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): BACnet is unreachable, poll count %d of %d", m_name, m_pollCountBACnet, requiredPolls);
+         sendPollerMsg(PollOutputLevel::FAILURE, L"Cannot communicate with device via BACnet");
          if (m_state & NSF_BACNET_UNREACHABLE)
          {
             if (!(m_expectedCapabilities & NC_IS_BACNET) && (now > m_failTimeBACnet + capabilityExpirationTime) &&
@@ -7685,6 +7683,217 @@ static void UpdatePropertyFromBACnet(SharedString *property, const MutableString
 }
 
 /**
+ * Acquire agent connection to BACnet proxy node. Sets connectionFailed to true if proxy node exists but
+ * connection to it cannot be established.
+ */
+shared_ptr<AgentConnectionEx> Node::acquireBACnetProxyConnection(uint32_t proxyId, bool *connectionFailed)
+{
+   *connectionFailed = false;
+   shared_ptr<Node> proxyNode = (proxyId == m_id) ? self() : static_pointer_cast<Node>(g_idxNodeById.get(proxyId));
+   if (proxyNode == nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 5, L"Node::acquireBACnetProxyConnection(%s [%u]): proxy node [%u] not found", m_name, m_id, proxyId);
+      return shared_ptr<AgentConnectionEx>();
+   }
+   shared_ptr<AgentConnectionEx> conn = proxyNode->acquireProxyConnection(BACNET_PROXY);
+   if (conn == nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 5, L"Node::acquireBACnetProxyConnection(%s [%u]): cannot connect to proxy node %s [%u]", m_name, m_id, proxyNode->getName(), proxyId);
+      *connectionFailed = true;
+   }
+   return conn;
+}
+
+/**
+ * Get IP address of this node as seen by BACnet proxy (loopback if node is proxy for itself)
+ */
+static inline String BACnetProxyTargetAddress(const Node *node, uint32_t proxyId)
+{
+   return ((proxyId == node->getId()) ? InetAddress::LOOPBACK : node->getIpAddress()).toString();
+}
+
+/**
+ * Identify BACnet device on this node (directly or through proxy). Probe mode is used for nodes not yet known as
+ * BACnet devices: single attempt with short timeout, so that silent nodes do not delay configuration poll.
+ */
+bool Node::identifyBACnetDevice(uint32_t *instance, bool probe, StringBuffer *errorText)
+{
+   if (isPortBlocked(m_bacnetPort, false))
+   {
+      errorText->append(L"port is blocked by port stop list");
+      return false;
+   }
+
+   uint32_t proxyId = getEffectiveBACnetProxy();
+   if (proxyId == 0)
+   {
+      BACnetAddress address(m_ipAddress, m_bacnetPort);
+      BACnetResult result = probe ?
+            g_bacnetClient.identifyDevice(address, instance, BACNET_PROBE_TIMEOUT, 0) :
+            g_bacnetClient.identifyDevice(address, instance);
+      if (!result.isSuccess())
+         errorText->append(result.toString());
+      return result.isSuccess();
+   }
+
+   bool connectionFailed;
+   shared_ptr<AgentConnectionEx> conn = acquireBACnetProxyConnection(proxyId, &connectionFailed);
+   if (conn == nullptr)
+   {
+      errorText->append(L"BACnet proxy is not available");
+      return false;
+   }
+
+   wchar_t metric[256], value[MAX_RESULT_LENGTH];
+   if (probe)
+      nx_swprintf(metric, 256, L"BACnet.DeviceInstance(%s,%u,%u)", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort, BACNET_PROBE_TIMEOUT);
+   else
+      nx_swprintf(metric, 256, L"BACnet.DeviceInstance(%s,%u)", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort);
+   uint32_t rcc = conn->getParameter(metric, value, MAX_RESULT_LENGTH);
+   if (rcc != ERR_SUCCESS)
+   {
+      errorText->append(L"proxy error: ");
+      errorText->append(AgentErrorCodeToText(rcc));
+      return false;
+   }
+   *instance = wcstoul(value, nullptr, 10);
+   return true;
+}
+
+/**
+ * Read BACnet device information (directly or through proxy)
+ */
+bool Node::readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, StringBuffer *errorText)
+{
+   uint32_t proxyId = getEffectiveBACnetProxy();
+   if (proxyId == 0)
+   {
+      BACnetResult result = g_bacnetClient.readDeviceInfo(BACnetAddress(m_ipAddress, m_bacnetPort), instance, info);
+      if (!result.isSuccess())
+         errorText->append(result.toString());
+      return result.isSuccess();
+   }
+
+   bool connectionFailed;
+   shared_ptr<AgentConnectionEx> conn = acquireBACnetProxyConnection(proxyId, &connectionFailed);
+   if (conn == nullptr)
+   {
+      errorText->append(L"BACnet proxy is not available");
+      return false;
+   }
+
+   wchar_t metric[256];
+   nx_swprintf(metric, 256, L"BACnet.DeviceInfo(%s,%u,%u)", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort, instance);
+   StringList *list;
+   uint32_t rcc = conn->getList(metric, &list);
+   if (rcc != ERR_SUCCESS)
+   {
+      errorText->append(L"proxy error: ");
+      errorText->append(AgentErrorCodeToText(rcc));
+      return false;
+   }
+
+   info->instance = instance;
+   for(int i = 0; i < list->size(); i++)
+   {
+      const wchar_t *line = list->get(i);
+      const wchar_t *value = wcschr(line, L'=');
+      if (value == nullptr)
+         continue;
+      String name(line, value - line);
+      value++;
+      if (!wcscmp(name, L"objectName"))
+         info->objectName = value;
+      else if (!wcscmp(name, L"vendorName"))
+         info->vendorName = value;
+      else if (!wcscmp(name, L"vendorId"))
+         info->vendorId = wcstoul(value, nullptr, 10);
+      else if (!wcscmp(name, L"modelName"))
+         info->modelName = value;
+      else if (!wcscmp(name, L"firmwareRevision"))
+         info->firmwareRevision = value;
+      else if (!wcscmp(name, L"applicationSoftwareVersion"))
+         info->applicationSoftwareVersion = value;
+      else if (!wcscmp(name, L"serialNumber"))
+         info->serialNumber = value;
+      else if (!wcscmp(name, L"location"))
+         info->location = value;
+      else if (!wcscmp(name, L"description"))
+         info->description = value;
+      else if (!wcscmp(name, L"systemStatus"))
+         info->systemStatus = wcstol(value, nullptr, 10);
+   }
+   delete list;
+   return true;
+}
+
+/**
+ * Read BACnet property given by reference (see BACnetParsePropertyReference) directly or through proxy.
+ * Returns DCE_COMM_ERROR only if device or proxy did not respond.
+ */
+DataCollectionError Node::readBACnetProperty(const wchar_t *reference, wchar_t *buffer, size_t size, uint32_t *proxyNodeId, bool *proxyConnectionFailed)
+{
+   uint32_t proxyId = getEffectiveBACnetProxy();
+   if (proxyNodeId != nullptr)
+      *proxyNodeId = proxyId;
+   if (proxyConnectionFailed != nullptr)
+      *proxyConnectionFailed = false;
+
+   if (isPortBlocked(m_bacnetPort, false))
+      return DCE_COMM_ERROR;
+
+   if (proxyId == 0)
+   {
+      BACnetAddress address(m_ipAddress, m_bacnetPort);
+      BACnetValue *value;
+      BACnetResult result = g_bacnetClient.readPropertyReference(address, m_bacnetDeviceInstance, reference, &value);
+      if (!result.isSuccess())
+      {
+         nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 6, L"Node(%s)->readBACnetProperty(%s): request to %s failed (%s)", m_name, reference, address.toString().cstr(), result.toString().cstr());
+         return (result.deviceResponded() || (result.status == BACnetStatus::INVALID_ARGUMENT)) ? DCE_NOT_SUPPORTED : DCE_COMM_ERROR;
+      }
+      DataCollectionError rc;
+      if (value->isNull())
+      {
+         rc = DCE_NO_SUCH_INSTANCE;
+      }
+      else
+      {
+         wcslcpy(buffer, value->toString(), size);
+         rc = DCE_SUCCESS;
+      }
+      delete value;
+      return rc;
+   }
+
+   bool connectionFailed;
+   shared_ptr<AgentConnectionEx> conn = acquireBACnetProxyConnection(proxyId, &connectionFailed);
+   if (conn == nullptr)
+   {
+      if (proxyConnectionFailed != nullptr)
+         *proxyConnectionFailed = connectionFailed;
+      return DCE_COMM_ERROR;
+   }
+
+   wchar_t metric[MAX_PARAM_NAME];
+   nx_swprintf(metric, MAX_PARAM_NAME, L"BACnet.Property(%s,%u,%u,\"%s\")", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort, m_bacnetDeviceInstance, reference);
+   uint32_t rcc = conn->getParameter(metric, buffer, size);
+   nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Node(%s)->readBACnetProperty(%s): proxy request %s returned %u", m_name, reference, metric, rcc);
+   switch(rcc)
+   {
+      case ERR_SUCCESS:
+         return DCE_SUCCESS;
+      case ERR_UNKNOWN_METRIC:
+      case ERR_UNSUPPORTED_METRIC:
+         return DCE_NOT_SUPPORTED;
+      case ERR_NO_SUCH_INSTANCE:
+         return DCE_NO_SUCH_INSTANCE;
+      default:
+         return DCE_COMM_ERROR;
+   }
+}
+
+/**
  * Configuration poll: check for BACnet
  */
 bool Node::confPollBACnet(StructArray<FirmwareInfo> *firmware)
@@ -7706,15 +7915,12 @@ bool Node::confPollBACnet(StructArray<FirmwareInfo> *firmware)
    sendPollerMsg(L"   Checking BACnet...");
    nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): checking BACnet", m_name);
 
-   BACnetAddress address(m_ipAddress, m_bacnetPort);
    uint32_t instance;
-   BACnetResult result = (m_capabilities & NC_IS_BACNET) ?
-         g_bacnetClient.identifyDevice(address, &instance) :
-         g_bacnetClient.identifyDevice(address, &instance, BACNET_PROBE_TIMEOUT, 0);
-   if (!result.isSuccess())
+   StringBuffer errorText;
+   if (!identifyBACnetDevice(&instance, !(m_capabilities & NC_IS_BACNET), &errorText))
    {
-      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): device does not respond to BACnet requests (%s)", m_name, result.toString().cstr());
-      sendPollerMsg(L"   Device does not respond to BACnet requests (%s)", result.toString().cstr());
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): device does not respond to BACnet requests (%s)", m_name, errorText.cstr());
+      sendPollerMsg(L"   Device does not respond to BACnet requests (%s)", errorText.cstr());
       return false;
    }
 
@@ -7740,8 +7946,8 @@ bool Node::confPollBACnet(StructArray<FirmwareInfo> *firmware)
    ExitFromUnreachableState();
 
    BACnetDeviceInfo info;
-   result = g_bacnetClient.readDeviceInfo(address, instance, &info);
-   if (result.isSuccess())
+   errorText.clear();
+   if (readBACnetDeviceInfo(instance, &info, &errorText))
    {
       nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): BACnet device information: vendor=\"%s\" model=\"%s\" firmware=\"%s\" software=\"%s\"",
          m_name, info.vendorName.cstr(), info.modelName.cstr(), info.firmwareRevision.cstr(), info.applicationSoftwareVersion.cstr());
@@ -7784,8 +7990,8 @@ bool Node::confPollBACnet(StructArray<FirmwareInfo> *firmware)
    }
    else
    {
-      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): cannot read BACnet device information (%s)", m_name, result.toString().cstr());
-      sendPollerMsg(L"   Cannot read BACnet device information (%s)", result.toString().cstr());
+      nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): cannot read BACnet device information (%s)", m_name, errorText.cstr());
+      sendPollerMsg(L"   Cannot read BACnet device information (%s)", errorText.cstr());
    }
 
    nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): check for BACnet completed", m_name);
@@ -10746,60 +10952,12 @@ DataCollectionError Node::getMetricFromModbus(const TCHAR *metric, TCHAR *buffer
 
 /**
  * Get metric value via BACnet. Metric is a property reference in form [device:]object-type:instance[.property][[index]].
- * Device instance different from node's own device is resolved by Who-Is sent through the node acting as BACnet router.
  */
 DataCollectionError Node::getMetricFromBACnet(const wchar_t *metric, wchar_t *buffer, size_t size)
 {
    if (!(m_capabilities & NC_IS_BACNET) || (m_flags & NF_DISABLE_BACNET))
       return DCE_NOT_SUPPORTED;
-
-   uint32_t device = m_bacnetDeviceInstance;
-   BACnetObjectId object;
-   uint32_t property, index;
-   if (!BACnetParsePropertyReference(metric, &device, &object, &property, &index))
-   {
-      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Node(%s)->getMetricFromBACnet(%s): cannot parse metric", m_name, metric);
-      return DCE_NOT_SUPPORTED;
-   }
-
-   BACnetAddress address(m_ipAddress, m_bacnetPort);
-   bool routed = (device != m_bacnetDeviceInstance);
-   if (routed)
-   {
-      BACnetAddress router(address);
-      router.network = BACNET_GLOBAL_NETWORK;
-      BACnetDeviceBinding binding;
-      if (!g_bacnetClient.resolveDevice(device, router, g_bacnetClient.getTimeout(), &binding))
-      {
-         nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Node(%s)->getMetricFromBACnet(%s): cannot resolve address of device %u", m_name, metric, device);
-         return DCE_COMM_ERROR;
-      }
-      address = binding.address;
-   }
-
-   BACnetValue *value;
-   BACnetResult result = g_bacnetClient.readProperty(address, object, property, index, &value);
-   if (!result.isSuccess())
-   {
-      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 6, L"Node(%s)->getMetricFromBACnet(%s): request to %s failed (%s)", m_name, metric, address.toString().cstr(), result.toString().cstr());
-      if ((result.status == BACnetStatus::DEVICE_ERROR) || (result.status == BACnetStatus::REJECT) || (result.status == BACnetStatus::ABORT))
-         return DCE_NOT_SUPPORTED;
-      if (routed && (result.status == BACnetStatus::TIMEOUT))
-         g_bacnetClient.invalidateBinding(device);   // Device may have moved
-      return DCE_COMM_ERROR;
-   }
-
-   DataCollectionError rc;
-   if (value->isNull())
-   {
-      rc = DCE_NO_SUCH_INSTANCE;
-   }
-   else
-   {
-      wcslcpy(buffer, value->toString(), size);
-      rc = DCE_SUCCESS;
-   }
-   delete value;
+   DataCollectionError rc = readBACnetProperty(metric, buffer, size);
    nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 7, L"Node(%s)->getMetricFromBACnet(%s): rc=%d", m_name, metric, rc);
    return rc;
 }
@@ -11662,6 +11820,7 @@ void Node::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
    msg->setField(VID_MODBUS_UNIT_ID, m_modbusUnitId);
    msg->setField(VID_BACNET_PORT, m_bacnetPort);
    msg->setField(VID_BACNET_DEVICE_INSTANCE, m_bacnetDeviceInstance);
+   msg->setField(VID_BACNET_PROXY, m_bacnetProxy);
 
    msg->setField(VID_LAST_BACKUP_JOB_STATUS, static_cast<int16_t>(m_lastConfigBackupJobStatus));
    msg->setFieldFromTime(VID_LAST_BACKUP_JOB_TIME, m_lastConfigBackupJobTime);
@@ -12101,6 +12260,10 @@ uint32_t Node::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *
          return RCC_INVALID_ARGUMENT;
       m_bacnetPort = port;
    }
+
+   // Change BACnet proxy node
+   if (msg.isFieldExist(VID_BACNET_PROXY))
+      m_bacnetProxy = msg.getFieldAsUInt32(VID_BACNET_PROXY);
 
    // Number of required polls
    if (msg.isFieldExist(VID_REQUIRED_POLLS))
@@ -12802,7 +12965,9 @@ uint32_t Node::modifyJsonProtocolGroups(json_t *json)
    json_t *bacnet = json_object_get(json, "bacnet");
    if (bacnet != nullptr)
    {
-      if (!json_is_object(bacnet) || !UpdatePortFromJson(bacnet, "port", &m_bacnetPort))
+      if (!json_is_object(bacnet) ||
+          !UpdatePortFromJson(bacnet, "port", &m_bacnetPort) ||
+          !json_object_update_integer(bacnet, "proxy", &m_bacnetProxy))
          return RCC_INVALID_ARGUMENT;
    }
 
@@ -13468,6 +13633,12 @@ void Node::onObjectDelete(const NetObj& object)
       m_modbusProxy = 0;
       setModified(MODIFY_NODE_PROPERTIES);
       nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 3, _T("Node::onObjectDelete(%s [%u]): MODBUS proxy node %s [%u] deleted"), m_name, m_id, object.getName(), objectId);
+   }
+   if (objectId == m_bacnetProxy)
+   {
+      m_bacnetProxy = 0;
+      setModified(MODIFY_NODE_PROPERTIES);
+      nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 3, L"Node::onObjectDelete(%s [%u]): BACnet proxy node %s [%u] deleted", m_name, m_id, object.getName(), objectId);
    }
    if (objectId == m_sshProxy)
    {
@@ -14807,6 +14978,14 @@ uint32_t Node::getEffectiveMqttProxy()
 uint32_t Node::getEffectiveModbusProxy(ProxySelection proxySelection)
 {
    return GetEffectiveProtocolProxy(this, m_modbusProxy, m_zoneUIN, proxySelection);
+}
+
+/**
+ * Get effective BACnet proxy for this node
+ */
+uint32_t Node::getEffectiveBACnetProxy(ProxySelection proxySelection)
+{
+   return GetEffectiveProtocolProxy(this, m_bacnetProxy, m_zoneUIN, proxySelection);
 }
 
 /**
@@ -17720,6 +17899,8 @@ void Node::onDataCollectionChange()
    updateProxyDataCollectionConfiguration(getEffectiveSnmpProxy(ProxySelection::BACKUP), _T("backup SNMP proxy"));
    updateProxyDataCollectionConfiguration(getEffectiveModbusProxy(ProxySelection::PRIMARY), _T("Modbus proxy"));
    updateProxyDataCollectionConfiguration(getEffectiveModbusProxy(ProxySelection::BACKUP), _T("backup Modbus proxy"));
+   updateProxyDataCollectionConfiguration(getEffectiveBACnetProxy(ProxySelection::PRIMARY), L"BACnet proxy");
+   updateProxyDataCollectionConfiguration(getEffectiveBACnetProxy(ProxySelection::BACKUP), L"backup BACnet proxy");
 
    // Metrics with source node override are collected by agent on source node, so its configuration
    // has to be updated as well. Source nodes referenced before this change are picked up too, so that
@@ -17924,8 +18105,13 @@ void Node::collectProxyInfo(ProxyInfo *info)
    bool modbusProxy = (primaryModbusProxy == info->proxyId);
    bool backupModbusProxy = (getEffectiveModbusProxy(ProxySelection::BACKUP) == info->proxyId);
 
-   nxlog_debug_tag(DEBUG_TAG_DC_AGENT_CACHE, 5, _T("Node::collectProxyInfo(%s [%u]): proxyId=%u snmp=%s backup-snmp=%s modbus=%s backup-modbus=%s"),
-      m_name, m_id, info->proxyId, BooleanToString(snmpProxy), BooleanToString(backupSnmpProxy), BooleanToString(modbusProxy), BooleanToString(backupModbusProxy));
+   uint32_t primaryBACnetProxy = getEffectiveBACnetProxy(ProxySelection::PRIMARY);
+   bool bacnetProxy = (primaryBACnetProxy == info->proxyId);
+   bool backupBACnetProxy = (getEffectiveBACnetProxy(ProxySelection::BACKUP) == info->proxyId);
+
+   nxlog_debug_tag(DEBUG_TAG_DC_AGENT_CACHE, 5, _T("Node::collectProxyInfo(%s [%u]): proxyId=%u snmp=%s backup-snmp=%s modbus=%s backup-modbus=%s bacnet=%s backup-bacnet=%s"),
+      m_name, m_id, info->proxyId, BooleanToString(snmpProxy), BooleanToString(backupSnmpProxy), BooleanToString(modbusProxy), BooleanToString(backupModbusProxy),
+      BooleanToString(bacnetProxy), BooleanToString(backupBACnetProxy));
 
    readLockDciAccess();
    for(int i = 0; i < m_dcObjects.size(); i++)
@@ -17936,6 +18122,7 @@ void Node::collectProxyInfo(ProxyInfo *info)
 
       if ((((snmpProxy || backupSnmpProxy) && (dco->getDataSource() == DS_SNMP_AGENT) && (dco->getSourceNode() == 0)) ||
            ((modbusProxy || backupModbusProxy) && (dco->getDataSource() == DS_MODBUS) && (dco->getSourceNode() == 0)) ||
+           ((bacnetProxy || backupBACnetProxy) && (dco->getDataSource() == DS_BACNET) && (dco->getSourceNode() == 0)) ||
            ((dco->getDataSource() == DS_NATIVE_AGENT) && (dco->getSourceNode() == info->proxyId))) &&
           dco->hasValue() && (dco->getAgentCacheMode() == AGENT_CACHE_ON))
       {
@@ -17950,6 +18137,9 @@ void Node::collectProxyInfo(ProxyInfo *info)
                break;
             case DS_MODBUS:
                addProxyDataCollectionElement(info, dco, backupModbusProxy ? primaryModbusProxy : 0);
+               break;
+            case DS_BACNET:
+               addProxyDataCollectionElement(info, dco, backupBACnetProxy ? primaryBACnetProxy : 0);
                break;
          }
       }
@@ -18606,6 +18796,7 @@ json_t *Node::toJson(uint32_t flags)
 
    json_t *bacnet = json_object();
    json_object_set_new(bacnet, "port", json_integer(m_bacnetPort));
+   json_object_set_new(bacnet, "proxy", json_integer(m_bacnetProxy));
    if (m_bacnetDeviceInstance != BACNET_WILDCARD_INSTANCE)
       json_object_set_new(bacnet, "deviceInstance", json_integer(m_bacnetDeviceInstance));
    json_object_set_new(root, "bacnet", bacnet);

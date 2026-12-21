@@ -10,6 +10,7 @@ OutputBaseFilename=nxagent-{#VersionString}-x86-xp
 Source: "..\..\..\out\x86-xp\Release\bin\nxreload.exe"; DestDir: "{tmp}"; Flags: dontcopy signonce
 ; Agent
 Source: "..\..\..\out\x86-xp\Release\bin\libethernetip.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
+Source: "..\..\..\out\x86-xp\Release\bin\libnxbacnet.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\libnetxms.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\libnxagent.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\libnxdb.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
@@ -69,6 +70,7 @@ Source: "..\..\install\files\windows\x86-xp\openssl.exe"; DestDir: "{app}\bin"; 
 Source: "..\..\..\out\x86-xp\Release\bin\nxaevent.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\nxapush.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\nxcsum.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
+Source: "..\..\..\out\x86-xp\Release\bin\nxbacnet.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\nxethernetip.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\nxhwid.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\x86-xp\Release\bin\nxsnmpget.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce

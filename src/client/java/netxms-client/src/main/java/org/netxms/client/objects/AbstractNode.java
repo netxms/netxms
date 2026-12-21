@@ -248,6 +248,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    protected long modbusProxyId;
    protected int bacnetPort;
    protected long bacnetDeviceInstance;
+   protected long bacnetProxyId;
    protected CertificateMappingMethod agentCertificateMappingMethod;
    protected String agentCertificateMappingData;
    protected String agentCertificateSubject;
@@ -400,6 +401,7 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
       modbusProxyId = msg.getFieldAsInt64(NXCPCodes.VID_MODBUS_PROXY);
       bacnetPort = msg.getFieldAsInt32(NXCPCodes.VID_BACNET_PORT);
       bacnetDeviceInstance = msg.getFieldAsInt64(NXCPCodes.VID_BACNET_DEVICE_INSTANCE);
+      bacnetProxyId = msg.getFieldAsInt64(NXCPCodes.VID_BACNET_PROXY);
       agentCertificateMappingMethod = CertificateMappingMethod.getByValue(msg.getFieldAsInt32(NXCPCodes.VID_CERT_MAPPING_METHOD));
       agentCertificateMappingData = msg.getFieldAsString(NXCPCodes.VID_CERT_MAPPING_DATA);
       agentCertificateSubject = msg.getFieldAsString(NXCPCodes.VID_AGENT_CERT_SUBJECT);
@@ -1405,6 +1407,16 @@ public abstract class AbstractNode extends DataCollectionTarget implements Hardw
    public long getBACnetDeviceInstance()
    {
       return (bacnetDeviceInstance == BACNET_UNKNOWN_DEVICE_INSTANCE) ? -1 : bacnetDeviceInstance;
+   }
+
+   /**
+    * Get ID of the node used as BACnet proxy.
+    *
+    * @return ID of BACnet proxy node or 0 if not set
+    */
+   public long getBACnetProxyId()
+   {
+      return bacnetProxyId;
    }
 
    /**

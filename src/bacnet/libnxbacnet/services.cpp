@@ -422,3 +422,42 @@ BACnetResult BACnetClient::readDeviceInfo(const BACnetAddress& device, uint32_t 
    }
    return requests.get(0)->result;
 }
+
+/**
+ * Read property given by reference in form [device:]object-type:instance[.property][[index]] (see
+ * BACnetParsePropertyReference). Address is the address of device with given instance. Device named in
+ * reference that is different from that device is resolved by Who-Is sent through that address as BACnet
+ * router (to all networks); its binding is dropped when request to it times out, so that moved device is
+ * resolved again on next request.
+ */
+BACnetResult BACnetClient::readPropertyReference(const BACnetAddress& address, uint32_t deviceInstance, const TCHAR *reference, BACnetValue **value)
+{
+   *value = nullptr;
+
+   uint32_t device = deviceInstance;
+   BACnetObjectId object;
+   uint32_t property, index;
+   if (!BACnetParsePropertyReference(reference, &device, &object, &property, &index))
+   {
+      nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("readPropertyReference(%s): invalid property reference"), reference);
+      return BACnetResult(BACnetStatus::INVALID_ARGUMENT);
+   }
+
+   if (device == deviceInstance)
+      return readProperty(address, object, property, index, value);
+
+   BACnetAddress router(address);
+   router.network = BACNET_GLOBAL_NETWORK;
+   router.macLength = 0;
+   BACnetDeviceBinding binding;
+   if (!resolveDevice(device, router, m_timeout, &binding))
+   {
+      nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("readPropertyReference(%s): cannot resolve address of device %u through %s"), reference, device, address.toString().cstr());
+      return BACnetResult(BACnetStatus::TIMEOUT);
+   }
+
+   BACnetResult result = readProperty(binding.address, object, property, index, value);
+   if (result.status == BACnetStatus::TIMEOUT)
+      invalidateBinding(device);
+   return result;
+}

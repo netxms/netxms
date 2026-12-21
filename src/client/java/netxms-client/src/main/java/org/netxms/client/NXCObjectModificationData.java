@@ -207,6 +207,7 @@ public class NXCObjectModificationData
    private Short modbusUnitId;
    private Long modbusProxy;
    private Integer bacnetPort;
+   private Long bacnetProxy;
    private CertificateMappingMethod certificateMappingMethod;
    private String certificateMappingData;
    private AgentTlsMode agentTlsMode;
@@ -2513,6 +2514,26 @@ public class NXCObjectModificationData
    public void setBACnetPort(Integer bacnetPort)
    {
       this.bacnetPort = bacnetPort;
+   }
+
+   /**
+    * Get ID of the node used as BACnet proxy.
+    *
+    * @return ID of BACnet proxy node or null if not changed
+    */
+   public Long getBACnetProxy()
+   {
+      return bacnetProxy;
+   }
+
+   /**
+    * Set ID of the node used as BACnet proxy.
+    *
+    * @param bacnetProxy ID of BACnet proxy node (0 for default)
+    */
+   public void setBACnetProxy(Long bacnetProxy)
+   {
+      this.bacnetProxy = bacnetProxy;
    }
 
    /**

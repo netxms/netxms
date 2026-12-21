@@ -1735,6 +1735,7 @@ public class NXCPCodes
    public static final long VID_RETENTION_POLICY_ID = 1116;
    public static final long VID_BACNET_PORT = 1117;
    public static final long VID_BACNET_DEVICE_INSTANCE = 1118;
+   public static final long VID_BACNET_PROXY = 1119;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;

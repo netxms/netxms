@@ -102,6 +102,10 @@ LONG H_ThreadPoolList(const TCHAR *param, const TCHAR *arg, StringList *value, A
 LONG H_ZoneConfigurations(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
 LONG H_ZoneProxies(const TCHAR *param, const TCHAR *arg, Table *value, AbstractCommSession *session);
 
+LONG H_BACnetDeviceInfo(const TCHAR *metric, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_BACnetDevices(const TCHAR *metric, const TCHAR *arg, StringList *value, AbstractCommSession *session);
+LONG H_BACnetDeviceInstance(const TCHAR *metric, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
+LONG H_BACnetProperty(const TCHAR *metric, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_EtherNetIPAttribute(const TCHAR *metric, const TCHAR *arg, TCHAR *value, AbstractCommSession *session);
 LONG H_EtherNetIPListIdentity(const TCHAR *metric, const TCHAR *arg, StringList *value, AbstractCommSession *session);
 
@@ -577,6 +581,8 @@ static NETXMS_SUBAGENT_PARAM s_standardParams[] =
    { _T("Agent.UserAgentCount"), H_SessionAgentCount, _T("U"), DCI_DT_UINT, DCIDESC_AGENT_USER_AGENTS_COUNT },
    { _T("Agent.Version"), H_StringConstant, NETXMS_VERSION_STRING, DCI_DT_STRING, DCIDESC_AGENT_VERSION },
    { _T("Agent.WebServiceProxy.IsEnabled"), H_FlagValue, CAST_TO_POINTER(AF_ENABLE_WEBSVC_PROXY, TCHAR *), DCI_DT_UINT, DCIDESC_AGENT_WEBSVCPROXY_ISENABLED },
+   { _T("BACnet.DeviceInstance(*)"), H_BACnetDeviceInstance, nullptr, DCI_DT_UINT, _T("Instance of BACnet device {instance}") },
+   { _T("BACnet.Property(*)"), H_BACnetProperty, nullptr, DCI_DT_STRING, _T("Value of BACnet object property {instance}") },
    { _T("EtherNetIP.Attribute(*)"), H_EtherNetIPAttribute, nullptr, DCI_DT_STRING, _T("Value of EtherNet/IP CIP attribute {instance}") },
    { _T("ExternalCheck.Status(*)"), H_ExternalCheckStatus, nullptr, DCI_DT_INT, _T("External check {instance}: status code") },
    { _T("ExternalCheck.StatusText(*)"), H_ExternalCheckStatusText, nullptr, DCI_DT_STRING, _T("External check {instance}: status text") },
@@ -671,6 +677,8 @@ static NETXMS_SUBAGENT_LIST s_standardLists[] =
    { _T("Agent.SupportedPushParameters"), H_PushMetricList, nullptr, _T("List of supported push parameters") },
    { _T("Agent.SupportedTables"), H_TableList, nullptr, _T("List of supported tables") },
    { _T("Agent.ThreadPools"), H_ThreadPoolList, nullptr, _T("List of agent thread pools") },
+   { _T("BACnet.DeviceInfo(*)"), H_BACnetDeviceInfo, nullptr, _T("BACnet device information") },
+   { _T("BACnet.Devices(*)"), H_BACnetDevices, nullptr, _T("BACnet devices responding to Who-Is in address range") },
    { _T("EtherNetIP.ListIdentity(*)"), H_EtherNetIPListIdentity, nullptr, _T("EtherNet/IP device identity") },
    { _T("ExternalCheck.Checks"), H_ExternalCheckList, nullptr, _T("Configured external checks") },
 #if WITH_MODBUS

@@ -24,6 +24,17 @@
 #include <nxcore_agent_tunnel.h>
 #include <nxcore_discovery.h>
 #include <ethernet_ip.h>
+#include <nxbacnet.h>
+
+/**
+ * Time to wait for I-Am responses after sending Who-Is to address range
+ */
+#define BACNET_SCAN_WAIT_TIME    3000
+
+/**
+ * Timeout for BACnet probe of single address
+ */
+#define BACNET_PROBE_TIMEOUT     2000
 
 #define DEBUG_TAG_DISCOVERY      L"poll.discovery"
 
@@ -324,6 +335,34 @@ static bool HostIsReachable(DiscoveredAddress *address, bool fullCheck)
    {
       wchar_t ipAddrText[64];
       nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"HostIsReachable(%s): SSH connection probe disabled", ipAddr.toString(ipAddrText));
+   }
+
+   // *** BACnet ***
+   // Checked only when host is not reachable by other means, so that BACnet devices that do not respond to ping
+   // are discovered without delaying processing of other hosts
+   if (!reachable && !ConfigReadBoolean(L"NetworkDiscovery.DisableProtocolProbe.BACnet", false))
+   {
+      if (zoneProxy != 0)
+      {
+         shared_ptr<Node> proxyNode = static_pointer_cast<Node>(g_idxNodeById.get(zoneProxy));
+         shared_ptr<AgentConnectionEx> conn = (proxyNode != nullptr) ? proxyNode->createAgentConnection() : shared_ptr<AgentConnectionEx>();
+         if (conn != nullptr)
+         {
+            wchar_t metric[128], buffer[64], ipAddrText[64];
+            nx_swprintf(metric, 128, L"BACnet.DeviceInstance(%s,%u,%u)", ipAddr.toString(ipAddrText), BACNET_DEFAULT_PORT, BACNET_PROBE_TIMEOUT);
+            reachable = (conn->getParameter(metric, buffer, 64) == ERR_SUCCESS);
+         }
+      }
+      else if (ipAddr.getFamily() == AF_INET)
+      {
+         uint32_t instance;
+         reachable = g_bacnetClient.identifyDevice(BACnetAddress(ipAddr), &instance, BACNET_PROBE_TIMEOUT, 0).isSuccess();
+      }
+      if (reachable)
+      {
+         wchar_t ipAddrText[64];
+         nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"HostIsReachable(%s): host responds to BACnet requests", ipAddr.toString(ipAddrText));
+      }
    }
 
    return reachable;
@@ -1418,6 +1457,45 @@ static uint32_t ProxyScanCommandTimeout(uint32_t blockSize)
 }
 
 /**
+ * Scan address range for BACnet devices: send Who-Is to every address and report addresses that respond with I-Am
+ */
+static void ScanAddressRangeBACnet(uint32_t from, uint32_t to,
+      void (*callback)(const InetAddress&, int32_t, const Node*, uint32_t, const TCHAR*, ServerConsole*, void*), int32_t zoneUIN, ServerConsole *console, void *context)
+{
+   StructArray<BACnetDeviceBinding> *devices = g_bacnetClient.scanRange(InetAddress(from), InetAddress(to), BACNET_DEFAULT_PORT, BACNET_SCAN_WAIT_TIME);
+   for(int i = 0; i < devices->size(); i++)
+      callback(devices->get(i)->address.ip, zoneUIN, nullptr, 0, L"BACnet", console, context);
+   delete devices;
+}
+
+/**
+ * Scan address range for BACnet devices via proxy agent
+ */
+static uint32_t ScanAddressRangeBACnetProxy(AgentConnection *conn, uint32_t from, uint32_t to,
+      void (*callback)(const InetAddress&, int32_t, const Node*, uint32_t, const TCHAR*, ServerConsole*, void*), int32_t zoneUIN, const Node *proxy, ServerConsole *console, void *context)
+{
+   wchar_t request[256], ipAddr1[MAX_IP_ADDR_TEXT_LEN], ipAddr2[MAX_IP_ADDR_TEXT_LEN];
+   nx_swprintf(request, 256, L"BACnet.Devices(%s,%s,%u,%u)", IpToStr(from, ipAddr1), IpToStr(to, ipAddr2), BACNET_DEFAULT_PORT, BACNET_SCAN_WAIT_TIME);
+   StringList *list;
+   uint32_t rcc = conn->getList(request, &list);
+   if (rcc == ERR_SUCCESS)
+   {
+      for(int i = 0; i < list->size(); i++)
+      {
+         // Each element is ip,port,instance,network,mac,vendorId
+         const wchar_t *line = list->get(i);
+         const wchar_t *separator = wcschr(line, L',');
+         String addrText(line, (separator != nullptr) ? separator - line : -1);
+         InetAddress addr = InetAddress::parse(addrText);
+         if (addr.isValid())
+            callback(addr, zoneUIN, proxy, 0, L"BACnet", console, context);
+      }
+      delete list;
+   }
+   return rcc;
+}
+
+/**
  * Check given address range with ICMP ping for new nodes
  */
 void CheckRange(const InetAddressListElement& range, void (*callback)(const InetAddress&, int32_t, const Node*, uint32_t, const TCHAR*, ServerConsole*, void*), ServerConsole *console, void *context)
@@ -1450,6 +1528,19 @@ void CheckRange(const InetAddressListElement& range, void (*callback)(const Inet
    uint32_t interBlockDelay = ConfigReadULong(_T("NetworkDiscovery.ActiveDiscovery.InterBlockDelay"), 0);
    bool snmpScanEnabled = ConfigReadBoolean(_T("NetworkDiscovery.ActiveDiscovery.EnableSNMPProbing"), true);
    bool tcpScanEnabled = ConfigReadBoolean(_T("NetworkDiscovery.ActiveDiscovery.EnableTCPProbing"), false);
+   bool bacnetScanEnabled = ConfigReadBoolean(L"NetworkDiscovery.ActiveDiscovery.EnableBACnetProbing", false);
+   if (bacnetScanEnabled)
+   {
+      // BACnet port in UDP port stop list disables BACnet probing for the range
+      shared_ptr<Zone> stopListZone = FindZoneByUIN(range.getZoneUIN());
+      if (stopListZone != nullptr)
+      {
+         IntegerArray<uint16_t> blockedUdpPorts;
+         stopListZone->getEffectivePortStopList(nullptr, &blockedUdpPorts);
+         if (blockedUdpPorts.contains(BACNET_DEFAULT_PORT))
+            bacnetScanEnabled = false;
+      }
+   }
 
    bool useProxy = (range.getProxyId() != 0);
    if (!useProxy && (range.getZoneUIN() != 0))
@@ -1573,6 +1664,13 @@ void CheckRange(const InetAddressListElement& range, void (*callback)(const Inet
                ScanAddressRangeTCPProxy(conn.get(), from, blockEndAddr, ports.get(i), callback, range.getZoneUIN(), proxy.get(), console, nullptr);
          }
 
+         if (bacnetScanEnabled && !IsShutdownInProgress())
+         {
+            ConsoleDebugPrintf(console, DEBUG_TAG_DISCOVERY, 5, L"Starting BACnet check on range %s - %s via proxy %s [%u]",
+                  IpToStr(from, ipAddr1), IpToStr(blockEndAddr, ipAddr2), proxy->getName(), proxy->getId());
+            ScanAddressRangeBACnetProxy(conn.get(), from, blockEndAddr, callback, range.getZoneUIN(), proxy.get(), console, nullptr);
+         }
+
          from += blockSize;
       }
       ConsoleDebugPrintf(console, DEBUG_TAG_DISCOVERY, 4, _T("Finished active discovery check on range %s via proxy %s [%u]"), rangeText, proxy->getName(), proxy->getId());
@@ -1645,6 +1743,12 @@ void CheckRange(const InetAddressListElement& range, void (*callback)(const Inet
 
             for(int i = 0; (i < ports.size()) && !IsShutdownInProgress(); i++)
                ScanAddressRangeTCP(from, blockEndAddr, ports.get(i), callback, console, nullptr);
+         }
+
+         if (bacnetScanEnabled && !IsShutdownInProgress())
+         {
+            ConsoleDebugPrintf(console, DEBUG_TAG_DISCOVERY, 5, L"Starting BACnet check on range %s - %s", IpToStr(from, ipAddr1), IpToStr(blockEndAddr, ipAddr2));
+            ScanAddressRangeBACnet(from, blockEndAddr, callback, range.getZoneUIN(), console, nullptr);
          }
 
          from += blockSize;
@@ -2289,6 +2393,14 @@ void ScanNetworkRangeInteractive(const InteractiveScanContext& context, uint32_t
                   InteractiveScanProxyPortCallback, context.zoneUIN, proxy.get(), nullptr, &pctx));
          }
 
+         if ((context.flags & NSCAN_PROBE_BACNET) && !shouldCancel())
+         {
+            // I-Am confirms protocol, so BACnet hits do not need phase 2 verification
+            InteractiveScanPortContext pctx{ &state, NSCAN_HAS_BACNET, 0, 0 };
+            recordProxyScanResult(NSCAN_HAS_BACNET, ScanAddressRangeBACnetProxy(proxyConn.get(), from, blockEnd,
+                  InteractiveScanProxyPortCallback, context.zoneUIN, proxy.get(), nullptr, &pctx));
+         }
+
          for(int i = 0; (i < context.tcpPorts.size()) && !shouldCancel(); i++)
          {
             uint16_t port = context.tcpPorts.get(i);
@@ -2363,6 +2475,13 @@ void ScanNetworkRangeInteractive(const InteractiveScanContext& context, uint32_t
       {
          InteractiveScanPortContext pctx{ &state, NSCAN_HAS_TCP_PORT_OPEN, ETHERNET_IP_DEFAULT_PORT, 0 };
          TCPScanAddressRange(context.startAddress, context.endAddress, ETHERNET_IP_DEFAULT_PORT, InteractiveScanPortCallback, &pctx);
+      }
+
+      if ((context.flags & NSCAN_PROBE_BACNET) && !shouldCancel())
+      {
+         // I-Am confirms protocol, so BACnet hits do not need phase 2 verification
+         InteractiveScanPortContext pctx{ &state, NSCAN_HAS_BACNET, 0, 0 };
+         ScanAddressRangeBACnet(context.startAddress.getAddressV4(), context.endAddress.getAddressV4(), InteractiveScanProxyPortCallback, context.zoneUIN, nullptr, &pctx);
       }
 
       for(int i = 0; (i < context.tcpPorts.size()) && !shouldCancel(); i++)

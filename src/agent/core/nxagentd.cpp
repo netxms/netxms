@@ -338,6 +338,7 @@ static NX_CFG_TEMPLATE m_cfgTemplate[] =
    { _T("AcceptedEnvironmentVariables"), CT_STRING_LIST, 0, 0, 0, 0, &g_acceptedEnvVars, nullptr },
    { _T("Action"), CT_STRING_LIST, 0, 0, 0, 0, s_actionList, nullptr },
    { _T("BackgroundLogWriter"), CT_BOOLEAN_FLAG_32, 0, 0, SF_BACKGROUND_LOG_WRITER, 0, &s_startupFlags, nullptr },
+   { _T("BACnetListenPort"), CT_WORD, 0, 0, 0, 0, &g_bacnetListenPort, nullptr },
    { _T("CACertificates"), CT_MB_STRING, 0, 0, 1024, 0, g_caBundle, nullptr },
    { _T("BackgroundExternalMetric"), CT_STRING_CONCAT, '\n', 0, 0, 0, &s_backgroundExternalMetrics, nullptr },
    { _T("ControlServers"), CT_STRING_CONCAT, ',', 0, 0, 0, &m_pszControlServerList, nullptr },
@@ -364,6 +365,7 @@ static NX_CFG_TEMPLATE m_cfgTemplate[] =
    { _T("DumpDirectorySizeLimit"), CT_SIZE_BYTES, 0, 0, 0, 0, &s_dumpDirectorySizeLimit, nullptr },
 #endif
    { _T("EnableActions"), CT_BOOLEAN_FLAG_32, 0, 0, AF_ENABLE_ACTIONS, 0, &g_dwFlags, nullptr },
+   { _T("EnableBACnetProxy"), CT_BOOLEAN_FLAG_32, 0, 0, AF_ENABLE_BACNET_PROXY, 0, &g_dwFlags, nullptr },
    { _T("EnabledCiphers"), CT_LONG, 0, 0, 0, 0, &s_enabledCiphers, nullptr },
    { _T("EnableControlConnector"), CT_BOOLEAN_FLAG_32, 0, 0, SF_ENABLE_CONTROL_CONNECTOR, 0, &s_startupFlags, nullptr },
    { _T("EnableEtherNetIPProxy"), CT_BOOLEAN_FLAG_32, 0, 0, AF_ENABLE_ETHERNET_IP_PROXY, 0, &g_dwFlags, nullptr },
@@ -1763,6 +1765,9 @@ BOOL Initialize()
       s_snmpTrapReceiverThread = ThreadCreateEx(SNMPTrapReceiver);
    }
 
+   if (g_dwFlags & AF_ENABLE_BACNET_PROXY)
+      StartBACnetProxy();
+
    if (g_dwFlags & AF_ENABLE_SYSLOG_PROXY)
    {
       s_syslogReceiverThread = ThreadCreateEx(SyslogReceiver);
@@ -1923,6 +1928,8 @@ void Shutdown()
    {
       ThreadJoin(s_syslogReceiverThread);
    }
+   if (g_dwFlags & AF_ENABLE_BACNET_PROXY)
+      StopBACnetProxy();
 
    StopFileMonitor();
 

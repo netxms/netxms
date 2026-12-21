@@ -398,6 +398,7 @@ public class TunnelManager extends ConfigurationView implements SessionListener
       cd.setBACnetPort(dlg.getBACnetPort());
       cd.setModbusUnitId(dlg.getModbusUnitId());
       cd.setModbusProxyId(dlg.getModbusProxy());
+      cd.setBACnetProxyId(dlg.getBACnetProxy());
       cd.setWebServiceProxyId(dlg.getWebServiceProxy());
       cd.setSshPort(dlg.getSshPort());
       cd.setSshProxyId(dlg.getSshProxy());

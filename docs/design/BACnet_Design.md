@@ -94,9 +94,10 @@ another BACnet application on the host. Therefore:
   Error, Reject or Abort the client sends a unicast Who-Is to the same address and takes the I-Am
   coming from it. This works when the device answers Who-Is with a unicast I-Am (bacpypes3 does) or
   the client listens on 47808.
-- The 47808 listener is optional, controlled by server configuration `BACnet.ListenPort`
-  (0 disables). If binding fails, broadcast discovery is disabled with one warning in the log;
-  startup is never blocked.
+- The 47808 listener is optional, controlled by server configuration `BACnet.ListenPort` (default
+  47808, 0 = any free port) and agent configuration `BACnetListenPort` (same default). If the port is
+  busy, the client uses any free port and logs one warning; only broadcast I-Am from the local
+  subnet is lost, startup is never blocked.
 
 ### 2.4 `nxbacnet` CLI
 
@@ -190,13 +191,20 @@ Reject or Abort, counts as reachable. The value is exposed as internal metric `B
 
 ### 3.5 Discovery
 
-- New probe `NSCAN_PROBE_BACNET` / `NSCAN_HAS_BACNET` for active discovery and network scan; range
-  scan uses unicast wildcard ReadProperty, independent of the 47808 listener.
-- When the listener is active, each active discovery cycle also sends Who-Is to the broadcast address
-  of known subnets; I-Am source addresses become discovery candidates and pass through the normal
-  filter, with `$node->isBACnet` set.
-- Remote zones: the zone proxy agent performs Who-Is on its own subnet through list metric
-  `BACnet.Devices(broadcastAddress)`. No BBMD needed.
+- Range scan (`BACnetClient::scanRange`): unicast Who-Is to every address of a block, I-Am responses
+  collected for 3 seconds; responses from outside the range are ignored. Works for any range, not
+  only subnets, and does not need broadcast; devices answering with broadcast I-Am are found on the
+  local subnet when the listener is active.
+- Active discovery: BACnet range scan of every block when `NetworkDiscovery.ActiveDiscovery.EnableBACnetProbing`
+  is set (default off), directly or through the range/zone proxy agent (`BACnet.Devices(from,to,port,wait)`).
+  Skipped when UDP 47808 is in the zone port stop list. Responding addresses become discovery candidates.
+- Reachability check of discovery candidates: when ICMP, agent, SNMP and SSH all fail, a single-attempt
+  BACnet identification (2 s, directly or through zone proxy) makes the address reachable, so BACnet
+  devices that do not answer ping are created. Disabled by `NetworkDiscovery.DisableProtocolProbe.BACnet`.
+- Interactive network scan: probe `NSCAN_PROBE_BACNET` / result `NSCAN_HAS_BACNET`; I-Am confirms the
+  protocol, so there is no phase 2 verification for BACnet.
+- The discovery filter object does not get `isBACnet` (it has no Modbus or EtherNet/IP attributes
+  either); BACnet is detected by the first configuration poll of the new node.
 
 ### 3.6 Sensors through a gateway (stage 2)
 
@@ -218,12 +226,20 @@ New NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS`: reads `object-list`, then `obj
 
 ## 4. Agent
 
-- `EnableBACnetProxy` configuration parameter (as `EnableModbusProxy`).
+- `EnableBACnetProxy` configuration parameter (as `EnableModbusProxy`), `BACnetListenPort` (default
+  47808, fallback to any free port).
+- Requests use 1 s timeout and 2 retries, so that a request with all retries completes within the
+  server's default agent command timeout (4 s).
 - Metrics on the agent's own `BACnetClient`:
-  - `BACnet.Property(ip, port, device, object, property[, index])`
-  - `BACnet.DeviceInfo(ip, port, device, field)`
-  - list `BACnet.Devices(broadcastAddress)` (Who-Is, requires the agent's 47808 listener)
-- BACnet origin in agent local data collection (cache mode) for proxied DCIs.
+  - `BACnet.Property(ip, port, device, reference)` – reference in the DCI metric syntax; resolution of
+    routed devices and value conversion are shared with the server (`BACnetClient::readPropertyReference`)
+  - `BACnet.DeviceInstance(ip, port[, timeout])` – identification; timeout given = single attempt (probe)
+  - list `BACnet.DeviceInfo(ip, port, device)` – `name=value` elements
+  - list `BACnet.Devices(from, to[, port[, wait]])` – range scan, elements `ip,port,instance,network,mac,vendorId`
+- BACnet origin in agent local data collection (cache mode): server rewrites proxied DCIs to
+  `BACnet.Property(...)` metrics, as it does for Modbus.
+- Server: `nodes.bacnet_proxy` (schema 71.52), node proxy then zone proxy, primary/backup; proxy
+  failures feed network path evidence and root cause correlation of `SYS_BACNET_UNREACHABLE`.
 
 ---
 

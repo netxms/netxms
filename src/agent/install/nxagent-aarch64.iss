@@ -12,6 +12,7 @@ ArchitecturesAllowed=arm64
 Source: "..\..\..\out\arm64\Release\bin\nxreload.exe"; DestDir: "{tmp}"; Flags: dontcopy signonce
 ; Agent
 Source: "..\..\..\out\arm64\Release\bin\libethernetip.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
+Source: "..\..\..\out\arm64\Release\bin\libnxbacnet.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\libnetxms.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\libnxagent.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\libnxdb.dll"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
@@ -97,6 +98,7 @@ Source: "..\subagents\ubntlw\target\ubntlw.jar"; DestDir: "{app}\lib\java"; Flag
 Source: "..\..\..\out\arm64\Release\bin\nxaevent.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\nxapush.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\nxcsum.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
+Source: "..\..\..\out\arm64\Release\bin\nxbacnet.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\nxethernetip.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\nxhwid.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce
 Source: "..\..\..\out\arm64\Release\bin\nxsnmpget.exe"; DestDir: "{app}\bin"; Flags: ignoreversion signonce

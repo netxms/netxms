@@ -246,6 +246,14 @@ struct LIBNXBACNET_EXPORTABLE BACnetResult
    bool isSuccess() const { return status == BACnetStatus::SUCCESS; }
 
    /**
+    * Check if device has responded to request (successfully or with Error, Reject or Abort)
+    */
+   bool deviceResponded() const
+   {
+      return (status == BACnetStatus::SUCCESS) || (status == BACnetStatus::DEVICE_ERROR) || (status == BACnetStatus::REJECT) || (status == BACnetStatus::ABORT);
+   }
+
+   /**
     * Check if device reported that requested object or property does not exist
     */
    bool isUnknownObjectOrProperty() const
@@ -542,8 +550,10 @@ public:
    BACnetResult identifyDevice(const BACnetAddress& device, uint32_t *instance) { return identifyDevice(device, instance, m_timeout, m_retries); }
    BACnetResult identifyDevice(const BACnetAddress& device, uint32_t *instance, uint32_t timeout, int retries);
    BACnetResult readDeviceInfo(const BACnetAddress& device, uint32_t instance, BACnetDeviceInfo *info);
+   BACnetResult readPropertyReference(const BACnetAddress& address, uint32_t deviceInstance, const TCHAR *reference, BACnetValue **value);
 
    StructArray<BACnetDeviceBinding> *whoIs(const BACnetAddress& target, uint32_t lowLimit, uint32_t highLimit, uint32_t waitTime);
+   StructArray<BACnetDeviceBinding> *scanRange(const InetAddress& from, const InetAddress& to, uint16_t port, uint32_t waitTime);
    bool resolveDevice(uint32_t instance, const BACnetAddress& target, uint32_t timeout, BACnetDeviceBinding *binding);
    bool getCachedBinding(uint32_t instance, BACnetDeviceBinding *binding);
    void invalidateBinding(uint32_t instance);

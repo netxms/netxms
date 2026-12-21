@@ -37,6 +37,7 @@ public class NetworkScanResult
    public static final int RESOLVE_HOSTNAMES = 0x0008;
    public static final int PROBE_MODBUS = 0x0010;
    public static final int PROBE_ETHERNET_IP = 0x0020;
+   public static final int PROBE_BACNET = 0x0040;
 
    // Per-host result flags (carried in VID_FLAGS); also used as probe identifiers
    // in NetworkScanListener.probeWarning (HOST_REACHABLE identifies the ICMP probe)
@@ -46,6 +47,7 @@ public class NetworkScanResult
    public static final int HAS_TCP_PORT_OPEN = 0x0008;
    public static final int HAS_MODBUS = 0x0010;
    public static final int HAS_ETHERNET_IP = 0x0020;
+   public static final int HAS_BACNET = 0x0040;
 
    private final InetAddress address;
    private final int flags;
@@ -164,6 +166,14 @@ public class NetworkScanResult
    public boolean isEtherNetIpDetected()
    {
       return (flags & HAS_ETHERNET_IP) != 0;
+   }
+
+   /**
+    * @return true if a BACnet device responded to Who-Is from the host
+    */
+   public boolean isBACnetDetected()
+   {
+      return (flags & HAS_BACNET) != 0;
    }
 
    /**

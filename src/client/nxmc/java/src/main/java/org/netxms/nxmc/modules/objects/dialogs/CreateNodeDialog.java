@@ -81,6 +81,7 @@ public class CreateNodeDialog extends Dialog
 	private ObjectSelector snmpProxySelector;
    private ObjectSelector etherNetIpProxySelector;
    private ObjectSelector modbusProxySelector;
+   private ObjectSelector bacnetProxySelector;
    private ObjectSelector icmpProxySelector;
    private ObjectSelector sshProxySelector;
    private ObjectSelector mqttProxySelector;
@@ -95,6 +96,7 @@ public class CreateNodeDialog extends Dialog
 	private long snmpProxy = 0;
    private long etherNetIpProxy = 0;
    private long modbusProxy = 0;
+   private long bacnetProxy = 0;
    private long icmpProxy = 0;
    private long sshProxy = 0;
    private long mqttProxy = 0;
@@ -127,6 +129,7 @@ public class CreateNodeDialog extends Dialog
          icmpProxy = prev.snmpProxy;
          etherNetIpProxy = prev.etherNetIpProxy;
          modbusProxy = prev.modbusProxy;
+         bacnetProxy = prev.bacnetProxy;
          sshProxy = prev.sshProxy;
          mqttProxy = prev.mqttProxy;
          webServiceProxy = prev.webServiceProxy;
@@ -410,6 +413,15 @@ public class CreateNodeDialog extends Dialog
       gd.grabExcessHorizontalSpace = true;
       modbusProxySelector.setLayoutData(gd);
 
+      bacnetProxySelector = new ObjectSelector(proxyGroup, SWT.NONE, true);
+      bacnetProxySelector.setLabel(i18n.tr("Proxy for BACnet"));
+      bacnetProxySelector.setObjectClass(Node.class);
+      bacnetProxySelector.setObjectId(bacnetProxy);
+      gd = new GridData();
+      gd.horizontalAlignment = SWT.FILL;
+      gd.grabExcessHorizontalSpace = true;
+      bacnetProxySelector.setLayoutData(gd);
+
       icmpProxySelector = new ObjectSelector(proxyGroup, SWT.NONE, true);
       icmpProxySelector.setLabel(i18n.tr("Proxy for ICMP"));
       icmpProxySelector.setObjectClass(Node.class);
@@ -546,6 +558,7 @@ public class CreateNodeDialog extends Dialog
 		snmpProxy = snmpProxySelector.getObjectId();
       etherNetIpProxy = etherNetIpProxySelector.getObjectId();
       modbusProxy = modbusProxySelector.getObjectId();
+      bacnetProxy = bacnetProxySelector.getObjectId();
       icmpProxy = icmpProxySelector.getObjectId();
       sshProxy = sshProxySelector.getObjectId();
       mqttProxy = mqttProxySelector.getObjectId();
@@ -639,6 +652,14 @@ public class CreateNodeDialog extends Dialog
    public long getModbusProxy()
    {
       return modbusProxy;
+   }
+
+   /**
+    * @return ID of BACnet proxy node
+    */
+   public long getBACnetProxy()
+   {
+      return bacnetProxy;
    }
 
    /**

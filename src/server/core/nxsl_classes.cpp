@@ -4044,6 +4044,15 @@ NXSL_Value *NXSL_NodeClass::getAttr(NXSL_Object *object, const NXSL_Identifier& 
    {
       value = vm->createValue(node->getBACnetPort());
    }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("bacnetProxy"))
+   {
+      shared_ptr<NetObj> object = FindObjectById(node->getBACnetProxy());
+      value = (object != nullptr) ? object->createNXSLObject(vm) : vm->createValue();
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("bacnetProxyId"))
+   {
+      value = vm->createValue(node->getBACnetProxy());
+   }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("bootTime"))
    {
       value = vm->createValue(static_cast<INT64>(node->getBootTime()));

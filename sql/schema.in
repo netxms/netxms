@@ -525,6 +525,7 @@ CREATE TABLE nodes
   modbus_unit_id integer not null,
   bacnet_port integer not null,
   bacnet_device_instance integer not null,
+  bacnet_proxy integer not null,
   last_events varchar(255) null,
   decommission_time integer not null,
   PRIMARY KEY(id)

@@ -24,6 +24,38 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.52 to 71.53
+ */
+static bool H_UpgradeFromV52()
+{
+   CHK_EXEC(CreateConfigParam(L"BACnet.ListenPort", L"47808",
+         L"Local UDP port for BACnet/IP communication. Standard port 47808 allows reception of I-Am messages that devices send as broadcast; if it is not available, any free port is used. 0 to always use any free port.",
+         nullptr, 'I', true, true, false, false));
+   CHK_EXEC(CreateConfigParam(L"NetworkDiscovery.ActiveDiscovery.EnableBACnetProbing", L"0",
+         L"Enable/disable BACnet probing during active network discovery. If enabled, server will send BACnet Who-Is requests to detect BACnet devices that are not responding to ICMP pings.",
+         nullptr, 'B', true, false, false, false));
+   CHK_EXEC(CreateConfigParam(L"NetworkDiscovery.DisableProtocolProbe.BACnet", L"0",
+         L"Disable probing discovered addresses for BACnet support.",
+         nullptr, 'B', true, false, false, false));
+   CHK_EXEC(SetMinorSchemaVersion(53));
+   return true;
+}
+
+/**
+ * Upgrade from 71.51 to 71.52
+ */
+static bool H_UpgradeFromV51()
+{
+   CHK_EXEC(SQLBatch(
+      L"ALTER TABLE nodes ADD bacnet_proxy integer\n"
+      L"UPDATE nodes SET bacnet_proxy=0\n"
+      L"<END>"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"nodes", L"bacnet_proxy"));
+   CHK_EXEC(SetMinorSchemaVersion(52));
+   return true;
+}
+
+/**
  * Upgrade from 71.50 to 71.51
  */
 static bool H_UpgradeFromV50()
@@ -1597,6 +1629,8 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 52, 71, 53, H_UpgradeFromV52 },
+   { 51, 71, 52, H_UpgradeFromV51 },
    { 50, 71, 51, H_UpgradeFromV50 },
    { 49, 71, 50, H_UpgradeFromV49 },
    { 48, 71, 49, H_UpgradeFromV48 },

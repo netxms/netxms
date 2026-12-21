@@ -14,6 +14,7 @@ TARGET = $(BIN_DIR)/nxagentd.exe
 SOURCES = \
 	actions.cpp \
 	aitools.cpp \
+	bacnet.cpp \
 	bkgnd_metrics.cpp \
 	certinfo.cpp \
 	cng_engine.cpp \
@@ -97,7 +98,7 @@ CXXFLAGS = $(COMMON_CXXFLAGS) \
 LDFLAGS = $(COMMON_LDFLAGS) $(COMMON_LIBDIRS)
 
 # Libraries (in-tree libs found via -L$(LIB_DIR) in COMMON_LIBDIRS)
-LIBS = -lnxagent -lnxsde -lnxsnmp -lethernetip -lnxdb -lnetxms -lnxjansson \
+LIBS = -lnxagent -lnxsde -lnxsnmp -lnxbacnet -lethernetip -lnxdb -lnetxms -lnxjansson \
 	$(JQ_LIBS) \
 	$(MODBUS_LIBS) \
 	$(CURL_LIBS) \

@@ -33,6 +33,8 @@ import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.widgets.LabeledSpinner;
 import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
+import org.netxms.nxmc.modules.objects.ObjectSelectionFilterFactory;
+import org.netxms.nxmc.modules.objects.widgets.ObjectSelector;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.xnap.commons.i18n.I18n;
 
@@ -45,6 +47,7 @@ public class BACnet extends ObjectPropertyPage
 
    private AbstractNode node;
    private LabeledSpinner port;
+   private ObjectSelector proxy;
 
    /**
     * Create new page.
@@ -115,6 +118,16 @@ public class BACnet extends ObjectPropertyPage
       gd.horizontalAlignment = SWT.FILL;
       deviceInstance.setLayoutData(gd);
 
+      proxy = new ObjectSelector(dialogArea, SWT.NONE, true);
+      proxy.setLabel(i18n.tr("Proxy"));
+      proxy.setClassFilter(ObjectSelectionFilterFactory.getInstance().createNodeSelectionFilter(false));
+      proxy.setObjectId(node.getBACnetProxyId());
+      gd = new GridData();
+      gd.horizontalAlignment = SWT.FILL;
+      gd.grabExcessHorizontalSpace = true;
+      gd.horizontalSpan = 2;
+      proxy.setLayoutData(gd);
+
       return dialogArea;
    }
 
@@ -129,6 +142,7 @@ public class BACnet extends ObjectPropertyPage
 
       final NXCObjectModificationData md = new NXCObjectModificationData(node.getObjectId());
       md.setBACnetPort(port.getSelection());
+      md.setBACnetProxy(proxy.getObjectId());
 
       final NXCSession session = Registry.getSession();
       new Job(i18n.tr("Updating BACnet communication settings for node {0}", node.getObjectName()), null, messageArea) {
@@ -162,5 +176,6 @@ public class BACnet extends ObjectPropertyPage
    {
       super.performDefaults();
       port.setSelection(47808);
+      proxy.setObjectId(0);
    }
 }

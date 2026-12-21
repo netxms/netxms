@@ -105,6 +105,7 @@
 #define AF_SYNC_TIME_WITH_SERVER    0x01000000
 #define AF_ENABLE_ETHERNET_IP_PROXY 0x02000000
 #define AF_REQUIRE_TLS              0x04000000
+#define AF_ENABLE_BACNET_PROXY      0x08000000
 
 // Flags for component failures
 #define FAIL_OPEN_LOG               0x00000001
@@ -911,6 +912,9 @@ int GetAIToolCount();
 
 void StartExternalMetricProviders();
 void StopExternalMetricProviders();
+
+void StartBACnetProxy();
+void StopBACnetProxy();
 void StartBackgroundMetricCollection();
 int GetExternalDataProviderCount();
 bool EnableExternalDataProvider(const TCHAR *name);
@@ -1044,6 +1048,7 @@ uint32_t ValidateUpgradePackage(const TCHAR *pkgFile, bool allowDowngrade);
  */
 extern uuid g_agentId;
 extern uint32_t g_dwFlags;
+extern uint16_t g_bacnetListenPort;
 extern uint32_t g_failFlags;
 extern TCHAR g_szLogFile[];
 extern TCHAR g_szSharedSecret[];

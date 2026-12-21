@@ -1607,6 +1607,7 @@ enum class MapInitialViewMode
 #define NSCAN_RESOLVE_HOSTNAMES    0x0008
 #define NSCAN_PROBE_MODBUS         0x0010
 #define NSCAN_PROBE_ETHERNET_IP    0x0020
+#define NSCAN_PROBE_BACNET         0x0040
 
 /**
  * Network range scan per-host result flags
@@ -1617,6 +1618,7 @@ enum class MapInitialViewMode
 #define NSCAN_HAS_TCP_PORT_OPEN    0x0008
 #define NSCAN_HAS_MODBUS           0x0010
 #define NSCAN_HAS_ETHERNET_IP      0x0020
+#define NSCAN_HAS_BACNET           0x0040
 
 /**
  * Agent data cache modes

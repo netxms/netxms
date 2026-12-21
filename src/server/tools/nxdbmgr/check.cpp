@@ -2961,6 +2961,7 @@ static const OrphanRelation s_orphanRelations[] =
    { OrphanStage::Object, L"VNC proxy assignments", L"nodes", L"vnc_proxy", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, L"polling routing may change" },
    { OrphanStage::Object, L"MQTT proxy assignments", L"nodes", L"mqtt_proxy", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, L"polling routing may change" },
    { OrphanStage::Object, L"Modbus proxy assignments", L"nodes", L"modbus_proxy", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, L"polling routing may change" },
+   { OrphanStage::Object, L"BACnet proxy assignments", L"nodes", L"bacnet_proxy", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, L"polling routing may change" },
    { OrphanStage::Object, L"physical container assignments of nodes", L"nodes", L"physical_container_id", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, nullptr },
    { OrphanStage::Object, L"traffic observer analyzer node references", L"traffic_observers", L"node_id", L"nodes", L"id", L"node", OrphanFix::ResetToZero, true, nullptr },
    { OrphanStage::Object, L"observation point host node links", L"observation_point_hosts", L"node_id", L"nodes", L"id", L"node", OrphanFix::ResetToZero, true, nullptr },

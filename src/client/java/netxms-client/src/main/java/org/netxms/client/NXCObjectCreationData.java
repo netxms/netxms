@@ -70,6 +70,7 @@ public class NXCObjectCreationData
    private int modbusTcpPort;
    private short modbusUnitId;
    private int bacnetPort;
+   private long bacnetProxyId;
    private int sshPort;
    private int vncPort;
 	private InetAddressEx ipAddress;
@@ -169,6 +170,7 @@ public class NXCObjectCreationData
       modbusTcpPort = 502;
       modbusUnitId = 1;
       bacnetPort = 47808;
+      bacnetProxyId = 0;
       sshPort = 22;
       vncPort = 5900;
 		comments = null;
@@ -252,6 +254,8 @@ public class NXCObjectCreationData
          modbusUnitId = data.getModbusUnitId();
       if (data.getBACnetPort() != null)
          bacnetPort = data.getBACnetPort();
+      if (data.getBACnetProxy() != null)
+         bacnetProxyId = data.getBACnetProxy();
       if (data.getSshPort() != null)
          sshPort = data.getSshPort();
       if (data.getVncPort() != null)
@@ -1303,6 +1307,26 @@ public class NXCObjectCreationData
    public void setBACnetPort(int bacnetPort)
    {
       this.bacnetPort = bacnetPort;
+   }
+
+   /**
+    * Get ID of the node to be used as BACnet proxy.
+    *
+    * @return ID of BACnet proxy node (0 for default)
+    */
+   public long getBACnetProxyId()
+   {
+      return bacnetProxyId;
+   }
+
+   /**
+    * Set ID of the node to be used as BACnet proxy.
+    *
+    * @param bacnetProxyId ID of BACnet proxy node (0 for default)
+    */
+   public void setBACnetProxyId(long bacnetProxyId)
+   {
+      this.bacnetProxyId = bacnetProxyId;
    }
 
    /**

@@ -7661,6 +7661,7 @@ public class NXCSession
             msg.setFieldInt16(NXCPCodes.VID_MODBUS_TCP_PORT, data.getModbusTcpPort());
             msg.setFieldInt16(NXCPCodes.VID_MODBUS_UNIT_ID, data.getModbusUnitId());
             msg.setFieldInt16(NXCPCodes.VID_BACNET_PORT, data.getBACnetPort());
+            msg.setFieldUInt32(NXCPCodes.VID_BACNET_PROXY, data.getBACnetProxyId());
             msg.setFieldInt32(NXCPCodes.VID_CREATION_FLAGS, data.getCreationFlags());
             msg.setFieldUInt32(NXCPCodes.VID_AGENT_PROXY, data.getAgentProxyId());
             msg.setFieldUInt32(NXCPCodes.VID_SNMP_PROXY, data.getSnmpProxyId());
@@ -8700,6 +8701,11 @@ public class NXCSession
       if (data.getBACnetPort() != null)
       {
          msg.setFieldInt16(NXCPCodes.VID_BACNET_PORT, data.getBACnetPort());
+      }
+
+      if (data.getBACnetProxy() != null)
+      {
+         msg.setFieldUInt32(NXCPCodes.VID_BACNET_PROXY, data.getBACnetProxy());
       }
 
       if (data.getCertificateMappingData() != null || data.getCertificateMappingMethod() != null)

@@ -38,6 +38,7 @@
 class GenericClientSession;
 class ClientSession;
 class AgentConnectionEx;
+struct BACnetDeviceInfo;
 class Queue;
 class DataCollectionTarget;
 class Cluster;
@@ -897,6 +898,7 @@ struct NXCORE_EXPORTABLE NewNodeData
    uint32_t eipProxyId;
    uint32_t mqttProxyId;
    uint32_t modbusProxyId;
+   uint32_t bacnetProxyId;
    uint32_t icmpProxyId;
    uint32_t sshProxyId;
    uint32_t vncProxyId;
@@ -4112,6 +4114,7 @@ enum ProxyType
    ICMP_PROXY,
    SMCLP_PROXY,
    NETCONF_PROXY,
+   BACNET_PROXY,
    MAX_PROXY_TYPE
 };
 
@@ -4549,6 +4552,7 @@ protected:
    uint32_t m_eipProxy;        // Node used as proxy for EtherNet/IP requests
    uint32_t m_mqttProxy;       // Node used as proxy for MQTT metrics
    uint32_t m_modbusProxy;     // Node used as proxy for MODBUS requests
+   uint32_t m_bacnetProxy;     // Node used as proxy for BACnet requests
    uint32_t m_icmpProxy;       // Node used as proxy for ICMP ping
    uint64_t m_lastEvents[MAX_LAST_EVENTS];
    ObjectArray<RoutingLoopEvent> *m_routingLoopEvents;
@@ -4701,6 +4705,10 @@ protected:
    bool confPollEthernetIP(StructArray<FirmwareInfo> *firmware);
    bool confPollModbus(StructArray<FirmwareInfo> *firmware);
    bool confPollBACnet(StructArray<FirmwareInfo> *firmware);
+   shared_ptr<AgentConnectionEx> acquireBACnetProxyConnection(uint32_t proxyId, bool *connectionFailed);
+   bool identifyBACnetDevice(uint32_t *instance, bool probe, StringBuffer *errorText);
+   bool readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, StringBuffer *errorText);
+   DataCollectionError readBACnetProperty(const wchar_t *reference, wchar_t *buffer, size_t size, uint32_t *proxyNodeId = nullptr, bool *proxyConnectionFailed = nullptr);
    DataCollectionError getCachedDhcpScopes(shared_ptr<ObjectArray<DhcpScopeInfo>> *scopes);
    DataCollectionError getDhcpScopeTable(shared_ptr<Table> *result);
    DataCollectionError getDhcpScopeMetric(const wchar_t *name, wchar_t *buffer, size_t size);
@@ -4953,6 +4961,7 @@ public:
    uint32_t getModbusProxy() const { return m_modbusProxy; }
    uint16_t getBACnetPort() const { return m_bacnetPort; }
    uint32_t getBACnetDeviceInstance() const { return m_bacnetDeviceInstance; }
+   uint32_t getBACnetProxy() const { return m_bacnetProxy; }
    const char *getSyslogCodepage() const { return m_syslogCodepage; }
    const char *getSnmpCodepage() const { return m_snmpCodepage; }
    uint32_t getOSPFRouterId() const { return m_ospfRouterId; }
@@ -5160,6 +5169,7 @@ public:
    uint32_t getEffectiveEtherNetIPProxy(ProxySelection proxySelection = ProxySelection::AVAILABLE);
    uint32_t getEffectiveMqttProxy();
    uint32_t getEffectiveModbusProxy(ProxySelection proxySelection = ProxySelection::AVAILABLE);
+   uint32_t getEffectiveBACnetProxy(ProxySelection proxySelection = ProxySelection::AVAILABLE);
    uint32_t getEffectiveSshProxy();
    uint32_t getEffectiveNetconfProxy();
    uint32_t getEffectiveVncProxy();

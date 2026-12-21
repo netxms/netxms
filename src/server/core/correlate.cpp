@@ -251,7 +251,15 @@ static void CorrelateNodeEvent(Event *event, Node *node)
          break;
       case EVENT_BACNET_UNREACHABLE:
          if (node->getState() & DCSF_UNREACHABLE)
+         {
             event->setRootId(node->getLastEventId(LAST_EVENT_NODE_DOWN));
+         }
+         else
+         {
+            uint32_t proxyId = node->getEffectiveBACnetProxy();
+            if (proxyId != 0)
+               CheckAgentDown(node, event, proxyId, L"BACnet proxy");
+         }
          break;
       case EVENT_AGENT_FAIL:
          node->setLastEventId(LAST_EVENT_AGENT_DOWN, event->getId());
