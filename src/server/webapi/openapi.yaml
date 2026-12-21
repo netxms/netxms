@@ -24858,6 +24858,11 @@ components:
             jitter:
               type: integer
               description: Jitter in milliseconds.
+        observationPoints:
+          type: array
+          items:
+            type: integer
+          description: (Node) IDs of traffic observation points that currently see the node as one of their hosts; empty when the node is not observed. Runtime data, present in object details only.
         networkPathCheck:
           type: object
           nullable: true

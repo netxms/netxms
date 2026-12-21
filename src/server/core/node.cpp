@@ -19022,6 +19022,10 @@ json_t *Node::toJson(uint32_t flags)
       {
          json_object_set_new(root, "networkPathCheck", json_null());
       }
+
+      IntegerArray<uint32_t> observationPoints;
+      GetObservationPointIdsForNode(m_id, &observationPoints);
+      json_object_set_new(root, "observationPoints", json_integer_array(observationPoints));
    }
 
    json_object_set_new(root, "polling", pollingConfigToJson());
