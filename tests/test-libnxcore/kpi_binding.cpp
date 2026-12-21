@@ -71,7 +71,7 @@ void TestSeriesClassification(const char *vectorsFile)
    json_array_foreach(entries, i, entry)
    {
       const char *deltaMode = json_object_get_string_utf8(entry, "deltaMode", "");
-      int deltaCalculation;
+      int deltaCalculation = -1;
       if (!strcmp(deltaMode, "ORIGINAL"))
          deltaCalculation = DCM_ORIGINAL_VALUE;
       else if (!strcmp(deltaMode, "SIMPLE"))

@@ -5,6 +5,6 @@
 
 MODULE = aitools
 SOURCES = $(wildcard *.cpp)
-MOD_LIBS = -lnxsnmp -lnxdb -lnxjansson
+MOD_LIBS = -lnxsl -lnxsnmp -lnxdb -lnxjansson
 
 include $(TOPDIR)/src/server/module-common.mk

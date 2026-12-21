@@ -37,7 +37,7 @@
 enum class MemberUsage
 {
    NOT_ALLOWED,
-   OPTIONAL,
+   ALLOWED,
    REQUIRED
 };
 
@@ -54,8 +54,8 @@ static const struct
    { "platforms.jsonl", { MemberUsage::REQUIRED, MemberUsage::NOT_ALLOWED, MemberUsage::NOT_ALLOWED } },
    { "vendors.jsonl", { MemberUsage::REQUIRED, MemberUsage::NOT_ALLOWED, MemberUsage::NOT_ALLOWED } },
    { "vulns.jsonl", { MemberUsage::REQUIRED, MemberUsage::NOT_ALLOWED, MemberUsage::NOT_ALLOWED } },
-   { "rules.jsonl", { MemberUsage::OPTIONAL, MemberUsage::NOT_ALLOWED, MemberUsage::NOT_ALLOWED } },
-   { "enrichment.jsonl", { MemberUsage::OPTIONAL, MemberUsage::REQUIRED, MemberUsage::NOT_ALLOWED } },
+   { "rules.jsonl", { MemberUsage::ALLOWED, MemberUsage::NOT_ALLOWED, MemberUsage::NOT_ALLOWED } },
+   { "enrichment.jsonl", { MemberUsage::ALLOWED, MemberUsage::REQUIRED, MemberUsage::NOT_ALLOWED } },
    { "policies.jsonl", { MemberUsage::NOT_ALLOWED, MemberUsage::NOT_ALLOWED, MemberUsage::REQUIRED } }
 };
 

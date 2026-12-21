@@ -70,7 +70,11 @@ String FormatAdvisoryDate(time_t date)
    if (date == 0)
       return String();
    struct tm t;
+#ifdef _WIN32
+   gmtime_s(&t, &date);
+#else
    gmtime_r(&date, &t);
+#endif
    wchar_t buffer[16];
    nx_swprintf(buffer, 16, L"%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
    return String(buffer);
