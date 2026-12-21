@@ -247,12 +247,18 @@ Reject or Abort, counts as reachable. The value is exposed as internal metric `B
   `OBJECT_ACCESS_READ_AGENT` (as live SM-CLP reads); `RCC_INCOMPATIBLE_OPERATION` for objects that
   are not BACnet devices, `RCC_COMM_FAILURE` when the device cannot be read. Response: element
   list at `VID_ELEMENT_LIST_BASE` with stride 10 (type, instance, reference, type name, name,
-  description, units, units name, present value). Java client
+  description, units, units name, present value, suggested data type). Java client
   `NXCSession.getBACnetDeviceObjects()` waits up to 120 s for large devices behind slow networks.
+- WebAPI `GET /v1/objects/{id}/data-collection/available-metrics/bacnet` returns the same list as
+  `objects` (units and type/units names null when absent, data type as name); 400 for objects that are
+  not BACnet devices, 502 when the device cannot be read, 403 without `readAgentData`.
+- Node/sensor resolution and the failure log are in core `ReadBACnetDeviceObjects()`, shared by NXCP
+  and WebAPI. The suggested DCI data type comes from the server (`GetBACnetObjectDataType()`): real
+  for analog objects, unsigned for binary, multi-state, accumulator and positive integer objects,
+  signed for integer value objects, string otherwise.
 - Console: "Select" button of the DCI metric field for BACnet origin opens a filterable list of
   device objects; selecting an object fills the metric (object reference), description (object
-  name), and data type (real for analog objects, unsigned for binary, multi-state and accumulator
-  objects, string otherwise).
+  name), and the data type suggested by the server.
 - The device is read again on every open; nothing is cached on the server.
 - Through the agent proxy the table request is subject to the agent connection's command timeout,
   so very large devices on slow networks may need the direct path.
@@ -285,7 +291,8 @@ Reject or Abort, counts as reachable. The value is exposed as internal metric `B
   `bacnetProxyId` (increment 3), method `enableBACnet(enabled)`; constants `DataSource::BACNET`,
   `NodeCapability::BACnet`, `NodeState::BACnetUnreachable`; Sensor `bacnetDeviceInstance` (null while
   not set), `isBACnet`, constant `SensorState::BACnetUnreachable`, `createSensor` fifth argument.
-- **WebAPI:** `bacnet` group in node and sensor documents, same shape as `modbus`.
+- **WebAPI:** `bacnet` group in node and sensor documents, same shape as `modbus`; object browser
+  endpoint `available-metrics/bacnet` (§3.7).
 - **Origin name tables:** AI tools (`aitools/datacoll.cpp`, `aitools/objects.cpp`,
   `aitools/operational.cpp`), InfluxDB and ClickHouse drivers, OTLP metric export, object timeline,
   `nxdbmgr check`.

@@ -22729,32 +22729,11 @@ void ClientSession::getBACnetDeviceObjects(const NXCPMessage& request)
       return;
    }
 
-   shared_ptr<Node> node;
-   uint32_t instance = BACNET_WILDCARD_INSTANCE;
-   if (object->getObjectClass() == OBJECT_NODE)
-   {
-      node = static_pointer_cast<Node>(object);
-      if (node->isBACnetSupported())
-         instance = node->getBACnetDeviceInstance();
-   }
-   else if (object->getObjectClass() == OBJECT_SENSOR)
-   {
-      node = static_pointer_cast<Node>(FindObjectById(static_cast<Sensor&>(*object).getGatewayNodeId(), OBJECT_NODE));
-      instance = static_cast<Sensor&>(*object).getBACnetDeviceInstance();
-   }
-
-   if ((node == nullptr) || (instance == BACNET_WILDCARD_INSTANCE))
-   {
-      response.setField(VID_RCC, RCC_INCOMPATIBLE_OPERATION);
-      sendMessage(response);
-      return;
-   }
-
    ObjectArray<BACnetObjectInfo> objects(64, 64, Ownership::True);
-   StringBuffer errorText;
-   if (node->readBACnetDeviceObjects(instance, &objects, &errorText))
+   uint32_t rcc = ReadBACnetDeviceObjects(*object, &objects);
+   response.setField(VID_RCC, rcc);
+   if (rcc == RCC_SUCCESS)
    {
-      response.setField(VID_RCC, RCC_SUCCESS);
       response.setField(VID_NUM_ELEMENTS, objects.size());
       uint32_t fieldId = VID_ELEMENT_LIST_BASE;
       for(int i = 0; i < objects.size(); i++, fieldId += 10)
@@ -22771,12 +22750,8 @@ void ClientSession::getBACnetDeviceObjects(const NXCPMessage& request)
          const wchar_t *unitsName = (o->units >= 0) ? BACnetEngineeringUnitsName(o->units) : nullptr;
          response.setField(fieldId + 7, CHECK_NULL_EX(unitsName));
          response.setField(fieldId + 8, o->presentValue);
+         response.setField(fieldId + 9, static_cast<int16_t>(GetBACnetObjectDataType(o->id.type)));
       }
-   }
-   else
-   {
-      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 5, L"Cannot read objects of BACnet device %u for %s [%u] (%s)", instance, object->getName(), object->getId(), errorText.cstr());
-      response.setField(VID_RCC, RCC_COMM_FAILURE);
    }
    sendMessage(response);
 }

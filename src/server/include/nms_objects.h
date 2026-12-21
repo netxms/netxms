@@ -7429,6 +7429,9 @@ void DeleteObjectFromPhysicalLinks(uint32_t id);
 void DeletePatchPanelFromPhysicalLinks(uint32_t rackId, uint32_t patchPanelId);
 ObjectArray<L1_NEIGHBOR_INFO> GetL1Neighbors(const Node *root);
 
+uint32_t NXCORE_EXPORTABLE ReadBACnetDeviceObjects(NetObj& object, ObjectArray<BACnetObjectInfo> *objects);
+int NXCORE_EXPORTABLE GetBACnetObjectDataType(uint32_t objectType);
+
 shared_ptr<ObjectCategory> NXCORE_EXPORTABLE GetObjectCategory(uint32_t id);
 shared_ptr<ObjectCategory> NXCORE_EXPORTABLE FindObjectCategoryByName(const TCHAR *name);
 uint32_t ModifyObjectCategory(const NXCPMessage& msg, uint32_t *categoryId);

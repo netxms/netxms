@@ -155,6 +155,7 @@ int H_DataExportState(Context *context);
 int H_DataCollectionTableValue(Context *context);
 int H_PerformanceViewDCIs(Context *context);
 int H_AvailableAgentMetrics(Context *context);
+int H_AvailableBACnetMetrics(Context *context);
 int H_AvailableDeviceDriverMetrics(Context *context);
 int H_QueryMetric(Context *context);
 int H_QueryTable(Context *context);
@@ -1105,6 +1106,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/objects/:object-id/data-collection/available-metrics/agent")
       .GET(H_AvailableAgentMetrics)
+      .build();
+   RouteBuilder("v1/objects/:object-id/data-collection/available-metrics/bacnet")
+      .GET(H_AvailableBACnetMetrics)
       .build();
    RouteBuilder("v1/objects/:object-id/data-collection/available-metrics/device-driver")
       .GET(H_AvailableDeviceDriverMetrics)

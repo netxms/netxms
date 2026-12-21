@@ -19,6 +19,7 @@
 package org.netxms.client;
 
 import org.netxms.base.NXCPMessage;
+import org.netxms.client.constants.DataType;
 
 /**
  * Object of BACnet device (as listed by BACnet object browser)
@@ -34,6 +35,7 @@ public class BACnetObject
    private int units;
    private String unitsName;
    private String presentValue;
+   private DataType dataType;
 
    /**
     * Create from NXCP message.
@@ -52,6 +54,7 @@ public class BACnetObject
       units = msg.getFieldAsInt32(baseId + 6);
       unitsName = msg.getFieldAsString(baseId + 7);
       presentValue = msg.getFieldAsString(baseId + 8);
+      dataType = DataType.getByValue(msg.getFieldAsInt32(baseId + 9));
    }
 
    /**
@@ -142,5 +145,15 @@ public class BACnetObject
    public String getPresentValue()
    {
       return presentValue;
+   }
+
+   /**
+    * Get DCI data type suggested by server for present value of this object.
+    *
+    * @return suggested data type
+    */
+   public DataType getDataType()
+   {
+      return dataType;
    }
 }

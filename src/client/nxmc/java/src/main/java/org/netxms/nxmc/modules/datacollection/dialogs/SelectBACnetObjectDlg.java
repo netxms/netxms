@@ -244,37 +244,12 @@ public class SelectBACnetObjectDlg extends Dialog implements IParameterSelection
    }
 
    /**
-    * Get data type of present value by object type. Analog and large analog objects have real values, binary and
-    * multi-state objects have enumerated or unsigned values, integer objects have integer values.
-    *
     * @see org.netxms.nxmc.modules.datacollection.dialogs.IParameterSelectionDialog#getParameterDataType()
     */
    @Override
    public DataType getParameterDataType()
    {
-      if (selectedObject == null)
-         return DataType.STRING;
-      switch(selectedObject.getType())
-      {
-         case 0:  // analog-input
-         case 1:  // analog-output
-         case 2:  // analog-value
-         case 46: // large-analog-value
-            return DataType.FLOAT;
-         case 3:  // binary-input
-         case 4:  // binary-output
-         case 5:  // binary-value
-         case 13: // multi-state-input
-         case 14: // multi-state-output
-         case 19: // multi-state-value
-         case 23: // accumulator
-         case 48: // positive-integer-value
-            return DataType.UINT32;
-         case 45: // integer-value
-            return DataType.INT32;
-         default:
-            return DataType.STRING;
-      }
+      return (selectedObject != null) ? selectedObject.getDataType() : DataType.STRING;
    }
 
    /**

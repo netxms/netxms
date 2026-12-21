@@ -7,6 +7,6 @@
 
 MODULE = webapi
 SOURCES = $(wildcard *.cpp)
-MOD_LIBS = -lnxsl -lnxsnmp -lnxdb -lnxjansson $(MICROHTTPD_LIBS)
+MOD_LIBS = -lnxbacnet -lnxsl -lnxsnmp -lnxdb -lnxjansson $(MICROHTTPD_LIBS)
 
 include $(TOPDIR)/src/server/module-common.mk

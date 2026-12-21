@@ -8853,6 +8853,50 @@ paths:
         - BearerAuth: []
       tags:
         - Data Collection
+  /v1/objects/{object-id}/data-collection/available-metrics/bacnet:
+    get:
+      operationId: getAvailableBACnetMetrics
+      summary: Get objects of BACnet device
+      description: |
+        Read the object list of the BACnet device represented by the object, with name, description, units and
+        present value of each object. Used for metric selection when configuring DCIs with origin `bacnet`.
+        For a node the node's own device is read; for a sensor the device with the sensor's BACnet device
+        instance is read through the sensor's gateway node. The device is read directly or through the
+        effective BACnet proxy each time; nothing is cached, and large devices may take several seconds.
+        Requires the `readAgentData` access right.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+            description: Object ID
+      responses:
+        '200':
+          description: Device objects read successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  objects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BACnetDeviceObject'
+        '400':
+          description: Object is not a BACnet device (node without detected BACnet device or sensor without BACnet device instance)
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have `readAgentData` access to given object
+        '404':
+          description: Object with given ID does not exist
+        '502':
+          description: BACnet device or proxy did not answer or returned an error
+      security:
+        - BearerAuth: []
+      tags:
+        - Data Collection
   /v1/objects/{object-id}/data-collection/available-metrics/device-driver:
     get:
       operationId: getAvailableDeviceDriverMetrics
@@ -18690,6 +18734,43 @@ components:
           type: string
           enum: [int32, uint32, int64, uint64, string, float, 'null', counter32, counter64]
           description: Data type of metric value
+    BACnetDeviceObject:
+      type: object
+      properties:
+        reference:
+          type: string
+          description: Object reference in BACnet metric syntax (for example `AI:3`); use as DCI metric name
+        type:
+          type: integer
+          description: Object type code
+        typeName:
+          type: string
+          nullable: true
+          description: Standard object type name (for example `analog-input`); null for proprietary types
+        instance:
+          type: integer
+          description: Object instance
+        name:
+          type: string
+          description: Object name (empty if not available)
+        description:
+          type: string
+          description: Object description (empty if not available)
+        units:
+          type: integer
+          nullable: true
+          description: Engineering units code; null if object has no units
+        unitsName:
+          type: string
+          nullable: true
+          description: Engineering units name (for example `degrees-celsius`); null if object has no units or code is not known
+        presentValue:
+          type: string
+          description: Present value as text, formatted as DCI value (empty if object has no present value)
+        dataType:
+          type: string
+          enum: [int32, uint32, string, float]
+          description: DCI data type suggested for the object's present value
     AvailableTable:
       type: object
       properties:

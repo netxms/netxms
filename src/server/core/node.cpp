@@ -7885,6 +7885,69 @@ bool Node::readBACnetDeviceObjects(uint32_t instance, ObjectArray<BACnetObjectIn
 }
 
 /**
+ * Read list of objects of BACnet device represented by given node (node's own device) or sensor (device behind
+ * sensor's gateway node). Returns RCC_SUCCESS, RCC_INCOMPATIBLE_OPERATION if object does not represent BACnet
+ * device, or RCC_COMM_FAILURE if device cannot be read.
+ */
+uint32_t NXCORE_EXPORTABLE ReadBACnetDeviceObjects(NetObj& object, ObjectArray<BACnetObjectInfo> *objects)
+{
+   shared_ptr<NetObj> gateway;
+   Node *node = nullptr;
+   uint32_t instance = BACNET_WILDCARD_INSTANCE;
+   if (object.getObjectClass() == OBJECT_NODE)
+   {
+      node = static_cast<Node*>(&object);
+      if (node->isBACnetSupported())
+         instance = node->getBACnetDeviceInstance();
+   }
+   else if (object.getObjectClass() == OBJECT_SENSOR)
+   {
+      gateway = FindObjectById(static_cast<Sensor&>(object).getGatewayNodeId(), OBJECT_NODE);
+      node = static_cast<Node*>(gateway.get());
+      instance = static_cast<Sensor&>(object).getBACnetDeviceInstance();
+   }
+
+   if ((node == nullptr) || (instance == BACNET_WILDCARD_INSTANCE))
+      return RCC_INCOMPATIBLE_OPERATION;
+
+   StringBuffer errorText;
+   if (!node->readBACnetDeviceObjects(instance, objects, &errorText))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_BACNET, 5, L"Cannot read objects of BACnet device %u for %s [%u] (%s)", instance, object.getName(), object.getId(), errorText.cstr());
+      return RCC_COMM_FAILURE;
+   }
+   return RCC_SUCCESS;
+}
+
+/**
+ * Get DCI data type suggested for present value of BACnet object of given type
+ */
+int NXCORE_EXPORTABLE GetBACnetObjectDataType(uint32_t objectType)
+{
+   switch(objectType)
+   {
+      case BACNET_OBJECT_ANALOG_INPUT:
+      case BACNET_OBJECT_ANALOG_OUTPUT:
+      case BACNET_OBJECT_ANALOG_VALUE:
+      case BACNET_OBJECT_LARGE_ANALOG_VALUE:
+         return DCI_DT_FLOAT;
+      case BACNET_OBJECT_BINARY_INPUT:
+      case BACNET_OBJECT_BINARY_OUTPUT:
+      case BACNET_OBJECT_BINARY_VALUE:
+      case BACNET_OBJECT_MULTI_STATE_INPUT:
+      case BACNET_OBJECT_MULTI_STATE_OUTPUT:
+      case BACNET_OBJECT_MULTI_STATE_VALUE:
+      case BACNET_OBJECT_ACCUMULATOR:
+      case BACNET_OBJECT_POSITIVE_INTEGER_VALUE:
+         return DCI_DT_UINT;
+      case BACNET_OBJECT_INTEGER_VALUE:
+         return DCI_DT_INT;
+      default:
+         return DCI_DT_STRING;
+   }
+}
+
+/**
  * Read BACnet property given by reference (see BACnetParsePropertyReference) directly or through proxy.
  * Returns DCE_COMM_ERROR only if device or proxy did not respond.
  */

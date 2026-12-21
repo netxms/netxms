@@ -20,6 +20,7 @@
 **/
 
 #include "webapi.h"
+#include <nxbacnet.h>
 #include <map>
 #include <cmath>
 
@@ -893,6 +894,63 @@ int H_AvailableAgentMetrics(Context *context)
 int H_AvailableDeviceDriverMetrics(Context *context)
 {
    return GetAvailableMetrics(context, DS_DEVICE_DRIVER);
+}
+
+/**
+ * Handler for /v1/objects/:object-id/data-collection/available-metrics/bacnet
+ * Reads objects of BACnet device represented by node or sensor
+ */
+int H_AvailableBACnetMetrics(Context *context)
+{
+   uint32_t objectId = context->getPlaceholderValueAsUInt32(L"object-id");
+   if (objectId == 0)
+      return 400;
+
+   shared_ptr<NetObj> object = FindObjectById(objectId);
+   if (object == nullptr)
+      return 404;
+
+   if (!object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_READ_AGENT))
+      return 403;
+
+   ObjectArray<BACnetObjectInfo> objects(64, 64, Ownership::True);
+   uint32_t rcc = ReadBACnetDeviceObjects(*object, &objects);
+   if (rcc == RCC_INCOMPATIBLE_OPERATION)
+   {
+      context->setErrorResponse("Object is not a BACnet device");
+      return 400;
+   }
+   if (rcc != RCC_SUCCESS)
+   {
+      context->setErrorResponse("Cannot read objects of BACnet device");
+      return 502;
+   }
+
+   json_t *list = json_array();
+   for(int i = 0; i < objects.size(); i++)
+   {
+      BACnetObjectInfo *o = objects.get(i);
+      json_t *json = json_object();
+      json_object_set_new(json, "reference", json_string_t(o->id.toString()));
+      json_object_set_new(json, "type", json_integer(o->id.type));
+      const wchar_t *typeName = BACnetObjectTypeName(o->id.type);
+      json_object_set_new(json, "typeName", (typeName != nullptr) ? json_string_t(typeName) : json_null());
+      json_object_set_new(json, "instance", json_integer(o->id.instance));
+      json_object_set_new(json, "name", json_string_t(o->name));
+      json_object_set_new(json, "description", json_string_t(o->description));
+      json_object_set_new(json, "units", (o->units >= 0) ? json_integer(o->units) : json_null());
+      const wchar_t *unitsName = (o->units >= 0) ? BACnetEngineeringUnitsName(o->units) : nullptr;
+      json_object_set_new(json, "unitsName", (unitsName != nullptr) ? json_string_t(unitsName) : json_null());
+      json_object_set_new(json, "presentValue", json_string_t(o->presentValue));
+      json_object_set_new(json, "dataType", json_string_w(CodeToText(GetBACnetObjectDataType(o->id.type), g_dciDataTypeNames, L"string")));
+      json_array_append_new(list, json);
+   }
+
+   json_t *response = json_object();
+   json_object_set_new(response, "objects", list);
+   context->setResponseData(response);
+   json_decref(response);
+   return 200;
 }
 
 /**
