@@ -976,7 +976,7 @@ Considered and rejected or deferred:
 |---|---|
 | Server-side in-memory ring buffer for zero-setup point history | Rejected — new server state that only yields short history; ntopng timeseries cover the zero-setup case |
 | Automatic per-host DCIs (instance discovery over host × application) | Rejected — thousands of DCIs of mostly no interest; per-node DCIs stay opt-in (§6.4) |
-| Point-level conversation map (all host pairs seen at one point) | Deferred — needs an interface-level host-pair endpoint; calling `Peers` once per host is O(hosts). Not validated in ntopng Community |
+| Point-level conversation map (all host pairs seen at one point) | Deferred here, designed in §18 (conversation circle) on top of the active flow list |
 | Conversations laid over the L2/IP topology | Rejected — needs host-to-host path resolution through the topology, fragile, and interface counters already show physical link load |
 | Top application as conversation edge label | Deferred — `aggregated_live_flows.lua` does not return the application per peer |
 
@@ -1198,3 +1198,125 @@ menu and position-keeping refresh). The web console was compiled, not run.
   find handling in `ExtendedGraphViewer`) now checks the type.
 - **Node tab stat line** shows throughput, bytes in/out, flows, retransmits and alerts
   (packets were dropped from the line; they remain DCI metrics).
+- **Card layout:** both traffic views place their parts on dashboard-style cards
+  (`Section`) with dashboard spacing (8 px margin and gaps, sashes between cards kept);
+  current values are a row of small cards (`TrafficStatTiles`).
+
+## 18. Conversation Circle
+
+**Status:** design agreed 2026-12-21, not implemented. Tracked in #4319.
+
+### 18.1 Goal
+
+An overview of who talks to whom at one observation point: hosts on a ring, one line per
+host pair, line width by volume, line colour by application. It complements the
+conversation map of §17.5, which is centred on one node and grows by expansion; the
+circle shows the whole point at once. Data is live flows only, like the rest of the
+traffic views — no flow history (that needs ntopng Pro with ClickHouse, out of scope).
+
+### 18.2 Data source (validated)
+
+Checked against the dev ntopng 7.1 Community (2026-12-21):
+
+| Endpoint | Result |
+|---|---|
+| `get/flow/aggregated_live_flows.lua?aggregation_criteria=client_server` (no host) | `rc 0`, always empty in Community |
+| `get/flow/aggregated_live_flows.lua?aggregation_criteria=app_client_server` | totals per application, client and server fields left out |
+| `get/flow/active.lua?ifid=&perPage=&currentPage=&sortColumn=&sortOrder=` | works: `totalRows`, paged `data[]` with `client{ip,name,port}`, `server{...}`, `bytes`, `thpt.bps`, `protocol.l7`, `vlan`; 42 flows in 0.22 s |
+| `get/flow/active_list.lua` | works, larger rows (also `bytes.cli_bytes`/`srv_bytes`, `client.localhost`, `application.name`) |
+
+The connector builds host pairs itself from the active flow list. The implementation
+picks whichever of the two flow endpoints gives per-direction bytes and the local flag
+with the least data (`active_list.lua` has both; `active.lua` would need the local flag
+from the cached host data) and records the choice in §18.7.
+
+### 18.3 Connector table `Conversations(N)`
+
+New point table metric, `N` = number of pairs returned (default 1000 when called as
+`Conversations`).
+
+- Reads the active flow list sorted by bytes, at most 5000 flows (10 pages of 500). A
+  page that fails after the first one ends the read: the table is built from the pages
+  already read and a debug message is logged; failure of the first page is an error.
+- Merges flows into pairs. The pair key is the two host keys (`ip@vlan`) in fixed
+  (lexical) order, so the flows of a conversation in both directions become one row.
+- Per pair: bytes in each direction, flow count, sum of current throughput, and bytes per
+  application; the application with the most bytes becomes `APPLICATION`.
+- Returns the top `N` pairs by total bytes.
+
+| Column | Content |
+|---|---|
+| `HOST_A_KEY`, `HOST_A_IP`, `HOST_A_NAME`, `HOST_A_LOCAL` | first host of the pair (key, IP, ntopng label, local host flag) |
+| `HOST_B_KEY`, `HOST_B_IP`, `HOST_B_NAME`, `HOST_B_LOCAL` | second host |
+| `BYTES_A_TO_B`, `BYTES_B_TO_A` | bytes per direction over the lifetime of the active flows |
+| `FLOWS` | number of active flows of the pair |
+| `THROUGHPUT` | current throughput, bits per second |
+| `APPLICATION` | dominant application (by bytes) |
+
+New capability `TRAFFIC_CAPABILITY_POINT_CONVERSATIONS` (`0x00000100`, Java
+`CAP_POINT_CONVERSATIONS`), set when the probe of the flow list endpoint succeeds, like
+the other point capabilities. The connector interface does not change: the table goes
+through `GetPointTable`, and the console reads it with the existing point table query.
+Cost: up to 10 REST calls per read, only while a view is open (30 s refresh); no server
+cache.
+
+### 18.4 Core: annotation of both pair ends
+
+`AnnotateTrafficTable` (§17.10) gets a second form of the column convention: besides
+`HOST_KEY` / `PEER_KEY` → `NODE_ID` / `NODE`, the columns `HOST_A_KEY` and `HOST_B_KEY`
+get `HOST_A_NODE_ID` / `HOST_A_NODE` and `HOST_B_NODE_ID` / `HOST_B_NODE`. Same lookup
+in `observation_point_hosts` of the point and the same per-user access filter.
+
+### 18.5 Console view
+
+- **Placement:** new tab "Conversations" on the observation point, shown when the
+  observer has `CAP_POINT_CONVERSATIONS`. Refresh every 30 s (`ViewRefreshController`).
+- **Widget:** `TrafficConversationCircle`, a `Canvas` with its own painting — works in SWT
+  and RWT; no GEF/zest (hundreds of edges).
+- **Host selection:** the view requests `Conversations(5 × N)` (at most 2500), sums bytes
+  per host over the returned pairs, keeps the top N hosts that are not hidden and draws
+  only pairs with both ends kept. N from a toolbar selector (50 / 100 / 200 / 500,
+  default 100), saved in the view state.
+- **Placement on the ring:** local hosts on the left half, remote hosts on the right
+  half, each half sorted by IP so that subnets stay together. Hosts are spaced evenly in
+  height (x from the circle), which keeps label spacing even. Labels are horizontal,
+  outside the ring (right-aligned on the left half, left-aligned on the right half) —
+  RWT has no GC transforms, so no rotated text. When the half has more hosts than lines
+  of text fit, only the busiest hosts get a label; the others are labelled on hover.
+- **Lines:** quadratic curve bent towards the centre (`Path`; straight lines if `Path`
+  does not work in RWT — checked first). Width 1–8 px, logarithmic scale of total
+  bytes, as in §17.5. Colour by `APPLICATION`: the 8 applications with the most bytes on
+  the circle get palette colours, the rest grey; legend under the circle.
+- **Interaction:**
+  - Hover on a host: its lines highlighted, others dimmed; tooltip with name, IP,
+    matched node, number of peers, bytes sent and received.
+  - Hover on a line: tooltip with both directions, flows, throughput, application.
+  - Click on a host locks the highlight, click on empty space releases it; the lock
+    survives refresh while the host is still shown.
+  - Double-click on a host matched to a node opens the node.
+  - Context menu: Hide host, Open node, Traffic conversations (§17.5 map for the node),
+    Show all hidden hosts. Hidden hosts last for the life of the view (not saved).
+- **Status line:** "Showing 100 of 1234 hosts (87% of traffic), 3 hidden". The share is
+  relative to the returned pairs, not to all interface traffic; its tooltip says so.
+- **Empty and error states:** no capability — no tab; connector error or analyzer
+  unreachable — message on the canvas as in `TrafficQueryTable`, next refresh retries;
+  no flows — "No active conversations".
+- **Edge cases:** pairs with `0.0.0.0`, broadcast or multicast hosts (DHCP, mDNS) are
+  drawn like any other (on the dev point the DHCP broadcast pair is the largest one —
+  the case for "Hide host"). IPv6 hosts the same way; VLAN is part of the host key.
+
+### 18.6 Other layers and testing
+
+- **NXSL, WebAPI, AI tools:** nothing new. An AI tool over `Conversations(N)` can follow
+  if needed.
+- **Docs:** admin guide §8 (new view), metric catalog entry.
+- **Testing:** connector live against the dev ntopng (`Conversations(5)` and the full
+  table, merge of both directions, node annotation of both ends, capability bit);
+  console on Xvfb (hover, lock, hide, double-click, top N selector, state kept over
+  refresh); web console compiled and `Path` drawing checked in RWT. The dev point has
+  about 14 hosts, so the 500-host case and label thinning are tested by feeding a
+  synthetic table to the widget in a small harness.
+
+### 18.7 Implementation notes
+
+(filled in during implementation)
