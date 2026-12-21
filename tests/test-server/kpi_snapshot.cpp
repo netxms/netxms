@@ -32,6 +32,24 @@
 #include <cmath>
 
 /**
+ * Run server console command and return its output
+ */
+static String RunConsoleCommand(const wchar_t *command)
+{
+   StringBufferConsole console;
+   ProcessConsoleCommand(command, &console);
+   return String(console.getOutput());
+}
+
+/**
+ * Check that output of console command contains given text
+ */
+static bool OutputContains(const wchar_t *command, const wchar_t *text)
+{
+   return wcsstr(RunConsoleCommand(command), text) != nullptr;
+}
+
+/**
  * Get first field of first row of query result as number
  */
 static int QueryNumber(const wchar_t *query)
@@ -380,6 +398,29 @@ void TestKpiSnapshots()
    AssertNotNull(map);
    AssertEquals(static_cast<int>(json_array_size(json_object_get(map, "ledger"))), 0);
    json_decref(map);
+   EndTest();
+
+   StartTest(L"KPI snapshots - console lists filtered by year");
+   wchar_t command[128];
+   nx_swprintf(command, 128, L"kpi snapshot list %u 2024", facilityId);
+   AssertTrue(OutputContains(command, L"for year 2024"));
+   AssertFalse(OutputContains(command, L"No snapshots"));
+   nx_swprintf(command, 128, L"kpi snapshot list %u 2023", facilityId);
+   AssertTrue(OutputContains(command, L"No snapshots"));
+   nx_swprintf(command, 128, L"kpi snapshot list %u", facilityId);
+   AssertFalse(OutputContains(command, L"No snapshots"));
+   nx_swprintf(command, 128, L"kpi snapshot list %u 24", facilityId);
+   AssertTrue(OutputContains(command, L"Invalid or missing reporting year"));
+
+   nx_swprintf(command, 128, L"kpi ledger list %u 2024", facilityId);
+   AssertTrue(OutputContains(command, L"entries covering days of year 2024"));
+   AssertFalse(OutputContains(command, L"No ledger entries"));
+   nx_swprintf(command, 128, L"kpi ledger list %u 2025", facilityId);
+   AssertTrue(OutputContains(command, L"No ledger entries"));
+   nx_swprintf(command, 128, L"kpi ledger list %u", facilityId);
+   AssertFalse(OutputContains(command, L"No ledger entries"));
+   nx_swprintf(command, 128, L"kpi ledger list %u x", facilityId);
+   AssertTrue(OutputContains(command, L"Invalid or missing reporting year"));
    EndTest();
 
    StartTest(L"KPI snapshots - changes after freeze");

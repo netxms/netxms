@@ -22,6 +22,7 @@
 
 #include "nxcore.h"
 #include <cmath>
+#include <algorithm>
 
 /**
  * Find facility by ID or name given as console command argument. Reports error to console if facility cannot be found.
@@ -1098,13 +1099,47 @@ static void DeriveWindow(ServerConsole *console, const wchar_t *args)
 }
 
 /**
- * Show energy attribute ledger of facility: kpi ledger list <facility>
+ * Parse reporting year. Reports error to console and returns false if year is missing or not valid.
+ */
+static bool ParseReportingYear(ServerConsole *console, const wchar_t *text, int32_t *year)
+{
+   wchar_t *eptr;
+   *year = wcstol(text, &eptr, 10);
+   if ((text[0] == 0) || (*eptr != 0) || (*year < 1900) || (*year > 9999))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing reporting year\n\n");
+      return false;
+   }
+   return true;
+}
+
+/**
+ * Read facility and optional reporting year from command arguments: <facility> [<year>]. Year is 0 if not given.
+ * Reports errors to console. Returns null facility on error.
+ */
+static shared_ptr<Facility> ParseFacilityAndOptionalYear(ServerConsole *console, const wchar_t *args, int32_t *year)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return facility;
+
+   ExtractWord(args, buffer);
+   *year = 0;
+   if ((buffer[0] != 0) && !ParseReportingYear(console, buffer, year))
+      return shared_ptr<Facility>();
+   return facility;
+}
+
+/**
+ * Show energy attribute ledger of facility, superseded entries included: kpi ledger list <facility> [<year>]
+ * If year is given, only entries with covered period that overlaps that year are shown.
  */
 static void ShowLedger(ServerConsole *console, const wchar_t *args)
 {
-   wchar_t buffer[256];
-   ExtractWord(args, buffer);
-   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   int32_t year;
+   shared_ptr<Facility> facility = ParseFacilityAndOptionalYear(console, args, &year);
    if (facility == nullptr)
       return;
 
@@ -1115,7 +1150,16 @@ static void ShowLedger(ServerConsole *console, const wchar_t *args)
       return;
    }
 
-   ConsolePrintf(console, L"Energy attribute ledger of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   if (year != 0)
+   {
+      entries.erase(std::remove_if(entries.begin(), entries.end(),
+         [year] (const LedgerEntry& e) { return (e.periodFrom > year * 10000 + 1231) || (e.periodTo < year * 10000 + 101); }), entries.end());
+      ConsolePrintf(console, L"Energy attribute ledger of facility %s [%u], entries covering days of year %d\n\n", facility->getName(), facility->getId(), year);
+   }
+   else
+   {
+      ConsolePrintf(console, L"Energy attribute ledger of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   }
    if (entries.empty())
    {
       ConsoleWrite(console, L"No ledger entries\n\n");
@@ -1320,15 +1364,8 @@ static const wchar_t *ParseFacilityAndYear(ServerConsole *console, const wchar_t
    if (*facility == nullptr)
       return nullptr;
 
-   wchar_t *eptr;
    args = ExtractWord(args, buffer);
-   *year = wcstol(buffer, &eptr, 10);
-   if ((buffer[0] == 0) || (*eptr != 0) || (*year < 1900) || (*year > 9999))
-   {
-      ConsoleWrite(console, L"ERROR: Invalid or missing reporting year\n\n");
-      return nullptr;
-   }
-   return args;
+   return ParseReportingYear(console, buffer, year) ? args : nullptr;
 }
 
 /**
@@ -1405,13 +1442,12 @@ static void ShowLedgerQualification(ServerConsole *console, const wchar_t *args)
 }
 
 /**
- * Show annual snapshots of facility: kpi snapshot list <facility>
+ * Show annual snapshots of facility, all versions: kpi snapshot list <facility> [<year>]
  */
 static void ShowSnapshots(ServerConsole *console, const wchar_t *args)
 {
-   wchar_t buffer[256];
-   ExtractWord(args, buffer);
-   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   int32_t year;
+   shared_ptr<Facility> facility = ParseFacilityAndOptionalYear(console, args, &year);
    if (facility == nullptr)
       return;
 
@@ -1422,7 +1458,15 @@ static void ShowSnapshots(ServerConsole *console, const wchar_t *args)
       return;
    }
 
-   ConsolePrintf(console, L"Annual snapshots of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   if (year != 0)
+   {
+      snapshots.erase(std::remove_if(snapshots.begin(), snapshots.end(), [year] (const KpiSnapshotInfo& s) { return s.reportingYear != year; }), snapshots.end());
+      ConsolePrintf(console, L"Annual snapshots of facility %s [%u] for year %d\n\n", facility->getName(), facility->getId(), year);
+   }
+   else
+   {
+      ConsolePrintf(console, L"Annual snapshots of facility %s [%u]\n\n", facility->getName(), facility->getId());
+   }
    if (snapshots.empty())
    {
       ConsoleWrite(console, L"No snapshots\n\n");
@@ -1681,7 +1725,7 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   derive <facility> <from-day> <to-day> [<set-id>]\n"
          L"   diagnostics <facility> <day>\n"
          L"   gapmap <facility> [<from-day> [<to-day>]]\n"
-         L"   ledger list <facility>\n"
+         L"   ledger list <facility> [<year>]\n"
          L"   ledger add <facility> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] \"<justification>\"\n"
          L"   ledger supersede <id> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [ref=<reference>] \"<justification>\"\n"
          L"   ledger qualify <facility> <year> [<set-id>]\n"
@@ -1695,7 +1739,7 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   recompute <facility> <from-day> <to-day> \"<reason>\"\n"
          L"   records <facility> [<from-day> [<to-day>]]\n"
          L"   resync-dci <facility>\n"
-         L"   snapshot list <facility>\n"
+         L"   snapshot list <facility> [<year>]\n"
          L"   snapshot show <id>\n"
          L"   snapshot freeze <facility> <year> [\"<reason>\"]\n"
          L"   status [<facility>]\n\n");
