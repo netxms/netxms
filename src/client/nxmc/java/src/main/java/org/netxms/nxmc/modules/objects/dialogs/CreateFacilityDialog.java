@@ -18,6 +18,9 @@
  */
 package org.netxms.nxmc.modules.objects.dialogs;
 
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
@@ -25,6 +28,11 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
+import org.netxms.client.NXCSession;
+import org.netxms.client.kpi.KpiCatalog;
+import org.netxms.nxmc.Registry;
+import org.netxms.nxmc.base.jobs.Job;
+import org.netxms.nxmc.base.widgets.LabeledCombo;
 import org.netxms.nxmc.base.widgets.LabeledSpinner;
 import org.netxms.nxmc.base.widgets.LabeledText;
 import org.netxms.nxmc.localization.LocalizationHelper;
@@ -42,7 +50,8 @@ public class CreateFacilityDialog extends Dialog
    private LabeledText nameField;
    private LabeledText aliasField;
    private LabeledSpinner settlementLagField;
-   private LabeledText providerIdField;
+   private LabeledCombo providerSelector;
+   private List<String> providerIds = new ArrayList<>(); // provider ID of each selector entry; empty string disables the engine
 
    private String name;
    private String alias;
@@ -106,15 +115,50 @@ public class CreateFacilityDialog extends Dialog
       gd.horizontalAlignment = SWT.FILL;
       settlementLagField.setLayoutData(gd);
 
-      providerIdField = new LabeledText(dialogArea, SWT.NONE);
-      providerIdField.setLabel(i18n.tr("Computation provider (empty to disable KPI engine)"));
-      providerIdField.getTextControl().setTextLimit(63);
+      providerSelector = new LabeledCombo(dialogArea, SWT.NONE);
+      providerSelector.setLabel(i18n.tr("Computation provider"));
       gd = new GridData();
       gd.horizontalAlignment = SWT.FILL;
       gd.grabExcessHorizontalSpace = true;
-      providerIdField.setLayoutData(gd);
+      providerSelector.setLayoutData(gd);
+      providerIds.add("");
+      providerSelector.add(i18n.tr("None (KPI engine disabled)"));
+      providerSelector.select(0);
+      loadProviders();
 
       return dialogArea;
+   }
+
+   /**
+    * Load registered computation providers from server and add them to provider selector.
+    */
+   private void loadProviders()
+   {
+      final NXCSession session = Registry.getSession();
+      Job job = new Job(i18n.tr("Loading KPI catalog"), null) {
+         @Override
+         protected void run(IProgressMonitor monitor) throws Exception
+         {
+            final KpiCatalog catalog = session.getKpiCatalog();
+            runInUIThread(() -> {
+               if (providerSelector.isDisposed())
+                  return;
+               for(KpiCatalog.Provider p : catalog.getProviders())
+               {
+                  providerIds.add(p.getId());
+                  providerSelector.add(p.getDisplayName() + " (" + p.getId() + " " + p.getVersion() + ")");
+               }
+            });
+         }
+
+         @Override
+         protected String getErrorMessage()
+         {
+            return i18n.tr("Cannot load KPI catalog");
+         }
+      };
+      job.setUser(false);
+      job.start();
    }
 
    /**
@@ -126,7 +170,7 @@ public class CreateFacilityDialog extends Dialog
       name = nameField.getText().trim();
       alias = aliasField.getText().trim();
       settlementLag = settlementLagField.getSelection();
-      providerId = providerIdField.getText().trim();
+      providerId = providerIds.get(Math.max(providerSelector.getSelectionIndex(), 0));
       if (name.isEmpty())
       {
          MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Please provide non-empty object name"));
@@ -160,7 +204,7 @@ public class CreateFacilityDialog extends Dialog
    }
 
    /**
-    * @return the computation provider ID
+    * @return the computation provider ID (empty string if KPI engine is disabled)
     */
    public String getProviderId()
    {
