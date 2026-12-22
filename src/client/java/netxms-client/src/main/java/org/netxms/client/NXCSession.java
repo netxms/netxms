@@ -10080,6 +10080,11 @@ public class NXCSession
 
    /**
     * Save rules of one event processing policy chain with optimistic concurrency control. The chain must be loaded.
+    * <p>
+    * Rule GUID is unique within the policy. If a new rule of the chain (version 0) has the GUID of a rule in another chain (rule
+    * moved with {@link EventProcessingPolicyChain#moveRule}), the server removes that rule from the other chain within the same
+    * save. This requires edit access to the other chain, and is reported as a conflict if the rule was changed there after it
+    * was loaded.
     *
     * @param chain chain to save
     * @return Save result indicating success or conflicts
@@ -10158,6 +10163,7 @@ public class NXCSession
             Integer serverVersion = ruleVersions.get(rule.getGuid());
             if (serverVersion != null)
                rule.setVersion(serverVersion);
+            rule.setBaseVersion(0);
             rule.clearModified();
          }
          return EPPSaveResult.success(newVersion);

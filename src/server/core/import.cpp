@@ -970,9 +970,7 @@ static uint32_t ImportJsonRules(json_t *rules, json_t *root, uint32_t flags, Imp
          }
       }
 
-      uint32_t chainId = newRule->getChainId();
-      if (epp->importRule(newRule, overwrite, ruleOrdering))
-         changedChains.insert(chainId);
+      epp->importRule(newRule, overwrite, ruleOrdering, &changedChains);
    }
 
    // Clean up rule ordering

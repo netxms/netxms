@@ -19,6 +19,7 @@
 package org.netxms.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +39,8 @@ import org.netxms.client.SessionNotification;
 import org.netxms.client.constants.RCC;
 import org.netxms.client.events.Alarm;
 import org.netxms.client.events.EPPChainCaller;
+import org.netxms.client.events.EPPConflict;
+import org.netxms.client.events.EPPSaveResult;
 import org.netxms.client.events.EventProcessingPolicy;
 import org.netxms.client.events.EventProcessingPolicyChain;
 import org.netxms.client.events.EventProcessingPolicyRule;
@@ -570,6 +573,172 @@ public class EppChainTest extends AbstractSessionTest
 
       assertEquals(Arrays.asList(guid, concurrentRule.getGuid()), ruleGuids(session, idA));
       assertTrue(ruleGuids(session, idB).isEmpty());
+   }
+
+   /**
+    * Saving only the target chain completes the move: the rule is removed from the source chain by the same save, so it never
+    * exists in two chains, whatever happens to the unsaved changes of the source chain.
+    */
+   @Test
+   public void testMoveRuleSaveTargetOnly() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+      final List<SessionNotification> notifications = new ArrayList<>();
+      session.addListener(new SessionListener() {
+         @Override
+         public void notificationHandler(SessionNotification n)
+         {
+            synchronized(notifications)
+            {
+               notifications.add(n);
+            }
+         }
+      });
+
+      int idA = createSavedChain(session, "EppChainTest-MoveTargetA", "target r1", "target r2").getId();
+      int idB = createSavedChain(session, "EppChainTest-MoveTargetB").getId();
+
+      EventProcessingPolicyChain a = session.getEventProcessingPolicyChain(idA);
+      EventProcessingPolicyChain b = session.getEventProcessingPolicyChain(idB);
+      EventProcessingPolicyRule rule = a.getRules().get(0);
+      UUID guid = rule.getGuid();
+      UUID remainingGuid = a.getRules().get(1).getGuid();
+      int versionA = a.getVersion();
+
+      synchronized(notifications)
+      {
+         notifications.clear();
+      }
+      a.moveRule(rule, b);
+      saveChains(session, b);
+
+      assertEquals(Arrays.asList(remainingGuid), ruleGuids(session, idA));
+      assertEquals(Arrays.asList(guid), ruleGuids(session, idB));
+      assertTrue(session.getEventProcessingPolicyChain(idA).getVersion() > versionA);
+      waitForNotification(notifications, SessionNotification.EPP_RULES_CHANGED, idA);
+      waitForNotification(notifications, SessionNotification.EPP_RULES_CHANGED, idB);
+
+      // Unsaved changes of the source chain are still accepted (merged with the version changed by the move)
+      a.getRules().get(0).setComments("EppChainTest target r2 changed");
+      saveChains(session, a);
+      assertEquals(Arrays.asList(remainingGuid), ruleGuids(session, idA));
+      assertEquals("EppChainTest target r2 changed", session.getEventProcessingPolicyChain(idA).getRules().get(0).getComments());
+      assertEquals(Arrays.asList(guid), ruleGuids(session, idB));
+   }
+
+   /**
+    * Source chain saved first: the rule is deleted there, then arrives in the target chain as a new rule.
+    */
+   @Test
+   public void testMoveRuleSaveSourceFirst() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+
+      int idA = createSavedChain(session, "EppChainTest-MoveSourceA", "source r1").getId();
+      int idB = createSavedChain(session, "EppChainTest-MoveSourceB").getId();
+
+      EventProcessingPolicyChain a = session.getEventProcessingPolicyChain(idA);
+      EventProcessingPolicyChain b = session.getEventProcessingPolicyChain(idB);
+      EventProcessingPolicyRule rule = a.getRules().get(0);
+      UUID guid = rule.getGuid();
+      a.moveRule(rule, b);
+      saveChains(session, a, b);
+
+      assertTrue(ruleGuids(session, idA).isEmpty());
+      assertEquals(Arrays.asList(guid), ruleGuids(session, idB));
+   }
+
+   /**
+    * A rule changed in its chain by another session after it was loaded cannot be moved out of that chain: saving the target
+    * chain reports a conflict and changes nothing.
+    */
+   @Test
+   public void testMoveRuleChangedInSourceChain() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+
+      int idA = createSavedChain(session, "EppChainTest-MoveConflictA", "conflict r1").getId();
+      int idB = createSavedChain(session, "EppChainTest-MoveConflictB").getId();
+
+      EventProcessingPolicyChain a = session.getEventProcessingPolicyChain(idA);
+      EventProcessingPolicyChain b = session.getEventProcessingPolicyChain(idB);
+      EventProcessingPolicyRule rule = a.getRules().get(0);
+      UUID guid = rule.getGuid();
+
+      EventProcessingPolicyChain concurrentA = session.getEventProcessingPolicyChain(idA);
+      concurrentA.getRules().get(0).setComments("EppChainTest conflict r1 changed");
+      saveChains(session, concurrentA);
+
+      a.moveRule(rule, b);
+      EPPSaveResult result = session.saveEventProcessingPolicy(b);
+      assertFalse(result.isSuccess());
+      assertEquals(1, result.getConflicts().size());
+      assertEquals(EPPConflict.Type.MODIFY, result.getConflicts().get(0).getType());
+      assertEquals(guid, result.getConflicts().get(0).getRuleGuid());
+
+      assertEquals(Arrays.asList(guid), ruleGuids(session, idA));
+      assertEquals("EppChainTest conflict r1 changed", session.getEventProcessingPolicyChain(idA).getRules().get(0).getComments());
+      assertTrue(ruleGuids(session, idB).isEmpty());
+   }
+
+   /**
+    * A rule moved to another chain and saved there can be moved back.
+    */
+   @Test
+   public void testMoveRuleBackAfterSave() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+
+      int idA = createSavedChain(session, "EppChainTest-MoveReturnA", "return r1").getId();
+      int idB = createSavedChain(session, "EppChainTest-MoveReturnB").getId();
+
+      EventProcessingPolicyChain a = session.getEventProcessingPolicyChain(idA);
+      EventProcessingPolicyChain b = session.getEventProcessingPolicyChain(idB);
+      EventProcessingPolicyRule rule = a.getRules().get(0);
+      UUID guid = rule.getGuid();
+
+      a.moveRule(rule, b);
+      saveChains(session, b);
+      assertTrue(ruleGuids(session, idA).isEmpty());
+
+      b.moveRule(rule, a);
+      saveChains(session, a);
+      assertEquals(Arrays.asList(guid), ruleGuids(session, idA));
+      assertTrue(ruleGuids(session, idB).isEmpty());
+
+      saveChains(session, b);
+      assertEquals(Arrays.asList(guid), ruleGuids(session, idA));
+      assertTrue(ruleGuids(session, idB).isEmpty());
+   }
+
+   /**
+    * A session that loaded a chain before a rule was moved out of it does not bring the rule back by saving its own copy of
+    * the chain.
+    */
+   @Test
+   public void testMovedRuleInStaleCopyOfSourceChain() throws Exception
+   {
+      final NXCSession session = connectAndLogin();
+
+      int idA = createSavedChain(session, "EppChainTest-MoveStaleA", "stale r1", "stale r2").getId();
+      int idB = createSavedChain(session, "EppChainTest-MoveStaleB").getId();
+
+      EventProcessingPolicyChain staleA = session.getEventProcessingPolicyChain(idA);
+
+      EventProcessingPolicyChain a = session.getEventProcessingPolicyChain(idA);
+      EventProcessingPolicyChain b = session.getEventProcessingPolicyChain(idB);
+      EventProcessingPolicyRule rule = a.getRules().get(0);
+      UUID guid = rule.getGuid();
+      UUID remainingGuid = a.getRules().get(1).getGuid();
+      a.moveRule(rule, b);
+      saveChains(session, b, a);
+
+      staleA.getRules().get(1).setComments("EppChainTest stale r2 changed");
+      saveChains(session, staleA);
+
+      assertEquals(Arrays.asList(remainingGuid), ruleGuids(session, idA));
+      assertEquals("EppChainTest stale r2 changed", session.getEventProcessingPolicyChain(idA).getRules().get(0).getComments());
+      assertEquals(Arrays.asList(guid), ruleGuids(session, idB));
    }
 
    /**

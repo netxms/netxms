@@ -756,10 +756,7 @@ static bool EppSelectChainRules(json_t *snapshot, const char *chainRef, const uu
  */
 static uint32_t EppSavePolicy(uint32_t userId, uint32_t chainId, const SharedObjectArray<EPRule>& rules, uint32_t expectedVersion, uint32_t *newVersion)
 {
-   uuid userGuid = GetUserGuidById(userId);
-   wchar_t userName[MAX_USER_NAME];
-   ResolveUserId(userId, userName, true);
-   return GetEventProcessingPolicy()->replaceAllRules(chainId, rules, true, expectedVersion, userGuid, userName, newVersion);
+   return GetEventProcessingPolicy()->replaceAllRules(chainId, rules, true, expectedVersion, userId, newVersion, nullptr);
 }
 
 /**

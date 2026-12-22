@@ -7045,10 +7045,6 @@ void ClientSession::finishEPPSave(uint32_t requestId)
 {
    NXCPMessage response(CMD_REQUEST_COMPLETED, requestId);
 
-   uuid userGuid = GetUserGuidById(m_userId);
-   wchar_t userName[MAX_USER_NAME];
-   ResolveUserId(m_userId, userName, true);
-
    EventProcessingPolicy *epp = GetEventProcessingPolicy();
    json_t *oldVersion = epp->toJson();
 
@@ -7079,7 +7075,9 @@ void ClientSession::finishEPPSave(uint32_t requestId)
    if (rcc == RCC_SUCCESS)
    {
       rcc = epp->saveWithMerge(m_eppChainId, m_eppBaseVersion, m_eppRuleList,
-         m_eppDeletedRuleCount, m_eppDeletedRules, userGuid, userName, &conflicts, &newVersion);
+         m_eppDeletedRuleCount, m_eppDeletedRules, m_userId, &conflicts, &newVersion);
+      if (rcc == RCC_ACCESS_DENIED)
+         writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on moving event processing policy rule from another chain to chain [%u]", m_eppChainId);
    }
 
    response.setField(VID_RCC, rcc);

@@ -301,8 +301,10 @@ public class EventProcessingPolicyChain
 
    /**
     * Move rule from this chain to the end of the target chain, keeping its GUID. The rule arrives in the target chain as a new
-    * rule (version 0), so that merge on save inserts it even if the target chain was changed by another session. A rule moved
-    * back to a chain it was deleted from since the last save gets its recorded version back instead.
+    * rule (version 0), so that merge on save inserts it even if the target chain was changed by another session. If the rule is
+    * saved in this chain, its version is kept as base version: when the target chain is saved, server removes the rule from
+    * this chain, unless it was changed there by another session. A rule not saved in this chain that goes back to a chain it
+    * was deleted from since the last save gets its recorded version back instead.
     *
     * @param rule rule to move
     * @param target target chain
@@ -311,18 +313,26 @@ public class EventProcessingPolicyChain
    {
       deleteRule(rule);
 
-      int version = 0;
+      DeletedRuleInfo deleted = null;
       for(int i = 0; i < target.deletedRules.size(); i++)
       {
-         DeletedRuleInfo d = target.deletedRules.get(i);
-         if (d.getGuid().equals(rule.getGuid()))
+         if (target.deletedRules.get(i).getGuid().equals(rule.getGuid()))
          {
-            version = d.getVersion();
-            target.deletedRules.remove(i);
+            deleted = target.deletedRules.remove(i);
             break;
          }
       }
-      rule.setVersion(version);
+
+      if (rule.getVersion() != 0)
+      {
+         rule.setBaseVersion(rule.getVersion());
+         rule.setVersion(0);
+      }
+      else if (deleted != null)
+      {
+         rule.setVersion(deleted.getVersion());
+         rule.setBaseVersion(0);
+      }
       rule.setModified(true);
       rule.setChainId(target.getId());
       target.rules.add(rule);

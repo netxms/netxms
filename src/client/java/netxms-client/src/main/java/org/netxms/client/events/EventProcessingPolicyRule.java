@@ -108,6 +108,7 @@ public class EventProcessingPolicyRule
 
    // Optimistic concurrency control fields
    private int version;
+   private int baseVersion;
    private boolean modified;
    private UUID modifiedByGuid;
    private String modifiedByName;
@@ -157,6 +158,7 @@ public class EventProcessingPolicyRule
 
       // New rules are inherently modified
       version = 0;
+      baseVersion = 0;
       modified = true;
       modifiedByGuid = null;
       modifiedByName = null;
@@ -213,6 +215,7 @@ public class EventProcessingPolicyRule
 
       // Copy is essentially a new rule (has new GUID)
       version = 0;
+      baseVersion = 0;
       modified = true;
       modifiedByGuid = null;
       modifiedByName = null;
@@ -287,6 +290,7 @@ public class EventProcessingPolicyRule
 
       // Read version tracking fields
       version = msg.getFieldAsInt32(NXCPCodes.VID_RULE_VERSION);
+      baseVersion = 0;
       modified = false; // Fresh from server
       modifiedByGuid = msg.getFieldAsUUID(NXCPCodes.VID_MODIFIED_BY_GUID);
       modifiedByName = msg.getFieldAsString(NXCPCodes.VID_MODIFIED_BY_NAME);
@@ -358,6 +362,7 @@ public class EventProcessingPolicyRule
 
       // Send version tracking info
       msg.setFieldInt32(NXCPCodes.VID_RULE_VERSION, version);
+      msg.setFieldInt32(NXCPCodes.VID_BASE_VERSION, baseVersion);
       msg.setField(NXCPCodes.VID_RULE_MODIFIED, modified);
    }
 
@@ -1113,6 +1118,27 @@ public class EventProcessingPolicyRule
    public void setVersion(int version)
    {
       this.version = version;
+   }
+
+   /**
+    * Get version this rule had in the chain it was moved from. Server uses it to detect that the rule was changed in that
+    * chain by another session.
+    *
+    * @return version of the rule in the chain it was moved from, or 0 if the rule was not moved or was not saved in that chain
+    */
+   public int getBaseVersion()
+   {
+      return baseVersion;
+   }
+
+   /**
+    * Set version this rule had in the chain it was moved from.
+    *
+    * @param baseVersion version of the rule in the chain it was moved from (0 if not known)
+    */
+   public void setBaseVersion(int baseVersion)
+   {
+      this.baseVersion = baseVersion;
    }
 
    /**

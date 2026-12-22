@@ -241,6 +241,34 @@ public class EppChainExportImportTest extends AbstractSessionTest
    }
 
    /**
+    * A rule that was moved to another chain after export is not duplicated by import: without the replace flag it stays
+    * where it is, with it the rule goes back to the chain set in the file.
+    */
+   @Test
+   public void testImportRuleMovedToAnotherChain() throws Exception
+   {
+      JsonObject root = export();
+
+      EventProcessingPolicyChain source = session.getEventProcessingPolicyChain(called.getId());
+      EventProcessingPolicyChain target = session.getEventProcessingPolicyChain(caller.getId());
+      source.moveRule(findRule(source, calledRuleGuid), target);
+      assertTrue(session.saveEventProcessingPolicy(target).isSuccess());
+      assertTrue(session.getEventProcessingPolicyChain(called.getId()).getRules().isEmpty());
+
+      session.importConfiguration(root.toString(), 0);
+      assertTrue(session.getEventProcessingPolicyChain(called.getId()).getRules().isEmpty());
+      assertNotNull(findRule(session.getEventProcessingPolicyChain(caller.getId()), calledRuleGuid));
+
+      session.importConfiguration(root.toString(), NXCSession.CFG_IMPORT_REPLACE_EPP_RULES);
+      EventProcessingPolicyChain c = session.getEventProcessingPolicyChain(called.getId());
+      assertEquals(1, c.getRules().size());
+      assertNotNull(findRule(c, calledRuleGuid));
+      c = session.getEventProcessingPolicyChain(caller.getId());
+      assertEquals(1, c.getRules().size());
+      assertNotNull(findRule(c, callerRuleGuid));
+   }
+
+   /**
     * Rule whose owning chain is unknown goes to the main chain; a call to an unknown chain is dropped.
     */
    @Test

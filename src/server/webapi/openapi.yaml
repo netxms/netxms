@@ -18159,9 +18159,15 @@ paths:
       summary: Replace chain rules
       description: |
         Replace the rules of a chain (including the main chain, ID 0) with the supplied ordered list.
-        Other chains are not affected. If `version` is present in the request body it must match the
-        current chain version, otherwise the request is rejected with status 409 and the body contains
-        the current `currentVersion`. If `version` is omitted the chain is replaced unconditionally.
+        If `version` is present in the request body it must match the current chain version, otherwise
+        the request is rejected with status 409 and the body contains the current `currentVersion`.
+        If `version` is omitted the chain is replaced unconditionally.
+
+        A rule GUID is unique within the policy. A supplied rule that is not yet in this chain but has
+        the GUID of a rule in another chain is a rule moved between chains: the rule is removed from the
+        other chain within the same update, which requires the edit right on that chain as well. Each
+        chain that lost a rule gets a new version, reported in `updatedChains`. Other chains are not
+        affected.
 
         Each rule may be supplied either in the form produced by this API (object IDs, event codes,
         and called chain IDs as plain integers) or as a configuration export record (object/event
@@ -18193,7 +18199,7 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: User cannot edit this chain (global EPP right, or edit right from the chain access list, required; the main chain requires the global right), or a rule calls a chain the user cannot read
+          description: User cannot edit this chain (global EPP right, or edit right from the chain access list, required; the main chain requires the global right), a rule calls a chain the user cannot read, or a rule is moved from a chain the user cannot edit
         '404':
           description: Chain not found
         '409':
@@ -22804,6 +22810,18 @@ components:
         ruleCount:
           type: integer
           description: Number of rules now in the chain
+        updatedChains:
+          type: array
+          description: Other chains that lost rules moved into the updated chain, with their new versions (empty if no rule was moved)
+          items:
+            type: object
+            properties:
+              chainId:
+                type: integer
+                description: Chain ID (0 = main chain)
+              version:
+                type: integer
+                description: New chain version
         warnings:
           type: string
           description: Human-readable text describing any issues encountered while applying the rules (e.g. references to objects or chains that no longer exist). Present only if there were warnings.

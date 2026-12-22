@@ -709,10 +709,11 @@ uint32_t ImportConfig(const Config& config, uint32_t flags, StringBuffer **log)
       {
          //get rule ordering
 		   ObjectArray<uuid> *ruleOrdering = GetRuleOrdering(config.getEntry(_T("/ruleOrdering")));
+         std::set<uint32_t> changedChains;
          for(int i = 0; i < rules->size(); i++)
          {
             EPRule *rule = new EPRule(*rules->get(i), context, nxslV5);
-            GetEventProcessingPolicy()->importRule(rule, (flags & CFG_IMPORT_REPLACE_EPP_RULES) != 0, ruleOrdering);
+            GetEventProcessingPolicy()->importRule(rule, (flags & CFG_IMPORT_REPLACE_EPP_RULES) != 0, ruleOrdering, &changedChains);
          }
          delete ruleOrdering;
          if (!GetEventProcessingPolicy()->saveToDB())
@@ -721,6 +722,8 @@ uint32_t ImportConfig(const Config& config, uint32_t flags, StringBuffer **log)
             rcc = RCC_DB_FAILURE;
             goto stop_processing;
          }
+         for(uint32_t chainId : changedChains)
+            NotifyClientSessions(NX_NOTIFY_EPP_RULES_CHANGED, chainId);
       }
       context->log(NXLOG_INFO, _T("ImportConfig()"), _T("Event processing policy import completed"));
 	}

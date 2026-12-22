@@ -267,6 +267,16 @@ int H_EventProcessingPolicyChainRulesUpdate(Context *context)
       case RCC_SUCCESS:
          context->writeAuditLog(AUDIT_SYSCFG, true, 0, L"Event processing policy chain [%u] rules updated (%u rules, version %u)",
             chainId, json_object_get_uint32(response, "ruleCount", 0), json_object_get_uint32(response, "version", 0));
+         {
+            // Rules moved into this chain were removed from the chains they were in
+            size_t i;
+            json_t *updatedChain;
+            json_array_foreach(json_object_get(response, "updatedChains"), i, updatedChain)
+            {
+               context->writeAuditLog(AUDIT_SYSCFG, true, 0, L"Event processing policy chain [%u] rules updated (rules moved to chain [%u], version %u)",
+                  json_object_get_uint32(updatedChain, "chainId", 0), chainId, json_object_get_uint32(updatedChain, "version", 0));
+            }
+         }
          context->setResponseData(response);
          json_decref(response);
          return 200;

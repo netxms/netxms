@@ -231,6 +231,30 @@ public class EppChainAccessTest extends AbstractSessionTest
    }
 
    /**
+    * Saving a rule that exists in another chain moves it, which requires Edit on the chain it is moved from as well.
+    */
+   @Test
+   public void testRuleMoveRequiresEditOnSourceChain() throws Exception
+   {
+      EventProcessingPolicyChain r = user.getEventProcessingPolicyChain(readable.getId());
+      EventProcessingPolicyChain e = user.getEventProcessingPolicyChain(editable.getId());
+      EventProcessingPolicyRule rule = r.getRules().get(0);
+      r.moveRule(rule, e);
+      assertRcc(RCC.ACCESS_DENIED, () -> user.saveEventProcessingPolicy(e));
+      assertEquals(1, admin.getEventProcessingPolicyChain(readable.getId()).getRules().size());
+      assertEquals(1, admin.getEventProcessingPolicyChain(editable.getId()).getRules().size());
+
+      // Edit on both chains: the rule is moved
+      admin.modifyEppChain(readable.getId(), CHAIN_READABLE, "access test chain",
+            Collections.singletonList(new AccessListElement(userId, EventProcessingPolicyChain.ACCESS_READ | EventProcessingPolicyChain.ACCESS_EDIT)));
+      assertTrue(user.saveEventProcessingPolicy(e).isSuccess());
+      assertTrue(admin.getEventProcessingPolicyChain(readable.getId()).getRules().isEmpty());
+      List<EventProcessingPolicyRule> rules = admin.getEventProcessingPolicyChain(editable.getId()).getRules();
+      assertEquals(2, rules.size());
+      assertEquals(rule.getGuid(), rules.get(1).getGuid());
+   }
+
+   /**
     * Chain create, modify, delete and callers listing require the global right even on an editable chain.
     */
    @Test

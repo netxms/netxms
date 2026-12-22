@@ -757,6 +757,7 @@ private:
    uint32_t m_id;
    uuid m_guid;
    uint32_t m_version;              // In-memory version for optimistic concurrency (not persisted)
+   uint32_t m_baseVersion;          // Version this rule had in the chain it is moved from, as known to client (0 if not known)
    bool m_modified;                 // Flag indicating rule was modified by client (for merge)
    uuid m_modifiedByGuid;           // GUID of user who last modified (from DB)
    MutableString m_modifiedByName;  // Name of user who last modified (from DB)
@@ -855,6 +856,7 @@ public:
    uint32_t getVersion() const { return m_version; }
    void setVersion(uint32_t version) { m_version = version; }
    void incrementVersion() { m_version++; }
+   uint32_t getBaseVersion() const { return m_baseVersion; }
    bool isModified() const { return m_modified; }
    void clearModified() { m_modified = false; }
    const uuid& getModifiedByGuid() const { return m_modifiedByGuid; }
@@ -1072,13 +1074,15 @@ private:
    void writeLock() { m_rwlock.writeLock(); }
    void unlock() const { m_rwlock.unlock(); }
    shared_ptr<EPRule> findRuleByGuid(const uuid& guid) const;
+   uint32_t findMovedRuleSource(const uuid& guid, uint32_t targetChainId, uint32_t userId, bool globalRights, shared_ptr<EPRule> *sourceRule) const;
+   void removeMovedRules(const SharedObjectArray<EPRule>& rules, StructArray<EPPChainVersion> *updatedChains);
    EventPolicyChain *findChainByGuid(const uuid& guid) const;
    bool processRuleList(const SharedObjectArray<EPRule>& rules, Event *event, EventProcessingContext *context);
    void forEachRule(std::function<EnumerationCallbackResult (const shared_ptr<EPRule>& rule, const EventPolicyChain& chain)> callback) const;
    uint32_t countChainCallers(uint32_t chainId) const;
    json_t *chainToJsonForUser(const EventPolicyChain& chain, bool includeRules, uint32_t userId, bool globalRights) const;
    json_t *chainsToJson(bool includeRules, uint32_t userId) const;
-   bool saveChainToDB(uint32_t chainId, const uuid& modifiedByGuid, const TCHAR *modifiedByName) const;
+   bool saveChainsToDB(uint32_t chainId, const StructArray<EPPChainVersion>& otherChains, const uuid& modifiedByGuid, const wchar_t *modifiedByName) const;
    bool enumerateChainCallers(uint32_t chainId, std::function<void (const EPRule& rule, uint32_t ownerId)> callback) const;
 
 public:
@@ -1107,11 +1111,10 @@ public:
 
    // Optimistic concurrency support
    uint32_t saveWithMerge(uint32_t chainId, uint32_t baseVersion, const SharedObjectArray<EPRule>& clientRules,
-                          uint32_t numDeletedRules, DeletedRuleInfo *deletedRules,
-                          const uuid& userGuid, const TCHAR* userName,
+                          uint32_t numDeletedRules, DeletedRuleInfo *deletedRules, uint32_t userId,
                           ObjectArray<EPPConflict> *conflicts, uint32_t *newVersion);
    uint32_t replaceAllRules(uint32_t chainId, const SharedObjectArray<EPRule>& rules, bool checkVersion, uint32_t expectedVersion,
-                            const uuid& userGuid, const wchar_t *userName, uint32_t *newVersion);
+                            uint32_t userId, uint32_t *newVersion, StructArray<EPPChainVersion> *updatedChains);
    void fillRuleVersions(NXCPMessage *msg, uint32_t chainId) const;
 
    // Chain management
@@ -1129,7 +1132,7 @@ public:
    json_t *exportChains(json_t *rulesArray) const;
    int32_t findChainIdByGuid(const uuid& guid) const;
    uint32_t importChain(const uuid& guid, const wchar_t *name, const wchar_t *description, bool overwrite);
-   bool importRule(EPRule *rule, bool overwrite, ObjectArray<uuid> *ruleOrdering);
+   void importRule(EPRule *rule, bool overwrite, ObjectArray<uuid> *ruleOrdering, std::set<uint32_t> *changedChains);
    json_t *getRuleDetails(const uuid& ruleId) const;
    json_t *getRuleAsJson(const uuid& guid, uint32_t userId, uint32_t *rcc) const;
    json_t *toJson() const;
