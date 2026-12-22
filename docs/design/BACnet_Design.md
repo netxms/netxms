@@ -266,6 +266,9 @@ Reject or Abort, counts as reachable. The value is exposed as internal metric `B
   device objects; selecting an object fills the metric (object reference), description (object
   name), and the data type suggested by the server.
 - The device is read again on every open; nothing is cached on the server.
+- Reading through an agent proxy uses a separate agent connection with 110 second command timeout,
+  because the agent reads the whole device within one `BACnet.Objects` request (the console waits for
+  120 seconds).
 - Through the agent proxy the table request is subject to the agent connection's command timeout,
   so very large devices on slow networks may need the direct path.
 

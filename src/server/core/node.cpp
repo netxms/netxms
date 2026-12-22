@@ -7829,8 +7829,16 @@ bool Node::readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, Strin
 }
 
 /**
+ * Command timeout for reading object list of BACnet device through proxy (milliseconds). Agent reads all objects from the
+ * device within one command, which takes long time for large devices on slow networks (MS/TP). Should be less than time
+ * the client waits for server response (120 seconds).
+ */
+#define BACNET_OBJECT_LIST_TIMEOUT  110000
+
+/**
  * Read list of objects of BACnet device with given instance (directly or through proxy). Device can be either device
- * of this node or device behind it (see readBACnetDeviceInfo).
+ * of this node or device behind it (see readBACnetDeviceInfo). Separate agent connection is used for reading through
+ * proxy because command timeout is much longer than for data collection requests sent through shared proxy connection.
  */
 bool Node::readBACnetDeviceObjects(uint32_t instance, ObjectArray<BACnetObjectInfo> *objects, StringBuffer *errorText)
 {
@@ -7843,13 +7851,14 @@ bool Node::readBACnetDeviceObjects(uint32_t instance, ObjectArray<BACnetObjectIn
       return result.isSuccess();
    }
 
-   bool connectionFailed;
-   shared_ptr<AgentConnectionEx> conn = acquireBACnetProxyConnection(proxyId, &connectionFailed);
+   shared_ptr<Node> proxyNode = (proxyId == m_id) ? self() : static_pointer_cast<Node>(g_idxNodeById.get(proxyId));
+   shared_ptr<AgentConnectionEx> conn = (proxyNode != nullptr) ? proxyNode->createAgentConnection() : shared_ptr<AgentConnectionEx>();
    if (conn == nullptr)
    {
       errorText->append(L"BACnet proxy is not available");
       return false;
    }
+   conn->setCommandTimeout(BACNET_OBJECT_LIST_TIMEOUT);
 
    wchar_t metric[256];
    nx_swprintf(metric, 256, L"BACnet.Objects(%s,%u,%u,%u)", BACnetProxyTargetAddress(this, proxyId).cstr(), m_bacnetPort, m_bacnetDeviceInstance, instance);
