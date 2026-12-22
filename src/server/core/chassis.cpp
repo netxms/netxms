@@ -578,11 +578,9 @@ json_t *Chassis::getChassisLayout(uint32_t userId)
    unlockProperties();
 
    json_t *objects = json_array();
-   readLockChildList();
-   const SharedObjectArray<NetObj>& children = getChildList();
-   for(int i = 0; i < children.size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
    {
-      NetObj *child = children.get(i);
       if (!child->checkAccessRights(userId, OBJECT_ACCESS_READ))
          continue;
 
@@ -598,7 +596,6 @@ json_t *Chassis::getChassisLayout(uint32_t userId)
       json_object_set_new(element, "placement", placement);
       json_array_append_new(objects, element);
    }
-   unlockChildList();
    json_object_set_new(root, "objects", objects);
 
    return root;

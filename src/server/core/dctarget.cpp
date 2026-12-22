@@ -2498,16 +2498,14 @@ void DataCollectionTarget::leaveMaintenanceMode(uint32_t userId)
       ThreadPoolExecuteSerialized(g_pollerThreadPool, threadKey, static_cast<Pollable*>(this), &Pollable::doForcedStatusPoll, RegisterPoller(PollerType::STATUS, self()));
    }
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& object : *children)
    {
-      NetObj *object = getChildList().get(i);
       if (object->getObjectClass() == OBJECT_INTERFACE)
-         static_cast<Interface*>(object)->generateEventsAfterMaintenace(m_id);
+         static_cast<Interface&>(*object).generateEventsAfterMaintenace(m_id);
       else if (object->getObjectClass() == OBJECT_NETWORKSERVICE)
-         static_cast<NetworkService*>(object)->generateEventsAfterMaintenace();
+         static_cast<NetworkService&>(*object).generateEventsAfterMaintenace();
    }
-   unlockChildList();
 }
 
 /**

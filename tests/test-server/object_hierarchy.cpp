@@ -716,6 +716,171 @@ static void TestMoveInheritedAttributes()
 }
 
 /**
+ * Object that runs given callback once, on the first call to one of virtual methods used by code that walks
+ * through object relation lists
+ */
+template<typename T> class CallbackObject : public T
+{
+private:
+   mutable std::function<void ()> m_callback;
+   bool m_callbackOnClassCheck = false;
+
+   void runCallback() const
+   {
+      if (m_callback == nullptr)
+         return;
+      std::function<void ()> callback = std::move(m_callback);
+      m_callback = nullptr;
+      callback();
+   }
+
+public:
+   /**
+    * Set callback. Class check is optional trigger because getChildren() and getParents() with type filter do it with list locked.
+    */
+   void setCallback(std::function<void ()> callback, bool onClassCheck = false)
+   {
+      m_callbackOnClassCheck = onClassCheck;
+      m_callback = callback;
+   }
+
+   virtual int getObjectClass() const override
+   {
+      if (m_callbackOnClassCheck)
+         runCallback();
+      return T::getObjectClass();
+   }
+
+   virtual bool isDataCollectionTarget() const override
+   {
+      runCallback();
+      return T::isDataCollectionTarget();
+   }
+
+   virtual int getRackPlacement(json_t *element) const override
+   {
+      runCallback();
+      return T::getRackPlacement(element);
+   }
+
+   virtual json_t *getChassisPlacement() const override
+   {
+      runCallback();
+      return T::getChassisPlacement();
+   }
+
+   virtual void calculateCompoundStatus(bool forcedRecalc = false) override
+   {
+      runCallback();
+      T::calculateCompoundStatus(forcedRecalc);
+   }
+
+   virtual NXSL_Value *createNXSLObject(NXSL_VM *vm) override
+   {
+      runCallback();
+      return T::createNXSLObject(vm);
+   }
+};
+
+/**
+ * Check that code walking through children of an object does not keep child list locked while it calls the children:
+ * sibling is unlinked by callback called from the first child, which blocks forever if the list is locked.
+ */
+template<typename P, typename C> static void CheckChildTraversal(const wchar_t *name, std::function<void (P*)> traversal, bool onClassCheck = false)
+{
+   StartTest(name);
+
+   shared_ptr<P> parent = CreateObject<P>(L"traversal-parent");
+   shared_ptr<CallbackObject<C>> child = CreateObject<CallbackObject<C>>(L"traversal-child");
+   shared_ptr<Container> sibling = CreateObject<Container>(L"traversal-sibling");
+   NetObj::linkObjects(parent, child);
+   NetObj::linkObjects(parent, sibling);
+
+   // Shared with thread because it can outlive this function if assertion fails
+   auto completed = make_shared<Condition>(true);
+   ThreadPoolExecute(g_mainThreadPool,
+      [parent, child, sibling, traversal, onClassCheck, completed] () -> void
+      {
+         child->setCallback([parent, sibling] () { NetObj::unlinkObjects(parent.get(), sibling.get()); }, onClassCheck);
+         traversal(parent.get());
+         completed->set();
+      });
+   AssertTrue(completed->wait(10000));
+   AssertFalse(parent->isDirectChild(sibling->getId()));
+   AssertTrue(parent->isDirectChild(child->getId()));
+
+   sibling->deleteObject();
+   child->deleteObject();
+   parent->deleteObject();
+
+   EndTest();
+}
+
+/**
+ * Object relation lists are not locked while related objects are called
+ */
+static void TestRelationListTraversal()
+{
+   CheckChildTraversal<Rack, Chassis>(L"Child list is not locked by rack layout",
+      [] (Rack *rack) { json_decref(rack->getRackLayout(0)); });
+
+   CheckChildTraversal<Chassis, Node>(L"Child list is not locked by chassis layout",
+      [] (Chassis *chassis) { json_decref(chassis->getChassisLayout(0)); });
+
+   CheckChildTraversal<Container, Node>(L"Child list is not locked by node search",
+      [] (Container *container)
+      {
+         SharedObjectArray<Node> nodes;
+         container->addChildNodesToList(&nodes, 0);
+         AssertEquals(nodes.size(), 1);
+      }, true);
+
+   CheckChildTraversal<Container, Chassis>(L"Child list is not locked by data collection target search",
+      [] (Container *container)
+      {
+         SharedObjectArray<DataCollectionTarget> targets;
+         container->addChildDCTargetsToList(&targets, 0);
+         AssertEquals(targets.size(), 1);
+      });
+
+   CheckChildTraversal<Container, Chassis>(L"Child list is not locked by NXSL attribute \"children\"",
+      [] (Container *container)
+      {
+         NXSL_VM vm(new NXSL_ServerEnv());
+         vm.destroyValue(container->getChildrenForNXSL(&vm));
+      });
+
+   CheckChildTraversal<Node, Interface>(L"Child list is not locked by NXSL attribute \"interfaces\"",
+      [] (Node *node)
+      {
+         NXSL_VM vm(new NXSL_ServerEnv());
+         vm.destroyValue(node->getInterfacesForNXSL(&vm));
+      });
+
+   StartTest(L"Parent list is not locked by status update of parents");
+   shared_ptr<CallbackObject<Container>> parent1 = CreateObject<CallbackObject<Container>>(L"traversal-parent-1");
+   shared_ptr<Container> parent2 = CreateObject<Container>(L"traversal-parent-2");
+   shared_ptr<NetworkMap> map = CreateObject<NetworkMap>(L"traversal-map");
+   map->setFlag(MF_CALCULATE_STATUS);
+   NetObj::linkObjects(parent1, map);
+   NetObj::linkObjects(parent2, map);
+   auto completed = make_shared<Condition>(true);
+   ThreadPoolExecute(g_mainThreadPool,
+      [parent1, parent2, map, completed] () -> void
+      {
+         parent1->setCallback([parent2, map] () { NetObj::unlinkObjects(parent2.get(), map.get()); });
+         map->calculateCompoundStatus(true);
+         completed->set();
+      });
+   AssertTrue(completed->wait(10000));
+   AssertFalse(map->isDirectParent(parent2->getId()));
+   map->deleteObject();
+   parent1->deleteObject();
+   parent2->deleteObject();
+   EndTest();
+}
+
+/**
  * Entry point
  */
 void TestObjectHierarchy()
@@ -734,4 +899,5 @@ void TestObjectHierarchy()
    TestRackMove();
    TestPowerDomainMove();
    TestMoveInheritedAttributes();
+   TestRelationListTraversal();
 }

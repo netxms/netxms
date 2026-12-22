@@ -1153,14 +1153,12 @@ void Interface::statusPoll(PollOutputWriter *output, ObjectQueue<Event> *eventQu
 
    if (m_status != oldStatus)
    {
-      readLockParentList();
-      for(int i = 0; i < getParentList().size(); i++)
+      unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+      for(const shared_ptr<NetObj>& parent : *parents)
       {
-         NetObj *p = getParentList().get(i);
-         if (p->getObjectClass() != OBJECT_NODE)
-            p->calculateCompoundStatus();
+         if (parent->getObjectClass() != OBJECT_NODE)
+            parent->calculateCompoundStatus();
       }
-      unlockParentList();
    }
 
 	sendPollerMsg(_T("      Interface status after poll is %s"), GetStatusAsText(m_status, true));

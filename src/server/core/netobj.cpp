@@ -2845,16 +2845,15 @@ void NetObj::sendPollerMsg(PollOutputLevel level, const wchar_t *format, ...)
 }
 
 /**
- * Add child node objects (direct and indirect childs) to list
+ * Add child node objects (direct and indirect childs) to list. Child list is not locked while children
+ * are processed because access check can read parent list of a child.
  */
 void NetObj::addChildNodesToList(SharedObjectArray<Node> *nodeList, uint32_t userId)
 {
-   readLockChildList();
-
    // Walk through our own child list
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& object : *children)
    {
-      NetObj *object = getChildList().get(i);
       if (!object->checkAccessRights(userId, OBJECT_ACCESS_READ))
          continue;
 
@@ -2866,28 +2865,25 @@ void NetObj::addChildNodesToList(SharedObjectArray<Node> *nodeList, uint32_t use
 				if (nodeList->get(j)->getId() == object->getId())
                break;
          if (j == nodeList->size())
-				nodeList->add(static_pointer_cast<Node>(getChildList().getShared(i)));
+				nodeList->add(static_pointer_cast<Node>(object));
       }
       else
       {
          object->addChildNodesToList(nodeList, userId);
       }
    }
-
-   unlockChildList();
 }
 
 /**
- * Add child data collection targets (direct and indirect childs) to list
+ * Add child data collection targets (direct and indirect childs) to list. Child list is not locked while
+ * children are processed because access check can read parent list of a child.
  */
 void NetObj::addChildDCTargetsToList(SharedObjectArray<DataCollectionTarget> *dctList, uint32_t userId)
 {
-   readLockChildList();
-
    // Walk through our own child list
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& object : *children)
    {
-      NetObj *object = getChildList().get(i);
       if (!object->checkAccessRights(userId, OBJECT_ACCESS_READ))
          continue;
 
@@ -2899,12 +2895,10 @@ void NetObj::addChildDCTargetsToList(SharedObjectArray<DataCollectionTarget> *dc
 				if (dctList->get(j)->getId() == object->getId())
                break;
          if (j == dctList->size())
-				dctList->add(static_pointer_cast<DataCollectionTarget>(getChildList().getShared(i)));
+				dctList->add(static_pointer_cast<DataCollectionTarget>(object));
       }
       object->addChildDCTargetsToList(dctList, userId);
    }
-
-   unlockChildList();
 }
 
 /**
@@ -3357,14 +3351,12 @@ NXSL_Value *NetObj::getChildrenForNXSL(NXSL_VM *vm)
 	NXSL_Array *children = new NXSL_Array(vm);
 	int index = 0;
 
-	readLockChildList();
-	for(int i = 0; i < getChildList().size(); i++)
+	unique_ptr<SharedObjectArray<NetObj>> childList = getChildren();
+	for(const shared_ptr<NetObj>& child : *childList)
 	{
-	   NetObj *child = getChildList().get(i);
-	   if (vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, child))
+	   if (vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, child.get()))
          children->set(index++, child->createNXSLObject(vm));
 	}
-	unlockChildList();
 
 	return vm->createValue(children);
 }

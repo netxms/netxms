@@ -488,10 +488,9 @@ void ConditionObject::check()
    // Cause parent object(s) to recalculate it's status
    if (iOldStatus != m_status)
    {
-      readLockParentList();
-      for(int i = 0; i < getParentList().size(); i++)
-         getParentList().get(i)->calculateCompoundStatus();
-      unlockParentList();
+      unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+      for(const shared_ptr<NetObj>& parent : *parents)
+         parent->calculateCompoundStatus();
    }
 }
 

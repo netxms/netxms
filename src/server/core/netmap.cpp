@@ -276,10 +276,9 @@ void NetworkMap::calculateCompoundStatus(bool forcedRecalc)
          // Cause parent object(s) to recalculate it's status
          if ((iOldStatus != m_status) || forcedRecalc)
          {
-            readLockParentList();
-            for(int i = 0; i < getParentList().size(); i++)
-               getParentList().get(i)->calculateCompoundStatus();
-            unlockParentList();
+            unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+            for(const shared_ptr<NetObj>& parent : *parents)
+               parent->calculateCompoundStatus();
             setModified(MODIFY_RUNTIME);
          }
       }
@@ -287,10 +286,9 @@ void NetworkMap::calculateCompoundStatus(bool forcedRecalc)
    else if ((m_status != STATUS_NORMAL) && (m_status != STATUS_UNMANAGED))
    {
       m_status = STATUS_NORMAL;
-      readLockParentList();
-      for(int i = 0; i < getParentList().size(); i++)
-         getParentList().get(i)->calculateCompoundStatus();
-      unlockParentList();
+      unique_ptr<SharedObjectArray<NetObj>> parents = getParents();
+      for(const shared_ptr<NetObj>& parent : *parents)
+         parent->calculateCompoundStatus();
       setModified(MODIFY_RUNTIME);
    }
 }

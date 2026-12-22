@@ -547,11 +547,9 @@ json_t *Rack::getRackLayout(uint32_t userId)
    unlockProperties();
 
    json_t *objects = json_array();
-   readLockChildList();
-   const SharedObjectArray<NetObj>& children = getChildList();
-   for(int i = 0; i < children.size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> children = getChildren();
+   for(const shared_ptr<NetObj>& child : *children)
    {
-      NetObj *child = children.get(i);
       if (!child->checkAccessRights(userId, OBJECT_ACCESS_READ))
          continue;
 
@@ -569,7 +567,6 @@ json_t *Rack::getRackLayout(uint32_t userId)
          json_decref(object);
       }
    }
-   unlockChildList();
    json_object_set_new(root, "objects", objects);
 
    return root;

@@ -2570,26 +2570,25 @@ shared_ptr<Interface> Node::findBridgePort(uint32_t bridgePortNumber) const
 shared_ptr<NetObj> Node::findConnectionPoint(UINT32 *localIfId, BYTE *localMacAddr, int *type)
 {
    shared_ptr<NetObj> cp;
-   readLockChildList();
+
+   // Child list should not be locked during search: search in forwarding databases covers all nodes, including this one
+   unique_ptr<SharedObjectArray<NetObj>> interfaces = getChildren(OBJECT_INTERFACE);
 
    // First pass: interfaces with known link layer peer - direct connection information
    // from topology poll takes precedence over the FDB heuristic
-   for(int i = 0; i < getChildList().size(); i++)
+   for(int i = 0; i < interfaces->size(); i++)
    {
-      if (getChildList().get(i)->getObjectClass() == OBJECT_INTERFACE)
+      auto iface = static_cast<Interface*>(interfaces->get(i));
+      if (iface->getPeerInterfaceId() != 0)
       {
-         auto iface = static_cast<Interface*>(getChildList().get(i));
-         if (iface->getPeerInterfaceId() != 0)
+         shared_ptr<NetObj> peerIface = FindObjectById(iface->getPeerInterfaceId(), OBJECT_INTERFACE);
+         if (peerIface != nullptr)
          {
-            shared_ptr<NetObj> peerIface = FindObjectById(iface->getPeerInterfaceId(), OBJECT_INTERFACE);
-            if (peerIface != nullptr)
-            {
-               *localIfId = iface->getId();
-               memcpy(localMacAddr, iface->getMacAddress().value(), MAC_ADDR_LENGTH);
-               *type = CP_TYPE_DIRECT;
-               cp = peerIface;
-               break;
-            }
+            *localIfId = iface->getId();
+            memcpy(localMacAddr, iface->getMacAddress().value(), MAC_ADDR_LENGTH);
+            *type = CP_TYPE_DIRECT;
+            cp = peerIface;
+            break;
          }
       }
    }
@@ -2597,24 +2596,20 @@ shared_ptr<NetObj> Node::findConnectionPoint(UINT32 *localIfId, BYTE *localMacAd
    // Second pass: search for interface MAC addresses in switch forwarding databases
    if (cp == nullptr)
    {
-      for(int i = 0; i < getChildList().size(); i++)
+      for(int i = 0; i < interfaces->size(); i++)
       {
-         if (getChildList().get(i)->getObjectClass() == OBJECT_INTERFACE)
+         auto iface = static_cast<Interface*>(interfaces->get(i));
+         MacAddress macAddress = iface->getMacAddress();
+         cp = FindInterfaceConnectionPoint(macAddress, type);
+         if (cp != nullptr)
          {
-            auto iface = static_cast<Interface*>(getChildList().get(i));
-            MacAddress macAddress = iface->getMacAddress();
-            cp = FindInterfaceConnectionPoint(macAddress, type);
-            if (cp != nullptr)
-            {
-               *localIfId = iface->getId();
-               memcpy(localMacAddr, macAddress.value(), MAC_ADDR_LENGTH);
-               break;
-            }
+            *localIfId = iface->getId();
+            memcpy(localMacAddr, macAddress.value(), MAC_ADDR_LENGTH);
+            break;
          }
       }
    }
 
-   unlockChildList();
    return cp;
 }
 
@@ -6783,22 +6778,17 @@ void Node::reconcileWithDuplicateNode(Node *node)
    node->unlockDciAccess();
 
    // Apply all manual templates from duplicate node
-   node->readLockParentList();
-   for(int i = 0; i < node->getParentList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> templates = node->getParents(OBJECT_TEMPLATE);
+   for(const shared_ptr<NetObj>& object : *templates)
    {
-      NetObj *object = node->getParentList().get(i);
-      if (object->getObjectClass() != OBJECT_TEMPLATE)
-         continue;
-
-      if (static_cast<Template*>(object)->isAutoBindEnabled())
+      if (static_cast<Template&>(*object).isAutoBindEnabled())
          continue;
 
       if (!object->isDirectChild(m_id))
       {
-         g_templateUpdateQueue.put(new TemplateUpdateTask(static_pointer_cast<DataCollectionOwner>(object->self()), m_id, APPLY_TEMPLATE, false));
+         g_templateUpdateQueue.put(new TemplateUpdateTask(static_pointer_cast<DataCollectionOwner>(object), m_id, APPLY_TEMPLATE, false));
       }
    }
-   node->unlockParentList();
 }
 
 /**
@@ -9411,200 +9401,192 @@ bool Node::updateInterfaceConfiguration()
       for(int j = 0; j < ifList->size(); j++)
       {
          InterfaceInfo *ifInfo = ifList->get(j);
-         shared_ptr<Interface> pInterface;
-         bool isNewInterface = true;
          bool interfaceUpdated = false;
 
          TCHAR ifObjectName[MAX_OBJECT_NAME];
          BuildInterfaceObjectName(ifObjectName, *ifInfo, useAliases);
 
-         readLockChildList();
-         for(int i = 0; i < getChildList().size(); i++)
+         // Child list should not be locked while interface is checked: name expansion can run a script that accesses this list
+         shared_ptr<Interface> pInterface = findInterfaceByIndex(ifInfo->index);
+         if (pInterface != nullptr)
          {
-            if (getChildList().get(i)->getObjectClass() == OBJECT_INTERFACE)
+            // Existing interface, check configuration
+            if (memcmp(ifInfo->macAddr, "\x00\x00\x00\x00\x00\x00", MAC_ADDR_LENGTH) &&
+                !pInterface->getMacAddress().equals(ifInfo->macAddr, MAC_ADDR_LENGTH))
             {
-               pInterface = static_pointer_cast<Interface>(getChildList().getShared(i));
-               if (ifInfo->index == pInterface->getIfIndex())
+               wchar_t macAddrTextOld[64], macAddrTextNew[64];
+               pInterface->getMacAddress().toString(macAddrTextOld);
+               MACToStr(ifInfo->macAddr, macAddrTextNew);
+               EventBuilder(EVENT_MAC_ADDR_CHANGED, m_id)
+                  .param(L"interfaceObjectId", pInterface->getId(), EventBuilder::OBJECT_ID_FORMAT)
+                  .param(L"interfaceIndex", pInterface->getIfIndex())
+                  .param(L"interfaceName", pInterface->getName())
+                  .param(L"oldMacAddress", macAddrTextOld)
+                  .param(L"newMacAddress", macAddrTextNew)
+                  .post();
+
+               pInterface->setMacAddress(MacAddress(ifInfo->macAddr, MAC_ADDR_LENGTH), true);
+               interfaceUpdated = true;
+            }
+            wchar_t expandedName[MAX_OBJECT_NAME];
+            pInterface->expandName(ifObjectName, expandedName);
+            if (_tcscmp(expandedName, pInterface->getName()))
+            {
+               pInterface->setName(expandedName);
+               interfaceUpdated = true;
+            }
+            if (_tcscmp(ifInfo->name, pInterface->getIfName()))
+            {
+               pInterface->setIfName(ifInfo->name);
+               interfaceUpdated = true;
+            }
+            if (_tcscmp(ifInfo->description, pInterface->getDescription()))
+            {
+               pInterface->setDescription(ifInfo->description);
+               interfaceUpdated = true;
+            }
+            if (_tcscmp(ifInfo->alias, pInterface->getIfAlias()))
+            {
+               if (pInterface->getAlias().isEmpty() || !_tcscmp(pInterface->getIfAlias(), pInterface->getAlias()))
+                  pInterface->setAlias(ifInfo->alias);
+               pInterface->setIfAlias(ifInfo->alias);
+               interfaceUpdated = true;
+            }
+            if (ifInfo->bridgePort != pInterface->getBridgePortNumber())
+            {
+               pInterface->setBridgePortNumber(ifInfo->bridgePort);
+               interfaceUpdated = true;
+            }
+            if (!ifInfo->location.equals(pInterface->getPhysicalLocation()))
+            {
+               pInterface->setPhysicalLocation(ifInfo->location);
+               interfaceUpdated = true;
+            }
+            if (ifInfo->isPhysicalPort != pInterface->isPhysicalPort())
+            {
+               pInterface->setPhysicalPortFlag(ifInfo->isPhysicalPort);
+               interfaceUpdated = true;
+            }
+            if (ifInfo->mtu != pInterface->getMTU())
+            {
+               pInterface->setMTU(ifInfo->mtu);
+               interfaceUpdated = true;
+            }
+            if (ifInfo->type != pInterface->getIfType())
+            {
+               pInterface->setIfType(ifInfo->type);
+               interfaceUpdated = true;
+            }
+            if ((ifInfo->ifTableSuffixLength != pInterface->getIfTableSuffixLen()) ||
+                memcmp(ifInfo->ifTableSuffix, pInterface->getIfTableSuffix(),
+                   std::min(ifInfo->ifTableSuffixLength, pInterface->getIfTableSuffixLen())))
+            {
+               pInterface->setIfTableSuffix(ifInfo->ifTableSuffixLength, ifInfo->ifTableSuffix);
+               interfaceUpdated = true;
+            }
+            if (ifInfo->maxSpeed != pInterface->getMaxSpeed())
+            {
+               pInterface->setMaxSpeed(ifInfo->maxSpeed);
+               if ((ifInfo->maxSpeed > 0) && (pInterface->getSpeed() < ifInfo->maxSpeed))
                {
-                  // Existing interface, check configuration
-                  if (memcmp(ifInfo->macAddr, "\x00\x00\x00\x00\x00\x00", MAC_ADDR_LENGTH) &&
-                      !pInterface->getMacAddress().equals(ifInfo->macAddr, MAC_ADDR_LENGTH))
+                  pInterface->setSpeed(0); // reset current speed to force check against max speed at next status poll
+               }
+               interfaceUpdated = true;
+            }
+
+            // Check for deleted IPs and changed masks
+            InetAddressList ifList = pInterface->getIpAddressList();
+            for(int n = 0; n < ifList.size(); n++)
+            {
+               InetAddress ifAddr = ifList.get(n);
+               InetAddress addr = ifInfo->ipAddrList.findAddress(ifAddr);
+               if (addr.isValid())
+               {
+                  if (addr.getMaskBits() == 0)
                   {
-                     wchar_t macAddrTextOld[64], macAddrTextNew[64];
-                     pInterface->getMacAddress().toString(macAddrTextOld);
-                     MACToStr(ifInfo->macAddr, macAddrTextNew);
-                     EventBuilder(EVENT_MAC_ADDR_CHANGED, m_id)
-                        .param(L"interfaceObjectId", pInterface->getId(), EventBuilder::OBJECT_ID_FORMAT)
-                        .param(L"interfaceIndex", pInterface->getIfIndex())
-                        .param(L"interfaceName", pInterface->getName())
-                        .param(L"oldMacAddress", macAddrTextOld)
-                        .param(L"newMacAddress", macAddrTextNew)
+                     shared_ptr<Subnet> subnet = FindSubnetForNode(m_zoneUIN, addr);
+                     if (subnet != nullptr)
+                     {
+                        TCHAR buffer[64];
+                        nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, _T("Node::getInterfaceList(node=%s [%u]): missing subnet mask for interface %s address %s set from subnet %s"),
+                           m_name, m_id, pInterface->getName(), addr.toString(buffer), subnet->getName());
+                        addr.setMaskBits(subnet->getIpAddress().getMaskBits());
+                     }
+                  }
+
+                  if (addr.getMaskBits() != ifAddr.getMaskBits())
+                  {
+                     EventBuilder(EVENT_IF_MASK_CHANGED, m_id)
+                        .param(_T("interfaceObjectId"), pInterface->getId())
+                        .param(_T("interfaceName"), pInterface->getName())
+                        .param(_T("interfaceIpAddress"), addr)
+                        .param(_T("interfaceNetmask"), addr.getMaskBits())
+                        .param(_T("interfaceIndex"), pInterface->getIfIndex())
+                        .param(_T("interfaceOldMask"), ifAddr.getMaskBits())
                         .post();
 
-                     pInterface->setMacAddress(MacAddress(ifInfo->macAddr, MAC_ADDR_LENGTH), true);
+                     pInterface->setNetMask(addr);
+                     sendPollerMsg(PollOutputLevel::INFO, _T("   IP network mask changed to /%d on interface \"%s\" address %s"),
+                        addr.getMaskBits(), pInterface->getName(), (const TCHAR *)ifAddr.toString());
                      interfaceUpdated = true;
                   }
-                  wchar_t expandedName[MAX_OBJECT_NAME];
-                  pInterface->expandName(ifObjectName, expandedName);
-                  if (_tcscmp(expandedName, pInterface->getName()))
-                  {
-                     pInterface->setName(expandedName);
-                     interfaceUpdated = true;
-                  }
-                  if (_tcscmp(ifInfo->name, pInterface->getIfName()))
-                  {
-                     pInterface->setIfName(ifInfo->name);
-                     interfaceUpdated = true;
-                  }
-                  if (_tcscmp(ifInfo->description, pInterface->getDescription()))
-                  {
-                     pInterface->setDescription(ifInfo->description);
-                     interfaceUpdated = true;
-                  }
-                  if (_tcscmp(ifInfo->alias, pInterface->getIfAlias()))
-                  {
-                     if (pInterface->getAlias().isEmpty() || !_tcscmp(pInterface->getIfAlias(), pInterface->getAlias()))
-                        pInterface->setAlias(ifInfo->alias);
-                     pInterface->setIfAlias(ifInfo->alias);
-                     interfaceUpdated = true;
-                  }
-                  if (ifInfo->bridgePort != pInterface->getBridgePortNumber())
-                  {
-                     pInterface->setBridgePortNumber(ifInfo->bridgePort);
-                     interfaceUpdated = true;
-                  }
-                  if (!ifInfo->location.equals(pInterface->getPhysicalLocation()))
-                  {
-                     pInterface->setPhysicalLocation(ifInfo->location);
-                     interfaceUpdated = true;
-                  }
-                  if (ifInfo->isPhysicalPort != pInterface->isPhysicalPort())
-                  {
-                     pInterface->setPhysicalPortFlag(ifInfo->isPhysicalPort);
-                     interfaceUpdated = true;
-                  }
-                  if (ifInfo->mtu != pInterface->getMTU())
-                  {
-                     pInterface->setMTU(ifInfo->mtu);
-                     interfaceUpdated = true;
-                  }
-                  if (ifInfo->type != pInterface->getIfType())
-                  {
-                     pInterface->setIfType(ifInfo->type);
-                     interfaceUpdated = true;
-                  }
-                  if ((ifInfo->ifTableSuffixLength != pInterface->getIfTableSuffixLen()) ||
-                      memcmp(ifInfo->ifTableSuffix, pInterface->getIfTableSuffix(),
-                         std::min(ifInfo->ifTableSuffixLength, pInterface->getIfTableSuffixLen())))
-                  {
-                     pInterface->setIfTableSuffix(ifInfo->ifTableSuffixLength, ifInfo->ifTableSuffix);
-                     interfaceUpdated = true;
-                  }
-                  if (ifInfo->maxSpeed != pInterface->getMaxSpeed())
-                  {
-                     pInterface->setMaxSpeed(ifInfo->maxSpeed);
-                     if ((ifInfo->maxSpeed > 0) && (pInterface->getSpeed() < ifInfo->maxSpeed))
-                     {
-                        pInterface->setSpeed(0); // reset current speed to force check against max speed at next status poll
-                     }
-                     interfaceUpdated = true;
-                  }
+               }
+               else
+               {
+                  sendPollerMsg(PollOutputLevel::WARNING, _T("   IP address %s removed from interface \"%s\""),
+                     (const TCHAR *)ifAddr.toString(), pInterface->getName());
 
-                  // Check for deleted IPs and changed masks
-                  InetAddressList ifList = pInterface->getIpAddressList();
-                  for(int n = 0; n < ifList.size(); n++)
-                  {
-                     InetAddress ifAddr = ifList.get(n);
-                     InetAddress addr = ifInfo->ipAddrList.findAddress(ifAddr);
-                     if (addr.isValid())
-                     {
-                        if (addr.getMaskBits() == 0)
-                        {
-                           shared_ptr<Subnet> subnet = FindSubnetForNode(m_zoneUIN, addr);
-                           if (subnet != nullptr)
-                           {
-                              TCHAR buffer[64];
-                              nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, _T("Node::getInterfaceList(node=%s [%u]): missing subnet mask for interface %s address %s set from subnet %s"),
-                                 m_name, m_id, pInterface->getName(), addr.toString(buffer), subnet->getName());
-                              addr.setMaskBits(subnet->getIpAddress().getMaskBits());
-                           }
-                        }
-
-                        if (addr.getMaskBits() != ifAddr.getMaskBits())
-                        {
-                           EventBuilder(EVENT_IF_MASK_CHANGED, m_id)
-                              .param(_T("interfaceObjectId"), pInterface->getId())
-                              .param(_T("interfaceName"), pInterface->getName())
-                              .param(_T("interfaceIpAddress"), addr)
-                              .param(_T("interfaceNetmask"), addr.getMaskBits())
-                              .param(_T("interfaceIndex"), pInterface->getIfIndex())
-                              .param(_T("interfaceOldMask"), ifAddr.getMaskBits())
-                              .post();
-
-                           pInterface->setNetMask(addr);
-                           sendPollerMsg(PollOutputLevel::INFO, _T("   IP network mask changed to /%d on interface \"%s\" address %s"),
-                              addr.getMaskBits(), pInterface->getName(), (const TCHAR *)ifAddr.toString());
-                           interfaceUpdated = true;
-                        }
-                     }
-                     else
-                     {
-                        sendPollerMsg(PollOutputLevel::WARNING, _T("   IP address %s removed from interface \"%s\""),
-                           (const TCHAR *)ifAddr.toString(), pInterface->getName());
-
-                        EventBuilder(EVENT_IF_IPADDR_DELETED, m_id)
-                           .param(_T("interfaceObjectId"), pInterface->getId())
-                           .param(_T("interfaceName"), pInterface->getName())
-                           .param(_T("ipAddress"), ifAddr)
-                           .param(_T("networkMask"), ifAddr.getMaskBits())
-                           .param(_T("interfaceIndex"), pInterface->getIfIndex())
-                           .post();
-                        pInterface->deleteIpAddress(ifAddr);
-                        interfaceUpdated = true;
-                     }
-                  }
-
-                  // Check for added IPs
-                  for(int m = 0; m < ifInfo->ipAddrList.size(); m++)
-                  {
-                     InetAddress addr = ifInfo->ipAddrList.get(m);
-                     if (!ifList.hasAddress(addr))
-                     {
-                        if (addr.getMaskBits() == 0)
-                        {
-                           shared_ptr<Subnet> subnet = FindSubnetForNode(m_zoneUIN, addr);
-                           if (subnet != nullptr)
-                           {
-                              TCHAR buffer[64];
-                              nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, _T("Node::getInterfaceList(node=%s [%u]): missing subnet mask for interface %s address %s set from subnet %s"),
-                                 m_name, m_id, pInterface->getName(), addr.toString(buffer), subnet->getName());
-                              addr.setMaskBits(subnet->getIpAddress().getMaskBits());
-                           }
-                        }
-
-                        pInterface->addIpAddress(addr);
-                        EventBuilder(EVENT_IF_IPADDR_ADDED, m_id)
-                           .param(_T("interfaceObjectId"), pInterface->getId())
-                           .param(_T("interfaceName"), pInterface->getName())
-                           .param(_T("ipAddress"), addr)
-                           .param(_T("networkMask"), addr.getMaskBits())
-                           .param(_T("interfaceIndex"), pInterface->getIfIndex())
-                           .post();
-
-                        sendPollerMsg(PollOutputLevel::INFO, _T("   IP address %s added to interface \"%s\""),
-                           (const TCHAR *)addr.toString(), pInterface->getName());
-                        interfaceUpdated = true;
-                     }
-                  }
-
-                  isNewInterface = false;
-                  break;
+                  EventBuilder(EVENT_IF_IPADDR_DELETED, m_id)
+                     .param(_T("interfaceObjectId"), pInterface->getId())
+                     .param(_T("interfaceName"), pInterface->getName())
+                     .param(_T("ipAddress"), ifAddr)
+                     .param(_T("networkMask"), ifAddr.getMaskBits())
+                     .param(_T("interfaceIndex"), pInterface->getIfIndex())
+                     .post();
+                  pInterface->deleteIpAddress(ifAddr);
+                  interfaceUpdated = true;
                }
             }
-         }
-         unlockChildList();
 
-         if (isNewInterface)
+            // Check for added IPs
+            for(int m = 0; m < ifInfo->ipAddrList.size(); m++)
+            {
+               InetAddress addr = ifInfo->ipAddrList.get(m);
+               if (!ifList.hasAddress(addr))
+               {
+                  if (addr.getMaskBits() == 0)
+                  {
+                     shared_ptr<Subnet> subnet = FindSubnetForNode(m_zoneUIN, addr);
+                     if (subnet != nullptr)
+                     {
+                        TCHAR buffer[64];
+                        nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 6, _T("Node::getInterfaceList(node=%s [%u]): missing subnet mask for interface %s address %s set from subnet %s"),
+                           m_name, m_id, pInterface->getName(), addr.toString(buffer), subnet->getName());
+                        addr.setMaskBits(subnet->getIpAddress().getMaskBits());
+                     }
+                  }
+
+                  pInterface->addIpAddress(addr);
+                  EventBuilder(EVENT_IF_IPADDR_ADDED, m_id)
+                     .param(_T("interfaceObjectId"), pInterface->getId())
+                     .param(_T("interfaceName"), pInterface->getName())
+                     .param(_T("ipAddress"), addr)
+                     .param(_T("networkMask"), addr.getMaskBits())
+                     .param(_T("interfaceIndex"), pInterface->getIfIndex())
+                     .post();
+
+                  sendPollerMsg(PollOutputLevel::INFO, _T("   IP address %s added to interface \"%s\""),
+                     (const TCHAR *)addr.toString(), pInterface->getName());
+                  interfaceUpdated = true;
+               }
+            }
+
+            if (interfaceUpdated)
+            {
+               executeInterfaceUpdateHook(pInterface.get());
+            }
+         }
+         else
          {
             // New interface
             sendPollerMsg(PollOutputLevel::INFO, _T("   Found new interface \"%s\""), ifInfo->name);
@@ -9612,10 +9594,6 @@ bool Node::updateInterfaceConfiguration()
             {
                hasChanges = true;
             }
-         }
-         else if (interfaceUpdated)
-         {
-            executeInterfaceUpdateHook(pInterface.get());
          }
       }
 
@@ -16817,50 +16795,41 @@ void Node::updateInterfaceNames(PollOutputWriter *output)
       {
          InterfaceInfo *ifInfo = pIfList->get(j);
 
-         readLockChildList();
-         for(int i = 0; i < getChildList().size(); i++)
+         // Child list should not be locked while interface is checked: name expansion can run a script that accesses this list
+         shared_ptr<Interface> iface = findInterfaceByIndex(ifInfo->index);
+         if (iface != nullptr)
          {
-            if (getChildList().get(i)->getObjectClass() == OBJECT_INTERFACE)
+            sendPollerMsg(_T("   Checking interface %u (%s)"), iface->getIfIndex(), iface->getName());
+
+            TCHAR ifObjectName[MAX_OBJECT_NAME], expandedName[MAX_OBJECT_NAME];
+            BuildInterfaceObjectName(ifObjectName, *ifInfo, useAliases);
+            iface->expandName(ifObjectName, expandedName);
+            if (_tcscmp(expandedName, iface->getName()))
             {
-               Interface *iface = static_cast<Interface*>(getChildList().get(i));
-
-               if (ifInfo->index == iface->getIfIndex())
+               iface->setName(expandedName);
+               sendPollerMsg(PollOutputLevel::WARNING, _T("   Object name of interface %u changed to %s"), iface->getIfIndex(), expandedName);
+            }
+            if (_tcscmp(ifInfo->name, iface->getIfName()))
+            {
+               iface->setIfName(ifInfo->name);
+               sendPollerMsg(PollOutputLevel::WARNING, _T("   Name of interface %u changed to %s"), iface->getIfIndex(), ifInfo->name);
+            }
+            if (_tcscmp(ifInfo->description, iface->getDescription()))
+            {
+               iface->setDescription(ifInfo->description);
+               sendPollerMsg(PollOutputLevel::WARNING, _T("   Description of interface %u changed to %s"), iface->getIfIndex(), ifInfo->description);
+            }
+            if (_tcscmp(ifInfo->alias, iface->getIfAlias()))
+            {
+               if (iface->getAlias().isEmpty() || !_tcscmp(iface->getIfAlias(), iface->getAlias()))
                {
-                  sendPollerMsg(_T("   Checking interface %u (%s)"), iface->getIfIndex(), iface->getName());
-
-                  TCHAR ifObjectName[MAX_OBJECT_NAME], expandedName[MAX_OBJECT_NAME];
-                  BuildInterfaceObjectName(ifObjectName, *ifInfo, useAliases);
-                  iface->expandName(ifObjectName, expandedName);
-                  if (_tcscmp(expandedName, iface->getName()))
-                  {
-                     iface->setName(expandedName);
-                     sendPollerMsg(PollOutputLevel::WARNING, _T("   Object name of interface %u changed to %s"), iface->getIfIndex(), expandedName);
-                  }
-                  if (_tcscmp(ifInfo->name, iface->getIfName()))
-                  {
-                     iface->setIfName(ifInfo->name);
-                     sendPollerMsg(PollOutputLevel::WARNING, _T("   Name of interface %u changed to %s"), iface->getIfIndex(), ifInfo->name);
-                  }
-                  if (_tcscmp(ifInfo->description, iface->getDescription()))
-                  {
-                     iface->setDescription(ifInfo->description);
-                     sendPollerMsg(PollOutputLevel::WARNING, _T("   Description of interface %u changed to %s"), iface->getIfIndex(), ifInfo->description);
-                  }
-                  if (_tcscmp(ifInfo->alias, iface->getIfAlias()))
-                  {
-                     if (iface->getAlias().isEmpty() || !_tcscmp(iface->getIfAlias(), iface->getAlias()))
-                     {
-                        iface->setAlias(ifInfo->alias);
-                        sendPollerMsg(PollOutputLevel::WARNING, _T("   Alias of interface %u changed to %s"), iface->getIfIndex(), ifInfo->alias);
-                     }
-                     iface->setIfAlias(ifInfo->alias);
-                     sendPollerMsg(PollOutputLevel::WARNING, _T("   SNMP alias of interface %u changed to %s"), iface->getIfIndex(), ifInfo->alias);
-                  }
-                  break;
+                  iface->setAlias(ifInfo->alias);
+                  sendPollerMsg(PollOutputLevel::WARNING, _T("   Alias of interface %u changed to %s"), iface->getIfIndex(), ifInfo->alias);
                }
+               iface->setIfAlias(ifInfo->alias);
+               sendPollerMsg(PollOutputLevel::WARNING, _T("   SNMP alias of interface %u changed to %s"), iface->getIfIndex(), ifInfo->alias);
             }
          }
-         unlockChildList();
       }
 
       delete pIfList;
@@ -16947,16 +16916,14 @@ NXSL_Value *Node::getInterfacesForNXSL(NXSL_VM *vm)
    NXSL_Array *ifaces = new NXSL_Array(vm);
    int index = 0;
 
-   readLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
+   unique_ptr<SharedObjectArray<NetObj>> interfaces = getChildren(OBJECT_INTERFACE);
+   for(const shared_ptr<NetObj>& iface : *interfaces)
    {
-      NetObj *curr = getChildList().get(i);
-      if ((curr->getObjectClass() == OBJECT_INTERFACE) && vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, curr))
+      if (vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_READ, iface.get()))
       {
-         ifaces->set(index++, curr->createNXSLObject(vm));
+         ifaces->set(index++, iface->createNXSLObject(vm));
       }
    }
-   unlockChildList();
 
    return vm->createValue(ifaces);
 }
