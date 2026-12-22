@@ -33,7 +33,8 @@ static const char *s_reasonNames[] =
    "NONE", "COMPUTED_ORIGIN", "NO_UNIT", "APPARENT_POWER", "REACTIVE_POWER", "NOT_A_FLOW_QUANTITY",
    "UNKNOWN_UNIT", "UNIT_SLOT_MISMATCH", "RATE_WITH_DELTA", "AVERAGE_DELTA_ON_QUANTITY",
    "UNBOUND", "OUTSIDE_FACILITY", "AMBIGUOUS_FACILITY", "SLOT_RETIRED", "LEVEL_NOT_ALLOWED",
-   "SOURCE_KIND_MISMATCH", "QUALIFIER_REQUIRED", "QUALIFIER_NOT_ALLOWED", "QUALIFIER_UNKNOWN_FEED", "SLOT_DEFERRED"
+   "SOURCE_KIND_MISMATCH", "QUALIFIER_REQUIRED", "QUALIFIER_NOT_ALLOWED", "QUALIFIER_UNKNOWN_FEED", "SLOT_DEFERRED",
+   "DELTA_DATA_TYPE", "DELTA_NOT_ALL_STORED"
 };
 
 /**
@@ -265,6 +266,28 @@ static int16_t MeasurementBasis(int32_t objectClass, int32_t domainType)
 }
 
 /**
+ * Check if counter decrease gives negative result when delta is calculated for or stored as given data type
+ */
+static inline bool IsSignedNumericType(int dataType)
+{
+   return (dataType == DCI_DT_INT) || (dataType == DCI_DT_INT64) || (dataType == DCI_DT_FLOAT);
+}
+
+/**
+ * Check that every stored sample of DCI with delta calculation holds the whole quantity since previous stored sample, and
+ * that reset of the counter can be seen in stored data. After a reset delta of unsigned type is a huge number, and delta
+ * of counter type can be dropped without a trace, together with energy of that interval.
+ */
+static BindingReason CheckIntervalSeries(const DCItem& dci)
+{
+   if (!IsSignedNumericType(dci.getDataType()) || !IsSignedNumericType(dci.getTransformedDataType()))
+      return BindingReason::DELTA_DATA_TYPE;
+   if (dci.isStoreChangesOnly() || (dci.getSampleSaveInterval() > 1))
+      return BindingReason::DELTA_NOT_ALL_STORED;
+   return BindingReason::NONE;
+}
+
+/**
  * Binding being resolved
  */
 struct Candidate
@@ -332,9 +355,18 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
    if (reason != BindingReason::NONE)
       return reason;
 
-   // Effective polling interval is never 0, so event-driven origins are tested explicitly
+   if (b->kind == SeriesKind::INTERVAL)
+   {
+      reason = CheckIntervalSeries(dci);
+      if (reason != BindingReason::NONE)
+         return reason;
+   }
+
+   // Effective polling interval is never 0 (it is the default one for DCI with advanced schedule), so event-driven
+   // origins and advanced schedules are tested explicitly
    int origin = dci.getDataSource();
-   b->nominalInterval = ((origin == DS_PUSH_AGENT) || (origin == DS_OTLP)) ? 0 : dci.getEffectivePollingInterval();
+   b->nominalInterval = ((origin == DS_PUSH_AGENT) || (origin == DS_OTLP) || dci.isAdvancedSchedule()) ?
+      0 : dci.getEffectivePollingInterval();
 
    if (slot.component == static_cast<int16_t>(EnergyComponent::EIT))
       b->measurementBasis = MeasurementBasis(b->bindingObjectClass, candidate->domainType);

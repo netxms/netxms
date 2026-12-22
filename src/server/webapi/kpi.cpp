@@ -377,7 +377,7 @@ static int ComputeKpiDays(Context *context, bool recompute)
    int32_t dayFrom, dayTo;
    json_t *document = nullptr;
    StringBuffer errorText;
-   uint32_t rcc = GetKpiDayRange(*facility, json_object_get_string_utf8(request, "from", nullptr), json_object_get_string_utf8(request, "to", nullptr), &dayFrom, &dayTo);
+   uint32_t rcc = GetKpiComputationRangeFromJson(*facility, request, &dayFrom, &dayTo, &errorText);
    if (rcc == RCC_SUCCESS)
    {
       rcc = recompute ?

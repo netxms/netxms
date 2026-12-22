@@ -512,6 +512,34 @@ void TestKpiEngine()
    AssertEquals(GetKpiDayRange(*facility, nullptr, "2026-03-29", &dayFrom, &dayTo), RCC_SUCCESS);
    AssertEquals(dayFrom, 20260101);
 
+   // Day of wrong type is never replaced by default one, and there are no default days for computation
+   static const struct { const char *request; bool window; bool computation; } dayRequests[] =
+   {
+      { "{\"from\":\"2026-03-28\",\"to\":\"2026-03-29\"}", true, true },
+      { "{\"from\":null,\"to\":\"2026-03-29\"}", true, false },
+      { "{\"to\":\"2026-03-29\"}", true, false },
+      { "{\"from\":\"\",\"to\":\"2026-03-29\"}", true, false },
+      { "{\"from\":20260328,\"to\":20260329}", false, false },
+      { "{\"from\":\"2026-03-28\",\"to\":20260329}", false, false },
+      { "{\"from\":\"2026-03-29\",\"to\":\"2026-03-28\"}", false, false }
+   };
+   for(const auto& r : dayRequests)
+   {
+      json_t *request = json_loads(r.request, 0, nullptr);
+      AssertNotNull(request);
+      StringBuffer reason;
+      AssertEquals(GetKpiDayRangeFromJson(*facility, request, &dayFrom, &dayTo, &reason), r.window ? RCC_SUCCESS : RCC_INVALID_ARGUMENT);
+      AssertEquals(reason.isEmpty(), r.window);
+      if (r.window)
+         AssertEquals(dayTo, 20260329);
+      reason.clear();
+      AssertEquals(GetKpiComputationRangeFromJson(*facility, request, &dayFrom, &dayTo, &reason), r.computation ? RCC_SUCCESS : RCC_INVALID_ARGUMENT);
+      AssertEquals(reason.isEmpty(), r.computation);
+      json_decref(request);
+   }
+   AssertEquals(GetKpiDayRangeFromJson(*facility, nullptr, &dayFrom, &dayTo, nullptr), RCC_SUCCESS);
+   AssertEquals(GetKpiComputationRangeFromJson(*facility, nullptr, &dayFrom, &dayTo, nullptr), RCC_INVALID_ARGUMENT);
+
    AssertEquals(GetKpiDailyRecordsDocument(*facility, 20260328, 20260329, true, &document), RCC_SUCCESS);
    AssertEquals(static_cast<int>(json_array_size(document)), 2);
    json_t *day = json_array_get(document, 0);

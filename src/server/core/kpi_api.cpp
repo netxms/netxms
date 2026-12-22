@@ -57,6 +57,41 @@ uint32_t GetKpiDayRange(const Facility& facility, const char *from, const char *
 }
 
 /**
+ * Get window of facility-local days from elements "from" and "to" of JSON document (may be null). Missing or null
+ * element gives default day as in GetKpiDayRange, element of any type other than string is an error. Returns
+ * RCC_INVALID_ARGUMENT with reason in errorText if window is not valid.
+ */
+uint32_t GetKpiDayRangeFromJson(const Facility& facility, json_t *request, int32_t *dayFrom, int32_t *dayTo, StringBuffer *errorText)
+{
+   json_t *from = json_object_get(request, "from");
+   json_t *to = json_object_get(request, "to");
+   if (((from == nullptr) || json_is_null(from) || json_is_string(from)) &&
+       ((to == nullptr) || json_is_null(to) || json_is_string(to)) &&
+       (GetKpiDayRange(facility, json_string_value(from), json_string_value(to), dayFrom, dayTo) == RCC_SUCCESS))
+      return RCC_SUCCESS;
+
+   if (errorText != nullptr)
+      *errorText = L"Invalid window (days must be strings in format YYYY-MM-DD, first day not after the last one, 10 years at most)";
+   return RCC_INVALID_ARGUMENT;
+}
+
+/**
+ * Get window of facility-local days to compute or recompute from elements "from" and "to" of JSON document (may be null).
+ * There are no default days: computation changes stored records, so both days must be given explicitly. Returns
+ * RCC_INVALID_ARGUMENT with reason in errorText if window is not valid.
+ */
+uint32_t GetKpiComputationRangeFromJson(const Facility& facility, json_t *request, int32_t *dayFrom, int32_t *dayTo, StringBuffer *errorText)
+{
+   if ((json_object_get_string_utf8(request, "from", "")[0] == 0) || (json_object_get_string_utf8(request, "to", "")[0] == 0))
+   {
+      if (errorText != nullptr)
+         *errorText = L"First and last day (\"from\" and \"to\") must be given as strings in format YYYY-MM-DD";
+      return RCC_INVALID_ARGUMENT;
+   }
+   return GetKpiDayRangeFromJson(facility, request, dayFrom, dayTo, errorText);
+}
+
+/**
  * Get KPI engine status document of facility: state of the engine and state of annual snapshot of each reporting
  * year from the year of the first daily record to the current one
  */

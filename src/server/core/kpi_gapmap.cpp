@@ -115,7 +115,7 @@ static bool CountSampleAttributes(DB_HANDLE hdb, uint32_t dciId, int64_t from, i
 
 /**
  * Create JSON description of sample presence of bound series over [from, to) (UNIX time). Expected count comes from
- * nominal collection interval and is null for event-driven series; observed count is the number of stored values and
+ * nominal collection interval and is null for series without one (event-driven or with advanced polling schedule); observed count is the number of stored values and
  * is null if it cannot be read. Samples without stored attributes are measured ones; samples with quality MISSING
  * are stored without value and are not part of the observed count.
  */

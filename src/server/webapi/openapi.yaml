@@ -15838,6 +15838,7 @@ paths:
           application/json:
             schema:
               type: object
+              required: [from, to]
               properties:
                 from:
                   type: string
@@ -15898,7 +15899,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [reason]
+              required: [from, to, reason]
               properties:
                 from:
                   type: string

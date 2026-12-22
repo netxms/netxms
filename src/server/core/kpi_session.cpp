@@ -49,14 +49,6 @@ static bool IsKpiMutation(uint16_t code)
 }
 
 /**
- * Get day range from request parameters "from" and "to"
- */
-static inline uint32_t GetRequestDayRange(const Facility& facility, json_t *parameters, int32_t *dayFrom, int32_t *dayTo)
-{
-   return GetKpiDayRange(facility, json_object_get_string_utf8(parameters, "from", nullptr), json_object_get_string_utf8(parameters, "to", nullptr), dayFrom, dayTo);
-}
-
-/**
  * Process KPI request for given facility. Request parameters are taken from JSON document (may be null).
  */
 static uint32_t ProcessFacilityKpiRequest(uint16_t code, const shared_ptr<Facility>& facility, json_t *parameters, const GenericClientSession *session,
@@ -69,17 +61,17 @@ static uint32_t ProcessFacilityKpiRequest(uint16_t code, const shared_ptr<Facili
       case CMD_GET_KPI_STATUS:
          return GetKpiStatusDocument(*facility, document);
       case CMD_GET_KPI_DAILY_RECORDS:
-         rcc = GetRequestDayRange(*facility, parameters, &dayFrom, &dayTo);
+         rcc = GetKpiDayRangeFromJson(*facility, parameters, &dayFrom, &dayTo, errorText);
          if (rcc != RCC_SUCCESS)
             return rcc;
          return GetKpiDailyRecordsDocument(*facility, dayFrom, dayTo, json_object_get_boolean(parameters, "diagnostics", false), document);
       case CMD_DERIVE_KPI_WINDOW:
-         rcc = GetRequestDayRange(*facility, parameters, &dayFrom, &dayTo);
+         rcc = GetKpiDayRangeFromJson(*facility, parameters, &dayFrom, &dayTo, errorText);
          if (rcc != RCC_SUCCESS)
             return rcc;
          return DeriveKpiWindowDocument(*facility, dayFrom, dayTo, json_object_get_string(parameters, "definitionSet", L""), document);
       case CMD_GET_KPI_GAP_MAP:
-         rcc = GetRequestDayRange(*facility, parameters, &dayFrom, &dayTo);
+         rcc = GetKpiDayRangeFromJson(*facility, parameters, &dayFrom, &dayTo, errorText);
          if (rcc != RCC_SUCCESS)
             return rcc;
          return GetKpiGapMapDocument(*facility, dayFrom, dayTo, session->getUserId(), document);
@@ -111,12 +103,12 @@ static uint32_t ProcessFacilityKpiRequest(uint16_t code, const shared_ptr<Facili
          return rcc;
       }
       case CMD_COMPUTE_KPI_DAYS:
-         rcc = GetRequestDayRange(*facility, parameters, &dayFrom, &dayTo);
+         rcc = GetKpiComputationRangeFromJson(*facility, parameters, &dayFrom, &dayTo, errorText);
          if (rcc != RCC_SUCCESS)
             return rcc;
          return StartKpiComputation(facility, dayFrom, dayTo, session, document, errorText);
       case CMD_RECOMPUTE_KPI_DAYS:
-         rcc = GetRequestDayRange(*facility, parameters, &dayFrom, &dayTo);
+         rcc = GetKpiComputationRangeFromJson(*facility, parameters, &dayFrom, &dayTo, errorText);
          if (rcc != RCC_SUCCESS)
             return rcc;
          return StartKpiRecomputation(facility, dayFrom, dayTo, json_object_get_string(parameters, "reason", L""), session, document, errorText);

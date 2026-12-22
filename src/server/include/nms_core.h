@@ -1623,7 +1623,9 @@ enum class BindingReason : int16_t
    QUALIFIER_REQUIRED = 16,
    QUALIFIER_NOT_ALLOWED = 17,
    QUALIFIER_UNKNOWN_FEED = 18,     // qualifier does not match feed tag of the power domain (for rack: of any parent power domain)
-   SLOT_DEFERRED = 19               // slot of a regulatory quantity (eed. tag) is not supported yet and feeds nothing
+   SLOT_DEFERRED = 19,              // slot of a regulatory quantity (eed. tag) is not supported yet and feeds nothing
+   DELTA_DATA_TYPE = 20,            // energy or volume with delta calculation on data type that hides counter reset (only signed integer and float types are accepted)
+   DELTA_NOT_ALL_STORED = 21        // energy or volume with delta calculation, and not every sample is stored (only changes or every N-th sample)
 };
 
 const char NXCORE_EXPORTABLE *BindingReasonName(BindingReason reason);
@@ -2254,6 +2256,8 @@ uint32_t NXCORE_EXPORTABLE LedgerEntryFromJson(json_t *json, LedgerEntry *e, Str
  * KPI documents served to clients (kpi_api.cpp)
  */
 uint32_t NXCORE_EXPORTABLE GetKpiDayRange(const Facility& facility, const char *from, const char *to, int32_t *dayFrom, int32_t *dayTo);
+uint32_t NXCORE_EXPORTABLE GetKpiDayRangeFromJson(const Facility& facility, json_t *request, int32_t *dayFrom, int32_t *dayTo, StringBuffer *errorText);
+uint32_t NXCORE_EXPORTABLE GetKpiComputationRangeFromJson(const Facility& facility, json_t *request, int32_t *dayFrom, int32_t *dayTo, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE GetKpiStatusDocument(const Facility& facility, json_t **document);
 uint32_t NXCORE_EXPORTABLE GetKpiDailyRecordsDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, bool diagnostics, json_t **document);
 uint32_t NXCORE_EXPORTABLE DeriveKpiWindowDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, const wchar_t *setId, json_t **document);

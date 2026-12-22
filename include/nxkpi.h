@@ -165,7 +165,7 @@ struct ResolvedBinding
    BindingRole role;
    SeriesKind kind;
    double unitFactor;          // stored value * unitFactor = canonical unit (kW, kWh, m3/h, m3)
-   int32_t nominalInterval;    // seconds; 0 for event-driven origins (push, OTLP, imported)
+   int32_t nominalInterval;    // seconds; 0 if not known (push, OTLP, and imported series, advanced polling schedule)
    int32_t ratedPower;         // W, rated power of binding object; 0 = undeclared
    int16_t measurementBasis;   // eed.eit only: 0..3 (rack 3, PDU/busway 2, UPS 1, other 0); -1 otherwise
    uint32_t dciId;

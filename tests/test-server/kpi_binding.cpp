@@ -72,6 +72,16 @@ static uint32_t CreateItem(const shared_ptr<DataCollectionTarget>& owner, const 
 }
 
 /**
+ * Get DCI of given object
+ */
+static DCItem *GetItem(const shared_ptr<DataCollectionTarget>& owner, uint32_t dciId)
+{
+   shared_ptr<DCObject> dci = owner->getDCObjectById(dciId, 0);
+   AssertNotNull(dci);
+   return static_cast<DCItem*>(dci.get());
+}
+
+/**
  * Find valid binding by DCI ID
  */
 static const ResolvedBinding *FindBinding(const BindingSet& set, uint32_t dciId)
@@ -358,6 +368,75 @@ void TestKpiBindingResolution()
    shared_ptr<Facility> emptyFacility = CreateObject<Facility>(L"kpi-empty-facility");
    AssertTrue(ResolveFacilityBindings(*emptyFacility, &set));
    AssertTrue(set.bindings.empty() && set.rejected.empty() && set.levels.empty() && set.profile.empty());
+
+   EndTest();
+
+   StartTest(L"KPI binding resolution - storage of delta series");
+
+   shared_ptr<Facility> deltaFacility = CreateObject<Facility>(L"kpi-delta-facility");
+   uint32_t delta = CreateItem(deltaFacility, L"eed.eit", L"kWh", DCM_SIMPLE);
+   uint32_t counter = CreateItem(deltaFacility, L"eed.edc", L"kWh");
+   DCItem *deltaItem = GetItem(deltaFacility, delta);
+   DCItem *counterItem = GetItem(deltaFacility, counter);
+
+   // Counter reset must be seen as negative delta, both when delta is calculated and when it is stored. Original values are not affected.
+   static const struct { int dataType; bool accepted; } dataTypes[] =
+   {
+      { DCI_DT_INT, true }, { DCI_DT_INT64, true }, { DCI_DT_FLOAT, true }, { DCI_DT_UINT, false }, { DCI_DT_UINT64, false },
+      { DCI_DT_COUNTER32, false }, { DCI_DT_COUNTER64, false }, { DCI_DT_STRING, false }
+   };
+   for(const auto& t : dataTypes)
+   {
+      deltaItem->setDataType(static_cast<BYTE>(t.dataType));
+      counterItem->setDataType(static_cast<BYTE>(t.dataType));
+      AssertTrue(ResolveFacilityBindings(*deltaFacility, &set));
+      AssertNotNull(FindBinding(set, counter));
+      if (t.accepted)
+         AssertNotNull(FindBinding(set, delta));
+      else
+         AssertRejected(set, delta, DELTA_DATA_TYPE);
+   }
+   deltaItem->setDataType(DCI_DT_INT64);
+   json_t *settings = json_pack("{s:s}", "transformedDataType", "uint64");
+   AssertEquals(deltaItem->updateFromJSON(settings, false), RCC_SUCCESS);
+   json_decref(settings);
+   AssertTrue(ResolveFacilityBindings(*deltaFacility, &set));
+   AssertRejected(set, delta, DELTA_DATA_TYPE);
+   settings = json_pack("{s:s}", "transformedDataType", "null");
+   AssertEquals(deltaItem->updateFromJSON(settings, false), RCC_SUCCESS);
+   json_decref(settings);
+
+   // Every sample must be stored
+   for(DCItem *dci : { deltaItem, counterItem })
+      dci->setFlag(DCF_STORE_CHANGES_ONLY);
+   AssertTrue(ResolveFacilityBindings(*deltaFacility, &set));
+   AssertRejected(set, delta, DELTA_NOT_ALL_STORED);
+   AssertNotNull(FindBinding(set, counter));
+   for(DCItem *dci : { deltaItem, counterItem })
+      dci->clearFlag(DCF_STORE_CHANGES_ONLY);
+   AssertTrue(ResolveFacilityBindings(*deltaFacility, &set));
+   AssertNotNull(FindBinding(set, delta));
+
+   settings = json_pack("{s:i}", "sampleSaveInterval", 4);
+   for(DCItem *dci : { deltaItem, counterItem })
+      AssertEquals(dci->updateFromJSON(settings, false), RCC_SUCCESS);
+   json_decref(settings);
+   AssertTrue(ResolveFacilityBindings(*deltaFacility, &set));
+   AssertRejected(set, delta, DELTA_NOT_ALL_STORED);
+   AssertNotNull(FindBinding(set, counter));
+
+   EndTest();
+
+   StartTest(L"KPI binding resolution - nominal interval");
+
+   b = FindBinding(set, counter);
+   AssertNotNull(b);
+   AssertEquals(b->nominalInterval, counterItem->getEffectivePollingInterval());
+   counterItem->setPollingIntervalType(DC_POLLING_SCHEDULE_ADVANCED);
+   AssertTrue(ResolveFacilityBindings(*deltaFacility, &set));
+   b = FindBinding(set, counter);
+   AssertNotNull(b);
+   AssertEquals(b->nominalInterval, 0);   // interval of cron schedule is not known
 
    EndTest();
 

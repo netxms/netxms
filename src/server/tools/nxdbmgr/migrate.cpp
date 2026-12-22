@@ -176,6 +176,19 @@ static COLUMN_IDENTIFIER s_integerFixColumns[] =
 };
 
 /**
+ * Numeric columns where NULL has a meaning of its own (0 is a valid value). Empty value of such column is written as NULL.
+ */
+static COLUMN_IDENTIFIER s_nullableNumericColumns[] =
+{
+   { L"kpi_daily_diagnostics", "detail" },
+   { L"kpi_daily_records", "basis" },
+   { L"kpi_daily_records", "lower_bound" },
+   { L"kpi_daily_records", "upper_bound" },
+   { L"kpi_daily_records", "value" },
+   { nullptr, nullptr },
+};
+
+/**
  * Well-known timestamp columns that should be converted for TimescaleDB
  */
 static COLUMN_IDENTIFIER s_timestampColumns[] =
@@ -468,6 +481,7 @@ static bool MigrateTable(const wchar_t *table, DB_HANDLE hSource, DB_HANDLE hDes
 
    // Pre-compute column metadata
    bool *integerFixNeeded = MemAllocArray<bool>(columnCount);
+   bool *nullableNumeric = MemAllocArray<bool>(columnCount);
    bool *tsdbTimestamp = MemAllocArray<bool>(columnCount);
    bool *tsdbMillisecondTimestamp = MemAllocArray<bool>(columnCount);
    bool *isTextColumn = MemAllocArray<bool>(columnCount);
@@ -484,6 +498,7 @@ static bool MigrateTable(const wchar_t *table, DB_HANDLE hSource, DB_HANDLE hDes
       char cname[256];
       DBGetColumnNameA(hResult, i, cname, 256);
       integerFixNeeded[i] = IsColumnIntegerFixNeeded(table, cname);
+      nullableNumeric[i] = IsColumnInList(s_nullableNumericColumns, table, cname);
       tsdbTimestamp[i] = (g_dbSyntax == DB_SYNTAX_TSDB) && IsTimestampColumn(table, cname);
       tsdbMillisecondTimestamp[i] = (g_dbSyntax == DB_SYNTAX_TSDB) && IsMillisecondTimestampColumn(table, cname);
 
@@ -649,6 +664,8 @@ static bool MigrateTable(const wchar_t *table, DB_HANDLE hSource, DB_HANDLE hDes
             {
                if (integerFixNeeded[i])
                   query.append(_T("'0'"));
+               else if (nullableNumeric[i])
+                  query.append(_T("NULL"));
                else
                   query.append(_T("''"));
                MemFree(value);
@@ -710,6 +727,7 @@ static bool MigrateTable(const wchar_t *table, DB_HANDLE hSource, DB_HANDLE hDes
    }
 
    MemFree(integerFixNeeded);
+   MemFree(nullableNumeric);
    MemFree(tsdbTimestamp);
    MemFree(tsdbMillisecondTimestamp);
    MemFree(isTextColumn);

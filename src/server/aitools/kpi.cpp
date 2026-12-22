@@ -46,7 +46,7 @@ static std::string FindFacility(json_t *arguments, uint32_t userId, shared_ptr<F
  */
 static std::string GetWindow(json_t *arguments, const Facility& facility, int32_t *dayFrom, int32_t *dayTo)
 {
-   if (GetKpiDayRange(facility, json_object_get_string_utf8(arguments, "from", nullptr), json_object_get_string_utf8(arguments, "to", nullptr), dayFrom, dayTo) != RCC_SUCCESS)
+   if (GetKpiDayRangeFromJson(facility, arguments, dayFrom, dayTo, nullptr) != RCC_SUCCESS)
       return "Invalid window (days must be given as YYYY-MM-DD, first day not after the last one)";
    if (AddDaysToKpiDay(*dayFrom, MAX_TOOL_WINDOW_DAYS) <= *dayTo)
       return "Window is longer than one year; request one reporting year or less at a time";
