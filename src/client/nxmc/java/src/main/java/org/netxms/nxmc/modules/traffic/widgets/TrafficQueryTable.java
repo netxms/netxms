@@ -25,6 +25,7 @@ import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.layout.GridData;
@@ -86,6 +87,9 @@ public class TrafficQueryTable extends Composite
    private String noDataMessage = null;
    private String sortColumn = null;
    private int sortDirection = SWT.UP;
+   private String keyColumn = null;
+   private String selectedKey = null;
+   private Runnable keyChangeListener = null;
    private Table currentData = null;
    private boolean persistenceEnabled = false;
    private SortableTableViewer viewer;
@@ -241,6 +245,84 @@ public class TrafficQueryTable extends Composite
    }
 
    /**
+    * Enable tracking of selected row by value of given column. Rows are replaced on every refresh, which transiently
+    * empties the selection; selected key is kept, and row with that key is selected again after refresh. Selected key
+    * is cleared if there is no such row anymore.
+    *
+    * @param columnName name of the key column
+    * @param changeListener listener called when selected key is changed by user or cleared after refresh
+    */
+   public void trackSelection(String columnName, Runnable changeListener)
+   {
+      keyColumn = columnName;
+      keyChangeListener = changeListener;
+      viewer.addSelectionChangedListener((event) -> {
+         Object element = ((IStructuredSelection)event.getSelection()).getFirstElement();
+         if (!(element instanceof TableRow))
+            return;
+         String key = getRowKey((TableRow)element);
+         if ((key != null) && !key.equals(selectedKey))
+         {
+            selectedKey = key;
+            keyChangeListener.run();
+         }
+      });
+   }
+
+   /**
+    * Get key of selected row (only if selection tracking is enabled).
+    *
+    * @return key of selected row or null
+    */
+   public String getSelectedKey()
+   {
+      return selectedKey;
+   }
+
+   /**
+    * Forget key of selected row. Change listener is not called.
+    */
+   public void clearSelectedKey()
+   {
+      selectedKey = null;
+   }
+
+   /**
+    * Get value of key column for given row.
+    *
+    * @param row table row
+    * @return key column value or null
+    */
+   private String getRowKey(TableRow row)
+   {
+      int column = (currentData != null) ? currentData.getColumnIndex(keyColumn) : -1;
+      return (column != -1) ? row.getValue(column) : null;
+   }
+
+   /**
+    * Select row with selected key after refresh, or clear selected key if there is no such row anymore
+    */
+   private void restoreSelection()
+   {
+      if (selectedKey == null)
+         return;
+      if (currentData != null)
+      {
+         for(int i = 0; i < currentData.getRowCount(); i++)
+         {
+            TableRow row = currentData.getRow(i);
+            if (selectedKey.equals(getRowKey(row)))
+            {
+               viewer.setSelection(new StructuredSelection(row), true);
+               return;
+            }
+         }
+      }
+      selectedKey = null;
+      keyChangeListener.run();
+   }
+
+   /**
     * Get underlying table viewer.
     *
     * @return table viewer
@@ -287,6 +369,7 @@ public class TrafficQueryTable extends Composite
                }
                if (postRefreshHook != null)
                   postRefreshHook.run();
+               restoreSelection();
             });
          }
 

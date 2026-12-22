@@ -97,7 +97,12 @@ static int CheckSourceNodeChange(Context *context, json_t *request, const DataCo
    if (!json_is_integer(value))
       return 0;   // Absent or null (clears source node); invalid type is reported by updateFromJSON
    json_int_t sourceNodeId = json_integer_value(value);
-   if ((sourceNodeId <= 0) || (sourceNodeId > 0xFFFFFFFF) || (static_cast<uint32_t>(sourceNodeId) == currentSourceNodeId))
+   if ((sourceNodeId < 0) || (sourceNodeId > 0xFFFFFFFF))
+   {
+      context->setErrorResponse("Invalid source node ID");
+      return 400;
+   }
+   if ((sourceNodeId == 0) || (static_cast<uint32_t>(sourceNodeId) == currentSourceNodeId))
       return 0;
    uint32_t rcc = CheckSourceNodeAccess(static_cast<uint32_t>(sourceNodeId), context->getUserId());
    if (rcc == RCC_SUCCESS)

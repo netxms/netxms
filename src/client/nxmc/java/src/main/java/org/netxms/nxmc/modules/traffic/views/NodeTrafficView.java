@@ -75,7 +75,6 @@ public class NodeTrafficView extends ObjectView
    private TrafficQueryTable l7Table;
    private TrafficQueryTable peersTable;
    private volatile String selectedInstance = null;
-   private String selectedApplication = null;
    private Action actionConversationMap;
 
    /**
@@ -149,7 +148,7 @@ public class NodeTrafficView extends ObjectView
          if ((instance != null) ? !instance.equals(selectedInstance) : (selectedInstance != null))
          {
             selectedInstance = instance;
-            selectedApplication = null;   // application selection belongs to previous record
+            l7Table.clearSelectedKey();   // application selection belongs to previous record
             refreshHostDetails();
          }
       });
@@ -208,18 +207,7 @@ public class NodeTrafficView extends ObjectView
       l7Table.setLayoutData(gd);
       l7Table.setNoDataMessage(i18n.tr("Select observation point record"));
       l7Table.setSortColumn("BYTES_RCVD", SWT.DOWN);
-      l7Table.getViewer().addSelectionChangedListener((event) -> {
-         IStructuredSelection selection = (IStructuredSelection)event.getSelection();
-         // Rows are replaced on every refresh; selected application is kept and re-selected afterwards
-         if (!(selection.getFirstElement() instanceof TableRow))
-            return;
-         String application = getApplication((TableRow)selection.getFirstElement());
-         if ((application != null) && !application.equals(selectedApplication))
-         {
-            selectedApplication = application;
-            refreshHistory();
-         }
-      });
+      l7Table.trackSelection("APPLICATION", () -> refreshHistory());
 
       Section peersCard = ObservationPointView.createCard(tables, i18n.tr("Peers"));
       peersTable = new TrafficQueryTable(peersCard.getClient(), SWT.NONE, this, "NodeTrafficPeers", i18n.tr("Reading host peers"),
@@ -290,19 +278,6 @@ public class NodeTrafficView extends ObjectView
    }
 
    /**
-    * Get application name from L7 table row.
-    *
-    * @param row table row
-    * @return application name or null
-    */
-   private String getApplication(TableRow row)
-   {
-      Table data = l7Table.getCurrentData();
-      int column = (data != null) ? data.getColumnIndex("APPLICATION") : -1;
-      return (column != -1) ? row.getValue(column) : null;
-   }
-
-   /**
     * Get observer of observation point referenced by record instance.
     *
     * @param instance record instance (point ID and host key)
@@ -344,8 +319,9 @@ public class NodeTrafficView extends ObjectView
       boolean analyzerHistory = (observer != null) && observer.hasCapability(TrafficObserver.CAP_HISTORICAL_TIMESERIES);
       List<TrafficHistoryChart.Series> series = new ArrayList<>(2);
       series.add(new TrafficHistoryChart.Series(i18n.tr("Throughput"), "Throughput", "Host.Throughput(" + instance + ")"));
-      if (selectedApplication != null)
-         series.add(new TrafficHistoryChart.Series(selectedApplication, "L7:" + selectedApplication, null));
+      String application = l7Table.getSelectedKey();
+      if (application != null)
+         series.add(new TrafficHistoryChart.Series(application, "L7:" + application, null));
       historyChart.setSeries(getObjectId(), instance, analyzerHistory, series);
       historyChart.refresh();
    }
@@ -396,30 +372,6 @@ public class NodeTrafficView extends ObjectView
    }
 
    /**
-    * Re-select selected application after L7 table refresh, or forget it if it is not in the table anymore
-    */
-   private void restoreApplicationSelection()
-   {
-      if (selectedApplication == null)
-         return;
-      Table data = l7Table.getCurrentData();
-      if (data != null)
-      {
-         for(int i = 0; i < data.getRowCount(); i++)
-         {
-            TableRow row = data.getRow(i);
-            if (selectedApplication.equals(getApplication(row)))
-            {
-               l7Table.getViewer().setSelection(new StructuredSelection(row), true);
-               return;
-            }
-         }
-      }
-      selectedApplication = null;
-      refreshHistory();
-   }
-
-   /**
     * Refresh per-host statistics and tables for the selected record
     */
    private void refreshHostDetails()
@@ -427,10 +379,7 @@ public class NodeTrafficView extends ObjectView
       final String instance = selectedInstance;
       final long objectId = getObjectId();
 
-      l7Table.refresh(() -> {
-         l7Chart.update(l7Table.getCurrentData(), (instance != null) ? i18n.tr("No data") : i18n.tr("Select observation point record"));
-         restoreApplicationSelection();
-      });
+      l7Table.refresh(() -> l7Chart.update(l7Table.getCurrentData(), (instance != null) ? i18n.tr("No data") : i18n.tr("Select observation point record")));
       peersTable.refresh(null);
       refreshHistory();
 
@@ -515,7 +464,8 @@ public class NodeTrafficView extends ObjectView
    protected void onObjectChange(AbstractObject object)
    {
       selectedInstance = null;
-      selectedApplication = null;
+      if (l7Table != null)   // context can be set before view content is created
+         l7Table.clearSelectedKey();
       if ((object != null) && isActive())
          refresh();
    }

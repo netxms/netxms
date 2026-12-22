@@ -254,20 +254,6 @@ static char *BindJson(DB_STATEMENT hStmt, int pos, json_t *json)
 }
 
 /**
- * Execute query with policy ID as the only parameter
- */
-static bool ExecuteQueryOnPolicy(DB_HANDLE hdb, const wchar_t *query, const wchar_t *policyId)
-{
-   DB_STATEMENT hStmt = DBPrepare(hdb, query);
-   if (hStmt == nullptr)
-      return false;
-   DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, policyId, DB_BIND_STATIC);
-   bool success = DBExecute(hStmt);
-   DBFreeStatement(hStmt);
-   return success;
-}
-
-/**
  * Save policy definition and state to database. New policy replaces stored policy with same ID that could not be
  * loaded, together with its assignments.
  */
@@ -277,8 +263,8 @@ static bool SavePolicy(const PolicyDefinition& definition, bool enabled, bool is
    bool success = DBBegin(hdb);
    if (success && isNew)
    {
-      success = ExecuteQueryOnPolicy(hdb, L"DELETE FROM assess_assignments WHERE policy_id=?", definition.getId()) &&
-                ExecuteQueryOnPolicy(hdb, L"DELETE FROM assess_policies WHERE policy_id=?", definition.getId());
+      success = ExecuteQueryOnObject(hdb, definition.getId(), L"DELETE FROM assess_assignments WHERE policy_id=?") &&
+                ExecuteQueryOnObject(hdb, definition.getId(), L"DELETE FROM assess_policies WHERE policy_id=?");
    }
    if (success)
    {

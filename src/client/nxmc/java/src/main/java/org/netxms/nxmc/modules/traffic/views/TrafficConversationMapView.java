@@ -809,7 +809,7 @@ public class TrafficConversationMapView extends AdHocTopologyMapView
                toolTip.append("\n").append(String.format(i18n.tr("VLAN %d"), h.vlan));
             toolTip.append("\n").append(expandedHosts.contains(h.key) ? i18n.tr("Double click to hide peers") : i18n.tr("Double click to show peers"));
             String label = (h.vlan != 0) ? h.label + " [" + h.vlan + "]" : h.label;
-            element = new UnmanagedHostElement(id, label, toolTip.toString(), false, h.key);
+            element = new UnmanagedHostElement(id, label, toolTip.toString(), false);
          }
          placeElement(element, h.key, h.parentKey, positions, newElements);
          page.addElement(element);
@@ -819,7 +819,7 @@ public class TrafficConversationMapView extends AdHocTopologyMapView
       {
          String groupKey = "*" + g.getKey();
          UnmanagedHostElement element = new UnmanagedHostElement(getElementId(groupKey), String.format(i18n.tr("%d other hosts"), g.getValue()),
-               i18n.tr("Double click to show all peers"), true, groupKey);
+               i18n.tr("Double click to show all peers"), true);
          placeElement(element, groupKey, g.getKey(), positions, newElements);
          page.addElement(element);
          page.addLink(new NetworkMapLink(page.createLinkId(), NetworkMapLink.NORMAL, getElementId(g.getKey()), element.getId()));

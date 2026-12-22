@@ -2947,7 +2947,6 @@ if test "x$PLATFORM" = "xSunOS"; then
 	dnl libxnet/libsocket provide X/Open-conformant socket functions; Solaris-only
 	AC_CHECK_LIB(xnet, accept)
 	AC_CHECK_LIB(socket, if_nameindex)
-	AC_CHECK_HEADERS([zone.h])
 	AC_CHECK_FUNCS([atomic_inc_32_nv atomic_inc_64_nv atomic_dec_32_nv atomic_dec_64_nv atomic_swap_ptr getzoneid],,,[
 #include <sys/atomic.h>
 	])

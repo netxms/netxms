@@ -30,7 +30,6 @@ public class UnmanagedHostElement extends NetworkMapElement
    private String label;
    private String toolTip;
    private boolean group;
-   private Object data;
 
    /**
     * Create element.
@@ -39,15 +38,13 @@ public class UnmanagedHostElement extends NetworkMapElement
     * @param label label shown under the icon
     * @param toolTip tooltip text (can be null)
     * @param group true if element represents group of hosts
-    * @param data application data associated with element (can be null)
     */
-   public UnmanagedHostElement(long id, String label, String toolTip, boolean group, Object data)
+   public UnmanagedHostElement(long id, String label, String toolTip, boolean group)
    {
       super(id);
       this.label = label;
       this.toolTip = toolTip;
       this.group = group;
-      this.data = data;
    }
 
    /**
@@ -72,13 +69,5 @@ public class UnmanagedHostElement extends NetworkMapElement
    public boolean isGroup()
    {
       return group;
-   }
-
-   /**
-    * @return application data associated with element
-    */
-   public Object getData()
-   {
-      return data;
    }
 }

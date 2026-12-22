@@ -3485,6 +3485,19 @@ uint32_t CreateObjectFromJSON(json_t *json, GenericClientSession *session, share
       }
    }
 
+   // Existing asset to be linked to the new object will be moved from object it is currently linked to,
+   // so user should have modify access to both asset and that object
+   if (asset != nullptr)
+   {
+      shared_ptr<NetObj> oldTarget = FindObjectById(asset->getLinkedObjectId());
+      if (!asset->checkAccessRights(userId, OBJECT_ACCESS_MODIFY) ||
+          ((oldTarget != nullptr) && !oldTarget->checkAccessRights(userId, OBJECT_ACCESS_MODIFY)))
+      {
+         session->writeAuditLog(AUDIT_OBJECTS, false, asset->getId(), L"Access denied on linking this asset to new object \"%s\"", objectName);
+         return RCC_ACCESS_DENIED;
+      }
+   }
+
    // Check zone (-1 on a traffic observer means "match hosts in all zones")
    if (IsZoningEnabled() && (zoneUIN != 0) && (objectClass != OBJECT_ZONE) &&
        !((objectClass == OBJECT_TRAFFICOBSERVER) && (zoneUIN == -1)) && (FindZoneByUIN(zoneUIN) == nullptr))
@@ -3824,7 +3837,7 @@ uint32_t CreateObjectFromJSON(json_t *json, GenericClientSession *session, share
    json_decref(objData);
 
    if (asset != nullptr)
-      LinkAsset(asset.get(), object.get(), nullptr, nullptr);
+      LinkAsset(asset.get(), object.get(), nullptr, session);
 
    if (linkedObject != nullptr)
    {
@@ -3836,7 +3849,7 @@ uint32_t CreateObjectFromJSON(json_t *json, GenericClientSession *session, share
          nxlog_debug_tag(DEBUG_TAG_OBJECT_DATA, 4, L"CreateObjectFromJSON: cannot update identification of new asset \"%s\" [%u] from object %s [%u] (%s)",
                newAsset->getName(), newAsset->getId(), linkedObject->getName(), linkedObject->getId(), result.second.cstr());
       }
-      LinkAsset(newAsset.get(), linkedObject.get(), componentSerial, nullptr);
+      LinkAsset(newAsset.get(), linkedObject.get(), componentSerial, session);
       newAsset->autoFillProperties();
    }
 

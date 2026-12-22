@@ -21,15 +21,12 @@ package org.netxms.nxmc.modules.traffic.views;
 import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.jface.viewers.IStructuredSelection;
-import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.netxms.client.Table;
-import org.netxms.client.TableRow;
 import org.netxms.client.constants.DataOrigin;
 import org.netxms.client.objects.AbstractObject;
 import org.netxms.client.objects.ObservationPoint;
@@ -71,7 +68,6 @@ public class ObservationPointView extends ObjectView
    private TrafficQueryTable l7Table;
    private TrafficBreakdownChart topTalkersChart;
    private TrafficQueryTable topTalkersTable;
-   private String selectedApplication = null;
    private long historyPointId = 0;
 
    /**
@@ -151,19 +147,7 @@ public class ObservationPointView extends ObjectView
             () -> queryPointTable("L7Breakdown", TrafficObserver.CAP_POINT_L7));
       l7Table.setNoDataMessage(i18n.tr("Not supported by traffic analyzer"));
       l7Table.setSortColumn("BYTES_RCVD", SWT.DOWN);
-      l7Table.getViewer().addSelectionChangedListener((event) -> {
-         IStructuredSelection selection = (IStructuredSelection)event.getSelection();
-         // Rows are replaced on every table refresh, which transiently empties the selection;
-         // the selected application is kept and re-selected after the refresh
-         if (!(selection.getFirstElement() instanceof TableRow))
-            return;
-         String application = getApplication((TableRow)selection.getFirstElement());
-         if ((application != null) && !application.equals(selectedApplication))
-         {
-            selectedApplication = application;
-            refreshHistory();
-         }
-      });
+      l7Table.trackSelection("APPLICATION", () -> refreshHistory());
       l7Area.setWeights(new int[] { 50, 50 });
 
       Section topTalkersCard = createCard(breakdown, i18n.tr("Top talkers"));
@@ -221,43 +205,6 @@ public class ObservationPointView extends ObjectView
    }
 
    /**
-    * Get application name from L7 table row.
-    *
-    * @param row table row
-    * @return application name or null
-    */
-   private String getApplication(TableRow row)
-   {
-      Table data = l7Table.getCurrentData();
-      int column = (data != null) ? data.getColumnIndex("APPLICATION") : -1;
-      return (column != -1) ? row.getValue(column) : null;
-   }
-
-   /**
-    * Re-select selected application after L7 table refresh, or forget it if it is not in the table anymore
-    */
-   private void restoreApplicationSelection()
-   {
-      if (selectedApplication == null)
-         return;
-      Table data = l7Table.getCurrentData();
-      if (data != null)
-      {
-         for(int i = 0; i < data.getRowCount(); i++)
-         {
-            TableRow row = data.getRow(i);
-            if (selectedApplication.equals(getApplication(row)))
-            {
-               l7Table.getViewer().setSelection(new StructuredSelection(row), true);
-               return;
-            }
-         }
-      }
-      selectedApplication = null;
-      refreshHistory();
-   }
-
-   /**
     * Refresh throughput history chart (with history of selected application, if any)
     */
    private void refreshHistory()
@@ -267,7 +214,7 @@ public class ObservationPointView extends ObjectView
          return;
       if (point.getObjectId() != historyPointId)
       {
-         selectedApplication = null;   // application selection belongs to the previous point
+         l7Table.clearSelectedKey();   // application selection belongs to the previous point
          historyPointId = point.getObjectId();
       }
       AbstractObject observer = session.findObjectById(point.getObserverId());
@@ -276,8 +223,9 @@ public class ObservationPointView extends ObjectView
       List<TrafficHistoryChart.Series> series = new ArrayList<>(3);
       series.add(new TrafficHistoryChart.Series(i18n.tr("In"), "ThroughputIn", "ThroughputIn"));
       series.add(new TrafficHistoryChart.Series(i18n.tr("Out"), "ThroughputOut", "ThroughputOut"));
-      if (selectedApplication != null)
-         series.add(new TrafficHistoryChart.Series(selectedApplication, "L7:" + selectedApplication, "L7Breakdown", selectedApplication));
+      String application = l7Table.getSelectedKey();
+      if (application != null)
+         series.add(new TrafficHistoryChart.Series(application, "L7:" + application, "L7Breakdown", application));
       historyChart.setSeries(point.getObjectId(), null, analyzerHistory, series);
       historyChart.refresh();
    }
@@ -383,10 +331,7 @@ public class ObservationPointView extends ObjectView
       refreshStats();
       refreshHistory();
       activeHostsTable.refresh(null);
-      l7Table.refresh(() -> {
-         l7Chart.update(l7Table.getCurrentData(), i18n.tr("No data"));
-         restoreApplicationSelection();
-      });
+      l7Table.refresh(() -> l7Chart.update(l7Table.getCurrentData(), i18n.tr("No data")));
       topTalkersTable.refresh(() -> topTalkersChart.update(topTalkersTable.getCurrentData(), i18n.tr("No data")));
    }
 

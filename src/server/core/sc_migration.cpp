@@ -43,10 +43,8 @@ struct StorageClassMigrationTask
    uint32_t id;
    uint32_t dciId;
    char dciType;                    // 'I' = item (idata), 'T' = table (tdata)
-   DCObjectStorageClass oldClass;   // Storage class of DCI when task was created (informational)
    DCObjectStorageClass newClass;   // Target storage class
    char status;                     // 'P', 'R', 'C'
-   time_t createTime;
    time_t startTime;
    time_t endTime;
    int64_t lastProcessedTimestamp;  // Timestamp of last moved record in milliseconds (informational)
@@ -301,7 +299,7 @@ void InitStorageClassMigration()
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    // Load pending and running tasks (running tasks may have been interrupted by server restart)
-   DB_RESULT hResult = DBSelect(hdb, L"SELECT id,dci_id,dci_type,old_storage_class,new_storage_class,status,create_time,start_time,end_time,last_processed_timestamp,records_copied,error_message FROM dc_storage_class_migrations WHERE status IN ('P','R') ORDER BY id");
+   DB_RESULT hResult = DBSelect(hdb, L"SELECT id,dci_id,dci_type,new_storage_class,start_time,end_time,last_processed_timestamp,records_copied,error_message FROM dc_storage_class_migrations WHERE status IN ('P','R') ORDER BY id");
    if (hResult != nullptr)
    {
       int count = DBGetNumRows(hResult);
@@ -318,17 +316,13 @@ void InitStorageClassMigration()
 
          wchar_t classStr[2];
          DBGetField(hResult, i, 3, classStr, 2);
-         task->oldClass = CharToStorageClass(static_cast<char>(classStr[0]));
-
-         DBGetField(hResult, i, 4, classStr, 2);
          task->newClass = CharToStorageClass(static_cast<char>(classStr[0]));
 
-         task->createTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 6));
-         task->startTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 7));
-         task->endTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 8));
-         task->lastProcessedTimestamp = DBGetFieldInt64(hResult, i, 9);
-         task->recordsCopied = DBGetFieldLong(hResult, i, 10);
-         DBGetField(hResult, i, 11, task->errorMessage, 256);
+         task->startTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 4));
+         task->endTime = static_cast<time_t>(DBGetFieldULong(hResult, i, 5));
+         task->lastProcessedTimestamp = DBGetFieldInt64(hResult, i, 6);
+         task->recordsCopied = DBGetFieldLong(hResult, i, 7);
+         DBGetField(hResult, i, 8, task->errorMessage, 256);
 
          // Running tasks are restarted
          task->status = SCM_STATUS_PENDING;
@@ -467,10 +461,8 @@ uint32_t QueueStorageClassMigration(uint32_t dciId, char dciType, DCObjectStorag
          task->id = taskId;
          task->dciId = dciId;
          task->dciType = dciType;
-         task->oldClass = oldClass;
          task->newClass = newClass;
          task->status = SCM_STATUS_PENDING;
-         task->createTime = now;
          task->startTime = 0;
          task->endTime = 0;
          task->lastProcessedTimestamp = 0;

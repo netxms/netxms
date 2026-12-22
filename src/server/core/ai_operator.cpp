@@ -943,22 +943,6 @@ uint32_t NXCORE_EXPORTABLE DeleteAIOperatorInstance(uint32_t instanceId, uint32_
 }
 
 /**
- * Enable or disable AI operator instance
- */
-uint32_t NXCORE_EXPORTABLE SetAIOperatorInstanceEnabled(uint32_t instanceId, bool enabled, uint32_t userId)
-{
-   s_instancesLock.lock();
-   shared_ptr<AIOperatorInstance> instance = s_instances.getShared(instanceId);
-   s_instancesLock.unlock();
-   if (instance == nullptr)
-      return RCC_INVALID_TASK_ID;
-   if (!CanManageInstance(*instance, userId, enabled ? L"enable" : L"disable"))
-      return RCC_ACCESS_DENIED;
-   instance->setEnabled(enabled);
-   return RCC_SUCCESS;
-}
-
-/**
  * Reset AI operator instance accumulated state
  */
 uint32_t NXCORE_EXPORTABLE ResetAIOperatorInstanceMemento(uint32_t instanceId, uint32_t userId)

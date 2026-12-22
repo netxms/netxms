@@ -501,11 +501,6 @@ uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t 
 uint32_t NXCORE_EXPORTABLE DeleteAIOperatorInstance(uint32_t instanceId, uint32_t userId);
 
 /**
- * Enable or disable AI operator instance on behalf of given user
- */
-uint32_t NXCORE_EXPORTABLE SetAIOperatorInstanceEnabled(uint32_t instanceId, bool enabled, uint32_t userId);
-
-/**
  * Reset AI operator instance accumulated state (memento, focus, watch list, cycle counter) on behalf of given user
  */
 uint32_t NXCORE_EXPORTABLE ResetAIOperatorInstanceMemento(uint32_t instanceId, uint32_t userId);
