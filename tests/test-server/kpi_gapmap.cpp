@@ -162,6 +162,17 @@ void TestKpiGapMap()
    ledgerEntry.energyType = LedgerEnergyType::NUCLEAR;
    AssertEquals(AddKpiLedgerEntry(*facility, ledgerEntry, nullptr, &gooId), RCC_SUCCESS);
 
+   // Power purchase agreement with recently commissioned asset also feeds the _NC quantity; on-site nuclear energy
+   uint32_t ncId, onSiteId;
+   ledgerEntry.kind = LedgerEntryKind::PPA;
+   ledgerEntry.energyType = LedgerEnergyType::RENEWABLE;
+   ledgerEntry.assetCommissioned = (firstDay / 10000 - 1) * 10000 + 101;
+   AssertEquals(AddKpiLedgerEntry(*facility, ledgerEntry, nullptr, &ncId), RCC_SUCCESS);
+   ledgerEntry.kind = LedgerEntryKind::OS_ADJ;
+   ledgerEntry.energyType = LedgerEnergyType::NUCLEAR;
+   ledgerEntry.assetCommissioned = 0;
+   AssertEquals(AddKpiLedgerEntry(*facility, ledgerEntry, nullptr, &onSiteId), RCC_SUCCESS);
+
    // Withdrawn power purchase agreement (quantity 0) qualifies but does not satisfy its data point
    uint32_t withdrawnId;
    ledgerEntry.kind = LedgerEntryKind::PPA;
@@ -287,9 +298,9 @@ void TestKpiGapMap()
       if (json_is_null(json_object_get(point, "ledger")))
          continue;
       ledgerPoints++;
-      AssertTrue(json_is_true(json_object_get(point, "satisfied")) == (!strcmp(pointId, "E_RES_PPA") || !strcmp(pointId, "E_NUC_GOO")));
+      AssertTrue(json_is_true(json_object_get(point, "satisfied")) == (!strcmp(pointId, "E_RES_PPA") || !strcmp(pointId, "E_RES_PPA_NC") || !strcmp(pointId, "E_NUC_GOO") || !strcmp(pointId, "E_NUC_OS")));
    }
-   AssertEquals(ledgerPoints, 4);
+   AssertEquals(ledgerPoints, 9);
 
    json_t *snapshots = json_object_get(map, "snapshots");
    AssertEquals(static_cast<int>(json_array_size(snapshots)), lastDay / 10000 - firstDay / 10000 + 1);

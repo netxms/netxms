@@ -25276,11 +25276,22 @@ components:
                   slot:
                     type: string
                     nullable: true
+                    description: Slot that provides the data point, null if it comes from the energy attribute ledger
+                  deductedSlot:
+                    type: string
+                    nullable: true
+                    description: >-
+                      Slot deducted from the data point (heat upgrade energy for E_DC), null if nothing is deducted.
+                      The data point is undefined until this slot is metered, proxied, or declared not applicable.
                   ledger:
                     type: string
                     nullable: true
+                    description: Kind of ledger entries that provide the data point, null if it comes from a slot
                   satisfied:
                     type: boolean
+                    description: >-
+                      True if the data point has a source (for slots, both the slot and the deducted slot have one).
+                      Data points with suffix _NC count only ledger entries that meet the stricter requirements.
         snapshots:
           type: array
           items:

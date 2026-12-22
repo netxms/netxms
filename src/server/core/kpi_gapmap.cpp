@@ -332,11 +332,41 @@ static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
 }
 
 /**
+ * Check if slot has a source of data: it is metered and has primary bindings, is proxied and has a proxy declaration
+ * in force within the window, or is declared not applicable.
+ */
+static bool IsSlotSatisfied(const wchar_t *slotTag, const BindingSet& bindings, const std::vector<WindowProxy>& proxies)
+{
+   SlotState state = SlotState::ABSENT;
+   for(const MeteringProfileEntry& e : bindings.profile)
+      if (!wcscmp(e.slotTag, slotTag))
+         state = e.state;
+
+   if (state == SlotState::METERED)
+   {
+      for(const ResolvedBinding& b : bindings.bindings)
+         if (!wcscmp(b.slotTag, slotTag) && (b.role == BindingRole::PRIMARY))
+            return true;
+      return false;
+   }
+
+   if (state == SlotState::PROXIED)
+   {
+      for(const WindowProxy& proxy : proxies)
+         if (!wcscmp(proxy.record->slotTag, slotTag))
+            return true;
+      return false;
+   }
+
+   return state == SlotState::NOT_APPLICABLE;
+}
+
+/**
  * Describe reportable data points of default definition set for the last day of the window: source that would
- * satisfy each of them and whether it does. Data point provided by a slot is satisfied when the slot is metered
- * and has primary bindings, is proxied and has a proxy declaration in force within the window, or is declared
- * not applicable. Data point provided by energy attribute ledger is satisfied when an entry that qualifies for
- * its quantity contributes volume to the window (entry withdrawn by superseding it with quantity 0 does not).
+ * satisfy each of them and whether it does. Data point provided by a slot is satisfied when the slot, and the slot
+ * deducted from it if there is one, has a source of data (see IsSlotSatisfied). Data point provided by energy
+ * attribute ledger is satisfied when an entry that qualifies for its quantity (for _NC data point, also meets the
+ * stricter requirements) contributes volume to the window (entry withdrawn by superseding it with quantity 0 does not).
  */
 static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const BindingSet& bindings, const std::vector<WindowProxy>& proxies,
       const std::vector<LedgerContribution>& ledger)
@@ -355,37 +385,20 @@ static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const Bindin
       bool satisfied = false;
       if (p.slotTag != nullptr)
       {
-         SlotState state = SlotState::ABSENT;
-         for(const MeteringProfileEntry& e : bindings.profile)
-            if (!wcscmp(e.slotTag, p.slotTag))
-               state = e.state;
-         if (state == SlotState::METERED)
-         {
-            for(const ResolvedBinding& b : bindings.bindings)
-               if (!wcscmp(b.slotTag, p.slotTag) && (b.role == BindingRole::PRIMARY))
-                  satisfied = true;
-         }
-         else if (state == SlotState::PROXIED)
-         {
-            for(const WindowProxy& proxy : proxies)
-               if (!wcscmp(proxy.record->slotTag, p.slotTag))
-                  satisfied = true;
-         }
-         else
-         {
-            satisfied = (state == SlotState::NOT_APPLICABLE);
-         }
+         satisfied = IsSlotSatisfied(p.slotTag, bindings, proxies) &&
+            ((p.deductedSlotTag == nullptr) || IsSlotSatisfied(p.deductedSlotTag, bindings, proxies));
       }
       else
       {
          for(const LedgerContribution& c : ledger)
-            if ((c.qualification.quantity == p.ledgerQuantity) && (c.windowVolume > 0))
+            if ((c.qualification.quantity == p.ledgerQuantity) && (c.qualification.nc || !p.nc) && (c.windowVolume > 0))
                satisfied = true;
       }
 
       json_t *entry = json_object();
       json_object_set_new(entry, "id", json_string_w(p.id));
       json_object_set_new(entry, "slot", (p.slotTag != nullptr) ? json_string_w(p.slotTag) : json_null());
+      json_object_set_new(entry, "deductedSlot", (p.deductedSlotTag != nullptr) ? json_string_w(p.deductedSlotTag) : json_null());
       json_object_set_new(entry, "ledger", (p.ledgerKind != nullptr) ? json_string_w(p.ledgerKind) : json_null());
       json_object_set_new(entry, "satisfied", json_boolean(satisfied));
       json_array_append_new(array, entry);

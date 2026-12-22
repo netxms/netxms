@@ -100,23 +100,29 @@ public:
 };
 
 /**
- * Get reportable data points
+ * Get reportable data points. Energy for upgrade of reused heat is deducted from total energy consumption (see
+ * ComposeEed2026), so E_DC needs both slots. Nuclear energy generated on site comes only from ledger adjustments.
  */
 const DataPoint *Eed2026DefinitionSet::dataPoints(int *count) const
 {
    static const DataPoint dataPoints[] =
    {
-      { L"E_DC", L"eed.edc", nullptr, -1 },
-      { L"E_IT", L"eed.eit", nullptr, -1 },
-      { L"E_DC_BG", L"eed.edc_bg", nullptr, -1 },
-      { L"W_IN", L"eed.win", nullptr, -1 },
-      { L"W_IN_FRE", L"eed.win_fre", nullptr, -1 },
-      { L"E_REUSE", L"eed.reuse", nullptr, -1 },
-      { L"E_RES_OS", L"eed.res_os", nullptr, -1 },
-      { L"E_RES_PPA", nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ERES_PPA) },
-      { L"E_RES_GOO", nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ERES_GOO) },
-      { L"E_NUC_PPA", nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ENUC_PPA) },
-      { L"E_NUC_GOO", nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ENUC_GOO) }
+      { L"E_DC", L"eed.edc", L"eed.reuse_upgrade", nullptr, -1, false },
+      { L"E_IT", L"eed.eit", nullptr, nullptr, -1, false },
+      { L"E_DC_BG", L"eed.edc_bg", nullptr, nullptr, -1, false },
+      { L"W_IN", L"eed.win", nullptr, nullptr, -1, false },
+      { L"W_IN_FRE", L"eed.win_fre", nullptr, nullptr, -1, false },
+      { L"E_REUSE", L"eed.reuse", nullptr, nullptr, -1, false },
+      { L"E_RES_OS", L"eed.res_os", nullptr, nullptr, -1, false },
+      { L"E_RES_PPA", nullptr, nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ERES_PPA), false },
+      { L"E_RES_PPA_NC", nullptr, nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ERES_PPA), true },
+      { L"E_RES_GOO", nullptr, nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ERES_GOO), false },
+      { L"E_RES_GOO_NC", nullptr, nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ERES_GOO), true },
+      { L"E_NUC_OS", nullptr, nullptr, L"OS_ADJ", static_cast<int16_t>(RegQuantity::ENUC_OS), false },
+      { L"E_NUC_PPA", nullptr, nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ENUC_PPA), false },
+      { L"E_NUC_PPA_NC", nullptr, nullptr, L"PPA", static_cast<int16_t>(RegQuantity::ENUC_PPA), true },
+      { L"E_NUC_GOO", nullptr, nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ENUC_GOO), false },
+      { L"E_NUC_GOO_NC", nullptr, nullptr, L"GOO", static_cast<int16_t>(RegQuantity::ENUC_GOO), true }
    };
    *count = static_cast<int>(sizeof(dataPoints) / sizeof(dataPoints[0]));
    return dataPoints;

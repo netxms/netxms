@@ -375,7 +375,7 @@ public class KpiGapMapView extends AbstractKpiView
                   case 0:
                      return p.getId();
                   case 1:
-                     return p.getSlot();
+                     return (p.getDeductedSlot() != null) ? p.getSlot() + " - " + p.getDeductedSlot() : p.getSlot();
                   case 2:
                      return p.getLedger();
                   case 3:

@@ -486,8 +486,21 @@ void TestKpiEngine()
    AssertTrue(!strcmp(json_string_value(json_object_get(json_object_get(json_array_get(days, 0), "components"), "EIT")), "PROXY"));
    json_t *dataPoints = json_object_get(json_object_get(map, "definitionSet"), "dataPoints");
    AssertTrue(json_array_size(dataPoints) > 0);
-   AssertTrue(json_is_true(json_object_get(json_array_get(dataPoints, 0), "satisfied")));
+   json_t *edcPoint = json_array_get(dataPoints, 0);
+   AssertEquals(json_string_value(json_object_get(edcPoint, "id")), "E_DC");
+   AssertEquals(json_string_value(json_object_get(edcPoint, "deductedSlot")), "eed.reuse_upgrade");
+   AssertTrue(json_is_true(json_object_get(edcPoint, "satisfied")));
    json_decref(map);
+
+   // Total energy is not satisfied by its own meters while heat upgrade energy is not declared
+   SetProfile(*facility, L"eed.reuse_upgrade", SlotState::ABSENT, 0);
+   map = BuildGapMap(*facility, START_20260328, START_20260330, 0);
+   AssertNotNull(map);
+   dataPoints = json_object_get(json_object_get(map, "definitionSet"), "dataPoints");
+   AssertTrue(json_is_false(json_object_get(json_array_get(dataPoints, 0), "satisfied")));
+   AssertTrue(json_is_true(json_object_get(json_array_get(dataPoints, 1), "satisfied")));
+   json_decref(map);
+   SetProfile(*facility, L"eed.reuse_upgrade", SlotState::NOT_APPLICABLE, 0);
    EndTest();
 
    StartTest(L"KPI engine - documents for clients");

@@ -747,6 +747,7 @@ public class KpiGapMap
    {
       private String id;
       private String slot;
+      private String deductedSlot;
       private String ledger;
       private boolean satisfied;
 
@@ -764,6 +765,16 @@ public class KpiGapMap
       public String getSlot()
       {
          return slot;
+      }
+
+      /**
+       * Get slot deducted from the data point. Data point is not satisfied until this slot also has a source of data.
+       *
+       * @return slot deducted from the data point or null
+       */
+      public String getDeductedSlot()
+      {
+         return deductedSlot;
       }
 
       /**

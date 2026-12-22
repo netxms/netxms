@@ -2021,10 +2021,12 @@ struct DefinitionSetParameters
  */
 struct DataPoint
 {
-   const wchar_t *id;         // e.g. L"E_DC"
-   const wchar_t *slotTag;    // slot that provides the data point; nullptr if it comes from energy attribute ledger
-   const wchar_t *ledgerKind; // kind of ledger entries that provide the data point; nullptr if it comes from a slot
-   int16_t ledgerQuantity;    // RegQuantity fed by ledger entries that provide the data point; -1 if it comes from a slot
+   const wchar_t *id;               // e.g. L"E_DC"
+   const wchar_t *slotTag;          // slot that provides the data point; nullptr if it comes from energy attribute ledger
+   const wchar_t *deductedSlotTag;  // slot deducted from the data point, which is undefined without it; nullptr if nothing is deducted
+   const wchar_t *ledgerKind;       // kind of ledger entries that provide the data point; nullptr if it comes from a slot
+   int16_t ledgerQuantity;          // RegQuantity fed by ledger entries that provide the data point; -1 if it comes from a slot
+   bool nc;                         // only ledger entries that meet the stricter requirements (_NC) provide the data point
 };
 
 /**
