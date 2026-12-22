@@ -1115,18 +1115,19 @@ struct AIToolParameter
 };
 
 /**
- * AI Tool definition
- */
-/**
- * Minimal server access level required to see and execute AI tool
+ * Minimal server access level required to see and execute AI tool. Zero value is the most
+ * restrictive level, so tool definition that does not set access is available to master servers only.
  */
 enum class AIToolAccess
 {
-   ANY_SERVER = 0,      // Any authenticated server
+   MASTER_SERVER = 0,   // Server listed in MasterServers
    CONTROL_SERVER = 1,  // Server listed in ControlServers or MasterServers
-   MASTER_SERVER = 2    // Server listed in MasterServers
+   ANY_SERVER = 2       // Any authenticated server
 };
 
+/**
+ * AI Tool definition
+ */
 struct AIToolDefinition
 {
    const char *name;
@@ -1144,7 +1145,7 @@ struct AIToolDefinition
    AIToolAccess access;
 };
 
-#define NETXMS_SUBAGENT_INFO_MAGIC     ((uint32_t)0x20260923)
+#define NETXMS_SUBAGENT_INFO_MAGIC     ((uint32_t)0x20261223)
 
 class NXCPMessage;
 

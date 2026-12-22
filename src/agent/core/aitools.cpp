@@ -86,8 +86,10 @@ static bool IsToolAccessible(const AIToolDefinition *def, AbstractCommSession *s
          return session->isMasterServer();
       case AIToolAccess::CONTROL_SERVER:
          return session->isMasterServer() || session->isControlServer();
-      default:
+      case AIToolAccess::ANY_SERVER:
          return true;
+      default:
+         return false;
    }
 }
 
