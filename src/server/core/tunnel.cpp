@@ -520,7 +520,7 @@ void ShowAgentTunnels(CONSOLE_CTX console, const wchar_t *args)
             continue;
          wchar_t ipAddrBuffer[64];
          nx_swprintf(row, 16384, L"%4d | %-3s | %-8s | %-24s | %-24s | %-24s | %-16s | %-13s | %s\n", t->getId(), t->isExtProvCertificate() ? L"YES" : L"NO",
-                  t->isIdentityMismatch() ? L"IDENTITY" : (t->isAddressMismatch() ? L"ADDRESS" : L""),
+                  (t->getMismatch() == AgentTunnelMismatch::IDENTITY) ? L"IDENTITY" : ((t->getMismatch() == AgentTunnelMismatch::ADDRESS) ? L"ADDRESS" : L""),
                   t->getAddress().toString(ipAddrBuffer), t->getSystemName(), t->getHostname(), t->getPlatformName(), t->getAgentVersion(), t->getAgentBuildTag());
          row[16383] = 0;
          output.add(row);
@@ -595,9 +595,7 @@ InboundAgentTunnel::InboundAgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, 
    m_bindRequestId = 0;
    m_bindUserId = 0;
    m_resetPending = false;
-   m_identityMismatch = false;
    m_attachMethod = attachMethod;
-   m_addressMismatch = false;
    setCommandTimeout(g_agentCommandTimeout);
 }
 
@@ -711,7 +709,7 @@ void InboundAgentTunnel::checkCertificateIdentity()
       .param(L"agentId", m_agentId)
       .post();
 
-   m_identityMismatch = true;
+   m_mismatch = AgentTunnelMismatch::IDENTITY;
    m_nodeId = 0;
 }
 
@@ -745,7 +743,7 @@ void InboundAgentTunnel::checkSourceAddress()
       .param(L"agentId", m_agentId)
       .post();
 
-   m_addressMismatch = true;
+   m_mismatch = AgentTunnelMismatch::ADDRESS;
    m_nodeId = 0;
 }
 
@@ -1771,14 +1769,14 @@ void ProcessUnboundTunnels(const shared_ptr<ScheduledTaskParameters>& parameters
             break;
          case BIND_NODE:
          case BIND_OR_CREATE_NODE:
-            if (t->isIdentityMismatch())
+            if (t->getMismatch() == AgentTunnelMismatch::IDENTITY)
             {
                nxlog_debug_tag(DEBUG_TAG, 4, L"Tunnel %u from %s (%s) failed agent identity validation and can only be bound manually",
                         t->getId(), t->getDisplayName(), t->getAddress().toString().cstr());
                t->resetStartTime();
                break;
             }
-            if (t->isAddressMismatch())
+            if (t->getMismatch() == AgentTunnelMismatch::ADDRESS)
             {
                // Agent reconnects and new connection is checked against current primary IP address of the node
                nxlog_debug_tag(DEBUG_TAG, 4, L"Tunnel %u from %s (%s) failed source address validation, resetting tunnel",

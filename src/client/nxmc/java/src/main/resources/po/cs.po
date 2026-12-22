@@ -28598,6 +28598,10 @@ msgstr "Načítání rozsahů ověřovacích tokenů"
 msgid "Cannot load list of authentication token scopes"
 msgstr "Nelze načíst seznam rozsahů ověřovacích tokenů"
 
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr "Neshoda"
+
 #~ msgid "Select..."
 #~ msgstr "Select..."
 

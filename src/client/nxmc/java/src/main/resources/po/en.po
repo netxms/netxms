@@ -28148,3 +28148,7 @@ msgstr ""
 #: src/main/java/org/netxms/nxmc/modules/users/dialogs/IssueTokenDialog.java
 msgid "Cannot load list of authentication token scopes"
 msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr ""

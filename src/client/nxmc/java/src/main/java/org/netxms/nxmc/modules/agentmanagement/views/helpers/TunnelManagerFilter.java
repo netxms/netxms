@@ -58,6 +58,7 @@ public class TunnelManagerFilter extends ViewerFilter implements AbstractViewerF
             t.isBound() ? Registry.getSession().getObjectName(t.getNodeId()) : null,
             t.getPlatformName(),
             t.isBound() ? "bound" : "unbound",
+            TunnelListLabelProvider.getMismatchText(t),
             t.getSystemInformation(),
             t.getSystemName(),
             t.getHostname(),

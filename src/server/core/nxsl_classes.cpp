@@ -7961,6 +7961,11 @@ NXSL_Value *NXSL_TunnelClass::getAttr(NXSL_Object *object, const NXSL_Identifier
          array->append(vm->createValue(m->toString()));
       value = vm->createValue(array);
    }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("mismatch"))
+   {
+      const wchar_t *name = tunnel->getMismatchName();
+      value = (name != nullptr) ? vm->createValue(name) : vm->createValue();
+   }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("platformName"))
    {
       value = vm->createValue(tunnel->getPlatformName());

@@ -28598,6 +28598,10 @@ msgstr "Загрузка областей действия токенов аут
 msgid "Cannot load list of authentication token scopes"
 msgstr "Не удалось загрузить список областей действия токенов аутентификации"
 
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr "Несоответствие"
+
 #~ msgid "Select..."
 #~ msgstr "Выбрать..."
 

@@ -86,6 +86,16 @@ enum AgentTunnelState : int32_t
 };
 
 /**
+ * Reason why tunnel attached to node during setup was left unbound (codes are sent to clients)
+ */
+enum class AgentTunnelMismatch
+{
+   NONE = 0,
+   IDENTITY = 1,  // Identity attributes in certificate do not match agent data
+   ADDRESS = 2    // Source address does not match primary IP address of the node
+};
+
+/**
  * Agent tunnel base class - initiator-agnostic session core shared by inbound
  * (agent to server) and outbound (server to agent) tunnels
  */
@@ -136,6 +146,7 @@ protected:
    bool m_snmpTrapProxy;
    bool m_syslogProxy;
    bool m_extProvCertificate;
+   AgentTunnelMismatch m_mismatch;
    StructArray<MacAddress> m_macAddressList;
    SharedHashMap<uint32_t, AgentTunnelCommChannel> m_channels;
    IntegerArray<uint32_t> m_abandonedChannelRequests;   // IDs of channel creation requests that timed out
@@ -225,6 +236,8 @@ public:
    bool isSyslogProxy() const { return m_syslogProxy; }
    bool isUserAgentInstalled() const { return m_userAgentInstalled; }
    bool isExtProvCertificate() const { return m_extProvCertificate; }   // Check if certificate is externally provisioned
+   AgentTunnelMismatch getMismatch() const { return m_mismatch; }
+   const wchar_t *getMismatchName() const;
 
    void fillMessage(NXCPMessage *msg, uint32_t baseId) const;
    json_t *toJson() const;

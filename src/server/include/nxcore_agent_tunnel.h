@@ -68,9 +68,7 @@ protected:
    uuid m_bindGuid;
    uint32_t m_bindUserId;
    bool m_resetPending;
-   bool m_identityMismatch;   // Identity attributes in certificate do not match agent data
    TunnelAttachMethod m_attachMethod;
-   bool m_addressMismatch;    // Source address does not match primary IP address of node found by certificate
    shared_ptr<AgentTunnel> m_replacedTunnel; // Tunnel that was replaced by this tunnel
 
    void processCertificateRequest(NXCPMessage *request);
@@ -102,8 +100,6 @@ public:
    void setReplacedTunnel(const shared_ptr<AgentTunnel>& tunnel) { m_replacedTunnel = tunnel; }
 
    bool isResetPending() const { return m_resetPending; }
-   bool isIdentityMismatch() const { return m_identityMismatch; }
-   bool isAddressMismatch() const { return m_addressMismatch; }
 };
 
 /**

@@ -23,6 +23,7 @@ import java.util.Date;
 import java.util.UUID;
 import org.netxms.base.NXCPMessage;
 import org.netxms.base.NXCommon;
+import org.netxms.client.constants.AgentTunnelMismatch;
 
 /**
  * Agent tunnel information
@@ -60,6 +61,7 @@ public class AgentTunnel
    private String osHostname;
    private String certificateHostname;
    private byte[] certificateHardwareId;
+   private AgentTunnelMismatch mismatch;
 
    /**
     * Create from NXCP message
@@ -100,6 +102,7 @@ public class AgentTunnel
       osHostname = msg.getFieldAsString(baseId + 28);
       certificateHostname = msg.getFieldAsString(baseId + 29);
       certificateHardwareId = msg.getFieldAsBinary(baseId + 30);
+      mismatch = AgentTunnelMismatch.getByValue(msg.getFieldAsInt32(baseId + 31));
    }
 
    /**
@@ -120,6 +123,17 @@ public class AgentTunnel
    public boolean isBound()
    {
       return nodeId != 0;
+   }
+
+   /**
+    * Get reason why tunnel was left unbound although its certificate belongs to a node (agent identity attributes in certificate do
+    * not match data provided by agent, or tunnel source address does not match primary IP address of the node).
+    *
+    * @return mismatch reason, {@link AgentTunnelMismatch#NONE} if there is none
+    */
+   public AgentTunnelMismatch getMismatch()
+   {
+      return mismatch;
    }
 
    /**

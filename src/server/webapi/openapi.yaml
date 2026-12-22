@@ -19941,6 +19941,18 @@ components:
           description: ID of the node tunnel is bound to, 0 if unbound
         bound:
           type: boolean
+        mismatch:
+          type: string
+          nullable: true
+          enum:
+            - identity
+            - address
+            - null
+          description: >-
+            Reason why the tunnel was left unbound although its certificate belongs to a node, null if there is none.
+            `identity` - identity attributes in agent certificate do not match data provided by agent;
+            `address` - tunnel source address does not match primary IP address of the node
+            (server configuration variable `AgentTunnels.CheckSourceAddress`).
         inbound:
           type: boolean
           description: True for tunnels initiated by agent, false for outbound tunnels initiated by server

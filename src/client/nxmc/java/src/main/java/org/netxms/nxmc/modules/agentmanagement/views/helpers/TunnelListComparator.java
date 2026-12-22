@@ -108,6 +108,9 @@ public class TunnelListComparator extends ViewerComparator
          case TunnelManager.COL_DIRECTION:
             result = Boolean.compare(t1.isInbound(), t2.isInbound());
             break;
+         case TunnelManager.COL_MISMATCH:
+            result = t1.getMismatch().getValue() - t2.getMismatch().getValue();
+            break;
          case TunnelManager.COL_CERTIFICATE:
             result = Boolean.compare(t1.isExternallyProvisionedCertificate(), t2.isExternallyProvisionedCertificate());
             break;

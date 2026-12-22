@@ -28597,6 +28597,10 @@ msgstr "Chargement des portées des jetons d'authentification"
 msgid "Cannot load list of authentication token scopes"
 msgstr "Impossible de charger la liste des portées des jetons d'authentification"
 
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr "Incohérence"
+
 #~ msgid "Select..."
 #~ msgstr "Selectionner..."
 

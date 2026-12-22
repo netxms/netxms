@@ -72,6 +72,8 @@ public class TunnelListLabelProvider extends LabelProvider implements ITableLabe
             return t.getHardwareIdAsText();
          case TunnelManager.COL_ID:
             return Integer.toString(t.getId());
+         case TunnelManager.COL_MISMATCH:
+            return getMismatchText(t);
          case TunnelManager.COL_IP_ADDRESS:
             return t.getAddress().getHostAddress();
          case TunnelManager.COL_NODE:
@@ -112,6 +114,25 @@ public class TunnelListLabelProvider extends LabelProvider implements ITableLabe
             return DateFormatFactory.getDateTimeFormat().format(t.getConnectionTime());            
       }
       return null;
+   }
+
+   /**
+    * Get text for reason why tunnel was left unbound.
+    *
+    * @param tunnel agent tunnel
+    * @return mismatch reason as text, empty string if there is none
+    */
+   public static String getMismatchText(AgentTunnel tunnel)
+   {
+      switch(tunnel.getMismatch())
+      {
+         case IDENTITY:
+            return "Identity";
+         case ADDRESS:
+            return "Address";
+         default:
+            return "";
+      }
    }
 
    /**

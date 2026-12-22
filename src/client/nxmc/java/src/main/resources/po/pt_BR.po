@@ -28270,6 +28270,10 @@ msgstr "Carregando escopos de tokens de autenticação"
 msgid "Cannot load list of authentication token scopes"
 msgstr "Não foi possível carregar a lista de escopos de tokens de autenticação"
 
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr "Divergência"
+
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "Usar ping ICMP no IP principal para determinar o status do nó"
 

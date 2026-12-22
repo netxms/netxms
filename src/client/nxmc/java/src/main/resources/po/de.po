@@ -28260,6 +28260,10 @@ msgstr "Bereiche der Authentifizierungstoken werden geladen"
 msgid "Cannot load list of authentication token scopes"
 msgstr "Liste der Bereiche der Authentifizierungstoken kann nicht geladen werden"
 
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr "Abweichung"
+
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "ICMP-Ping auf primäre IP-Adresse verwenden, um Knotenstatus zu ermitteln"
 

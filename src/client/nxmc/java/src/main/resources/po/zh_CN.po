@@ -28278,6 +28278,10 @@ msgstr "正在加载验证令牌范围"
 msgid "Cannot load list of authentication token scopes"
 msgstr "无法加载验证令牌范围列表"
 
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr "不匹配"
+
 #~ msgid "Testing"
 #~ msgstr "测试中"
 

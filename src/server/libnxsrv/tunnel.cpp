@@ -80,6 +80,7 @@ AgentTunnel::AgentTunnel(SSL_CTX *context, SSL *ssl, SOCKET sock, const InetAddr
    m_snmpTrapProxy = false;
    m_syslogProxy = false;
    m_extProvCertificate = false;
+   m_mismatch = AgentTunnelMismatch::NONE;
 }
 
 /**
@@ -667,6 +668,23 @@ void AgentTunnel::fillMessage(NXCPMessage *msg, uint32_t baseId) const
    msg->setField(baseId + 29, m_certificateHostname);
    if (!m_certificateHardwareId.isNull())
       msg->setField(baseId + 30, m_certificateHardwareId.value(), HARDWARE_ID_LENGTH);
+   msg->setField(baseId + 31, static_cast<int16_t>(m_mismatch));
+}
+
+/**
+ * Get name of mismatch reason as used in JSON and NXSL (nullptr if there is no mismatch)
+ */
+const wchar_t *AgentTunnel::getMismatchName() const
+{
+   switch(m_mismatch)
+   {
+      case AgentTunnelMismatch::IDENTITY:
+         return L"identity";
+      case AgentTunnelMismatch::ADDRESS:
+         return L"address";
+      default:
+         return nullptr;
+   }
 }
 
 /**
@@ -679,6 +697,7 @@ json_t *AgentTunnel::toJson() const
    json_object_set_new(root, "guid", m_guid.toJson());
    json_object_set_new(root, "nodeId", json_integer(m_nodeId));
    json_object_set_new(root, "bound", json_boolean(m_nodeId != 0));
+   json_object_set_new(root, "mismatch", json_string_t(getMismatchName()));
    json_object_set_new(root, "inbound", json_boolean(isInbound()));
    json_object_set_new(root, "address", m_address.toJson());
    json_object_set_new(root, "zoneUIN", json_integer(m_zoneUIN));

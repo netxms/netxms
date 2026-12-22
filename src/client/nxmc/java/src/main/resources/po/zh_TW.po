@@ -28274,6 +28274,10 @@ msgstr "正在載入驗證權杖範圍"
 msgid "Cannot load list of authentication token scopes"
 msgstr "無法載入驗證權杖範圍清單"
 
+#: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
+msgid "Mismatch"
+msgstr "不符"
+
 #~ msgid "EED - Renewable energy (REN)"
 #~ msgstr "EED - 再生能源 (REN)"
 
