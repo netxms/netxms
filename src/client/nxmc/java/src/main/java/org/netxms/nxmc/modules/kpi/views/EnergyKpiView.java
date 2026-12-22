@@ -101,20 +101,21 @@ public class EnergyKpiView extends AbstractKpiView
 
       final LocalDate from = windowSelector.getFrom();
       final LocalDate to = windowSelector.getTo();
+      final int requestId = startRequest();
       new Job(i18n.tr("Reading energy KPIs"), this) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
             final KpiEngineStatus status = session.getKpiStatus(objectId);
             runInUIThread(() -> {
-               if (statusLine.isDisposed())
+               if (statusLine.isDisposed() || isOutdatedRequest(requestId))
                   return;
                statusLine.setText(KpiDisplay.formatEngineStatus(status));
                updateEngineWarning(status);
             });
             final KpiWindow window = session.deriveKpiWindow(objectId, from, to, null);
             runInUIThread(() -> {
-               if (!summary.isDisposed())
+               if (!summary.isDisposed() && !isOutdatedRequest(requestId))
                   summary.setWindow(window);
             });
          }

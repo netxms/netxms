@@ -250,6 +250,8 @@ static void SetComputationErrorText(uint32_t rcc, StringBuffer *errorText)
       SetKpiErrorText(errorText, L"Computation provider could not compute a day; days before it are computed");
    else if (rcc == RCC_INCOMPATIBLE_OPERATION)
       SetKpiErrorText(errorText, L"KPI engine does not process the facility");
+   else if (rcc == RCC_OPERATION_IN_PROGRESS)
+      SetKpiErrorText(errorText, L"Computation of daily KPI records is already running for the facility");
 }
 
 /**
@@ -275,7 +277,7 @@ static uint32_t CheckEngineState(const Facility& facility, StringBuffer *errorTe
 
 /**
  * Run computation of given range of days, synchronously for windows of up to KPI_MAX_DAYS_PER_CYCLE days and as
- * background task otherwise. Document has ID of the background task (null for synchronous run) and, for
+ * background task otherwise. Background tasks for the same facility are executed one after another. Document has ID of the background task (null for synchronous run) and, for
  * synchronous computation of missing days, number of computed days.
  */
 static uint32_t RunKpiComputation(const shared_ptr<Facility>& facility, int32_t dayFrom, int32_t dayTo, const wchar_t *reason,
@@ -306,16 +308,22 @@ static uint32_t RunKpiComputation(const shared_ptr<Facility>& facility, int32_t 
    shared_ptr<StringBuffer> taskReason = recompute ? make_shared<StringBuffer>(reason) : shared_ptr<StringBuffer>();
    StringBuffer description(recompute ? L"Recompute KPI days of facility " : L"Compute missing KPI days of facility ");
    description.append(facility->getName());
-   shared_ptr<BackgroundTask> task = CreateBackgroundTask(g_mainThreadPool,
+   wchar_t key[64];
+   nx_swprintf(key, 64, L"kpi-computation-%u", facility->getId());
+   shared_ptr<BackgroundTask> task = CreateSerializedBackgroundTask(g_mainThreadPool, key,
       [facility, dayFrom, dayTo, taskSession, taskReason] (BackgroundTask *task) -> bool
       {
          int32_t computedDays;
          uint32_t rcc = (taskReason != nullptr) ? RecomputeKpiDays(*facility, dayFrom, dayTo, *taskReason, taskSession.get()) :
                ComputeKpiDays(*facility, dayFrom, dayTo, &computedDays);
+         if (rcc == RCC_OPERATION_CANCELLED)
+            return task->failure(L"KPI computation interrupted by server shutdown");
+         if (rcc == RCC_OPERATION_IN_PROGRESS)
+            return task->failure(L"Another KPI computation is running for the facility");
          if (rcc != RCC_SUCCESS)
             return task->failure(L"KPI computation failed (RCC %u)", rcc);
          return true;
-      }, description, 0, (session != nullptr) ? session->getUserId() : 0, facility->getId());
+      }, description, (session != nullptr) ? session->getUserId() : 0, facility->getId());
 
    *document = json_object();
    json_object_set_new(*document, "taskId", json_integer(task->getId()));

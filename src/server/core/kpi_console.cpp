@@ -798,6 +798,10 @@ static void ReportComputationError(ServerConsole *console, const Facility& facil
    {
       ConsolePrintf(console, L"ERROR: Invalid range of days (at most %d days in one request)\n\n", KPI_MAX_DAYS_PER_REQUEST);
    }
+   else if (rcc == RCC_OPERATION_IN_PROGRESS)
+   {
+      ConsoleWrite(console, L"ERROR: Computation of daily KPI records is already running for this facility\n\n");
+   }
    else if (rcc == RCC_INTERNAL_ERROR)
    {
       ConsoleWrite(console, L"ERROR: Computation provider could not compute a day (days before it are processed)\n\n");
@@ -1614,7 +1618,7 @@ static void FreezeSnapshot(ServerConsole *console, const wchar_t *args)
    uint32_t rcc = FreezeKpiSnapshot(*facility, year, reason, console->getClientSession(), &id, &errorText);
    if (rcc == RCC_SUCCESS)
       ConsolePrintf(console, L"Snapshot [%u] frozen\n\n", id);
-   else if ((rcc == RCC_INCOMPATIBLE_OPERATION) || (rcc == RCC_INVALID_ARGUMENT))
+   else if ((rcc == RCC_INCOMPATIBLE_OPERATION) || (rcc == RCC_INVALID_ARGUMENT) || (rcc == RCC_OPERATION_IN_PROGRESS))
       ConsolePrintf(console, L"ERROR: %s\n\n", errorText.cstr());
    else
       ConsolePrintf(console, L"ERROR: Cannot freeze snapshot (RCC %u)\n\n", rcc);

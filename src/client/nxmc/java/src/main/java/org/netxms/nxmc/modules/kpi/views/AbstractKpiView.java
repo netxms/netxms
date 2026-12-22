@@ -39,6 +39,7 @@ public abstract class AbstractKpiView extends ObjectView
 
    private boolean refreshPending = true;
    private int engineWarningId = -1;
+   private int lastRequestId = 0;
 
    /**
     * Create view.
@@ -79,6 +80,28 @@ public abstract class AbstractKpiView extends ObjectView
    protected abstract void clearContent();
 
    /**
+    * Register new data request. Replies to all previous requests become outdated. Should be called on UI thread.
+    *
+    * @return request ID
+    */
+   protected int startRequest()
+   {
+      return ++lastRequestId;
+   }
+
+   /**
+    * Check if reply to given request is outdated because the view was switched to another object or data was requested
+    * again (for example, for another window) after that request. Should be called on UI thread.
+    *
+    * @param requestId request ID
+    * @return true if reply should be ignored
+    */
+   protected boolean isOutdatedRequest(int requestId)
+   {
+      return requestId != lastRequestId;
+   }
+
+   /**
     * Show or hide warning about state of KPI engine.
     *
     * @param status engine status
@@ -115,6 +138,7 @@ public abstract class AbstractKpiView extends ObjectView
    @Override
    protected void onObjectChange(AbstractObject object)
    {
+      startRequest();   // Replies to requests for previous object should be ignored even if refresh is postponed
       if ((windowSelector != null) && !windowSelector.isDisposed())
       {
          clearContent();

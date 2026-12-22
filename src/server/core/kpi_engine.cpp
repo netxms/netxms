@@ -31,9 +31,9 @@
 #define MIRROR_RETENTION_TIME L"3660"
 
 /**
- * Lock held while daily records of any facility are computed (engine cycle or request)
+ * Lock held while engine cycle is running
  */
-Mutex g_kpiEngineLock;
+static Mutex s_cycleLock;
 
 /**
  * Definition of DCI that mirrors daily records of one component
@@ -660,10 +660,17 @@ static DayResult ProcessDay(const FacilityContext& context, const Facility& faci
 }
 
 /**
- * Process one facility within engine cycle
+ * Process one facility within engine cycle. Does nothing if daily records of the facility are being computed on request.
  */
 static void ProcessFacility(const Facility& facility, time_t now)
 {
+   KpiComputationLock computationLock(facility, 0);
+   if (!computationLock.isAcquired())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u] skipped: computation is already running", facility.getName(), facility.getId());
+      return;
+   }
+
    FacilityContext context;
    if (PrepareContext(facility, now, true, &context) != KpiSkipReason::NONE)
       return;
@@ -703,9 +710,9 @@ static void ProcessFacility(const Facility& facility, time_t now)
  */
 void RunKpiEngineCycle(time_t now)
 {
-   if (!g_kpiEngineLock.tryLock())
+   if (!s_cycleLock.tryLock())
    {
-      nxlog_debug_tag(DEBUG_TAG, 4, L"Engine cycle skipped: computation is already running");
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Engine cycle skipped: another cycle is running");
       return;
    }
 
@@ -715,7 +722,7 @@ void RunKpiEngineCycle(time_t now)
       ProcessFacility(static_cast<const Facility&>(*facilities->get(i)), now);
    nxlog_debug_tag(DEBUG_TAG, 4, L"Engine cycle completed in %d ms (%d facilities)", static_cast<int>(GetMonotonicClockTime() - startTime), facilities->size());
 
-   g_kpiEngineLock.unlock();
+   s_cycleLock.unlock();
 }
 
 /**
@@ -728,8 +735,9 @@ void KpiEngineCycleTask(const shared_ptr<ScheduledTaskParameters>& parameters)
 
 /**
  * Process computable days of given range in given mode. Days before clip day and days that are not computable yet
- * are left out. Processing stops at the first day that fails. Returns RCC (RCC_INTERNAL_ERROR if the provider could not
- * compute a day); number of days with written records is returned in writtenDays.
+ * are left out. Processing stops at the first day that fails and on server shutdown. Returns RCC (RCC_INTERNAL_ERROR if
+ * the provider could not compute a day, RCC_OPERATION_IN_PROGRESS if another computation for the facility is running,
+ * RCC_OPERATION_CANCELLED on server shutdown); number of days with written records is returned in writtenDays.
  */
 static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32_t dayTo, DayMode mode, json_t *auditOld, json_t *auditNew, int32_t *writtenDays)
 {
@@ -737,7 +745,9 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
    if ((AddDaysToKpiDay(dayFrom, 0) == 0) || (AddDaysToKpiDay(dayTo, 0) == 0) || (dayTo < dayFrom))
       return RCC_INVALID_ARGUMENT;
 
-   LockGuard lockGuard(g_kpiEngineLock);
+   KpiComputationLock computationLock(facility, KPI_COMPUTATION_LOCK_TIMEOUT);
+   if (!computationLock.isAcquired())
+      return RCC_OPERATION_IN_PROGRESS;
 
    time_t now = time(nullptr);
    FacilityContext context;
@@ -752,6 +762,13 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
 
    for(int32_t day = firstDay; day <= lastDay; day = AddDaysToKpiDay(day, 1))
    {
+      if (IsShutdownInProgress())
+      {
+         nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: processing of days %d..%d interrupted at day %d by server shutdown",
+            facility.getName(), facility.getId(), dayFrom, dayTo, day);
+         return RCC_OPERATION_CANCELLED;
+      }
+
       KpiDayPlan plan;
       GetKpiDayPlan(context.rule, day, now, facility.getSettlementLag(), &plan);
       DayResult result = ProcessDay(context, facility, plan, mode, auditOld, auditNew);
@@ -812,11 +829,14 @@ uint32_t RecomputeKpiDays(const Facility& facility, int dayFrom, int dayTo, cons
 }
 
 /**
- * Rebuild mirrored DCIs of given facility from daily records. Returns RCC.
+ * Rebuild mirrored DCIs of given facility from daily records. Returns RCC (RCC_OPERATION_IN_PROGRESS if computation for
+ * the facility is running).
  */
 uint32_t ResyncKpiDcis(const Facility& facility)
 {
-   LockGuard lockGuard(g_kpiEngineLock);
+   KpiComputationLock computationLock(facility, KPI_COMPUTATION_LOCK_TIMEOUT);
+   if (!computationLock.isAcquired())
+      return RCC_OPERATION_IN_PROGRESS;
 
    time_t now = time(nullptr);
    FacilityContext context;

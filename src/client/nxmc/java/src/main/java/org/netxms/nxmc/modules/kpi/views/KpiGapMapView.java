@@ -535,13 +535,14 @@ public class KpiGapMapView extends AbstractKpiView
 
       final LocalDate from = windowSelector.getFrom();
       final LocalDate to = windowSelector.getTo();
+      final int requestId = startRequest();
       new Job(i18n.tr("Reading KPI gap map"), this) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
             final KpiGapMap gapMap = session.getKpiGapMap(objectId, from, to);
             runInUIThread(() -> {
-               if (!statusLine.isDisposed())
+               if (!statusLine.isDisposed() && !isOutdatedRequest(requestId))
                   showGapMap(gapMap);
             });
          }

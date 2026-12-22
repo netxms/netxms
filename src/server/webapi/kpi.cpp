@@ -87,6 +87,10 @@ static int KpiResponse(Context *context, uint32_t rcc, json_t *document, const S
          context->setErrorResponse(!errorText.isEmpty() ? errorText.cstr() : L"Operation is not possible in current state of the facility");
          httpCode = 409;
          break;
+      case RCC_OPERATION_IN_PROGRESS:
+         context->setErrorResponse("Computation of daily KPI records is running for the facility");
+         httpCode = 409;
+         break;
       case RCC_DB_FAILURE:
          context->setErrorResponse("Database failure");
          httpCode = 500;

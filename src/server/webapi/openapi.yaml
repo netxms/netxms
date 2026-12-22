@@ -15812,7 +15812,8 @@ paths:
       summary: Compute missing KPI days
       description: >-
         Compute days of the window that have no records; existing records are never touched. Windows longer than 31 days are
-        processed by a background task (response 202). Returns 409 if the KPI engine does not process the facility.
+        processed by a background task (response 202). Background tasks for the same facility are executed one after another.
+        Returns 409 if the KPI engine does not process the facility or another computation for the facility is running.
       parameters:
       - name: object-id
         in: path
@@ -15870,7 +15871,9 @@ paths:
       summary: Recompute KPI days
       description: >-
         Recompute every computable day of the window, provisional and settled; days keep their state. Reason is mandatory and is
-        recorded in the audit log. Windows longer than 31 days are processed by a background task (response 202).
+        recorded in the audit log. Windows longer than 31 days are processed by a background task (response 202). Background
+        tasks for the same facility are executed one after another. Returns 409 if the KPI engine does not process the facility
+        or another computation for the facility is running.
       parameters:
       - name: object-id
         in: path
@@ -15931,6 +15934,7 @@ paths:
       summary: Rebuild mirrored KPI DCIs
       description: >-
         Rebuild DCIs that mirror daily records (data origin Computed) of the facility from stored daily records.
+        Returns 409 if the KPI engine does not process the facility or computation for the facility is running.
       parameters:
       - name: object-id
         in: path
@@ -16202,7 +16206,8 @@ paths:
       operationId: freezeKpiSnapshot
       summary: Freeze annual snapshot
       description: >-
-        Freeze annual snapshot of a reporting year: every day of the year from entry into operation must be settled (409 otherwise).
+        Freeze annual snapshot of a reporting year: every day of the year from entry into operation must be settled (409 otherwise, or if
+        computation of daily records is running for the facility).
         Snapshots are never changed or deleted; if the year already has a snapshot, a new version supersedes the latest one and
         reason is mandatory.
       parameters:

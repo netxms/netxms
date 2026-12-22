@@ -181,13 +181,14 @@ public class KpiDailyRecordsView extends AbstractKpiView
 
       final LocalDate from = windowSelector.getFrom();
       final LocalDate to = windowSelector.getTo();
+      final int requestId = startRequest();
       new Job(i18n.tr("Reading daily KPI records"), this) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
             final List<KpiDailyRecord> records = session.getKpiDailyRecords(objectId, from, to, true);
             runInUIThread(() -> {
-               if (viewer.getControl().isDisposed())
+               if (viewer.getControl().isDisposed() || isOutdatedRequest(requestId))
                   return;
                viewer.setInput(records);
                showDiagnostics();

@@ -32,7 +32,6 @@
  */
 #define SNAPSHOT_FORMAT 3
 
-extern Mutex g_kpiEngineLock;
 
 /**
  * Lock held while a snapshot is frozen (from reading its inputs to storing it) and while a facility declaration
@@ -455,7 +454,8 @@ static bool InsertSnapshot(KpiSnapshotInfo *s, const char *content)
  * are never changed or deleted: if the year already has a snapshot, new version is stored that supersedes the
  * latest one, and reason is mandatory. Session can be null for requests made by the system or from the local server console.
  * Returns RCC and ID of the new snapshot; RCC_INCOMPATIBLE_OPERATION if the year cannot be frozen,
- * RCC_INVALID_ARGUMENT if year is not valid or reason is missing or too long.
+ * RCC_OPERATION_IN_PROGRESS if computation for the facility is running, RCC_INVALID_ARGUMENT if year is not valid or
+ * reason is missing or too long.
  */
 uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t *reason, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText)
 {
@@ -474,7 +474,12 @@ uint32_t FreezeKpiSnapshot(const Facility& facility, int32_t year, const wchar_t
 
    // Year is not read in the middle of computation, versions are allocated one at a time, and declarations
    // cannot be replaced until the snapshot is stored
-   LockGuard engineLockGuard(g_kpiEngineLock);
+   KpiComputationLock computationLock(facility, KPI_COMPUTATION_LOCK_TIMEOUT);
+   if (!computationLock.isAcquired())
+   {
+      SetKpiErrorText(errorText, L"Computation of daily KPI records is running for the facility");
+      return RCC_OPERATION_IN_PROGRESS;
+   }
    LockGuard snapshotLockGuard(g_kpiSnapshotLock);
 
    int32_t unsettledDay;

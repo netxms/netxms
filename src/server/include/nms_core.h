@@ -2120,6 +2120,36 @@ struct KpiEngineStatus
  */
 #define KPI_MAX_DAYS_PER_REQUEST 3660
 
+/**
+ * Time to wait for completion of another computation for the same facility before rejecting a request (milliseconds)
+ */
+#define KPI_COMPUTATION_LOCK_TIMEOUT   5000
+
+/**
+ * Exclusive access to daily KPI records of one facility for the lifetime of the object
+ */
+class KpiComputationLock
+{
+private:
+   const Facility& m_facility;
+   bool m_acquired;
+
+public:
+   KpiComputationLock(const Facility& facility, uint32_t timeout) : m_facility(facility)
+   {
+      m_acquired = facility.lockKpiComputation(timeout);
+   }
+   KpiComputationLock(const KpiComputationLock& src) = delete;
+   KpiComputationLock& operator=(const KpiComputationLock& src) = delete;
+   ~KpiComputationLock()
+   {
+      if (m_acquired)
+         m_facility.unlockKpiComputation();
+   }
+
+   bool isAcquired() const { return m_acquired; }
+};
+
 const wchar_t NXCORE_EXPORTABLE *KpiSkipReasonName(KpiSkipReason reason);
 const wchar_t NXCORE_EXPORTABLE *SampleQualityName(SampleQuality quality);
 const wchar_t NXCORE_EXPORTABLE *ComputationDiagnosticCodeName(ComputationDiagnosticCode code);

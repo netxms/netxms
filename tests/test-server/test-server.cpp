@@ -66,6 +66,7 @@ void TestKpiProxyDeclarations();
 void TestKpiGapMap();
 void TestKpiDailyRecords();
 void TestKpiEngine();
+void TestKpiEngineShutdown();
 void TestKpiLedgerStore();
 void TestKpiSnapshots();
 void TestKpiCatalog();
@@ -389,6 +390,7 @@ int main(int argc, char *argv[])
    TestSshKeys();
    TestSubnetBinding();
    TestUserGroups();
+   TestKpiEngineShutdown();
 
    SetTestFailureHook(nullptr);
 

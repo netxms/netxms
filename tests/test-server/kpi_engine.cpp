@@ -52,6 +52,13 @@ static double s_providerOffset = 0;
 static bool s_providerFails = false;
 
 /**
+ * Set to make test provider wait within computation until it is released
+ */
+static bool s_providerWaits = false;
+static Condition s_providerEntered(true);
+static Condition s_providerReleased(true);
+
+/**
  * Test provider: result does not depend on input
  */
 class TestProvider : public ComputationProvider
@@ -65,6 +72,11 @@ public:
 
    bool compute(const ComputationInput& input, ComputationOutput *output) override
    {
+      if (s_providerWaits)
+      {
+         s_providerEntered.set();
+         s_providerReleased.wait(120000);
+      }
       if (s_providerFails)
       {
          Set(output, EnergyComponent::EDC_GROSS, 1);   // partial output must not be recorded
@@ -686,5 +698,50 @@ void TestKpiEngine()
    RunKpiEngineCycle(now + 3 * 86400);
    AssertRecord(id, 20260330, EnergyComponent::EDC_GROSS, 240, SampleQuality::MEASURED, KpiDayState::SETTLED);
    AssertTrue(GetKpiEngineStatus(*facility, &status));
+   EndTest();
+
+   // Long computation for one facility does not stop processing of other facilities, and requests for the facility
+   // being computed are rejected
+   StartTest(L"KPI engine - computation in progress");
+   AssertEquals(SetFacilityDeclaration(*testFacility, L"entryIntoOperation", 20260101, L"2026-01-01", nullptr), RCC_SUCCESS);
+   AssertTrue(GetKpiEngineStatus(*facility, &status));
+   lastComputedDay = status.lastComputedDay;
+   s_providerWaits = true;
+   uint32_t recomputeResult = RCC_INTERNAL_ERROR, freezeResult = RCC_INTERNAL_ERROR, snapshotId;
+   THREAD recomputeThread = ThreadCreateEx([testFacility, testDay, &recomputeResult] () -> void
+      {
+         recomputeResult = RecomputeKpiDays(*testFacility, testDay, testDay, L"Long computation", nullptr);
+      });
+   AssertTrue(s_providerEntered.wait(30000));
+   THREAD freezeThread = ThreadCreateEx([testFacility, &freezeResult, &snapshotId] () -> void
+      {
+         freezeResult = FreezeKpiSnapshot(*testFacility, 2026, nullptr, nullptr, &snapshotId);
+      });
+   RunKpiEngineCycle(now + 4 * 86400);
+   AssertTrue(GetKpiEngineStatus(*facility, &status));
+   AssertTrue(status.lastComputedDay > lastComputedDay);
+   AssertEquals(RecomputeKpiDays(*facility, 20260327, 20260327, L"Other facility", nullptr), RCC_SUCCESS);
+   AssertEquals(ComputeKpiDays(*testFacility, testDay, testDay, &computedDays), RCC_OPERATION_IN_PROGRESS);
+   ThreadJoin(freezeThread);
+   AssertEquals(freezeResult, RCC_OPERATION_IN_PROGRESS);
+   s_providerWaits = false;
+   s_providerReleased.set();
+   ThreadJoin(recomputeThread);
+   AssertEquals(recomputeResult, RCC_SUCCESS);
+   AssertEquals(ComputeKpiDays(*testFacility, testDay, testDay, &computedDays), RCC_SUCCESS);
+   EndTest();
+}
+
+/**
+ * Test interruption of KPI computation by server shutdown. Should be called after all other tests.
+ */
+void TestKpiEngineShutdown()
+{
+   StartTest(L"KPI engine - shutdown during computation");
+   shared_ptr<NetObj> facility = FindObjectByName(L"kpi-engine-facility", OBJECT_FACILITY);
+   AssertNotNull(facility.get());
+   AssertEquals(RecomputeKpiDays(static_cast<Facility&>(*facility), 20260327, 20260327, L"Before shutdown", nullptr), RCC_SUCCESS);
+   InitiateProcessShutdown();
+   AssertEquals(RecomputeKpiDays(static_cast<Facility&>(*facility), 20260327, 20260327, L"After shutdown", nullptr), RCC_OPERATION_CANCELLED);
    EndTest();
 }

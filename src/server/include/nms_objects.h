@@ -6198,6 +6198,7 @@ private:
 protected:
    int32_t m_settlementLag;   // Days a provisional day waits before settlement
    SharedString m_providerId; // Selected computation provider; empty = engine disabled
+   Mutex m_kpiComputationLock;   // Held while daily KPI records of this facility are computed or snapshot is frozen
 
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
@@ -6229,6 +6230,9 @@ public:
    int32_t getSettlementLag() const { return m_settlementLag; }
    SharedString getProviderId() const { return GetAttributeWithLock(m_providerId, NetObj::m_mutexProperties); }
    bool isEngineEnabled() const { return !getProviderId().isEmpty(); }
+
+   bool lockKpiComputation(uint32_t timeout) const { return m_kpiComputationLock.timedLock(timeout); }
+   void unlockKpiComputation() const { m_kpiComputationLock.unlock(); }
 };
 
 /**
