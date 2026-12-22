@@ -175,18 +175,26 @@ DataCollectionError NtopngGetTimeseries(const char *pointId, const char *hostKey
 
    // Sum matching series point by point; a point is valid if at least one series has value for it
    size_t numPoints = 0;
+   bool matched = false;
    size_t i;
    json_t *s;
    json_array_foreach(seriesList, i, s)
    {
+      if ((query.series == nullptr) || !strcmp(json_object_get_string_utf8(s, "id", ""), query.series))
+         matched = true;
       json_t *data = json_object_get(s, "data");
       if (json_is_array(data) && (json_array_size(data) > numPoints))
          numPoints = json_array_size(data);
    }
+   if (!matched && (numPoints > 0))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngGetTimeseries: series \"%hs\" not found in answer for schema %hs", query.series, query.schema);
+      json_decref(response);
+      return DCE_COLLECTION_ERROR;
+   }
 
    // The newest bucket is still being filled and ntopng reports it as 0 or null
    time_t now = time(nullptr);
-   bool matched = false;
    for (size_t p = 0; p < numPoints; p++)
    {
       time_t timestamp = begin + static_cast<time_t>(p) * step;
@@ -199,7 +207,6 @@ DataCollectionError NtopngGetTimeseries(const char *pointId, const char *hostKey
       {
          if ((query.series != nullptr) && strcmp(json_object_get_string_utf8(s, "id", ""), query.series))
             continue;
-         matched = true;
          json_t *v = json_array_get(json_object_get(s, "data"), p);
          if (json_is_number(v))
          {
@@ -215,11 +222,5 @@ DataCollectionError NtopngGetTimeseries(const char *pointId, const char *hostKey
       }
    }
    json_decref(response);
-
-   if (!matched && (numPoints > 0))
-   {
-      nxlog_debug_tag(DEBUG_TAG, 6, L"NtopngGetTimeseries: series \"%hs\" not found in answer for schema %hs", query.series, query.schema);
-      return DCE_COLLECTION_ERROR;
-   }
    return DCE_SUCCESS;
 }
