@@ -181,7 +181,9 @@ static int64_t GetStorageClassCutoffTime(DCObjectStorageClass storageClass)
 
 /**
  * Move records of DCI from table of given storage class into table of task's target storage class, in batches of
- * oldest records. Each batch is copied and deleted from source table in one transaction.
+ * oldest records. Each batch is moved by single statement that inserts exactly the records it deletes: with separate
+ * statements, record with old timestamp committed by other session between them could be deleted without being copied.
+ * Such record stays in source table and is moved by one of the next batches.
  */
 static MigrationResult MoveRecords(StorageClassMigrationTask *task, DB_HANDLE hdb, DCObjectStorageClass sourceClass, int64_t cutoffTime, int maxRecords)
 {
@@ -192,7 +194,7 @@ static MigrationResult MoveRecords(StorageClassMigrationTask *task, DB_HANDLE hd
 
    wchar_t cutoffCondition[64] = L"";
    if (cutoffTime > 0)
-      nx_swprintf(cutoffCondition, 64, L" AND %s_timestamp>=ms_to_timestamptz(" INT64_FMT L")", prefix, cutoffTime);
+      nx_swprintf(cutoffCondition, 64, L" WHERE %s_timestamp>=ms_to_timestamptz(" INT64_FMT L")", prefix, cutoffTime);
 
    wchar_t query[1024];
    while(true)
@@ -224,23 +226,17 @@ static MigrationResult MoveRecords(StorageClassMigrationTask *task, DB_HANDLE hd
          return MigrationResult::FAILED;
       }
 
-      // Records already present in target table are written after storage class change and are kept
+      // Records already present in target table are written after storage class change and are kept. Cutoff time is applied
+      // only to insert, so that expired records are deleted as well.
       nx_swprintf(query, 1024,
-         L"INSERT INTO %s_sc_%s (%s) SELECT %s FROM %s_sc_%s WHERE item_id=%u AND %s_timestamp<=%s::timestamptz%s ON CONFLICT (item_id,%s_timestamp) DO NOTHING",
-         prefix, targetClassName, columns, columns, prefix, sourceClassName, task->dciId, prefix, limit.cstr(), cutoffCondition, prefix);
+         L"WITH moved AS (DELETE FROM %s_sc_%s WHERE item_id=%u AND %s_timestamp<=%s::timestamptz RETURNING %s) "
+         L"INSERT INTO %s_sc_%s (%s) SELECT %s FROM moved%s ON CONFLICT (item_id,%s_timestamp) DO NOTHING",
+         prefix, sourceClassName, task->dciId, prefix, limit.cstr(), columns,
+         prefix, targetClassName, columns, columns, cutoffCondition, prefix);
       if (!DBQuery(hdb, query))
       {
          DBRollback(hdb);
-         nx_swprintf(task->errorMessage, 256, L"Cannot copy data from table %s_sc_%s to table %s_sc_%s", prefix, sourceClassName, prefix, targetClassName);
-         return MigrationResult::FAILED;
-      }
-
-      nx_swprintf(query, 1024, L"DELETE FROM %s_sc_%s WHERE item_id=%u AND %s_timestamp<=%s::timestamptz",
-         prefix, sourceClassName, task->dciId, prefix, limit.cstr());
-      if (!DBQuery(hdb, query))
-      {
-         DBRollback(hdb);
-         nx_swprintf(task->errorMessage, 256, L"Cannot delete data from table %s_sc_%s", prefix, sourceClassName);
+         nx_swprintf(task->errorMessage, 256, L"Cannot move data from table %s_sc_%s to table %s_sc_%s", prefix, sourceClassName, prefix, targetClassName);
          return MigrationResult::FAILED;
       }
 
