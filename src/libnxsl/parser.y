@@ -333,9 +333,11 @@ TryCatchBlock:
 	T_TRY 
 	{
 		builder->addInstruction(lexer->getCurrLine(), OPCODE_CATCH, INVALID_ADDRESS);
+		compiler->enterTryBlock();
 	} 
 	Block T_CATCH 
 	{
+		compiler->leaveTryBlock();
 		builder->addInstruction(lexer->getCurrLine(), OPCODE_CPOP);
 		builder->addInstruction(lexer->getCurrLine(), OPCODE_JMP, INVALID_ADDRESS);
 		builder->resolveLastJump(OPCODE_CATCH);
@@ -1013,6 +1015,9 @@ BuiltinStatement:
 {
 	if (compiler->canUseBreak())
 	{
+		// Remove catch points of "try" blocks that are left by this statement
+		for(int i = compiler->getTryBlocksLeftByBreak(); i > 0; i--)
+			builder->addInstruction(lexer->getCurrLine(), OPCODE_CPOP);
 		builder->addInstruction(lexer->getCurrLine(), OPCODE_NOP);
 		compiler->addBreakAddr(builder->getCodeSize() - 1);
 	}
@@ -1027,6 +1032,9 @@ BuiltinStatement:
 	uint32_t addr = compiler->peekAddr();
 	if (addr != INVALID_ADDRESS)
 	{
+		// Remove catch points of "try" blocks that are left by this statement
+		for(int i = compiler->getTryBlocksLeftByContinue(); i > 0; i--)
+			builder->addInstruction(lexer->getCurrLine(), OPCODE_CPOP);
 		builder->addInstruction(lexer->getCurrLine(), OPCODE_JMP, addr);
 	}
 	else

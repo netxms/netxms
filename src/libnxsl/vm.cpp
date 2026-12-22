@@ -1725,6 +1725,10 @@ void NXSL_VM::execute()
          {
             m_subLevel--;
 
+            // Remove catch points of "try" blocks that are left by return
+            while((m_catchStack.getPosition() > 0) && (m_catchStack.peek()->subLevel > m_subLevel))
+               delete m_catchStack.pop();
+
             NXSL_VariableSystem *savedExpressionVariables = static_cast<NXSL_VariableSystem*>(m_codeStack.pop());
             if (m_expressionVariables != nullptr)
             {
