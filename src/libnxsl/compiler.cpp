@@ -36,13 +36,14 @@ int yylex(YYSTYPE *yylval_param, yyscan_t yyscanner);
 /**
  * Constructor
  */
-NXSL_Compiler::NXSL_Compiler() : m_addrStack(16, 16), m_breakStack(16, 16, Ownership::True)
+NXSL_Compiler::NXSL_Compiler() : m_addrStack(16, 16), m_breakStack(16, 16, Ownership::True), m_addrTryDepth(16, 16), m_breakTryDepth(16, 16)
 {
    m_errorLineNumber = 0;
    m_warnings = nullptr;
    m_lexer = nullptr;
    m_idOpCode = 0;
    m_temporaryStackItems = 0;
+   m_tryDepth = 0;
 }
 
 /**
@@ -247,6 +248,7 @@ uint32_t NXSL_Compiler::popAddr()
       return INVALID_ADDRESS;
    uint32_t addr = m_addrStack.get(index);
    m_addrStack.remove(index);
+   m_addrTryDepth.remove(index);
    return addr;
 }
 
@@ -284,6 +286,7 @@ void NXSL_Compiler::closeBreakLevel(NXSL_ProgramBuilder *pScript)
    for(int i = 0; i < breakList->size(); i++)
       pScript->createJumpAt(breakList->get(i), pScript->getCodeSize());
    m_breakStack.remove(index);
+   m_breakTryDepth.remove(index);
 }
 
 

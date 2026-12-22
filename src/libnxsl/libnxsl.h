@@ -475,6 +475,9 @@ protected:
    NXSL_Lexer *m_lexer;
    IntegerArray<uint32_t> m_addrStack;
    ObjectArray<IntegerArray<uint32_t>> m_breakStack;
+   IntegerArray<int32_t> m_addrTryDepth;     // Number of open "try" blocks for each element of address stack
+   IntegerArray<int32_t> m_breakTryDepth;    // Number of open "try" blocks for each break level
+   int m_tryDepth;                           // Number of open "try" blocks at current position
 	int m_idOpCode;
 	int m_temporaryStackItems;
 
@@ -491,14 +494,19 @@ public:
    const TCHAR *getErrorText() const { return m_errorText.cstr(); }
    int getErrorLineNumber() const { return m_errorLineNumber; }
 
-   void pushAddr(uint32_t addr) { m_addrStack.add(addr); }
+   void pushAddr(uint32_t addr) { m_addrStack.add(addr); m_addrTryDepth.add(m_tryDepth); }
    uint32_t popAddr();
    uint32_t peekAddr();
 
    void addBreakAddr(uint32_t addr);
    void closeBreakLevel(NXSL_ProgramBuilder *pScript);
    bool canUseBreak() { return m_breakStack.size() > 0; }
-   void newBreakLevel() { m_breakStack.add(new IntegerArray<uint32_t>(16, 16)); }
+   void newBreakLevel() { m_breakStack.add(new IntegerArray<uint32_t>(16, 16)); m_breakTryDepth.add(m_tryDepth); }
+
+   void enterTryBlock() { m_tryDepth++; }
+   void leaveTryBlock() { m_tryDepth--; }
+   int getTryBlocksLeftByBreak() const { return m_tryDepth - m_breakTryDepth.get(m_breakTryDepth.size() - 1); }
+   int getTryBlocksLeftByContinue() const { return m_tryDepth - m_addrTryDepth.get(m_addrTryDepth.size() - 1); }
 
    void incTemporaryStackItems() { m_temporaryStackItems++; }
    void decTemporaryStackItems() { m_temporaryStackItems--; }
