@@ -37,6 +37,18 @@ static json_t *ParseJsonArgument(ServerConsole *console, const wchar_t *text)
 }
 
 /**
+ * Print JSON document. Text is converted explicitly and printed without formatting, so it is neither cut to the size
+ * of formatting buffer nor dependent on system locale.
+ */
+static void PrintJson(ServerConsole *console, json_t *json, size_t flags)
+{
+   char *text = json_dumps(json, flags);
+   console->print(String(text, "utf8"));
+   console->print(L"\n");
+   MemFree(text);
+}
+
+/**
  * Print result of operation on policy, assignment or local advisory rule
  */
 static void PrintOperationResult(ServerConsole *console, PolicyOperationResult result, const StringBuffer& error)
@@ -92,9 +104,8 @@ static void HandleEvaluateCommand(ServerConsole *console, const wchar_t *arg)
    console->printf(L"Result:   %hs\n", ConditionResultName(outcome.result));
    if (outcome.result == ConditionResult::UNKNOWN)
       console->printf(L"Reason:   %hs\n", AssessmentReasonName(outcome.reason));
-   char *text = json_dumps(evidence, JSON_COMPACT);
-   console->printf(L"Evidence: %hs\n", text);
-   MemFree(text);
+   console->print(L"Evidence: ");
+   PrintJson(console, evidence, JSON_COMPACT);
    json_decref(evidence);
 }
 
@@ -113,8 +124,8 @@ static void HandlePoliciesCommand(ServerConsole *console)
       {
          const PolicyAssignment *a = policy->getAssignments().get(j);
          char *selection = json_dumps(a->selectionJson, JSON_COMPACT);
-         console->printf(L"   assignment [%u] (%s, severity %hs): %hs\n", a->id, a->enabled ? L"enabled" : L"disabled",
-            (a->severityOverride != -1) ? PolicySeverityName(a->severityOverride) : "not changed", selection);
+         console->printf(L"   assignment [%u] (%s, severity %hs): %s\n", a->id, a->enabled ? L"enabled" : L"disabled",
+            (a->severityOverride != -1) ? PolicySeverityName(a->severityOverride) : "not changed", String(selection, "utf8").cstr());
          MemFree(selection);
       }
    }
@@ -650,9 +661,7 @@ static void HandleAdvisoryCommand(ServerConsole *console, const wchar_t *arg)
    if (record->getSkippedEntryCount() > 0)
       console->printf(L"   %d affects entries with target that is not supported\n", record->getSkippedEntryCount());
 
-   char *text = json_dumps(record->getJson(), JSON_INDENT(3));
-   console->printf(L"%hs\n", text);
-   MemFree(text);
+   PrintJson(console, record->getJson(), JSON_INDENT(3));
 }
 
 /**
@@ -719,9 +728,7 @@ static void HandleRuleCommand(ServerConsole *console, const wchar_t *arg)
          console->printf(L"%s rule, %s\n", m->rule->isLocal() ? L"Local" : L"Bundle", AdvisoryRuleStateName(m->state));
          if (!m->rule->isSupported())
             console->printf(L"Condition cannot be evaluated (%s)\n", m->rule->getConditionError());
-         char *text = json_dumps(m->rule->getJson(), JSON_INDENT(3));
-         console->printf(L"%hs\n", text);
-         MemFree(text);
+         PrintJson(console, m->rule->getJson(), JSON_INDENT(3));
          found = true;
       }
       if (!found)

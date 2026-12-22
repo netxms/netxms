@@ -541,7 +541,11 @@ static void TestAdvisoryDataset()
          "{\"aid\":\"a1\",\"platform\":\"other-os\",\"quality\":\"vendor-csaf\",\"source\":\"s1\",\"versions\":[\"1.0\"]}]}\n"
       "this is not JSON\n"
       "{\"id\":\"CVE-2026-0001\",\"rev\":5,\"sources\":[{\"id\":\"s1\"}],\"withdrawn\":true}\n"
-      "{\"rev\":1}");
+      "{\"rev\":1}\n"
+      "{\"id\":\"cve-2026-0002\",\"rev\":7,\"sources\":[{\"id\":\"s1\"}],\"withdrawn\":true}\n"
+      "{\"id\":\"CVE-2026-0006\",\"rev\":1,\"sources\":[{\"id\":\"s1\"}],\"affects\":["
+         "{\"aid\":\"a1\",\"platform\":\"junos\",\"quality\":\"nvd\",\"source\":\"s1\",\"versions\":[\"21.4R1\"]},"
+         "{\"aid\":\"A1\",\"platform\":\"junos\",\"quality\":\"nvd\",\"source\":\"s1\",\"versions\":[\"21.4R2\"]}]}");
 
    AdvisoryImportReport report;
    AdvisoryDataset *dataset = BuildAdvisoryDataset(vendors, platforms, records, &report);
@@ -552,11 +556,11 @@ static void TestAdvisoryDataset()
    AssertEquals(report.platforms.total, 4);
    AssertEquals(report.platforms.skipped, 1);
    AssertEquals(report.disabledPlatforms, 1);
-   AssertEquals(report.records.total, 8);
-   AssertEquals(report.records.skipped, 4);
+   AssertEquals(report.records.total, 10);
+   AssertEquals(report.records.skipped, 6);
    AssertEquals(report.unsupportedEntries, 1);
    AssertEquals(report.droppedMessages, 0);
-   AssertEquals(report.messages.size(), 7);
+   AssertEquals(report.messages.size(), 9);
    AssertEquals(report.messages.get(0), L"vendors.jsonl, line 4: duplicate vendor ID");
    AssertEquals(report.messages.get(1), L"vendors.jsonl, line 5: not a valid JSON document");
    AssertEquals(report.messages.get(2), L"platforms.jsonl, line 4: missing or unknown vendor");
@@ -564,6 +568,9 @@ static void TestAdvisoryDataset()
    AssertEquals(report.messages.get(4), L"vulns.jsonl, line 6: not a valid JSON document");
    AssertEquals(report.messages.get(5), L"vulns.jsonl, line 7: record CVE-2026-0001: duplicate record ID");
    AssertEquals(report.messages.get(6), L"vulns.jsonl, line 8: missing or invalid record ID");
+   // IDs that differ only in case are duplicates, because database can have case insensitive collation
+   AssertEquals(report.messages.get(7), L"vulns.jsonl, line 9: record cve-2026-0002: duplicate record ID");
+   AssertEquals(report.messages.get(8), L"vulns.jsonl, line 10: record CVE-2026-0006: duplicate ID of affects entry (A1)");
 
    AssertEquals(dataset->getVendors().size(), 2);
    AssertEquals(dataset->getPlatforms().size(), 3);
@@ -582,6 +589,9 @@ static void TestAdvisoryDataset()
    AssertFalse(enabled);
    AssertFalse(dataset->resolvePlatform(L"other-os", &scheme, &enabled));
    AssertNotNull(dataset->findRecord(L"CVE-2026-0004"));
+   AssertNotNull(dataset->findRecord(L"CVE-2026-0002"));
+   AssertNull(dataset->findRecord(L"cve-2026-0002"));
+   AssertNull(dataset->findEntry(L"cve-2026-0002", L"a1"));
 
    // First record with a given ID is kept
    const VulnRecord *record = dataset->findRecord(L"CVE-2026-0001");
@@ -636,9 +646,9 @@ static void TestAdvisoryDataset()
    AssertEquals(dataset->getIndexedPlatforms().size(), 3);
 
    json_t *json = report.toJson();
-   AssertEquals(json_object_get_int32(json, "records", 0), 8);
-   AssertEquals(json_object_get_int32(json, "recordsSkipped", 0), 4);
-   AssertEquals(static_cast<int32_t>(json_array_size(json_object_get(json, "messages"))), 7);
+   AssertEquals(json_object_get_int32(json, "records", 0), 10);
+   AssertEquals(json_object_get_int32(json, "recordsSkipped", 0), 6);
+   AssertEquals(static_cast<int32_t>(json_array_size(json_object_get(json, "messages"))), 9);
    json_decref(json);
    delete dataset;
 
@@ -1143,14 +1153,16 @@ static void TestAdvisoryRules(json_t *root)
    json_decref(reportJson);
 
    // Empty lines are not rules, line that is not JSON is a rule that is left out
-   SetContent(&content, "\n{\"rule_id\":\"acme:x\",\"rev\":1,\"vuln\":\"PLAIN\",\"aid\":\"a1\",\"effect\":\"require\",\"condition\":{\"attribute\":{\"name\":\"productCode\",\"op\":\"eq\",\"value\":\"X\"}}}\n  \nnot json\n");
+   SetContent(&content, "\n{\"rule_id\":\"acme:x\",\"rev\":1,\"vuln\":\"PLAIN\",\"aid\":\"a1\",\"effect\":\"require\",\"condition\":{\"attribute\":{\"name\":\"productCode\",\"op\":\"eq\",\"value\":\"X\"}}}\n  \nnot json\n"
+      "{\"rule_id\":\"acme:X\",\"rev\":1,\"vuln\":\"PLAIN\",\"aid\":\"a1\",\"effect\":\"require\",\"condition\":{\"attribute\":{\"name\":\"productCode\",\"op\":\"eq\",\"value\":\"X\"}}}\n");
    AdvisoryImportReport report2;
    SharedObjectArray<AdvisoryRule> imported2(0, 16);
    BuildAdvisoryRules(content, L"acme", dataset, &report2, &imported2);
-   AssertEquals(report2.rules.total, 2);
-   AssertEquals(report2.rules.skipped, 1);
+   AssertEquals(report2.rules.total, 3);
+   AssertEquals(report2.rules.skipped, 2);
    AssertEquals(imported2.size(), 1);
-   AssertEquals(report2.messages.size(), 1);
+   AssertEquals(report2.messages.size(), 2);
+   AssertTrue(wcsstr(report2.messages.get(1), L"rule acme:X: duplicate rule ID") != nullptr);
    EndTest();
 
    StartTest(L"Advisory rule sets and exposure");
@@ -1397,13 +1409,15 @@ static void TestEnrichment(json_t *root)
       "{\"id\":\"CVE-2\",\"epss\":{\"score\":0.75}}\n"
       "{\"id\":\"CVE-4\",\"epss\":{\"score\":7}}\n"
       "not json\n"
-      "{\"id\":\"CVE-5\"}");
+      "{\"id\":\"CVE-5\"}\n"
+      "{\"id\":\"cve-3\",\"epss\":{\"score\":0.5}}");
    AdvisoryImportReport report;
    EnrichmentData *data = BuildEnrichmentData(content, &report);
    AssertNotNull(data);
-   AssertEquals(report.enrichment.total, 7);
-   AssertEquals(report.enrichment.skipped, 3);
-   AssertEquals(report.messages.size(), 3);
+   AssertEquals(report.enrichment.total, 8);
+   AssertEquals(report.enrichment.skipped, 4);
+   AssertEquals(report.messages.size(), 4);
+   AssertTrue(wcsstr(report.messages.get(3), L"duplicate enrichment of vulnerability cve-3") != nullptr);
    AssertTrue(wcsstr(report.messages.get(0), L"enrichment.jsonl, line 5") != nullptr);
    AssertTrue(wcsstr(report.messages.get(0), L"CVE-2") != nullptr);
    AssertEquals(data->size(), 4);
@@ -1415,8 +1429,8 @@ static void TestEnrichment(json_t *root)
    AssertTrue(data->find(L"CVE-3")->kevRansomware);
    AssertFalse(data->find(L"CVE-1")->kevRansomware);
    json_t *reportJson = report.toJson();
-   AssertEquals(json_object_get_int32(reportJson, "enrichment", -1), 7);
-   AssertEquals(json_object_get_int32(reportJson, "enrichmentSkipped", -1), 3);
+   AssertEquals(json_object_get_int32(reportJson, "enrichment", -1), 8);
+   AssertEquals(json_object_get_int32(reportJson, "enrichmentSkipped", -1), 4);
    json_decref(reportJson);
 
    // What enrichment adds to priority tells if priority of findings has to be updated

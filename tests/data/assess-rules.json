@@ -14,8 +14,7 @@
     {"id": "WEAK-MODEL", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "models": [{"type": "product_name", "pattern": "*EX43*"}]}]},
     {"id": "TWO-ENTRIES", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}, {"aid": "a2", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
     {"id": "OTHER-PLATFORM", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "acme-os", "quality": "vendor-cna", "source": "s1", "ranges": [{}], "conditional": true}]},
-    {"id": "WITHDRAWN", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}], "withdrawn": true},
-    {"id": "plain", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "A1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}]}
+    {"id": "WITHDRAWN", "rev": 1, "sources": [{"id": "s1", "type": "cve5"}], "affects": [{"aid": "a1", "platform": "junos", "quality": "vendor-cna", "source": "s1", "ranges": [{}]}], "withdrawn": true}
   ],
   "validation": [
     {"comment": "Minimal rule: enabled when flag is omitted", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}, "valid": true, "supported": true},
@@ -58,7 +57,7 @@
     {"comment": "Missing condition", "local": false, "rule": {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require"}, "valid": false}
   ],
   "import": {
-    "comment": "Member rules.jsonl of a bundle of publisher \"acme\", imported together with the dataset above. Rule is left out when it is not valid, when its ID does not start with name of the publisher followed by colon, when its ID was already used, or when its target does not exist.",
+    "comment": "Member rules.jsonl of a bundle of publisher \"acme\", imported together with the dataset above. Rule is left out when it is not valid, when its ID does not start with name of the publisher followed by colon, when its ID was already used (also in different letter case), or when its target does not exist.",
     "publisher": "acme",
     "rules": [
       {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
@@ -72,6 +71,7 @@
       {"rule_id": "acmex:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
       {"rule_id": "local:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
       {"rule_id": "acme:PLAIN:a1:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:snmp", "op": "eq", "value": "on"}}},
+      {"rule_id": "acme:plain:A1:JWEB", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
       {"rule_id": "acme:MISSING:a1:jweb", "rev": 1, "vuln": "MISSING", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
       {"rule_id": "acme:PLAIN:a9:jweb", "rev": 1, "vuln": "PLAIN", "aid": "a9", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
       {"rule_id": "acme:PLAIN:a1:effect", "rev": 1, "vuln": "PLAIN", "aid": "a1", "effect": "exclude", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
@@ -104,11 +104,15 @@
         {"rule_id": "acme:WEAK-MODEL:a1:code", "rev": 1, "vuln": "WEAK-MODEL", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "productCode", "op": "eq", "value": "EX4300-48T"}}},
         {"rule_id": "acme:TWO-ENTRIES:a2:jweb", "rev": 1, "vuln": "TWO-ENTRIES", "aid": "a2", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
         {"rule_id": "acme:OTHER-PLATFORM:a1:jweb", "rev": 1, "vuln": "OTHER-PLATFORM", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
-        {"rule_id": "acme:WITHDRAWN:a1:jweb", "rev": 1, "vuln": "WITHDRAWN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}}
+        {"rule_id": "acme:WITHDRAWN:a1:jweb", "rev": 1, "vuln": "WITHDRAWN", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "on"}}},
+        {"rule_id": "acme:PLAIN:a1:record-case", "rev": 1, "vuln": "plain", "aid": "a1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "off"}}},
+        {"rule_id": "acme:PLAIN:a1:entry-case", "rev": 1, "vuln": "PLAIN", "aid": "A1", "effect": "require", "condition": {"attribute": {"name": "customAttribute:jweb", "op": "eq", "value": "off"}}}
       ],
       "local": [],
       "states": [
         {"rule": "acme:PLAIN:a1:jweb", "origin": "bundle", "state": "active"},
+        {"rule": "acme:PLAIN:a1:record-case", "origin": "bundle", "state": "no-target"},
+        {"rule": "acme:PLAIN:a1:entry-case", "origin": "bundle", "state": "no-target"},
         {"rule": "acme:WITHDRAWN:a1:jweb", "origin": "bundle", "state": "active"}
       ],
       "vectors": [
@@ -123,7 +127,7 @@
         {"comment": "Rule applies to its entry only: first entry has none", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "TWO-ENTRIES", "aid": "a1", "result": "fail", "confidence": "exact", "rules": []},
         {"comment": "Rule applies to its entry only: second entry has one", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "TWO-ENTRIES", "aid": "a2", "result": "pass", "confidence": "exact", "rules": [{"rule": "acme:TWO-ENTRIES:a2:jweb", "result": "false"}]},
         {"comment": "Entry on a platform defined by the bundle", "subject": {"firmware": [{"platform": "acme-os", "version": "1.0"}], "attributes": {"customAttribute:jweb": "off"}}, "record": "OTHER-PLATFORM", "aid": "a1", "result": "pass", "confidence": "exact"},
-        {"comment": "IDs of records and entries are case sensitive: rule for PLAIN a1 is not a rule for plain A1", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "off", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "plain", "aid": "A1", "result": "fail", "confidence": "exact", "rules": []}
+        {"comment": "IDs of records and entries are case sensitive: rules for plain a1 and for PLAIN A1 are not rules for PLAIN a1", "subject": {"firmware": [{"platform": "junos", "version": "21.4R1"}], "attributes": {"customAttribute:jweb": "on", "customAttribute:snmp": "on", "productCode": "EX4300-48T", "productName": "EX4300-48T"}}, "record": "PLAIN", "aid": "a1", "result": "fail", "confidence": "exact", "rules": [{"rule": "acme:PLAIN:a1:jweb", "result": "true"}]}
       ]
     },
     {

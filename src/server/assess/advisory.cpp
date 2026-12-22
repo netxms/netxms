@@ -43,15 +43,6 @@ const wchar_t *AdvisoryQualityName(AdvisoryQuality quality)
 }
 
 /**
- * Get string element of JSON object (nullptr if element is missing or is not a string)
- */
-static inline const char *GetString(json_t *object, const char *name)
-{
-   json_t *value = json_object_get(object, name);
-   return json_is_string(value) ? json_string_value(value) : nullptr;
-}
-
-/**
  * Check that optional element of JSON object has given type
  */
 static inline bool IsOptional(json_t *object, const char *name, json_type type)
@@ -161,7 +152,7 @@ AdvisoryDataset::AdvisoryDataset() : m_vendors(Ownership::True), m_platforms(Own
 {
    m_vendors.setIgnoreCase(false);
    m_platforms.setIgnoreCase(false);
-   m_records.setIgnoreCase(false);
+   // Case of record IDs is ignored when checking for duplicates, because database can have case insensitive collation
    m_index.setIgnoreCase(false);
    m_entryCount = 0;
 }
@@ -171,14 +162,14 @@ AdvisoryDataset::AdvisoryDataset() : m_vendors(Ownership::True), m_platforms(Own
  */
 bool AdvisoryDataset::addVendor(json_t *json, StringBuffer *error)
 {
-   const char *id = json_is_object(json) ? GetString(json, "id") : nullptr;
+   const char *id = json_is_object(json) ? json_object_get_string_utf8(json, "id", nullptr) : nullptr;
    if ((id == nullptr) || !IsValidEntityId(id))
    {
       error->append(L"missing or invalid vendor ID");
       return false;
    }
 
-   const char *name = GetString(json, "name");
+   const char *name = json_object_get_string_utf8(json, "name", nullptr);
    if ((name == nullptr) || (*name == 0))
    {
       error->append(L"missing vendor name");
@@ -210,21 +201,21 @@ bool AdvisoryDataset::addVendor(json_t *json, StringBuffer *error)
  */
 bool AdvisoryDataset::addPlatform(json_t *json, StringBuffer *error)
 {
-   const char *id = json_is_object(json) ? GetString(json, "id") : nullptr;
+   const char *id = json_is_object(json) ? json_object_get_string_utf8(json, "id", nullptr) : nullptr;
    if ((id == nullptr) || !IsValidEntityId(id))
    {
       error->append(L"missing or invalid platform ID");
       return false;
    }
 
-   const char *vendor = GetString(json, "vendor");
+   const char *vendor = json_object_get_string_utf8(json, "vendor", nullptr);
    if ((vendor == nullptr) || ((*vendor != 0) && !m_vendors.contains(String(vendor, "utf8"))))
    {
       error->append(L"missing or unknown vendor");
       return false;
    }
 
-   const char *scheme = GetString(json, "scheme");
+   const char *scheme = json_object_get_string_utf8(json, "scheme", nullptr);
    if ((scheme == nullptr) || (*scheme == 0) || !IsOptional(json, "name", JSON_STRING) || !IsOptional(json, "config_dialect", JSON_STRING))
    {
       error->append(L"missing version scheme, or invalid name or configuration dialect");
@@ -277,7 +268,7 @@ bool AdvisoryDataset::resolvePlatform(const wchar_t *id, FirmwareVersionScheme *
  */
 static ModelMatcher *ParseModelMatcher(json_t *json, StringBuffer *error)
 {
-   const char *type = json_is_object(json) ? GetString(json, "type") : nullptr;
+   const char *type = json_is_object(json) ? json_object_get_string_utf8(json, "type", nullptr) : nullptr;
    if (type == nullptr)
    {
       error->append(L"model matcher without type");
@@ -290,7 +281,7 @@ static ModelMatcher *ParseModelMatcher(json_t *json, StringBuffer *error)
    if (!strcmp(type, "snmp_oid"))
    {
       matcher->type = ModelMatcherType::SNMP_OID;
-      const char *prefix = GetString(json, "prefix");
+      const char *prefix = json_object_get_string_utf8(json, "prefix", nullptr);
       uint32_t oid[MAX_OID_LEN];
       size_t length = (prefix != nullptr) ? SnmpParseOIDA(prefix, oid, MAX_OID_LEN) : 0;
       if (length > 0)
@@ -302,7 +293,7 @@ static ModelMatcher *ParseModelMatcher(json_t *json, StringBuffer *error)
    else if (!strcmp(type, "product_code") || !strcmp(type, "product_name"))
    {
       matcher->type = !strcmp(type, "product_code") ? ModelMatcherType::PRODUCT_CODE : ModelMatcherType::PRODUCT_NAME;
-      const char *pattern = GetString(json, "pattern");
+      const char *pattern = json_object_get_string_utf8(json, "pattern", nullptr);
       if ((pattern != nullptr) && (*pattern != 0))
       {
          matcher->pattern = String(pattern, "utf8");
@@ -366,7 +357,7 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
 {
    *unsupportedTarget = false;
 
-   const char *aid = json_is_object(json) ? GetString(json, "aid") : nullptr;
+   const char *aid = json_is_object(json) ? json_object_get_string_utf8(json, "aid", nullptr) : nullptr;
    if ((aid == nullptr) || !IsValidVulnRecordId(aid))
    {
       error->append(L"affects entry without valid ID");
@@ -389,7 +380,7 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
       }
    }
 
-   const char *platform = GetString(json, "platform");
+   const char *platform = json_object_get_string_utf8(json, "platform", nullptr);
    FirmwareVersionScheme scheme;
    bool platformEnabled;
    if (platform != nullptr)
@@ -414,7 +405,7 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
       }
    }
 
-   const char *quality = GetString(json, "quality");
+   const char *quality = json_object_get_string_utf8(json, "quality", nullptr);
    int qualityIndex = -1;
    for(int i = 0; (quality != nullptr) && (i < 5); i++)
       if (!strcmp(quality, s_qualityNames[i]))
@@ -427,7 +418,7 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
    entry->quality = static_cast<AdvisoryQuality>(qualityIndex);
 
    // Source of the entry is one of the sources of the record
-   const char *source = GetString(json, "source");
+   const char *source = json_object_get_string_utf8(json, "source", nullptr);
    bool sourceFound = false;
    size_t i;
    json_t *element;
@@ -524,7 +515,7 @@ bool AdvisoryDataset::parseAffectsEntry(json_t *json, json_t *sources, AffectsEn
  */
 bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
 {
-   const char *id = json_is_object(json) ? GetString(json, "id") : nullptr;
+   const char *id = json_is_object(json) ? json_object_get_string_utf8(json, "id", nullptr) : nullptr;
    if ((id == nullptr) || !IsValidVulnRecordId(id))
    {
       error->append(L"missing or invalid record ID");
@@ -589,7 +580,7 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
       StringSet sourceIds;
       json_array_foreach(sources, i, element)
       {
-         const char *sourceId = json_is_object(element) ? GetString(element, "id") : nullptr;
+         const char *sourceId = json_is_object(element) ? json_object_get_string_utf8(element, "id", nullptr) : nullptr;
          String wideSourceId((sourceId != nullptr) ? sourceId : "", "utf8");
          if (wideSourceId.isEmpty() || sourceIds.contains(wideSourceId))
          {
@@ -606,7 +597,7 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
       json_array_foreach(cvss, i, element)
       {
          json_t *score = json_is_object(element) ? json_object_get(element, "score") : nullptr;
-         const char *vector = json_is_object(element) ? GetString(element, "vector") : nullptr;
+         const char *vector = json_is_object(element) ? json_object_get_string_utf8(element, "vector", nullptr) : nullptr;
          if (!json_is_number(score) || (json_number_value(score) < 0) || (json_number_value(score) > 10) || (vector == nullptr))
          {
             error->append(L"invalid CVSS score");
@@ -635,14 +626,16 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
             valid = false;
             break;
          }
-         if (entryIds.contains(entry->aid))
+         StringBuffer entryKey(entry->aid);   // Case is ignored for the same reason as in record IDs
+         entryKey.toUppercase();
+         if (entryIds.contains(entryKey))
          {
             error->appendFormattedString(L"duplicate ID of affects entry (%s)", entry->aid.cstr());
             delete entry;
             valid = false;
             break;
          }
-         entryIds.add(entry->aid);
+         entryIds.add(entryKey);
          if (unsupportedTarget)
          {
             record->m_skippedEntries++;
@@ -713,7 +706,7 @@ bool AdvisoryDataset::addRecord(json_t *json, StringBuffer *error)
  */
 const AffectsEntry *AdvisoryDataset::findEntry(const wchar_t *recordId, const wchar_t *aid) const
 {
-   const VulnRecord *record = m_records.get(recordId);
+   const VulnRecord *record = findRecord(recordId);
    if (record == nullptr)
       return nullptr;
    for(int i = 0; i < record->getAffects().size(); i++)
@@ -845,7 +838,7 @@ AdvisoryDataset *BuildAdvisoryDataset(const ByteStream& vendors, const ByteStrea
             return true;
 
          // Record ID is the first thing a reader of the report looks for
-         const char *id = json_is_object(json) ? GetString(json, "id") : nullptr;
+         const char *id = json_is_object(json) ? json_object_get_string_utf8(json, "id", nullptr) : nullptr;
          if ((id != nullptr) && IsValidVulnRecordId(id))
             error->appendFormattedString(L"record %hs: ", id);
          error->append(reason);
@@ -893,9 +886,11 @@ void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, con
             return false;
          }
 
+         StringBuffer key(rule->getId());   // Case is ignored for the same reason as in record IDs
+         key.toUppercase();
          if (wcsncmp(rule->getId(), prefix, prefix.length()) != 0)
             error->appendFormattedString(L"rule %s: rule ID does not start with name of the publisher", rule->getId());
-         else if (ids.contains(rule->getId()))
+         else if (ids.contains(key))
             error->appendFormattedString(L"rule %s: duplicate rule ID", rule->getId());
          else if (dataset.findEntry(rule->getRecordId(), rule->getAid()) == nullptr)
             error->appendFormattedString(L"rule %s: affects entry %s of vulnerability record %s does not exist", rule->getId(), rule->getAid(), rule->getRecordId());
@@ -910,7 +905,7 @@ void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, con
             report->unsupportedRules++;
             error->appendFormattedString(L"rule %s: condition cannot be evaluated by this server and gives unknown result (%s)", rule->getId(), rule->getConditionError());
          }
-         ids.add(rule->getId());
+         ids.add(key);
          rules->add(shared_ptr<AdvisoryRule>(rule));
          return true;
       });
@@ -923,6 +918,22 @@ void BuildAdvisoryRules(const ByteStream& content, const wchar_t *publisher, con
 EnrichmentData *BuildEnrichmentData(const ByteStream& content, AdvisoryImportReport *report)
 {
    auto data = new EnrichmentData();
-   ProcessMember("enrichment.jsonl", content, &report->enrichment, report, [data] (json_t *json, StringBuffer *error) { return data->add(json, error); });
+   StringSet ids;
+   ProcessMember("enrichment.jsonl", content, &report->enrichment, report,
+      [data, &ids] (json_t *json, StringBuffer *error)
+      {
+         String id = json_object_get_string(json, "id", L"");
+         StringBuffer key(id);   // Case is ignored for the same reason as in record IDs
+         key.toUppercase();
+         if (ids.contains(key))
+         {
+            error->appendFormattedString(L"duplicate enrichment of vulnerability %s", id.cstr());
+            return false;
+         }
+         if (!data->add(json, error))
+            return false;
+         ids.add(key);
+         return true;
+      });
    return data;
 }

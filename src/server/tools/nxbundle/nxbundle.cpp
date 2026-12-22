@@ -170,8 +170,9 @@ bool WriteBundle(const wchar_t *bundleFile, json_t *manifest, const BundleMember
       const BYTE *privateKey, const BYTE *publicKey, const wchar_t *publisher)
 {
    StringBuffer errorText;
-   bool success = CreateSignedBundle(bundleFile, manifest, members, memberCount, privateKey, publicKey, &errorText);
-   if (success)
+   bool created = CreateSignedBundle(bundleFile, manifest, members, memberCount, privateKey, publicKey, &errorText);
+   bool success = created;
+   if (created)
    {
       SignedBundle bundle;
       success = bundle.open(bundleFile) && bundle.verify(publicKey, publisher);
@@ -195,7 +196,9 @@ bool WriteBundle(const wchar_t *bundleFile, json_t *manifest, const BundleMember
    }
    if (!success)
    {
-      _wremove(bundleFile);
+      // If bundle was not created, file with that name (if there is one) is not made by this run
+      if (created)
+         _wremove(bundleFile);
       WriteToTerminalEx(L"Cannot create bundle (%s)\n", errorText.cstr());
    }
    return success;

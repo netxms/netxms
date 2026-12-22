@@ -104,7 +104,7 @@ void EnrichmentData::add(const wchar_t *id, const VulnEnrichment& enrichment)
 
 /**
  * Add enrichment of a vulnerability from its JSON definition. Returns false and sets error text if
- * definition is not valid or if there already is enrichment for the same vulnerability.
+ * definition is not valid. Enrichment added before for the same vulnerability is replaced.
  */
 bool EnrichmentData::add(json_t *json, StringBuffer *error)
 {
@@ -121,11 +121,6 @@ bool EnrichmentData::add(json_t *json, StringBuffer *error)
       return false;
    }
    String id(json_string_value(idValue), "utf8");
-   if (m_entries.contains(id))
-   {
-      error->appendFormattedString(L"duplicate enrichment of vulnerability %s", id.cstr());
-      return false;
-   }
 
    VulnEnrichment e;
    memset(&e, 0, sizeof(e));

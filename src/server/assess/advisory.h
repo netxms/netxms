@@ -257,7 +257,11 @@ public:
    const StringObjectMap<AdvisoryVendor>& getVendors() const { return m_vendors; }
    const StringObjectMap<AdvisoryPlatform>& getPlatforms() const { return m_platforms; }
    const StringObjectMap<VulnRecord>& getRecords() const { return m_records; }
-   const VulnRecord *findRecord(const wchar_t *id) const { return m_records.get(id); }
+   const VulnRecord *findRecord(const wchar_t *id) const
+   {
+      const VulnRecord *record = m_records.get(id);
+      return ((record != nullptr) && !wcscmp(record->getId(), id)) ? record : nullptr;
+   }
    const AffectsEntry *findEntry(const wchar_t *recordId, const wchar_t *aid) const;
    const StructArray<AffectsReference> *getEntriesForPlatform(const wchar_t *platform) const
    {

@@ -130,15 +130,6 @@ bool LIBNXSRV_EXPORTABLE ParseBundleTimestamp(const char *text, time_t *timestam
 }
 
 /**
- * Get string property of JSON object (nullptr if property is missing or is not a string)
- */
-static inline const char *GetString(json_t *object, const char *tag)
-{
-   json_t *value = json_object_get(object, tag);
-   return json_is_string(value) ? json_string_value(value) : nullptr;
-}
-
-/**
  * Get non-negative integer property of JSON object (-1 if property is missing or is not a non-negative integer)
  */
 static inline int64_t GetInteger(json_t *object, const char *tag)
@@ -283,9 +274,9 @@ bool SignedBundle::parseSignature(const ByteStream& text)
    }
 
    bool success = false;
-   const char *algorithm = GetString(json, "alg");
-   const char *keyId = GetString(json, "key_id");
-   const char *signature = GetString(json, "sig");
+   const char *algorithm = json_object_get_string_utf8(json, "alg", nullptr);
+   const char *keyId = json_object_get_string_utf8(json, "key_id", nullptr);
+   const char *signature = json_object_get_string_utf8(json, "sig", nullptr);
    if ((algorithm == nullptr) || (keyId == nullptr) || (signature == nullptr))
    {
       m_errorText.append(L"signature file is incomplete");
@@ -365,7 +356,7 @@ bool SignedBundle::verify(const BYTE *publicKey, const wchar_t *publisher)
  */
 bool SignedBundle::parseManifest(const wchar_t *publisher)
 {
-   const char *format = GetString(m_manifest, "format");
+   const char *format = json_object_get_string_utf8(m_manifest, "format", nullptr);
    if ((format == nullptr) || strcmp(format, BUNDLE_FORMAT_NAME))
    {
       m_errorText.append(L"manifest is not a manifest of assessment bundle");
@@ -382,14 +373,14 @@ bool SignedBundle::parseManifest(const wchar_t *publisher)
       return false;
    }
 
-   const char *type = GetString(m_manifest, "type");
+   const char *type = json_object_get_string_utf8(m_manifest, "type", nullptr);
    if ((type == nullptr) || !ParseBundleType(type, &m_type))
    {
       m_errorText.append(L"invalid bundle type");
       return false;
    }
 
-   const char *manifestPublisher = GetString(m_manifest, "publisher");
+   const char *manifestPublisher = json_object_get_string_utf8(m_manifest, "publisher", nullptr);
    if (manifestPublisher == nullptr)
    {
       m_errorText.append(L"publisher is not set");
@@ -415,7 +406,7 @@ bool SignedBundle::parseManifest(const wchar_t *publisher)
       return false;
    }
 
-   const char *created = GetString(m_manifest, "created");
+   const char *created = json_object_get_string_utf8(m_manifest, "created", nullptr);
    if ((created == nullptr) || !ParseBundleTimestamp(created, &m_creationTime))
    {
       m_errorText.append(L"invalid creation time");
@@ -442,8 +433,8 @@ bool SignedBundle::parseManifest(const wchar_t *publisher)
    if (m_type == BundleType::POLICY_PACK)
    {
       json_t *pack = json_object_get(m_manifest, "pack");
-      const char *packId = json_is_object(pack) ? GetString(pack, "id") : nullptr;
-      if ((packId == nullptr) || (GetString(pack, "name") == nullptr) || (GetString(pack, "version") == nullptr))
+      const char *packId = json_is_object(pack) ? json_object_get_string_utf8(pack, "id", nullptr) : nullptr;
+      if ((packId == nullptr) || (json_object_get_string_utf8(pack, "name", nullptr) == nullptr) || (json_object_get_string_utf8(pack, "version", nullptr) == nullptr))
       {
          m_errorText.append(L"policy pack description is missing or incomplete");
          return false;
@@ -502,7 +493,7 @@ bool SignedBundle::parseMembers()
       BundleMember m;
       memset(&m, 0, sizeof(m));
       strlcpy(m.name, name, sizeof(m.name));
-      const char *digest = json_is_object(member) ? GetString(member, "sha256") : nullptr;
+      const char *digest = json_is_object(member) ? json_object_get_string_utf8(member, "sha256", nullptr) : nullptr;
       int64_t size = json_is_object(member) ? GetInteger(member, "size") : -1;
       m.records = json_is_object(member) ? GetInteger(member, "records") : -1;
       if ((digest == nullptr) || (strlen(digest) != SHA256_DIGEST_SIZE * 2) || (strspn(digest, "0123456789abcdefABCDEF") != SHA256_DIGEST_SIZE * 2) || (size < 0) || (m.records < 0))
@@ -582,7 +573,7 @@ bool SignedBundle::readMember(const char *name, ByteStream *content)
 bool LIBNXSRV_EXPORTABLE CreateSignedBundle(const wchar_t *fileName, json_t *manifest, const BundleMemberContent *members, size_t memberCount,
       const BYTE *privateKey, const BYTE *publicKey, StringBuffer *errorText)
 {
-   const char *typeName = json_is_object(manifest) ? GetString(manifest, "type") : nullptr;
+   const char *typeName = json_is_object(manifest) ? json_object_get_string_utf8(manifest, "type", nullptr) : nullptr;
    BundleType type;
    if ((typeName == nullptr) || !ParseBundleType(typeName, &type))
    {
@@ -590,7 +581,7 @@ bool LIBNXSRV_EXPORTABLE CreateSignedBundle(const wchar_t *fileName, json_t *man
       return false;
    }
 
-   const char *created = GetString(manifest, "created");
+   const char *created = json_object_get_string_utf8(manifest, "created", nullptr);
    time_t creationTime;
    if ((created == nullptr) || !ParseBundleTimestamp(created, &creationTime))
    {
