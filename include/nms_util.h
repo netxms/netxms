@@ -783,8 +783,12 @@ public:
    Buffer(size_t numElements)
       : BufferImpl<T>(inlinePtr(m_internalBuffer), sizeof(m_internalBuffer))
    {
-      this->reserve(numElements);
-      memset(this->buffer(), 0, this->m_size);
+      size_t size = numElements * sizeof(T);
+      if (size > sizeof(m_internalBuffer))
+         this->m_allocatedBuffer = MemAllocArray<T>(numElements);
+      else
+         memset(m_internalBuffer, 0, size);
+      this->m_size = size;
    }
 
    Buffer(const T *data, size_t numElements)
