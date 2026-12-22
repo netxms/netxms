@@ -285,14 +285,15 @@ static DBDRV_STATEMENT Prepare(DBDRV_CONNECTION connection, const NETXMS_WCHAR *
  */
 static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *buffer, int allocType)
 {
-	static SQLSMALLINT odbcSqlType[] = { SQL_VARCHAR, SQL_INTEGER, SQL_BIGINT, SQL_DOUBLE, SQL_LONGVARCHAR };
+   // In Unicode mode string parameters are declared as national character types: a varchar parameter would be
+   // converted to the database code page with its size counted in bytes, truncating multibyte text
+	static SQLSMALLINT odbcSqlTypeW[] = { SQL_WVARCHAR, SQL_INTEGER, SQL_BIGINT, SQL_DOUBLE, SQL_WLONGVARCHAR };
+	static SQLSMALLINT odbcSqlTypeA[] = { SQL_VARCHAR, SQL_INTEGER, SQL_BIGINT, SQL_DOUBLE, SQL_LONGVARCHAR };
 	static SQLSMALLINT odbcCTypeW[] = { SQL_C_WCHAR, SQL_C_SLONG, SQL_C_ULONG, SQL_C_SBIGINT, SQL_C_UBIGINT, SQL_C_DOUBLE, SQL_C_WCHAR };
 	static SQLSMALLINT odbcCTypeA[] = { SQL_C_CHAR, SQL_C_SLONG, SQL_C_ULONG, SQL_C_SBIGINT, SQL_C_UBIGINT, SQL_C_DOUBLE, SQL_C_CHAR };
 	static size_t bufferSize[] = { 0, sizeof(int32_t), sizeof(uint32_t), sizeof(int64_t), sizeof(uint64_t), sizeof(double), 0 };
 
 	auto stmt = static_cast<ODBCDRV_STATEMENT*>(hStmt);
-	int length = (cType == DB_CTYPE_STRING) ? (int)wcslen((NETXMS_WCHAR *)buffer) + 1 : 0;
-
 	SQLPOINTER sqlBuffer;
 	switch(allocType)
 	{
@@ -304,7 +305,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
             {
                sqlBuffer = WideStringFromUTF8String((char *)buffer);
                stmt->buffers->add(sqlBuffer);
-               length = (int)wcslen((WCHAR *)sqlBuffer) + 1;
             }
             else
             {
@@ -320,7 +320,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
             {
                sqlBuffer = UCS2StringFromUTF8String((char *)buffer);
                stmt->buffers->add(sqlBuffer);
-               length = (int)ucs2_strlen((UCS2CHAR *)sqlBuffer) + 1;
             }
 				else
 				{
@@ -339,7 +338,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
             {
                sqlBuffer = MBStringFromUTF8String((char *)buffer);
                stmt->buffers->add(sqlBuffer);
-               length = (int)strlen((char *)sqlBuffer) + 1;
             }
 				else
 				{
@@ -355,7 +353,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
             {
                sqlBuffer = WideStringFromUTF8String((char *)buffer);
                free(buffer);
-               length = (int)wcslen((WCHAR *)sqlBuffer) + 1;
             }
             else
             {
@@ -371,7 +368,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
             {
                sqlBuffer = UCS2StringFromUTF8String((char *)buffer);
                free(buffer);
-               length = (int)ucs2_strlen((UCS2CHAR *)sqlBuffer) + 1;
             }
 				else
 				{
@@ -390,7 +386,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
             {
                sqlBuffer = MBStringFromUTF8String((char *)buffer);
                free(buffer);
-               length = (int)strlen((char *)sqlBuffer) + 1;
             }
 				else
 				{
@@ -406,11 +401,10 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
             if (cType == DB_CTYPE_UTF8_STRING)
             {
                sqlBuffer = WideStringFromUTF8String((char *)buffer);
-               length = (int)wcslen((WCHAR *)sqlBuffer) + 1;
             }
             else
             {
-               sqlBuffer = MemCopyBlock(buffer, (cType == DB_CTYPE_STRING) ? (DWORD)(length * sizeof(WCHAR)) : bufferSize[cType]);
+               sqlBuffer = MemCopyBlock(buffer, (cType == DB_CTYPE_STRING) ? (wcslen(static_cast<WCHAR*>(buffer)) + 1) * sizeof(WCHAR) : bufferSize[cType]);
             }
 #else
 				if (cType == DB_CTYPE_STRING)
@@ -420,7 +414,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
 				else if (cType == DB_CTYPE_UTF8_STRING)
             {
                sqlBuffer = UCS2StringFromUTF8String((char *)buffer);
-               length = (int)ucs2_strlen((UCS2CHAR *)sqlBuffer) + 1;
             }
 				else
 				{
@@ -437,7 +430,6 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
 				else if (cType == DB_CTYPE_UTF8_STRING)
             {
                sqlBuffer = MBStringFromUTF8String((char *)buffer);
-               length = (int)strlen((char *)sqlBuffer) + 1;
             }
 				else
 				{
@@ -449,8 +441,25 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
 		default:
 			return;	// Invalid call
 	}
-	SQLBindParameter(stmt->handle, pos, SQL_PARAM_INPUT, m_useUnicode ? odbcCTypeW[cType] : odbcCTypeA[cType], odbcSqlType[sqlType],
-	                 ((cType == DB_CTYPE_STRING) || (cType == DB_CTYPE_UTF8_STRING)) ? length : 0, 0, sqlBuffer, 0, nullptr);
+   // Column size of a string parameter is the length of the bound buffer: UTF-16 code units in Unicode mode, bytes otherwise
+   SQLULEN columnSize = 0;
+   if ((cType == DB_CTYPE_STRING) || (cType == DB_CTYPE_UTF8_STRING))
+   {
+      if (m_useUnicode)
+      {
+#if defined(_WIN32) || defined(UNICODE_UCS2)
+         columnSize = wcslen(static_cast<WCHAR*>(sqlBuffer)) + 1;
+#else
+         columnSize = ucs2_strlen(static_cast<UCS2CHAR*>(sqlBuffer)) + 1;
+#endif
+      }
+      else
+      {
+         columnSize = strlen(static_cast<char*>(sqlBuffer)) + 1;
+      }
+   }
+	SQLBindParameter(stmt->handle, pos, SQL_PARAM_INPUT, m_useUnicode ? odbcCTypeW[cType] : odbcCTypeA[cType],
+	                 m_useUnicode ? odbcSqlTypeW[sqlType] : odbcSqlTypeA[sqlType], columnSize, 0, sqlBuffer, 0, nullptr);
 }
 
 /**
