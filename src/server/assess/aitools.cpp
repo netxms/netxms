@@ -69,7 +69,8 @@ static std::string ParseStateFilter(json_t *arguments, const char *defaultValue,
 
    char buffer[256];
    strlcpy(buffer, text, sizeof(buffer));
-   for(char *name = strtok(buffer, ", "); name != nullptr; name = strtok(nullptr, ", "))
+   char *context = nullptr;
+   for(char *name = strtok_r(buffer, ", ", &context); name != nullptr; name = strtok_r(nullptr, ", ", &context))
    {
       if (!stricmp(name, "violation"))
       {

@@ -1,7 +1,7 @@
 /*
  ** NetXMS - Network Management System
  ** Subagent for Redis monitoring
- ** Copyright (C) 2025 Raden Solutions
+ ** Copyright (C) 2025-2026 Raden Solutions
  **
  ** This program is free software; you can redistribute it and/or modify
  ** it under the terms of the GNU Lesser General Public License as published
@@ -228,8 +228,10 @@ void RedisInstance::parseInfoSection(const char *section, const char *infoData)
  */
 void RedisInstance::parseServerInfo(const char *infoData)
 {
-   char *lines = strdup(infoData);
-   char *line = strtok(lines, "\r\n");
+   char *lines = MemCopyStringA(infoData);
+
+   char *context = nullptr;
+   char *line = strtok_r(lines, "\r\n", &context);
 
    while (line != nullptr)
    {
@@ -253,10 +255,11 @@ void RedisInstance::parseServerInfo(const char *infoData)
             setDataFromMB(_T("uptime_in_seconds"), value);
          }
       }
-      line = strtok(nullptr, "\r\n");
+
+      line = strtok_r(nullptr, "\r\n", &context);
    }
 
-   free(lines);
+   MemFree(lines);
 }
 
 /**
@@ -265,7 +268,9 @@ void RedisInstance::parseServerInfo(const char *infoData)
 void RedisInstance::parseClientsInfo(const char *infoData)
 {
    char *lines = MemCopyStringA(infoData);
-   char *line = strtok(lines, "\r\n");
+
+   char *context = nullptr;
+   char *line = strtok_r(lines, "\r\n", &context);
 
    while (line != nullptr)
    {
@@ -277,7 +282,7 @@ void RedisInstance::parseClientsInfo(const char *infoData)
 
          setDataFromMBPair(line, value);
       }
-      line = strtok(nullptr, "\r\n");
+      line = strtok_r(nullptr, "\r\n", &context);
    }
 
    const TCHAR *connectedClients = m_data.get(_T("connected_clients"));
@@ -304,7 +309,9 @@ void RedisInstance::parseClientsInfo(const char *infoData)
 void RedisInstance::parseMemoryInfo(const char *infoData)
 {
    char *lines = MemCopyStringA(infoData);
-   char *line = strtok(lines, "\r\n");
+
+   char *context = nullptr;
+   char *line = strtok_r(lines, "\r\n", &context);
 
    while (line != nullptr)
    {
@@ -321,7 +328,7 @@ void RedisInstance::parseMemoryInfo(const char *infoData)
             setDataFromMBPair(line, value);
          }
       }
-      line = strtok(nullptr, "\r\n");
+      line = strtok_r(nullptr, "\r\n", &context);
    }
 
    const TCHAR *usedMemory = m_data.get(_T("used_memory"));
@@ -352,7 +359,9 @@ void RedisInstance::parseMemoryInfo(const char *infoData)
 void RedisInstance::parsePersistenceInfo(const char *infoData)
 {
    char *lines = MemCopyStringA(infoData);
-   char *line = strtok(lines, "\r\n");
+
+   char *context = nullptr;
+   char *line = strtok_r(lines, "\r\n", &context);
 
    while (line != nullptr)
    {
@@ -369,7 +378,7 @@ void RedisInstance::parsePersistenceInfo(const char *infoData)
             setDataFromMBPair(line, value);
          }
       }
-      line = strtok(nullptr, "\r\n");
+      line = strtok_r(nullptr, "\r\n", &context);
    }
 
    MemFree(lines);
@@ -381,7 +390,9 @@ void RedisInstance::parsePersistenceInfo(const char *infoData)
 void RedisInstance::parseStatsInfo(const char *infoData)
 {
    char *lines = MemCopyStringA(infoData);
-   char *line = strtok(lines, "\r\n");
+
+   char *context = nullptr;
+   char *line = strtok_r(lines, "\r\n", &context);
 
    while (line != nullptr)
    {
@@ -400,7 +411,7 @@ void RedisInstance::parseStatsInfo(const char *infoData)
             setDataFromMBPair(line, value);
          }
       }
-      line = strtok(nullptr, "\r\n");
+      line = strtok_r(nullptr, "\r\n", &context);
    }
 
    const TCHAR *hits = m_data.get(_T("keyspace_hits"));
@@ -431,7 +442,9 @@ void RedisInstance::parseStatsInfo(const char *infoData)
 void RedisInstance::parseReplicationInfo(const char *infoData)
 {
    char *lines = MemCopyStringA(infoData);
-   char *line = strtok(lines, "\r\n");
+
+   char *context = nullptr;
+   char *line = strtok_r(lines, "\r\n", &context);
 
    bool isMaster = false;
 
@@ -456,7 +469,7 @@ void RedisInstance::parseReplicationInfo(const char *infoData)
             setDataFromMBPair(line, value);
          }
       }
-      line = strtok(nullptr, "\r\n");
+      line = strtok_r(nullptr, "\r\n", &context);
    }
 
    if (isMaster && m_data.get(_T("master_link_status")) == nullptr)
@@ -479,7 +492,9 @@ void RedisInstance::parseKeyspaceInfo(const char *infoData)
    if (infoData != nullptr && *infoData != 0)
    {
       char *lines = MemCopyStringA(infoData);
-      char *line = strtok(lines, "\r\n");
+
+      char *context = nullptr;
+      char *line = strtok_r(lines, "\r\n", &context);
 
       while (line != nullptr)
       {
@@ -512,7 +527,7 @@ void RedisInstance::parseKeyspaceInfo(const char *infoData)
                }
             }
          }
-         line = strtok(nullptr, "\r\n");
+         line = strtok_r(nullptr, "\r\n", &context);
       }
 
       MemFree(lines);
