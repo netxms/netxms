@@ -338,7 +338,6 @@ static NX_CFG_TEMPLATE m_cfgTemplate[] =
    { _T("AcceptedEnvironmentVariables"), CT_STRING_LIST, 0, 0, 0, 0, &g_acceptedEnvVars, nullptr },
    { _T("Action"), CT_STRING_LIST, 0, 0, 0, 0, s_actionList, nullptr },
    { _T("BackgroundLogWriter"), CT_BOOLEAN_FLAG_32, 0, 0, SF_BACKGROUND_LOG_WRITER, 0, &s_startupFlags, nullptr },
-   { _T("BACnetListenPort"), CT_WORD, 0, 0, 0, 0, &g_bacnetListenPort, nullptr },
    { _T("CACertificates"), CT_MB_STRING, 0, 0, 1024, 0, g_caBundle, nullptr },
    { _T("BackgroundExternalMetric"), CT_STRING_CONCAT, '\n', 0, 0, 0, &s_backgroundExternalMetrics, nullptr },
    { _T("ControlServers"), CT_STRING_CONCAT, ',', 0, 0, 0, &m_pszControlServerList, nullptr },

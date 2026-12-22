@@ -782,7 +782,7 @@ static int F_CreateDCI(int argc, NXSL_Value **argv, NXSL_Value **result, NXSL_VM
 	if (argv[1]->isInteger())
 	{
 	   origin = argv[1]->getValueAsInt32();
-	   if ((origin < 0) || (origin > DS_COMPUTED))
+	   if (CodeToText(origin, g_dciOriginNames, nullptr) == nullptr)
 	      origin = -1;
 	}
 	else

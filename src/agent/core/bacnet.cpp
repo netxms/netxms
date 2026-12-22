@@ -33,11 +33,6 @@
 #define PROXY_REQUEST_RETRIES    2
 
 /**
- * Local UDP port for BACnet client (0 to use any free port). Standard port allows reception of broadcast I-Am messages.
- */
-uint16_t g_bacnetListenPort = BACNET_DEFAULT_PORT;
-
-/**
  * BACnet client
  */
 static BACnetClient s_client;
@@ -49,14 +44,17 @@ void StartBACnetProxy()
 {
    s_client.setTimeout(PROXY_REQUEST_TIMEOUT);
    s_client.setRetries(PROXY_REQUEST_RETRIES);
-   if (g_bacnetListenPort != 0)
+
+   // Local UDP port (0 to use any free port). Standard port allows reception of broadcast I-Am messages.
+   uint16_t listenPort = static_cast<uint16_t>(g_config->getValueAsUInt(_T("/CORE/BACnetListenPort"), BACNET_DEFAULT_PORT));
+   if (listenPort != 0)
    {
-      if (s_client.start(InetAddress(), g_bacnetListenPort))
+      if (s_client.start(InetAddress(), listenPort))
       {
-         nxlog_debug_tag(DEBUG_TAG, 2, _T("BACnet proxy started on UDP port %u"), g_bacnetListenPort);
+         nxlog_debug_tag(DEBUG_TAG, 2, _T("BACnet proxy started on UDP port %u"), listenPort);
          return;
       }
-      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Cannot open UDP port %u for BACnet proxy, broadcast I-Am messages will not be received"), g_bacnetListenPort);
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Cannot open UDP port %u for BACnet proxy, broadcast I-Am messages will not be received"), listenPort);
    }
    if (s_client.start())
       nxlog_debug_tag(DEBUG_TAG, 2, _T("BACnet proxy started on UDP port %u"), s_client.getLocalPort());

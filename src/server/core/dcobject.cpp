@@ -801,7 +801,7 @@ void DCObject::setStatus(int status, bool generateEvent, bool userChange)
                .param(L"metric", m_name)
                .param(L"description", m_description)
                .param(L"originCode", m_source)
-               .param(L"origin", (m_source <= DS_COMPUTED) ? originName[m_source] : L"Unknown")
+               .param(L"origin", (m_source < sizeof(originName) / sizeof(originName[0])) ? originName[m_source] : L"Unknown")
                .post();
          }
       }

@@ -629,6 +629,7 @@ static void DeviceReadProperty(const struct sockaddr *peer, socklen_t peerLen, u
  * Handle ReadPropertyMultiple request. Behavior depends on first object in request:
  *    AI:2 - reject as unrecognized service
  *    AI:3 - abort with segmentation-not-supported
+ *    AI:5 - response ends within value of property "units"
  *    otherwise - read device object name, vendor name and model name (model name returns error)
  */
 static void DeviceReadPropertyMultiple(const struct sockaddr *peer, socklen_t peerLen, uint8_t invokeId, const BYTE *data, size_t size)
@@ -712,6 +713,14 @@ static void DeviceReadPropertyMultiple(const struct sockaddr *peer, socklen_t pe
             apdu.write(static_cast<BYTE>(31));
             apdu.write(static_cast<BYTE>(0x5F));
             continue;
+         }
+
+         if (oid.equals(BACnetObjectId(BACNET_OBJECT_ANALOG_INPUT, 5)) && (property == BACNET_PROP_UNITS))
+         {
+            apdu.write(static_cast<BYTE>(0x4E));
+            apdu.write(static_cast<BYTE>(0x44));   // Real without content
+            DeviceSend(peer, peerLen, apdu);
+            return;
          }
 
          BACnetValue *value = nullptr;
@@ -938,6 +947,19 @@ static void TestClient()
    AssertEquals(requests.get(2)->value->toString().cstr(), _T("25.5"));
    AssertEquals(static_cast<int32_t>(requests.get(3)->result.status), static_cast<int32_t>(BACnetStatus::DEVICE_ERROR));
    AssertEquals(s_rpmRequestSizes.size(), 3);   // whole batch, first half (aborted), second half
+   EndTest();
+
+   StartTest(_T("Client - ReadPropertyMultiple with malformed value"));
+   requests.clear();
+   requests.add(new BACnetPropertyAccess(BACnetObjectId(BACNET_OBJECT_ANALOG_INPUT, 5), BACNET_PROP_PRESENT_VALUE));
+   requests.add(new BACnetPropertyAccess(BACnetObjectId(BACNET_OBJECT_ANALOG_INPUT, 5), BACNET_PROP_UNITS));
+   requests.add(new BACnetPropertyAccess(BACnetObjectId(BACNET_OBJECT_ANALOG_INPUT, 5), BACNET_PROP_STATUS_FLAGS));
+   client.readPropertyMultiple(device, &requests);
+   AssertTrue(requests.get(0)->result.isSuccess());
+   AssertEquals(requests.get(0)->value->toString().cstr(), _T("26.5"));
+   AssertEquals(static_cast<int32_t>(requests.get(1)->result.status), static_cast<int32_t>(BACnetStatus::MALFORMED_RESPONSE));
+   AssertNull(requests.get(1)->value);
+   AssertEquals(static_cast<int32_t>(requests.get(2)->result.status), static_cast<int32_t>(BACnetStatus::MALFORMED_RESPONSE));
    EndTest();
 
    StartTest(_T("Client - Who-Is"));

@@ -1054,7 +1054,6 @@ uint32_t ValidateUpgradePackage(const TCHAR *pkgFile, bool allowDowngrade);
  */
 extern uuid g_agentId;
 extern uint32_t g_dwFlags;
-extern uint16_t g_bacnetListenPort;
 extern uint32_t g_failFlags;
 extern TCHAR g_szLogFile[];
 extern TCHAR g_szSharedSecret[];

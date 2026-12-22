@@ -196,7 +196,6 @@ void BACnetClient::readPropertyMultipleBatch(const BACnetAddress& device, Object
             malformed = true;
             break;
          }
-         next++;
 
          if (reader.isOpeningTag(4))
          {
@@ -227,6 +226,7 @@ void BACnetClient::readPropertyMultipleBatch(const BACnetAddress& device, Object
             malformed = true;
             break;
          }
+         next++;
       }
       if (!malformed)
          reader.readTag(&tag);  // closing tag 1
