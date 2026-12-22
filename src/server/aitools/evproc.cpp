@@ -640,34 +640,6 @@ static const char *EppServerActionTypeName(int t)
 }
 
 /**
- * Parse a JSON array of rules (export format) into a SharedObjectArray<EPRule>.
- * Returns nullptr with *error populated on parse failure.
- */
-static SharedObjectArray<EPRule> *EppParseRulesArray(json_t *rulesArray, std::string *error)
-{
-   if (!json_is_array(rulesArray))
-   {
-      *error = EppFilterError("rules payload is not a JSON array", "rules", nullptr);
-      return nullptr;
-   }
-   auto *result = new SharedObjectArray<EPRule>();
-   ImportContext importContext;
-   size_t i;
-   json_t *r;
-   json_array_foreach(rulesArray, i, r)
-   {
-      if (!json_is_object(r))
-      {
-         delete result;
-         *error = EppFilterError("rule entry is not a JSON object", "rules[]", nullptr);
-         return nullptr;
-      }
-      result->add(make_shared<EPRule>(r, &importContext));
-   }
-   return result;
-}
-
-/**
  * Find a rule in a rules JSON array by GUID. Returns the array index or -1.
  */
 static int EppFindRuleIndexByGuid(json_t *rulesArray, const uuid& guid)
@@ -751,17 +723,88 @@ static bool EppSelectChainRules(json_t *snapshot, const char *chainRef, const uu
 }
 
 /**
- * Save rules of one chain with optimistic concurrency check. Returns RCC code; on success,
- * *newVersion receives the new chain version.
+ * Create request for saving rules of one chain with merge (input document of MergeEventProcessingPolicyFromJson)
+ * from the rules as they were read from the server and the same list after changes: a rule that was not changed is
+ * referenced by GUID and version, a changed rule keeps the version it was read with, a rule that was not in the
+ * original list is new, and a rule missing from the changed list is deleted.
  */
-static uint32_t EppSavePolicy(uint32_t userId, uint32_t chainId, const SharedObjectArray<EPRule>& rules, uint32_t expectedVersion, uint32_t *newVersion)
+static json_t *EppCreateMergeRequest(json_t *originalRules, json_t *rules, uint32_t chainVersion)
 {
-   return GetEventProcessingPolicy()->replaceAllRules(chainId, rules, true, expectedVersion, userId, newVersion, nullptr);
+   // Original rules and their positions by GUID
+   json_t *originalIndex = json_object();
+   size_t i;
+   json_t *rule;
+   json_array_foreach(originalRules, i, rule)
+   {
+      json_t *entry = json_object();
+      json_object_set(entry, "rule", rule);
+      json_object_set_new(entry, "position", json_integer(i));
+      json_object_set_new(originalIndex, json_object_get_string_utf8(rule, "guid", ""), entry);
+   }
+
+   json_t *outputRules = json_array();
+   bool reordered = false;
+   json_int_t lastPosition = -1;
+   json_array_foreach(rules, i, rule)
+   {
+      const char *guid = json_object_get_string_utf8(rule, "guid", "");
+      json_t *entry = json_object_get(originalIndex, guid);
+      if (entry == nullptr)
+      {
+         json_t *newRule = json_copy(rule);
+         json_object_del(newRule, "version");
+         json_array_append_new(outputRules, newRule);
+         continue;
+      }
+
+      json_t *originalRule = json_object_get(entry, "rule");
+      json_t *version = json_object_get(originalRule, "version");
+      if (json_equal(rule, originalRule))
+      {
+         json_t *reference = json_object();
+         json_object_set_new(reference, "guid", json_string(guid));
+         json_object_set(reference, "version", version);
+         json_array_append_new(outputRules, reference);
+      }
+      else
+      {
+         json_t *modifiedRule = json_copy(rule);
+         json_object_set(modifiedRule, "version", version);
+         json_array_append_new(outputRules, modifiedRule);
+      }
+
+      json_int_t position = json_integer_value(json_object_get(entry, "position"));
+      if (position < lastPosition)
+         reordered = true;
+      lastPosition = position;
+      json_object_set_new(entry, "present", json_true());
+   }
+
+   json_t *deletedRules = json_array();
+   json_array_foreach(originalRules, i, rule)
+   {
+      const char *guid = json_object_get_string_utf8(rule, "guid", "");
+      if (json_object_get(json_object_get(originalIndex, guid), "present") == nullptr)
+      {
+         json_t *deletedRule = json_object();
+         json_object_set_new(deletedRule, "guid", json_string(guid));
+         json_object_set(deletedRule, "version", json_object_get(rule, "version"));
+         json_array_append_new(deletedRules, deletedRule);
+      }
+   }
+   json_decref(originalIndex);
+
+   json_t *request = json_object();
+   json_object_set_new(request, "version", json_integer(chainVersion));
+   json_object_set_new(request, "rules", outputRules);
+   json_object_set_new(request, "deletedRules", deletedRules);
+   json_object_set_new(request, "reordered", json_boolean(reordered));
+   return request;
 }
 
 /**
- * Build a structured "concurrent modification" error JSON, used when two retry
- * attempts both lost the race to a concurrent policy update.
+ * Build a structured "concurrent modification" error JSON, used when two attempts both
+ * were in conflict with a concurrent change of the same rule.
  */
 static std::string EppConflictError(uint32_t currentVersion)
 {
@@ -780,8 +823,11 @@ static std::string EppConflictError(uint32_t currentVersion)
  * `mutate` is invoked with the policy snapshot and the selected chain's rules JSON array
  * (export shape). It must update the array in place to express the desired new state and
  * return RCC_SUCCESS to proceed with the save. To abort (e.g. rule not found, validation
- * failure), it must set *errorOut and return any other RCC. On RCC_EPP_CONFLICT from the
- * save, the wrapper re-reads the policy and re-invokes `mutate` once before giving up.
+ * failure), it must set *errorOut and return any other RCC. Only the difference between the
+ * rules read and the rules left by `mutate` is saved, merged with changes made to the chain by
+ * others in between. On RCC_EPP_CONFLICT from the save (a rule changed by `mutate` was changed
+ * or deleted by someone else), the wrapper re-reads the policy and re-invokes `mutate` once
+ * before giving up.
  *
  * `auditDetail` is written by the mutator (e.g. "rule {abc} - fields: x, y") and
  * appended to the audit log line by the wrapper.
@@ -810,37 +856,23 @@ static AIToolResult EppReadModifyWrite(
          return AIToolResult::error(err);
       }
 
+      json_t *originalRules = json_deep_copy(rulesArray);
       uint32_t mutateRcc = mutate(snapshot, rulesArray, &err, auditDetail, sizeof(auditDetail) / sizeof(auditDetail[0]));
       if (mutateRcc != RCC_SUCCESS)
       {
+         json_decref(originalRules);
          json_decref(snapshot);
          return AIToolResult::error(err);
       }
 
-      std::string parseError;
-      SharedObjectArray<EPRule> *rules = EppParseRulesArray(rulesArray, &parseError);
-      if (rules == nullptr)
-      {
-         json_decref(snapshot);
-         return AIToolResult::error(parseError);
-      }
-
-      // Global EPP right, or edit right on this chain and read right on every called chain
-      uint32_t saveRcc = GetEventProcessingPolicy()->checkChainEditAccess(chainId, userId);
-      if (saveRcc == RCC_SUCCESS)
-         saveRcc = GetEventProcessingPolicy()->checkChainCallAccess(*rules, userId);
-      if (saveRcc != RCC_SUCCESS)
-      {
-         delete rules;
-         json_decref(snapshot);
-         return AIToolResult::error((saveRcc == RCC_ACCESS_DENIED) ?
-            "User does not have rights to modify this event processing policy chain or to call one of the requested chains" :
-            "One of the called chains does not exist");
-      }
-
-      uint32_t newVersion = 0;
-      saveRcc = EppSavePolicy(userId, chainId, *rules, version, &newVersion);
-      delete rules;
+      // Save requires global EPP right, or edit right on this chain and read right on every called chain
+      json_t *request = EppCreateMergeRequest(originalRules, rulesArray, version);
+      json_decref(originalRules);
+      json_t *saveResponse = nullptr;
+      uint32_t saveRcc = MergeEventProcessingPolicyFromJson(request, chainId, userId, &saveResponse);
+      json_decref(request);
+      uint32_t newVersion = json_object_get_uint32(saveResponse, (saveRcc == RCC_SUCCESS) ? "version" : "currentVersion", 0);
+      json_decref(saveResponse);
 
       if (saveRcc == RCC_SUCCESS)
       {
@@ -860,15 +892,23 @@ static AIToolResult EppReadModifyWrite(
 
       if (saveRcc == RCC_EPP_CONFLICT && attempt == 0)
       {
-         // Lost the race; refresh and retry once.
+         // Rule being changed was changed by someone else; refresh and retry once.
          json_decref(snapshot);
          continue;
       }
 
       json_decref(snapshot);
-      if (saveRcc == RCC_EPP_CONFLICT)
-         return AIToolResult::error(EppConflictError(newVersion));
-      return AIToolResult::error("Database error during event processing policy save");
+      switch(saveRcc)
+      {
+         case RCC_EPP_CONFLICT:
+            return AIToolResult::error(EppConflictError(newVersion));
+         case RCC_ACCESS_DENIED:
+            return AIToolResult::error("User does not have rights to modify this event processing policy chain or to call one of the requested chains");
+         case RCC_INVALID_ARGUMENT:
+            return AIToolResult::error("Rule data is not valid or one of the called chains does not exist");
+         default:
+            return AIToolResult::error("Database error during event processing policy save");
+      }
    }
    return AIToolResult::error("Unexpected control flow in EPP retry loop");
 }

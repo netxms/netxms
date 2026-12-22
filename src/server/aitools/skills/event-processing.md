@@ -132,7 +132,7 @@ Where the tools accept "ID or name" (events, sources, source exclusions, alarm c
 
 ### Concurrency
 
-The policy uses optimistic concurrency. The write tools automatically retry once if another change lands between read and save. If the retry also conflicts the tool returns `{ "error": "concurrent_modification", "current_version": N }` - re-read the policy with `get-event-processing-policy` and try again. This is rare in practice.
+The policy uses optimistic concurrency. The write tools save only the rule they change, so changes made by others to other rules of the same chain are kept. If the same rule was changed or deleted by someone else between read and save, the tools automatically retry once. If the retry also conflicts the tool returns `{ "error": "concurrent_modification", "current_version": N }` - re-read the policy with `get-event-processing-policy` and try again. This is rare in practice.
 
 ### Audit Logging
 

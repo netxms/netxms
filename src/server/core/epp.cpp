@@ -3620,7 +3620,7 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
  * A rule in the list that is not in the chain yet but has the GUID of a rule in another chain is a rule moved
  * between chains: the rule is removed from the other chain within the same save. User needs edit access to
  * the other chain (RCC_ACCESS_DENIED otherwise). Chains that lost rules get new versions, reported in
- * updatedChains (can be nullptr if caller does not need them).
+ * updatedChains.
  */
 uint32_t EventProcessingPolicy::replaceAllRules(uint32_t chainId, const SharedObjectArray<EPRule>& rules, bool checkVersion, uint32_t expectedVersion,
    uint32_t userId, uint32_t *newVersion, StructArray<EPPChainVersion> *updatedChains)
@@ -3629,10 +3629,6 @@ uint32_t EventProcessingPolicy::replaceAllRules(uint32_t chainId, const SharedOb
    wchar_t userName[MAX_USER_NAME];
    ResolveUserId(userId, userName, true);
    bool globalRights = (GetEffectiveSystemRights(userId) & SYSTEM_ACCESS_EPP) != 0;
-
-   StructArray<EPPChainVersion> localUpdatedChains;
-   if (updatedChains == nullptr)
-      updatedChains = &localUpdatedChains;
 
    writeLock();
 
