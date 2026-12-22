@@ -37,4 +37,48 @@ with
 assert(r == -10);
 assert(counter == 0);
 
+// "return" from calculation block used within loop and "switch"
+n = 0;
+for(v : [1, 2, 3])
+{
+	switch(v)
+	{
+		case 2:
+			continue;
+		default:
+			with
+				x = {
+					for(e : [10, 20, 30])
+					{
+						if (e == 20)
+							return e + v;
+					}
+				},
+				y = { t = v; return t * 100; }
+			n += x + y;
+	}
+}
+assert(n == 444);
+
+// Statement after "with" returns from function called within loop
+function returnAfterWith(list)
+{
+	for(e : list)
+	{
+		with
+			x = { t = e; return t * 2; }
+		r = x;
+		if (r == 4)
+			return r;
+	}
+	return -1;
+}
+n = 0;
+for(v : [1, 2])
+{
+	assert(returnAfterWith([1, 2, 3]) == 4);
+	n += v;
+}
+assert(n == 3);
+
 return 0;

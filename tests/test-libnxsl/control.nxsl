@@ -44,9 +44,119 @@ for(i : %(1, 2, 3, 4, 5))
 }
 assert(a1 && a2 && a3 && a4 && a5);
 
+// "continue" from "switch" within loop
+n = 0;
+m = 0;
+for(v : [1, 2, 3])
+{
+	switch(v)
+	{
+		case 1:
+			continue;
+		case 2:
+			m++;
+			break;
+		default:
+			m += 10;
+	}
+	n += v;
+}
+assert(n == 5);
+assert(m == 11);
+
+// "continue" from nested "switch" statements
+n = 0;
+for(v : [1, 2, 3])
+{
+	switch(v)
+	{
+		case 2:
+			switch(v + 1)
+			{
+				case 3:
+					continue;
+			}
+			assert(false);
+	}
+	n += v;
+}
+assert(n == 4);
+
+// "continue" from "switch" within inner loop does not affect outer one
+n = 0;
+for(v : [1, 2])
+{
+	for(i = 0; i < 3; i++)
+	{
+		switch(i)
+		{
+			case 1:
+				continue;
+		}
+		n++;
+	}
+	j = 0;
+	while(j < 3)
+	{
+		j++;
+		switch(j)
+		{
+			case 2:
+				continue;
+		}
+		n += 10;
+	}
+	for(w : [5, 6])
+	{
+		switch(w)
+		{
+			case 5:
+				continue;
+		}
+		n += 100;
+	}
+}
+assert(n == 244);
+
+// "return" from nested loops and "switch" called within loop
+n = 0;
+for(v : [1, 2])
+{
+	n += returnFromNestedLoops([1, 2, 3]);
+	assert(returnNullFromLoop([1, 2, 3]) == null);
+}
+assert(n == 46);
+
 assert(f1() == 1);
 assert(f2() == -1);
 assert(f3() == null);
+
+function returnFromNestedLoops(list)
+{
+	for(a : list)
+	{
+		switch(a)
+		{
+			case 2:
+				for(b : list)
+				{
+					if (b == 3)
+						return a * 10 + b;
+				}
+		}
+	}
+	return -1;
+}
+
+function returnNullFromLoop(list)
+{
+	for(a : list)
+	{
+		if (a == 2)
+			return;
+	}
+	return -1;
+}
 
 function f1()
 {

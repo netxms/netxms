@@ -1901,6 +1901,10 @@ void NXSL_VM::execute()
             m_dataStack.push(createValue());
             /* no break */
          case OPCODE_RETURN:
+            // Remove temporary items of statements that are left by return (they are below return value)
+            for(i = 0; i < cp->m_stackItems; i++)
+               destroyValue(m_dataStack.remove(2));
+
             if (m_subLevel > 0)
             {
                m_subLevel--;

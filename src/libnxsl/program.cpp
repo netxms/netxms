@@ -578,6 +578,7 @@ void NXSL_ProgramBuilder::dump(FILE *fp, uint32_t addr, const NXSL_Instruction& 
       case OPCODE_FSTRING:
       case OPCODE_POP:
       case OPCODE_PUSHCP:
+      case OPCODE_RETURN:
       case OPCODE_STORAGE_READ:
       case OPCODE_SET_ELEMENT:
          _ftprintf(fp, _T("%d\n"), instruction.m_stackItems);

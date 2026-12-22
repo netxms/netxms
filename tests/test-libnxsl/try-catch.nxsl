@@ -241,6 +241,9 @@ assert(wr == 3);
 // Error in expression of "return" statement is still handled by "try" block that contains it
 assert(failInReturnExpression() == "handled");
 
+// Loop or "switch" continues when error in expression of "return" statement is handled within it
+assert(failInReturnWithinLoop([1, 2, 3]) == 36);
+
 // "break" and "continue" that leave "try" block
 wr = 0;
 wb = 0;
@@ -424,6 +427,38 @@ function returnFromNestedTry()
 function failInReturn()
 {
 	return x * y;
+}
+
+function failInReturnWithinLoop(list)
+{
+	local count = 0;
+	for(n : list)
+	{
+		try
+		{
+			return x * y;
+		}
+		catch
+		{
+			count += n;
+		}
+		switch(n)
+		{
+			case 1:
+			case 2:
+			case 3:
+				try
+				{
+					return x * y;
+				}
+				catch
+				{
+					count += 10;
+				}
+				break;
+		}
+	}
+	return count;
 }
 
 function failInReturnExpression()
