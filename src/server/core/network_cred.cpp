@@ -23,14 +23,14 @@
 #include "nxcore.h"
 
 /**
- * Check zone access for user
+ * Check that user has required access to zone
  */
-static inline bool CheckZoneAccess(int32_t zoneUIN, uint32_t userId)
+static inline bool CheckZoneAccess(int32_t zoneUIN, uint32_t userId, uint64_t requiredAccess)
 {
    if ((zoneUIN == ALL_ZONES) || (userId == 0))
       return true;
    shared_ptr<Zone> zone = FindZoneByUIN(zoneUIN);
-   return (zone != nullptr) ? zone->checkAccessRights(userId, OBJECT_ACCESS_READ) : false;
+   return (zone != nullptr) ? zone->checkAccessRights(userId, requiredAccess) : false;
 }
 
 /**
@@ -87,7 +87,7 @@ void FullCommunityListToMessage(uint32_t userId, NXCPMessage *msg)
       for(int i = 0; i < dbRecordCount; i++)
       {
          int32_t zoneUIN = DBGetFieldULong(hResult, i, 0);
-         if (CheckZoneAccess(zoneUIN, userId))
+         if (CheckZoneAccess(zoneUIN, userId, OBJECT_ACCESS_MODIFY))
          {
             TCHAR buffer[256];
             msg->setField(communityFieldId++, DBGetField(hResult, i, 1, buffer, 256));
@@ -227,7 +227,7 @@ void FullUsmCredentialsListToMessage(uint32_t userId, NXCPMessage *msg)
       for(int i = 0; i < dbRecordCount; i++)
       {
          int32_t zoneUIN = DBGetFieldULong(hResult, i, 5);
-         if (CheckZoneAccess(zoneUIN, userId))
+         if (CheckZoneAccess(zoneUIN, userId, OBJECT_ACCESS_MODIFY))
          {
             DBGetField(hResult, i, 0, buffer, MAX_DB_STRING);  // security name
             msg->setField(fieldId++, buffer);
@@ -394,7 +394,7 @@ void FullWellKnownPortListToMessage(const TCHAR *tag, uint32_t userId, NXCPMessa
          for(int i = 0; i < dbRecordCount; i++)
          {
             int32_t zoneUIN = DBGetFieldLong(hResult, i, 0);
-            if (CheckZoneAccess(zoneUIN, userId))
+            if (CheckZoneAccess(zoneUIN, userId, OBJECT_ACCESS_READ))
             {
                msg->setField(fieldId++, static_cast<uint16_t>(DBGetFieldLong(hResult, i, 1)));
                msg->setField(fieldId++, zoneUIN);
@@ -598,7 +598,7 @@ void FullAgentSecretListToMessage(uint32_t userId, NXCPMessage *msg)
       for(int i = 0; i < dbRecordCount; i++)
       {
          int32_t zoneUIN = DBGetFieldULong(hResult, i, 0);
-         if (CheckZoneAccess(zoneUIN, userId))
+         if (CheckZoneAccess(zoneUIN, userId, OBJECT_ACCESS_MODIFY))
          {
             TCHAR buffer[MAX_SECRET_LENGTH];
             msg->setField(fieldId++, DBGetField(hResult, i, 1, buffer, MAX_SECRET_LENGTH));
@@ -809,7 +809,7 @@ void FullSSHCredentialsListToMessage(uint32_t userId, NXCPMessage *msg)
       for (int i = 0; i < dbRecordCount; i++)
       {
          int32_t zoneUIN = DBGetFieldLong(hResult, i, 0);
-         if (CheckZoneAccess(zoneUIN, userId))
+         if (CheckZoneAccess(zoneUIN, userId, OBJECT_ACCESS_MODIFY))
          {
             msg->setField(fieldId++, zoneUIN);
             msg->setField(fieldId++, DBGetField(hResult, i, 1, loginBuff, MAX_USER_NAME));
