@@ -17254,8 +17254,9 @@ NXSL_Value *Node::getOSPFNeighborsForNXSL(NXSL_VM *vm)
 
 /**
  * Check if message ID received from agent is not a duplicate of already received one. Upper 32 bits of
- * agent event and syslog message IDs identify agent process run and are compared only for equality;
- * lower 32 bits are message counter within that run. Zero ID is never valid.
+ * agent event, syslog message, and data push request IDs identify run of the process that generated the
+ * message (agent or external subagent) and are compared only for equality; lower 32 bits are message
+ * counter within that run. Zero ID is never valid.
  */
 static inline bool IsNewAgentMessageId(uint64_t id, uint64_t lastId)
 {
@@ -17320,7 +17321,7 @@ bool Node::checkWindowsEventId(uint64_t id)
 bool Node::checkAgentPushRequestId(uint64_t requestId)
 {
    lockProperties();
-   bool valid = (requestId > m_lastAgentPushRequestId);
+   bool valid = IsNewAgentMessageId(requestId, m_lastAgentPushRequestId);
    if (valid)
       m_lastAgentPushRequestId = requestId;
    unlockProperties();

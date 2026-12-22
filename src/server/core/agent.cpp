@@ -362,8 +362,7 @@ void AgentConnectionEx::onDataPush(NXCPMessage *msg)
 
 	if (sender != nullptr)
 	{
-		// Check for duplicate data requests - only accept requests with ID
-		// higher than last received
+		// Check for duplicate data requests
 		// agents prior to 1.2.10 will not send request id
 		// we should accept data in that case to maintain compatibility
 		bool acceptRequest;
