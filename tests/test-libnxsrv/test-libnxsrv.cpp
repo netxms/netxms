@@ -22,7 +22,12 @@ void TestFirmwareVersions(const char *vectorFile);
  */
 class TestObject : public NObject
 {
+protected:
+   virtual void onCustomAttributeChange(const wchar_t *name, const wchar_t *value) override { m_attributeChangeCount++; }
+
 public:
+   int m_attributeChangeCount = 0;
+
    TestObject(uint32_t id, const TCHAR *name) : NObject()
    {
       m_id = id;
@@ -304,6 +309,262 @@ static void TestNObjectCustomAttributeConflicts()
    EndTest();
 
    UnlinkObjects(parent1, child);   // break parent/child shared_ptr cycle before objects go out of scope
+}
+
+/**
+ * Check value, source object, and flags of custom attribute "site"
+ */
+static void AssertSiteAttribute(const shared_ptr<TestObject>& object, const wchar_t *value, uint32_t sourceObject, uint32_t flags = CAF_INHERITABLE)
+{
+   CustomAttribute attr = object->getInheritableCustomAttribute(L"site");
+   AssertEquals(attr.value.cstr(), value);
+   AssertEquals(attr.sourceObject, sourceObject);
+   AssertEquals(attr.flags, flags);
+}
+
+/**
+ * Check that object does not have any custom attributes
+ */
+static void AssertNoAttributes(const shared_ptr<TestObject>& object)
+{
+   AssertEquals(object->getCustomAttributeSize(), 0);
+}
+
+/**
+ * Set of linked objects with IDs starting from 1. Attribute "site" is defined on object 1 (value "HQ"). All links
+ * are removed on destruction to break parent/child shared_ptr cycles.
+ */
+class ObjectTree
+{
+private:
+   std::vector<shared_ptr<TestObject>> m_objects;
+   std::vector<std::pair<int, int>> m_links;
+
+public:
+   ObjectTree(int count, std::initializer_list<std::pair<int, int>> links)
+   {
+      for(int i = 1; i <= count; i++)
+         m_objects.push_back(make_shared<TestObject>(i, L"object"));
+      for(const std::pair<int, int>& l : links)
+         link(l.first, l.second);
+      set(1, L"HQ");
+   }
+
+   ~ObjectTree()
+   {
+      for(const std::pair<int, int>& l : m_links)
+         unlink(l.first, l.second);
+   }
+
+   const shared_ptr<TestObject>& operator[](int id) const { return m_objects[id - 1]; }
+
+   void link(int parent, int child)
+   {
+      LinkObjects((*this)[parent], (*this)[child]);
+      m_links.push_back(std::pair<int, int>(parent, child));
+   }
+
+   void unlink(int parent, int child) { UnlinkObjects((*this)[parent], (*this)[child]); }
+   void set(int id, const wchar_t *value) { (*this)[id]->setCustomAttribute(L"site", SharedString(value), StateChange::SET); }
+   void remove(int id) { (*this)[id]->deleteCustomAttribute(L"site"); }
+};
+
+/**
+ * Test update of inherited custom attributes defined above direct parent when object relations change
+ */
+static void TestNObjectCustomAttributeIndirectInheritance()
+{
+   StartTest(_T("NObject - indirectly inherited custom attribute removal on parent detach"));
+   {
+      ObjectTree t(4, { { 1, 2 }, { 2, 3 }, { 3, 4 } });
+      AssertSiteAttribute(t[4], L"HQ", 1);
+      t.unlink(2, 3);
+      AssertSiteAttribute(t[2], L"HQ", 1);
+      AssertNoAttributes(t[3]);
+      AssertNoAttributes(t[4]);
+   }
+   {
+      // Other parent does not have this attribute
+      ObjectTree t(4, { { 1, 2 }, { 2, 3 }, { 4, 3 } });
+      t.unlink(2, 3);
+      AssertNoAttributes(t[3]);
+   }
+   EndTest();
+
+   StartTest(_T("NObject - custom attribute inherited by multiple paths"));
+   {
+      ObjectTree t(5, { { 1, 2 }, { 1, 3 }, { 2, 4 }, { 3, 4 }, { 4, 5 } });
+      AssertSiteAttribute(t[4], L"HQ", 1);
+      t.unlink(2, 4);
+      AssertSiteAttribute(t[4], L"HQ", 1);
+      AssertSiteAttribute(t[5], L"HQ", 1);
+      t.unlink(3, 4);
+      AssertNoAttributes(t[4]);
+      AssertNoAttributes(t[5]);
+   }
+   {
+      // Path is broken above direct parent
+      ObjectTree t(5, { { 1, 2 }, { 1, 3 }, { 2, 4 }, { 3, 4 }, { 4, 5 } });
+      t.unlink(1, 2);
+      AssertNoAttributes(t[2]);
+      AssertSiteAttribute(t[3], L"HQ", 1);
+      AssertSiteAttribute(t[4], L"HQ", 1);
+      AssertSiteAttribute(t[5], L"HQ", 1);
+      t.unlink(1, 3);
+      AssertNoAttributes(t[3]);
+      AssertNoAttributes(t[4]);
+      AssertNoAttributes(t[5]);
+   }
+   {
+      // Object where attribute is defined is also a direct parent
+      ObjectTree t(3, { { 1, 2 }, { 2, 3 }, { 1, 3 } });
+      t.unlink(1, 3);
+      AssertSiteAttribute(t[3], L"HQ", 1);
+      t.unlink(2, 3);
+      AssertNoAttributes(t[3]);
+   }
+   {
+      ObjectTree t(5, { { 1, 2 }, { 1, 3 }, { 2, 4 }, { 3, 4 }, { 4, 5 }, { 1, 4 } });
+      t.set(1, L"DC-1");
+      AssertSiteAttribute(t[5], L"DC-1", 1);
+      t.remove(1);
+      for(int i = 1; i <= 5; i++)
+         AssertNoAttributes(t[i]);
+   }
+   {
+      // Attribute is no longer inheritable
+      ObjectTree t(4, { { 1, 2 }, { 1, 3 }, { 2, 4 }, { 3, 4 } });
+      t[1]->setCustomAttribute(L"site", SharedString(L"HQ"), StateChange::CLEAR);
+      AssertEquals(t[1]->getCustomAttribute(L"site").cstr(), L"HQ");
+      for(int i = 2; i <= 4; i++)
+         AssertNoAttributes(t[i]);
+   }
+   EndTest();
+
+   StartTest(_T("NObject - redefined custom attribute on indirect parent detach"));
+   {
+      ObjectTree t(4, { { 1, 2 }, { 2, 3 }, { 3, 4 } });
+      t.set(3, L"Branch");
+      AssertSiteAttribute(t[3], L"Branch", 1, CAF_INHERITABLE | CAF_REDEFINED);
+      t.unlink(2, 3);
+      AssertSiteAttribute(t[3], L"Branch", 0);
+      AssertSiteAttribute(t[4], L"Branch", 3);
+      t.remove(3);
+      AssertNoAttributes(t[3]);
+      AssertNoAttributes(t[4]);
+   }
+   {
+      // Remaining parent provides attribute from another source
+      ObjectTree t(5, { { 1, 2 }, { 2, 3 }, { 4, 5 }, { 5, 3 } });
+      t.set(4, L"DC-1");
+      t.set(3, L"Branch");
+      t.unlink(2, 3);
+      AssertSiteAttribute(t[3], L"Branch", 4, CAF_INHERITABLE | CAF_REDEFINED);
+      t.unlink(5, 3);
+      AssertSiteAttribute(t[3], L"Branch", 0);
+   }
+   EndTest();
+
+   StartTest(_T("NObject - deletion of redefined custom attribute"));
+   {
+      // Same value as inherited one, only source should change
+      ObjectTree t(4, { { 1, 2 }, { 2, 3 }, { 3, 4 } });
+      t.set(2, L"Branch");
+      t.set(2, L"HQ");
+      AssertSiteAttribute(t[2], L"HQ", 1, CAF_INHERITABLE | CAF_REDEFINED);
+      AssertSiteAttribute(t[4], L"HQ", 2);
+      t.remove(2);
+      for(int i = 2; i <= 4; i++)
+         AssertSiteAttribute(t[i], L"HQ", 1);
+   }
+   {
+      // Same as above, but deleted by update from console
+      ObjectTree t(4, { { 1, 2 }, { 2, 3 }, { 3, 4 } });
+      t.set(2, L"Branch");
+      AssertSiteAttribute(t[4], L"Branch", 2);
+      NXCPMessage msg(CMD_MODIFY_OBJECT, 0);
+      msg.setField(VID_NUM_CUSTOM_ATTRIBUTES, static_cast<uint32_t>(0));
+      AssertEquals(t[2]->setCustomAttributesFromMessage(msg), static_cast<uint32_t>(RCC_SUCCESS));
+      for(int i = 2; i <= 4; i++)
+         AssertSiteAttribute(t[i], L"HQ", 1);
+   }
+   {
+      // Conflict between parents is hidden by redefinition and should be visible again after its deletion
+      ObjectTree t(3, { { 1, 3 }, { 2, 3 } });
+      t.set(2, L"DC-1");
+      t.set(3, L"Branch");
+      AssertSiteAttribute(t[3], L"Branch", 2, CAF_INHERITABLE | CAF_REDEFINED);
+      t.remove(3);
+      AssertTrue((GetCustomAttributeFlags(t[3], L"site") & CAF_CONFLICT) != 0);
+   }
+   EndTest();
+
+   StartTest(_T("NObject - custom attribute conflict between indirect parents"));
+   {
+      ObjectTree t(6, { { 1, 3 }, { 2, 4 }, { 3, 5 }, { 4, 5 }, { 5, 6 } });
+      t.set(2, L"DC-1");
+      AssertSiteAttribute(t[5], L"DC-1", 2, CAF_INHERITABLE | CAF_CONFLICT);
+      t.unlink(4, 5);
+      AssertSiteAttribute(t[5], L"HQ", 1);
+      AssertSiteAttribute(t[6], L"HQ", 1);
+      t.unlink(3, 5);
+      AssertNoAttributes(t[5]);
+      AssertNoAttributes(t[6]);
+   }
+   {
+      // Current value is still provided after conflict resolution
+      ObjectTree t(6, { { 1, 3 }, { 2, 4 }, { 3, 5 }, { 4, 5 }, { 5, 6 } });
+      t.set(2, L"DC-1");
+      t.unlink(3, 5);
+      AssertSiteAttribute(t[5], L"DC-1", 2);
+      AssertSiteAttribute(t[6], L"DC-1", 2);
+   }
+   {
+      // Conflict stays while there are at least two sources, and is resolved by attribute deletion
+      ObjectTree t(4, { { 1, 4 }, { 2, 4 }, { 3, 4 } });
+      t.set(2, L"DC-1");
+      t.set(3, L"DC-2");
+      t.unlink(1, 4);
+      AssertSiteAttribute(t[4], L"DC-2", 3, CAF_INHERITABLE | CAF_CONFLICT);
+      t.remove(3);
+      AssertSiteAttribute(t[4], L"DC-1", 2);
+   }
+   {
+      // Change of conflict state is reported even if value and source stay the same
+      ObjectTree t(3, { { 1, 2 }, { 1, 3 }, { 2, 3 } });
+      t.set(2, L"Branch");
+      t.set(1, L"DC-1");
+      AssertSiteAttribute(t[3], L"DC-1", 1, CAF_INHERITABLE | CAF_CONFLICT);
+      t[3]->m_attributeChangeCount = 0;
+      t.remove(2);
+      AssertSiteAttribute(t[3], L"DC-1", 1);
+      AssertEquals(t[3]->m_attributeChangeCount, 1);
+   }
+   EndTest();
+
+   StartTest(_T("NObject - move between parents with same custom attribute value"));
+   {
+      ObjectTree t(6, { { 1, 3 }, { 2, 4 }, { 3, 5 }, { 5, 6 } });
+      t.set(2, L"HQ");
+      t.unlink(3, 5);
+      t.link(4, 5);
+      AssertSiteAttribute(t[5], L"HQ", 2);
+      AssertSiteAttribute(t[6], L"HQ", 2);
+      t.unlink(4, 5);
+      AssertNoAttributes(t[5]);
+      AssertNoAttributes(t[6]);
+   }
+   {
+      // Source is changed above direct parent
+      ObjectTree t(3, { { 1, 2 }, { 2, 3 } });
+      t.set(2, L"HQ");
+      AssertSiteAttribute(t[3], L"HQ", 2);
+      t.remove(2);
+      AssertSiteAttribute(t[3], L"HQ", 1);
+      t.remove(1);
+      AssertNoAttributes(t[3]);
+   }
+   EndTest();
 }
 
 /**
@@ -2436,6 +2697,7 @@ int main(int argc, char *argv[])
    TestNObjectCustomAttributes();
    TestNObjectCustomAttributeInheritance();
    TestNObjectCustomAttributeConflicts();
+   TestNObjectCustomAttributeIndirectInheritance();
    TestNObjectCustomAttributesFromMessage();
    TestVlanList();
    TestComponentTree();

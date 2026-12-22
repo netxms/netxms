@@ -178,7 +178,7 @@ void NObject::addChildReference(const shared_ptr<NObject>& object)
    inheritedAttributes.forEach(
       [&object] (const TCHAR *name, const CustomAttribute *attr) -> EnumerationCallbackResult
       {
-         object->setInheritedCustomAttribute(name, attr->value, attr->flags, attr->sourceObject, false);
+         object->setInheritedCustomAttribute(name, attr->value, attr->flags, attr->sourceObject);
          return _CONTINUE;
       });
 }
@@ -237,20 +237,20 @@ void NObject::deleteParentReference(uint32_t objectId)
    {
       InterlockedIncrement(&s_parentListChangeCount);
 
-      StringList removeList;
-
+      // Attribute can be inherited through removed parent from any of its ancestors, so all inherited attributes should be checked
+      StringList inheritedAttributes;
       lockCustomAttributes();
       auto it = m_customAttributes.begin();
       while(it.hasNext())
       {
          KeyValuePair<CustomAttribute> *pair = it.next();
-         if (pair->value->isConflict() || (pair->value->isInherited() && (objectId == pair->value->sourceObject) && !isParent(objectId))) //Even if it is not direct parent it might be still indirect parent
-            removeList.add(pair->key);
+         if (pair->value->isInherited())
+            inheritedAttributes.add(pair->key);
       }
       unlockCustomAttributes();
 
-      for(int i = 0; i < removeList.size(); i++)
-         updateOrDeleteCustomAttributeOnParentRemove(removeList.get(i), objectId);
+      for(int i = 0; i < inheritedAttributes.size(); i++)
+         updateInheritedCustomAttribute(inheritedAttributes.get(i));
    }
 }
 
@@ -331,43 +331,39 @@ bool NObject::isDirectParent(uint32_t id) const
 }
 
 /**
- * Get inheritable custom attribute value from parent by name
+ * Get inheritable custom attribute provided by direct parents. If parents provide attribute from different sources, conflict
+ * is set to true, and attribute defined by preferred source is returned if it is still provided (attribute from first
+ * providing parent otherwise). In returned attribute sourceObject is set to ID of the object where attribute is defined,
+ * or to 0 if attribute is not provided by any parent.
  */
-CustomAttribute NObject::getCustomAttributeFromParent(const TCHAR *name, uint32_t id)
+CustomAttribute NObject::getCustomAttributeFromParents(const wchar_t *name, uint32_t preferredSource, bool *conflict) const
 {
-   CustomAttribute attr;
+   CustomAttribute result;
+   *conflict = false;
    readLockParentList();
    for(int i = 0; i < m_parentList.size(); i++)
    {
-      if (m_parentList.get(i)->getId() == id)
-      {
-         attr = m_parentList.get(i)->getInheritableCustomAttribute(name);
-         break;
-      }
-   }
-   unlockParentList();
-   return attr;
-}
+      const NObject *parent = m_parentList.get(i);
+      CustomAttribute attr = parent->getInheritableCustomAttribute(name);
+      if (attr.value.isNull())
+         continue;
 
-/**
- * Get inheritable custom attribute value from any parent by name. Returned attribute has null value if not found;
- * sourceObject is set to ID of the object where attribute is defined.
- */
-CustomAttribute NObject::getCustomAttributeFromParent(const TCHAR *name)
-{
-   CustomAttribute attr;
-   readLockParentList();
-   for(int i = 0; i < m_parentList.size(); i++)
-   {
-      attr = m_parentList.get(i)->getInheritableCustomAttribute(name);
-      if (!attr.value.isNull())
+      if (!attr.isInherited() || attr.isRedefined())
+         attr.sourceObject = parent->m_id;
+
+      if (result.sourceObject == 0)
       {
-         attr.sourceObject = m_parentList.get(i)->getInheritableCustomAttributeParent(name);
-         break;
+         result = attr;
+      }
+      else if (attr.sourceObject != result.sourceObject)
+      {
+         *conflict = true;
+         if (attr.sourceObject == preferredSource)
+            result = attr;
       }
    }
    unlockParentList();
-   return attr;
+   return result;
 }
 
 /**
@@ -486,7 +482,7 @@ void NObject::setCustomAttribute(const wchar_t *name, const SharedString& value,
    if (inherit)
       propagateCustomAttributeChange(name, value, valueFlags, source);
    else if (propagateRemove)
-      propagateCustomAttributeRemove(name, source);
+      propagateCustomAttributeRemove(name);
 }
 
 /**
@@ -495,7 +491,7 @@ void NObject::setCustomAttribute(const wchar_t *name, const SharedString& value,
  * directParent is 0. The check is done with attributes locked: deleteParentReference() removes parent from the list
  * before it locks attributes for cleanup, so an update that is not ignored here is always seen by that cleanup.
  */
-void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, bool conflict, uint32_t directParent)
+void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, uint32_t directParent)
 {
    lockCustomAttributes();
 
@@ -507,16 +503,15 @@ void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedStrin
 
    CustomAttribute *curr = m_customAttributes.get(name);
    bool propagateChanges = true;
+   bool conflictStateChanged = false;
 
    if (curr != nullptr && !curr->isRedefined())
    {
-      if ((curr->sourceObject != 0) && checkCustomAttributeInConflict(name, parent))
+      bool conflict = (curr->sourceObject != 0) && checkCustomAttributeInConflict(name, parent);
+      if (conflict != curr->isConflict())
       {
-         curr->flags |= CAF_CONFLICT;
-      }
-      else if (curr->isConflict())
-      {
-         curr->flags &= ~CAF_CONFLICT;
+         curr->flags ^= CAF_CONFLICT;
+         conflictStateChanged = true;
       }
    }
 
@@ -525,11 +520,8 @@ void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedStrin
       curr = new CustomAttribute(value, CAF_INHERITABLE | valueFlags, parent);
       m_customAttributes.set(name, curr);
       onCustomAttributeChange(name, value);
-
-      if (conflict) //Will be set when redefined flag removed and conflict persists
-         curr->flags |= CAF_CONFLICT;
    }
-   else if (_tcscmp(curr->value, value) || ((curr->flags & CAF_JSON) != valueFlags) || (curr->sourceObject == 0) || (curr->isConflict() && curr->sourceObject != parent))
+   else if (_tcscmp(curr->value, value) || ((curr->flags & CAF_JSON) != valueFlags) || (curr->sourceObject != parent))
    {
       propagateChanges = (curr->isInheritable() && !curr->isRedefined()) || !curr->isInherited();
       curr->flags |= CAF_INHERITABLE;
@@ -544,6 +536,10 @@ void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedStrin
 
       curr->sourceObject = parent;
       onCustomAttributeChange(name, value);
+   }
+   else if (conflictStateChanged)
+   {
+      onCustomAttributeChange(name, curr->value);
    }
 
    uint32_t source = parent;
@@ -581,18 +577,18 @@ void NObject::propagateCustomAttributeChange(const TCHAR *name, const SharedStri
 {
    SharedObjectArray<NObject> children = copyChildList();
    for(const shared_ptr<NObject>& child : children)
-      child->setInheritedCustomAttribute(name, value, valueFlags, source, false, m_id);
+      child->setInheritedCustomAttribute(name, value, valueFlags, source, m_id);
 }
 
 /**
- * Update inherited custom attribute remove for child node. Child list is not locked while children are updated
- * (see propagateCustomAttributeChange()).
+ * Update child objects after custom attribute was removed from this object or is no longer inheritable. Child list is not
+ * locked while children are updated (see propagateCustomAttributeChange()).
  */
-void NObject::propagateCustomAttributeRemove(const TCHAR *name, uint32_t parentId)
+void NObject::propagateCustomAttributeRemove(const wchar_t *name)
 {
    SharedObjectArray<NObject> children = copyChildList();
    for(const shared_ptr<NObject>& child : children)
-      child->deleteInheritedCustomAttribute(name, parentId, m_id);
+      child->updateInheritedCustomAttribute(name);
 }
 
 /**
@@ -662,7 +658,7 @@ uint32_t NObject::setCustomAttributesFromMessage(const NXCPMessage& msg)
 
    StringList existingAttibutes;
    StringList deletionList;
-   ObjectArray<std::pair<String, uint32_t>> updateList(0, 16, Ownership::True);
+   StringList updateList;
 
    newAttributes.forEach(
       [this, &existingAttibutes] (const TCHAR *name, const CustomAttribute *attr) -> EnumerationCallbackResult
@@ -689,214 +685,117 @@ uint32_t NObject::setCustomAttributesFromMessage(const NXCPMessage& msg)
       {
          if (pair->value->isRedefined())
          {
-            updateList.add(new std::pair<String, uint32_t>(pair->key, pair->value->sourceObject));
+            pair->value->cancelRedefinition(m_id);
+            updateList.add(pair->key);
          }
-         else if (pair->value->isInheritable())
+         else
          {
-            deletionList.add(pair->key);
+            if (pair->value->isInheritable())
+               deletionList.add(pair->key);
+            onCustomAttributeChange(pair->key, nullptr);
+            it.remove();
          }
-         onCustomAttributeChange(pair->key, nullptr);
-         it.remove();
       }
    }
    unlockCustomAttributes();
 
    for(int i = 0; i < deletionList.size(); i++)
-      propagateCustomAttributeRemove(deletionList.get(i), m_id);
+      propagateCustomAttributeRemove(deletionList.get(i));
 
    for(int i = 0; i < updateList.size(); i++)
-   {
-      const TCHAR *name = updateList.get(i)->first;
-      uint32_t parentId = updateList.get(i)->second;
-      CustomAttribute parentAttr = getCustomAttributeFromParent(name, parentId);
-      if (!parentAttr.value.isNull())
-      {
-         setInheritedCustomAttribute(name, parentAttr.value, parentAttr.flags & CAF_JSON, parentId, checkCustomAttributeInConflict(name, parentId));
-      }
-      else
-      {
-         parentAttr = getCustomAttributeFromParent(name);
-         if (!parentAttr.value.isNull())
-            setInheritedCustomAttribute(name, parentAttr.value, parentAttr.flags & CAF_JSON, parentAttr.sourceObject, checkCustomAttributeInConflict(name, parentId));
-         else
-            propagateCustomAttributeRemove(name, 0); // Attribute no longer exist at parent, delete it from this object
-      }
-   }
+      updateInheritedCustomAttribute(updateList.get(i));
+
    return RCC_SUCCESS;
 }
 
 /**
- * Delete custom attribute
+ * Delete custom attribute. If attribute redefines inherited one, inherited value is restored.
  */
 void NObject::deleteCustomAttribute(const TCHAR *name)
 {
-   lockCustomAttributes();
-   CustomAttribute *ca = m_customAttributes.get(name);
-   bool propagate = false;
-   bool redefined = false;
-   uint32_t parent;
-   if ((ca != nullptr) && (!ca->isInherited() || ca->isRedefined()))
-   {
-      propagate = ca->isInheritable() && !ca->isRedefined();
-      redefined = ca->isRedefined();
-      parent = ca->sourceObject;
-
-      if (ca->isRedefined())
-      {
-         ca->flags &= ~CAF_REDEFINED;
-         ca->copyValue(getCustomAttributeFromParent(name, ca->sourceObject));
-      }
-      else
-      {
-         m_customAttributes.remove(name);
-      }
-
-      onCustomAttributeChange(name, nullptr);
-   }
-   unlockCustomAttributes();
-
-   if (propagate)
-   {
-      propagateCustomAttributeRemove(name, m_id);
-   }
-   else if (redefined)
-   {
-      CustomAttribute parentAttr = getCustomAttributeFromParent(name, parent);
-      if (!parentAttr.value.isNull())
-      {
-         setInheritedCustomAttribute(name, parentAttr.value, parentAttr.flags & CAF_JSON, parent, checkCustomAttributeInConflict(name, parent));
-      }
-      else
-      {
-         parentAttr = getCustomAttributeFromParent(name);
-         if (!parentAttr.value.isNull())
-            setInheritedCustomAttribute(name, parentAttr.value, parentAttr.flags & CAF_JSON, parentAttr.sourceObject, checkCustomAttributeInConflict(name, parent));
-         else
-            propagateCustomAttributeRemove(name, m_id); // Attribute no longer exist at parent, delete it from this object
-      }
-   }
-}
-
-/**
- * Update or delete inherited custom attribute after parent object removal
- */
-void NObject::updateOrDeleteCustomAttributeOnParentRemove(const TCHAR *name, uint32_t parentId)
-{
-   CustomAttribute parentAttr = NObject::getCustomAttributeFromParent(name);
+   bool propagateRemove = false;
+   bool restoreInherited = false;
 
    lockCustomAttributes();
    CustomAttribute *ca = m_customAttributes.get(name);
-   bool propagateDelete = false;
-   bool propagateChange = false;
    if (ca != nullptr)
    {
       if (ca->isRedefined())
       {
-         if (parentAttr.sourceObject != 0)
-         {
-            ca->sourceObject = parentAttr.sourceObject;
-         }
-         else
-         {
-            ca->sourceObject = 0;
-            ca->flags &= ~CAF_REDEFINED;
-         }
-         onCustomAttributeChange(name, ca->value);
+         ca->cancelRedefinition(m_id);
+         restoreInherited = true;
       }
-      else if (ca->isInheritable() && !ca->isConflict())
+      else if (!ca->isInherited())
       {
+         propagateRemove = ca->isInheritable();
          m_customAttributes.remove(name);
-         propagateDelete = true;
          onCustomAttributeChange(name, nullptr);
-      }
-      else if (ca->isConflict())
-      {
-         if (parentId == ca->sourceObject)
-         {
-            ca->sourceObject = parentAttr.sourceObject;
-            ca->copyValue(parentAttr);
-            propagateChange = true;
-         }
-         if (!checkCustomAttributeInConflict(name, 0))
-         {
-            ca->flags &= ~CAF_CONFLICT;
-            if (!propagateChange && parentAttr.sourceObject != 0)
-            {
-               ca->sourceObject = parentAttr.sourceObject;
-               ca->copyValue(parentAttr);
-               propagateChange = true;
-            }
-         }
-         onCustomAttributeChange(name, ca->value);
       }
    }
    unlockCustomAttributes();
 
-   if (propagateDelete)
-      propagateCustomAttributeRemove(name, parentId);
-   if (propagateChange)
-      propagateCustomAttributeChange(name, parentAttr.value, parentAttr.flags & CAF_JSON, parentAttr.sourceObject);
+   if (propagateRemove)
+      propagateCustomAttributeRemove(name);
+   else if (restoreInherited)
+      updateInheritedCustomAttribute(name);
 }
 
 /**
- * Delete inherited custom attribute. Ignored if this object is no longer linked to direct parent the removal
- * is propagated from (see setInheritedCustomAttribute()).
+ * Update inherited custom attribute from current state of direct parents: attribute is kept while at least one of them
+ * provides it, and removed otherwise. Redefined attribute keeps its value and becomes object's own attribute when it is
+ * no longer provided by any parent. Should be called when parent is removed or stops providing the attribute. Does nothing
+ * if attribute is not inherited or is up to date. Parents are read with attributes locked, so concurrent calls
+ * cannot apply outdated state.
  */
-void NObject::deleteInheritedCustomAttribute(const TCHAR *name, uint32_t parentId, uint32_t directParent)
+void NObject::updateInheritedCustomAttribute(const wchar_t *name)
 {
-   CustomAttribute parentAttr = getCustomAttributeFromParent(name);
    lockCustomAttributes();
-   if (!isDirectParent(directParent))
+   CustomAttribute *ca = m_customAttributes.get(name);
+   if ((ca == nullptr) || !ca->isInherited())
    {
       unlockCustomAttributes();
       return;
    }
-   CustomAttribute *ca = m_customAttributes.get(name);
+
    bool propagateChange = false;
-   bool propagateDelete = false;
-   if (ca != nullptr && (ca->sourceObject == parentId || (parentAttr.sourceObject != parentId || parentId == 0)))
+   bool propagateRemove = false;
+   bool conflict;
+   CustomAttribute parentAttr = getCustomAttributeFromParents(name, ca->sourceObject, &conflict);
+   if (ca->isRedefined())
    {
-      if (!ca->isRedefined() && ca->sourceObject != 0) //source check required if node is multiple times under parent container
+      if (ca->sourceObject != parentAttr.sourceObject)
       {
-         if (ca->isConflict())
-         {
-            if (parentId == ca->sourceObject)
-            {
-               ca->sourceObject = parentAttr.sourceObject;
-               ca->copyValue(parentAttr);
-               propagateChange = true;
-            }
-
-            if (!checkCustomAttributeInConflict(name, 0))
-            {
-               ca->flags &= ~CAF_CONFLICT;
-            }
-         }
-         else
-         {
-            m_customAttributes.remove(name);
-            propagateDelete = true;
-         }
-      }
-      else if (ca->isRedefined())
-      {
-         if (!parentAttr.value.isNull()) //Redefine may come from different node
-         {
-            ca->sourceObject = parentAttr.sourceObject;
-         }
-         else
-         {
-            ca->sourceObject = 0;
+         ca->sourceObject = parentAttr.sourceObject;
+         if (!ca->isInherited())
             ca->flags &= ~CAF_REDEFINED;
-         }
+         onCustomAttributeChange(name, ca->value);
       }
-
+   }
+   else if (parentAttr.isInherited())
+   {
+      propagateChange = (ca->sourceObject != parentAttr.sourceObject) || (ca->isJson() != parentAttr.isJson()) || (wcscmp(ca->value, parentAttr.value) != 0);
+      if (propagateChange || (ca->isConflict() != conflict))
+      {
+         ca->sourceObject = parentAttr.sourceObject;
+         ca->copyValue(parentAttr);
+         if (conflict)
+            ca->flags |= CAF_CONFLICT;
+         else
+            ca->flags &= ~CAF_CONFLICT;
+         onCustomAttributeChange(name, ca->value);
+      }
+   }
+   else
+   {
+      m_customAttributes.remove(name);
+      propagateRemove = true;
       onCustomAttributeChange(name, nullptr);
    }
    unlockCustomAttributes();
-   if (propagateDelete)
-      propagateCustomAttributeRemove(name, parentId);
-   if (propagateChange)
+
+   if (propagateRemove)
+      propagateCustomAttributeRemove(name);
+   else if (propagateChange)
       propagateCustomAttributeChange(name, parentAttr.value, parentAttr.flags & CAF_JSON, parentAttr.sourceObject);
 }
 
@@ -1291,11 +1190,13 @@ void NObject::pruneCustomAttributes()
       KeyValuePair<CustomAttribute> *p = attributes->get(i);
       if (p->value->isRedefined())
       {
-         CustomAttribute parentAttr = getCustomAttributeFromParent(p->key, p->value->sourceObject);
-         if (parentAttr.value.isNull())
+         bool conflict;
+         CustomAttribute parentAttr = getCustomAttributeFromParents(p->key, p->value->sourceObject, &conflict);
+         if (!parentAttr.isInherited())
          {
             CustomAttribute *ca = m_customAttributes.get(p->key);
             ca->flags &= ~CAF_REDEFINED;
+            ca->sourceObject = 0;
             onCustomAttributeChange(p->key, ca->value);
          }
          else if (!_tcscmp(p->value->value, parentAttr.value) && (p->value->isJson() == parentAttr.isJson()))

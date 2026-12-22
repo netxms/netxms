@@ -638,6 +638,16 @@ struct LIBNXSRV_EXPORTABLE CustomAttribute
       flags = (flags & ~CAF_JSON) | (src.flags & CAF_JSON);
    }
 
+   /**
+    * Cancel redefinition of inherited attribute. Until inherited value is restored, attribute is marked as provided by
+    * its owner, so NObject::updateInheritedCustomAttribute() will always see it as outdated.
+    */
+   void cancelRedefinition(uint32_t ownerId)
+   {
+      flags &= ~CAF_REDEFINED;
+      sourceObject = ownerId;
+   }
+
    bool isInheritable() const
    {
       return (flags & CAF_INHERITABLE) > 0;
@@ -680,13 +690,12 @@ private:
    StringObjectMap<CustomAttribute> m_customAttributes;
    Mutex m_customAttributeLock;
 
-   CustomAttribute getCustomAttributeFromParent(const TCHAR *name, uint32_t id);
-   CustomAttribute getCustomAttributeFromParent(const TCHAR *name);
+   CustomAttribute getCustomAttributeFromParents(const wchar_t *name, uint32_t preferredSource, bool *conflict) const;
    void setCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, StateChange inheritable);
-   void setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, bool conflict, uint32_t directParent = 0);
-   void deleteInheritedCustomAttribute(const TCHAR *name, uint32_t parentId, uint32_t directParent);
+   void setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, uint32_t directParent = 0);
+   void updateInheritedCustomAttribute(const wchar_t *name);
    void propagateCustomAttributeChange(const TCHAR *name, const SharedString& value, uint32_t valueFlags, uint32_t parentId);
-   void propagateCustomAttributeRemove(const TCHAR *name, uint32_t parentId);
+   void propagateCustomAttributeRemove(const wchar_t *name);
    bool checkCustomAttributeInConflict(const TCHAR *name, uint32_t newParent);
    SharedObjectArray<NObject> copyChildList() const;
 
@@ -811,7 +820,6 @@ public:
    uint32_t setCustomAttributesFromMessage(const NXCPMessage& msg);
    void setCustomAttributesFromDatabase(DB_RESULT hResult);
    void deleteCustomAttribute(const TCHAR *name);
-   void updateOrDeleteCustomAttributeOnParentRemove(const TCHAR *name, uint32_t parentId);
    NXSL_Value *getCustomAttributeForNXSL(NXSL_VM *vm, const TCHAR *name) const;
    NXSL_Value *getCustomAttributesForNXSL(NXSL_VM *vm) const;
    int getCustomAttributeSize() const { return m_customAttributes.size(); }
