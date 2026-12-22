@@ -49,8 +49,11 @@ static bool MapMetric(const wchar_t *metric, bool host, TimeseriesQuery *query, 
    application[0] = 0;
    if (!wcsncmp(metric, L"L7:", 3) && (metric[3] != 0))
    {
-      wchar_to_utf8(&metric[3], -1, application, size - 1);
-      application[size - 1] = 0;
+      // Comma separates tags in ntopng query, so application name with comma could override interface or host
+      if (wcschr(&metric[3], L',') != nullptr)
+         return false;
+      size_t bytes = wchar_to_utf8(&metric[3], -1, application, size - 1);
+      application[bytes] = 0;
       query->schema = host ? "host:ndpi" : "iface:ndpi";
       query->series = nullptr;   // iface:ndpi has single series "bytes", host:ndpi one per direction
       query->multiplier = 8;

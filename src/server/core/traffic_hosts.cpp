@@ -771,8 +771,8 @@ uint32_t GetTrafficTimeseries(NetObj *object, const wchar_t *instance, const wch
    }
    else if (object->getObjectClass() == OBJECT_NODE)
    {
-      wchar_to_utf8(instance, -1, hostKeyBuffer, sizeof(hostKeyBuffer) - 1);
-      hostKeyBuffer[sizeof(hostKeyBuffer) - 1] = 0;
+      size_t bytes = wchar_to_utf8(instance, -1, hostKeyBuffer, sizeof(hostKeyBuffer) - 1);
+      hostKeyBuffer[bytes] = 0;
       char *colon = strchr(hostKeyBuffer, ':');
       if (colon == nullptr)
          return RCC_INVALID_ARGUMENT;
