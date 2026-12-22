@@ -904,8 +904,11 @@ uint32_t NXCORE_EXPORTABLE CreateAIOperatorInstance(json_t *config, uint32_t use
 /**
  * Modify AI operator instance from JSON configuration on behalf of given user
  */
-uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t *config, uint32_t userId)
+uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t *config, uint32_t userId, bool *ownerChangeDenied)
 {
+   if (ownerChangeDenied != nullptr)
+      *ownerChangeDenied = false;
+
    s_instancesLock.lock();
    shared_ptr<AIOperatorInstance> instance = s_instances.getShared(instanceId);
    s_instancesLock.unlock();
@@ -913,7 +916,12 @@ uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t 
       return RCC_INVALID_TASK_ID;
    if (!CanManageInstance(*instance, userId, L"modify"))
       return RCC_ACCESS_DENIED;
-   return instance->modifyFromJSON(config, userId);
+
+   // Selection of new owner is the only reason for denying access at this point
+   uint32_t rcc = instance->modifyFromJSON(config, userId);
+   if ((rcc == RCC_ACCESS_DENIED) && (ownerChangeDenied != nullptr))
+      *ownerChangeDenied = true;
+   return rcc;
 }
 
 /**

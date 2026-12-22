@@ -3498,6 +3498,20 @@ uint32_t CreateObjectFromJSON(json_t *json, GenericClientSession *session, share
       }
    }
 
+   // User should have read access to chassis controller node
+   if (objectClass == OBJECT_CHASSIS)
+   {
+      uint32_t controllerId = json_object_get_uint32(json, "controllerId");
+      if (controllerId != 0)
+      {
+         uint32_t rcc = CheckSourceNodeAccess(controllerId, userId);
+         if (rcc == RCC_ACCESS_DENIED)
+            session->writeAuditLog(AUDIT_OBJECTS, false, controllerId, L"Access denied on using this node as controller for new chassis \"%s\"", objectName);
+         if (rcc != RCC_SUCCESS)
+            return rcc;
+      }
+   }
+
    // Check zone (-1 on a traffic observer means "match hosts in all zones")
    if (IsZoningEnabled() && (zoneUIN != 0) && (objectClass != OBJECT_ZONE) &&
        !((objectClass == OBJECT_TRAFFICOBSERVER) && (zoneUIN == -1)) && (FindZoneByUIN(zoneUIN) == nullptr))

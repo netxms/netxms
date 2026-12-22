@@ -22474,7 +22474,8 @@ void ClientSession::modifyAiOperator(const NXCPMessage& request)
 
       uint32_t instanceId = request.getFieldAsUInt32(VID_AI_OPERATOR_ID);
       bool create = (instanceId == 0);
-      uint32_t rcc = create ? CreateAIOperatorInstance(config, m_userId, &instanceId) : ModifyAIOperatorInstance(instanceId, config, m_userId);
+      bool ownerDenied = false;
+      uint32_t rcc = create ? CreateAIOperatorInstance(config, m_userId, &instanceId) : ModifyAIOperatorInstance(instanceId, config, m_userId, &ownerDenied);
       json_decref(config);
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
@@ -22486,7 +22487,12 @@ void ClientSession::modifyAiOperator(const NXCPMessage& request)
       }
       else if (rcc == RCC_ACCESS_DENIED)
       {
-         writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on setting user [%u] as owner of AI operator instance", request.getFieldAsUInt32(VID_USER_ID));
+         if (create)   // Creation can only be denied because of owner selection
+            writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on setting user [%u] as owner of new AI operator instance", request.getFieldAsUInt32(VID_USER_ID));
+         else if (ownerDenied)
+            writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on setting user [%u] as owner of AI operator instance [%u]", request.getFieldAsUInt32(VID_USER_ID), instanceId);
+         else
+            writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on changing AI operator instance [%u]", instanceId);
       }
    }
    else
@@ -22516,6 +22522,8 @@ void ClientSession::deleteAiOperator(const NXCPMessage& request)
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
          writeAuditLog(AUDIT_SYSCFG, true, 0, L"AI operator instance [%u] deleted", instanceId);
+      else if (rcc == RCC_ACCESS_DENIED)
+         writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on deleting AI operator instance [%u]", instanceId);
    }
    else
    {
@@ -22544,6 +22552,8 @@ void ClientSession::resetAiOperator(const NXCPMessage& request)
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
          writeAuditLog(AUDIT_SYSCFG, true, 0, L"AI operator instance [%u] accumulated state reset", instanceId);
+      else if (rcc == RCC_ACCESS_DENIED)
+         writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on resetting AI operator instance [%u]", instanceId);
    }
    else
    {
@@ -22696,6 +22706,10 @@ void ClientSession::modifyAiOperatorCheck(const NXCPMessage& request)
          response.setField(VID_CHECK_ID, checkId);
          writeAuditLog(AUDIT_SYSCFG, true, 0, L"Standing check [%u] of AI operator instance [%u] %s", checkId, instanceId, create ? L"created" : L"modified");
       }
+      else if (rcc == RCC_ACCESS_DENIED)
+      {
+         writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on changing standing check of AI operator instance [%u]", instanceId);
+      }
       else if (!errorText.isEmpty())
       {
          response.setField(VID_ERROR_TEXT, errorText);
@@ -22730,6 +22744,8 @@ void ClientSession::deleteAiOperatorCheck(const NXCPMessage& request)
       response.setField(VID_RCC, rcc);
       if (rcc == RCC_SUCCESS)
          writeAuditLog(AUDIT_SYSCFG, true, 0, L"Standing check [%u] of AI operator instance [%u] deleted", checkId, instanceId);
+      else if (rcc == RCC_ACCESS_DENIED)
+         writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on deleting standing check [%u] of AI operator instance [%u]", checkId, instanceId);
    }
    else
    {

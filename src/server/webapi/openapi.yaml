@@ -2104,7 +2104,8 @@ paths:
         '400':
           description: Missing or invalid fields
         '403':
-          description: Insufficient access rights
+          description: >-
+            Insufficient access rights, or requested owner cannot be selected by the caller
         '500':
           description: Internal server error
       security:
@@ -2164,7 +2165,9 @@ paths:
         '400':
           description: Invalid configuration
         '403':
-          description: Insufficient access rights
+          description: >-
+            Insufficient access rights, instance is owned by a user the caller cannot select as owner, or
+            requested new owner cannot be selected by the caller
         '404':
           description: Instance not found
       security:
@@ -2185,7 +2188,8 @@ paths:
         '204':
           description: Instance deleted
         '403':
-          description: Insufficient access rights
+          description: >-
+            Insufficient access rights, or instance is owned by a user the caller cannot select as owner
         '404':
           description: Instance not found
       security:
@@ -2253,7 +2257,8 @@ paths:
         '400':
           description: Invalid configuration or script compilation error
         '403':
-          description: Insufficient access rights
+          description: >-
+            Insufficient access rights, or instance is owned by a user the caller cannot select as owner
         '404':
           description: Instance not found
         '409':
@@ -2326,7 +2331,8 @@ paths:
         '400':
           description: Invalid configuration or script compilation error
         '403':
-          description: Insufficient access rights
+          description: >-
+            Insufficient access rights, or instance is owned by a user the caller cannot select as owner
         '404':
           description: Instance or check not found
       security:
@@ -2351,7 +2357,8 @@ paths:
         '204':
           description: Check deleted
         '403':
-          description: Insufficient access rights
+          description: >-
+            Insufficient access rights, or instance is owned by a user the caller cannot select as owner
         '404':
           description: Instance or check not found
       security:
@@ -2409,7 +2416,8 @@ paths:
         '204':
           description: State reset
         '403':
-          description: Insufficient access rights
+          description: >-
+            Insufficient access rights, or instance is owned by a user the caller cannot select as owner
         '404':
           description: Instance not found
       security:
@@ -5174,9 +5182,12 @@ paths:
         '401':
           description: Unauthorized.
         '403':
-          description: User does not have create access on the parent object, or node count license exceeded.
+          description: |
+            User does not have create access on the parent object, does not have required access
+            to another object referenced in the request (such as read access to the node given as
+            chassis `controllerId`), or node count license exceeded.
         '404':
-          description: Parent object or referenced asset does not exist.
+          description: Parent object, referenced asset, or chassis controller node does not exist.
         '409':
           description: |
             Conflict — subnet overlaps an existing subnet, node IP address is already in use,
@@ -26181,7 +26192,7 @@ components:
         # --- Other class-specific fields ---
         controllerId:
           type: integer
-          description: (Chassis) Controller node ID.
+          description: (Chassis) Controller node ID. Requires read access to that node. `0` means no controller.
         bindUnderController:
           type: boolean
           description: (Chassis) Whether the chassis is bound under its controller node in the object tree.

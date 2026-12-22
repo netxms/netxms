@@ -491,9 +491,10 @@ uint32_t NXCORE_EXPORTABLE CreateAIOperatorInstance(json_t *config, uint32_t use
 /**
  * Modify AI operator instance from JSON configuration on behalf of given user. User can manage only instances
  * whose owner the user could select when creating an instance (the user or AI operator account; any owner with
- * "manage users" right). Owner change is subject to the same restrictions.
+ * "manage users" right). Owner change is subject to the same restrictions. When RCC_ACCESS_DENIED is returned,
+ * ownerChangeDenied (when provided) is set to true if user can manage the instance but cannot select requested owner.
  */
-uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t *config, uint32_t userId);
+uint32_t NXCORE_EXPORTABLE ModifyAIOperatorInstance(uint32_t instanceId, json_t *config, uint32_t userId, bool *ownerChangeDenied = nullptr);
 
 /**
  * Delete AI operator instance on behalf of given user (also deletes its observations, standing checks, and instructions history)

@@ -27,6 +27,26 @@
 #define DEBUG_TAG  L"webapi.ai"
 
 /**
+ * Error message for denied access to AI operator instance owned by other user
+ */
+#define INSTANCE_ACCESS_DENIED_MESSAGE \
+   "Not allowed to manage this AI operator instance: without the right to manage users only instances owned by own account or the default AI operator account can be managed"
+
+/**
+ * Report denied selection of AI operator instance owner. Instance ID is 0 for new instance.
+ */
+static int OwnerSelectionDenied(Context *context, json_t *request, uint32_t instanceId)
+{
+   context->setErrorResponse("Not allowed to set this user as owner: without the right to manage users only own account or the default AI operator account can be selected");
+   uint32_t ownerUserId = json_object_get_uint32(request, "ownerUserId");
+   if (instanceId == 0)
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on setting user [%u] as owner of new AI operator instance", ownerUserId);
+   else
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on setting user [%u] as owner of AI operator instance [%u]", ownerUserId, instanceId);
+   return 403;
+}
+
+/**
  * Map RCC from AI operator management functions to HTTP status code
  */
 static int MapAIOperatorRCC(Context *context, uint32_t rcc)
@@ -45,8 +65,7 @@ static int MapAIOperatorRCC(Context *context, uint32_t rcc)
          context->setErrorResponse("Invalid owner: user does not exist, is a group or the system account, or has no AI assistant access right");
          return 400;
       case RCC_ACCESS_DENIED:
-         context->setErrorResponse("Not allowed to set this user as owner: without the right to manage users only own account or the default AI operator account can be selected");
-         context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on setting owner of AI operator instance");
+         context->setErrorResponse(INSTANCE_ACCESS_DENIED_MESSAGE);
          return 403;
       case RCC_ACCOUNT_DISABLED:
          context->setErrorResponse("Invalid owner: user account is disabled");
@@ -91,6 +110,8 @@ int H_AiOperatorCreate(Context *context)
 
    uint32_t instanceId;
    uint32_t rcc = CreateAIOperatorInstance(request, context->getUserId(), &instanceId);
+   if (rcc == RCC_ACCESS_DENIED)   // Creation can only be denied because of owner selection
+      return OwnerSelectionDenied(context, request, 0);
    if (rcc != RCC_SUCCESS)
       return MapAIOperatorRCC(context, rcc);
 
@@ -147,7 +168,12 @@ int H_AiOperatorUpdate(Context *context)
    }
 
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
-   uint32_t rcc = ModifyAIOperatorInstance(instanceId, request, context->getUserId());
+   bool ownerDenied;
+   uint32_t rcc = ModifyAIOperatorInstance(instanceId, request, context->getUserId(), &ownerDenied);
+   if (ownerDenied)
+      return OwnerSelectionDenied(context, request, instanceId);
+   if (rcc == RCC_ACCESS_DENIED)
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on changing AI operator instance [%u]", instanceId);
    if (rcc != RCC_SUCCESS)
       return MapAIOperatorRCC(context, rcc);
 
@@ -180,6 +206,8 @@ int H_AiOperatorDelete(Context *context)
 
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
    uint32_t rcc = DeleteAIOperatorInstance(instanceId, context->getUserId());
+   if (rcc == RCC_ACCESS_DENIED)
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on deleting AI operator instance [%u]", instanceId);
    if (rcc != RCC_SUCCESS)
       return MapAIOperatorRCC(context, rcc);
 
@@ -200,6 +228,8 @@ int H_AiOperatorResetMemento(Context *context)
 
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
    uint32_t rcc = ResetAIOperatorInstanceMemento(instanceId, context->getUserId());
+   if (rcc == RCC_ACCESS_DENIED)
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on resetting AI operator instance [%u]", instanceId);
    if (rcc != RCC_SUCCESS)
       return MapAIOperatorRCC(context, rcc);
 
@@ -226,6 +256,10 @@ static int MapAICheckRCC(Context *context, uint32_t rcc, const MutableString& er
       case RCC_NO_SUCH_RECORD:
          context->setErrorResponse("Standing check not found");
          status = 404;
+         break;
+      case RCC_ACCESS_DENIED:
+         context->setErrorResponse(INSTANCE_ACCESS_DENIED_MESSAGE);
+         status = 403;
          break;
       case RCC_RESOURCE_NOT_AVAILABLE:
          context->setErrorResponse((*text != 0) ? text : "Check limit reached");
@@ -289,6 +323,8 @@ int H_AiOperatorCheckCreate(Context *context)
    uint32_t checkId;
    MutableString errorText;
    uint32_t rcc = CreateAIOperatorCheck(instanceId, request, context->getUserId(), &checkId, &errorText);
+   if (rcc == RCC_ACCESS_DENIED)
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on changing standing check of AI operator instance [%u]", instanceId);
    if (rcc != RCC_SUCCESS)
       return MapAICheckRCC(context, rcc, errorText);
 
@@ -344,6 +380,8 @@ int H_AiOperatorCheckUpdate(Context *context)
    uint32_t checkId = context->getPlaceholderValueAsUInt32(L"check-id");
    MutableString errorText;
    uint32_t rcc = ModifyAIOperatorCheck(instanceId, checkId, request, context->getUserId(), &errorText);
+   if (rcc == RCC_ACCESS_DENIED)
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on changing standing check of AI operator instance [%u]", instanceId);
    if (rcc != RCC_SUCCESS)
       return MapAICheckRCC(context, rcc, errorText);
 
@@ -374,6 +412,8 @@ int H_AiOperatorCheckDelete(Context *context)
    uint32_t instanceId = context->getPlaceholderValueAsUInt32(L"operator-id");
    uint32_t checkId = context->getPlaceholderValueAsUInt32(L"check-id");
    uint32_t rcc = DeleteAIOperatorCheck(instanceId, checkId, context->getUserId());
+   if (rcc == RCC_ACCESS_DENIED)
+      context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on deleting standing check [%u] of AI operator instance [%u]", checkId, instanceId);
    if (rcc != RCC_SUCCESS)
       return MapAICheckRCC(context, rcc, MutableString());
 
