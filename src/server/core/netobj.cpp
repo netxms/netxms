@@ -973,15 +973,18 @@ void NetObj::deleteObject(NetObj *initiator, SharedObjectArray<NetObj> *accumula
       delete detachList;
    }
 
-   // Remove references to this object from parent objects
+   // Remove references to this object from parent objects. Parent list is not locked while parents are updated,
+   // because other threads can lock child list of a parent first and then parent list of its child.
    nxlog_debug_tag(DEBUG_TAG_OBJECT_RELATIONS, 5, _T("NetObj::deleteObject(): clearing parent list for object %s [%u]"), m_name, m_id);
    SharedObjectArray<NetObj> *recalcList = nullptr;
    writeLockParentList();
-   for(int i = 0; i < getParentList().size(); i++)
+   SharedObjectArray<NetObj> parents(getParentList());
+   clearParentList();
+   unlockParentList();
+   for(const shared_ptr<NetObj>& o : parents)
    {
       // If parent is deletion initiator then this object already
       // removed from parent's child list
-      shared_ptr<NetObj> o = getParentList().getShared(i);
       if (o.get() != initiator)
       {
          o->deleteChildReference(m_id);
@@ -1000,8 +1003,6 @@ void NetObj::deleteObject(NetObj *initiator, SharedObjectArray<NetObj> *accumula
          }
       }
    }
-   clearParentList();
-   unlockParentList();
 
    // Delete orphaned child objects and empty subnets
    if (deleteList != nullptr)
@@ -1133,17 +1134,20 @@ void NetObj::destroy()
  */
 void NetObj::detachForClusterSync(bool markDeleted)
 {
+   // Relation lists are not locked while related objects are updated (same as in deleteObject())
    writeLockChildList();
-   for(int i = 0; i < getChildList().size(); i++)
-      getChildList().get(i)->deleteParentReference(m_id);
+   SharedObjectArray<NetObj> children(getChildList());
    clearChildList();
    unlockChildList();
+   for(const shared_ptr<NetObj>& child : children)
+      child->deleteParentReference(m_id);
 
    writeLockParentList();
-   for(int i = 0; i < getParentList().size(); i++)
-      getParentList().get(i)->deleteChildReference(m_id);
+   SharedObjectArray<NetObj> parents(getParentList());
    clearParentList();
    unlockParentList();
+   for(const shared_ptr<NetObj>& parent : parents)
+      parent->deleteChildReference(m_id);
 
    if (markDeleted)
    {

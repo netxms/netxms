@@ -683,11 +683,12 @@ private:
    CustomAttribute getCustomAttributeFromParent(const TCHAR *name, uint32_t id);
    CustomAttribute getCustomAttributeFromParent(const TCHAR *name);
    void setCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, StateChange inheritable);
-   void setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, bool conflict);
-   void deleteInheritedCustomAttribute(const TCHAR *name, uint32_t parentId);
+   void setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, bool conflict, uint32_t directParent = 0);
+   void deleteInheritedCustomAttribute(const TCHAR *name, uint32_t parentId, uint32_t directParent);
    void propagateCustomAttributeChange(const TCHAR *name, const SharedString& value, uint32_t valueFlags, uint32_t parentId);
    void propagateCustomAttributeRemove(const TCHAR *name, uint32_t parentId);
    bool checkCustomAttributeInConflict(const TCHAR *name, uint32_t newParent);
+   SharedObjectArray<NObject> copyChildList() const;
 
 protected:
    uint32_t m_id;

@@ -490,11 +490,20 @@ void NObject::setCustomAttribute(const wchar_t *name, const SharedString& value,
 }
 
 /**
- * Set custom attribute inherited from parent object
+ * Set custom attribute inherited from parent object. When called for propagation of a change from direct parent,
+ * directParent is ID of that parent, and the change is ignored if this object is no longer linked to it; otherwise
+ * directParent is 0. The check is done with attributes locked: deleteParentReference() removes parent from the list
+ * before it locks attributes for cleanup, so an update that is not ignored here is always seen by that cleanup.
  */
-void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, bool conflict)
+void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedString& value, uint32_t valueFlags, uint32_t parent, bool conflict, uint32_t directParent)
 {
    lockCustomAttributes();
+
+   if ((directParent != 0) && !isDirectParent(directParent))
+   {
+      unlockCustomAttributes();
+      return;
+   }
 
    CustomAttribute *curr = m_customAttributes.get(name);
    bool propagateChanges = true;
@@ -554,29 +563,36 @@ void NObject::setInheritedCustomAttribute(const wchar_t *name, const SharedStrin
 }
 
 /**
- * Update inherited custom attribute for child node
+ * Get copy of child list
  */
-void NObject::propagateCustomAttributeChange(const TCHAR *name, const SharedString& value, uint32_t valueFlags, uint32_t source)
+SharedObjectArray<NObject> NObject::copyChildList() const
 {
-   writeLockChildList();
-   for(int i = 0; i < m_childList.size(); i++)
-   {
-      m_childList.get(i)->setInheritedCustomAttribute(name, value, valueFlags, source, false);
-   }
+   readLockChildList();
+   SharedObjectArray<NObject> children(m_childList);
    unlockChildList();
+   return children;
 }
 
 /**
- * Update inherited custom attribute remove for child node
+ * Update inherited custom attribute for child node. Child list is not locked while children are updated:
+ * each child reads its own parent list, and object relation changes can lock these lists in opposite order.
+ */
+void NObject::propagateCustomAttributeChange(const TCHAR *name, const SharedString& value, uint32_t valueFlags, uint32_t source)
+{
+   SharedObjectArray<NObject> children = copyChildList();
+   for(const shared_ptr<NObject>& child : children)
+      child->setInheritedCustomAttribute(name, value, valueFlags, source, false, m_id);
+}
+
+/**
+ * Update inherited custom attribute remove for child node. Child list is not locked while children are updated
+ * (see propagateCustomAttributeChange()).
  */
 void NObject::propagateCustomAttributeRemove(const TCHAR *name, uint32_t parentId)
 {
-   writeLockChildList();
-   for(int i = 0; i < m_childList.size(); i++)
-   {
-      m_childList.get(i)->deleteInheritedCustomAttribute(name, parentId);
-   }
-   unlockChildList();
+   SharedObjectArray<NObject> children = copyChildList();
+   for(const shared_ptr<NObject>& child : children)
+      child->deleteInheritedCustomAttribute(name, parentId, m_id);
 }
 
 /**
@@ -823,12 +839,18 @@ void NObject::updateOrDeleteCustomAttributeOnParentRemove(const TCHAR *name, uin
 }
 
 /**
- * Delete inherited custom attribute
+ * Delete inherited custom attribute. Ignored if this object is no longer linked to direct parent the removal
+ * is propagated from (see setInheritedCustomAttribute()).
  */
-void NObject::deleteInheritedCustomAttribute(const TCHAR *name, uint32_t parentId)
+void NObject::deleteInheritedCustomAttribute(const TCHAR *name, uint32_t parentId, uint32_t directParent)
 {
    CustomAttribute parentAttr = getCustomAttributeFromParent(name);
    lockCustomAttributes();
+   if (!isDirectParent(directParent))
+   {
+      unlockCustomAttributes();
+      return;
+   }
    CustomAttribute *ca = m_customAttributes.get(name);
    bool propagateChange = false;
    bool propagateDelete = false;

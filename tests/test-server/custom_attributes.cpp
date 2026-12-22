@@ -19,7 +19,8 @@
 ** File: custom_attributes.cpp
 **
 ** Tests for structured (JSON) custom attribute values: server API, NXSL access,
-** inheritance, and import from client messages.
+** inheritance, and import from client messages. Tests for attribute propagation
+** concurrent with changes of object relations.
 **
 **/
 
@@ -316,6 +317,231 @@ static void TestMessageImport()
 }
 
 /**
+ * Container that stops the thread changing its attribute "race" until resumed. Being the first child of an
+ * object, it stops propagation of attribute change to children of that object at known point: before any other child is updated.
+ */
+class PausingContainer : public Container
+{
+private:
+   bool m_armed;
+
+protected:
+   virtual void onCustomAttributeChange(const wchar_t *name, const wchar_t *value) override
+   {
+      Container::onCustomAttributeChange(name, value);
+      if (m_armed && !wcscmp(name, L"race"))
+      {
+         m_armed = false;
+         m_paused.set();
+         m_resume.wait(60000);
+      }
+   }
+
+public:
+   Condition m_paused;
+   Condition m_resume;
+
+   PausingContainer() : Container(), m_paused(true), m_resume(true)
+   {
+      m_armed = false;
+   }
+
+   void arm() { m_armed = true; }
+};
+
+/**
+ * Objects used by tests of concurrent propagation: attribute "race" is set on parent, "first" is the first
+ * child of parent and stops propagation, child follows it and has its own child.
+ */
+struct PropagationTestObjects
+{
+   shared_ptr<Container> parent;
+   shared_ptr<PausingContainer> first;
+   shared_ptr<Container> child;
+   shared_ptr<Container> grandchild;
+
+   PropagationTestObjects()
+   {
+      parent = CreateContainer(L"ca-race-parent");
+      first = make_shared<PausingContainer>();
+      first->setName(L"ca-race-first");
+      NetObjInsert(first, true, false);
+      child = CreateContainer(L"ca-race-child");
+      grandchild = CreateContainer(L"ca-race-grandchild");
+      parent->setCustomAttribute(L"race", SharedString(L"v1"), StateChange::SET);
+      NetObj::linkObjects(parent, first);
+      NetObj::linkObjects(parent, child);
+      NetObj::linkObjects(child, grandchild);
+   }
+};
+
+/**
+ * Run attribute change on one thread, stop it after update of the first child, run relation change on another thread,
+ * then let propagation continue. Relation change should be completed while propagation is stopped, and both should complete in the end.
+ */
+static void RunDuringPropagation(PausingContainer *first, std::function<void ()> attributeChange, std::function<void ()> relationChange)
+{
+   // Shared with threads because they can outlive this function if assertion fails
+   auto attributeChangeCompleted = make_shared<Condition>(true);
+   auto relationChangeCompleted = make_shared<Condition>(true);
+
+   first->arm();
+   ThreadPoolExecute(g_mainThreadPool,
+      [attributeChange, attributeChangeCompleted] () -> void
+      {
+         attributeChange();
+         attributeChangeCompleted->set();
+      });
+   AssertTrue(first->m_paused.wait(10000));
+
+   ThreadPoolExecute(g_mainThreadPool,
+      [relationChange, relationChangeCompleted] () -> void
+      {
+         relationChange();
+         relationChangeCompleted->set();
+      });
+   bool completedDuringPropagation = relationChangeCompleted->wait(5000);
+
+   first->m_resume.set();
+   AssertTrue(attributeChangeCompleted->wait(10000));
+   AssertTrue(relationChangeCompleted->wait(10000));
+   AssertTrue(completedDuringPropagation);
+}
+
+/**
+ * Check that object has attribute "race" with given value and flags
+ */
+static void AssertRaceAttribute(const NetObj& object, const wchar_t *value, uint32_t flags)
+{
+   AssertEquals(object.getCustomAttribute(L"race").cstr(), value);
+   AssertEquals(GetAttributeFlags(object, L"race"), flags);
+}
+
+/**
+ * Attribute propagation concurrent with deletion of a child
+ */
+static void TestPropagationAndChildDeletion()
+{
+   StartTest(L"Custom attributes: change concurrent with child deletion");
+   {
+      PropagationTestObjects t;
+      RunDuringPropagation(t.first.get(),
+         [t] () { t.parent->setCustomAttribute(L"race", L"v2"); },
+         [t] () { t.child->deleteObject(); });
+      AssertTrue(t.child->isDeleted());
+      AssertTrue(t.grandchild->isDeleted());
+      AssertFalse(t.parent->isDirectChild(t.child->getId()));
+      AssertRaceAttribute(*t.first, L"v2", CAF_INHERITABLE);
+      t.parent->deleteObject();
+   }
+   EndTest();
+
+   StartTest(L"Custom attributes: removal concurrent with child deletion");
+   {
+      PropagationTestObjects t;
+      RunDuringPropagation(t.first.get(),
+         [t] () { t.parent->deleteCustomAttribute(L"race"); },
+         [t] () { t.child->deleteObject(); });
+      AssertTrue(t.child->isDeleted());
+      AssertFalse(t.parent->isDirectChild(t.child->getId()));
+      AssertEquals(GetAttributeFlags(*t.first, L"race"), 0u);
+      t.parent->deleteObject();
+   }
+   EndTest();
+}
+
+/**
+ * Attribute propagation concurrent with unlinking of a child: update from former parent should not be applied
+ */
+static void TestPropagationAndUnlink()
+{
+   StartTest(L"Custom attributes: change concurrent with unlink");
+   {
+      PropagationTestObjects t;
+      RunDuringPropagation(t.first.get(),
+         [t] () { t.parent->setCustomAttribute(L"race", L"v2"); },
+         [t] () { NetObj::unlinkObjects(t.parent.get(), t.child.get()); });
+      AssertEquals(GetAttributeFlags(*t.child, L"race"), 0u);
+      AssertEquals(GetAttributeFlags(*t.grandchild, L"race"), 0u);
+      t.child->deleteObject();
+      t.parent->deleteObject();
+   }
+   EndTest();
+
+   // Child has the same attribute from two parents; after unlink from one of them only value from the other one should stay
+   StartTest(L"Custom attributes: change concurrent with unlink (conflict)");
+   {
+      PropagationTestObjects t;
+      shared_ptr<Container> parent2 = CreateContainer(L"ca-race-parent2");
+      parent2->setCustomAttribute(L"race", SharedString(L"other"), StateChange::SET);
+      NetObj::linkObjects(parent2, t.child);
+      AssertTrue((GetAttributeFlags(*t.child, L"race") & CAF_CONFLICT) != 0);
+      RunDuringPropagation(t.first.get(),
+         [t] () { t.parent->setCustomAttribute(L"race", L"v2"); },
+         [t] () { NetObj::unlinkObjects(t.parent.get(), t.child.get()); });
+      AssertRaceAttribute(*t.child, L"other", CAF_INHERITABLE);
+      AssertRaceAttribute(*t.grandchild, L"other", CAF_INHERITABLE);
+      t.parent->deleteObject();
+      parent2->deleteObject();
+   }
+   EndTest();
+
+   StartTest(L"Custom attributes: removal concurrent with unlink (conflict)");
+   {
+      PropagationTestObjects t;
+      shared_ptr<Container> parent2 = CreateContainer(L"ca-race-parent2");
+      parent2->setCustomAttribute(L"race", SharedString(L"other"), StateChange::SET);
+      NetObj::linkObjects(parent2, t.child);
+      RunDuringPropagation(t.first.get(),
+         [t] () { t.parent->deleteCustomAttribute(L"race"); },
+         [t] () { NetObj::unlinkObjects(t.parent.get(), t.child.get()); });
+      AssertRaceAttribute(*t.child, L"other", CAF_INHERITABLE);
+      AssertRaceAttribute(*t.grandchild, L"other", CAF_INHERITABLE);
+      t.parent->deleteObject();
+      parent2->deleteObject();
+   }
+   EndTest();
+}
+
+/**
+ * Attribute propagation concurrent with deletion of the object attribute is propagated from
+ */
+static void TestPropagationAndParentDeletion()
+{
+   StartTest(L"Custom attributes: change concurrent with parent deletion");
+   PropagationTestObjects t;
+   shared_ptr<Container> parent2 = CreateContainer(L"ca-race-parent2");
+   NetObj::linkObjects(parent2, t.first);
+   NetObj::linkObjects(parent2, t.child);
+   shared_ptr<PausingContainer> first = t.first;
+   auto deletionCompleted = make_shared<Condition>(true);
+   auto changeCompleted = make_shared<Condition>(true);
+   first->arm();
+   ThreadPoolExecute(g_mainThreadPool,
+      [t, changeCompleted] () -> void
+      {
+         t.parent->setCustomAttribute(L"race", L"v2");
+         changeCompleted->set();
+      });
+   AssertTrue(first->m_paused.wait(10000));
+   ThreadPoolExecute(g_mainThreadPool,
+      [t, deletionCompleted] () -> void
+      {
+         t.parent->deleteObject();
+         deletionCompleted->set();
+      });
+   deletionCompleted->wait(500);   // Detaching of the first child needs its attribute lock, so deletion cannot complete until propagation is resumed
+   first->m_resume.set();
+   AssertTrue(changeCompleted->wait(10000));
+   AssertTrue(deletionCompleted->wait(10000));
+   AssertEquals(GetAttributeFlags(*t.first, L"race"), 0u);
+   AssertEquals(GetAttributeFlags(*t.child, L"race"), 0u);
+   AssertEquals(GetAttributeFlags(*t.grandchild, L"race"), 0u);
+   parent2->deleteObject();
+   EndTest();
+}
+
+/**
  * Entry point for custom attribute tests
  */
 void TestCustomAttributes()
@@ -324,4 +550,7 @@ void TestCustomAttributes()
    TestNXSL();
    TestInheritance();
    TestMessageImport();
+   TestPropagationAndChildDeletion();
+   TestPropagationAndUnlink();
+   TestPropagationAndParentDeletion();
 }
