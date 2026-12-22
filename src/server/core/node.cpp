@@ -12075,49 +12075,6 @@ void Node::updateFlags(uint32_t flags, uint32_t mask)
  */
 uint32_t Node::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session)
 {
-   // Change primary IP address
-   if (msg.isFieldExist(VID_IP_ADDRESS))
-   {
-      InetAddress ipAddr = msg.getFieldAsInetAddress(VID_IP_ADDRESS);
-      if (!(m_flags & NF_EXTERNAL_GATEWAY))
-      {
-         // Check if received IP address is one of node's interface addresses
-         unlockProperties(); //removing possible deadlock
-         readLockChildList();
-         int i, count = getChildList().size();
-         for (i = 0; i < count; i++)
-         {
-            NetObj *curr = getChildList().get(i);
-            if ((curr->getObjectClass() == OBJECT_INTERFACE) &&
-                static_cast<Interface*>(curr)->hasIpAddress(ipAddr))
-               break;
-         }
-         unlockChildList();
-         lockProperties();
-         if (i == count)
-         {
-            return RCC_INVALID_IP_ADDR;
-         }
-
-         // Check that there is no node, subnet, or access point with same IP as we try to change
-         if ((FindNodeByIP(m_zoneUIN, ipAddr) != nullptr) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr) || (FindAccessPointByIP(m_zoneUIN, ipAddr) != nullptr))
-         {
-            return RCC_IP_ADDRESS_CONFLICT;
-         }
-      }
-      setPrimaryIPAddress(ipAddr); //properties locking mutex already locked in NetObj::modifyFromMessage
-
-      // Update primary name if it is not set with the same message
-      if (!msg.isFieldExist(VID_PRIMARY_NAME))
-      {
-         m_primaryHostName = m_ipAddress.toString();
-      }
-
-      agentLock();
-      deleteAgentConnection();
-      agentUnlock();
-   }
-
    // Change primary host name
    if (msg.isFieldExist(VID_PRIMARY_NAME))
    {
@@ -12126,6 +12083,9 @@ uint32_t Node::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *
 
       if (_tcscmp(m_primaryHostName, primaryName))
       {
+         // Property lock should not be held during name resolution (it can be done by zone proxy agent, and
+         // this node can be that proxy) and when child list lock is acquired
+         unlockProperties();
          InetAddress ipAddr = ResolveHostName(m_zoneUIN, primaryName);
          if (ipAddr.isValid() && !(m_flags & NF_EXTERNAL_GATEWAY))
          {
@@ -12145,10 +12105,12 @@ uint32_t Node::modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *
                // Check that there is no node, subnet, or access point with same IP as we try to change
                if ((FindNodeByIP(m_zoneUIN, ipAddr) != nullptr) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr) || (FindAccessPointByIP(m_zoneUIN, ipAddr) != nullptr))
                {
+                  lockProperties();
                   return RCC_IP_ADDRESS_CONFLICT;
                }
             }
          }
+         lockProperties();
 
          m_primaryHostName = primaryName;
          m_runtimeFlags |= ODF_FORCE_CONFIGURATION_POLL | NDF_RECHECK_CAPABILITIES;
@@ -13206,11 +13168,13 @@ uint32_t Node::modifyFromJSONInternal(json_t *json, GenericClientSession *sessio
 
       if (wcscmp(m_primaryHostName, hostName))
       {
+         // Property lock should not be held during name resolution (it can be done by zone proxy agent, and
+         // this node can be that proxy) and when child list lock is acquired
+         unlockProperties();
          InetAddress ipAddr = ResolveHostName(m_zoneUIN, hostName);
          if (ipAddr.isValid() && !(m_flags & NF_EXTERNAL_GATEWAY))
          {
             // Check if resolved IP address is one of node's interface addresses
-            unlockProperties(); // removing possible deadlock
             readLockChildList();
             int i, count = getChildList().size();
             for(i = 0; i < count; i++)
@@ -13221,15 +13185,18 @@ uint32_t Node::modifyFromJSONInternal(json_t *json, GenericClientSession *sessio
                   break;
             }
             unlockChildList();
-            lockProperties();
             if (i == count)
             {
                // Check that there is no other node, subnet, or access point with same IP
                shared_ptr<Node> conflictNode = FindNodeByIP(m_zoneUIN, ipAddr);
                if (((conflictNode != nullptr) && (conflictNode->getId() != m_id)) || (FindSubnetByIP(m_zoneUIN, ipAddr) != nullptr) || (FindAccessPointByIP(m_zoneUIN, ipAddr) != nullptr))
+               {
+                  lockProperties();
                   return RCC_IP_ADDRESS_CONFLICT;
+               }
             }
          }
+         lockProperties();
 
          m_primaryHostName = hostName;
          m_runtimeFlags |= ODF_FORCE_CONFIGURATION_POLL | NDF_RECHECK_CAPABILITIES;

@@ -8002,12 +8002,6 @@ public class NXCSession
          msg.setField(NXCPCodes.VID_IS_HIDDEN, data.isHidden());
       }
 
-      // Primary IP
-      if (data.getPrimaryIpAddress() != null)
-      {
-         msg.setField(NXCPCodes.VID_IP_ADDRESS, data.getPrimaryIpAddress());
-      }
-
       // Access control list
       if (data.getACL() != null)
       {

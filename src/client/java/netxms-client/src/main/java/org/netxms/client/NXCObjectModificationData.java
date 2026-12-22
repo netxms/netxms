@@ -106,7 +106,6 @@ public class NXCObjectModificationData
    private Long webServiceProxy;
    private Long[] trustedObjects;
    private GeoLocation geolocation;
-   private InetAddress primaryIpAddress;
    private MapLayoutAlgorithm mapLayout;
    private UUID mapBackground;
    private GeoLocation mapBackgroundLocation;
@@ -840,22 +839,6 @@ public class NXCObjectModificationData
    public void setGeolocation(GeoLocation geolocation)
    {
       this.geolocation = geolocation;
-   }
-
-   /**
-    * @return the primaryIpAddress
-    */
-   public InetAddress getPrimaryIpAddress()
-   {
-      return primaryIpAddress;
-   }
-
-   /**
-    * @param primaryIpAddress the primaryIpAddress to set
-    */
-   public void setPrimaryIpAddress(InetAddress primaryIpAddress)
-   {
-      this.primaryIpAddress = primaryIpAddress;
    }
 
    /**

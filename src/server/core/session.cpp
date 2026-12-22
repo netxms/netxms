@@ -4597,18 +4597,10 @@ void ClientSession::modifyObject(const NXCPMessage& request)
 				else if (rcc == RCC_IP_ADDRESS_CONFLICT)
 				{
                // Add information about conflicting nodes
-               InetAddress ipAddr;
-               if (request.isFieldExist(VID_IP_ADDRESS))
-               {
-                  ipAddr = request.getFieldAsInetAddress(VID_IP_ADDRESS);
-               }
-               else if (request.isFieldExist(VID_PRIMARY_NAME))
-               {
-                  TCHAR primaryName[MAX_DNS_NAME];
-                  request.getFieldAsString(VID_PRIMARY_NAME, primaryName, MAX_DNS_NAME);
-                  ipAddr = InetAddress::resolveHostName(primaryName);
-               }
-               SetNodesConflictString(&response, static_cast<Node&>(*object).getZoneUIN(), ipAddr);
+               wchar_t primaryName[MAX_DNS_NAME];
+               request.getFieldAsString(VID_PRIMARY_NAME, primaryName, MAX_DNS_NAME);
+               int32_t zoneUIN = static_cast<Node&>(*object).getZoneUIN();
+               SetNodesConflictString(&response, zoneUIN, ResolveHostName(zoneUIN, primaryName));
             }
 			}
          response.setField(VID_RCC, rcc);
