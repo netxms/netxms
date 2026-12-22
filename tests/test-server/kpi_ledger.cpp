@@ -107,6 +107,11 @@ void TestKpiLedgerStore()
    e = MakeEntry(100);
    e.kind = LedgerEntryKind::OS_ADJ;   // adjustment has no production asset
    AssertRefused(*facility, e);
+   e = MakeEntry(-100);
+   e.kind = LedgerEntryKind::OS_ADJ;   // no metered nuclear generation to deduct from
+   e.energyType = LedgerEnergyType::NUCLEAR;
+   e.assetCommissioned = 0;
+   AssertRefused(*facility, e);
    e = MakeEntry(100);
    wcscpy(e.justification, L"   ");
    AssertRefused(*facility, e);

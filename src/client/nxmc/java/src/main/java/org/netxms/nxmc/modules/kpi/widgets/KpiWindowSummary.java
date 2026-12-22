@@ -60,6 +60,7 @@ public class KpiWindowSummary extends Composite
    private Tile[] tiles = new Tile[KpiDisplay.KPIS.length];
    private Label eitBasisLine;
    private Label eitBasisWarning;
+   private Label onSiteRenewableWarning;
    private SortableTableViewer componentViewer;
    private SortableTableViewer ledgerViewer;
 
@@ -104,13 +105,8 @@ public class KpiWindowSummary extends Composite
       eitBasisLine = new Label(this, SWT.NONE);
       eitBasisLine.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
-      eitBasisWarning = new Label(this, SWT.NONE);
-      eitBasisWarning.setForeground(ThemeEngine.getForegroundColor("List.Error"));
-      eitBasisWarning.setText(i18n.tr("IT energy is not measured at conformant basis for whole window"));
-      GridData gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
-      gd.exclude = true;
-      eitBasisWarning.setLayoutData(gd);
-      eitBasisWarning.setVisible(false);
+      eitBasisWarning = createWarning(i18n.tr("IT energy is not measured at conformant basis for whole window"));
+      onSiteRenewableWarning = createWarning(i18n.tr("On-site adjustments in the ledger deduct more than on-site renewable generation of the window"));
 
       SashForm sashForm = new SashForm(this, SWT.VERTICAL);
       sashForm.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
@@ -201,7 +197,8 @@ public class KpiWindowSummary extends Composite
             t.details.setText("");
          }
          eitBasisLine.setText("");
-         setEitBasisWarningVisible(false);
+         setWarningVisible(eitBasisWarning, false);
+         setWarningVisible(onSiteRenewableWarning, false);
          componentViewer.setInput(new Object[0]);
          ledgerViewer.setInput(new Object[0]);
          return;
@@ -235,7 +232,8 @@ public class KpiWindowSummary extends Composite
       }
 
       eitBasisLine.setText(i18n.tr("IT energy measurement basis: {0}", KpiDisplay.formatEitBasis(window.getEitBasis())));
-      setEitBasisWarningVisible(window.isNonConformantBasis());
+      setWarningVisible(eitBasisWarning, window.isNonConformantBasis());
+      setWarningVisible(onSiteRenewableWarning, window.isNegativeOnSiteRenewable());
 
       List<Entry<String, KpiComponentTotal>> components = new ArrayList<>();
       if (window.getComponents() != null)
@@ -253,16 +251,35 @@ public class KpiWindowSummary extends Composite
    }
 
    /**
-    * Show or hide warning about non-conformant IT energy measurement basis.
+    * Create initially hidden warning.
     *
+    * @param text warning text
+    * @return label with warning
+    */
+   private Label createWarning(String text)
+   {
+      Label warning = new Label(this, SWT.NONE);
+      warning.setForeground(ThemeEngine.getForegroundColor("List.Error"));
+      warning.setText(text);
+      GridData gd = new GridData(SWT.FILL, SWT.CENTER, true, false);
+      gd.exclude = true;
+      warning.setLayoutData(gd);
+      warning.setVisible(false);
+      return warning;
+   }
+
+   /**
+    * Show or hide warning.
+    *
+    * @param warning label with warning
     * @param visible true to show warning
     */
-   private void setEitBasisWarningVisible(boolean visible)
+   private void setWarningVisible(Label warning, boolean visible)
    {
-      if (eitBasisWarning.getVisible() == visible)
+      if (warning.getVisible() == visible)
          return;
-      eitBasisWarning.setVisible(visible);
-      ((GridData)eitBasisWarning.getLayoutData()).exclude = !visible;
+      warning.setVisible(visible);
+      ((GridData)warning.getLayoutData()).exclude = !visible;
       layout(true, true);
    }
 

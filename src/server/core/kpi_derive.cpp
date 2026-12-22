@@ -228,6 +228,10 @@ void DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int3
 
    out->nonConformantBasis = (out->eitBasis.lowest < set.parameters().minimumEitBasis);
 
+   // Deduction of exactly all generation can give small negative number because of rounding, so difference below 1 Wh is ignored
+   const KpiValue& onSiteRenewable = out->quantities[static_cast<int>(RegQuantity::ERES_OS)];
+   out->negativeOnSiteRenewable = (onSiteRenewable.undefined == Undefined::NONE) && (onSiteRenewable.value < -0.001);
+
    out->classApplicable = (daysTotal > 0) && IsClassWindow(dayFrom, dayTo);
    memset(&out->pueClass, 0, sizeof(RatingClass));
    memset(&out->wueClass, 0, sizeof(RatingClass));

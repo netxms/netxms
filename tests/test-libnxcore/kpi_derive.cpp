@@ -398,6 +398,18 @@ void TestKpiDerivation()
       DeriveKpiWindowFromRecords(records, 20260301, 20260302, *set, ledger, &w);
       AssertTrue(IsClose(KPI(w, REF).value, 1) && IsClose(KPI(w, REF).lower, 1) && IsClose(KPI(w, REF).upper, 1));
       AssertTrue(KPI(w, LEEF).value > 1);
+      AssertFalse(w.negativeOnSiteRenewable);
+
+      // Deduction larger than on-site generation is not limited but flagged
+      LedgerTotals deduction;
+      deduction.osAdjRes = -90;
+      DeriveKpiWindowFromRecords(records, 20260301, 20260302, *set, deduction, &w);
+      AssertTrue(IsClose(QUANTITY(w, ERES_OS).value, 0));
+      AssertFalse(w.negativeOnSiteRenewable);
+      deduction.osAdjRes = -100;
+      DeriveKpiWindowFromRecords(records, 20260301, 20260302, *set, deduction, &w);
+      AssertTrue(IsClose(QUANTITY(w, ERES_OS).value, -10));
+      AssertTrue(w.negativeOnSiteRenewable);
 
       // Input without bounds gives result without bounds
       FindRecord(&records, 20260302, EnergyComponent::HU)->attributes.bounded = false;

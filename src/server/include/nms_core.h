@@ -1994,6 +1994,7 @@ struct KpiWindow
    KpiValue kpis[KPI_COUNT];
    EitBasis eitBasis;             // lowest daily basis and shares weighted by daily EIT
    bool nonConformantBasis;       // lowest EIT basis is below minimum of the definition set
+   bool negativeOnSiteRenewable;  // on-site adjustments deduct more than on-site renewable generation of the window
    bool classApplicable;          // window is a calendar year or 12 months ending on last day
    RatingClass pueClass;
    RatingClass wueClass;

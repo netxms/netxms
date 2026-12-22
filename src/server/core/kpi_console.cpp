@@ -1114,6 +1114,8 @@ static void DeriveWindow(ServerConsole *console, const wchar_t *args)
 
    ConsolePrintf(console, L"\nIT energy measurement basis: %d (shares %.3f/%.3f/%.3f/%.3f)%s\n", window.eitBasis.lowest, window.eitBasis.share[0], window.eitBasis.share[1],
       window.eitBasis.share[2], window.eitBasis.share[3], window.nonConformantBasis ? L" - below minimum of the definition set" : L"");
+   if (window.negativeOnSiteRenewable)
+      ConsoleWrite(console, L"\nWARNING: On-site adjustments deduct more than on-site renewable generation of the window\n");
 
    if (window.classApplicable)
    {

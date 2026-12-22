@@ -98,7 +98,7 @@ public class KpiDeclarations extends ObjectPropertyPage
    @Override
    public String getParentId()
    {
-      return "facilityProperties";
+      return "facility";
    }
 
    /**

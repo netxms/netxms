@@ -422,6 +422,7 @@ json_t *KpiWindowToJson(const KpiWindow& w)
 
    json_object_set_new(json, "eitBasis", EitBasisToJson(w.eitBasis));
    json_object_set_new(json, "nonConformantBasis", json_boolean(w.nonConformantBasis));
+   json_object_set_new(json, "negativeOnSiteRenewable", json_boolean(w.negativeOnSiteRenewable));
    json_object_set_new(json, "classApplicable", json_boolean(w.classApplicable));
    json_object_set_new(json, "pueClass", RatingClassToJson(w.pueClass));
    json_object_set_new(json, "wueClass", RatingClassToJson(w.wueClass));

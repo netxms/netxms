@@ -95,7 +95,7 @@ public class KpiMeteringProfile extends ObjectPropertyPage
    @Override
    public String getParentId()
    {
-      return "facilityProperties";
+      return "facility";
    }
 
    /**

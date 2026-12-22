@@ -131,6 +131,8 @@ static bool ValidateLedgerEntry(LedgerEntry *e, StringBuffer *errorText)
       return SetKpiErrorText(errorText, L"Quantity must be a number");
    if ((e->quantity < 0) && (e->kind != LedgerEntryKind::OS_ADJ))
       return SetKpiErrorText(errorText, L"Quantity can be negative only for on-site adjustment");
+   if ((e->quantity < 0) && (e->energyType == LedgerEnergyType::NUCLEAR))
+      return SetKpiErrorText(errorText, L"Quantity of nuclear energy cannot be negative (there is no metered on-site nuclear generation to deduct from)");
    if (!IsValidDay(e->periodFrom) || !IsValidDay(e->periodTo) || (e->periodTo < e->periodFrom))
       return SetKpiErrorText(errorText, L"Invalid covered period (last day must not be before the first day)");
    if ((e->assetCommissioned != 0) && (!IsValidDay(e->assetCommissioned) || (e->kind == LedgerEntryKind::OS_ADJ)))

@@ -298,6 +298,11 @@ public class KpiLedgerEntryDialog extends Dialog
          MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Quantity must be a non-negative number (only on-site adjustment can be negative)."));
          return;
       }
+      if ((value < 0) && "NUCLEAR".equals(energyTypes.get(energyTypeSelector.getSelectionIndex())))
+      {
+         MessageDialogHelper.openWarning(getShell(), i18n.tr("Warning"), i18n.tr("Quantity of nuclear energy cannot be negative."));
+         return;
+      }
 
       LocalDate periodFrom = KpiDisplay.getDate(periodFromSelector);
       LocalDate periodTo = KpiDisplay.getDate(periodToSelector);

@@ -6576,7 +6576,7 @@ void ClientSession::getDciSampleAttributes(const NXCPMessage& request)
    {
       response.setField(VID_RCC, RCC_ACCESS_DENIED);
    }
-   else if (!object->isDataCollectionTarget() || (static_cast<DataCollectionTarget&>(*object).getDCObjectById(dciId, 0) == nullptr))
+   else if (!object->isDataCollectionTarget() || (static_cast<DataCollectionTarget&>(*object).getDCObjectById(dciId, m_userId) == nullptr))
    {
       response.setField(VID_RCC, RCC_INVALID_DCI_ID);
    }

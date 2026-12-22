@@ -67,7 +67,7 @@ public class KpiLedgerEntry
    }
 
    /**
-    * @return quantity in kWh (negative only for on-site adjustment)
+    * @return quantity in kWh (negative only for on-site adjustment of renewable energy)
     */
    public double getQuantity()
    {
@@ -174,7 +174,7 @@ public class KpiLedgerEntry
     *
     * @param kind kind (PPA, GOO, OS_ADJ)
     * @param energyType type of energy (RENEWABLE, NUCLEAR)
-    * @param quantity quantity in kWh (negative only for on-site adjustment)
+    * @param quantity quantity in kWh (negative only for on-site adjustment of renewable energy)
     * @param periodFrom first day covered
     * @param periodTo last day covered
     * @param assetCommissioned commissioning or last substantial refurbishment day of production asset or null

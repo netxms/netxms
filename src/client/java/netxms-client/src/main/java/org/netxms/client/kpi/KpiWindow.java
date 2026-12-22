@@ -38,6 +38,7 @@ public class KpiWindow
    private Map<String, KpiValue> kpis;
    private KpiEitBasis eitBasis;
    private boolean nonConformantBasis;
+   private boolean negativeOnSiteRenewable;
    private boolean classApplicable;
    private KpiRatingClass pueClass;
    private KpiRatingClass wueClass;
@@ -130,6 +131,14 @@ public class KpiWindow
    public boolean isNonConformantBasis()
    {
       return nonConformantBasis;
+   }
+
+   /**
+    * @return true if on-site adjustments deduct more than on-site renewable generation of the window
+    */
+   public boolean isNegativeOnSiteRenewable()
+   {
+      return negativeOnSiteRenewable;
    }
 
    /**

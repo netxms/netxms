@@ -24890,7 +24890,7 @@ components:
           enum: [RENEWABLE, NUCLEAR]
         quantity:
           type: number
-          description: kWh; negative only for on-site adjustment (deducts metered on-site generation whose guarantees of origin are not owned and cancelled by the facility)
+          description: kWh; negative only for on-site adjustment of renewable energy (deducts metered on-site generation whose guarantees of origin are not owned and cancelled by the facility)
         periodFrom:
           type: string
           format: date
@@ -25006,6 +25006,9 @@ components:
           $ref: '#/components/schemas/KpiEitBasis'
         nonConformantBasis:
           type: boolean
+        negativeOnSiteRenewable:
+          type: boolean
+          description: Set if on-site adjustments from the ledger deduct more than on-site renewable generation of the window (ERES_OS is negative)
         classApplicable:
           type: boolean
         pueClass:
