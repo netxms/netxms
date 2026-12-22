@@ -47,6 +47,7 @@ WeatherLocation::WeatherLocation(const TCHAR *name, double latitude, double long
    m_current = nullptr;
    m_forecast = nullptr;
    m_ensemble = nullptr;
+   m_lastRefresh = 0;
 }
 
 /**
@@ -98,6 +99,7 @@ void WeatherLocation::poll(const HttpClient& client, int forecastDays, bool ense
    if (m_forecastCache.isFresh(now))
    {
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Location %s (%hs): forecast still fresh, request skipped"), m_name, m_key);
+      SetAttributeWithLock(m_lastRefresh, now, m_lock);
    }
    else
    {
@@ -124,14 +126,22 @@ void WeatherLocation::poll(const HttpClient& client, int forecastDays, bool ense
                delete m_forecast;
                m_forecast = forecast;
             }
+            m_lastRefresh = now;
             m_lock.unlock();
             nxlog_debug_tag(DEBUG_TAG, 6, _T("Location %s (%hs): forecast updated (%d hourly points)"),
                m_name, m_key, (forecast != nullptr) ? forecast->points.size() : 0);
+         }
+         else
+         {
+            // Validators of an unusable response must not suppress the next download
+            m_forecastCache = HttpCacheState();
+            nxlog_debug_tag(DEBUG_TAG, 5, _T("Location %s (%hs): unusable forecast response ignored"), m_name, m_key);
          }
       }
       else if (result == HttpRequestResult::NOT_MODIFIED)
       {
          nxlog_debug_tag(DEBUG_TAG, 6, _T("Location %s (%hs): forecast not modified"), m_name, m_key);
+         SetAttributeWithLock(m_lastRefresh, now, m_lock);
       }
    }
 
@@ -177,6 +187,11 @@ void WeatherLocation::poll(const HttpClient& client, int forecastDays, bool ense
             nxlog_debug_tag(DEBUG_TAG, 6, _T("Location %s (%hs): ensemble updated (%d points)"),
                m_name, m_key, curve->points.size());
          }
+         else
+         {
+            m_ensembleCache = HttpCacheState();
+            nxlog_debug_tag(DEBUG_TAG, 5, _T("Location %s (%hs): unusable ensemble response ignored"), m_name, m_key);
+         }
       }
       else if (result == HttpRequestResult::NOT_MODIFIED)
       {
@@ -213,14 +228,17 @@ bool WeatherLocation::getCurrent(WeatherField field, double *value) const
 }
 
 /**
- * Get age of the current observation in seconds.
+ * Get data age in seconds: time since the current observation or since the last
+ * successful forecast refresh, whichever is longer. The current snapshot keeps
+ * advancing along the cached curve while downloads fail, so observation time
+ * alone does not show the failure.
  */
 bool WeatherLocation::getDataAge(int64_t *seconds) const
 {
    LockGuard lockGuard(m_lock);
    if (m_current == nullptr)
       return false;
-   *seconds = static_cast<int64_t>(time(nullptr) - m_current->observationTime);
+   *seconds = static_cast<int64_t>(time(nullptr) - std::min(m_current->observationTime, m_lastRefresh));
    return true;
 }
 

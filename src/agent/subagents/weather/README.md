@@ -87,7 +87,7 @@ Current conditions (scalars):
 | `Weather.WindSpeed(location)` | float | Wind speed at 10 m (km/h) |
 | `Weather.RelativeHumidity(location)` | float | Relative humidity at 2 m (%) |
 | `Weather.Precipitation(location)` | float | Precipitation over the current hour (mm) |
-| `Weather.DataAge(location)` | int64 | Seconds since the current observation (freshness/health) |
+| `Weather.DataAge(location)` | int64 | Seconds since the current observation or the last successful forecast refresh, whichever is longer (freshness/health) |
 | `Weather.Provider(location)` | string | Provider serving this location |
 
 Tables:
@@ -128,13 +128,20 @@ of a full body. This is mandated by MET Norway's terms of service and is good
 practice against Open-Meteo as well. Bright Sky sends neither header, so every
 poll of a `brightsky` location is a full request; its request window is pinned
 to 00:00 UTC of the current day so the URL itself is stable within a day.
+If a response cannot be parsed, its headers are discarded together with the body
+and the next poll makes a full request.
 
 A cached forecast can stay valid for hours (MET Norway republishes roughly
 every six hours outside the Nordic area), so the current snapshot is not tied
 to the download: on every poll it is re-selected as the hourly entry at or
 before the current time, and `Weather.DataAge` stays within the hour plus
-`PollInterval`. A provider's own current-conditions block (Open-Meteo) is used
-as long as it is not older than that hourly entry.
+`PollInterval`. When downloads fail, the current values still follow the cached
+forecast, but `Weather.DataAge` grows from the last successful refresh: a poll
+that downloaded the forecast, got a 304, or found it still within its `Expires`
+window. A threshold of two hours suits the default `PollInterval`.
+
+A provider's own current-conditions block (Open-Meteo) is used as long as it is
+not older than that hourly entry.
 
 ## Assumptions and limitations
 

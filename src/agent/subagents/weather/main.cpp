@@ -495,7 +495,7 @@ static void SubagentShutdown()
 static NETXMS_SUBAGENT_PARAM s_parameters[] =
 {
    { _T("Weather.CloudCover(*)"), H_Current, _T("C"), DCI_DT_FLOAT, _T("Weather: cloud cover for {instance} (%)") },
-   { _T("Weather.DataAge(*)"), H_DataAge, nullptr, DCI_DT_INT64, _T("Weather: age of current observation for {instance} (seconds)") },
+   { _T("Weather.DataAge(*)"), H_DataAge, nullptr, DCI_DT_INT64, _T("Weather: data age for {instance} (seconds)") },
    { _T("Weather.DirectRadiation(*)"), H_Current, _T("D"), DCI_DT_FLOAT, _T("Weather: direct radiation for {instance} (W/m2)") },
    { _T("Weather.Precipitation(*)"), H_Current, _T("P"), DCI_DT_FLOAT, _T("Weather: precipitation for {instance} (mm)") },
    { _T("Weather.Provider(*)"), H_Provider, nullptr, DCI_DT_STRING, _T("Weather: data provider for {instance}") },

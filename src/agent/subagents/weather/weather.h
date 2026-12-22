@@ -253,6 +253,7 @@ private:
    WeatherSnapshot *m_current;   // nullptr until first successful poll
    ForecastCurve *m_forecast;
    EnsembleCurve *m_ensemble;
+   time_t m_lastRefresh;         // last poll that found the forecast up to date (downloaded, not modified, or not expired)
    HttpCacheState m_forecastCache;   // touched by the poller thread only
    HttpCacheState m_ensembleCache;
 
