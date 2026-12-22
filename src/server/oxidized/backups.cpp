@@ -96,7 +96,7 @@ static bool GetOxidizedNodeInfo(const Node& node, char *name, size_t nameSize, c
 
    snprintf(name, nameSize, "%u", node.getId());
 
-   SharedString wgroup = node.getCustomAttribute(L"$oxidized.group");
+   SharedString wgroup = GetPublishedOxidizedGroup(node);
    if (!wgroup.isEmpty())
       wchar_to_utf8(wgroup.cstr(), -1, group, groupSize);
    else

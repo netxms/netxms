@@ -51,6 +51,7 @@ char g_oxidizedBaseURL[256] = "http://127.0.0.1:8888";
 char g_oxidizedLogin[128] = "";
 char g_oxidizedPassword[128] = "";
 char g_oxidizedDefaultModel[64] = "";
+bool g_oxidizedUseGroupAttribute = true;   // Take group from custom attribute oxidized.group (otherwise only scripts and event processing actions set $oxidized.group)
 
 /**
  * NDD driver name to Oxidized model mapping (case-insensitive, checked first)
@@ -297,6 +298,7 @@ static bool OxidizedInitializeModule(Config *config)
       { L"Login", CT_MB_STRING, 0, 0, sizeof(g_oxidizedLogin), 0, g_oxidizedLogin },
       { L"Password", CT_MB_STRING, 0, 0, sizeof(g_oxidizedPassword), 0, g_oxidizedPassword },
       { L"DefaultModel", CT_MB_STRING, 0, 0, sizeof(g_oxidizedDefaultModel), 0, g_oxidizedDefaultModel },
+      { L"UseGroupAttribute", CT_BOOLEAN, 0, 0, 0, 0, &g_oxidizedUseGroupAttribute },
       { L"", CT_END_OF_LIST, 0, 0, 0, 0, nullptr }
    };
    if (!config->parseTemplate(L"OXIDIZED", configTemplate))
@@ -330,6 +332,8 @@ static bool OxidizedInitializeModule(Config *config)
       nxlog_debug_tag(DEBUG_TAG, 5, L"Oxidized HTTP Basic Auth enabled (user: %hs)", g_oxidizedLogin);
    if (g_oxidizedDefaultModel[0] != 0)
       nxlog_debug_tag(DEBUG_TAG, 5, L"Oxidized default model set to \"%hs\"", g_oxidizedDefaultModel);
+   if (!g_oxidizedUseGroupAttribute)
+      nxlog_debug_tag(DEBUG_TAG, 5, L"Custom attribute oxidized.group is ignored (group is taken from $oxidized.group)");
 
    RouteBuilder("oxidized/nodes")
       .GET(H_OxidizedNodes)
@@ -379,12 +383,34 @@ static void StartupTask()
 }
 
 /**
+ * Set when server startup is complete and this module is selected as device backup provider
+ */
+static bool s_active = false;
+
+/**
  * Handler for server startup (called on active server only)
  */
 static void OxidizedServerStarted()
 {
    if (s_selectedProvider)
+   {
+      s_active = true;
       ThreadPoolExecute(g_mainThreadPool, StartupTask);
+   }
+}
+
+/**
+ * Custom attribute change hook. Called with object's custom attributes locked, so it only queues work.
+ */
+static void OnCustomAttributeChange(const NetObj& object, const wchar_t *name)
+{
+   if (!s_active || (object.getObjectClass() != OBJECT_NODE))
+      return;
+
+   if (!wcscmp(name, L"oxidized.model") || (g_oxidizedUseGroupAttribute && !wcscmp(name, L"oxidized.group")))
+      RequestOxidizedRegistrationRefresh(object.getId());
+   else if (!g_oxidizedUseGroupAttribute && !wcscmp(name, L"$oxidized.group"))
+      RequestOxidizedNodeListReload();
 }
 
 /**
@@ -413,6 +439,7 @@ extern "C" bool __EXPORT NXM_Register(NXMODULE *module)
    wcscpy(module->name, L"OXIDIZED");
    module->pfInitialize = OxidizedInitializeModule;
    module->pfServerStarted = OxidizedServerStarted;
+   module->pfOnCustomAttributeChange = OnCustomAttributeChange;
    module->deviceBackupInterface = &s_interface;
    return true;
 }

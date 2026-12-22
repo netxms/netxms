@@ -66,7 +66,19 @@ json_t *FindOxidizedNodeByName(json_t *nodeList, const char *nodeName);
  */
 void RequestOxidizedNodeListReload();
 
+/**
+ * Request refresh of model and group published for given node (no-op for nodes not registered in Oxidized).
+ * Does not wait for the refresh, so it can be called with object locks held.
+ */
+void RequestOxidizedRegistrationRefresh(uint32_t nodeId);
+
 class Node;
+
+/**
+ * Get group published to Oxidized (custom attribute $oxidized.group). An invalid value, which scripts and event
+ * processing actions can set when UseGroupAttribute is off, is treated as no group.
+ */
+SharedString GetPublishedOxidizedGroup(const Node& node);
 
 /**
  * Resolve Oxidized model name from node properties.
@@ -82,5 +94,6 @@ extern char g_oxidizedBaseURL[256];
 extern char g_oxidizedLogin[128];
 extern char g_oxidizedPassword[128];
 extern char g_oxidizedDefaultModel[64];
+extern bool g_oxidizedUseGroupAttribute;
 
 #endif

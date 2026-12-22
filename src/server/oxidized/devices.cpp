@@ -79,6 +79,18 @@ void RequestOxidizedNodeListReload()
 }
 
 /**
+ * Serializes changes of $oxidized.model and $oxidized.group made by this module
+ */
+static Mutex s_registrationMutex;
+
+/**
+ * Registration refresh worker state
+ */
+static Mutex s_refreshMutex;
+static HashSet<uint32_t> s_refreshQueue;
+static bool s_refreshWorkerActive = false;
+
+/**
  * Check if device is registered in Oxidized
  */
 bool OxidizedIsDeviceRegistered(const Node& node)
@@ -87,13 +99,11 @@ bool OxidizedIsDeviceRegistered(const Node& node)
 }
 
 /**
- * Read Oxidized group from custom attribute oxidized.group (empty means no group). Returns false and reports
- * the problem in node's poller output if the value is not a valid group name.
+ * Check if given string is valid Oxidized group name. Empty string means no group and is valid. Otherwise up to
+ * 127 characters A-Z, a-z, 0-9, ".", "_", "-", but not ".", ".." or ".git" (any case, trailing dots ignored).
  */
-static bool GetConfiguredGroup(Node *node, SharedString *group)
+static bool IsValidGroupName(const wchar_t *s)
 {
-   SharedString value = node->getCustomAttribute(L"oxidized.group");
-   const wchar_t *s = value.cstr();
    bool valid = (wcslen(s) <= 127) && wcscmp(s, L".") && wcscmp(s, L"..");
    for(const wchar_t *p = s; valid && (*p != 0); p++)
    {
@@ -109,11 +119,38 @@ static bool GetConfiguredGroup(Node *node, SharedString *group)
          len--;
       valid = (len != 4) || wcsnicmp(s, L".git", 4);
    }
-   if (!valid)
+   return valid;
+}
+
+/**
+ * Get group published to Oxidized (custom attribute $oxidized.group). An invalid value, which scripts and event
+ * processing actions can set when UseGroupAttribute is off, is treated as no group.
+ */
+SharedString GetPublishedOxidizedGroup(const Node& node)
+{
+   SharedString group = node.getCustomAttribute(L"$oxidized.group");
+   return IsValidGroupName(group) ? group : SharedString();
+}
+
+/**
+ * Get name of custom attribute holding configured Oxidized group: oxidized.group, or, when UseGroupAttribute is off,
+ * $oxidized.group as set by scripts or event processing actions
+ */
+static inline const wchar_t *GetGroupSourceAttribute()
+{
+   return g_oxidizedUseGroupAttribute ? L"oxidized.group" : L"$oxidized.group";
+}
+
+/**
+ * Read configured Oxidized group (empty means no group). Returns false if the value is not a valid group name.
+ */
+static bool GetConfiguredGroup(Node *node, SharedString *group)
+{
+   SharedString value = node->getCustomAttribute(GetGroupSourceAttribute());
+   if (!IsValidGroupName(value))
    {
-      nxlog_debug_tag(DEBUG_TAG, 4, L"GetConfiguredGroup(%s [%u]): invalid Oxidized group \"%s\"", node->getName(), node->getId(), s);
-      node->sendPollerMsg(PollOutputLevel::WARNING,
-         L"Invalid Oxidized group in custom attribute oxidized.group (expected 1 to 127 characters A-Z, a-z, 0-9, \".\", \"_\", \"-\", but not \".\", \"..\" or \".git\")");
+      nxlog_debug_tag(DEBUG_TAG, 4, L"GetConfiguredGroup(%s [%u]): invalid Oxidized group \"%s\" in custom attribute %s",
+         node->getName(), node->getId(), value.cstr(), GetGroupSourceAttribute());
       return false;
    }
    *group = value;
@@ -121,8 +158,19 @@ static bool GetConfiguredGroup(Node *node, SharedString *group)
 }
 
 /**
+ * Report invalid configured group in node's poller output. Only for callers running within a poll.
+ */
+static void ReportInvalidGroup(Node *node)
+{
+   node->sendPollerMsg(PollOutputLevel::WARNING,
+      L"Invalid Oxidized group in custom attribute %s (expected 1 to 127 characters A-Z, a-z, 0-9, \".\", \"_\", \"-\", but not \".\", \"..\" or \".git\")",
+      GetGroupSourceAttribute());
+}
+
+/**
  * Update $oxidized.group and $oxidized.model where they differ from given values and request Oxidized reload
  * if anything changed. Group is written first because non-empty $oxidized.model makes the node visible to Oxidized.
+ * Caller must hold s_registrationMutex.
  */
 static void PublishRegistration(Node *node, const wchar_t *model, const wchar_t *group)
 {
@@ -149,12 +197,97 @@ static void PublishRegistration(Node *node, const wchar_t *model, const wchar_t 
 }
 
 /**
+ * Remove registration of the node. $oxidized.group is kept when UseGroupAttribute is off, because it then holds the
+ * group set by scripts or event processing actions. Caller must hold s_registrationMutex.
+ */
+static void ClearRegistration(Node *node)
+{
+   node->deleteCustomAttribute(L"$oxidized.model");
+   if (g_oxidizedUseGroupAttribute)
+      node->deleteCustomAttribute(L"$oxidized.group");
+}
+
+/**
+ * Publish current model and group of registered node. Keeps published model if it cannot be resolved anymore
+ * and published group if configured group is invalid. Does nothing if node is not registered. Returns false
+ * if configured group is invalid.
+ */
+static bool RefreshRegistration(Node *node)
+{
+   LockGuard lockGuard(s_registrationMutex);
+
+   SharedString model = node->getCustomAttribute(L"$oxidized.model");
+   if (model.isEmpty())
+      return true;
+
+   WCHAR wmodel[64];
+   const wchar_t *publishedModel = model.cstr();
+   std::string resolvedModel = ResolveOxidizedModel(node);
+   if (!resolvedModel.empty())
+   {
+      utf8_to_wchar(resolvedModel.c_str(), -1, wmodel, 64);
+      if (wcscmp(model.cstr(), wmodel))
+      {
+         nxlog_debug_tag(DEBUG_TAG, 4, L"RefreshRegistration(%s [%u]): updated model to %hs (driver: %s, vendor: %s)",
+            node->getName(), node->getId(), resolvedModel.c_str(), node->getDriverName(), node->getVendor().cstr());
+      }
+      publishedModel = wmodel;
+   }
+
+   SharedString group;
+   bool groupValid = GetConfiguredGroup(node, &group);
+   if (!groupValid)
+      group = node->getCustomAttribute(L"$oxidized.group");
+
+   PublishRegistration(node, publishedModel, group);
+   return groupValid;
+}
+
+/**
+ * Registration refresh worker. Only one instance is running or scheduled at a time.
+ */
+static void RefreshWorker()
+{
+   s_refreshMutex.lock();
+   while((s_refreshQueue.size() > 0) && !IsShutdownInProgress())
+   {
+      HashSet<uint32_t> nodes(std::move(s_refreshQueue));
+      s_refreshMutex.unlock();
+
+      for(const uint32_t *nodeId : nodes)
+      {
+         shared_ptr<NetObj> node = FindObjectById(*nodeId, OBJECT_NODE);
+         if ((node != nullptr) && !node->isDeleted())
+            RefreshRegistration(static_cast<Node*>(node.get()));
+      }
+
+      s_refreshMutex.lock();
+   }
+   s_refreshWorkerActive = false;
+   s_refreshMutex.unlock();
+}
+
+/**
+ * Request refresh of model and group published for given node (no-op for nodes not registered in Oxidized).
+ * Does not wait for the refresh, so it can be called with object locks held.
+ */
+void RequestOxidizedRegistrationRefresh(uint32_t nodeId)
+{
+   LockGuard lockGuard(s_refreshMutex);
+   s_refreshQueue.put(nodeId);
+   if (!s_refreshWorkerActive)
+   {
+      s_refreshWorkerActive = true;
+      ThreadPoolExecute(g_mainThreadPool, RefreshWorker);
+   }
+}
+
+/**
  * Validate device registration
  */
 DeviceBackupApiStatus OxidizedValidateDeviceRegistration(Node *node)
 {
-   SharedString model = node->getCustomAttribute(L"$oxidized.model");
-   if (model.isEmpty())
+   if (node->getCustomAttribute(L"$oxidized.model").isEmpty())
       return DeviceBackupApiStatus::DEVICE_NOT_REGISTERED;
 
    json_t *nodeList = GetCachedNodeList();
@@ -164,39 +297,20 @@ DeviceBackupApiStatus OxidizedValidateDeviceRegistration(Node *node)
    char nodeIdText[16];
    snprintf(nodeIdText, sizeof(nodeIdText), "%u", node->getId());
 
-   json_t *oxidizedNode = FindOxidizedNodeByName(nodeList, nodeIdText);
-   if (oxidizedNode == nullptr)
+   bool found = (FindOxidizedNodeByName(nodeList, nodeIdText) != nullptr);
+   json_decref(nodeList);
+   if (!found)
    {
-      json_decref(nodeList);
       nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedValidateDeviceRegistration(%s [%u]): device not found in Oxidized, clearing registration",
          node->getName(), node->getId());
-      node->deleteCustomAttribute(L"$oxidized.model");
-      node->deleteCustomAttribute(L"$oxidized.group");
+      LockGuard lockGuard(s_registrationMutex);
+      ClearRegistration(node);
       return DeviceBackupApiStatus::DEVICE_NOT_REGISTERED;
    }
 
-   // Keep current model if it cannot be resolved anymore
-   WCHAR wmodel[64];
-   const wchar_t *publishedModel = model.cstr();
-   std::string resolvedModel = ResolveOxidizedModel(node);
-   if (!resolvedModel.empty())
-   {
-      utf8_to_wchar(resolvedModel.c_str(), -1, wmodel, 64);
-      if (wcscmp(model.cstr(), wmodel))
-      {
-         nxlog_debug_tag(DEBUG_TAG, 4, L"OxidizedValidateDeviceRegistration(%s [%u]): updated model to %hs (driver: %s, vendor: %s)",
-            node->getName(), node->getId(), resolvedModel.c_str(), node->getDriverName(), node->getVendor().cstr());
-      }
-      publishedModel = wmodel;
-   }
+   if (!RefreshRegistration(node))
+      ReportInvalidGroup(node);
 
-   SharedString group;
-   if (!GetConfiguredGroup(node, &group))
-      group = node->getCustomAttribute(L"$oxidized.group");
-
-   PublishRegistration(node, publishedModel, group);
-
-   json_decref(nodeList);
    nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedValidateDeviceRegistration(%s [%u]): device found in Oxidized", node->getName(), node->getId());
    return DeviceBackupApiStatus::SUCCESS;
 }
@@ -214,9 +328,14 @@ DeviceBackupApiStatus OxidizedRegisterDevice(Node *node)
       return DeviceBackupApiStatus::EXTERNAL_API_ERROR;
    }
 
+   LockGuard lockGuard(s_registrationMutex);
+
    SharedString group;
    if (!GetConfiguredGroup(node, &group))
+   {
+      ReportInvalidGroup(node);
       return DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED;
+   }
 
    WCHAR wmodel[64];
    utf8_to_wchar(model.c_str(), -1, wmodel, 64);
@@ -232,11 +351,12 @@ DeviceBackupApiStatus OxidizedRegisterDevice(Node *node)
  */
 DeviceBackupApiStatus OxidizedDeleteDevice(Node *node)
 {
+   LockGuard lockGuard(s_registrationMutex);
+
    if (node->getCustomAttribute(L"$oxidized.model").isEmpty())
       return DeviceBackupApiStatus::DEVICE_NOT_REGISTERED;
 
-   node->deleteCustomAttribute(L"$oxidized.model");
-   node->deleteCustomAttribute(L"$oxidized.group");
+   ClearRegistration(node);
 
    nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedDeleteDevice(%s [%u]): device unregistered", node->getName(), node->getId());
 
@@ -278,7 +398,7 @@ int H_OxidizedNodes(Context *context)
          wchar_to_utf8(model.cstr(), -1, modelUtf8, sizeof(modelUtf8));
          json_object_set_new(entry, "model", json_string(modelUtf8));
 
-         SharedString group = node->getCustomAttribute(L"$oxidized.group");
+         SharedString group = GetPublishedOxidizedGroup(*node);
          if (!group.isEmpty())
          {
             char groupUtf8[128];
