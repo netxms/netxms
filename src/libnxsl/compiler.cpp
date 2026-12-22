@@ -36,7 +36,7 @@ int yylex(YYSTYPE *yylval_param, yyscan_t yyscanner);
 /**
  * Constructor
  */
-NXSL_Compiler::NXSL_Compiler() : m_addrStack(16, 16), m_breakStack(16, 16, Ownership::True), m_addrTryDepth(16, 16), m_breakTryDepth(16, 16)
+NXSL_Compiler::NXSL_Compiler() : m_addrStack(16, 16), m_breakStack(16, 16, Ownership::True), m_breakTryDepth(16, 16), m_savedTemporaryStackItems(0, 16)
 {
    m_errorLineNumber = 0;
    m_warnings = nullptr;
@@ -245,9 +245,8 @@ uint32_t NXSL_Compiler::popAddr()
    int index = m_addrStack.size() - 1;
    if (index < 0)
       return INVALID_ADDRESS;
-   uint32_t addr = m_addrStack.get(index);
+   uint32_t addr = m_addrStack.get(index)->addr;
    m_addrStack.remove(index);
-   m_addrTryDepth.remove(index);
    return addr;
 }
 
@@ -257,7 +256,27 @@ uint32_t NXSL_Compiler::popAddr()
 uint32_t NXSL_Compiler::peekAddr()
 {
    int index = m_addrStack.size() - 1;
-   return (index >= 0) ? m_addrStack.get(index) : INVALID_ADDRESS;
+   return (index >= 0) ? m_addrStack.get(index)->addr : INVALID_ADDRESS;
+}
+
+/**
+ * Begin calculation block of "with" statement. Block is executed as a function, so temporary stack items of
+ * the code around it do not belong to the block.
+ */
+void NXSL_Compiler::beginCalculationBlock()
+{
+   m_savedTemporaryStackItems.add(m_temporaryStackItems);
+   m_temporaryStackItems = 0;
+}
+
+/**
+ * End calculation block of "with" statement
+ */
+void NXSL_Compiler::endCalculationBlock()
+{
+   int index = m_savedTemporaryStackItems.size() - 1;
+   m_temporaryStackItems = m_savedTemporaryStackItems.get(index);
+   m_savedTemporaryStackItems.remove(index);
 }
 
 /**

@@ -388,6 +388,16 @@ public:
 };
 
 /**
+ * Loop start address with state of the compiler at that address
+ */
+struct NXSL_LoopAddress
+{
+   uint32_t addr;
+   int tryDepth;              // Number of open "try" blocks
+   int temporaryStackItems;   // Number of temporary items on data stack
+};
+
+/**
  * Compiler class
  */
 class NXSL_Compiler
@@ -397,13 +407,13 @@ protected:
    int m_errorLineNumber;
    ObjectArray<NXSL_CompilationWarning> *m_warnings;
    NXSL_Lexer *m_lexer;
-   IntegerArray<uint32_t> m_addrStack;
+   StructArray<NXSL_LoopAddress> m_addrStack;
    ObjectArray<IntegerArray<uint32_t>> m_breakStack;
-   IntegerArray<int32_t> m_addrTryDepth;     // Number of open "try" blocks for each element of address stack
    IntegerArray<int32_t> m_breakTryDepth;    // Number of open "try" blocks for each break level
    int m_tryDepth;                           // Number of open "try" blocks at current position
 	int m_idOpCode;
 	int m_temporaryStackItems;
+   IntegerArray<int32_t> m_savedTemporaryStackItems;   // Values for code around calculation blocks being compiled
 
 public:
    NXSL_Compiler();
@@ -418,7 +428,7 @@ public:
    const TCHAR *getErrorText() const { return m_errorText.cstr(); }
    int getErrorLineNumber() const { return m_errorLineNumber; }
 
-   void pushAddr(uint32_t addr) { m_addrStack.add(addr); m_addrTryDepth.add(m_tryDepth); }
+   void pushAddr(uint32_t addr) { m_addrStack.add(NXSL_LoopAddress { addr, m_tryDepth, m_temporaryStackItems }); }
    uint32_t popAddr();
    uint32_t peekAddr();
 
@@ -430,11 +440,15 @@ public:
    void enterTryBlock() { m_tryDepth++; }
    void leaveTryBlock() { m_tryDepth--; }
    int getTryBlocksLeftByBreak() const { return m_tryDepth - m_breakTryDepth.get(m_breakTryDepth.size() - 1); }
-   int getTryBlocksLeftByContinue() const { return m_tryDepth - m_addrTryDepth.get(m_addrTryDepth.size() - 1); }
+   int getTryBlocksLeftByContinue() const { return m_tryDepth - m_addrStack.get(m_addrStack.size() - 1)->tryDepth; }
 
    void incTemporaryStackItems() { m_temporaryStackItems++; }
    void decTemporaryStackItems() { m_temporaryStackItems--; }
    int getTemporaryStackItems() const { return m_temporaryStackItems; }
+   int getTemporaryStackItemsLeftByContinue() const { return m_temporaryStackItems - m_addrStack.get(m_addrStack.size() - 1)->temporaryStackItems; }
+
+   void beginCalculationBlock();
+   void endCalculationBlock();
 
 	void setIdentifierOperation(int opcode) { m_idOpCode = opcode; }
 	int getIdentifierOperation() { return m_idOpCode; }

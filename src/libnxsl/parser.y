@@ -382,9 +382,11 @@ WithAssignment:
 {
 	builder->addInstruction(lexer->getCurrLine(), OPCODE_JMP, INVALID_ADDRESS);
 	builder->registerExpressionVariable($1);
+	compiler->beginCalculationBlock();
 }
 	Metadata '=' WithCalculationBlock
 {
+	compiler->endCalculationBlock();
 	builder->resolveLastJump(OPCODE_JMP);
 }	
 ;
@@ -1035,6 +1037,9 @@ BuiltinStatement:
 		// Remove catch points of "try" blocks that are left by this statement
 		for(int i = compiler->getTryBlocksLeftByContinue(); i > 0; i--)
 			builder->addInstruction(lexer->getCurrLine(), OPCODE_CPOP);
+		// Remove values of "switch" statements that are left by this statement
+		if (compiler->getTemporaryStackItemsLeftByContinue() > 0)
+			builder->addInstruction(lexer->getCurrLine(), OPCODE_POP, static_cast<int16_t>(compiler->getTemporaryStackItemsLeftByContinue()));
 		builder->addInstruction(lexer->getCurrLine(), OPCODE_JMP, addr);
 	}
 	else
@@ -1048,12 +1053,12 @@ BuiltinStatement:
 SimpleStatement:
 	SimpleStatementKeyword Expression
 {
-	builder->addInstruction($1.sourceLine, $1.opCode);
+	builder->addInstruction($1.sourceLine, $1.opCode, static_cast<int16_t>(($1.opCode == OPCODE_RETURN) ? compiler->getTemporaryStackItems() : 0));
 }
 |	SimpleStatementKeyword
 {
 	builder->addInstruction(lexer->getCurrLine(), OPCODE_PUSH_CONSTANT, builder->createValue());
-	builder->addInstruction($1.sourceLine, $1.opCode);
+	builder->addInstruction($1.sourceLine, $1.opCode, static_cast<int16_t>(($1.opCode == OPCODE_RETURN) ? compiler->getTemporaryStackItems() : 0));
 }
 ;
 
@@ -1070,10 +1075,6 @@ SimpleStatementKeyword:
 }
 |	T_RETURN
 {
-   if (compiler->getTemporaryStackItems() > 0)
-   {
-	   builder->addInstruction(lexer->getCurrLine(), OPCODE_POP, static_cast<int16_t>(compiler->getTemporaryStackItems()));
-   }
 	$$.sourceLine = lexer->getCurrLine();
 	$$.opCode = OPCODE_RETURN;
 }
