@@ -245,9 +245,9 @@ int H_EventProcessingPolicyChainDelete(Context *context)
 }
 
 /**
- * Handler for PUT /v1/event-processing-policy/chains/:chain-id/rules
+ * Update rules of the chain given in request path from request document, using given function (replace or merge)
  */
-int H_EventProcessingPolicyChainRulesUpdate(Context *context)
+static int UpdateChainRules(Context *context, uint32_t (*update)(json_t*, uint32_t, uint32_t, json_t**), const char *conflictMessage)
 {
    // Access is checked per chain: global EPP right, or edit right from the chain access list
    uint32_t chainId;
@@ -261,7 +261,7 @@ int H_EventProcessingPolicyChainRulesUpdate(Context *context)
       return 400;
 
    json_t *response = nullptr;
-   uint32_t rcc = UpdateEventProcessingPolicyFromJson(request, chainId, context->getUserId(), &response);
+   uint32_t rcc = update(request, chainId, context->getUserId(), &response);
    switch(rcc)
    {
       case RCC_SUCCESS:
@@ -282,7 +282,7 @@ int H_EventProcessingPolicyChainRulesUpdate(Context *context)
          return 200;
       case RCC_EPP_CONFLICT:
          context->writeAuditLog(AUDIT_SYSCFG, false, 0, L"Event processing policy chain [%u] update rejected due to version conflict", chainId);
-         json_object_set_new(response, "error", json_string("Event processing policy chain was modified by another client; re-read it and retry"));
+         json_object_set_new(response, "error", json_string(conflictMessage));
          context->setResponseData(response);
          json_decref(response);
          return 409;
@@ -296,6 +296,22 @@ int H_EventProcessingPolicyChainRulesUpdate(Context *context)
          context->setErrorResponse("Database failure");
          return 500;
    }
+}
+
+/**
+ * Handler for PUT /v1/event-processing-policy/chains/:chain-id/rules
+ */
+int H_EventProcessingPolicyChainRulesUpdate(Context *context)
+{
+   return UpdateChainRules(context, UpdateEventProcessingPolicyFromJson, "Event processing policy chain was modified by another client; re-read it and retry");
+}
+
+/**
+ * Handler for PATCH /v1/event-processing-policy/chains/:chain-id/rules
+ */
+int H_EventProcessingPolicyChainRulesMerge(Context *context)
+{
+   return UpdateChainRules(context, MergeEventProcessingPolicyFromJson, "Changes are in conflict with changes made to event processing policy chain by another client");
 }
 
 /**

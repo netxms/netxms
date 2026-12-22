@@ -7074,8 +7074,8 @@ void ClientSession::finishEPPSave(uint32_t requestId)
    uint32_t newVersion = 0;
    if (rcc == RCC_SUCCESS)
    {
-      rcc = epp->saveWithMerge(m_eppChainId, m_eppBaseVersion, m_eppRuleList,
-         m_eppDeletedRuleCount, m_eppDeletedRules, m_userId, &conflicts, &newVersion);
+      rcc = epp->saveWithMerge(m_eppChainId, m_eppBaseVersion, m_eppRuleList, false,
+         m_eppDeletedRuleCount, m_eppDeletedRules, m_userId, &conflicts, &newVersion, nullptr);
       if (rcc == RCC_ACCESS_DENIED)
          writeAuditLog(AUDIT_SYSCFG, false, 0, L"Access denied on moving event processing policy rule from another chain to chain [%u]", m_eppChainId);
    }

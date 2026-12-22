@@ -25,6 +25,7 @@
 #include <nms_incident.h>
 #include <nxcore_ps.h>
 #include <nxai.h>
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -2497,7 +2498,8 @@ json_t *EPRule::createExportRecord() const
 {
    json_t *root = toJson();
    json_object_set_new(root, "id", json_integer(m_id + 1));
-   json_object_del(root, "errors");   // Errors reflect state of this server and are meaningless in exported configuration
+   json_object_del(root, "errors");   // Errors and version reflect state of this server and are meaningless in exported configuration
+   json_object_del(root, "version");
 
    // Replace source ID array with full object information
    json_t *sources = json_array();
@@ -2582,6 +2584,7 @@ json_t *EPRule::toJson(bool assistantMode) const
 {
    json_t *root = json_object();
    json_object_set_new(root, "guid", m_guid.toJson());
+   json_object_set_new(root, "version", json_integer(m_version));
    json_object_set_new(root, "chainId", json_integer(m_chainId));
    json_t *chainCalls = json_array();
    for(int i = 0; i < m_chainCalls.size(); i++)
@@ -3188,19 +3191,60 @@ void EPPConflict::fillMessage(NXCPMessage *msg, uint32_t baseId) const
 }
 
 /**
+ * Create JSON representation of conflict. Type is "modify" or "delete"; "serverRule" describes the rule as it is on the
+ * server and is null if the rule is deleted there (delete conflict caused by client changing a rule deleted on server).
+ */
+json_t *EPPConflict::toJson() const
+{
+   json_t *root = json_object();
+   json_object_set_new(root, "type", json_string((m_type == EPP_CT_MODIFY) ? "modify" : "delete"));
+   json_object_set_new(root, "ruleGuid", m_ruleGuid.toJson());
+   if (m_serverRule != nullptr)
+   {
+      json_t *serverRule = json_object();
+      json_object_set_new(serverRule, "chainId", json_integer(m_serverRule->getChainId()));
+      json_object_set_new(serverRule, "version", json_integer(m_serverRule->getVersion()));
+      json_object_set_new(serverRule, "modifiedByGuid", m_serverRule->getModifiedByGuid().toJson());
+      json_object_set_new(serverRule, "modifiedByName", json_string_w(m_serverRule->getModifiedByName()));
+      json_object_set_new(serverRule, "modificationTime", json_time_string(m_serverRule->getModificationTime()));
+      json_object_set_new(root, "serverRule", serverRule);
+   }
+   else
+   {
+      json_object_set_new(root, "serverRule", json_null());
+   }
+   return root;
+}
+
+/**
  * Save one chain of the event processing policy with optimistic concurrency merge. The chain registry is left intact.
  * Other chains are changed only when a new rule of the saved chain (version 0) has the GUID of a rule in another chain:
  * that is a rule moved between chains, so the rule is removed from the other chain within the same save. User needs
  * edit access to the other chain (RCC_ACCESS_DENIED otherwise), and if the client sent the version the rule had when it
- * was taken from the other chain, a different current version is reported as modify conflict.
+ * was taken from the other chain, a different current version is reported as modify conflict. Chains that lost rules
+ * get new versions, reported in updatedChains (can be nullptr if caller does not need them).
+ *
+ * An uploaded rule that is not marked as modified is not saved: the rule with the same GUID already in the chain is used
+ * in its place, so content of such rule is not needed (if there is no such rule, it was deleted by another client and the
+ * uploaded one is dropped).
+ *
+ * When changes of another client have to be merged, the order of rules on the server is kept and new rules are inserted
+ * after the rules preceding them on the client. If reordered is set (client changed the order of existing rules), rules
+ * known to the client are placed in client's order instead, and each rule added by another client stays after the rule
+ * preceding it on the server.
  */
-uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVersion, const SharedObjectArray<EPRule>& clientRules,
-   uint32_t numDeletedRules, DeletedRuleInfo *deletedRules, uint32_t userId, ObjectArray<EPPConflict> *conflicts, uint32_t *newVersion)
+uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVersion, const SharedObjectArray<EPRule>& uploadedRules, bool reordered,
+   uint32_t numDeletedRules, const DeletedRuleInfo *deletedRules, uint32_t userId, ObjectArray<EPPConflict> *conflicts, uint32_t *newVersion,
+   StructArray<EPPChainVersion> *updatedChains)
 {
    uuid userGuid = GetUserGuidById(userId);
    wchar_t userName[MAX_USER_NAME];
    ResolveUserId(userId, userName, true);
    bool globalRights = (GetEffectiveSystemRights(userId) & SYSTEM_ACCESS_EPP) != 0;
+
+   StructArray<EPPChainVersion> localUpdatedChains;
+   if (updatedChains == nullptr)
+      updatedChains = &localUpdatedChains;
 
    writeLock();
 
@@ -3216,12 +3260,21 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
    const wchar_t *chainName = chain->getName();
 
    nxlog_debug_tag(DEBUG_TAG, 6, L"saveWithMerge: chainId=%u, baseVersion=%u, serverVersion=%u, clientRules=%u, deletedRules=%u",
-      chainId, baseVersion, serverVersion, static_cast<uint32_t>(clientRules.size()), numDeletedRules);
+      chainId, baseVersion, serverVersion, static_cast<uint32_t>(uploadedRules.size()), numDeletedRules);
 
    // Build server rule map for GUID lookup
    std::unordered_map<uuid, shared_ptr<EPRule>, uuid_hash, uuid_equal> serverRuleMap;
    for (auto& rule : serverRules)
       serverRuleMap[rule->getGuid()] = rule;
+
+   // Rules not modified by client are represented by rules already in the chain
+   SharedObjectArray<EPRule> clientRules;
+   for (size_t i = 0; i < uploadedRules.size(); i++)
+   {
+      const shared_ptr<EPRule>& rule = uploadedRules.getShared(i);
+      auto serverIt = rule->isModified() ? serverRuleMap.end() : serverRuleMap.find(rule->getGuid());
+      clientRules.add((serverIt != serverRuleMap.end()) ? serverIt->second : rule);
+   }
 
    // Check client rules that are not in this chain on the server
    SharedObjectArray<EPRule> movedRules;   // Rules to remove from other chains
@@ -3263,14 +3316,12 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
       }
    }
 
-   StructArray<EPPChainVersion> updatedChains;
-
    // Fast path: no concurrent changes
    if (!mergeRequired && conflicts->isEmpty())
    {
       nxlog_debug_tag(DEBUG_TAG, 6, L"saveWithMerge: fast path (no concurrent changes)");
       time_t modTime = time(nullptr);
-      removeMovedRules(movedRules, &updatedChains);
+      removeMovedRules(movedRules, updatedChains);
       serverRules.clear();
       for (size_t i = 0; i < clientRules.size(); i++)
       {
@@ -3289,11 +3340,11 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
       *newVersion = chain->getVersion();
       unlock();
 
-      if (!saveChainsToDB(chainId, updatedChains, userGuid, userName))
+      if (!saveChainsToDB(chainId, *updatedChains, userGuid, userName))
          return RCC_DB_FAILURE;
       NotifyClientSessions(NX_NOTIFY_EPP_RULES_CHANGED, chainId);
-      for(int i = 0; i < updatedChains.size(); i++)
-         NotifyClientSessions(NX_NOTIFY_EPP_RULES_CHANGED, updatedChains.get(i)->chainId);
+      for(int i = 0; i < updatedChains->size(); i++)
+         NotifyClientSessions(NX_NOTIFY_EPP_RULES_CHANGED, updatedChains->get(i)->chainId);
       return RCC_SUCCESS;
    }
 
@@ -3483,8 +3534,47 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
    if (conflicts->isEmpty())
    {
       nxlog_debug_tag(DEBUG_TAG, 6, _T("saveWithMerge: no conflicts, applying %d rules"), static_cast<int>(mergedRules.size()));
+
+      if (reordered)
+      {
+         std::unordered_map<uuid, size_t, uuid_hash, uuid_equal> clientOrder;
+         for (size_t i = 0; i < clientRules.size(); i++)
+            clientOrder[clientRules.get(i)->getGuid()] = i;
+
+         std::vector<shared_ptr<EPRule>> orderedRules;
+         for (auto& rule : mergedRules)
+            if (clientOrder.find(rule->getGuid()) != clientOrder.end())
+               orderedRules.push_back(rule);
+         std::stable_sort(orderedRules.begin(), orderedRules.end(),
+            [&clientOrder](const shared_ptr<EPRule>& r1, const shared_ptr<EPRule>& r2) -> bool
+            {
+               return clientOrder[r1->getGuid()] < clientOrder[r2->getGuid()];
+            });
+
+         // Rules not known to client (added by another client) go after the rules preceding them on the server
+         const EPRule *precedingRule = nullptr;
+         for (auto& rule : mergedRules)
+         {
+            if (clientOrder.find(rule->getGuid()) == clientOrder.end())
+            {
+               size_t insertPos = 0;
+               for (size_t j = 0; (j < orderedRules.size()) && (precedingRule != nullptr); j++)
+               {
+                  if (orderedRules[j].get() == precedingRule)
+                  {
+                     insertPos = j + 1;
+                     break;
+                  }
+               }
+               orderedRules.insert(orderedRules.begin() + insertPos, rule);
+            }
+            precedingRule = rule.get();
+         }
+         mergedRules = std::move(orderedRules);
+      }
+
       time_t modTime = time(nullptr);
-      removeMovedRules(movedRules, &updatedChains);
+      removeMovedRules(movedRules, updatedChains);
       serverRules.clear();
       for (size_t i = 0; i < mergedRules.size(); i++)
       {
@@ -3506,12 +3596,12 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
       unlock();
 
       nxlog_debug_tag(DEBUG_TAG, 6, _T("saveWithMerge: saving to database"));
-      if (!saveChainsToDB(chainId, updatedChains, userGuid, userName))
+      if (!saveChainsToDB(chainId, *updatedChains, userGuid, userName))
          return RCC_DB_FAILURE;
       nxlog_debug_tag(DEBUG_TAG, 6, _T("saveWithMerge: save successful, newVersion=%u"), *newVersion);
       NotifyClientSessions(NX_NOTIFY_EPP_RULES_CHANGED, chainId);
-      for(int i = 0; i < updatedChains.size(); i++)
-         NotifyClientSessions(NX_NOTIFY_EPP_RULES_CHANGED, updatedChains.get(i)->chainId);
+      for(int i = 0; i < updatedChains->size(); i++)
+         NotifyClientSessions(NX_NOTIFY_EPP_RULES_CHANGED, updatedChains->get(i)->chainId);
       return RCC_SUCCESS;
    }
    else
@@ -3626,6 +3716,28 @@ void EventProcessingPolicy::fillRuleVersions(NXCPMessage *msg, uint32_t chainId)
    }
    msg->setField(VID_RULE_VERSION_COUNT, count);
    unlock();
+}
+
+/**
+ * Get current rule GUIDs and versions of given chain in chain order as JSON array (for client sync after save)
+ */
+json_t *EventProcessingPolicy::getRuleVersionsAsJson(uint32_t chainId) const
+{
+   json_t *versions = json_array();
+   readLock();
+   EventPolicyChain *chain = m_chains.get(chainId);
+   if (chain != nullptr)
+   {
+      for (auto& rule : chain->getRules())
+      {
+         json_t *v = json_object();
+         json_object_set_new(v, "guid", rule->getGuid().toJson());
+         json_object_set_new(v, "version", json_integer(rule->getVersion()));
+         json_array_append_new(versions, v);
+      }
+   }
+   unlock();
+   return versions;
 }
 
 /**
@@ -4858,6 +4970,29 @@ void EventProcessingPolicy::getScriptDependencies(uint32_t count, const uuid *gu
 
 
 /**
+ * Create response to successful update of chain rules from JSON document
+ */
+static json_t *CreateChainUpdateResponse(uint32_t chainId, uint32_t version, size_t ruleCount, const StructArray<EPPChainVersion>& updatedChains, const ImportContext& importContext)
+{
+   json_t *response = json_object();
+   json_object_set_new(response, "chainId", json_integer(chainId));
+   json_object_set_new(response, "version", json_integer(version));
+   json_object_set_new(response, "ruleCount", json_integer(ruleCount));
+   json_t *versions = json_array();
+   for(int i = 0; i < updatedChains.size(); i++)
+   {
+      json_t *v = json_object();
+      json_object_set_new(v, "chainId", json_integer(updatedChains.get(i)->chainId));
+      json_object_set_new(v, "version", json_integer(updatedChains.get(i)->version));
+      json_array_append_new(versions, v);
+   }
+   json_object_set_new(response, "updatedChains", versions);
+   if (!importContext.isEmpty())
+      json_object_set_new(response, "warnings", json_string_t(importContext.cstr()));
+   return response;
+}
+
+/**
  * Replace rules of one chain (main chain when chainId is 0) from JSON document. Input document format:
  *   { "version": <optional integer>, "rules": [ <rule>, ... ] }
  * where each rule is in the form produced by EPRule::toJson() (export records produced by
@@ -4913,26 +5048,118 @@ uint32_t UpdateEventProcessingPolicyFromJson(json_t *request, uint32_t chainId, 
    rcc = epp->replaceAllRules(chainId, rules, checkVersion, expectedVersion, userId, &newVersion, &updatedChains);
    if (rcc == RCC_SUCCESS)
    {
-      *response = json_object();
-      json_object_set_new(*response, "chainId", json_integer(chainId));
-      json_object_set_new(*response, "version", json_integer(newVersion));
-      json_object_set_new(*response, "ruleCount", json_integer(rules.size()));
-      json_t *versions = json_array();
-      for(int i = 0; i < updatedChains.size(); i++)
-      {
-         json_t *v = json_object();
-         json_object_set_new(v, "chainId", json_integer(updatedChains.get(i)->chainId));
-         json_object_set_new(v, "version", json_integer(updatedChains.get(i)->version));
-         json_array_append_new(versions, v);
-      }
-      json_object_set_new(*response, "updatedChains", versions);
-      if (!importContext.isEmpty())
-         json_object_set_new(*response, "warnings", json_string_t(importContext.cstr()));
+      *response = CreateChainUpdateResponse(chainId, newVersion, rules.size(), updatedChains, importContext);
    }
    else if (rcc == RCC_EPP_CONFLICT)
    {
       *response = json_object();
       json_object_set_new(*response, "currentVersion", json_integer(newVersion));
+   }
+   return rcc;
+}
+
+/**
+ * Save rules of one chain (main chain when chainId is 0) from JSON document, merging them with changes made by other
+ * clients since given chain version (see EventProcessingPolicy::saveWithMerge). Input document format:
+ *   { "version": <integer>, "rules": [ <rule>, ... ], "deletedRules": [ { "guid": <GUID>, "version": <integer> }, ... ],
+ *     "reordered": <boolean> }
+ * "version" is the chain version the client's rule list is based on. "rules" is the complete rule list in client's order,
+ * where each element is one of:
+ *   - rule not changed by the client: object with "guid" and "version" only;
+ *   - rule changed by the client: rule in the form accepted by UpdateEventProcessingPolicyFromJson with "version" set to
+ *     the rule version the change is based on;
+ *   - new rule: rule without "version". A new rule with GUID of a rule in another chain is a rule moved from that chain;
+ *     optional "baseVersion" is the version the rule had there.
+ * "deletedRules" (optional) lists rules deleted by the client with the versions they had, "reordered" (optional) tells
+ * that the client changed the order of existing rules.
+ *
+ * On success *response is set to the same document as for UpdateEventProcessingPolicyFromJson with additional element
+ * "rules": [ { "guid": <GUID>, "version": <integer> }, ... ] (rules now in the chain, in chain order) and RCC_SUCCESS
+ * is returned. If changes of the client are in conflict with changes made by other clients, RCC_EPP_CONFLICT is returned
+ * and *response is set to { "currentVersion": <n>, "conflicts": [ <conflict>, ... ] }. Other return codes are as for
+ * UpdateEventProcessingPolicyFromJson. *response is set only when RCC_SUCCESS or RCC_EPP_CONFLICT is returned.
+ */
+uint32_t MergeEventProcessingPolicyFromJson(json_t *request, uint32_t chainId, uint32_t userId, json_t **response)
+{
+   if (!json_is_object(request))
+      return RCC_INVALID_ARGUMENT;
+
+   json_t *rulesArray = json_object_get(request, "rules");
+   if (!json_is_array(rulesArray) || !json_is_integer(json_object_get(request, "version")))
+      return RCC_INVALID_ARGUMENT;
+
+   json_t *deletedRulesArray = json_object_get(request, "deletedRules");
+   if ((deletedRulesArray != nullptr) && !json_is_array(deletedRulesArray))
+      return RCC_INVALID_ARGUMENT;
+
+   // Parse all rules before touching the policy, so a malformed rule aborts the whole update
+   ImportContext importContext;
+   SharedObjectArray<EPRule> rules;
+   std::unordered_set<uuid, uuid_hash, uuid_equal> guids;
+   size_t i;
+   json_t *element;
+   json_array_foreach(rulesArray, i, element)
+   {
+      if (!json_is_object(element))
+         return RCC_INVALID_ARGUMENT;
+
+      json_t *versionField = json_object_get(element, "version");
+      if ((versionField != nullptr) && !json_is_integer(versionField))
+         return RCC_INVALID_ARGUMENT;
+      uint32_t version = json_object_get_uint32(element, "version", 0);
+
+      // Rule not changed by the client is sent as GUID and version only
+      bool unmodified = (json_object_size(element) == 2) && (versionField != nullptr) && (json_object_get(element, "guid") != nullptr);
+      if (unmodified && ((version == 0) || json_object_get_uuid(element, "guid").isNull()))
+         return RCC_INVALID_ARGUMENT;
+
+      auto rule = make_shared<EPRule>(element, unmodified ? nullptr : &importContext);
+      rule->setMergeAttributes(version, json_object_get_uint32(element, "baseVersion", 0), !unmodified);
+      if (!guids.insert(rule->getGuid()).second)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 4, L"Rule %s is present more than once in update of chain [%u]", rule->getGuid().toString().cstr(), chainId);
+         return RCC_INVALID_ARGUMENT;
+      }
+      rules.add(rule);
+   }
+
+   std::vector<DeletedRuleInfo> deletedRules;
+   json_array_foreach(deletedRulesArray, i, element)
+   {
+      DeletedRuleInfo d;
+      d.guid = json_object_get_uuid(element, "guid");
+      d.version = json_object_get_uint32(element, "version", 0);
+      if (d.guid.isNull())
+         return RCC_INVALID_ARGUMENT;
+      deletedRules.push_back(d);
+   }
+
+   EventProcessingPolicy *epp = GetEventProcessingPolicy();
+   uint32_t rcc = epp->checkChainEditAccess(chainId, userId);
+   if (rcc == RCC_SUCCESS)
+      rcc = epp->checkChainCallAccess(rules, userId);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   ObjectArray<EPPConflict> conflicts(0, 16, Ownership::True);
+   uint32_t newVersion = 0;
+   StructArray<EPPChainVersion> updatedChains;
+   rcc = epp->saveWithMerge(chainId, json_object_get_uint32(request, "version", 0), rules, json_object_get_boolean(request, "reordered", false),
+      static_cast<uint32_t>(deletedRules.size()), deletedRules.data(), userId, &conflicts, &newVersion, &updatedChains);
+   if (rcc == RCC_SUCCESS)
+   {
+      json_t *ruleVersions = epp->getRuleVersionsAsJson(chainId);
+      *response = CreateChainUpdateResponse(chainId, newVersion, json_array_size(ruleVersions), updatedChains, importContext);
+      json_object_set_new(*response, "rules", ruleVersions);
+   }
+   else if (rcc == RCC_EPP_CONFLICT)
+   {
+      *response = json_object();
+      json_object_set_new(*response, "currentVersion", json_integer(newVersion));
+      json_t *conflictList = json_array();
+      for(int j = 0; j < conflicts.size(); j++)
+         json_array_append_new(conflictList, conflicts.get(j)->toJson());
+      json_object_set_new(*response, "conflicts", conflictList);
    }
    return rcc;
 }

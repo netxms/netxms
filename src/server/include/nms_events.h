@@ -858,6 +858,7 @@ public:
    void incrementVersion() { m_version++; }
    uint32_t getBaseVersion() const { return m_baseVersion; }
    bool isModified() const { return m_modified; }
+   void setMergeAttributes(uint32_t version, uint32_t baseVersion, bool modified) { m_version = version; m_baseVersion = baseVersion; m_modified = modified; }
    void clearModified() { m_modified = false; }
    const uuid& getModifiedByGuid() const { return m_modifiedByGuid; }
    const String& getModifiedByName() const { return m_modifiedByName; }
@@ -1059,6 +1060,7 @@ public:
       : m_type(type), m_ruleGuid(guid), m_clientRule(clientRule), m_serverRule(serverRule) {}
 
    void fillMessage(NXCPMessage *msg, uint32_t baseId) const;
+   json_t *toJson() const;
 };
 
 /**
@@ -1110,12 +1112,13 @@ public:
    uint32_t checkChainCallAccess(const SharedObjectArray<EPRule>& rules, uint32_t userId) const;
 
    // Optimistic concurrency support
-   uint32_t saveWithMerge(uint32_t chainId, uint32_t baseVersion, const SharedObjectArray<EPRule>& clientRules,
-                          uint32_t numDeletedRules, DeletedRuleInfo *deletedRules, uint32_t userId,
-                          ObjectArray<EPPConflict> *conflicts, uint32_t *newVersion);
+   uint32_t saveWithMerge(uint32_t chainId, uint32_t baseVersion, const SharedObjectArray<EPRule>& uploadedRules, bool reordered,
+                          uint32_t numDeletedRules, const DeletedRuleInfo *deletedRules, uint32_t userId,
+                          ObjectArray<EPPConflict> *conflicts, uint32_t *newVersion, StructArray<EPPChainVersion> *updatedChains);
    uint32_t replaceAllRules(uint32_t chainId, const SharedObjectArray<EPRule>& rules, bool checkVersion, uint32_t expectedVersion,
                             uint32_t userId, uint32_t *newVersion, StructArray<EPPChainVersion> *updatedChains);
    void fillRuleVersions(NXCPMessage *msg, uint32_t chainId) const;
+   json_t *getRuleVersionsAsJson(uint32_t chainId) const;
 
    // Chain management
    uint32_t createChain(const wchar_t *name, const wchar_t *description, const StructArray<ACL_ELEMENT>& acl, uint32_t *chainId, uuid *chainGuid);
@@ -1181,6 +1184,7 @@ const wchar_t NXCORE_EXPORTABLE *GetAPStateAsText(AccessPointState state);
 
 EventProcessingPolicy NXCORE_EXPORTABLE *GetEventProcessingPolicy();
 uint32_t NXCORE_EXPORTABLE UpdateEventProcessingPolicyFromJson(json_t *request, uint32_t chainId, uint32_t userId, json_t **response);
+uint32_t NXCORE_EXPORTABLE MergeEventProcessingPolicyFromJson(json_t *request, uint32_t chainId, uint32_t userId, json_t **response);
 
 /**
  * Global variables

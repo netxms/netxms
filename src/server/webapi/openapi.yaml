@@ -18220,6 +18220,103 @@ paths:
         - BearerAuth: []
       tags:
         - Event Processing Policy
+    patch:
+      operationId: mergeEventProcessingPolicyChainRules
+      summary: Save chain rules, merging concurrent changes
+      description: |
+        Save changes made to the rules of a chain (including the main chain, ID 0) by a client that edits
+        its own copy of the chain. Unlike `PUT`, which replaces the rule list, changes are merged with
+        changes saved by other clients since the client read the chain.
+
+        The request carries the chain `version` the client's copy is based on and the complete rule list
+        in the client's order. A rule the client did not change is sent as its `guid` and `version` only;
+        a changed rule is sent in full with the `version` it had when it was read; a new rule is sent
+        without `version`. Rules deleted by the client are listed in `deletedRules`.
+
+        If the chain was not changed by anyone else, the client's list is saved as is. Otherwise:
+        * rules added by other clients are kept, and rules deleted by other clients stay deleted;
+        * a rule changed only by this client or only by another client gets the changed content;
+        * a rule changed by this client and changed or deleted by another client, or deleted by this
+          client and changed by another client, is a conflict: nothing is saved and the request is
+          rejected with status 409 and the list of conflicts;
+        * the order of rules on the server is kept and new rules are inserted after the rules preceding
+          them in the client's list. If `reordered` is set, rules known to the client are placed in the
+          client's order instead, and each rule added by another client stays after the rule preceding
+          it on the server.
+
+        A new rule with the GUID of a rule in another chain is a rule moved between chains, as for `PUT`.
+        If `baseVersion` is set for such rule and the rule has a different version in the other chain
+        (it was changed there by another client), that is reported as a conflict.
+
+        The response lists the rules now in the chain with their versions. If the returned chain
+        `version` is not the request `version` plus one, or the list differs from the list sent, changes
+        of other clients were merged and the chain should be read again.
+      parameters:
+        - name: chain-id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Chain ID (0 = main chain)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventProcessingPolicyMergeRequest'
+            example:
+              version: 7
+              rules:
+                - guid: 6aa45465-a977-4984-ab08-3c00bac217bb
+                  version: 1
+                - guid: a281a66e-dec9-4ddb-9d9e-0a3c6c6f4484
+                  version: 3
+                  comments: Changed rule
+                  events: [28]
+                  flags: 7944
+                - comments: New rule
+                  events: [29]
+                  flags: 7944
+              deletedRules:
+                - guid: 134b6152-7b33-4389-afba-5e55a7967538
+                  version: 2
+      responses:
+        '200':
+          description: Chain rules saved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventProcessingPolicyMergeResult'
+        '400':
+          description: Chain ID is not a number, rule data is invalid, or a rule is present in the list more than once
+        '401':
+          description: Unauthorized
+        '403':
+          description: User cannot edit this chain (global EPP right, or edit right from the chain access list, required; the main chain requires the global right), a rule calls a chain the user cannot read, or a rule is moved from a chain the user cannot edit
+        '404':
+          description: Chain not found
+        '409':
+          description: Changes are in conflict with changes made by another client; nothing was saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  currentVersion:
+                    type: integer
+                    description: Current chain version on the server
+                  conflicts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EventProcessingPolicyConflict'
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Event Processing Policy
   /v1/event-processing-policy/chains/{chain-id}/callers:
     get:
       operationId: getEventProcessingPolicyChainCallers
@@ -22825,6 +22922,101 @@ components:
         warnings:
           type: string
           description: Human-readable text describing any issues encountered while applying the rules (e.g. references to objects or chains that no longer exist). Present only if there were warnings.
+    EventProcessingPolicyMergeRequest:
+      type: object
+      description: Request body for saving the rules of one chain with merge of concurrent changes
+      required:
+        - version
+        - rules
+      properties:
+        version:
+          type: integer
+          description: Chain version the client's rule list is based on (as returned when the chain was read or last saved)
+        rules:
+          type: array
+          description: |
+            Complete rule list in the client's order. A rule that was not changed by the client is an
+            object with `guid` and `version` only (an object with any other property is treated as a
+            changed or new rule). A changed rule is sent in full with the `version` it had when it was
+            read. A new rule is sent without `version`.
+          items:
+            $ref: '#/components/schemas/EventProcessingPolicyRule'
+        deletedRules:
+          type: array
+          description: Rules deleted by the client
+          items:
+            type: object
+            required:
+              - guid
+              - version
+            properties:
+              guid:
+                type: string
+                format: uuid
+                description: Rule GUID
+              version:
+                type: integer
+                description: Version the rule had when it was read
+        reordered:
+          type: boolean
+          description: Set if the client changed the order of rules that were already in the chain. When changes of other clients are merged, the client's order then takes precedence over the order on the server.
+    EventProcessingPolicyMergeResult:
+      description: Result of a successful save of chain rules with merge
+      allOf:
+        - $ref: '#/components/schemas/EventProcessingPolicyUpdateResult'
+        - type: object
+          properties:
+            rules:
+              type: array
+              description: Rules now in the chain, in chain order, with their current versions
+              items:
+                type: object
+                properties:
+                  guid:
+                    type: string
+                    format: uuid
+                    description: Rule GUID
+                  version:
+                    type: integer
+                    description: Current rule version
+    EventProcessingPolicyConflict:
+      type: object
+      description: Change of a rule that cannot be merged with a change made by another client
+      properties:
+        type:
+          type: string
+          enum: [modify, delete]
+          description: |
+            `modify` - the rule was changed by this client and by another client (also reported for a
+            rule moved from another chain that was changed there). `delete` - the rule was changed by
+            one client and deleted by the other.
+        ruleGuid:
+          type: string
+          format: uuid
+          description: Rule GUID
+        serverRule:
+          type: object
+          nullable: true
+          description: The rule as it is on the server; null if the rule is deleted on the server
+          properties:
+            chainId:
+              type: integer
+              description: ID of the chain the rule is in (0 = main chain)
+            version:
+              type: integer
+              description: Current rule version
+            modifiedByGuid:
+              type: string
+              format: uuid
+              description: GUID of the user who made the last change
+            modifiedByName:
+              type: string
+              description: Name of the user who made the last change
+            modificationTime:
+              type: string
+              format: date-time
+              nullable: true
+              description: Time of the last change
     EventProcessingPolicyRule:
       type: object
       description: |
@@ -22836,6 +23028,17 @@ components:
           type: string
           format: uuid
           description: Rule GUID. A new random GUID is generated on input if omitted.
+        version:
+          type: integer
+          description: |
+            Rule version, incremented each time the rule is changed. Versions are kept in server memory
+            and start again from 1 after server restart. Ignored on input when chain rules are replaced
+            (`PUT`); when chain rules are saved with merge (`PATCH`) it is the version the client's copy
+            of the rule is based on, omitted for a new rule.
+        baseVersion:
+          type: integer
+          writeOnly: true
+          description: Only for a new rule that is being moved from another chain when chain rules are saved with merge (`PATCH`) - version the rule had in the chain it is moved from. Optional.
         ruleNumber:
           type: integer
           description: 1-based position of the rule in its chain (output only; ignored on input - array order is authoritative)

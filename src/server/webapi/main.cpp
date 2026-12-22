@@ -400,6 +400,7 @@ int H_EventProcessingPolicyChain(Context *context);
 int H_EventProcessingPolicyChainCallers(Context *context);
 int H_EventProcessingPolicyChainCreate(Context *context);
 int H_EventProcessingPolicyChainDelete(Context *context);
+int H_EventProcessingPolicyChainRulesMerge(Context *context);
 int H_EventProcessingPolicyChainRulesUpdate(Context *context);
 int H_EventProcessingPolicyChains(Context *context);
 int H_EventProcessingPolicyChainUpdate(Context *context);
@@ -725,6 +726,7 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/event-processing-policy/chains/:chain-id/rules")
       .PUT(H_EventProcessingPolicyChainRulesUpdate)
+      .PATCH(H_EventProcessingPolicyChainRulesMerge)
       .build();
    RouteBuilder("v1/event-processing-policy/rules/:rule-guid")
       .GET(H_EventProcessingPolicyRule)
