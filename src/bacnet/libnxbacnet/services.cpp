@@ -33,6 +33,11 @@
 #define OBJECT_INFO_BATCH_SIZE   16
 
 /**
+ * Maximum number of objects accepted when object list is read element by element
+ */
+#define MAX_OBJECT_COUNT         100000
+
+/**
  * Read property value enclosed in opening/closing tag with given number
  */
 static BACnetValue *ReadEnclosedValue(BACnetReader *reader, uint8_t tagNumber)
@@ -50,7 +55,21 @@ static BACnetValue *ReadEnclosedValue(BACnetReader *reader, uint8_t tagNumber)
 }
 
 /**
- * Read property with given timeout and number of retries
+ * Check that ReadProperty response is for requested property. Device responds to request for wildcard device instance with
+ * its real instance. Missing array index is accepted.
+ */
+static bool IsExpectedProperty(const BACnetObjectId& requestObject, uint32_t requestProperty, uint32_t requestIndex,
+      const BACnetObjectId& object, uint64_t property, bool hasIndex, uint64_t index)
+{
+   bool wildcard = (requestObject.type == BACNET_OBJECT_DEVICE) && (requestObject.instance == BACNET_WILDCARD_INSTANCE);
+   if (wildcard ? (object.type != BACNET_OBJECT_DEVICE) : !object.equals(requestObject))
+      return false;
+   return (property == requestProperty) && (!hasIndex || (index == requestIndex));
+}
+
+/**
+ * Read property with given timeout and number of retries. Response for another property (late response to an old request with
+ * the same invoke ID) is discarded and request is repeated; number of retries applies to such repeats as well.
  */
 BACnetResult BACnetClient::readProperty(const BACnetAddress& device, const BACnetObjectId& object, uint32_t property, uint32_t index, BACnetValue **value, uint32_t timeout, int retries)
 {
@@ -62,32 +81,41 @@ BACnetResult BACnetClient::readProperty(const BACnetAddress& device, const BACne
    if (index != BACNET_NO_INDEX)
       BACnetEncodeContextUnsigned(&request, 2, index);
 
-   ByteStream response(1024);
-   BACnetResult result = executeConfirmedRequest(device, SERVICE_CONFIRMED_READ_PROPERTY, request, &response, timeout, retries);
-   if (!result.isSuccess())
+   for(int attempt = 0; attempt <= retries; attempt++)
+   {
+      ByteStream response(1024);
+      BACnetResult result = executeConfirmedRequest(device, SERVICE_CONFIRMED_READ_PROPERTY, request, &response, timeout, retries);
+      if (!result.isSuccess())
+         return result;
+
+      BACnetReader reader(response.buffer(), response.size());
+      BACnetObjectId responseObject;
+      uint64_t responseProperty, responseIndex = BACNET_NO_INDEX;
+      if (!reader.readContextObjectId(0, &responseObject) || !reader.readContextUnsigned(1, &responseProperty))
+      {
+         nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("ReadProperty(%s): malformed response from %s"), object.toString().cstr(), device.toString().cstr());
+         return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
+      }
+      bool hasIndex = reader.isContextTag(2);
+      if (hasIndex && !reader.readContextUnsigned(2, &responseIndex))
+         return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
+
+      if (!IsExpectedProperty(object, property, index, responseObject, responseProperty, hasIndex, responseIndex))
+      {
+         nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("ReadProperty(%s): discarded response from %s for another property (%s)"), object.toString().cstr(),
+            device.toString().cstr(), responseObject.toString().cstr());
+         continue;
+      }
+
+      *value = ReadEnclosedValue(&reader, 3);
+      if (*value == nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("ReadProperty(%s): cannot decode property value from %s"), object.toString().cstr(), device.toString().cstr());
+         return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
+      }
       return result;
-
-   BACnetReader reader(response.buffer(), response.size());
-   BACnetObjectId responseObject;
-   uint64_t responseProperty;
-   if (!reader.readContextObjectId(0, &responseObject) || !reader.readContextUnsigned(1, &responseProperty))
-   {
-      nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("ReadProperty(%s): malformed response from %s"), object.toString().cstr(), device.toString().cstr());
-      return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
    }
-   if (reader.isContextTag(2))
-   {
-      uint64_t responseIndex;
-      reader.readContextUnsigned(2, &responseIndex);
-   }
-
-   *value = ReadEnclosedValue(&reader, 3);
-   if (*value == nullptr)
-   {
-      nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("ReadProperty(%s): cannot decode property value from %s"), object.toString().cstr(), device.toString().cstr());
-      return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
-   }
-   return result;
+   return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
 }
 
 /**
@@ -293,8 +321,14 @@ BACnetResult BACnetClient::readObjectList(const BACnetAddress& device, uint32_t 
       delete value;
       return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
    }
-   uint32_t count = static_cast<uint32_t>(value->getAsUInt64());
+   uint64_t reportedCount = value->getAsUInt64();
    delete value;
+   if (reportedCount > MAX_OBJECT_COUNT)
+   {
+      nxlog_debug_tag(DEBUG_TAG_BACNET, 5, _T("readObjectList(%s): invalid size of object list (") UINT64_FMT _T(")"), device.toString().cstr(), reportedCount);
+      return BACnetResult(BACnetStatus::MALFORMED_RESPONSE);
+   }
+   uint32_t count = static_cast<uint32_t>(reportedCount);
 
    for(uint32_t index = 1; index <= count; index += OBJECT_LIST_BATCH_SIZE)
    {
@@ -329,8 +363,7 @@ BACnetResult BACnetClient::identifyDevice(const BACnetAddress& device, uint32_t 
       StructArray<BACnetDeviceBinding> *devices = whoIs(device, 0, BACNET_WILDCARD_INSTANCE, timeout);
       for(int i = 0; i < devices->size(); i++)
       {
-         const BACnetAddress& a = devices->get(i)->address;
-         if (a.ip.equals(device.ip) && (a.port == device.port) && a.sameRemoteAddress(device.network, device.mac, device.macLength))
+         if (devices->get(i)->address.equals(device))
          {
             *instance = devices->get(i)->instance;
             result = BACnetResult(BACnetStatus::SUCCESS);
@@ -444,7 +477,7 @@ BACnetResult BACnetClient::readDeviceObjects(const BACnetAddress& address, uint3
    if (!result.isSuccess())
    {
       if ((result.status == BACnetStatus::TIMEOUT) && (instance != addressInstance))
-         invalidateBinding(instance);
+         invalidateBinding(address, instance);
       return result;
    }
 
@@ -527,7 +560,7 @@ BACnetResult BACnetClient::readDeviceInfo(const BACnetAddress& address, uint32_t
 
    BACnetResult result = readDeviceInfo(deviceAddress, instance, info);
    if ((result.status == BACnetStatus::TIMEOUT) && (instance != addressInstance))
-      invalidateBinding(instance);
+      invalidateBinding(address, instance);
    return result;
 }
 
@@ -556,6 +589,6 @@ BACnetResult BACnetClient::readPropertyReference(const BACnetAddress& address, u
 
    BACnetResult result = readProperty(deviceAddress, object, property, index, value);
    if ((result.status == BACnetStatus::TIMEOUT) && (device != deviceInstance))
-      invalidateBinding(device);
+      invalidateBinding(address, device);
    return result;
 }

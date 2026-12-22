@@ -437,7 +437,12 @@ static void TestNames()
 
 static SOCKET s_deviceSocket = INVALID_SOCKET;
 static bool s_deviceStop = false;
+static SOCKET s_secondDeviceSocket = INVALID_SOCKET;   // second device with the same instance; responds only to Who-Is
 static bool s_rejectWildcard = false;
+static bool s_iAmFromBoth = false;           // both devices respond to Who-Is sent to the first one
+static bool s_iAmFromSecondOnly = false;     // only second device responds to Who-Is sent to the first one
+static bool s_hugeObjectList = false;        // object list can be read only by element and has invalid size
+static int s_av9Requests = 0;
 static int s_av5Requests = 0;
 static int s_av6Requests = 0;
 static IntegerArray<int32_t> s_segmentAcks;
@@ -499,6 +504,52 @@ static void DeviceSendError(const struct sockaddr *peer, socklen_t peerLen, uint
    apdu.write(static_cast<BYTE>(0x91));
    apdu.write(errorCode);
    DeviceSend(peer, peerLen, apdu);
+}
+
+/**
+ * Send I-Am from given socket
+ */
+static void DeviceSendIAm(SOCKET s, const struct sockaddr *peer, socklen_t peerLen)
+{
+   static const BYTE header[] = { 0x81, 0x0A, 0x00, 0x14, 0x01, 0x00, 0x10, 0x00 };
+   static const BYTE tail[] = { 0x22, 0x05, 0xC4, 0x91, 0x00, 0x21, 0x07 };
+   ByteStream msg;
+   msg.write(header, sizeof(header));
+   BACnetValue *v = BACnetValue::createObjectId(BACnetObjectId(BACNET_OBJECT_DEVICE, FAKE_DEVICE_INSTANCE));
+   v->encode(&msg);
+   delete v;
+   msg.write(tail, sizeof(tail));
+   sendto(s, reinterpret_cast<const char*>(msg.buffer()), static_cast<int>(msg.size()), 0, peer, peerLen);
+}
+
+/**
+ * Send segments of response that never completes until client aborts the request (or for given time if it does not):
+ * the same first segment repeatedly, or segments with correct sequence numbers and without data.
+ */
+static void DeviceSendEndlessSegments(const struct sockaddr *peer, socklen_t peerLen, uint8_t invokeId, bool repeatFirst, uint32_t maxTime)
+{
+   int64_t startTime = GetMonotonicClockTime();
+   for(uint8_t sequence = 0; GetMonotonicClockTime() - startTime < maxTime; sequence++)
+   {
+      ByteStream apdu;
+      apdu.write(static_cast<BYTE>(0x3C));
+      apdu.write(invokeId);
+      apdu.write(repeatFirst ? static_cast<BYTE>(0) : sequence);
+      apdu.write(static_cast<BYTE>(1));   // proposed window size
+      apdu.write(static_cast<BYTE>(12));  // ReadProperty
+      DeviceSend(peer, peerLen, apdu);
+
+      int64_t next = GetMonotonicClockTime() + 50;
+      while(GetMonotonicClockTime() < next)
+      {
+         if (!SocketCanRead(s_deviceSocket, 10))
+            continue;
+         BYTE buffer[1500];
+         int bytes = recv(s_deviceSocket, reinterpret_cast<char*>(buffer), sizeof(buffer), 0);
+         if ((bytes >= 9) && ((buffer[6] & 0xF0) == 0x70))
+            return;   // Abort
+      }
+   }
 }
 
 /**
@@ -574,6 +625,19 @@ static void DeviceReadProperty(const struct sockaddr *peer, socklen_t peerLen, u
    {
       if (property == BACNET_PROP_OBJECT_IDENTIFIER)
          value = BACnetValue::createObjectId(object);
+      else if ((property == BACNET_PROP_OBJECT_LIST) && s_hugeObjectList)
+      {
+         if ((size < 9) || (data[7] != 0x29) || (data[8] != 0))
+         {
+            ByteStream apdu;
+            apdu.write(static_cast<BYTE>(0x71));
+            apdu.write(invokeId);
+            apdu.write(static_cast<BYTE>(4));   // segmentation-not-supported
+            DeviceSend(peer, peerLen, apdu);
+            return;
+         }
+         value = BACnetValue::createUnsigned(0xFFFFFFF8);
+      }
       else if (property == BACNET_PROP_OBJECT_LIST)
       {
          DeviceSendObjectList(peer, peerLen, invokeId);
@@ -604,6 +668,41 @@ static void DeviceReadProperty(const struct sockaddr *peer, socklen_t peerLen, u
    {
       s_av6Requests++;
       return;  // never answered
+   }
+   else if ((object.type == BACNET_OBJECT_ANALOG_VALUE) && ((object.instance == 7) || (object.instance == 8)))
+   {
+      DeviceSendEndlessSegments(peer, peerLen, invokeId, object.instance == 7, 6000);
+      return;
+   }
+   else if ((object.type == BACNET_OBJECT_ANALOG_VALUE) && (object.instance == 9))
+   {
+      if (s_av9Requests++ == 0)
+         object.instance = 1;    // first response is for another object
+      value = BACnetValue::createUnsigned(object.instance);
+   }
+   else if ((object.type == BACNET_OBJECT_ANALOG_VALUE) && (object.instance == 10))
+   {
+      // Response in Forwarded-NPDU sent by second device with address of the first one inside
+      SockAddrBuffer sa;
+      socklen_t len = sizeof(sa);
+      getsockname(s_deviceSocket, &sa.sa, &len);
+      static const BYTE header[] = { 0x81, 0x04, 0x00, 0x1A, 0x7F, 0x00, 0x00, 0x01 };
+      ByteStream msg;
+      msg.write(header, sizeof(header));
+      msg.writeB(static_cast<uint16_t>(ntohs(sa.sa4.sin_port)));
+      msg.write(static_cast<BYTE>(0x01));
+      msg.write(static_cast<BYTE>(0x00));
+      msg.write(static_cast<BYTE>(0x30));
+      msg.write(invokeId);
+      msg.write(static_cast<BYTE>(12));
+      EncodeContextObjectId(&msg, 0, object.type, object.instance);
+      EncodeContext(&msg, 1, property);
+      msg.write(static_cast<BYTE>(0x3E));
+      msg.write(static_cast<BYTE>(0x21));
+      msg.write(static_cast<BYTE>(10));
+      msg.write(static_cast<BYTE>(0x3F));
+      sendto(s_secondDeviceSocket, reinterpret_cast<const char*>(msg.buffer()), static_cast<int>(msg.size()), 0, peer, peerLen);
+      return;
    }
 
    if (value == nullptr)
@@ -774,7 +873,15 @@ static void FakeDeviceThread()
    BYTE buffer[1500];
    while(!s_deviceStop)
    {
-      if (!SocketCanRead(s_deviceSocket, 100))
+      if (SocketCanRead(s_secondDeviceSocket, 0))
+      {
+         SockAddrBuffer peer;
+         socklen_t peerLen = sizeof(peer);
+         if (recvfrom(s_secondDeviceSocket, reinterpret_cast<char*>(buffer), sizeof(buffer), 0, &peer.sa, &peerLen) > 0)
+            DeviceSendIAm(s_secondDeviceSocket, &peer.sa, peerLen);
+      }
+
+      if (!SocketCanRead(s_deviceSocket, 50))
          continue;
 
       SockAddrBuffer peer;
@@ -798,15 +905,10 @@ static void FakeDeviceThread()
       if (((apdu[0] & 0xF0) == 0x10) && (apdu[1] == 8))
       {
          // Who-Is - respond with I-Am
-         ByteStream response;
-         response.write(static_cast<BYTE>(0x10));
-         response.write(static_cast<BYTE>(0x00));
-         BACnetValue *v = BACnetValue::createObjectId(BACnetObjectId(BACNET_OBJECT_DEVICE, FAKE_DEVICE_INSTANCE));
-         v->encode(&response);
-         delete v;
-         static const BYTE tail[] = { 0x22, 0x05, 0xC4, 0x91, 0x00, 0x21, 0x07 };
-         response.write(tail, sizeof(tail));
-         DeviceSend(&peer.sa, peerLen, response);
+         if (s_iAmFromBoth || s_iAmFromSecondOnly)
+            DeviceSendIAm(s_secondDeviceSocket, &peer.sa, peerLen);
+         if (!s_iAmFromSecondOnly)
+            DeviceSendIAm(s_deviceSocket, &peer.sa, peerLen);
       }
       else if (((apdu[0] & 0xF0) == 0x00) && (apduSize >= 4))
       {
@@ -834,6 +936,13 @@ static void TestClient()
    socklen_t len = sizeof(sa);
    AssertTrue(getsockname(s_deviceSocket, &sa.sa, &len) == 0);
    uint16_t devicePort = ntohs(sa.sa4.sin_port);
+   s_secondDeviceSocket = CreateSocket(AF_INET, SOCK_DGRAM, 0);
+   AssertTrue(s_secondDeviceSocket != INVALID_SOCKET);
+   sa.sa4.sin_port = 0;
+   AssertTrue(bind(s_secondDeviceSocket, &sa.sa, sizeof(struct sockaddr_in)) == 0);
+   len = sizeof(sa);
+   AssertTrue(getsockname(s_secondDeviceSocket, &sa.sa, &len) == 0);
+   uint16_t secondDevicePort = ntohs(sa.sa4.sin_port);
    THREAD deviceThread = ThreadCreateEx(FakeDeviceThread);
 
    BACnetClient client;
@@ -842,6 +951,7 @@ static void TestClient()
    AssertTrue(client.start(InetAddress::LOOPBACK, 0));
    AssertTrue(client.getLocalPort() != 0);
    BACnetAddress device(InetAddress::LOOPBACK, devicePort);
+   BACnetAddress secondDevice(InetAddress::LOOPBACK, secondDevicePort);
    EndTest();
 
    StartTest(_T("Client - identify device"));
@@ -892,6 +1002,36 @@ static void TestClient()
    AssertTrue(elapsed >= 550);
    EndTest();
 
+   StartTest(_T("Client - response for another object"));
+   result = client.readProperty(device, BACnetObjectId(BACNET_OBJECT_ANALOG_VALUE, 9), BACNET_PROP_PRESENT_VALUE, BACNET_NO_INDEX, &value);
+   AssertTrue(result.isSuccess());
+   AssertEquals(value->toString().cstr(), _T("9"));
+   AssertEquals(s_av9Requests, 2);
+   delete value;
+   EndTest();
+
+   StartTest(_T("Client - forwarded response to confirmed request"));
+   result = client.readProperty(device, BACnetObjectId(BACNET_OBJECT_ANALOG_VALUE, 10), BACNET_PROP_PRESENT_VALUE, BACNET_NO_INDEX, &value);
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::TIMEOUT));
+   AssertNull(value);
+   EndTest();
+
+   StartTest(_T("Client - repeated first segment"));
+   startTime = GetMonotonicClockTime();
+   result = client.readProperty(device, BACnetObjectId(BACNET_OBJECT_ANALOG_VALUE, 7), BACNET_PROP_PRESENT_VALUE, BACNET_NO_INDEX, &value);
+   elapsed = GetMonotonicClockTime() - startTime;
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::TIMEOUT));
+   AssertTrue(elapsed < 2000);
+   EndTest();
+
+   StartTest(_T("Client - endless segmented response"));
+   startTime = GetMonotonicClockTime();
+   result = client.readProperty(device, BACnetObjectId(BACNET_OBJECT_ANALOG_VALUE, 8), BACNET_PROP_PRESENT_VALUE, BACNET_NO_INDEX, &value);
+   elapsed = GetMonotonicClockTime() - startTime;
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::TIMEOUT));
+   AssertTrue((elapsed >= 2900) && (elapsed < 5000));
+   EndTest();
+
    StartTest(_T("Client - segmented response"));
    StructArray<BACnetObjectId> objects;
    result = client.readObjectList(device, FAKE_DEVICE_INSTANCE, &objects);
@@ -903,6 +1043,15 @@ static void TestClient()
    AssertEquals(s_segmentAcks.size(), 2);
    AssertEquals(s_segmentAcks.get(0), 1);
    AssertEquals(s_segmentAcks.get(1), 3);
+   EndTest();
+
+   StartTest(_T("Client - invalid size of object list"));
+   s_hugeObjectList = true;
+   objects.clear();
+   result = client.readObjectList(device, FAKE_DEVICE_INSTANCE, &objects);
+   s_hugeObjectList = false;
+   AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::MALFORMED_RESPONSE));
+   AssertEquals(objects.size(), 0);
    EndTest();
 
    StartTest(_T("Client - ReadPropertyMultiple"));
@@ -975,13 +1124,38 @@ static void TestClient()
    AssertEquals(devices->size(), 0);
    delete devices;
 
+   // Devices with the same instance and different addresses
+   s_iAmFromBoth = true;
+   devices = client.whoIs(device, 0, BACNET_WILDCARD_INSTANCE, 300);
+   s_iAmFromBoth = false;
+   AssertEquals(devices->size(), 2);
+   AssertFalse(devices->get(0)->address.equals(devices->get(1)->address));
+   delete devices;
+   EndTest();
+
+   StartTest(_T("Client - device address resolution"));
    BACnetDeviceBinding binding;
-   AssertTrue(client.getCachedBinding(FAKE_DEVICE_INSTANCE, &binding));
-   client.invalidateBinding(FAKE_DEVICE_INSTANCE);
-   AssertFalse(client.getCachedBinding(FAKE_DEVICE_INSTANCE, &binding));
+   AssertFalse(client.getCachedBinding(device, FAKE_DEVICE_INSTANCE, &binding));   // I-Am received by Who-Is above is not cached
+   AssertFalse(client.resolveDevice(4321, device, 300, &binding));
+
+   // I-Am from address other than the one the device is resolved through
+   s_iAmFromSecondOnly = true;
+   AssertFalse(client.resolveDevice(FAKE_DEVICE_INSTANCE, device, 300, &binding));
+   s_iAmFromSecondOnly = false;
+   AssertFalse(client.getCachedBinding(device, FAKE_DEVICE_INSTANCE, &binding));
+
+   // The same instance resolved through different addresses
    AssertTrue(client.resolveDevice(FAKE_DEVICE_INSTANCE, device, 1000, &binding));
    AssertEquals(binding.instance, static_cast<uint32_t>(FAKE_DEVICE_INSTANCE));
-   AssertFalse(client.resolveDevice(4321, device, 300, &binding));
+   AssertTrue(binding.address.equals(device));
+   AssertTrue(client.resolveDevice(FAKE_DEVICE_INSTANCE, secondDevice, 1000, &binding));
+   AssertTrue(binding.address.equals(secondDevice));
+   AssertTrue(client.getCachedBinding(device, FAKE_DEVICE_INSTANCE, &binding));
+   AssertTrue(binding.address.equals(device));
+
+   client.invalidateBinding(device, FAKE_DEVICE_INSTANCE);
+   AssertFalse(client.getCachedBinding(device, FAKE_DEVICE_INSTANCE, &binding));
+   AssertTrue(client.getCachedBinding(secondDevice, FAKE_DEVICE_INSTANCE, &binding));
    EndTest();
 
    StartTest(_T("Client - range scan"));
@@ -1013,13 +1187,13 @@ static void TestClient()
 
    StartTest(_T("Client - device located behind address"));
    // Device instance at address is unknown, so device is located by global Who-Is sent to that address
-   client.invalidateBinding(FAKE_DEVICE_INSTANCE);
+   client.invalidateBinding(device, FAKE_DEVICE_INSTANCE);
    result = client.readPropertyReference(device, BACNET_WILDCARD_INSTANCE, _T("1234:AI:2"), &value);
    AssertTrue(result.isSuccess());
    AssertEquals(value->toString().cstr(), _T("23.5"));
    delete value;
-   AssertTrue(client.getCachedBinding(FAKE_DEVICE_INSTANCE, &binding));
-   client.invalidateBinding(FAKE_DEVICE_INSTANCE);
+   AssertTrue(client.getCachedBinding(device, FAKE_DEVICE_INSTANCE, &binding));
+   client.invalidateBinding(device, FAKE_DEVICE_INSTANCE);
    BACnetDeviceInfo routedInfo;
    result = client.readDeviceInfo(device, BACNET_WILDCARD_INSTANCE, FAKE_DEVICE_INSTANCE, &routedInfo);
    AssertTrue(result.isSuccess());
@@ -1053,6 +1227,7 @@ static void TestClient()
    s_deviceStop = true;
    ThreadJoin(deviceThread);
    closesocket(s_deviceSocket);
+   closesocket(s_secondDeviceSocket);
 }
 
 /**

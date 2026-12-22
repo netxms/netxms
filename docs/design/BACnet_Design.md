@@ -48,7 +48,8 @@ checks; no casts into the wire buffer.
 **Framing.**
 
 - BVLC: Original-Unicast-NPDU, Original-Broadcast-NPDU, Forwarded-NPDU (decode),
-  BVLC-Result (decode).
+  BVLC-Result (decode). Responses to confirmed requests are not accepted from Forwarded-NPDU: only
+  broadcasts are forwarded, and the original source address in the message is not verified.
 - NPDU: version, control, DNET/DLEN/DADR for routed destinations, SNET/SLEN/SADR in responses,
   hop count.
 - APDU: Confirmed-Request, Unconfirmed-Request (Who-Is, I-Am), Simple-ACK, Complex-ACK, Error,
@@ -61,9 +62,14 @@ checks; no casts into the wire buffer.
   timeout or retry limit (defaults: APDU timeout 3 s, 3 retries). Many pollers can use one socket
   concurrently.
 - Segmented responses are reassembled (we advertise max APDU 1476 and segmented-receive support) and
-  acknowledged with Segment-ACK.
-- Address binding cache: device instance → IP address, port, DNET, DADR, max APDU, segmentation
-  support, filled from I-Am.
+  acknowledged with Segment-ACK. Reception is aborted if the next expected segment does not arrive
+  within the request timeout or the complete response does not arrive within 10 timeouts.
+- ReadProperty response for another object, property, or array index (late response to an old request
+  with the same invoke ID) is discarded and the request is repeated.
+- Address binding cache: (address the device is resolved through, device instance) → IP address, port,
+  DNET, DADR, max APDU, segmentation support. Device instance alone is not a key: devices in separate
+  internetworks can have the same one. Filled only by `resolveDevice` from I-Am that came from the
+  address the Who-Is was sent to; unsolicited I-Am messages are ignored.
 - ReadPropertyMultiple is not sized in advance: when the device answers with Abort (buffer-overflow,
   segmentation-not-supported, apdu-too-long) or Reject (buffer-overflow), the batch is split in
   half recursively down to single ReadProperty requests; when the device rejects the service
@@ -75,10 +81,10 @@ checks; no casts into the wire buffer.
 
 | Operation | Notes |
 |-----------|-------|
-| `whoIs(lowLimit, highLimit, target)` | Target is a broadcast address, a unicast address, or a router address with DNET |
+| `whoIs(lowLimit, highLimit, target)` | Target is a broadcast address, a unicast address, or a router address with DNET. Devices with the same instance at different addresses are all reported |
 | `readProperty(device, object, property, index)` | Returns decoded value or BACnet error class/code |
 | `readPropertyMultiple(device, requests)` | Result and value per request element; splitting and ReadProperty fallback as above |
-| `readObjectList(device)` | Whole array; on Abort (segmentation not supported / buffer overflow) falls back to element-by-element reading |
+| `readObjectList(device)` | Whole array; on Abort (segmentation not supported / buffer overflow) falls back to element-by-element reading (up to 100000 objects) |
 | `identifyDevice(device)` | Device instance by wildcard read, unicast Who-Is if the wildcard is rejected |
 | `readDeviceInfo(device)` | vendor-name, vendor-identifier, model-name, firmware-revision, application-software-version, serial-number, object-name, location, description, system-status, protocol version/revision, max APDU, segmentation |
 

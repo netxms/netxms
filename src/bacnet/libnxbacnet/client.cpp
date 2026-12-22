@@ -23,6 +23,16 @@
 #include "libnxbacnet.h"
 
 /**
+ * Time limit for reception of complete segmented response, as multiple of request timeout
+ */
+#define SEGMENTED_RESPONSE_TIMEOUT_FACTOR 10
+
+/**
+ * Maximum number of devices reported by one Who-Is or range scan
+ */
+#define MAX_COLLECTED_DEVICES 65536
+
+/**
  * Pending confirmed request
  */
 struct BACnetTransaction
@@ -39,7 +49,8 @@ struct BACnetTransaction
    uint8_t nextSequence;
    uint8_t windowSize;
    uint8_t windowStart;
-   int64_t lastActivity;
+   int64_t receptionStart; // Time when first segment was received
+   int64_t lastActivity;   // Time when last expected segment was received
 
    BACnetTransaction(const BACnetAddress& _peer, uint8_t _service) : peer(_peer), completed(false), data(256)
    {
@@ -52,6 +63,7 @@ struct BACnetTransaction
       nextSequence = 0;
       windowSize = 1;
       windowStart = 0;
+      receptionStart = 0;
       lastActivity = 0;
    }
 };
@@ -65,13 +77,34 @@ struct BACnetIAmCollector
    uint32_t highLimit;
    StructArray<BACnetDeviceBinding> *results;
    Condition *found;
+   const BACnetAddress *source;  // If set, only messages from this address or from devices behind it are accepted
 
-   BACnetIAmCollector(uint32_t _lowLimit, uint32_t _highLimit, Condition *_found)
+   BACnetIAmCollector(uint32_t _lowLimit, uint32_t _highLimit, Condition *_found, const BACnetAddress *_source)
    {
       lowLimit = _lowLimit;
       highLimit = _highLimit;
       results = new StructArray<BACnetDeviceBinding>(0, 16);
       found = _found;
+      source = _source;
+   }
+
+   /**
+    * Check if I-Am message should be added to results. Device at loopback address can respond from any local address, so
+    * only port is checked in that case. Devices with same instance at different addresses are reported separately.
+    */
+   bool accept(const BACnetDeviceBinding& binding) const
+   {
+      if ((binding.instance < lowLimit) || (binding.instance > highLimit) || (results->size() >= MAX_COLLECTED_DEVICES))
+         return false;
+      if ((source != nullptr) && ((source->port != binding.address.port) || (!source->ip.isLoopback() && !source->ip.equals(binding.address.ip))))
+         return false;
+      for(int i = 0; i < results->size(); i++)
+      {
+         const BACnetDeviceBinding *curr = results->get(i);
+         if ((curr->instance == binding.instance) && curr->address.equals(binding.address))
+            return false;
+      }
+      return true;
    }
 };
 
@@ -211,6 +244,7 @@ void BACnetClient::processPDU(const BYTE *pdu, size_t size, const InetAddress& s
    }
 
    BACnetAddress source(sourceIp, sourcePort);
+   bool forwarded = false;
    BACnetReader reader(pdu, size);
    reader.skip(BVLC_HEADER_SIZE);
    switch(pdu[1])
@@ -226,6 +260,7 @@ void BACnetClient::processPDU(const BYTE *pdu, size_t size, const InetAddress& s
             return;
          source.ip = InetAddress(static_cast<uint32_t>(ip));
          source.port = static_cast<uint16_t>(port);
+         forwarded = true;
          break;
       }
       case BVLC_RESULT:
@@ -290,7 +325,11 @@ void BACnetClient::processPDU(const BYTE *pdu, size_t size, const InetAddress& s
       case PDU_TYPE_ERROR:
       case PDU_TYPE_REJECT:
       case PDU_TYPE_ABORT:
-         processConfirmedResponse(apdu, apduSize, source);
+         // Only broadcasts are forwarded, and source address in forwarded message is not verified
+         if (!forwarded)
+            processConfirmedResponse(apdu, apduSize, source);
+         else
+            nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("Ignored forwarded response to confirmed request from %s"), sourceIp.toString(ipText));
          break;
       default:
          nxlog_debug_tag(DEBUG_TAG_BACNET, 7, _T("Ignored APDU type 0x%02X from %s"), apdu[0] >> 4, source.toString().cstr());
@@ -299,7 +338,8 @@ void BACnetClient::processPDU(const BYTE *pdu, size_t size, const InetAddress& s
 }
 
 /**
- * Process unconfirmed request. Only I-Am is processed; this client does not act as a device.
+ * Process unconfirmed request. Only I-Am is processed; this client does not act as a device. I-Am that no one waits
+ * for is ignored.
  */
 void BACnetClient::processUnconfirmedRequest(const BYTE *apdu, size_t size, const BACnetAddress& source)
 {
@@ -325,25 +365,12 @@ void BACnetClient::processUnconfirmedRequest(const BYTE *apdu, size_t size, cons
    binding.segmentation = static_cast<uint8_t>(segmentation);
    binding.vendorId = static_cast<uint16_t>(vendorId);
    nxlog_debug_tag(DEBUG_TAG_BACNET, 7, _T("I-Am from device %u at %s"), binding.instance, source.toString().cstr());
-   addBinding(binding);
 
    LockGuard lockGuard(m_mutex);
    for(int i = 0; i < m_collectors.size(); i++)
    {
       BACnetIAmCollector *collector = m_collectors.get(i);
-      if ((binding.instance < collector->lowLimit) || (binding.instance > collector->highLimit))
-         continue;
-
-      bool duplicate = false;
-      for(int j = 0; j < collector->results->size(); j++)
-      {
-         if (collector->results->get(j)->instance == binding.instance)
-         {
-            duplicate = true;
-            break;
-         }
-      }
-      if (!duplicate)
+      if (collector->accept(binding))
       {
          collector->results->add(&binding);
          if (collector->found != nullptr)
@@ -446,12 +473,14 @@ void BACnetClient::processSegment(BACnetTransaction *t, const BYTE *apdu, size_t
       return;
    }
 
-   t->lastActivity = GetMonotonicClockTime();
+   int64_t now = GetMonotonicClockTime();
    if (!t->segmented)
    {
       if (sequence != 0)
          return;  // Wait for first segment
       t->segmented = true;
+      t->receptionStart = now;
+      t->lastActivity = now;
       t->nextSequence = 0;
       t->windowStart = 0;
       t->windowSize = std::max(static_cast<uint8_t>(1), std::min(proposedWindow, static_cast<uint8_t>(127)));
@@ -460,6 +489,7 @@ void BACnetClient::processSegment(BACnetTransaction *t, const BYTE *apdu, size_t
 
    if (sequence == t->nextSequence)
    {
+      t->lastActivity = now;
       if (t->data.size() + size - 5 > MAX_REASSEMBLED_SIZE)
       {
          nxlog_debug_tag(DEBUG_TAG_BACNET, 5, _T("Segmented response from %s exceeds size limit"), source.toString().cstr());
@@ -547,7 +577,9 @@ void BACnetClient::sendAbort(const BACnetAddress& destination, uint8_t invokeId,
 
 /**
  * Execute confirmed request and wait for response. Request is retransmitted given number of times if there is no
- * response within timeout. On success response contains service data of Complex-ACK (empty for Simple-ACK).
+ * response within timeout. Reception of segmented response is aborted if next segment does not arrive within timeout or
+ * complete response does not arrive within SEGMENTED_RESPONSE_TIMEOUT_FACTOR timeouts. On success response contains
+ * service data of Complex-ACK (empty for Simple-ACK).
  */
 BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destination, uint8_t service, const ByteStream& request, ByteStream *response, uint32_t timeout, int retries)
 {
@@ -611,7 +643,9 @@ BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destinat
       m_mutex.lock();
       done = t->done;
       bool segmented = t->segmented;
-      bool receiving = segmented && (GetMonotonicClockTime() - t->lastActivity < static_cast<int64_t>(timeout));
+      int64_t now = GetMonotonicClockTime();
+      bool receiving = segmented && (now - t->lastActivity < static_cast<int64_t>(timeout)) &&
+            (now - t->receptionStart < static_cast<int64_t>(timeout) * SEGMENTED_RESPONSE_TIMEOUT_FACTOR);
       m_mutex.unlock();
 
       if (done)
@@ -620,7 +654,7 @@ BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destinat
          continue;   // Segments are still arriving
       if (segmented)
       {
-         nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("Timeout waiting for next segment from %s"), destination.toString().cstr());
+         nxlog_debug_tag(DEBUG_TAG_BACNET, 6, _T("Timeout receiving segmented response from %s"), destination.toString().cstr());
          sendAbort(destination, t->invokeId, 10);   // tsm-timeout
          break;
       }
@@ -675,21 +709,21 @@ BACnetResult BACnetClient::executeConfirmedRequest(const BACnetAddress& destinat
 }
 
 /**
- * Add or replace device binding in cache
+ * Create key for binding cache. Device instance is unique only within one BACnet internetwork, so the same instance
+ * resolved through different addresses can be different devices.
  */
-void BACnetClient::addBinding(const BACnetDeviceBinding& binding)
+static inline std::pair<uint64_t, uint32_t> BindingKey(const BACnetAddress& target, uint32_t instance)
 {
-   LockGuard lockGuard(m_mutex);
-   m_bindings[binding.instance] = binding;
+   return std::pair<uint64_t, uint32_t>((static_cast<uint64_t>(target.ip.getAddressV4()) << 16) | target.port, instance);
 }
 
 /**
- * Get cached binding for device instance
+ * Get cached binding for device instance resolved through given address
  */
-bool BACnetClient::getCachedBinding(uint32_t instance, BACnetDeviceBinding *binding)
+bool BACnetClient::getCachedBinding(const BACnetAddress& target, uint32_t instance, BACnetDeviceBinding *binding)
 {
    LockGuard lockGuard(m_mutex);
-   auto it = m_bindings.find(instance);
+   auto it = m_bindings.find(BindingKey(target, instance));
    if (it == m_bindings.end())
       return false;
    *binding = it->second;
@@ -697,12 +731,12 @@ bool BACnetClient::getCachedBinding(uint32_t instance, BACnetDeviceBinding *bind
 }
 
 /**
- * Remove binding from cache
+ * Remove binding of device instance resolved through given address from cache
  */
-void BACnetClient::invalidateBinding(uint32_t instance)
+void BACnetClient::invalidateBinding(const BACnetAddress& target, uint32_t instance)
 {
    LockGuard lockGuard(m_mutex);
-   m_bindings.erase(instance);
+   m_bindings.erase(BindingKey(target, instance));
 }
 
 /**
@@ -711,7 +745,7 @@ void BACnetClient::invalidateBinding(uint32_t instance)
  */
 StructArray<BACnetDeviceBinding> *BACnetClient::whoIs(const BACnetAddress& target, uint32_t lowLimit, uint32_t highLimit, uint32_t waitTime)
 {
-   auto collector = new BACnetIAmCollector(lowLimit, highLimit, nullptr);
+   auto collector = new BACnetIAmCollector(lowLimit, highLimit, nullptr, nullptr);
    m_mutex.lock();
    m_collectors.add(collector);
    m_mutex.unlock();
@@ -748,7 +782,7 @@ StructArray<BACnetDeviceBinding> *BACnetClient::scanRange(const InetAddress& fro
    if ((from.getFamily() != AF_INET) || (to.getFamily() != AF_INET) || (from.getAddressV4() > to.getAddressV4()))
       return devices;
 
-   auto collector = new BACnetIAmCollector(0, BACNET_WILDCARD_INSTANCE, nullptr);
+   auto collector = new BACnetIAmCollector(0, BACNET_WILDCARD_INSTANCE, nullptr, nullptr);
    m_mutex.lock();
    m_collectors.add(collector);
    m_mutex.unlock();
@@ -785,16 +819,18 @@ StructArray<BACnetDeviceBinding> *BACnetClient::scanRange(const InetAddress& fro
 }
 
 /**
- * Resolve device address by instance. Uses cached binding if available, otherwise sends Who-Is
- * for that instance to given target and waits for I-Am.
+ * Resolve address of device with given instance located at given target or behind it. Uses cached binding if available,
+ * otherwise sends Who-Is for that instance to the target and waits for I-Am from the target (from any address if the
+ * target is broadcast address). Result is cached. This is the only place where bindings are added to the cache, so
+ * unsolicited I-Am messages cannot change addresses of devices.
  */
 bool BACnetClient::resolveDevice(uint32_t instance, const BACnetAddress& target, uint32_t timeout, BACnetDeviceBinding *binding)
 {
-   if (getCachedBinding(instance, binding))
+   if (getCachedBinding(target, instance, binding))
       return true;
 
    Condition found(false);
-   auto collector = new BACnetIAmCollector(instance, instance, &found);
+   auto collector = new BACnetIAmCollector(instance, instance, &found, target.ipBroadcast ? nullptr : &target);
    m_mutex.lock();
    m_collectors.add(collector);
    m_mutex.unlock();
@@ -812,7 +848,10 @@ bool BACnetClient::resolveDevice(uint32_t instance, const BACnetAddress& target,
    m_collectors.remove(collector);
    bool success = !collector->results->isEmpty();
    if (success)
+   {
       *binding = *collector->results->get(0);
+      m_bindings[BindingKey(target, instance)] = *binding;
+   }
    m_mutex.unlock();
 
    delete collector->results;

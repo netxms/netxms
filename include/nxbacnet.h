@@ -334,6 +334,11 @@ public:
       return (network == _network) && (macLength == _macLength) && !memcmp(mac, _mac, _macLength);
    }
 
+   bool equals(const BACnetAddress& other) const
+   {
+      return ip.equals(other.ip) && (port == other.port) && sameRemoteAddress(other.network, other.mac, other.macLength);
+   }
+
    String toString() const;
 };
 
@@ -533,7 +538,7 @@ private:
    Mutex m_mutex;
    ObjectArray<BACnetTransaction> m_transactions;
    ObjectArray<BACnetIAmCollector> m_collectors;
-   std::map<uint32_t, BACnetDeviceBinding> m_bindings;
+   std::map<std::pair<uint64_t, uint32_t>, BACnetDeviceBinding> m_bindings;   // key is address the device was resolved through and device instance
    uint8_t m_nextInvokeId;
    uint32_t m_timeout;
    int m_retries;
@@ -546,7 +551,6 @@ private:
    bool sendPDU(const BACnetAddress& destination, const ByteStream& npdu);
    void sendSegmentAck(const BACnetAddress& destination, uint8_t invokeId, uint8_t sequenceNumber, uint8_t windowSize, bool negative);
    void sendAbort(const BACnetAddress& destination, uint8_t invokeId, uint8_t reason);
-   void addBinding(const BACnetDeviceBinding& binding);
 
    BACnetResult executeConfirmedRequest(const BACnetAddress& destination, uint8_t service, const ByteStream& request, ByteStream *response, uint32_t timeout, int retries);
    BACnetResult readProperty(const BACnetAddress& device, const BACnetObjectId& object, uint32_t property, uint32_t index, BACnetValue **value, uint32_t timeout, int retries);
@@ -583,8 +587,8 @@ public:
    StructArray<BACnetDeviceBinding> *whoIs(const BACnetAddress& target, uint32_t lowLimit, uint32_t highLimit, uint32_t waitTime);
    StructArray<BACnetDeviceBinding> *scanRange(const InetAddress& from, const InetAddress& to, uint16_t port, uint32_t waitTime);
    bool resolveDevice(uint32_t instance, const BACnetAddress& target, uint32_t timeout, BACnetDeviceBinding *binding);
-   bool getCachedBinding(uint32_t instance, BACnetDeviceBinding *binding);
-   void invalidateBinding(uint32_t instance);
+   bool getCachedBinding(const BACnetAddress& target, uint32_t instance, BACnetDeviceBinding *binding);
+   void invalidateBinding(const BACnetAddress& target, uint32_t instance);
 };
 
 /**
