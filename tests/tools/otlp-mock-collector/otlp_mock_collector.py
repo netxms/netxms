@@ -72,21 +72,22 @@ stats = {"requests": 0, "data_points": 0, "errors": 0}
 stats_lock = threading.Lock()
 
 
+def any_value_to_python(v):
+    if v.HasField("string_value"):
+        return v.string_value
+    if v.HasField("int_value"):
+        return v.int_value
+    if v.HasField("double_value"):
+        return v.double_value
+    if v.HasField("bool_value"):
+        return v.bool_value
+    if v.HasField("array_value"):
+        return [any_value_to_python(e) for e in v.array_value.values]
+    return None
+
+
 def attrs_to_dict(kv_list):
-    out = {}
-    for kv in kv_list:
-        v = kv.value
-        if v.HasField("string_value"):
-            out[kv.key] = v.string_value
-        elif v.HasField("int_value"):
-            out[kv.key] = v.int_value
-        elif v.HasField("double_value"):
-            out[kv.key] = v.double_value
-        elif v.HasField("bool_value"):
-            out[kv.key] = v.bool_value
-        else:
-            out[kv.key] = None
-    return out
+    return {kv.key: any_value_to_python(kv.value) for kv in kv_list}
 
 
 def fmt_ts(ns):
@@ -146,6 +147,42 @@ def check_resource_identity(res_attrs, problems):
             problems.append("resource %s: '%s' is present but empty" % (label, key))
 
 
+POWER_DOMAIN_ATTRIBUTES = ("netxms.power.domains", "netxms.power.domain_ids", "netxms.power.feeds", "netxms.power.domain_types")
+COOLING_ZONE_ATTRIBUTES = ("netxms.cooling.zone", "netxms.cooling.zone.id")
+
+
+def check_power_and_cooling(res_attrs, problems):
+    """Check power domain and cooling zone resource attributes (src/server/otlp/location.cpp)."""
+    label = res_attrs.get("netxms.object.id", "?")
+
+    for group in (POWER_DOMAIN_ATTRIBUTES, COOLING_ZONE_ATTRIBUTES):
+        missing = [k for k in group if k not in res_attrs]
+        if missing and len(missing) < len(group):
+            problems.append("resource %s: incomplete attribute group, missing %s" % (label, ", ".join(missing)))
+
+    # Power domain attributes are parallel arrays of strings; only feed tag can be an empty string
+    lengths = {}
+    for key in POWER_DOMAIN_ATTRIBUTES:
+        if key not in res_attrs:
+            continue
+        value = res_attrs[key]
+        if not isinstance(value, list) or not all(isinstance(e, str) for e in value):
+            problems.append("resource %s: %s %r is not an array of strings" % (label, key, value))
+            continue
+        lengths[key] = len(value)
+        if not value:
+            problems.append("resource %s: %s is an empty array" % (label, key))
+        if key != "netxms.power.feeds" and "" in value:
+            problems.append("resource %s: %s %r has an empty element" % (label, key, value))
+    if len(set(lengths.values())) > 1:
+        problems.append("resource %s: power domain arrays differ in length (%s)" %
+                        (label, ", ".join("%s=%d" % kv for kv in lengths.items())))
+
+    for key in COOLING_ZONE_ATTRIBUTES:
+        if key in res_attrs and (not isinstance(res_attrs[key], str) or not res_attrs[key]):
+            problems.append("resource %s: %s %r is not a non-empty string" % (label, key, res_attrs[key]))
+
+
 def decode_request(body):
     """Decode raw protobuf into a structured python dict and run assertions."""
     req = PB.ExportMetricsServiceRequest()
@@ -157,6 +194,7 @@ def decode_request(body):
     for rm in req.resource_metrics:
         res_attrs = attrs_to_dict(rm.resource.attributes)
         check_resource_identity(res_attrs, problems)
+        check_power_and_cooling(res_attrs, problems)
         scopes = []
         for sm in rm.scope_metrics:
             metrics = []
@@ -226,6 +264,11 @@ def decode_request(body):
     return {"resources": resources, "data_point_count": n_points, "problems": problems}
 
 
+# Resource attributes that pretty_print() shows on dedicated lines
+IDENTITY_ATTRIBUTES = ("service.name", "netxms.object.id", "netxms.object.class", "netxms.object.guid", "host.name", "host.id",
+                       "netxms.sensor.class", "hw.vendor", "hw.model", "hw.serial_number")
+
+
 def pretty_print(decoded, args):
     print("=" * 78)
     print("Request #%d  |  %d resource(s)  |  %d data point(s)" %
@@ -239,6 +282,9 @@ def pretty_print(decoded, args):
         hw = [(k, ra[k]) for k in ("netxms.sensor.class", "hw.vendor", "hw.model", "hw.serial_number") if k in ra]
         if hw:
             print("    " + " ".join("%s=%r" % kv for kv in hw))
+        for k in sorted(ra):
+            if k not in IDENTITY_ATTRIBUTES:
+                print("    %s=%r" % (k, ra[k]))
         for sc in r["scopes"]:
             print("    Scope: %s" % sc["scope"])
             for m in sc["metrics"]:

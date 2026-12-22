@@ -7,9 +7,10 @@ real collector / Prometheus / observability backend.
 
 It receives `POST .../v1/metrics` requests, decodes the `ExportMetricsServiceRequest`
 protobuf, pretty-prints every metric / data point / attribute, runs structural
-assertions (required resource attributes, `netxms.dci.id` presence, gauge-vs-sum
-shape, temporality), and replies with a response you choose so the driver's
-success / partial-success / error / retry / timeout paths can all be exercised.
+assertions (required resource attributes, power domain and cooling zone attribute
+consistency, `netxms.dci.id` presence, gauge-vs-sum shape, temporality), and
+replies with a response you choose so the driver's success / partial-success /
+error / retry / timeout paths can all be exercised.
 
 ## Requirements
 
