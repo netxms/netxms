@@ -31,6 +31,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "instance_key.h"
 
 #define DEBUG_TAG_OTLP  _T("otlp")
 
@@ -217,16 +218,6 @@ namespace opentelemetry { namespace proto { namespace resource { namespace v1 { 
  * each element is tried in turn. Returns matched node or empty shared_ptr if no match.
  */
 shared_ptr<Node> MatchResourceToNode(const opentelemetry::proto::resource::v1::Resource& resource);
-
-/**
- * Parsed OTLP instance discovery configuration
- */
-struct OTLPDiscoveryConfig
-{
-   wchar_t metricPattern[512];     // Metric name glob pattern
-   StringList keyAttributes;       // Attribute names forming instance key
-   wchar_t nameFormat[512];        // Instance name format string (empty = use key)
-};
 
 /**
  * Initialize instance discovery engine

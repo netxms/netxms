@@ -300,15 +300,6 @@ static void ProcessMonotonicValue(const shared_ptr<Node>& node, const char *metr
 }
 
 /**
- * Format a double as a clean string (no trailing zeros).
- * E.g., 5.0 -> "5", 0.5 -> "0.5", 100.0 -> "100"
- */
-static void FormatBucketBound(double value, char *buffer, size_t bufferSize)
-{
-   snprintf(buffer, bufferSize, "%g", value);
-}
-
-/**
  * Process a single HistogramDataPoint by decomposing it into individual values
  * with synthetic otel.bucket attribute
  */
@@ -344,7 +335,7 @@ static void ProcessHistogramDataPoint(const shared_ptr<Node>& node, const char *
       if (i < dp.explicit_bounds_size())
       {
          char numBuf[32];
-         FormatBucketBound(dp.explicit_bounds(i), numBuf, sizeof(numBuf));
+         FormatDoubleExact(dp.explicit_bounds(i), numBuf, sizeof(numBuf));
          snprintf(boundStr, sizeof(boundStr), "le%s", numBuf);
       }
       else

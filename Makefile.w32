@@ -179,6 +179,7 @@ TESTS_DIRS = \
     tests/test-kpidirect \
     tests/test-ncd-webhook \
     tests/test-nxshell \
+    tests/test-otlp \
     tests/agent/unit/entsoe \
     tests/agent/unit/weather
 ifeq ($(BUILD_AGENT),1)

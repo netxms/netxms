@@ -92,6 +92,12 @@ if [ -x $BINDIR/test-nxshell ]; then
 	$BINDIR/test-nxshell || exit 1
 fi
 
+if [ -x $BINDIR/test-otlp ]; then
+	echo ""
+	echo "********** test-otlp **********"
+	$BINDIR/test-otlp || exit 1
+fi
+
 if [ -x $BINDIR/test-unit-entsoe ]; then
 	echo ""
 	echo "********** test-unit-entsoe **********"

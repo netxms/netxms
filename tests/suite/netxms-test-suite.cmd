@@ -51,6 +51,7 @@ call :RunTest test-assess .\tests\data || goto failure
 call :RunTest test-libnxcore .\tests\test-kpidirect\kpidirect_vectors.json || goto failure
 call :RunTest test-ncd-webhook || goto failure
 call :RunTest test-nxshell || goto failure
+call :RunTest test-otlp || goto failure
 call :RunTest test-unit-entsoe || goto failure
 call :RunTest test-unit-extcheck || goto failure
 call :RunTest test-unit-prometheus || goto failure

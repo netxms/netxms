@@ -36,6 +36,7 @@ struct InstanceCacheEntry
 
 static InstanceCacheEntry *s_instanceCache = nullptr;
 static Mutex s_instanceCacheLock;
+static Mutex s_instanceCreationLock;   // Prevents creation of duplicate instance DCIs by requests processed in parallel
 
 /**
  * Initialize instance discovery engine
@@ -62,14 +63,14 @@ void ShutdownInstanceDiscovery()
 }
 
 /**
- * Compute cache key from node ID, metric name, and instance key
+ * Compute cache key from node ID, instance discovery prototype ID, and instance key
  */
-static void ComputeInstanceCacheKey(uint32_t nodeId, const char *metricName, const wchar_t *instanceKey, BYTE *key)
+static void ComputeInstanceCacheKey(uint32_t nodeId, uint32_t prototypeId, const wchar_t *instanceKey, BYTE *key)
 {
    SHA256_STATE ctx;
    SHA256Init(&ctx);
    SHA256Update(&ctx, &nodeId, sizeof(nodeId));
-   SHA256Update(&ctx, metricName, strlen(metricName));
+   SHA256Update(&ctx, &prototypeId, sizeof(prototypeId));
    size_t ikLen = wcslen(instanceKey) * sizeof(wchar_t);
    SHA256Update(&ctx, instanceKey, ikLen);
    SHA256Final(&ctx, key);
@@ -95,125 +96,61 @@ void InvalidateInstanceCache(uint32_t nodeId)
 }
 
 /**
- * Parse OTLP discovery config from instanceDiscoveryData string.
- * Format: metric_pattern[;key_attr1,key_attr2[;name_format]]
- * Key attributes and name format are optional. Metric name is always
- * implicitly included as the first component of the instance key.
+ * Find instance DCI in short-circuit cache. Returns DCI ID or 0 if there is no such entry.
  */
-static bool ParseOTLPDiscoveryConfig(const wchar_t *data, OTLPDiscoveryConfig *config)
+static uint32_t FindCachedInstance(const BYTE *cacheKey)
 {
-   if ((data == nullptr) || (*data == 0))
-      return false;
-
-   // Split on ';'
-   StringList parts(data, L";");
-
-   // Part 1: metric pattern (required)
-   wcsncpy(config->metricPattern, parts.get(0), 511);
-   config->metricPattern[511] = 0;
-
-   // Part 2: key attributes (optional, comma-separated)
-   config->keyAttributes.clear();
-   if (parts.size() >= 2)
-   {
-      StringList attrs(parts.get(1), L",");
-      for (int i = 0; i < attrs.size(); i++)
-      {
-         const wchar_t *attr = attrs.get(i);
-         if (*attr != 0)
-            config->keyAttributes.add(attr);
-      }
-   }
-
-   // Part 3: name format (optional)
-   if (parts.size() >= 3)
-   {
-      wcsncpy(config->nameFormat, parts.get(2), 511);
-      config->nameFormat[511] = 0;
-   }
-   else
-   {
-      config->nameFormat[0] = 0;
-   }
-
-   return true;
+   LockGuard lockGuard(s_instanceCacheLock);
+   InstanceCacheEntry *entry = nullptr;
+   HASH_FIND(hh, s_instanceCache, cacheKey, SHA256_DIGEST_SIZE, entry);
+   return (entry != nullptr) ? entry->dciId : 0;
 }
 
 /**
- * Build instance key from metric name and data point attributes.
- * Metric name is always the first component, followed by colon-separated attribute values.
- * When key attributes are specified, only those are used. When empty, all data point
- * attributes are included (sorted by name) to avoid collapsing distinct data points.
- * Example: "jvm.memory.used:heap:G1 Eden Space" or just "jvm.threads.count" (no attributes).
+ * Add instance DCI to short-circuit cache, replacing existing entry with same key
  */
-static String BuildInstanceKey(const char *metricName, const OTLPDiscoveryConfig& config, const std::map<std::string, std::string>& dpAttributes)
+static void AddInstanceToCache(const BYTE *cacheKey, uint32_t nodeId, uint32_t dciId)
 {
-   StringBuffer key;
-
-   // Metric name is always the first component
-   wchar_t wmetric[256];
-   utf8_to_wchar(metricName, -1, wmetric, 256);
-   key.append(wmetric);
-
-   if (config.keyAttributes.size() > 0)
+   LockGuard lockGuard(s_instanceCacheLock);
+   InstanceCacheEntry *entry = nullptr;
+   HASH_FIND(hh, s_instanceCache, cacheKey, SHA256_DIGEST_SIZE, entry);
+   if (entry == nullptr)
    {
-      // Use only specified key attributes
-      for (int i = 0; i < config.keyAttributes.size(); i++)
-      {
-         key.append(L':');
-
-         char attrName[256];
-         wchar_to_utf8(config.keyAttributes.get(i), -1, attrName, 256);
-
-         auto it = dpAttributes.find(attrName);
-         if (it != dpAttributes.end())
-         {
-            wchar_t wval[256];
-            utf8_to_wchar(it->second.c_str(), -1, wval, 256);
-            key.append(wval);
-         }
-      }
+      entry = MemAllocStruct<InstanceCacheEntry>();
+      memcpy(entry->key, cacheKey, SHA256_DIGEST_SIZE);
+      HASH_ADD(hh, s_instanceCache, key, SHA256_DIGEST_SIZE, entry);
    }
-   else
-   {
-      // No key attributes configured - include all data point attributes
-      // std::map is already sorted by key name
-      for (const auto& kv : dpAttributes)
-      {
-         key.append(L':');
-         wchar_t wval[256];
-         utf8_to_wchar(kv.second.c_str(), -1, wval, 256);
-         key.append(wval);
-      }
-   }
-   return key;
+   entry->dciId = dciId;
+   entry->nodeId = nodeId;
 }
 
 /**
- * Format instance display name from format string and data point attributes.
- * Replaces %{attr_name} placeholders with actual attribute values.
- * If format is empty, returns the instance key.
+ * Remove instance DCI from short-circuit cache
  */
-static String FormatInstanceName(const wchar_t *format, const std::map<std::string, std::string>& dpAttributes, const wchar_t *instanceKey)
+static void RemoveInstanceFromCache(const BYTE *cacheKey)
 {
-   if ((format == nullptr) || (*format == 0))
-      return String(instanceKey);
-
-   StringBuffer result(format);
-
-   for (const auto& kv : dpAttributes)
+   LockGuard lockGuard(s_instanceCacheLock);
+   InstanceCacheEntry *entry = nullptr;
+   HASH_FIND(hh, s_instanceCache, cacheKey, SHA256_DIGEST_SIZE, entry);
+   if (entry != nullptr)
    {
-      wchar_t placeholder[280];
-      wchar_t wkey[256];
-      utf8_to_wchar(kv.first.c_str(), -1, wkey, 256);
-      nx_swprintf(placeholder, 280, L"%%{%s}", wkey);
-
-      wchar_t wval[256];
-      utf8_to_wchar(kv.second.c_str(), -1, wval, 256);
-      result.replace(placeholder, wval);
+      HASH_DEL(s_instanceCache, entry);
+      MemFree(entry);
    }
+}
 
-   return result;
+/**
+ * Find instance DCI created from given prototype by instance key
+ */
+static shared_ptr<DCObject> FindInstanceDCI(const Node& node, uint32_t prototypeId, const wchar_t *instanceKey)
+{
+   return node.getDCObjectByFilter(
+      [prototypeId, instanceKey] (DCObject *dco) -> bool
+      {
+         return (dco->getTemplateItemId() == prototypeId) &&
+                (dco->getInstanceDiscoveryMethod() == IDM_NONE) &&
+                !wcscmp(dco->getInstanceDiscoveryData(), instanceKey);
+      });
 }
 
 /**
@@ -254,48 +191,23 @@ shared_ptr<DCObject> ResolveOTelInstance(const shared_ptr<Node>& node,
 
       // Check short-circuit cache
       BYTE cacheKey[SHA256_DIGEST_SIZE];
-      ComputeInstanceCacheKey(node->getId(), metricName, instanceKey.cstr(), cacheKey);
-
-      s_instanceCacheLock.lock();
-      InstanceCacheEntry *cached = nullptr;
-      HASH_FIND(hh, s_instanceCache, cacheKey, SHA256_DIGEST_SIZE, cached);
-      if (cached != nullptr)
+      ComputeInstanceCacheKey(node->getId(), proto->getId(), instanceKey.cstr(), cacheKey);
+      uint32_t cachedId = FindCachedInstance(cacheKey);
+      if (cachedId != 0)
       {
-         uint32_t dciId = cached->dciId;
-         s_instanceCacheLock.unlock();
-
-         shared_ptr<DCObject> dco = node->getDCObjectById(dciId, 0);
-         if (dco != nullptr && dco->getStatus() == ITEM_STATUS_ACTIVE)
+         shared_ptr<DCObject> dco = node->getDCObjectById(cachedId, 0);
+         if ((dco != nullptr) && (dco->getStatus() == ITEM_STATUS_ACTIVE))
          {
             nxlog_debug_tag(DEBUG_TAG_OTLP, 7, L"Instance cache hit for metric %hs instance \"%s\" -> DCI %u",
-               metricName, instanceKey.cstr(), dciId);
+               metricName, instanceKey.cstr(), cachedId);
             return dco;
          }
          // DCI was deleted or disabled, remove stale cache entry
-         s_instanceCacheLock.lock();
-         HASH_FIND(hh, s_instanceCache, cacheKey, SHA256_DIGEST_SIZE, cached);
-         if (cached != nullptr)
-         {
-            HASH_DEL(s_instanceCache, cached);
-            MemFree(cached);
-         }
-         s_instanceCacheLock.unlock();
-      }
-      else
-      {
-         s_instanceCacheLock.unlock();
+         RemoveInstanceFromCache(cacheKey);
       }
 
       // Check if instance DCI already exists
-      uint32_t protoId = proto->getId();
-      const wchar_t *ik = instanceKey.cstr();
-      shared_ptr<DCObject> existing = node->getDCObjectByFilter(
-         [protoId, ik](DCObject *dco) -> bool {
-            return (dco->getTemplateItemId() == protoId) &&
-                   (dco->getInstanceDiscoveryMethod() == IDM_NONE) &&
-                   !wcscmp(dco->getInstanceDiscoveryData(), ik);
-         });
-
+      shared_ptr<DCObject> existing = FindInstanceDCI(*node, proto->getId(), instanceKey.cstr());
       if (existing != nullptr)
       {
          if (existing->getStatus() == ITEM_STATUS_DISABLED)
@@ -306,15 +218,7 @@ shared_ptr<DCObject> ResolveOTelInstance(const shared_ptr<Node>& node,
             continue;
          }
 
-         // Add to cache and return
-         s_instanceCacheLock.lock();
-         InstanceCacheEntry *entry = MemAllocStruct<InstanceCacheEntry>();
-         memcpy(entry->key, cacheKey, SHA256_DIGEST_SIZE);
-         entry->dciId = existing->getId();
-         entry->nodeId = node->getId();
-         HASH_ADD(hh, s_instanceCache, key, SHA256_DIGEST_SIZE, entry);
-         s_instanceCacheLock.unlock();
-
+         AddInstanceToCache(cacheKey, node->getId(), existing->getId());
          nxlog_debug_tag(DEBUG_TAG_OTLP, 6, L"Found existing instance DCI %u for metric %hs instance \"%s\" on node %s [%u]",
             existing->getId(), metricName, instanceKey.cstr(), node->getName(), node->getId());
          return existing;
@@ -335,7 +239,17 @@ shared_ptr<DCObject> ResolveOTelInstance(const shared_ptr<Node>& node,
          continue;
       }
 
-      // Create new instance DCI
+      // Create new instance DCI, unless it was created by another request since the check above
+      s_instanceCreationLock.lock();
+      existing = FindInstanceDCI(*node, proto->getId(), instanceKey.cstr());
+      if (existing != nullptr)
+      {
+         s_instanceCreationLock.unlock();
+         delete filtered;
+         AddInstanceToCache(cacheKey, node->getId(), existing->getId());
+         return existing;
+      }
+
       StringList filteredKeys = filtered->keys();
       const InstanceDiscoveryData *idd = filtered->get(filteredKeys.get(0));
 
@@ -349,6 +263,7 @@ shared_ptr<DCObject> ResolveOTelInstance(const shared_ptr<Node>& node,
       newDco->setRelatedObject(idd->getRelatedObject());
       newDco->changeBinding(CreateUniqueId(IDG_ITEM), static_pointer_cast<DataCollectionOwner>(node), false);
       node->addDCObject(newDco, false, true);
+      s_instanceCreationLock.unlock();
       ScheduleClusterInstanceDiscovery(*proto);
 
       delete filtered;
@@ -357,14 +272,7 @@ shared_ptr<DCObject> ResolveOTelInstance(const shared_ptr<Node>& node,
       shared_ptr<DCObject> result = node->getDCObjectById(newDco->getId(), 0);
       if (result != nullptr)
       {
-         s_instanceCacheLock.lock();
-         InstanceCacheEntry *entry = MemAllocStruct<InstanceCacheEntry>();
-         memcpy(entry->key, cacheKey, SHA256_DIGEST_SIZE);
-         entry->dciId = result->getId();
-         entry->nodeId = node->getId();
-         HASH_ADD(hh, s_instanceCache, key, SHA256_DIGEST_SIZE, entry);
-         s_instanceCacheLock.unlock();
-
+         AddInstanceToCache(cacheKey, node->getId(), result->getId());
          nxlog_debug_tag(DEBUG_TAG_OTLP, 4, L"Created OTel instance DCI %u (instance=\"%s\", name=\"%s\") from prototype %u on node %s [%u]",
             result->getId(), instanceKey.cstr(), result->getName().cstr(), proto->getId(), node->getName(), node->getId());
       }

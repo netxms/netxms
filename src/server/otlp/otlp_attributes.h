@@ -104,7 +104,7 @@ static inline void AnyValueToString(const opentelemetry::proto::common::v1::AnyV
          out = buffer;
          break;
       case opentelemetry::proto::common::v1::AnyValue::kDoubleValue:
-         snprintf(buffer, 32, "%f", av.double_value());
+         FormatDoubleExact(av.double_value(), buffer, sizeof(buffer));
          out = buffer;
          break;
       case opentelemetry::proto::common::v1::AnyValue::kBoolValue:
