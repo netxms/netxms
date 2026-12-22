@@ -409,8 +409,40 @@ DeviceBackupApiStatus OxidizedStartJob(const Node& node)
 }
 
 /**
+ * Fetch configuration currently stored by Oxidized, without version information. Used when version list is not
+ * available (only git output keeps versions). Such backup has ID 0 and no timestamp.
+ */
+static std::pair<DeviceBackupApiStatus, BackupData> FetchCurrentConfig(const Node& node, const char *name, const char *group)
+{
+   char endpoint[512];
+   BuildNodePath("node/fetch", name, group, "", endpoint, sizeof(endpoint));
+
+   size_t configSize = 0;
+   char *configText = OxidizedApiRequestText(endpoint, &configSize);
+   if ((configText == nullptr) || (configSize == 0))
+   {
+      MemFree(configText);
+      return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, BackupData());
+   }
+
+   static const char nodeNotFound[] = "node not found";
+   char missingNode[48];  // oxidized-web 0.18.x includes the node name in this error
+   int missingNodeLength = snprintf(missingNode, sizeof(missingNode), "unable to find '%s'", name);
+   if (MatchesErrorResponse(configText, configSize, nodeNotFound, sizeof(nodeNotFound) - 1) ||
+       MatchesErrorResponse(configText, configSize, missingNode, static_cast<size_t>(missingNodeLength)))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"FetchCurrentConfig(%s [%u]): configuration not found", node.getName(), node.getId());
+      MemFree(configText);
+      return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, BackupData());
+   }
+
+   return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::SUCCESS, CreateBackupData(VersionInfo("", 0, 0), configText, configSize));
+}
+
+/**
  * Get latest backup for given device. Content is fetched by OID of the newest version, so that ID,
- * timestamp, and content always belong to the same revision.
+ * timestamp, and content always belong to the same revision. If there are no versions (Oxidized output
+ * is not git), currently stored configuration is returned.
  */
 std::pair<DeviceBackupApiStatus, BackupData> OxidizedGetLatestBackup(const Node& node)
 {
@@ -421,9 +453,9 @@ std::pair<DeviceBackupApiStatus, BackupData> OxidizedGetLatestBackup(const Node&
    auto list = FetchAndCacheVersionList(node.getId(), name, group);
    if ((list == nullptr) || list->versions.empty())
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedGetLatestBackup(%s [%u]): %s", node.getName(), node.getId(),
+      nxlog_debug_tag(DEBUG_TAG, 5, L"OxidizedGetLatestBackup(%s [%u]): %s, reading current configuration", node.getName(), node.getId(),
          (list == nullptr) ? L"cannot get version list" : L"no versions available");
-      return std::pair<DeviceBackupApiStatus, BackupData>(DeviceBackupApiStatus::EXTERNAL_API_ERROR, BackupData());
+      return FetchCurrentConfig(node, name, group);
    }
 
    const VersionInfo& version = list->versions.front();
