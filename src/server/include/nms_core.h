@@ -666,6 +666,7 @@ private:
 	SynchronizedSharedHashMap<uint32_t, RealTimeDciFeed> m_rtDciFeeds;
 	Mutex m_rtDciFeedStartLock;   // Makes feed ID and feed limit checks atomic with feed registration
 	HashSet<uint32_t> m_pendingObjectNotifications;
+   HashSet<uint32_t> m_unverifiedObjectNotifications;   // Pending objects queued without known read access, skipped at send time if not readable
    uint64_t m_objectSyncAccessSequence;
    bool m_objectSyncHandoffPending;
    int m_activeObjectSyncs;

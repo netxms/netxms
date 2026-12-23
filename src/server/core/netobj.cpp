@@ -2559,6 +2559,24 @@ uint64_t NetObj::getUserRights(uint32_t userId) const
 }
 
 /**
+ * Get user rights on this object without reading the parent list, so it can be called with object locks held.
+ * Returns false if rights are inherited from parents and inherited rights are not cached.
+ */
+bool NetObj::getKnownUserRights(uint32_t userId, uint64_t *rights) const
+{
+   if (userId == 0)
+   {
+      *rights = 0xFFFFFFFFFFFFFFFFULL;
+      return true;
+   }
+
+   AccessList::CacheVersion version;
+   if (m_accessList.getUserRights(userId, rights, &version) || !m_inheritAccessRights)
+      return true;
+   return m_accessList.getCachedUserRights(userId, version, rights);
+}
+
+/**
  * Check if given user has specific rights on this object
  *
  * @param userId user object ID
@@ -2925,7 +2943,6 @@ void NetObj::publish()
    m_isUnpublished = false;
    unlockProperties();
 
-   // Notification handlers check access rights, which can read the parent list
    shared_ptr<NetObj> object = self();
    EnumerateClientSessions(
       [object] (ClientSession *session) -> void

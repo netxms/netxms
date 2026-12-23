@@ -4380,14 +4380,19 @@ void ClientSession::sendObjectUpdates()
    }
 
    uint32_t *idList = reinterpret_cast<uint32_t*>(alloca(m_objectNotificationBatchSize * sizeof(uint32_t)));
+   bool *unverified = reinterpret_cast<bool*>(alloca(m_objectNotificationBatchSize * sizeof(bool)));
    size_t count = 0;
 
    m_pendingObjectNotificationsLock.lock();
    auto it = m_pendingObjectNotifications.begin();
    while(it.hasNext() && (count < m_objectNotificationBatchSize))
    {
-      idList[count++] = *it.next();
+      uint32_t id = *it.next();
       it.remove();
+      unverified[count] = m_unverifiedObjectNotifications.contains(id);
+      if (unverified[count])
+         m_unverifiedObjectNotifications.remove(id);
+      idList[count++] = id;
    }
    m_pendingObjectNotificationsLock.unlock();
 
@@ -4403,13 +4408,18 @@ void ClientSession::sendObjectUpdates()
          access = object->getAccessSnapshot(m_userId);
       // Zone objects are always visible (essential info sent even without read access).
       // Any other object the session can no longer read (e.g. after an ACL change) is
-      // reported as removed so the client drops it from its cache.
+      // reported as removed so the client drops it from its cache. Objects queued without
+      // known read access are not reported, as session's user may never have seen them.
       if ((object != nullptr) && !object->isDeleted() &&
           ((access.rights & OBJECT_ACCESS_READ) || (object->getObjectClass() == OBJECT_ZONE)))
       {
          // Zone objects might be scheduled for update without read access - in that case send essential info only
          object->fillMessage(&response, m_userId, (access.rights & OBJECT_ACCESS_READ) != 0, access);
          MaskNodeCredentials(&response, *object, access.rights);
+      }
+      else if (unverified[i])
+      {
+         continue;
       }
       else
       {
@@ -4510,7 +4520,11 @@ void ClientSession::completeObjectSyncHandoff()
    debugPrintf(5, L"%d object(s) with access changes during object synchronization queued for update", objects.size());
    m_pendingObjectNotificationsLock.lock();
    for(int i = 0; i < objects.size(); i++)
-      m_pendingObjectNotifications.put(objects.get(i)->getId());
+   {
+      uint32_t id = objects.get(i)->getId();
+      m_pendingObjectNotifications.put(id);
+      m_unverifiedObjectNotifications.remove(id);
+   }
    scheduleObjectUpdatesLocked();
    m_pendingObjectNotificationsLock.unlock();
 }
@@ -4520,18 +4534,44 @@ void ClientSession::completeObjectSyncHandoff()
  */
 void ClientSession::onObjectChange(const shared_ptr<NetObj>& object, bool accessChange)
 {
+   if (((getFlags() & (CSF_AUTHENTICATED | CSF_OBJECT_SYNC_FINISHED | CSF_TERMINATED | CSF_TERMINATE_REQUESTED)) != (CSF_AUTHENTICATED | CSF_OBJECT_SYNC_FINISHED)) ||
+       !isSubscribedTo(NXC_CHANNEL_OBJECTS))
+      return;
+
    // For access rights changes the object is queued unconditionally so that a session
    // losing read access can be notified to remove the object from its cache. The actual
    // full-object-vs-removal decision is made at send time in sendObjectUpdates().
-   if (((getFlags() & (CSF_AUTHENTICATED | CSF_OBJECT_SYNC_FINISHED | CSF_TERMINATED | CSF_TERMINATE_REQUESTED)) == (CSF_AUTHENTICATED | CSF_OBJECT_SYNC_FINISHED)) &&
-       isSubscribedTo(NXC_CHANNEL_OBJECTS) &&
-       (accessChange || object->isDeleted() || object->checkAccessRights(m_userId, OBJECT_ACCESS_READ) || (object->getObjectClass() == OBJECT_ZONE)))
+   // This is called with object locks held, so read access is checked here only if it is known
+   // without reading the parent list; objects with unknown access are queued as unverified.
+   bool verified = true;
+   if (!accessChange && !object->isDeleted() && (object->getObjectClass() != OBJECT_ZONE))
    {
-      m_pendingObjectNotificationsLock.lock();
-      m_pendingObjectNotifications.put(object->getId());
-      scheduleObjectUpdatesLocked();
-      m_pendingObjectNotificationsLock.unlock();
+      uint64_t rights;
+      if (object->getKnownUserRights(m_userId, &rights))
+      {
+         if ((rights & OBJECT_ACCESS_READ) == 0)
+            return;
+      }
+      else
+      {
+         verified = false;
+      }
    }
+
+   uint32_t id = object->getId();
+   m_pendingObjectNotificationsLock.lock();
+   if (verified)
+   {
+      m_pendingObjectNotifications.put(id);
+      m_unverifiedObjectNotifications.remove(id);
+   }
+   else if (!m_pendingObjectNotifications.contains(id))
+   {
+      m_pendingObjectNotifications.put(id);
+      m_unverifiedObjectNotifications.put(id);
+   }
+   scheduleObjectUpdatesLocked();
+   m_pendingObjectNotificationsLock.unlock();
 }
 
 /**

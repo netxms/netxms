@@ -1768,6 +1768,7 @@ public:
    json_t *buildStatusExplanation();
 
    uint64_t getUserRights(uint32_t userId) const;
+   bool getKnownUserRights(uint32_t userId, uint64_t *rights) const;
    bool checkAccessRights(uint32_t userId, uint64_t requiredRights) const;
    void setUserAccess(uint32_t userId, uint64_t accessRights);
    void dropUserAccess(uint32_t userId);

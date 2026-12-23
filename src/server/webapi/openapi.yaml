@@ -13764,7 +13764,8 @@ paths:
           (created, changed, moved, or became readable); `removed` contains IDs of objects that were
           deleted or are no longer readable by the user. `removed` may also contain IDs the client
           never received.
-        - `{"type":"sync","time":"..."}` - sent every 30 seconds when there are no changes.
+        - `{"type":"sync","time":"..."}` - sent every 30 seconds when there are no changes, and in place of
+          `changes` when none of the collected changes is visible to the user.
         - `{"type":"outOfSync"}` - too many objects changed to send them; the client should
           resynchronize with `GET /v1/objects/changes?since=...` using the last `time` it received.
           Changes are delivered through the stream again after this message.

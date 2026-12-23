@@ -74,6 +74,7 @@ private:
    bool m_active;             // Session receives change notifications (client is connected)
    Mutex m_pendingLock;       // Protects pending object set and flags below
    HashSet<uint32_t> m_pendingObjects;
+   HashSet<uint32_t> m_unverifiedObjects;   // Pending objects queued without known read access, skipped when sent if not readable
    bool m_flushScheduled;
    bool m_outOfSync;          // Pending object set overflowed
    Mutex m_sendLock;          // Serializes sending of changes
@@ -176,27 +177,49 @@ void ObjectChangeSession::onDisconnect()
  * Queue object change. Called on every object change (often with object locks held), so only object ID is queued here;
  * whether object is sent or reported as removed is decided when changes are sent. Changes of objects not readable by
  * session's user are ignored, except deletions and access changes (user may have lost access to that object).
+ * Read access is checked here only if it is known without reading the parent list; objects with unknown access are
+ * queued as unverified and are not reported as removed if they are not readable when changes are sent.
  */
 void ObjectChangeSession::onObjectChange(const NetObj& object, bool accessChange)
 {
    if (!m_active)
       return;
 
-   if (!accessChange && !object.isDeleted() && !object.checkAccessRights(m_userId, OBJECT_ACCESS_READ))
-      return;
+   bool verified = true;
+   if (!accessChange && !object.isDeleted())
+   {
+      uint64_t rights;
+      if (object.getKnownUserRights(m_userId, &rights))
+      {
+         if ((rights & OBJECT_ACCESS_READ) == 0)
+            return;
+      }
+      else
+      {
+         verified = false;
+      }
+   }
 
    LockGuard lockGuard(m_pendingLock);
    if (m_outOfSync)
       return;  // Client will resynchronize anyway
 
+   uint32_t id = object.getId();
    if (m_pendingObjects.size() >= MAX_PENDING_OBJECTS)
    {
       m_pendingObjects.clear();
+      m_unverifiedObjects.clear();
       m_outOfSync = true;
    }
-   else
+   else if (verified)
    {
-      m_pendingObjects.put(object.getId());
+      m_pendingObjects.put(id);
+      m_unverifiedObjects.remove(id);
+   }
+   else if (!m_pendingObjects.contains(id))
+   {
+      m_pendingObjects.put(id);
+      m_unverifiedObjects.put(id);
    }
 
    if (!m_flushScheduled)
@@ -223,6 +246,7 @@ void ObjectChangeSession::sendChanges()
    while(it.hasNext())
       objects.add(*it.next());
    m_pendingObjects.clear();
+   HashSet<uint32_t> unverifiedObjects(std::move(m_unverifiedObjects));
    bool outOfSync = m_outOfSync;
    m_outOfSync = false;
    m_flushScheduled = false;
@@ -237,11 +261,6 @@ void ObjectChangeSession::sendChanges()
       nxlog_debug_tag(DEBUG_TAG, 5, L"Object change session for user [%u] is out of sync", m_userId);
       json_object_set_new(msg, "type", json_string("outOfSync"));
    }
-   else if (objects.isEmpty())
-   {
-      json_object_set_new(msg, "type", json_string("sync"));
-      json_object_set_new(msg, "time", json_time_string(now));
-   }
    else
    {
       json_t *changedObjects = json_array();
@@ -251,14 +270,32 @@ void ObjectChangeSession::sendChanges()
          uint32_t id = objects.get(i);
          shared_ptr<NetObj> object = FindObjectById(id);
          if ((object == nullptr) || object->isDeleted() || !object->checkAccessRights(m_userId, OBJECT_ACCESS_READ))
-            json_array_append_new(removedObjects, json_integer(id));
+         {
+            // Object queued without known access may have never been visible to session's user
+            if (!unverifiedObjects.contains(id))
+               json_array_append_new(removedObjects, json_integer(id));
+         }
          else if (!object->isUnpublished())
+         {
             json_array_append_new(changedObjects, CreateChangedObjectEntry(*object, m_userId));
+         }
       }
-      json_object_set_new(msg, "type", json_string("changes"));
-      json_object_set_new(msg, "time", json_time_string(now));
-      json_object_set_new(msg, "objects", changedObjects);
-      json_object_set_new(msg, "removed", removedObjects);
+
+      // All pending objects could be skipped as not readable
+      if ((json_array_size(changedObjects) == 0) && (json_array_size(removedObjects) == 0))
+      {
+         json_decref(changedObjects);
+         json_decref(removedObjects);
+         json_object_set_new(msg, "type", json_string("sync"));
+         json_object_set_new(msg, "time", json_time_string(now));
+      }
+      else
+      {
+         json_object_set_new(msg, "type", json_string("changes"));
+         json_object_set_new(msg, "time", json_time_string(now));
+         json_object_set_new(msg, "objects", changedObjects);
+         json_object_set_new(msg, "removed", removedObjects);
+      }
    }
    sendMessage(msg);
    json_decref(msg);
