@@ -24,6 +24,20 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.56 to 71.57
+ */
+static bool H_UpgradeFromV56()
+{
+   if (!DBMgrMetaDataReadInt32(L"CorrectFieldNamesV34", 0))
+   {
+      CHK_EXEC(DBRenameColumn(g_dbHandle, L"kpi_coverage_edges", L"share", L"coverage_share"));
+   }
+   CHK_EXEC(SQLQuery(L"DELETE FROM metadata WHERE var_name='CorrectFieldNamesV34'"));
+   CHK_EXEC(SetMinorSchemaVersion(57));
+   return true;
+}
+
+/**
  * Upgrade from 71.55 to 71.56
  */
 static bool H_UpgradeFromV55()
@@ -801,8 +815,11 @@ static bool H_UpgradeFromV33()
       L"   facility_id integer not null,"
       L"   dci_id integer not null,"
       L"   covered_object_id integer not null,"
-      L"   share $SQL:DOUBLE not null,"
+      L"   coverage_share $SQL:DOUBLE not null,"
       L"   PRIMARY KEY(facility_id,dci_id,covered_object_id))"));
+
+   // Indicator that column name is correct ("coverage_share" instead of "share", which is reserved word in Oracle)
+   CHK_EXEC(DBMgrMetaDataWriteInt32(L"CorrectFieldNamesV34", 1));
 
    CHK_EXEC(CreateTable(
       L"CREATE TABLE kpi_facility_declarations ("
@@ -1680,6 +1697,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 56, 71, 57, H_UpgradeFromV56 },
    { 55, 71, 56, H_UpgradeFromV55 },
    { 54, 71, 55, H_UpgradeFromV54 },
    { 53, 71, 54, H_UpgradeFromV53 },

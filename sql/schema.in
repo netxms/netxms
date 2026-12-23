@@ -1684,7 +1684,7 @@ CREATE TABLE kpi_coverage_edges
    facility_id integer not null,
    dci_id integer not null,
    covered_object_id integer not null,
-   share SQL_DOUBLE not null,
+   coverage_share SQL_DOUBLE not null,
    PRIMARY KEY(facility_id,dci_id,covered_object_id)
 ) TABLE_TYPE;
 
