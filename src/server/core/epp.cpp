@@ -3219,6 +3219,25 @@ json_t *EPPConflict::toJson() const
 }
 
 /**
+ * Check that no rule GUID is present more than once in list of rules being saved into given chain (rule GUID is unique
+ * within the policy).
+ */
+static bool HasUniqueRuleGuids(const SharedObjectArray<EPRule>& rules, uint32_t chainId)
+{
+   std::unordered_set<uuid, uuid_hash, uuid_equal> guids;
+   for(int i = 0; i < rules.size(); i++)
+   {
+      const uuid& guid = rules.get(i)->getGuid();
+      if (!guids.insert(guid).second)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 4, L"Rule %s is present more than once in update of chain [%u]", guid.toString().cstr(), chainId);
+         return false;
+      }
+   }
+   return true;
+}
+
+/**
  * Save one chain of the event processing policy with optimistic concurrency merge. The chain registry is left intact.
  * Other chains are changed only when a new rule of the saved chain (version 0) has the GUID of a rule in another chain:
  * that is a rule moved between chains, so the rule is removed from the other chain within the same save. User needs
@@ -3234,11 +3253,16 @@ json_t *EPPConflict::toJson() const
  * after the rules preceding them on the client. If reordered is set (client changed the order of existing rules), rules
  * known to the client are placed in client's order instead, and each rule added by another client stays after the rule
  * preceding it on the server.
+ *
+ * List with a rule GUID present more than once is rejected with RCC_INVALID_ARGUMENT.
  */
 uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVersion, const SharedObjectArray<EPRule>& uploadedRules, bool reordered,
    uint32_t numDeletedRules, const DeletedRuleInfo *deletedRules, uint32_t userId, ObjectArray<EPPConflict> *conflicts, uint32_t *newVersion,
    StructArray<EPPChainVersion> *updatedChains)
 {
+   if (!HasUniqueRuleGuids(uploadedRules, chainId))
+      return RCC_INVALID_ARGUMENT;
+
    uuid userGuid = GetUserGuidById(userId);
    wchar_t userName[MAX_USER_NAME];
    ResolveUserId(userId, userName, true);
@@ -3625,10 +3649,15 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
  * between chains: the rule is removed from the other chain within the same save. User needs edit access to
  * the other chain (RCC_ACCESS_DENIED otherwise). Chains that lost rules get new versions, reported in
  * updatedChains.
+ *
+ * List with a rule GUID present more than once is rejected with RCC_INVALID_ARGUMENT.
  */
 uint32_t EventProcessingPolicy::replaceAllRules(uint32_t chainId, const SharedObjectArray<EPRule>& rules, bool checkVersion, uint32_t expectedVersion,
    uint32_t userId, uint32_t *newVersion, StructArray<EPPChainVersion> *updatedChains)
 {
+   if (!HasUniqueRuleGuids(rules, chainId))
+      return RCC_INVALID_ARGUMENT;
+
    uuid userGuid = GetUserGuidById(userId);
    wchar_t userName[MAX_USER_NAME];
    ResolveUserId(userId, userName, true);
@@ -5102,7 +5131,6 @@ uint32_t MergeEventProcessingPolicyFromJson(json_t *request, uint32_t chainId, u
    // Parse all rules before touching the policy, so a malformed rule aborts the whole update
    ImportContext importContext;
    SharedObjectArray<EPRule> rules;
-   std::unordered_set<uuid, uuid_hash, uuid_equal> guids;
    size_t i;
    json_t *element;
    json_array_foreach(rulesArray, i, element)
@@ -5122,11 +5150,6 @@ uint32_t MergeEventProcessingPolicyFromJson(json_t *request, uint32_t chainId, u
 
       auto rule = make_shared<EPRule>(element, unmodified ? nullptr : &importContext);
       rule->setMergeAttributes(version, json_object_get_uint32(element, "baseVersion", 0), !unmodified);
-      if (!guids.insert(rule->getGuid()).second)
-      {
-         nxlog_debug_tag(DEBUG_TAG, 4, L"Rule %s is present more than once in update of chain [%u]", rule->getGuid().toString().cstr(), chainId);
-         return RCC_INVALID_ARGUMENT;
-      }
       rules.add(rule);
    }
 
