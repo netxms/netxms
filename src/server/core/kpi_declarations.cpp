@@ -237,12 +237,17 @@ int32_t GetFacilityLocalDay(const Facility& facility, time_t t)
 
 /**
  * Get start of facility-local calendar day (YYYYMMDD) as UNIX time. Server time zone is used if facility has no time zone.
- * Returns -1 if day is not a valid calendar date.
+ * Returns -1 if day is not a valid calendar date or its start cannot be represented as time_t.
  */
 time_t GetFacilityLocalDayStart(const Facility& facility, int32_t day)
 {
    int year = day / 10000, month = (day / 100) % 100, dayOfMonth = day % 100;
    if (!IsValidDate(year, month, dayOfMonth))
+      return static_cast<time_t>(-1);
+
+   // 32 bit time_t covers 1901-12-13 to 2038-01-19; incomplete years are rejected as a whole, so that callers can
+   // step from returned day start to adjacent days without overflow
+   if ((sizeof(time_t) < 8) && ((year < 1902) || (year >= 2038)))
       return static_cast<time_t>(-1);
 
    TimeZoneRule rule;
