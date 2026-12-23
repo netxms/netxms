@@ -3616,6 +3616,8 @@ uint32_t EventProcessingPolicy::saveWithMerge(uint32_t chainId, uint32_t baseVer
  * Replace all rules of given chain with the given list. If checkVersion is true, expectedVersion must match
  * the current chain version, otherwise RCC_EPP_CONFLICT is returned and the chain is left unchanged.
  * On success the new chain version is returned via newVersion and the chain is persisted to the database.
+ * Every rule in the list counts as changed by this user: a rule that replaces a rule with the same GUID gets
+ * the version of that rule incremented by one, so clients that save with merge detect the change.
  *
  * A rule in the list that is not in the chain yet but has the GUID of a rule in another chain is a rule moved
  * between chains: the rule is removed from the other chain within the same save. User needs edit access to
@@ -3649,15 +3651,17 @@ uint32_t EventProcessingPolicy::replaceAllRules(uint32_t chainId, const SharedOb
       return RCC_EPP_CONFLICT;
    }
 
+   // Versions of rules that are in the chain now
+   std::unordered_map<uuid, uint32_t, uuid_hash, uuid_equal> currentVersions;
+   for (auto& rule : chainRules)
+      currentVersions[rule->getGuid()] = rule->getVersion();
+
    // Find rules moved from other chains
    SharedObjectArray<EPRule> movedRules;   // Rules to remove from other chains
    for(size_t i = 0; i < rules.size(); i++)
    {
       const uuid& guid = rules.get(i)->getGuid();
-      bool found = false;
-      for(int j = 0; (j < chainRules.size()) && !found; j++)
-         found = guid.equals(chainRules.get(j)->getGuid());
-      if (found)
+      if (currentVersions.find(guid) != currentVersions.end())
          continue;
 
       shared_ptr<EPRule> sourceRule;
@@ -3672,12 +3676,17 @@ uint32_t EventProcessingPolicy::replaceAllRules(uint32_t chainId, const SharedOb
    }
    removeMovedRules(movedRules, updatedChains);
 
+   time_t modificationTime = time(nullptr);
    chainRules.clear();
    for(size_t i = 0; i < rules.size(); i++)
    {
       shared_ptr<EPRule> rule = rules.getShared(i);
       rule->setChainId(chainId, chainName);
       rule->setId(static_cast<uint32_t>(i));
+      auto it = currentVersions.find(rule->getGuid());
+      if (it != currentVersions.end())
+         rule->setVersion(it->second + 1);
+      rule->setModificationInfo(userGuid, userName, modificationTime);
       chainRules.add(rule);
    }
    chain->incrementVersion();

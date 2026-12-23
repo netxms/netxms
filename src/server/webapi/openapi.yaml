@@ -23033,8 +23033,9 @@ components:
           description: |
             Rule version, incremented each time the rule is changed. Versions are kept in server memory
             and start again from 1 after server restart. Ignored on input when chain rules are replaced
-            (`PUT`); when chain rules are saved with merge (`PATCH`) it is the version the client's copy
-            of the rule is based on, omitted for a new rule.
+            (`PUT`), which counts as a change of every rule in the list and increments the versions of
+            all rules that were already in the chain. When chain rules are saved with merge (`PATCH`) it
+            is the version the client's copy of the rule is based on, omitted for a new rule.
         baseVersion:
           type: integer
           writeOnly: true
