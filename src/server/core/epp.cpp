@@ -3053,7 +3053,8 @@ static bool DeleteChainRuleRows(DB_HANDLE hdb, uint32_t chainId)
 
 /**
  * Save rules of given chain and of other chains changed together with it (chains that lost rules moved to it) to database
- * in one transaction. Other chains, the chain registry, and chain ACLs are left intact.
+ * in one transaction. Other chains, the chain registry, and chain ACLs are left intact. Chains are processed in order
+ * of their IDs, so concurrent saves that change the same chains lock database rows in the same order.
  */
 bool EventProcessingPolicy::saveChainsToDB(uint32_t chainId, const StructArray<EPPChainVersion>& otherChains, const uuid& modifiedByGuid, const wchar_t *modifiedByName) const
 {
@@ -3061,6 +3062,7 @@ bool EventProcessingPolicy::saveChainsToDB(uint32_t chainId, const StructArray<E
    chainIds.add(chainId);
    for(int i = 0; i < otherChains.size(); i++)
       chainIds.add(otherChains.get(i)->chainId);
+   chainIds.sortAscending();
 
    time_t modificationTime = time(nullptr);
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
