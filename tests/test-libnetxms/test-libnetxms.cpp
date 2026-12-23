@@ -856,18 +856,18 @@ static void TestStringFunctionsW()
    EndTest();
 
    StartTest(_T("String format specifiers in wide character format"));
-   WCHAR text[64];
-   _sntprintf(text, 64, _T("%s|%hs|%ls"), _T("wide"), "narrow", L"long");
+   wchar_t text[64];
+   nx_swprintf(text, 64, L"%s|%hs|%ls", _T("wide"), "narrow", L"long");
    AssertEquals(text, L"wide|narrow|long");
-   _sntprintf(text, 64, _T("%hs%s|"), "narrow", _T("wide"));
+   nx_swprintf(text, 64, L"%hs%s|", "narrow", _T("wide"));
    AssertEquals(text, L"narrowwide|");
-   _sntprintf(text, 64, _T("%hs%hs%s%hs%s|"), "a", "b", _T("c"), "d", _T("e"));
+   nx_swprintf(text, 64, L"%hs%hs%s%hs%s|", "a", "b", _T("c"), "d", _T("e"));
    AssertEquals(text, L"abcde|");
-   _sntprintf(text, 64, _T("%-4hs%5s|%3hs%-3s|"), "a", _T("b"), "c", _T("d"));
+   nx_swprintf(text, 64, L"%-4hs%5s|%3hs%-3s|", "a", _T("b"), "c", _T("d"));
    AssertEquals(text, L"a       b|  cd  |");
-   _sntprintf(text, 64, _T("%hc%s|%hc%c|%hs%c|"), 'a', _T("wide"), 'b', _T('c'), "narrow", _T('d'));
+   nx_swprintf(text, 64, L"%hc%s|%hc%c|%hs%c|", 'a', _T("wide"), 'b', _T('c'), "narrow", _T('d'));
    AssertEquals(text, L"awide|bc|narrowd|");
-   _sntprintf(text, 64, _T("%hs%d%s|%hs%%%s|"), "a", 1, _T("b"), "c", _T("d"));
+   nx_swprintf(text, 64, L"%hs%d%s|%hs%%%s|", "a", 1, _T("b"), "c", _T("d"));
    AssertEquals(text, L"a1b|c%d|");
    EndTest();
 }
