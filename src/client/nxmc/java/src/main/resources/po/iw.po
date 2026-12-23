@@ -28212,12 +28212,11 @@ msgstr "טוען היקפי אסימוני אימות"
 msgid "Cannot load list of authentication token scopes"
 msgstr "לא ניתן לטעון את רשימת היקפי אסימוני האימות"
 
-#, fuzzy, java-printf-format
-
 #: src/main/java/org/netxms/nxmc/modules/agentmanagement/views/TunnelManager.java
 msgid "Mismatch"
 msgstr "אי-התאמה"
 
+#, fuzzy, java-printf-format
 #~ msgid "%s - Connecting"
 #~ msgstr "מתחבר..."
 
