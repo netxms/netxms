@@ -705,3 +705,500 @@ void TestKpiBindingResolution()
 
    EndTest();
 }
+
+/**
+ * Find meter DCI in document created by candidate search
+ */
+static json_t *FindCandidate(json_t *document, uint32_t dciId, json_t **owner = nullptr)
+{
+   size_t i, j;
+   json_t *object, *metric;
+   json_array_foreach(json_object_get(document, "objects"), i, object)
+   {
+      json_array_foreach(json_object_get(object, "metrics"), j, metric)
+      {
+         if (json_object_get_uint32(metric, "dciId") == dciId)
+         {
+            if (owner != nullptr)
+               *owner = object;
+            return metric;
+         }
+      }
+   }
+   return nullptr;
+}
+
+/**
+ * Run candidate search with request given as JSON text. Returns document (nullptr if search failed with expected code).
+ */
+static json_t *FindCandidates(const Facility& facility, const char *request, uint32_t userId = 0, uint32_t expectedRcc = RCC_SUCCESS)
+{
+   json_t *json = json_loads(request, 0, nullptr);
+   AssertNotNull(json);
+   json_t *document = nullptr;
+   StringBuffer errorText;
+   AssertEquals(GetKpiMeterCandidatesDocument(facility, json, userId, &document, &errorText), expectedRcc);
+   json_decref(json);
+   if (expectedRcc != RCC_SUCCESS)
+      AssertFalse(errorText.isEmpty());
+   return document;
+}
+
+/**
+ * Run bind request for one DCI with elements given as JSON text. Returns result for the DCI, taken out of the
+ * response document (which is returned for inspection if requested).
+ */
+static json_t *BindMeter(const Facility& facility, uint32_t ownerId, uint32_t dciId, const char *elements, bool validateOnly = false,
+      const GenericClientSession *session = nullptr, json_t **response = nullptr)
+{
+   json_t *meter = json_loads(elements, 0, nullptr);
+   AssertNotNull(meter);
+   json_object_set_new(meter, "objectId", json_integer(ownerId));
+   json_object_set_new(meter, "dciId", json_integer(dciId));
+   json_t *request = json_pack("{s:b, s:[o]}", "validateOnly", validateOnly ? 1 : 0, "meters", meter);
+
+   json_t *document = nullptr;
+   AssertEquals(BindKpiMetersFromJson(facility, request, session, &document, nullptr), RCC_SUCCESS);
+   json_decref(request);
+   AssertNotNull(document);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(document, "meters"))), 1);
+   json_t *result = json_incref(json_array_get(json_object_get(document, "meters"), 0));
+   if (response != nullptr)
+      *response = document;
+   else
+      json_decref(document);
+   return result;
+}
+
+/**
+ * Assert status of bind request result and release it
+ */
+#define AssertBindStatus(result, expected) \
+   do { json_t *__r = (result); AssertEquals(json_object_get_string_utf8(__r, "status", ""), expected); json_decref(__r); } while(0)
+
+/**
+ * Check if list of strings in element of JSON object has given string
+ */
+static bool HasString(json_t *object, const char *key, const char *value)
+{
+   size_t i;
+   json_t *element;
+   json_array_foreach(json_object_get(object, key), i, element)
+      if (json_is_string(element) && !strcmp(json_string_value(element), value))
+         return true;
+   return false;
+}
+
+/**
+ * Test search for meter DCIs and binding of meters in bulk
+ */
+void TestKpiMeterBinding()
+{
+   StartTest(L"KPI meter binding - object setup");
+
+   shared_ptr<Facility> facility = CreateObject<Facility>(L"kpi-bind-facility");
+   shared_ptr<Facility> otherFacility = CreateObject<Facility>(L"kpi-bind-other-facility");
+   shared_ptr<PowerDomain> grid = CreateDomain(L"kpi-bind-grid", "{ \"domainType\": \"GRID_ENTRY\" }", facility);
+   shared_ptr<PowerDomain> ups = CreateDomain(L"kpi-bind-ups", "{ \"domainType\": \"UPS\" }", facility);
+   shared_ptr<PowerDomain> pdu = CreateDomain(L"kpi-bind-pdu", "{ \"domainType\": \"PDU\", \"feedTag\": \"A\" }", ups);
+   shared_ptr<PowerDomain> otherDomain = CreateDomain(L"kpi-bind-other-pdu", "{ \"domainType\": \"PDU\" }", otherFacility);
+
+   shared_ptr<Rack> rack = make_shared<Rack>(L"kpi-bind-rack", 42);
+   NetObjInsert(rack, true, false);
+   AssertTrue(NetObj::linkObjects(pdu, rack));
+
+   shared_ptr<Collector> meter = CreateObject<Collector>(L"kpi-bind-meter");
+   AssertTrue(NetObj::linkObjects(rack, meter));
+   shared_ptr<Collector> outsideMeter = CreateObject<Collector>(L"kpi-bind-outside-meter");
+
+   uint32_t energy = CreateItem(meter, L"", L"kWh");
+   uint32_t power = CreateItem(meter, L"", L" W ");
+   uint32_t badUnit = CreateItem(meter, L"", L"kwh");
+   uint32_t deltaEnergy = CreateItem(meter, L"", L"Wh", DCM_SIMPLE);
+   uint32_t deltaPower = CreateItem(meter, L"", L"kW", DCM_SIMPLE);
+   uint32_t water = CreateItem(meter, L"", L"m3");
+   uint32_t noUnit = CreateItem(meter, L"", L"");
+   uint32_t current = CreateItem(meter, L"", L"A");
+   uint32_t ignoredTag = CreateItem(meter, L"power.in", L"");
+   uint32_t unbound = CreateItem(meter, L"eed.eit/A", L"kWh");
+   uint32_t computed = CreateItem(facility, L"eed.eit", L"kWh", DCM_ORIGINAL_VALUE, 0, DS_COMPUTED);
+   uint32_t onRack = CreateItem(rack, L"", L"kWh");
+   uint32_t outsideRelated = CreateItem(outsideMeter, L"", L"MWh", DCM_ORIGINAL_VALUE, grid->getId());
+   uint32_t outsideUnrelated = CreateItem(outsideMeter, L"", L"MWh");
+   GetItem(meter, deltaEnergy)->setDataType(DCI_DT_UINT64);
+
+   EndTest();
+
+   StartTest(L"KPI meter binding - candidate search");
+
+   json_t *document = FindCandidates(*facility, "{}");
+   AssertNotNull(document);
+   AssertFalse(json_object_get_boolean(document, "truncated", true));
+   AssertEquals(json_object_get_int32(document, "metricCount"), 10);
+
+   json_t *owner;
+   json_t *c = FindCandidate(document, energy, &owner);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "binding", ""), "NONE");
+   AssertEquals(json_object_get_string_utf8(c, "quantity", ""), "ENERGY");
+   AssertEquals(json_object_get_string_utf8(c, "seriesKind", ""), "COUNTER");
+   AssertTrue(json_is_null(json_object_get(c, "systemTag")));
+   AssertTrue(json_is_null(json_object_get(c, "relatedObject")));
+   AssertNull(json_object_get(c, "deltaCalculation"));
+   AssertNull(json_object_get(c, "seriesIssue"));
+   AssertTrue(json_object_get_int32(c, "retentionDays") > 0);
+
+   // Owner with the objects it is member of: rack with feed tags of its power domains
+   AssertEquals(json_object_get_uint32(owner, "id"), meter->getId());
+   AssertEquals(json_object_get_string_utf8(owner, "class", ""), "Collector");
+   json_t *memberOf = json_object_get(owner, "memberOf");
+   AssertEquals(static_cast<int>(json_array_size(memberOf)), 1);
+   AssertEquals(json_object_get_uint32(json_array_get(memberOf, 0), "id"), rack->getId());
+   AssertEquals(json_object_get_string_utf8(json_array_get(memberOf, 0), "class", ""), "Rack");
+   AssertTrue(HasString(json_array_get(memberOf, 0), "feedTags", "A"));
+
+   c = FindCandidate(document, power);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "quantity", ""), "POWER");
+   AssertEquals(json_object_get_string_utf8(c, "seriesKind", ""), "RATE");
+
+   // Unit in different spelling is found and reported as not usable
+   c = FindCandidate(document, badUnit);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "quantity", ""), "ENERGY");
+   AssertEquals(json_object_get_string_utf8(c, "seriesIssue", ""), "UNKNOWN_UNIT");
+
+   c = FindCandidate(document, deltaEnergy);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "deltaCalculation", ""), "simple");
+   AssertEquals(json_object_get_string_utf8(c, "dataType", ""), "uint64");
+   AssertEquals(json_object_get_string_utf8(c, "seriesIssue", ""), "DELTA_DATA_TYPE");
+
+   c = FindCandidate(document, deltaPower);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "seriesIssue", ""), "RATE_WITH_DELTA");
+
+   c = FindCandidate(document, water);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "quantity", ""), "VOLUME");
+   AssertEquals(json_object_get_string_utf8(c, "seriesKind", ""), "COUNTER");
+
+   c = FindCandidate(document, ignoredTag);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "binding", ""), "IGNORED_TAG");
+   AssertEquals(json_object_get_string_utf8(c, "systemTag", ""), "power.in");
+   AssertTrue(json_is_null(json_object_get(c, "quantity")));
+
+   c = FindCandidate(document, unbound);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "binding", ""), "REJECTED");
+   AssertEquals(json_object_get_string_utf8(c, "reason", ""), "UNBOUND");
+
+   // DCI on the spatial object itself: owner is described as binding object
+   c = FindCandidate(document, onRack, &owner);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(owner, "class", ""), "Rack");
+   AssertTrue(HasString(owner, "feedTags", "A"));
+
+   // Owner outside the facility, related object inside
+   c = FindCandidate(document, outsideRelated, &owner);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_uint32(owner, "id"), outsideMeter->getId());
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(owner, "memberOf"))), 0);
+   AssertEquals(json_object_get_uint32(json_object_get(c, "relatedObject"), "id"), grid->getId());
+   AssertEquals(json_object_get_string_utf8(json_object_get(c, "relatedObject"), "domainType", ""), "GRID_ENTRY");
+
+   AssertNull(FindCandidate(document, noUnit));
+   AssertNull(FindCandidate(document, current));
+   AssertNull(FindCandidate(document, computed));
+   AssertNull(FindCandidate(document, outsideUnrelated));
+
+   // Objects are ordered by name
+   json_t *objects = json_object_get(document, "objects");
+   AssertEquals(static_cast<int>(json_array_size(objects)), 3);
+   AssertEquals(json_object_get_uint32(json_array_get(objects, 0), "id"), meter->getId());
+   AssertEquals(json_object_get_uint32(json_array_get(objects, 1), "id"), outsideMeter->getId());
+   AssertEquals(json_object_get_uint32(json_array_get(objects, 2), "id"), rack->getId());
+   json_decref(document);
+
+   EndTest();
+
+   StartTest(L"KPI meter binding - candidate search filters");
+
+   document = FindCandidates(*facility, "{ \"quantity\": \"power\" }");
+   AssertNotNull(document);
+   AssertEquals(json_object_get_int32(document, "metricCount"), 3);
+   AssertNotNull(FindCandidate(document, power));
+   AssertNotNull(FindCandidate(document, deltaPower));
+   AssertNotNull(FindCandidate(document, ignoredTag));   // quantity of the slot when DCI has no unit
+   json_decref(document);
+
+   document = FindCandidates(*facility, "{ \"binding\": \"BOUND\" }");
+   AssertNotNull(document);
+   AssertEquals(json_object_get_int32(document, "metricCount"), 0);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(document, "objects"))), 0);
+   json_decref(document);
+
+   char request[128];
+   snprintf(request, sizeof(request), "{ \"scope\": %u }", rack->getId());
+   document = FindCandidates(*facility, request);
+   AssertNotNull(document);
+   AssertEquals(json_object_get_int32(document, "metricCount"), 9);
+   AssertNull(FindCandidate(document, outsideRelated));
+   AssertNotNull(FindCandidate(document, onRack));
+   json_decref(document);
+
+   document = FindCandidates(*facility, "{ \"limit\": 2 }");
+   AssertNotNull(document);
+   AssertTrue(json_object_get_boolean(document, "truncated", false));
+   AssertEquals(json_object_get_int32(document, "metricCount"), 10);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(document, "objects"))), 1);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(json_array_get(json_object_get(document, "objects"), 0), "metrics"))), 2);
+   json_decref(document);
+
+   AssertNull(FindCandidates(*facility, "{ \"quantity\": \"TEMPERATURE\" }", 0, RCC_INVALID_ARGUMENT));
+   AssertNull(FindCandidates(*facility, "{ \"binding\": \"SOME\" }", 0, RCC_INVALID_ARGUMENT));
+   AssertNull(FindCandidates(*facility, "{ \"limit\": 0 }", 0, RCC_INVALID_ARGUMENT));
+   snprintf(request, sizeof(request), "{ \"scope\": %u }", otherDomain->getId());
+   AssertNull(FindCandidates(*facility, request, 0, RCC_INVALID_ARGUMENT));
+
+   // User without access to the objects finds nothing
+   document = FindCandidates(*facility, "{}", 0x7FFFFFF0);
+   AssertNotNull(document);
+   AssertEquals(json_object_get_int32(document, "metricCount"), 0);
+   json_decref(document);
+
+   EndTest();
+
+   StartTest(L"KPI meter binding - validation only");
+
+   char elements[256];
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"qualifier\": \"A\", \"bindingObjectId\": %u }", rack->getId());
+   json_t *result = BindMeter(*facility, meter->getId(), energy, elements, true);
+   AssertEquals(json_object_get_string_utf8(result, "status", ""), "VALID");
+   AssertEquals(json_object_get_string_utf8(result, "systemTag", ""), "eed.eit/A");
+   AssertEquals(json_object_get_string_utf8(result, "seriesKind", ""), "COUNTER");
+   AssertEquals(json_object_get_int32(result, "measurementBasis", -1), 3);
+   AssertEquals(json_object_get_uint32(json_object_get(result, "bindingObject"), "id"), rack->getId());
+   AssertTrue(HasString(result, "warnings", "RETENTION_SHORTER_THAN_REPORTING_YEAR"));
+   AssertTrue(HasString(result, "warnings", "DCI_NOT_ACTIVE"));
+   json_decref(result);
+   AssertEquals(GetItem(meter, energy)->getSystemTag().cstr(), L"");
+   AssertEquals(GetItem(meter, energy)->getRelatedObject(), 0u);
+
+   EndTest();
+
+   StartTest(L"KPI meter binding - rejected and failed requests");
+
+   // Rejected binding leaves the DCI as it was
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u }", rack->getId());
+   result = BindMeter(*facility, meter->getId(), energy, elements);
+   AssertEquals(json_object_get_string_utf8(result, "status", ""), "REJECTED");
+   AssertEquals(json_object_get_string_utf8(result, "reason", ""), "QUALIFIER_REQUIRED");
+   json_decref(result);
+   AssertEquals(GetItem(meter, energy)->getSystemTag().cstr(), L"");
+   AssertEquals(GetItem(meter, energy)->getRelatedObject(), 0u);
+
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"qualifier\": \"C\", \"bindingObjectId\": %u }", rack->getId());
+   result = BindMeter(*facility, meter->getId(), energy, elements);
+   AssertEquals(json_object_get_string_utf8(result, "reason", ""), "QUALIFIER_UNKNOWN_FEED");
+   json_decref(result);
+
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.edc\", \"bindingObjectId\": %u }", ups->getId());
+   result = BindMeter(*facility, meter->getId(), energy, elements);
+   AssertEquals(json_object_get_string_utf8(result, "reason", ""), "LEVEL_NOT_ALLOWED");
+   json_decref(result);
+
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u }", otherDomain->getId());
+   result = BindMeter(*facility, meter->getId(), energy, elements);
+   AssertEquals(json_object_get_string_utf8(result, "reason", ""), "OUTSIDE_FACILITY");
+   json_decref(result);
+
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u }", pdu->getId());
+   result = BindMeter(*facility, meter->getId(), badUnit, elements);
+   AssertEquals(json_object_get_string_utf8(result, "reason", ""), "UNKNOWN_UNIT");
+   json_decref(result);
+   result = BindMeter(*facility, meter->getId(), deltaEnergy, elements);
+   AssertEquals(json_object_get_string_utf8(result, "reason", ""), "DELTA_DATA_TYPE");
+   json_decref(result);
+   result = BindMeter(*facility, meter->getId(), water, elements);
+   AssertEquals(json_object_get_string_utf8(result, "reason", ""), "UNIT_SLOT_MISMATCH");
+   json_decref(result);
+   AssertEquals(GetItem(meter, water)->getSystemTag().cstr(), L"");
+
+   // Requests that cannot be evaluated
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.unknown\", \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements), "FAILED");
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"power.in\", \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements), "FAILED");
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"qualifier\": \"A/B\", \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements), "FAILED");
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u }", meter->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements), "FAILED");   // not a spatial object
+   snprintf(elements, sizeof(elements), "{ \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements), "FAILED");   // no tag and no slot
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u, \"retentionTime\": 0 }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements), "FAILED");
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), 0x7FFFFFF0, elements), "FAILED");
+   AssertBindStatus(BindMeter(*facility, pdu->getId() + 100000, energy, elements), "FAILED");
+   AssertEquals(GetItem(meter, energy)->getSystemTag().cstr(), L"");
+
+   // DCI on spatial object is bound to its owner
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"qualifier\": \"A\", \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, rack->getId(), onRack, elements), "FAILED");
+
+   // System tag of another function of the server is neither replaced nor removed
+   uint32_t foreignTag = CreateItem(meter, L"iface.speed", L"kWh");
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), foreignTag, elements), "FAILED");
+   AssertEquals(GetItem(meter, foreignTag)->getSystemTag().cstr(), L"iface.speed");
+   AssertBindStatus(BindMeter(*facility, meter->getId(), foreignTag, "{ \"slot\": \"none\" }"), "FAILED");
+   AssertEquals(GetItem(meter, foreignTag)->getSystemTag().cstr(), L"iface.speed");
+   AssertTrue(meter->deleteDCObject(foreignTag, true, 0));
+
+   // User without right to modify the owner
+   DetachedClientSession stranger(0x7FFFFFF0, L"test");
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"qualifier\": \"A\", \"bindingObjectId\": %u }", rack->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements, false, &stranger), "FAILED");
+   AssertEquals(GetItem(meter, energy)->getSystemTag().cstr(), L"");
+
+   // Malformed requests
+   json_t *malformed = json_pack("{s:[]}", "meters");
+   StringBuffer errorText;
+   AssertEquals(BindKpiMetersFromJson(*facility, malformed, nullptr, &document, &errorText), RCC_INVALID_ARGUMENT);
+   AssertFalse(errorText.isEmpty());
+   json_decref(malformed);
+   malformed = json_object();
+   AssertEquals(BindKpiMetersFromJson(*facility, malformed, nullptr, &document, nullptr), RCC_INVALID_ARGUMENT);
+   json_decref(malformed);
+
+   EndTest();
+
+   StartTest(L"KPI meter binding - apply");
+
+   DetachedClientSession session(0, L"test");
+   json_t *response;
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"qualifier\": \"A\", \"bindingObjectId\": %u, \"retentionTime\": \"800\" }", rack->getId());
+   result = BindMeter(*facility, meter->getId(), energy, elements, false, &session, &response);
+   AssertEquals(json_object_get_string_utf8(result, "status", ""), "APPLIED");
+   AssertEquals(json_object_get_string_utf8(result, "role", ""), "PRIMARY");
+   AssertEquals(json_object_get_int32(result, "retentionDays"), 800);
+   AssertFalse(HasString(result, "warnings", "RETENTION_SHORTER_THAN_REPORTING_YEAR"));
+   json_decref(result);
+
+   json_t *slots = json_object_get(response, "slots");
+   AssertEquals(static_cast<int>(json_array_size(slots)), 1);
+   json_t *slot = json_array_get(slots, 0);
+   AssertEquals(json_object_get_string_utf8(slot, "slot", ""), "eed.eit");
+   AssertEquals(json_object_get_int32(slot, "validBindings"), 1);
+   AssertEquals(json_object_get_int32(slot, "primaryBindings"), 1);
+   AssertTrue(json_is_null(json_object_get(slot, "expectedBindings")));
+   AssertEquals(json_object_get_string_utf8(json_object_get(slot, "summingLevel"), "class", ""), "Rack");
+   json_decref(response);
+
+   AssertEquals(GetItem(meter, energy)->getSystemTag().cstr(), L"eed.eit/A");
+   AssertEquals(GetItem(meter, energy)->getRelatedObject(), rack->getId());
+   AssertEquals(GetItem(meter, energy)->getEffectiveRetentionTime(), 800);
+   AssertEquals(GetItem(meter, energy)->getRetentionType(), DC_RETENTION_CUSTOM);
+
+   BindingSet set;
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
+   const ResolvedBinding *b = FindBinding(set, energy);
+   AssertNotNull(b);
+   AssertEquals(b->qualifier, L"A");
+   AssertEquals(b->bindingObjectId, rack->getId());
+
+   // The same request again changes nothing
+   AssertBindStatus(BindMeter(*facility, meter->getId(), energy, elements), "UNCHANGED");
+
+   // Unit corrected together with binding
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u, \"unitName\": \"kWh\" }", pdu->getId());
+   result = BindMeter(*facility, meter->getId(), badUnit, elements, false, &session, &response);
+   AssertEquals(json_object_get_string_utf8(result, "status", ""), "APPLIED");
+   AssertEquals(json_object_get_string_utf8(result, "role", ""), "AUXILIARY");   // bindings at two levels, none declared
+   AssertEquals(json_object_get_int32(result, "measurementBasis", -1), 2);
+   json_decref(result);
+   slot = json_array_get(json_object_get(response, "slots"), 0);
+   AssertTrue(json_object_get_boolean(slot, "levelAmbiguous", false));
+   AssertEquals(json_object_get_int32(slot, "validBindings"), 2);
+   AssertEquals(json_object_get_int32(slot, "primaryBindings"), 0);
+   json_decref(response);
+   AssertEquals(GetItem(meter, badUnit)->getUnitName().cstr(), L"kWh");
+   AssertEquals(GetItem(meter, badUnit)->getSystemTag().cstr(), L"eed.eit");
+
+   // Declared level and expected number of bindings are reported
+   AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 2, OBJECT_RACK), RCC_SUCCESS);
+
+   // DCI that has the tag gets only binding object
+   snprintf(elements, sizeof(elements), "{ \"bindingObjectId\": %u }", rack->getId());
+   result = BindMeter(*facility, meter->getId(), unbound, elements, false, &session, &response);
+   AssertEquals(json_object_get_string_utf8(result, "status", ""), "APPLIED");
+   AssertEquals(json_object_get_string_utf8(result, "role", ""), "PRIMARY");
+   json_decref(result);
+   slot = json_array_get(json_object_get(response, "slots"), 0);
+   AssertFalse(json_object_get_boolean(slot, "levelAmbiguous", true));
+   AssertTrue(json_object_get_boolean(slot, "summingLevelDeclared", false));
+   AssertEquals(json_object_get_int32(slot, "validBindings"), 3);
+   AssertEquals(json_object_get_int32(slot, "primaryBindings"), 2);
+   AssertEquals(json_object_get_int32(slot, "expectedBindings"), 2);
+   json_decref(response);
+   AssertEquals(GetItem(meter, unbound)->getSystemTag().cstr(), L"eed.eit/A");
+   AssertEquals(GetItem(meter, unbound)->getRelatedObject(), rack->getId());
+
+   // DCI on spatial object needs no binding object
+   AssertBindStatus(BindMeter(*facility, rack->getId(), onRack, "{ \"slot\": \"power.feed\", \"qualifier\": \"A\" }"), "REJECTED");   // energy unit
+   AssertBindStatus(BindMeter(*facility, rack->getId(), onRack, "{ \"slot\": \"eed.eit\", \"qualifier\": \"A\" }"), "APPLIED");
+   AssertEquals(GetItem(rack, onRack)->getSystemTag().cstr(), L"eed.eit/A");
+   AssertEquals(GetItem(rack, onRack)->getRelatedObject(), 0u);
+
+   // Bound DCIs are found by candidate search
+   document = FindCandidates(*facility, "{ \"binding\": \"BOUND\" }");
+   AssertNotNull(document);
+   AssertEquals(json_object_get_int32(document, "metricCount"), 4);
+   c = FindCandidate(document, energy);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "binding", ""), "VALID");
+   AssertEquals(json_object_get_string_utf8(c, "role", ""), "PRIMARY");
+   AssertEquals(json_object_get_uint32(json_object_get(c, "relatedObject"), "id"), rack->getId());
+   c = FindCandidate(document, badUnit);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_string_utf8(c, "role", ""), "AUXILIARY");
+   json_decref(document);
+
+   EndTest();
+
+   StartTest(L"KPI meter binding - removal and template control");
+
+   // Tag is removed, related object stays
+   AssertBindStatus(BindMeter(*facility, meter->getId(), unbound, "{ \"slot\": \"none\" }"), "APPLIED");
+   AssertEquals(GetItem(meter, unbound)->getSystemTag().cstr(), L"");
+   AssertEquals(GetItem(meter, unbound)->getRelatedObject(), rack->getId());
+   AssertTrue(ResolveFacilityBindings(*facility, &set));
+   AssertNull(FindBinding(set, unbound));
+
+   // System tag, unit, and retention time of DCI controlled by template cannot be changed; binding object can
+   uint32_t templateTagged = CreateItem(meter, L"eed.eit/A", L"kWh");
+   GetItem(meter, templateTagged)->setTemplateId(pdu->getId(), 1);
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"bindingObjectId\": %u }", pdu->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), templateTagged, elements), "FAILED");
+   snprintf(elements, sizeof(elements), "{ \"bindingObjectId\": %u, \"unitName\": \"Wh\" }", rack->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), templateTagged, elements), "FAILED");
+   snprintf(elements, sizeof(elements), "{ \"bindingObjectId\": %u, \"retentionTime\": 900 }", rack->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), templateTagged, elements), "FAILED");
+   AssertBindStatus(BindMeter(*facility, meter->getId(), templateTagged, "{ \"slot\": \"none\" }"), "FAILED");
+   AssertEquals(GetItem(meter, templateTagged)->getSystemTag().cstr(), L"eed.eit/A");
+   snprintf(elements, sizeof(elements), "{ \"slot\": \"eed.eit\", \"qualifier\": \"A\", \"bindingObjectId\": %u }", rack->getId());
+   AssertBindStatus(BindMeter(*facility, meter->getId(), templateTagged, elements), "APPLIED");
+   AssertEquals(GetItem(meter, templateTagged)->getRelatedObject(), rack->getId());
+
+   document = FindCandidates(*facility, "{ \"binding\": \"BOUND\" }");
+   AssertNotNull(document);
+   c = FindCandidate(document, templateTagged);
+   AssertNotNull(c);
+   AssertEquals(json_object_get_uint32(json_object_get(c, "template"), "id"), pdu->getId());
+   AssertNull(json_object_get(FindCandidate(document, energy), "template"));
+   json_decref(document);
+
+   EndTest();
+}

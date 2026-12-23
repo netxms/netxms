@@ -92,6 +92,17 @@ AIToolResult F_GetObject(json_t *arguments, uint32_t userId);
 AIToolResult F_GetObjectTimeline(json_t *arguments, uint32_t userId);
 AIToolResult F_GetFacilityKpi(json_t *arguments, uint32_t userId);
 AIToolResult F_GetKpiGapMap(json_t *arguments, uint32_t userId);
+AIToolResult F_GetKpiConfiguration(json_t *arguments, uint32_t userId);
+AIToolResult F_FindKpiMeterCandidates(json_t *arguments, uint32_t userId);
+AIToolResult F_BindKpiMeters(json_t *arguments, uint32_t userId);
+AIToolResult F_SetKpiMeteringProfile(json_t *arguments, uint32_t userId);
+AIToolResult F_SetKpiDeclaration(json_t *arguments, uint32_t userId);
+AIToolResult F_AddKpiProxy(json_t *arguments, uint32_t userId);
+AIToolResult F_SupersedeKpiProxy(json_t *arguments, uint32_t userId);
+AIToolResult F_EndKpiProxy(json_t *arguments, uint32_t userId);
+AIToolResult F_SetKpiComputationProvider(json_t *arguments, uint32_t userId);
+AIToolResult F_ComputeKpiDays(json_t *arguments, uint32_t userId);
+AIToolResult F_RecomputeKpiDays(json_t *arguments, uint32_t userId);
 AIToolResult F_GetNodeHealth(json_t *arguments, uint32_t userId);
 AIToolResult F_CheckConnectivity(json_t *arguments, uint32_t userId);
 AIToolResult F_SendNotification(json_t *arguments, uint32_t userId);
@@ -991,6 +1002,154 @@ static void CreateAISkillList()
                { "object", "name or ID of an object (mandatory)" }
             },
             F_UnmanageObject)
+      }
+   );
+
+   RegisterAISkill(
+      "energy-kpi",
+      "Provides capabilities for setting up and troubleshooting energy KPI computation of a data centre facility (EED indicators PUE, WUE, ERF, REF, LEEF). "
+      "Use this skill to find meter DCIs in a facility and bind them to KPI inputs (slots) in bulk, fill the metering profile, enter facility declarations "
+      "and static proxies, select the computation provider, compute or recompute daily records, and to explain and fix what the KPI gap map reports. "
+      "The spatial model (facility, power domains, cooling zones, racks) must already exist.",
+      "@energy-kpi.md",
+      {
+         AITool(
+            "get-kpi-configuration",
+            "Get KPI configuration of a facility and what is needed to change it: time zone (null if not available), selected computation provider and settlement lag, "
+            "whether the user can manage KPI configuration and modify the facility, state of the KPI engine, stored metering profile, facility declarations with history, "
+            "static proxy declarations, slots that are computed (tag, quantity, object classes, power domain types and generator source kinds a slot can be bound at, "
+            "classes at which feed qualifier is mandatory), catalog tags that feed nothing, registered computation providers, and declaration keys with value formats. "
+            "Call this first.",
+            {
+               { "object", "mandatory name or ID of a facility" }
+            },
+            F_GetKpiConfiguration, AI_TOOL_READ_ONLY),
+         AITool(
+            "find-kpi-meter-candidates",
+            "Find DCIs that feed or could feed KPI computation of a facility: DCIs with a KPI system tag and DCIs with unit of energy, power, volume, or flow, "
+            "owned by an object within the facility or having related object within it. DCIs are grouped by owner object; each owner is listed with the facilities, "
+            "power domains, cooling zones, and racks it is a direct member of (with power domain type and feed tag, and feed tags available at a rack). "
+            "For each DCI: unit and quantity, delta calculation and data type when delta is used, retention time, template that controls the DCI, last value, system tag, "
+            "related object, state of binding (VALID with role, REJECTED with reason, IGNORED_TAG for tag that feeds nothing, NONE for DCI without tag), "
+            "and kind of series the DCI would give (RATE, COUNTER, INTERVAL) or seriesIssue that prevents binding to any slot. "
+            "DCIs without unit and without KPI tag are not found - a meter that is missing from the result most likely has no unit set on its DCIs.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "scope", "name or ID of object within the facility to limit the search to DCIs owned by or related to objects at and below it (optional)" },
+               { "quantity", "only DCIs measuring this quantity: ENERGY, POWER, VOLUME, FLOW (optional)" },
+               { "binding", "ALL, BOUND (only DCIs with valid binding), NOT_BOUND (only DCIs without valid binding) (default: ALL)" },
+               { "limit", "maximum number of DCIs to return, 1-500 (default: 200); 'truncated' in the result tells that there are more - narrow the search with scope, quantity or binding", "integer" }
+            },
+            F_FindKpiMeterCandidates, AI_TOOL_READ_ONLY),
+         AITool(
+            "bind-kpi-meters",
+            "Bind meter DCIs to KPI slots of a facility in bulk, or check such binding without changing anything. Each element is checked exactly as KPI computation "
+            "checks bindings, with the values the DCI is going to get, and is applied only if the binding is valid: status is APPLIED, UNCHANGED, VALID (validateOnly), "
+            "REJECTED with reason, or FAILED with error. An applied element reports role (PRIMARY or AUXILIARY), kind of series, measurement basis of IT energy, and warnings. "
+            "When anything was changed, 'slots' gives number of valid and primary bindings of each slot against expected number from the metering profile. "
+            "Delta calculation and data type of a DCI are never changed by this tool. For a DCI controlled by a template only the binding object can be set. "
+            "A system tag that is not a KPI tag is never replaced or removed. "
+            "Requires right to modify the object that owns each DCI.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "meters", "mandatory list of up to 500 objects, each with: objectId and dciId (integers, mandatory, as returned by find-kpi-meter-candidates); "
+                           "slot (slot tag like eed.eit, or 'none' to remove the tag; omit to keep the tag the DCI has); qualifier (feed qualifier like A, used with slot); "
+                           "bindingObjectId (integer ID of facility, power domain, cooling zone, or rack the meter measures, set as related object of the DCI; omit to keep); "
+                           "unitName (exact unit like kWh, omit to keep); retentionTime (integer days of custom retention time, omit to keep)", "array", "object" },
+               { "validateOnly", "check the bindings and change nothing (default: false)", "boolean" }
+            },
+            F_BindKpiMeters),
+         AITool(
+            "set-kpi-metering-profile",
+            "Set metering profile records of a facility: for each slot, whether its flow is metered, covered by proxies, exists without being metered, or does not exist at the site. "
+            "A record replaces the stored record of that slot. Requires access right \"Manage energy KPI\" on the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "records", "mandatory list of objects, each with: slot (slot tag, mandatory); state (METERED, PROXIED, ABSENT, NOT_APPLICABLE; mandatory); "
+                            "expectedBindings (integer number of meters at the summing level, mandatory for METERED); "
+                            "summingLevel (object with class Facility, PowerDomain, CoolingZone, or Rack, and domainType GRID_ENTRY, GENERATOR, UPS, PDU, BUSWAY, or OTHER when class is PowerDomain; "
+                            "omit to have the level inferred when all bindings sit at one level); comments (why the slot is in this state)", "array", "object" }
+            },
+            F_SetKpiMeteringProfile),
+         AITool(
+            "set-kpi-declaration",
+            "Set facility declaration (regulatory fact about the facility that is not metered) effective from given day. Keys and value formats are given by get-kpi-configuration. "
+            "Value for a day that already has one replaces it, unless that day belongs to a reporting year with a frozen snapshot. Requires access right \"Manage energy KPI\" on the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "key", "mandatory declaration key" },
+               { "value", "mandatory value in the format of the key" },
+               { "effectiveFrom", "first facility-local day the value is effective, YYYY-MM-DD (default: current day)" }
+            },
+            F_SetKpiDeclaration),
+         AITool(
+            "add-kpi-proxy",
+            "Add static proxy declaration: constant daily quantity added to or deducted from a slot for a flow that no meter measures (ADD) or that a meter measures and that "
+            "does not belong to the data centre (DEDUCT, only for metered slot). Proxy declarations are never edited or deleted, only superseded or ended. "
+            "Requires access right \"Manage energy KPI\" on the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "slot", "mandatory slot tag" },
+               { "kind", "mandatory: ADD or DEDUCT" },
+               { "dailyQuantity", "mandatory quantity per day in the unit of the slot (kWh or m3)", "number" },
+               { "validFrom", "mandatory first facility-local day, YYYY-MM-DD" },
+               { "validTo", "last facility-local day, YYYY-MM-DD (default: no end)" },
+               { "justification", "mandatory justification, in words of the user" }
+            },
+            F_AddKpiProxy),
+         AITool(
+            "supersede-kpi-proxy",
+            "Replace static proxy declaration with a corrected one (slot and kind are kept, the replaced declaration stays in history). "
+            "Requires access right \"Manage energy KPI\" on the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "id", "mandatory ID of proxy declaration in force", "integer" },
+               { "dailyQuantity", "mandatory quantity per day in the unit of the slot", "number" },
+               { "validFrom", "mandatory first facility-local day, YYYY-MM-DD" },
+               { "validTo", "last facility-local day, YYYY-MM-DD (default: no end)" },
+               { "justification", "mandatory justification, in words of the user" }
+            },
+            F_SupersedeKpiProxy),
+         AITool(
+            "end-kpi-proxy",
+            "End static proxy declaration on given day. Requires access right \"Manage energy KPI\" on the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "id", "mandatory ID of proxy declaration in force", "integer" },
+               { "lastDay", "mandatory last facility-local day the proxy is applied, YYYY-MM-DD" }
+            },
+            F_EndKpiProxy),
+         AITool(
+            "set-kpi-computation-provider",
+            "Select computation provider of a facility and set its settlement lag. Selecting a provider turns KPI computation on: from then on the hourly engine cycle "
+            "computes every finished facility-local day. Requires right to modify the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "provider", "ID of registered computation provider (see get-kpi-configuration), or 'none' to turn computation off (optional)" },
+               { "settlementLag", "days a computed day stays provisional and is recomputed automatically when its inputs change, 0-365 (optional)", "integer" }
+            },
+            F_SetKpiComputationProvider),
+         AITool(
+            "compute-kpi-days",
+            "Compute daily KPI records for days of a window that have no record yet; existing records are not touched. A window longer than 31 days runs as background task "
+            "(result has taskId; progress is seen in engine state). Requires access right \"Manage energy KPI\" on the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "from", "mandatory first facility-local day, YYYY-MM-DD" },
+               { "to", "mandatory last facility-local day, YYYY-MM-DD" }
+            },
+            F_ComputeKpiDays),
+         AITool(
+            "recompute-kpi-days",
+            "Compute daily KPI records of a window again with current configuration, replacing existing records, settled ones included. The reason is recorded in the audit log. "
+            "A window longer than 31 days runs as background task. Requires access right \"Manage energy KPI\" on the facility.",
+            {
+               { "object", "mandatory name or ID of a facility" },
+               { "from", "mandatory first facility-local day, YYYY-MM-DD" },
+               { "to", "mandatory last facility-local day, YYYY-MM-DD" },
+               { "reason", "mandatory reason, in words of the user" }
+            },
+            F_RecomputeKpiDays, AI_TOOL_DESTRUCTIVE)
       }
    );
 

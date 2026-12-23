@@ -108,6 +108,42 @@ static inline bool MatchUnitName(const wchar_t *unit, size_t length, const wchar
 }
 
 /**
+ * Skip white space around unit name. Returns start of the name and sets its length (0 if there is no unit name).
+ */
+static const wchar_t *TrimUnitName(const wchar_t *unit, size_t *length)
+{
+   if (unit == nullptr)
+   {
+      *length = 0;
+      return L"";
+   }
+   while(iswspace(*unit))
+      unit++;
+   *length = wcslen(unit);
+   while((*length > 0) && iswspace(unit[*length - 1]))
+      (*length)--;
+   return unit;
+}
+
+/**
+ * Find accepted unit by name of given length. With ignoreCase set also finds unit written in different case ("kwh"),
+ * which binding resolution does not accept.
+ */
+static const AcceptedUnit *FindAcceptedUnit(const wchar_t *unit, size_t length, bool ignoreCase)
+{
+   for(size_t i = 0; i < sizeof(s_acceptedUnits) / sizeof(AcceptedUnit); i++)
+      if (MatchUnitName(unit, length, s_acceptedUnits[i].name))
+         return &s_acceptedUnits[i];
+   if (ignoreCase)
+   {
+      for(size_t i = 0; i < sizeof(s_acceptedUnits) / sizeof(AcceptedUnit); i++)
+         if ((wcslen(s_acceptedUnits[i].name) == length) && !wcsnicmp(unit, s_acceptedUnits[i].name, length))
+            return &s_acceptedUnits[i];
+   }
+   return nullptr;
+}
+
+/**
  * Classify series bound to given slot by unit name (as configured on the DCI, multiplier setting is not considered),
  * delta calculation method (DCM_*) and origin (DS_*). Returns BindingReason::NONE and fills series kind and
  * unit factor if series is usable, otherwise first matching reason for rejection.
@@ -117,13 +153,8 @@ BindingReason ClassifySeries(const SlotDefinition& slot, const wchar_t *unit, in
    if (origin == DS_COMPUTED)
       return BindingReason::COMPUTED_ORIGIN;
 
-   if (unit == nullptr)
-      return BindingReason::NO_UNIT;
-   while(iswspace(*unit))
-      unit++;
-   size_t length = wcslen(unit);
-   while((length > 0) && iswspace(unit[length - 1]))
-      length--;
+   size_t length;
+   unit = TrimUnitName(unit, &length);
    if (length == 0)
       return BindingReason::NO_UNIT;
 
@@ -131,15 +162,7 @@ BindingReason ClassifySeries(const SlotDefinition& slot, const wchar_t *unit, in
       if (MatchUnitName(unit, length, s_rejectedUnits[i].name))
          return s_rejectedUnits[i].reason;
 
-   const AcceptedUnit *accepted = nullptr;
-   for(size_t i = 0; i < sizeof(s_acceptedUnits) / sizeof(AcceptedUnit); i++)
-   {
-      if (MatchUnitName(unit, length, s_acceptedUnits[i].name))
-      {
-         accepted = &s_acceptedUnits[i];
-         break;
-      }
-   }
+   const AcceptedUnit *accepted = FindAcceptedUnit(unit, length, false);
    if (accepted == nullptr)
       return BindingReason::UNKNOWN_UNIT;
 
@@ -299,10 +322,12 @@ struct Candidate
 
 /**
  * Check candidate binding of given DCI and fill binding data. Slot tag, qualifier, DCI ID and owner ID are already set.
- * Returns BindingReason::NONE if binding is valid. On return bindingObjectId is set if DCI is bound to facility,
- * power domain, cooling zone, or rack.
+ * Related object and unit name are given separately from the DCI, so that binding can be checked with values the DCI
+ * is going to get. Returns BindingReason::NONE if binding is valid. On return bindingObjectId is set if DCI is bound to
+ * facility, power domain, cooling zone, or rack.
  */
-static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner& owner, const HashSet<uint32_t>& subtree, Candidate *candidate)
+static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner& owner, uint32_t relatedObject, const wchar_t *unitName,
+      const HashSet<uint32_t>& subtree, Candidate *candidate)
 {
    ResolvedBinding *b = &candidate->binding;
    const SlotDefinition& slot = *candidate->slot;
@@ -313,9 +338,9 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
    {
       bindingObject = &owner;
    }
-   else if (dci.getRelatedObject() != 0)
+   else if (relatedObject != 0)
    {
-      related = FindObjectById(dci.getRelatedObject());
+      related = FindObjectById(relatedObject);
       if ((related != nullptr) && (SlotBindingClassBit(related->getObjectClass()) != 0))
          bindingObject = related.get();
    }
@@ -351,7 +376,7 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
    if (reason != BindingReason::NONE)
       return reason;
 
-   reason = ClassifySeries(slot, dci.getUnitName().cstr(), dci.getDeltaCalculationMethod(), dci.getDataSource(), &b->kind, &b->unitFactor);
+   reason = ClassifySeries(slot, unitName, dci.getDeltaCalculationMethod(), dci.getDataSource(), &b->kind, &b->unitFactor);
    if (reason != BindingReason::NONE)
       return reason;
 
@@ -380,6 +405,44 @@ static BindingReason CheckCandidate(const DCItem& dci, const DataCollectionOwner
 static inline bool IsRegulatorySlot(const SlotDefinition& slot)
 {
    return !wcsncmp(slot.tag, L"eed.", 4);
+}
+
+/**
+ * Evaluate DCI as candidate binding with given system tag, related object, and unit name (those of the DCI, or the ones
+ * it is going to get). Returns false if the tag is not a tag of a slot that is resolved (first-class, retired, or
+ * deferred regulatory slot). Otherwise fills the candidate and the reason for its rejection (NONE if binding is valid).
+ */
+static bool EvaluateCandidate(const DCItem& dci, const DataCollectionOwner& owner, const wchar_t *systemTag, uint32_t relatedObject,
+      const wchar_t *unitName, const HashSet<uint32_t>& subtree, Candidate *candidate, BindingReason *reason)
+{
+   memset(candidate, 0, sizeof(Candidate));
+   ResolvedBinding *b = &candidate->binding;
+   wcslcpy(b->slotTag, systemTag, MAX_DCI_TAG_LENGTH);
+   wchar_t *separator = wcschr(b->slotTag, L'/');
+   if (separator != nullptr)
+      *separator = 0;
+
+   candidate->slot = FindSlotDefinition(b->slotTag);
+   if ((candidate->slot == nullptr) || ((candidate->slot->tier == SlotTier::DEFERRED) && !IsRegulatorySlot(*candidate->slot)))
+      return false;
+
+   bool qualifierTooLong = false;
+   if (separator != nullptr)
+   {
+      qualifierTooLong = (wcslen(separator + 1) >= sizeof(b->qualifier) / sizeof(wchar_t));
+      wcslcpy(b->qualifier, separator + 1, sizeof(b->qualifier) / sizeof(wchar_t));
+   }
+   b->component = static_cast<EnergyComponent>(candidate->slot->component);
+   b->role = BindingRole::PRIMARY;
+   b->measurementBasis = -1;
+   b->dciId = dci.getId();
+   b->ownerId = owner.getId();
+   candidate->domainType = -1;
+
+   *reason = CheckCandidate(dci, owner, relatedObject, unitName, subtree, candidate);
+   if ((*reason == BindingReason::NONE) && qualifierTooLong)
+      *reason = BindingReason::QUALIFIER_UNKNOWN_FEED;   // prefix of over-long qualifier matched a feed tag
+   return true;
 }
 
 /**
@@ -440,33 +503,11 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
          SharedString systemTag = dci.getSystemTag();
 
          Candidate candidate;
-         memset(&candidate, 0, sizeof(candidate));
-         ResolvedBinding *b = &candidate.binding;
-         wcslcpy(b->slotTag, systemTag.cstr(), MAX_DCI_TAG_LENGTH);
-         wchar_t *separator = wcschr(b->slotTag, L'/');
-         if (separator != nullptr)
-            *separator = 0;
-
-         candidate.slot = FindSlotDefinition(b->slotTag);
-         if ((candidate.slot == nullptr) || ((candidate.slot->tier == SlotTier::DEFERRED) && !IsRegulatorySlot(*candidate.slot)))
+         BindingReason reason;
+         if (!EvaluateCandidate(dci, owner, systemTag.cstr(), dci.getRelatedObject(), dci.getUnitName().cstr(), subtree, &candidate, &reason))
             continue;
+         ResolvedBinding *b = &candidate.binding;
 
-         bool qualifierTooLong = false;
-         if (separator != nullptr)
-         {
-            qualifierTooLong = (wcslen(separator + 1) >= sizeof(b->qualifier) / sizeof(wchar_t));
-            wcslcpy(b->qualifier, separator + 1, sizeof(b->qualifier) / sizeof(wchar_t));
-         }
-         b->component = static_cast<EnergyComponent>(candidate.slot->component);
-         b->role = BindingRole::PRIMARY;
-         b->measurementBasis = -1;
-         b->dciId = dci.getId();
-         b->ownerId = owner.getId();
-         candidate.domainType = -1;
-
-         BindingReason reason = CheckCandidate(dci, owner, subtree, &candidate);
-         if ((reason == BindingReason::NONE) && qualifierTooLong)
-            reason = BindingReason::QUALIFIER_UNKNOWN_FEED;   // prefix of over-long qualifier matched a feed tag
          if (reason == BindingReason::NONE)
          {
             valid.push_back(candidate);
@@ -633,4 +674,668 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
       result->profile.push_back(e);
    }
    return true;
+}
+
+/**
+ * Create JSON description of object as seen by binding resolution: ID, name, class, and attributes that decide what can
+ * be bound to it (type and feed tag of power domain, source kind of generator, type of cooling zone, feed tags of power
+ * domains a rack is fed from). Name is null if given user cannot read the object.
+ */
+static json_t *BindingContextToJson(const NetObj& object, uint32_t userId)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "id", json_integer(object.getId()));
+   json_object_set_new(json, "name", object.checkAccessRights(userId, OBJECT_ACCESS_READ) ? json_string_w(object.getName()) : json_null());
+   json_object_set_new(json, "class", json_string(NetObj::getObjectClassNameA(object.getObjectClass())));
+   switch(object.getObjectClass())
+   {
+      case OBJECT_POWERDOMAIN:
+      {
+         const PowerDomain& domain = static_cast<const PowerDomain&>(object);
+         json_object_set_new(json, "domainType", json_string(PowerDomainTypeName(domain.getDomainType())));
+         String feedTag = domain.getFeedTag();
+         json_object_set_new(json, "feedTag", !feedTag.isEmpty() ? json_string_w(feedTag) : json_null());
+         if (domain.getDomainType() == POWER_DOMAIN_GENERATOR)
+            json_object_set_new(json, "sourceKind", json_string(PowerSourceKindName(domain.getSourceKind())));
+         break;
+      }
+      case OBJECT_COOLINGZONE:
+         json_object_set_new(json, "zoneType", json_string(CoolingZoneTypeName(static_cast<const CoolingZone&>(object).getZoneType())));
+         break;
+      case OBJECT_RACK:
+      {
+         json_t *feedTags = json_array();
+         unique_ptr<SharedObjectArray<NetObj>> domains = object.getParents(OBJECT_POWERDOMAIN);
+         for(int i = 0; i < domains->size(); i++)
+         {
+            String feedTag = static_cast<PowerDomain*>(domains->get(i))->getFeedTag();
+            if (!feedTag.isEmpty())
+               json_array_append_new(feedTags, json_string_w(feedTag));
+         }
+         json_object_set_new(json, "feedTags", feedTags);
+         break;
+      }
+      default:
+         break;
+   }
+   return json;
+}
+
+/**
+ * Check series of DCI with accepted unit against a slot that takes its quantity, whatever slot the DCI is going to feed.
+ * Returns BindingReason::NONE and sets series kind if such DCI can be bound.
+ */
+static BindingReason CheckSeries(const DCItem& dci, const AcceptedUnit& unit, SeriesKind *kind)
+{
+   const SlotDefinition *slot = FindSlotDefinition(
+      ((unit.quantity == QuantityKind::VOLUME) || (unit.quantity == QuantityKind::FLOW)) ? L"eed.win" : L"eed.edc");
+   double unitFactor;
+   BindingReason reason = ClassifySeries(*slot, dci.getUnitName().cstr(), dci.getDeltaCalculationMethod(), dci.getDataSource(), kind, &unitFactor);
+   if ((reason == BindingReason::NONE) && (*kind == SeriesKind::INTERVAL))
+      reason = CheckIntervalSeries(dci);
+   return reason;
+}
+
+/**
+ * Meter DCI found by candidate search
+ */
+struct MeterCandidate
+{
+   shared_ptr<NetObj> owner;
+   shared_ptr<DCObject> dci;
+   const AcceptedUnit *unit;     // nullptr if unit of the DCI is not an accepted one in any spelling
+   const ResolvedBinding *binding;   // valid binding of the DCI; nullptr if there is none
+};
+
+static const char *s_quantityNames[] = { "ENERGY", "POWER", "VOLUME", "FLOW", "TEMPERATURE", "HUMIDITY" };
+static const char *s_seriesKindNames[] = { "RATE", "COUNTER", "INTERVAL" };
+
+/**
+ * Create JSON description of meter DCI found by candidate search
+ */
+static json_t *MeterCandidateToJson(const MeterCandidate& c, const BindingSet& bindings, uint32_t userId)
+{
+   DCItem& dci = static_cast<DCItem&>(*c.dci);
+
+   json_t *json = json_object();
+   json_object_set_new(json, "dciId", json_integer(dci.getId()));
+   json_object_set_new(json, "name", json_string_w(dci.getName().cstr()));
+   json_object_set_new(json, "description", json_string_w(dci.getDescription().cstr()));
+
+   SharedString unitName = dci.getUnitName();
+   json_object_set_new(json, "unit", !unitName.isEmpty() ? json_string_w(unitName.cstr()) : json_null());
+   json_object_set_new(json, "quantity", (c.unit != nullptr) ? json_string(s_quantityNames[static_cast<int>(c.unit->quantity)]) : json_null());
+   if (dci.getDeltaCalculationMethod() != DCM_ORIGINAL_VALUE)
+   {
+      json_object_set_new(json, "deltaCalculation", json_string_w(CodeToText(dci.getDeltaCalculationMethod(), g_dciDeltaCalculationNames, L"unknown")));
+      json_object_set_new(json, "dataType", json_string_w(CodeToText(dci.getTransformedDataType(), g_dciDataTypeNames, L"unknown")));
+   }
+   json_object_set_new(json, "retentionDays", json_integer(dci.getEffectiveRetentionTime()));
+   if (dci.getStatus() != ITEM_STATUS_ACTIVE)
+      json_object_set_new(json, "status", json_string_w(CodeToText(dci.getStatus(), g_dciStatusNames, L"unknown")));
+
+   if ((dci.getTemplateId() != 0) && !dci.isTemplateOverride())
+   {
+      shared_ptr<NetObj> sourceTemplate = FindObjectById(dci.getTemplateId());
+      json_t *reference = json_object();
+      json_object_set_new(reference, "id", json_integer(dci.getTemplateId()));
+      json_object_set_new(reference, "name", ((sourceTemplate != nullptr) && sourceTemplate->checkAccessRights(userId, OBJECT_ACCESS_READ)) ?
+         json_string_w(sourceTemplate->getName()) : json_null());
+      json_object_set_new(json, "template", reference);
+   }
+
+   if (!dci.getLastValueTimestamp().isNull())
+   {
+      json_object_set_new(json, "lastValue", json_string_w(dci.getLastValue()));
+      json_object_set_new(json, "lastValueTime", json_time_string_ms(dci.getLastValueTimestamp().asMilliseconds()));
+   }
+
+   SharedString systemTag = dci.getSystemTag();
+   json_object_set_new(json, "systemTag", !systemTag.isEmpty() ? json_string_w(systemTag.cstr()) : json_null());
+
+   shared_ptr<NetObj> related = (dci.getRelatedObject() != 0) ? FindObjectById(dci.getRelatedObject()) : shared_ptr<NetObj>();
+   json_object_set_new(json, "relatedObject", (related != nullptr) ? BindingContextToJson(*related, userId) : json_null());
+
+   if (c.binding != nullptr)
+   {
+      json_object_set_new(json, "binding", json_string("VALID"));
+      json_object_set_new(json, "role", json_string((c.binding->role == BindingRole::PRIMARY) ? "PRIMARY" : "AUXILIARY"));
+      json_object_set_new(json, "seriesKind", json_string(s_seriesKindNames[static_cast<int>(c.binding->kind)]));
+      return json;
+   }
+
+   const char *state = systemTag.isEmpty() ? "NONE" : "IGNORED_TAG";
+   for(const RejectedBinding& r : bindings.rejected)
+   {
+      if (r.dciId == dci.getId())
+      {
+         state = "REJECTED";
+         json_object_set_new(json, "reason", json_string(BindingReasonName(r.reason)));
+         break;
+      }
+   }
+   json_object_set_new(json, "binding", json_string(state));
+
+   if (c.unit != nullptr)
+   {
+      SeriesKind kind;
+      BindingReason reason = CheckSeries(dci, *c.unit, &kind);
+      if (reason == BindingReason::NONE)
+         json_object_set_new(json, "seriesKind", json_string(s_seriesKindNames[static_cast<int>(kind)]));
+      else
+         json_object_set_new(json, "seriesIssue", json_string(BindingReasonName(reason)));
+   }
+   return json;
+}
+
+/**
+ * Longest list of meter DCIs returned by candidate search and accepted by bind request
+ */
+#define MAX_METER_LIST_SIZE   500
+
+/**
+ * Get document with DCIs that feed or could feed KPI computation of given facility: DCIs tagged with a catalog tag, and
+ * DCIs with unit of energy, power, volume, or flow (in any spelling), that are owned by an object within the facility or
+ * have related object within it. Output DCIs of the engine are left out, as well as objects and DCIs given user cannot
+ * read. Request is JSON object with optional elements "scope" (ID of object within the facility: only DCIs owned by or
+ * related to objects at and below it), "quantity" (ENERGY, POWER, VOLUME, or FLOW), "binding" (ALL, BOUND for DCIs with
+ * valid binding, NOT_BOUND for all others) and "limit" (maximum number of DCIs, up to MAX_METER_LIST_SIZE).
+ * DCIs are grouped by owner, with owners ordered by name; each owner comes with the facilities, power domains, cooling
+ * zones, and racks it is a direct member of.
+ */
+uint32_t GetKpiMeterCandidatesDocument(const Facility& facility, json_t *request, uint32_t userId, json_t **document, StringBuffer *errorText)
+{
+   int quantity = -1;
+   const char *quantityName = json_object_get_string_utf8(request, "quantity", nullptr);
+   if (quantityName != nullptr)
+   {
+      for(int i = 0; i <= static_cast<int>(QuantityKind::FLOW); i++)
+         if (!stricmp(quantityName, s_quantityNames[i]))
+            quantity = i;
+      if (quantity == -1)
+      {
+         SetKpiErrorText(errorText, L"Invalid quantity (expected ENERGY, POWER, VOLUME, or FLOW)");
+         return RCC_INVALID_ARGUMENT;
+      }
+   }
+
+   const char *filter = json_object_get_string_utf8(request, "binding", "ALL");
+   bool includeBound = !stricmp(filter, "ALL") || !stricmp(filter, "BOUND");
+   bool includeNotBound = !stricmp(filter, "ALL") || !stricmp(filter, "NOT_BOUND");
+   if (!includeBound && !includeNotBound)
+   {
+      SetKpiErrorText(errorText, L"Invalid binding filter (expected ALL, BOUND, or NOT_BOUND)");
+      return RCC_INVALID_ARGUMENT;
+   }
+
+   int32_t limit = json_object_get_int32(request, "limit", MAX_METER_LIST_SIZE);
+   if ((limit < 1) || (limit > MAX_METER_LIST_SIZE))
+   {
+      SetKpiErrorText(errorText, L"Invalid limit");
+      return RCC_INVALID_ARGUMENT;
+   }
+
+   HashSet<uint32_t> subtree, scopeSubtree;
+   CollectSubtree(facility, &subtree);
+   const HashSet<uint32_t> *scope = &subtree;
+   uint32_t scopeObjectId = json_object_get_uint32(request, "scope", 0);
+   if (scopeObjectId != 0)
+   {
+      shared_ptr<NetObj> scopeObject = FindObjectById(scopeObjectId);
+      if ((scopeObject == nullptr) || !subtree.contains(scopeObjectId))
+      {
+         SetKpiErrorText(errorText, L"Scope object is not within the facility");
+         return RCC_INVALID_ARGUMENT;
+      }
+      CollectSubtree(*scopeObject, &scopeSubtree);
+      scope = &scopeSubtree;
+   }
+
+   BindingSet bindings;
+   if (!ResolveFacilityBindings(facility, &bindings))
+      return RCC_DB_FAILURE;
+
+   std::vector<MeterCandidate> candidates;
+   unique_ptr<SharedObjectArray<NetObj>> targets = g_idxObjectById.getObjects(
+      [userId] (NetObj *object) { return object->isDataCollectionTarget() && object->checkAccessRights(userId, OBJECT_ACCESS_READ); });
+   for(int i = 0; i < targets->size(); i++)
+   {
+      const DataCollectionOwner& owner = static_cast<const DataCollectionOwner&>(*targets->get(i));
+      bool ownerInScope = scope->contains(owner.getId());
+      SharedObjectArray<DCObject> items = owner.getDCObjectsByFilter(
+         [ownerInScope, scope] (DCObject *object)
+         {
+            return (object->getType() == DCO_TYPE_ITEM) && (object->getDataSource() != DS_COMPUTED) &&
+               (ownerInScope || ((object->getRelatedObject() != 0) && scope->contains(object->getRelatedObject())));
+         }, userId);
+      for(int j = 0; j < items.size(); j++)
+      {
+         const DCItem& dci = static_cast<const DCItem&>(*items.get(j));
+
+         MeterCandidate c;
+         SharedString unitName = dci.getUnitName();
+         size_t length;
+         const wchar_t *unit = TrimUnitName(unitName.cstr(), &length);
+         c.unit = (length > 0) ? FindAcceptedUnit(unit, length, true) : nullptr;
+
+         // Qualifier is not part of the catalog tag
+         wchar_t tag[MAX_DCI_TAG_LENGTH];
+         wcslcpy(tag, dci.getSystemTag().cstr(), MAX_DCI_TAG_LENGTH);
+         wchar_t *separator = wcschr(tag, L'/');
+         if (separator != nullptr)
+            *separator = 0;
+         const SlotDefinition *slot = (tag[0] != 0) ? FindSlotDefinition(tag) : nullptr;
+         if ((c.unit == nullptr) && (slot == nullptr))
+            continue;
+
+         if (quantity != -1)
+         {
+            QuantityKind kind = (c.unit != nullptr) ? c.unit->quantity : slot->kind;
+            if (static_cast<int>(kind) != quantity)
+               continue;
+         }
+
+         c.binding = nullptr;
+         for(const ResolvedBinding& b : bindings.bindings)
+         {
+            if (b.dciId == dci.getId())
+            {
+               c.binding = &b;
+               break;
+            }
+         }
+         if ((c.binding != nullptr) ? !includeBound : !includeNotBound)
+            continue;
+
+         c.owner = targets->getShared(i);
+         c.dci = items.getShared(j);
+         candidates.push_back(c);
+      }
+   }
+
+   std::sort(candidates.begin(), candidates.end(),
+      [] (const MeterCandidate& c1, const MeterCandidate& c2)
+      {
+         if (c1.owner != c2.owner)
+         {
+            int rc = wcsicmp(c1.owner->getName(), c2.owner->getName());
+            return (rc != 0) ? (rc < 0) : (c1.owner->getId() < c2.owner->getId());
+         }
+         int rc = wcsicmp(c1.dci->getName().cstr(), c2.dci->getName().cstr());
+         return (rc != 0) ? (rc < 0) : (c1.dci->getId() < c2.dci->getId());
+      });
+
+   json_t *objects = json_array();
+   json_t *metrics = nullptr;
+   size_t count = std::min(candidates.size(), static_cast<size_t>(limit));
+   for(size_t i = 0; i < count; i++)
+   {
+      const MeterCandidate& c = candidates[i];
+      if ((i == 0) || (c.owner != candidates[i - 1].owner))
+      {
+         json_t *object = BindingContextToJson(*c.owner, userId);
+         json_t *memberOf = json_array();
+         unique_ptr<SharedObjectArray<NetObj>> parents = c.owner->getParents();
+         for(int j = 0; j < parents->size(); j++)
+         {
+            const NetObj *parent = parents->get(j);
+            if ((SlotBindingClassBit(parent->getObjectClass()) != 0) && subtree.contains(parent->getId()))
+               json_array_append_new(memberOf, BindingContextToJson(*parent, userId));
+         }
+         json_object_set_new(object, "memberOf", memberOf);
+         metrics = json_array();
+         json_object_set_new(object, "metrics", metrics);
+         json_array_append_new(objects, object);
+      }
+      json_array_append_new(metrics, MeterCandidateToJson(c, bindings, userId));
+   }
+
+   *document = json_object();
+   json_object_set_new(*document, "facilityId", json_integer(facility.getId()));
+   json_object_set_new(*document, "objects", objects);
+   json_object_set_new(*document, "metricCount", json_integer(candidates.size()));
+   json_object_set_new(*document, "truncated", json_boolean(count < candidates.size()));
+   return RCC_SUCCESS;
+}
+
+/**
+ * Attributes of DCI that decide its binding, as JSON document for audit log
+ */
+static json_t *MeterAttributesToJson(const DCItem& dci)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "systemTag", json_string_w(dci.getSystemTag().cstr()));
+   json_object_set_new(json, "relatedObject", json_integer(dci.getRelatedObject()));
+   json_object_set_new(json, "unitName", json_string_w(dci.getUnitName().cstr()));
+   json_object_set_new(json, "retentionTime", json_integer(dci.getEffectiveRetentionTime()));
+   return json;
+}
+
+/**
+ * Set status and reason of failure in result of bind request for one DCI
+ */
+static void SetMeterBindingFailure(json_t *result, const wchar_t *text)
+{
+   json_object_set_new(result, "status", json_string("FAILED"));
+   json_object_set_new(result, "error", json_string_w(text));
+}
+
+/**
+ * Check if system tag is set and is not a tag from the slot catalog (with or without qualifier). DCI has one system
+ * tag, and such tag can be the one another function of the server finds the DCI by.
+ */
+static bool IsForeignSystemTag(const wchar_t *systemTag)
+{
+   if (*systemTag == 0)
+      return false;
+   wchar_t tag[MAX_DCI_TAG_LENGTH];
+   wcslcpy(tag, systemTag, MAX_DCI_TAG_LENGTH);
+   wchar_t *separator = wcschr(tag, L'/');
+   if (separator != nullptr)
+      *separator = 0;
+   return FindSlotDefinition(tag) == nullptr;
+}
+
+/**
+ * Check and apply one element of bind request (see BindKpiMetersFromJson). Returns true if DCI was changed.
+ */
+static bool BindMeter(const Facility& facility, const HashSet<uint32_t>& subtree, json_t *request, bool validateOnly, const GenericClientSession *session, json_t *result)
+{
+   uint32_t userId = (session != nullptr) ? session->getUserId() : 0;
+
+   uint32_t ownerId = json_object_get_uint32(request, "objectId", 0);
+   uint32_t dciId = json_object_get_uint32(request, "dciId", 0);
+   json_object_set_new(result, "objectId", json_integer(ownerId));
+   json_object_set_new(result, "dciId", json_integer(dciId));
+
+   shared_ptr<NetObj> owner = FindObjectById(ownerId);
+   if ((owner == nullptr) || !owner->isDataCollectionTarget() || !owner->checkAccessRights(userId, OBJECT_ACCESS_READ))
+   {
+      SetMeterBindingFailure(result, L"Object does not exist or is not a data collection target");
+      return false;
+   }
+   if (!owner->checkAccessRights(userId, OBJECT_ACCESS_MODIFY))
+   {
+      SetMeterBindingFailure(result, L"Access denied (no right to modify the object that owns the DCI)");
+      return false;
+   }
+   shared_ptr<DCObject> dco = static_cast<DataCollectionOwner&>(*owner).getDCObjectById(dciId, userId);
+   if ((dco == nullptr) || (dco->getType() != DCO_TYPE_ITEM))
+   {
+      SetMeterBindingFailure(result, L"DCI does not exist on the object or is not a single-value DCI");
+      return false;
+   }
+   DCItem& dci = static_cast<DCItem&>(*dco);
+   bool templateControlled = (dci.getTemplateId() != 0) && !dci.isTemplateOverride();
+   SharedString currentTag = dci.getSystemTag();
+
+   // System tag
+   StringBuffer systemTag(currentTag.cstr());
+   bool unbind = false;
+   json_t *slotElement = json_object_get(request, "slot");
+   if ((slotElement != nullptr) && !json_is_null(slotElement))
+   {
+      String slotTag = json_object_get_string(request, "slot", L"");
+      String qualifier = json_object_get_string(request, "qualifier", L"");
+      if (!json_is_string(slotElement) || slotTag.isEmpty())
+      {
+         SetMeterBindingFailure(result, L"Slot must be a slot tag or \"none\"");
+         return false;
+      }
+      if (IsForeignSystemTag(currentTag.cstr()))
+      {
+         SetMeterBindingFailure(result, L"DCI has system tag that is not a KPI tag and can be in use by another function of the server; it is not replaced or removed");
+         return false;
+      }
+      if (!wcsicmp(slotTag, L"none"))
+      {
+         unbind = true;
+         systemTag.clear();
+      }
+      else
+      {
+         const SlotDefinition *slot = FindSlotDefinition(slotTag);
+         if ((slot == nullptr) || (slot->tier != SlotTier::FIRST_CLASS))
+         {
+            SetMeterBindingFailure(result, (slot == nullptr) ? L"Unknown slot tag" : L"Slot is not supported by KPI computation (deferred or retired tag)");
+            return false;
+         }
+         if ((wcschr(qualifier, L'/') != nullptr) || (slotTag.length() + qualifier.length() + 1 >= MAX_DCI_TAG_LENGTH))
+         {
+            SetMeterBindingFailure(result, L"Invalid feed qualifier");
+            return false;
+         }
+         systemTag = slotTag;
+         if (!qualifier.isEmpty())
+            systemTag.append(L'/').append(qualifier);
+      }
+   }
+   else if (currentTag.isEmpty())
+   {
+      SetMeterBindingFailure(result, L"DCI has no system tag and slot is not given");
+      return false;
+   }
+
+   // Related object
+   uint32_t relatedObject = dci.getRelatedObject();
+   shared_ptr<NetObj> bindingObject;
+   json_t *bindingObjectElement = json_object_get(request, "bindingObjectId");
+   if (!unbind && (bindingObjectElement != nullptr) && !json_is_null(bindingObjectElement))
+   {
+      uint32_t bindingObjectId = json_object_get_uint32(request, "bindingObjectId", 0);
+      bindingObject = FindObjectById(bindingObjectId);
+      if ((bindingObject == nullptr) || !bindingObject->checkAccessRights(userId, OBJECT_ACCESS_READ) || (SlotBindingClassBit(bindingObject->getObjectClass()) == 0))
+      {
+         SetMeterBindingFailure(result, L"Binding object does not exist or is not a facility, power domain, cooling zone, or rack");
+         return false;
+      }
+      if (SlotBindingClassBit(owner->getObjectClass()) != 0)
+      {
+         if (bindingObjectId != ownerId)
+         {
+            SetMeterBindingFailure(result, L"DCI is owned by a facility, power domain, cooling zone, or rack and is always bound to its owner");
+            return false;
+         }
+      }
+      else
+      {
+         relatedObject = bindingObjectId;
+      }
+   }
+
+   // Unit and retention time
+   SharedString currentUnit = dci.getUnitName();
+   String unitName = json_object_get_string(request, "unitName", currentUnit.cstr());
+   int32_t retentionTime = 0;
+   json_t *retentionElement = json_object_get(request, "retentionTime");
+   if ((retentionElement != nullptr) && !json_is_null(retentionElement))
+   {
+      retentionTime = json_object_get_int32(request, "retentionTime", 0);
+      if ((retentionTime < 1) || (retentionTime > 36600))
+      {
+         SetMeterBindingFailure(result, L"Retention time must be a number of days");
+         return false;
+      }
+      if (retentionTime == dci.getEffectiveRetentionTime())
+         retentionTime = 0;
+   }
+
+   bool tagChanged = wcscmp(systemTag, currentTag.cstr()) != 0;
+   bool unitChanged = wcscmp(unitName, currentUnit.cstr()) != 0;
+   bool relatedObjectChanged = (relatedObject != dci.getRelatedObject());
+   if (templateControlled && (tagChanged || unitChanged || (retentionTime != 0)))
+   {
+      SetMeterBindingFailure(result, L"DCI is controlled by a template: system tag, unit, and retention time are set on the DCI of the template, only binding object can be set here");
+      return false;
+   }
+
+   int32_t effectiveRetentionTime = (retentionTime != 0) ? retentionTime : dci.getEffectiveRetentionTime();
+   json_object_set_new(result, "systemTag", !systemTag.isEmpty() ? json_string_w(systemTag) : json_null());
+   json_object_set_new(result, "retentionDays", json_integer(effectiveRetentionTime));
+
+   if (!unbind)
+   {
+      Candidate candidate;
+      BindingReason reason;
+      if (!EvaluateCandidate(dci, static_cast<DataCollectionOwner&>(*owner), systemTag, relatedObject, unitName, subtree, &candidate, &reason))
+      {
+         SetMeterBindingFailure(result, L"System tag of the DCI is not a tag of a slot supported by KPI computation");
+         return false;
+      }
+
+      const ResolvedBinding& b = candidate.binding;
+      shared_ptr<NetObj> resolvedObject = (b.bindingObjectId != 0) ? FindObjectById(b.bindingObjectId) : shared_ptr<NetObj>();
+      json_object_set_new(result, "bindingObject", (resolvedObject != nullptr) ? BindingContextToJson(*resolvedObject, userId) : json_null());
+      if (reason != BindingReason::NONE)
+      {
+         json_object_set_new(result, "status", json_string("REJECTED"));
+         json_object_set_new(result, "reason", json_string(BindingReasonName(reason)));
+         return false;
+      }
+      json_object_set_new(result, "seriesKind", json_string(s_seriesKindNames[static_cast<int>(b.kind)]));
+      if (b.measurementBasis != -1)
+         json_object_set_new(result, "measurementBasis", json_integer(b.measurementBasis));
+
+      json_t *warnings = json_array();
+      if (effectiveRetentionTime < 366 + facility.getSettlementLag())
+         json_array_append_new(warnings, json_string("RETENTION_SHORTER_THAN_REPORTING_YEAR"));
+      if (dci.getStatus() != ITEM_STATUS_ACTIVE)
+         json_array_append_new(warnings, json_string("DCI_NOT_ACTIVE"));
+      json_object_set_new(result, "warnings", warnings);
+   }
+
+   if (validateOnly)
+   {
+      json_object_set_new(result, "status", json_string("VALID"));
+      return false;
+   }
+   if (!tagChanged && !unitChanged && !relatedObjectChanged && (retentionTime == 0))
+   {
+      json_object_set_new(result, "status", json_string("UNCHANGED"));
+      return false;
+   }
+
+   json_t *oldValue = MeterAttributesToJson(dci);
+   if (tagChanged)
+      dci.setSystemTag(systemTag);
+   if (relatedObjectChanged)
+      dci.setRelatedObject(relatedObject);
+   if (unitChanged)
+      dci.setUnitName(SharedString(unitName));
+   if (retentionTime != 0)
+   {
+      wchar_t text[16];
+      dci.setRetentionType(DC_RETENTION_CUSTOM);
+      dci.setRetention(IntegerToString(retentionTime, text));
+   }
+   owner->markAsModified(MODIFY_DATA_COLLECTION);
+   NotifyClientsOnDCIUpdate(static_cast<DataCollectionOwner&>(*owner), &dci);
+
+   json_t *newValue = MeterAttributesToJson(dci);
+   WriteAuditLogWithJsonValues(AUDIT_OBJECTS, true, userId, (session != nullptr) ? session->getWorkstation() : nullptr,
+      (session != nullptr) ? session->getId() : 0, ownerId, oldValue, newValue,
+      unbind ? L"DCI \"%s\" [%u] of %s removed from KPI computation of facility %s" : L"DCI \"%s\" [%u] of %s bound for KPI computation of facility %s",
+      dci.getName().cstr(), dciId, owner->getName(), facility.getName());
+   json_decref(oldValue);
+   json_decref(newValue);
+
+   json_object_set_new(result, "status", json_string("APPLIED"));
+   return true;
+}
+
+/**
+ * Bind meter DCIs to slots of given facility from JSON request {"validateOnly", "meters"}. Each element of "meters" has
+ * "objectId" and "dciId" of the DCI and any of: "slot" (slot tag, or "none" to remove the system tag) with optional
+ * "qualifier" (feed qualifier), "bindingObjectId" (facility, power domain, cooling zone, or rack to set as related
+ * object), "unitName", and "retentionTime" (days, set as custom retention time). Elements that are not given keep
+ * values of the DCI. Every element is checked the same way binding resolution checks candidates, with the values the DCI
+ * is going to get, and is applied only if resulting binding is valid, so that request cannot leave a DCI with rejected
+ * binding. Delta calculation and data type are never changed. System tag, unit, and retention time of a DCI controlled
+ * by a template cannot be changed, and system tag that is not a catalog tag is neither replaced nor removed. User of the session needs right to modify object that owns the DCI and to read the
+ * binding object. With "validateOnly" set nothing is changed.
+ * Document has result for each element in order of the request (status APPLIED, UNCHANGED, VALID for validated only,
+ * REJECTED with reason of binding resolution, or FAILED with error text) and, when anything was changed, state of
+ * each slot that has valid bindings after the change.
+ */
+uint32_t BindKpiMetersFromJson(const Facility& facility, json_t *request, const GenericClientSession *session, json_t **document, StringBuffer *errorText)
+{
+   json_t *meters = json_object_get(request, "meters");
+   if (!json_is_array(meters) || (json_array_size(meters) == 0) || (json_array_size(meters) > MAX_METER_LIST_SIZE))
+   {
+      SetKpiErrorText(errorText, L"Request must have list of 1 to 500 meters");
+      return RCC_INVALID_ARGUMENT;
+   }
+   bool validateOnly = json_object_get_boolean(request, "validateOnly", false);
+
+   HashSet<uint32_t> subtree;
+   CollectSubtree(facility, &subtree);
+
+   bool changed = false;
+   json_t *results = json_array();
+   size_t index;
+   json_t *element;
+   json_array_foreach(meters, index, element)
+   {
+      json_t *result = json_object();
+      if (json_is_object(element))
+      {
+         if (BindMeter(facility, subtree, element, validateOnly, session, result))
+            changed = true;
+      }
+      else
+      {
+         SetMeterBindingFailure(result, L"List element must be a JSON object");
+      }
+      json_array_append_new(results, result);
+   }
+
+   *document = json_object();
+   json_object_set_new(*document, "facilityId", json_integer(facility.getId()));
+   json_object_set_new(*document, "validateOnly", json_boolean(validateOnly));
+   json_object_set_new(*document, "meters", results);
+
+   BindingSet bindings;
+   if (changed && ResolveFacilityBindings(facility, &bindings))
+   {
+      json_array_foreach(results, index, element)
+      {
+         if (strcmp(json_object_get_string_utf8(element, "status", ""), "APPLIED"))
+            continue;
+         uint32_t dciId = json_object_get_uint32(element, "dciId", 0);
+         for(const ResolvedBinding& b : bindings.bindings)
+            if (b.dciId == dciId)
+               json_object_set_new(element, "role", json_string((b.role == BindingRole::PRIMARY) ? "PRIMARY" : "AUXILIARY"));
+      }
+
+      json_t *slots = json_array();
+      for(const SlotLevel& level : bindings.levels)
+      {
+         int validCount = 0, primaryCount = 0;
+         for(const ResolvedBinding& b : bindings.bindings)
+         {
+            if (wcscmp(b.slotTag, level.slot->tag))
+               continue;
+            validCount++;
+            if (b.role == BindingRole::PRIMARY)
+               primaryCount++;
+         }
+
+         int32_t expectedBindings = 0;
+         for(const MeteringProfileEntry& e : bindings.profile)
+            if (!wcscmp(e.slotTag, level.slot->tag))
+               expectedBindings = e.expectedBindings;
+
+         json_t *slot = json_object();
+         json_object_set_new(slot, "slot", json_string_w(level.slot->tag));
+         json_object_set_new(slot, "summingLevel", level.ambiguous ? json_null() : KpiLevelToJson(level.summingClass, level.summingDomainType));
+         json_object_set_new(slot, "summingLevelDeclared", json_boolean(level.declared));
+         json_object_set_new(slot, "levelAmbiguous", json_boolean(level.ambiguous));
+         json_object_set_new(slot, "validBindings", json_integer(validCount));
+         json_object_set_new(slot, "primaryBindings", json_integer(primaryCount));
+         json_object_set_new(slot, "expectedBindings", (expectedBindings > 0) ? json_integer(expectedBindings) : json_null());
+         json_array_append_new(slots, slot);
+      }
+      json_object_set_new(*document, "slots", slots);
+   }
+   return RCC_SUCCESS;
 }

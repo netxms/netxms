@@ -117,6 +117,30 @@ static json_t *BindingClassesToJson(uint32_t mask)
 }
 
 /**
+ * Get name of each power domain type set in given mask of (1 << PowerDomainType) bits as JSON array
+ */
+static json_t *DomainTypesToJson(uint32_t mask)
+{
+   json_t *array = json_array();
+   for(int t = POWER_DOMAIN_GRID_ENTRY; t <= POWER_DOMAIN_OTHER; t++)
+      if (mask & (1 << t))
+         json_array_append_new(array, json_string(PowerDomainTypeName(static_cast<PowerDomainType>(t))));
+   return array;
+}
+
+/**
+ * Get name of each power source kind set in given mask of (1 << PowerSourceKind) bits as JSON array
+ */
+static json_t *SourceKindsToJson(uint32_t mask)
+{
+   json_t *array = json_array();
+   for(int k = POWER_SOURCE_UNDECLARED; k <= POWER_SOURCE_NUCLEAR; k++)
+      if (mask & (1 << k))
+         json_array_append_new(array, json_string(PowerSourceKindName(static_cast<PowerSourceKind>(k))));
+   return array;
+}
+
+/**
  * Get KPI catalog document: slots in catalog order, registered computation providers, regulatory definition sets
  * compiled into the server, and facility declaration keys
  */
@@ -135,6 +159,8 @@ json_t *GetKpiCatalog()
       json_object_set_new(json, "tier", json_string(tiers[static_cast<int>(slot.tier)]));
       json_object_set_new(json, "component", (slot.component >= 0) ? json_string_w(EnergyComponentName(static_cast<EnergyComponent>(slot.component))) : json_null());
       json_object_set_new(json, "bindableAt", BindingClassesToJson(slot.bindableClasses));
+      json_object_set_new(json, "domainTypes", DomainTypesToJson(slot.domainTypeMask));
+      json_object_set_new(json, "sourceKinds", SourceKindsToJson(slot.sourceKindMask));
       json_object_set_new(json, "qualifierRequiredAt", BindingClassesToJson(slot.qualifierRequiredAt));
       json_object_set_new(json, "parent", (slot.parentTag != nullptr) ? json_string_w(slot.parentTag) : json_null());
       json_array_append_new(slots, json);

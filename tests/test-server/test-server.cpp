@@ -61,6 +61,7 @@ void TestNXSLHttp();
 void TestNXSLParents();
 void TestNodeIPChange();
 void TestKpiBindingResolution();
+void TestKpiMeterBinding();
 void TestKpiFacilityDeclarations();
 void TestKpiProxyDeclarations();
 void TestKpiGapMap();
@@ -377,6 +378,7 @@ int main(int argc, char *argv[])
    TestRetentionPolicies();
    TestSampleAttributes();
    TestKpiBindingResolution();
+   TestKpiMeterBinding();
    TestKpiFacilityDeclarations();
    TestKpiProxyDeclarations();
    TestKpiGapMap();

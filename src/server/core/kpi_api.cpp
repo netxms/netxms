@@ -234,49 +234,6 @@ uint32_t GetKpiConfigurationDocument(const Facility& facility, json_t **document
 }
 
 /**
- * Copy of client session for background task that outlives the request
- */
-class KpiTaskSession : public GenericClientSession
-{
-public:
-   KpiTaskSession(const GenericClientSession *session) : GenericClientSession()
-   {
-      if (session != nullptr)
-      {
-         m_id = session->getId();
-         m_userId = session->getUserId();
-         m_systemAccessRights = session->getSystemAccessRights();
-         wcslcpy(m_loginName, session->getLoginName(), MAX_USER_NAME);
-         wcslcpy(m_workstation, session->getWorkstation(), 64);
-      }
-   }
-
-   virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const override
-   {
-      va_list args;
-      va_start(args, format);
-      WriteAuditLog2(subsys, success, m_userId, m_workstation, m_id, objectId, format, args);
-      va_end(args);
-   }
-
-   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const override
-   {
-      va_list args;
-      va_start(args, format);
-      WriteAuditLogWithValues2(subsys, success, m_userId, m_workstation, m_id, objectId, oldValue, newValue, valueType, format, args);
-      va_end(args);
-   }
-
-   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, json_t *oldValue, json_t *newValue, const wchar_t *format, ...) const override
-   {
-      va_list args;
-      va_start(args, format);
-      WriteAuditLogWithJsonValues2(subsys, success, m_userId, m_workstation, m_id, objectId, oldValue, newValue, format, args);
-      va_end(args);
-   }
-};
-
-/**
  * Set reason of failed computation request
  */
 static void SetComputationErrorText(uint32_t rcc, StringBuffer *errorText)
@@ -339,7 +296,7 @@ static uint32_t RunKpiComputation(const shared_ptr<Facility>& facility, int32_t 
       return RCC_SUCCESS;
    }
 
-   shared_ptr<KpiTaskSession> taskSession = make_shared<KpiTaskSession>(session);
+   shared_ptr<DetachedClientSession> taskSession = make_shared<DetachedClientSession>(session);
    shared_ptr<StringBuffer> taskReason = recompute ? make_shared<StringBuffer>(reason) : shared_ptr<StringBuffer>();
    StringBuffer description(recompute ? L"Recompute KPI days of facility " : L"Compute missing KPI days of facility ");
    description.append(facility->getName());

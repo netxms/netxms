@@ -24901,6 +24901,18 @@ components:
                 items:
                   type: string
                 description: Object classes the slot can be bound at.
+              domainTypes:
+                type: array
+                items:
+                  type: string
+                  enum: [GRID_ENTRY, GENERATOR, UPS, PDU, BUSWAY, OTHER]
+                description: Power domain types the slot can be bound at. Empty if a power domain of any type will do.
+              sourceKinds:
+                type: array
+                items:
+                  type: string
+                  enum: [UNDECLARED, NON_LOW_EMISSION, RENEWABLE, NUCLEAR]
+                description: Source kinds of generator power domain the slot can be bound at. Empty if any kind will do.
               qualifierRequiredAt:
                 type: array
                 items:

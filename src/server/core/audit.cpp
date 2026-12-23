@@ -542,3 +542,63 @@ void NXCORE_EXPORTABLE WriteAuditLogWithJsonValues2(const TCHAR *subsys, bool is
    MemFree(js1);
    MemFree(js2);
 }
+
+/**
+ * Create copy of given session (session with user ID 0 if there is none)
+ */
+DetachedClientSession::DetachedClientSession(const GenericClientSession *session) : GenericClientSession()
+{
+   if (session != nullptr)
+   {
+      m_id = session->getId();
+      m_userId = session->getUserId();
+      m_systemAccessRights = session->getSystemAccessRights();
+      wcslcpy(m_loginName, session->getLoginName(), MAX_USER_NAME);
+      wcslcpy(m_workstation, session->getWorkstation(), 64);
+   }
+}
+
+/**
+ * Create session for given user. Workstation is the text shown as origin of the action in audit log.
+ */
+DetachedClientSession::DetachedClientSession(uint32_t userId, const wchar_t *workstation) : GenericClientSession()
+{
+   m_id = 0;
+   m_userId = userId;
+   m_systemAccessRights = GetEffectiveSystemRights(userId);
+   ResolveUserId(userId, m_loginName, true);
+   wcslcpy(m_workstation, workstation, 64);
+}
+
+/**
+ * Write audit log record on behalf of the user
+ */
+void DetachedClientSession::writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const
+{
+   va_list args;
+   va_start(args, format);
+   WriteAuditLog2(subsys, success, m_userId, m_workstation, m_id, objectId, format, args);
+   va_end(args);
+}
+
+/**
+ * Write audit log record with old and new values on behalf of the user
+ */
+void DetachedClientSession::writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const
+{
+   va_list args;
+   va_start(args, format);
+   WriteAuditLogWithValues2(subsys, success, m_userId, m_workstation, m_id, objectId, oldValue, newValue, valueType, format, args);
+   va_end(args);
+}
+
+/**
+ * Write audit log record with old and new values as JSON documents on behalf of the user
+ */
+void DetachedClientSession::writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, json_t *oldValue, json_t *newValue, const wchar_t *format, ...) const
+{
+   va_list args;
+   va_start(args, format);
+   WriteAuditLogWithJsonValues2(subsys, success, m_userId, m_workstation, m_id, objectId, oldValue, newValue, format, args);
+   va_end(args);
+}

@@ -585,6 +585,21 @@ public:
 };
 
 /**
+ * Identity of a user detached from client connection: copy of a session for work that outlives the request, or user
+ * acting through a channel that has no session object (tools called by AI assistant or MCP client)
+ */
+class NXCORE_EXPORTABLE DetachedClientSession : public GenericClientSession
+{
+public:
+   DetachedClientSession(const GenericClientSession *session);
+   DetachedClientSession(uint32_t userId, const wchar_t *workstation);
+
+   virtual void writeAuditLog(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *format, ...) const override;
+   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, const wchar_t *oldValue, const wchar_t *newValue, char valueType, const wchar_t *format, ...) const override;
+   virtual void writeAuditLogWithValues(const wchar_t *subsys, bool success, uint32_t objectId, json_t *oldValue, json_t *newValue, const wchar_t *format, ...) const override;
+};
+
+/**
  * Forward declaration for syslog message class
  */
 class SyslogMessage;
@@ -2265,6 +2280,8 @@ uint32_t NXCORE_EXPORTABLE GetKpiDailyRecordsDocument(const Facility& facility, 
 uint32_t NXCORE_EXPORTABLE DeriveKpiWindowDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, const wchar_t *setId, json_t **document);
 uint32_t NXCORE_EXPORTABLE GetKpiGapMapDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, uint32_t userId, json_t **document);
 uint32_t NXCORE_EXPORTABLE GetKpiConfigurationDocument(const Facility& facility, json_t **document);
+uint32_t NXCORE_EXPORTABLE GetKpiMeterCandidatesDocument(const Facility& facility, json_t *request, uint32_t userId, json_t **document, StringBuffer *errorText);
+uint32_t NXCORE_EXPORTABLE BindKpiMetersFromJson(const Facility& facility, json_t *request, const GenericClientSession *session, json_t **document, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE GetKpiLedgerDocument(const Facility& facility, int32_t yearFrom, int32_t yearTo, json_t **document);
 uint32_t NXCORE_EXPORTABLE QualifyKpiLedger(const Facility& facility, int32_t year, const wchar_t *setId, json_t **document);
 uint32_t NXCORE_EXPORTABLE AddKpiLedgerEntryFromJson(const Facility& facility, json_t *request, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText);
