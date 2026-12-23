@@ -20,6 +20,7 @@ package org.netxms.nxmc.modules.tools.widgets;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToLongFunction;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
@@ -27,6 +28,7 @@ import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.ArrayContentProvider;
+import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Composite;
@@ -42,6 +44,7 @@ import org.netxms.nxmc.base.jobs.Job;
 import org.netxms.nxmc.base.views.View;
 import org.netxms.nxmc.base.widgets.MessageArea;
 import org.netxms.nxmc.base.widgets.SortableTableViewer;
+import org.netxms.nxmc.base.windows.MainWindow;
 import org.netxms.nxmc.localization.LocalizationHelper;
 import org.netxms.nxmc.modules.dashboards.widgets.DashboardControl;
 import org.netxms.nxmc.modules.tools.widgets.helpers.ConnectionPointComparator;
@@ -76,6 +79,10 @@ public class SearchResult extends Composite
    private Action actionCopyMAC;
    private Action actionCopyIP;
    private Action actionCopyRecord;
+   private Action actionGoToNode;
+   private Action actionGoToInterface;
+   private Action actionGoToSwitch;
+   private Action actionGoToPort;
 
    /**
     * Create serach result widget
@@ -143,6 +150,38 @@ public class SearchResult extends Composite
          }
       };
       view.addKeyBinding("M1+C", actionCopyRecord);
+
+      actionGoToNode = new Action(i18n.tr("Go to &node")) {
+         @Override
+         public void run()
+         {
+            goToObject(ConnectionPoint::getLocalNodeId);
+         }
+      };
+
+      actionGoToInterface = new Action(i18n.tr("Go to &interface")) {
+         @Override
+         public void run()
+         {
+            goToObject(ConnectionPoint::getLocalInterfaceId);
+         }
+      };
+
+      actionGoToSwitch = new Action(i18n.tr("Go to &switch")) {
+         @Override
+         public void run()
+         {
+            goToObject(ConnectionPoint::getNodeId);
+         }
+      };
+
+      actionGoToPort = new Action(i18n.tr("Go to switch &port")) {
+         @Override
+         public void run()
+         {
+            goToObject(ConnectionPoint::getInterfaceId);
+         }
+      };
    }
 
    /**
@@ -171,7 +210,52 @@ public class SearchResult extends Composite
       manager.add(actionCopyIP);
       manager.add(actionCopyMAC);
       manager.add(new Separator());
+
+      IStructuredSelection selection = viewer.getStructuredSelection();
+      if (selection.size() == 1)
+      {
+         final ConnectionPoint cp = (ConnectionPoint)selection.getFirstElement();
+         boolean added = addGoToAction(manager, actionGoToNode, cp.getLocalNodeId());
+         added |= addGoToAction(manager, actionGoToInterface, cp.getLocalInterfaceId());
+         added |= addGoToAction(manager, actionGoToSwitch, cp.getNodeId());
+         added |= addGoToAction(manager, actionGoToPort, cp.getInterfaceId());
+         if (added)
+            manager.add(new Separator());
+      }
+
       manager.add(actionClearLog);
+   }
+
+   /**
+    * Add "go to" action to context menu if object it leads to is known to the client.
+    *
+    * @param manager menu manager
+    * @param action action to add
+    * @param objectId ID of the object action leads to (0 if selected record has no such object)
+    * @return true if action was added
+    */
+   private static boolean addGoToAction(IMenuManager manager, Action action, long objectId)
+   {
+      if ((objectId == 0) || (Registry.getSession().findObjectById(objectId) == null))
+         return false;
+      manager.add(action);
+      return true;
+   }
+
+   /**
+    * Show object related to selected record in object browser.
+    *
+    * @param objectId function that provides ID of the object to show
+    */
+   private void goToObject(ToLongFunction<ConnectionPoint> objectId)
+   {
+      IStructuredSelection selection = viewer.getStructuredSelection();
+      if (selection.size() != 1)
+         return;
+
+      long id = objectId.applyAsLong((ConnectionPoint)selection.getFirstElement());
+      if (!MainWindow.switchToObject(id, 0, false))
+         view.addMessage(MessageArea.WARNING, String.format(i18n.tr("Cannot show object %s in object browser"), Registry.getSession().getObjectName(id)));
    }
 
    /**

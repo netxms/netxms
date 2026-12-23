@@ -28602,6 +28602,27 @@ msgstr "Не удалось загрузить список областей д�
 msgid "Mismatch"
 msgstr "Несоответствие"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "Перейти к &узлу"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "Перейти к &интерфейсу"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "Перейти к &коммутатору"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "Перейти к &порту коммутатора"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "Невозможно показать объект %s в обозревателе объектов"
+
 #~ msgid "Select..."
 #~ msgstr "Выбрать..."
 

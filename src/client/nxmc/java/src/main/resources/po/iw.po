@@ -28216,6 +28216,27 @@ msgstr "לא ניתן לטעון את רשימת היקפי אסימוני הא�
 msgid "Mismatch"
 msgstr "אי-התאמה"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "מעבר ל&צומת"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "מעבר ל&ממשק"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "מעבר למת&ג"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "מעבר ל&יציאת המתג"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "לא ניתן להציג את האובייקט %s בדפדפן האובייקטים"
+
 #, fuzzy, java-printf-format
 #~ msgid "%s - Connecting"
 #~ msgstr "מתחבר..."

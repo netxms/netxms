@@ -28278,6 +28278,27 @@ msgstr "無法載入驗證權杖範圍清單"
 msgid "Mismatch"
 msgstr "不符"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "移至節點(&N)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "移至介面(&I)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "移至交換器(&S)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "移至交換器連接埠(&P)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "無法在物件瀏覽器中顯示物件 %s"
+
 #~ msgid "EED - Renewable energy (REN)"
 #~ msgstr "EED - 再生能源 (REN)"
 

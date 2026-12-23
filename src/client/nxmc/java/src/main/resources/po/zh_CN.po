@@ -28282,6 +28282,27 @@ msgstr "无法加载验证令牌范围列表"
 msgid "Mismatch"
 msgstr "不匹配"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "移至节点(&N)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "移至接口(&I)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "移至交换机(&S)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "移至交换机端口(&P)"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "无法在对象浏览器中显示对象 %s"
+
 #~ msgid "Testing"
 #~ msgstr "测试中"
 

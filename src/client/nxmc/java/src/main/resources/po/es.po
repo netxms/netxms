@@ -28264,6 +28264,27 @@ msgstr "No es posible cargar la lista de ámbitos de tokens de autenticación"
 msgid "Mismatch"
 msgstr "Discrepancia"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "Ir al &nodo"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "Ir a la &interfaz"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "Ir al &switch"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "Ir al &puerto del switch"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "No es posible mostrar el objeto %s en el explorador de objetos"
+
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "Use ICMP ping en primary IP dirección a determine estado del nodo"
 

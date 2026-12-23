@@ -28264,6 +28264,27 @@ msgstr "Liste der Bereiche der Authentifizierungstoken kann nicht geladen werden
 msgid "Mismatch"
 msgstr "Abweichung"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "Zu &Knoten gehen"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "Zu &Interface gehen"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "Zu &Switch gehen"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "Zu Switch-&Port gehen"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "Objekt %s kann im Objektbrowser nicht angezeigt werden"
+
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "ICMP-Ping auf primäre IP-Adresse verwenden, um Knotenstatus zu ermitteln"
 

@@ -28601,6 +28601,27 @@ msgstr "Impossible de charger la liste des portées des jetons d'authentificatio
 msgid "Mismatch"
 msgstr "Incohérence"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "Aller au &noeud"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "Aller à l'&interface"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "Aller au &switch"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "Aller au &port du switch"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "Impossible d'afficher l'objet %s dans le navigateur d'objets"
+
 #~ msgid "Select..."
 #~ msgstr "Selectionner..."
 

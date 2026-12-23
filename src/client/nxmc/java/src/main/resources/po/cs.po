@@ -28602,6 +28602,27 @@ msgstr "Nelze načíst seznam rozsahů ověřovacích tokenů"
 msgid "Mismatch"
 msgstr "Neshoda"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "Přejít na &prvek"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "Přejít na &rozhraní"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "Přejít na &switch"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "Přejít na p&ort switche"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "Objekt %s nelze zobrazit v prohlížeči objektů"
+
 #~ msgid "Select..."
 #~ msgstr "Select..."
 

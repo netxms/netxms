@@ -28274,6 +28274,27 @@ msgstr "Não foi possível carregar a lista de escopos de tokens de autenticaç�
 msgid "Mismatch"
 msgstr "Divergência"
 
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &node"
+msgstr "Ir para o &nó"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &interface"
+msgstr "Ir para a &interface"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to &switch"
+msgstr "Ir para o &switch"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+msgid "Go to switch &port"
+msgstr "Ir para a &porta do switch"
+
+#: src/main/java/org/netxms/nxmc/modules/tools/widgets/SearchResult.java
+#, java-printf-format
+msgid "Cannot show object %s in object browser"
+msgstr "Não foi possível exibir o objeto %s no navegador de objetos"
+
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "Usar ping ICMP no IP principal para determinar o status do nó"
 
