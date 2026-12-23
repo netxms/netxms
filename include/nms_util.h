@@ -605,7 +605,7 @@ public:
 template<typename T> class BufferImpl
 {
 protected:
-   T *m_allocatedBuffer;     // non-null => heap; null => inline storage in use
+   T *m_buffer;              // current storage: inline array or heap block (null after failed allocation)
    size_t m_size;            // current size in bytes
    T *m_inlineStorage;       // points into the derived object's inline array
    size_t m_inlineCapacity;  // inline capacity in bytes
@@ -615,7 +615,7 @@ protected:
     */
    BufferImpl(T *inlineStorage, size_t inlineCapacity)
    {
-      m_allocatedBuffer = nullptr;
+      m_buffer = inlineStorage;
       m_size = 0;
       m_inlineStorage = inlineStorage;
       m_inlineCapacity = inlineCapacity;
@@ -623,7 +623,8 @@ protected:
 
    ~BufferImpl()
    {
-      MemFree(m_allocatedBuffer);
+      if (m_buffer != m_inlineStorage)
+         MemFree(m_buffer);
    }
 
 public:
@@ -645,16 +646,17 @@ public:
    {
       if (this == &src)
          return *this;
-      MemFree(m_allocatedBuffer);
-      if (src.m_allocatedBuffer != nullptr)
+      if (m_buffer != m_inlineStorage)
+         MemFree(m_buffer);
+      if (src.m_buffer != src.m_inlineStorage)
       {
-         m_allocatedBuffer = src.m_allocatedBuffer;
+         m_buffer = src.m_buffer;
          m_size = src.m_size;
-         src.m_allocatedBuffer = nullptr;
+         src.m_buffer = src.m_inlineStorage;
       }
       else
       {
-         m_allocatedBuffer = nullptr;
+         m_buffer = m_inlineStorage;
          m_size = 0;
          set(src.buffer(), src.numElements());
       }
@@ -662,8 +664,8 @@ public:
       return *this;
    }
 
-   T *buffer() { return (m_allocatedBuffer != nullptr) ? m_allocatedBuffer : m_inlineStorage; }
-   const T *buffer() const { return (m_allocatedBuffer != nullptr) ? m_allocatedBuffer : m_inlineStorage; }
+   T *buffer() { return m_buffer; }
+   const T *buffer() const { return m_buffer; }
    operator T*() { return buffer(); }
    operator const T*() const { return buffer(); }
    T& operator[](size_t index) { return buffer()[index]; }
@@ -678,7 +680,7 @@ public:
 #endif
    size_t size() const { return m_size; }
    size_t numElements() const { return m_size / sizeof(T); }
-   bool isInternal() const { return m_allocatedBuffer == nullptr; }
+   bool isInternal() const { return m_buffer == m_inlineStorage; }
 
    /**
     * ensure capacity for numElements, do NOT preserve contents
@@ -688,10 +690,10 @@ public:
       size_t size = numElements * sizeof(T);
       if (size > m_inlineCapacity)
       {
-         if (m_allocatedBuffer == nullptr)
-            m_allocatedBuffer = MemAllocArrayNoInit<T>(numElements);
+         if (m_buffer == m_inlineStorage)
+            m_buffer = MemAllocArrayNoInit<T>(numElements);
          else
-            m_allocatedBuffer = MemRealloc(m_allocatedBuffer, size);
+            m_buffer = MemRealloc(m_buffer, size);
       }
       m_size = size;
    }
@@ -704,20 +706,21 @@ public:
       size_t size = numElements * sizeof(T);
       if (size > m_inlineCapacity)
       {
-         if (m_allocatedBuffer == nullptr)
+         if (m_buffer == m_inlineStorage)
          {
-            m_allocatedBuffer = MemAllocArrayNoInit<T>(numElements);
-            memcpy(m_allocatedBuffer, m_inlineStorage, m_size);
+            m_buffer = MemAllocArrayNoInit<T>(numElements);
+            memcpy(m_buffer, m_inlineStorage, m_size);
          }
          else
          {
-            m_allocatedBuffer = MemRealloc(m_allocatedBuffer, size);
+            m_buffer = MemRealloc(m_buffer, size);
          }
       }
-      else if (m_allocatedBuffer != nullptr)
+      else if (m_buffer != m_inlineStorage)
       {
-         memcpy(m_inlineStorage, m_allocatedBuffer, size);
-         MemFreeAndNull(m_allocatedBuffer);
+         memcpy(m_inlineStorage, m_buffer, size);
+         MemFree(m_buffer);
+         m_buffer = m_inlineStorage;
       }
       m_size = size;
    }
@@ -736,8 +739,9 @@ public:
     */
    void setPreallocated(T *data, size_t numElements)
    {
-      MemFree(m_allocatedBuffer);
-      m_allocatedBuffer = data;
+      if (m_buffer != m_inlineStorage)
+         MemFree(m_buffer);
+      m_buffer = data;
       m_size = numElements * sizeof(T);
    }
 
@@ -747,10 +751,10 @@ public:
    T *takeBuffer()
    {
       T *data;
-      if (m_allocatedBuffer != nullptr)
+      if (m_buffer != m_inlineStorage)
       {
-         data = m_allocatedBuffer;
-         m_allocatedBuffer = nullptr;
+         data = m_buffer;
+         m_buffer = m_inlineStorage;
       }
       else
       {
