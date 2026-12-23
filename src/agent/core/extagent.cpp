@@ -195,14 +195,7 @@ void ExternalSubagent::connect(NamedPipe *pipe)
             delete msg;
             break;
          case CMD_PUSH_DCI_DATA:
-            g_sessionLock.lock();
-            for(int i = 0; i < g_sessions.size(); i++)
-               if (g_sessions.get(i)->canAcceptTraps())
-               {
-                  g_sessions.get(i)->sendMessage(msg);
-               }
-            g_sessionLock.unlock();
-            delete msg;
+            ForwardPushData(msg);
             break;
          case CMD_TRAP:
             ForwardEvent(msg);

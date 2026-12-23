@@ -981,6 +981,7 @@ void StartEventConnector();
 void StartPushConnector();
 bool PushData(const TCHAR *parameter, const TCHAR *value, uint32_t objectId, Timestamp timestamp);
 bool PushData(const TCHAR *parameter, const TCHAR *value, uint32_t objectId, Timestamp timestamp, uint64_t targetServerId);
+void ForwardPushData(NXCPMessage *msg);
 
 void StartControlConnector();
 bool SendControlMessage(NXCPMessage *msg);

@@ -33,6 +33,32 @@ static uint64_t s_requestIdHigh = static_cast<uint64_t>(time(nullptr)) << 32;
 static VolatileCounter s_requestIdLow = 0;
 
 /**
+ * Forward data push message to server (takes ownership of the message). Request ID is assigned here for all push
+ * messages, including those received from external subagents, so each server gets single sequence of request IDs
+ * from this agent. Message is sent by notification processor, which stores it while server is not connected.
+ */
+void ForwardPushData(NXCPMessage *msg)
+{
+   msg->setField(VID_REQUEST_ID, s_requestIdHigh | static_cast<uint64_t>(InterlockedIncrement(&s_requestIdLow)));
+   QueueNotificationMessage(msg);
+}
+
+/**
+ * Send data push message: external subagent passes it to master agent, master agent forwards it to server
+ */
+static bool SendPushMessage(NXCPMessage *msg)
+{
+   if (g_dwFlags & AF_SUBAGENT_LOADER)
+   {
+      bool success = SendMessageToMasterAgent(msg);
+      delete msg;
+      return success;
+   }
+   ForwardPushData(msg);
+   return true;
+}
+
+/**
  * Push parameter's data
  */
 bool PushData(const TCHAR *parameter, const TCHAR *value, uint32_t objectId, Timestamp timestamp)
@@ -45,20 +71,7 @@ bool PushData(const TCHAR *parameter, const TCHAR *value, uint32_t objectId, Tim
    msg->setField(VID_OBJECT_ID, objectId);
    msg->setField(VID_TIMESTAMP_MS, timestamp);
    msg->setFieldFromTime(VID_TIMESTAMP, timestamp.asTime());   // for compatibility with older servers
-   msg->setField(VID_REQUEST_ID, s_requestIdHigh | static_cast<uint64_t>(InterlockedIncrement(&s_requestIdLow)));
-
-   if (g_dwFlags & AF_SUBAGENT_LOADER)
-   {
-      bool success = SendMessageToMasterAgent(msg);
-      delete msg;
-      return success;
-   }
-   else
-   {
-      // Queue through notification processor - it handles caching and sync
-      QueueNotificationMessage(msg);  // Takes ownership of msg
-      return true;
-   }
+   return SendPushMessage(msg);
 }
 
 /**
@@ -74,21 +87,9 @@ bool PushData(const TCHAR *parameter, const TCHAR *value, uint32_t objectId, Tim
    msg->setField(VID_OBJECT_ID, objectId);
    msg->setField(VID_TIMESTAMP_MS, timestamp);
    msg->setFieldFromTime(VID_TIMESTAMP, timestamp.asTime());   // for compatibility with older servers
-   msg->setField(VID_REQUEST_ID, s_requestIdHigh | static_cast<uint64_t>(InterlockedIncrement(&s_requestIdLow)));
    if (targetServerId != 0)
       msg->setField(VID_SERVER_ID, targetServerId);
-
-   if (g_dwFlags & AF_SUBAGENT_LOADER)
-   {
-      bool success = SendMessageToMasterAgent(msg);
-      delete msg;
-      return success;
-   }
-   else
-   {
-      QueueNotificationMessage(msg);  // Takes ownership of msg
-      return true;
-   }
+   return SendPushMessage(msg);
 }
 
 /**
