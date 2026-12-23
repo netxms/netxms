@@ -35,28 +35,46 @@ static const int TCP_PROXY_TOKEN_VALIDITY = 30;
 static const uint32_t AGENT_KEEPALIVE_INTERVAL = 30000;
 
 /**
- * WebSocket TCP proxy session
+ * Maximum size of data received from agent and not yet sent to WebSocket client. Limits memory used when client
+ * is not reading (or not connected yet); session is closed in that case.
+ */
+static const size_t TCP_PROXY_OUTPUT_QUEUE_LIMIT = 16 * 1024 * 1024;
+
+/**
+ * WebSocket TCP proxy session. Data is relayed between WebSocket binary frames and agent TCP proxy channel.
+ *
+ * All writes to the WebSocket are done by a dedicated writer thread. Agent TCP proxy data handler and agent
+ * disconnect handler are invoked on agent receiver thread (which may be a socket poller thread shared with other
+ * agent connections) while agent connection holds its callback lock, so they only queue data and state changes for
+ * the writer thread and never block on socket I/O or call closeTcpProxy(). Reader thread (run()) forwards client
+ * data to the agent and completes the close when the socket is shut down by the writer thread or by the client.
  */
 class TcpProxyWebSocketSession : public TcpProxyCallback
 {
 private:
-   MHD_UpgradeResponseHandle *m_responseHandle;
-   SOCKET m_socket;
-   Mutex m_socketMutex;
    shared_ptr<AgentConnectionEx> m_agentConn;
    uint32_t m_agentChannelId;
    uint32_t m_userId;
    uint64_t m_systemAccessRights;
    wchar_t m_workstation[64];
    bool m_allowControlMessages;
-   bool m_started;
-   ByteStream m_pendingData;
-   bool m_closed;
-   Mutex m_closeMutex;
-   uint16_t m_closeStatus;
    time_t m_creationTime;
+   MHD_UpgradeResponseHandle *m_responseHandle;
+   SOCKET m_socket;
+   THREAD m_writerThread;
+   Condition m_outputCondition;  // Set when there is something for writer thread to do
+   Mutex m_mutex;                // Protects state below
+   bool m_started;
+   bool m_closing;               // close() in progress or completed
+   bool m_channelReleased;       // agent side has already released the channel (close notification received)
+   bool m_pongPending;           // pong frame has to be sent
+   BYTE m_pongPayload[WS_MAX_CONTROL_PAYLOAD];  // payload of last received ping frame
+   size_t m_pongPayloadSize;
+   uint16_t m_closeStatus;       // status code for close frame
+   const char *m_closeReason;    // Set when session has to be closed because of remote close, agent disconnect or output overflow
+   ByteStream m_outputQueue;     // data from agent not yet sent to client
 
-   void sendTextFrame(const char *text);
+   void writerThread();
 
 public:
    TcpProxyWebSocketSession(const shared_ptr<AgentConnectionEx>& agentConn, uint32_t userId,
@@ -77,74 +95,165 @@ public:
 };
 
 /**
- * Constructor - create session from pending session
+ * Constructor
  */
 TcpProxyWebSocketSession::TcpProxyWebSocketSession(const shared_ptr<AgentConnectionEx>& agentConn, uint32_t userId, uint64_t systemAccessRights,
-   const wchar_t *workstation, bool allowControlMessages) : m_socketMutex(MutexType::FAST), m_agentConn(agentConn), m_closeMutex(MutexType::FAST)
+   const wchar_t *workstation, bool allowControlMessages) : m_agentConn(agentConn), m_outputCondition(false), m_mutex(MutexType::FAST)
 {
-   m_responseHandle = nullptr;
-   m_socket = INVALID_SOCKET;
    m_agentChannelId = 0;
    m_userId = userId;
    m_systemAccessRights = systemAccessRights;
    wcslcpy(m_workstation, workstation, 64);
-   m_started = false;
-   m_closed = false;
-   m_closeStatus = WS_CLOSE_NORMAL;
    m_allowControlMessages = allowControlMessages;
    m_creationTime = time(nullptr);
+   m_responseHandle = nullptr;
+   m_socket = INVALID_SOCKET;
+   m_writerThread = INVALID_THREAD_HANDLE;
+   m_started = false;
+   m_closing = false;
+   m_channelReleased = false;
+   m_pongPending = false;
+   m_pongPayloadSize = 0;
+   m_closeStatus = WS_CLOSE_NORMAL;
+   m_closeReason = nullptr;
 
    // Set callback to this session
    m_agentConn->setTcpProxyCallback(this);
 }
 
 /**
- * Destructor
+ * Destructor. Waits for any callback invocation in progress (which only happens if session is destroyed without close()).
  */
 TcpProxyWebSocketSession::~TcpProxyWebSocketSession()
 {
-   if (m_agentConn != nullptr)
-      m_agentConn->setTcpProxyCallback(nullptr);
+   m_agentConn->setTcpProxyCallback(nullptr);
 }
 
 /**
- * Send text frame to WebSocket client
+ * Process TCP proxy data from agent (size 0 indicates channel closure). Called on agent receiver thread.
  */
-void TcpProxyWebSocketSession::sendTextFrame(const char *text)
+void TcpProxyWebSocketSession::onTcpProxyData(AgentConnectionEx *conn, uint32_t channelId, const void *data, size_t size, bool errorIndicator)
 {
-   m_socketMutex.lock();
-   SendWebsocketFrame(m_socket, text, strlen(text));
-   m_socketMutex.unlock();
+   LockGuard lockGuard(m_mutex);
+   if (size == 0)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"TCP proxy channel %u: remote end closed connection (%s)", m_agentChannelId, errorIndicator ? L"error" : L"normal");
+      m_channelReleased = true;
+      if (m_closing)
+         return;
+      if (m_closeReason == nullptr)
+         m_closeReason = errorIndicator ? "error" : "normal";
+   }
+   else if (m_closing || (m_closeReason != nullptr))
+   {
+      return;  // session is being closed, drop data
+   }
+   else if (m_outputQueue.size() + size > TCP_PROXY_OUTPUT_QUEUE_LIMIT)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, L"TCP proxy channel %u: output queue limit exceeded (client is not reading), closing session", m_agentChannelId);
+      m_outputQueue.clear();
+      m_closeReason = "overflow";
+      if (m_started)
+         shutdown(m_socket, SHUT_RDWR);  // wake up reader thread and writer thread blocked in send
+   }
+   else
+   {
+      m_outputQueue.write(data, size);
+   }
+   if (m_started)
+      m_outputCondition.set();
 }
 
 /**
- * Start session
+ * Handle agent disconnect. Called on agent receiver thread.
+ */
+void TcpProxyWebSocketSession::onTcpProxyAgentDisconnect(AgentConnectionEx *conn)
+{
+   LockGuard lockGuard(m_mutex);
+   nxlog_debug_tag(DEBUG_TAG, 5, L"TCP proxy channel %u: agent disconnected", m_agentChannelId);
+   if (m_closing || (m_closeReason != nullptr))
+      return;
+   m_closeReason = "agent_disconnect";
+   if (m_started)
+      m_outputCondition.set();
+}
+
+/**
+ * Start session: attach WebSocket and start writer thread, which delivers data received while session was pending
+ * (and close notification, if channel was already closed by then).
  */
 void TcpProxyWebSocketSession::start(MHD_UpgradeResponseHandle *responseHandle, SOCKET s)
 {
-   m_socketMutex.lock();
-
+   m_mutex.lock();
    m_responseHandle = responseHandle;
    m_socket = s;
    m_started = true;
+   m_mutex.unlock();
 
-   // Send connected message
+   m_writerThread = ThreadCreateEx(this, &TcpProxyWebSocketSession::writerThread);
+   m_outputCondition.set();   // deliver anything queued while session was pending
+
+   nxlog_debug_tag(DEBUG_TAG, 3, L"TCP proxy WebSocket session started (channel %u, user %u)", m_agentChannelId, m_userId);
+}
+
+/**
+ * Writer thread - the only place where frames are written to the WebSocket. Sends queued data and pongs; when session
+ * has to be closed because of remote close, agent disconnect or output overflow, notifies the client (with control
+ * message if enabled and with close frame) and shuts down the socket to wake up the reader thread, which then completes
+ * the close. When close() is in progress, sends close frame and exits.
+ */
+void TcpProxyWebSocketSession::writerThread()
+{
    if (m_allowControlMessages)
    {
-      char json[256];
+      char json[64];
       snprintf(json, sizeof(json), "{\"type\":\"connected\",\"channelId\":%u}", m_agentChannelId);
       SendWebsocketFrame(m_socket, json, strlen(json));
    }
 
-   if (m_pendingData.size() > 0)
+   while(true)
    {
-      // Send any pending data received before session was started
-      SendWebsocketBinaryFrame(m_socket, m_pendingData.buffer(), m_pendingData.size());
-      m_pendingData.clear();
-   }
+      m_outputCondition.wait(INFINITE);
 
-   m_socketMutex.unlock();
-   nxlog_debug_tag(DEBUG_TAG, 3, _T("TCP proxy WebSocket session started (channel %u, user %u)"), m_agentChannelId, m_userId);
+      m_mutex.lock();
+      size_t size = m_outputQueue.size();
+      BYTE *data = (size > 0) ? m_outputQueue.takeBuffer() : nullptr;
+      bool pong = m_pongPending;
+      m_pongPending = false;
+      BYTE pongPayload[WS_MAX_CONTROL_PAYLOAD];
+      size_t pongPayloadSize = m_pongPayloadSize;
+      if (pong)
+         memcpy(pongPayload, m_pongPayload, pongPayloadSize);
+      const char *closeReason = m_closeReason;
+      bool closing = m_closing;
+      uint16_t closeStatus = m_closeStatus;
+      m_mutex.unlock();
+
+      if (size > 0)
+      {
+         SendWebsocketBinaryFrame(m_socket, data, size);
+         MemFree(data);
+      }
+      if (pong)
+         SendWebsocketPongFrame(m_socket, pongPayload, pongPayloadSize);
+      if (closeReason != nullptr)
+      {
+         if (m_allowControlMessages)
+         {
+            char json[128];
+            snprintf(json, sizeof(json), "{\"type\":\"close\",\"reason\":\"%s\"}", closeReason);
+            SendWebsocketFrame(m_socket, json, strlen(json));
+         }
+         SendWebsocketCloseFrame(m_socket, WS_CLOSE_NORMAL);
+         shutdown(m_socket, SHUT_RDWR);
+         break;
+      }
+      if (closing)
+      {
+         SendWebsocketCloseFrame(m_socket, closeStatus);
+         break;
+      }
+   }
 }
 
 /**
@@ -154,7 +263,7 @@ void TcpProxyWebSocketSession::run()
 {
    WebSocketReader reader(m_socket);
    int64_t nextKeepaliveTime = GetMonotonicClockTime() + AGENT_KEEPALIVE_INTERVAL;
-   while (!m_closed && !IsShutdownInProgress())
+   while(!IsShutdownInProgress())
    {
       int64_t now = GetMonotonicClockTime();
       if (now >= nextKeepaliveTime)
@@ -174,136 +283,94 @@ void TcpProxyWebSocketSession::run()
       BYTE opcode;
       if ((rc < 0) || !reader.read(&buffer, &opcode))
       {
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u: WebSocket read error"), m_agentChannelId);
-         m_closeStatus = reader.getCloseStatus();
+         nxlog_debug_tag(DEBUG_TAG, 5, L"TCP proxy channel %u: WebSocket read error or socket shutdown", m_agentChannelId);
          break;
       }
 
       if (opcode == WS_OPCODE_CLOSE)
       {
-         nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u: received close frame"), m_agentChannelId);
+         nxlog_debug_tag(DEBUG_TAG, 5, L"TCP proxy channel %u: received close frame", m_agentChannelId);
          break;
       }
-      else if (opcode == WS_OPCODE_BINARY)  // Forward to agent
-      {
-         if ((m_agentConn != nullptr) && m_agentConn->isConnected())
-         {
-            size_t dataSize = buffer.size();
-            if (dataSize > 0)
-            {
-               // Build and send NXCP binary message
-               size_t msgSize = dataSize + NXCP_HEADER_SIZE;
-               if (msgSize % 8 != 0)
-                  msgSize += 8 - msgSize % 8;
 
-               NXCP_MESSAGE *msg = static_cast<NXCP_MESSAGE*>(MemAlloc(msgSize));
-               msg->code = htons(CMD_TCP_PROXY_DATA);
-               msg->flags = htons(MF_BINARY);
-               msg->id = htonl(m_agentChannelId);
-               msg->numFields = htonl(static_cast<uint32_t>(dataSize));
-               msg->size = htonl(static_cast<uint32_t>(msgSize));
-               memcpy(msg->fields, buffer.buffer(), dataSize);
-               m_agentConn->postRawMessage(msg);
-            }
-         }
-         else
+      if (opcode == WS_OPCODE_BINARY)  // Forward to agent
+      {
+         if (!m_agentConn->isConnected())
          {
-            nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u: agent disconnected, closing"), m_agentChannelId);
+            nxlog_debug_tag(DEBUG_TAG, 5, L"TCP proxy channel %u: agent disconnected, closing", m_agentChannelId);
             break;
+         }
+
+         size_t dataSize = buffer.size();
+         if (dataSize > 0)
+         {
+            // Build and send NXCP binary message
+            size_t msgSize = dataSize + NXCP_HEADER_SIZE;
+            if (msgSize % 8 != 0)
+               msgSize += 8 - msgSize % 8;
+
+            NXCP_MESSAGE *msg = static_cast<NXCP_MESSAGE*>(MemAlloc(msgSize));
+            msg->code = htons(CMD_TCP_PROXY_DATA);
+            msg->flags = htons(MF_BINARY);
+            msg->id = htonl(m_agentChannelId);
+            msg->numFields = htonl(static_cast<uint32_t>(dataSize));
+            msg->size = htonl(static_cast<uint32_t>(msgSize));
+            memcpy(msg->fields, buffer.buffer(), dataSize);
+            m_agentConn->postRawMessage(msg);
          }
       }
       else if (opcode == WS_OPCODE_PING)
       {
-         m_socketMutex.lock();
-         SendWebsocketPongFrame(m_socket, buffer.buffer(), buffer.size());
-         m_socketMutex.unlock();
+         LockGuard lockGuard(m_mutex);
+         m_pongPending = true;
+         m_pongPayloadSize = buffer.size();   // reader guarantees that it is not larger than WS_MAX_CONTROL_PAYLOAD
+         memcpy(m_pongPayload, buffer.buffer(), m_pongPayloadSize);
+         m_outputCondition.set();
       }
       // Ignore other frame types
    }
+
+   m_mutex.lock();
+   m_closeStatus = reader.getCloseStatus();
+   m_mutex.unlock();
    close();
 }
 
 /**
- * Close the session
+ * Close session. Must not be called from agent TCP proxy data handler or agent disconnect handler.
  */
 void TcpProxyWebSocketSession::close()
 {
-   m_closeMutex.lock();
-   if (m_closed)
+   m_mutex.lock();
+   if (m_closing)
    {
-      m_closeMutex.unlock();
+      m_mutex.unlock();
       return;
    }
-   m_closed = true;
-   m_closeMutex.unlock();
+   m_closing = true;
+   bool channelReleased = m_channelReleased;
+   bool started = m_started;
+   m_mutex.unlock();
 
-   // Close agent channel
-   if ((m_agentConn != nullptr) && (m_agentChannelId != 0))
-   {
+   // setTcpProxyCallback() waits for any callback invocation in progress, so no callbacks for this session can happen after this point
+   if (!channelReleased && (m_agentChannelId != 0))
       m_agentConn->closeTcpProxy(m_agentChannelId);
-      m_agentConn->setTcpProxyCallback(nullptr);
-   }
+   m_agentConn->setTcpProxyCallback(nullptr);
 
-   // Send close frame
-   m_socketMutex.lock();
-   if (m_socket != INVALID_SOCKET)
-      SendWebsocketCloseFrame(m_socket, m_closeStatus);
-   m_socketMutex.unlock();
+   if (started)
+   {
+      // Writer thread sends close frame (unless it has already sent close notification) and exits
+      m_outputCondition.set();
+      ThreadJoin(m_writerThread);
+   }
 
    if (m_responseHandle != nullptr)
+   {
       MHD_upgrade_action(m_responseHandle, MHD_UPGRADE_ACTION_CLOSE);
-
-   nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u closed"), m_agentChannelId);
-}
-
-/**
- * Process TCP proxy data from agent
- */
-void TcpProxyWebSocketSession::onTcpProxyData(AgentConnectionEx *conn, uint32_t channelId, const void *data, size_t size, bool errorIndicator)
-{
-   if (m_closed)
-      return;
-
-   if (size > 0)
-   {
-      // Send binary frame to WebSocket client
-      m_socketMutex.lock();
-      if (m_started)
-         SendWebsocketBinaryFrame(m_socket, data, size);
-      else
-         m_pendingData.write(data, size); // Session not started yet, buffer data
-      m_socketMutex.unlock();
+      m_responseHandle = nullptr;
    }
-   else
-   {
-      // Connection closed by remote end
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u: remote end closed connection (%s)"),
-            m_agentChannelId, errorIndicator ? _T("error") : _T("normal"));
 
-      if (m_allowControlMessages)
-      {
-         char json[128];
-         snprintf(json, sizeof(json), "{\"type\":\"close\",\"reason\":\"%s\"}", errorIndicator ? "error" : "normal");
-         sendTextFrame(json);
-         close();
-      }
-   }
-}
-
-/**
- * Handle agent disconnect
- */
-void TcpProxyWebSocketSession::onTcpProxyAgentDisconnect(AgentConnectionEx *conn)
-{
-   if (m_closed)
-      return;
-
-   if (m_allowControlMessages)
-   {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("TCP proxy channel %u: agent disconnected"), m_agentChannelId);
-      sendTextFrame("{\"type\":\"close\",\"reason\":\"agent_disconnect\"}");
-      close();
-   }
+   nxlog_debug_tag(DEBUG_TAG, 5, L"TCP proxy channel %u closed", m_agentChannelId);
 }
 
 /**
@@ -319,25 +386,30 @@ void CleanupExpiredTcpProxySessions()
 {
    time_t now = time(nullptr);
 
+   ObjectArray<TcpProxyWebSocketSession> expiredSessions(0, 16, Ownership::True);
    s_pendingSessionsLock.lock();
-
    StructArray<uuid> expiredTokens;
    s_pendingSessions.forEach(
-      [now, &expiredTokens](const uuid& token, TcpProxyWebSocketSession *session) -> EnumerationCallbackResult
+      [now, &expiredTokens, &expiredSessions] (const uuid& token, TcpProxyWebSocketSession *session) -> EnumerationCallbackResult
       {
          if (now - session->getCreationTime() > TCP_PROXY_TOKEN_VALIDITY * 2)
          {
-            nxlog_debug_tag(DEBUG_TAG, 5, _T("Cleaning up expired TCP proxy session token"));
-            session->close();
             expiredTokens.add(token);
+            expiredSessions.add(session);
          }
          return _CONTINUE;
       });
-
    for (int i = 0; i < expiredTokens.size(); i++)
-      s_pendingSessions.remove(*expiredTokens.get(i));
-
+      s_pendingSessions.unlink(*expiredTokens.get(i));
    s_pendingSessionsLock.unlock();
+
+   // Close outside of pending sessions lock - closing agent channel waits for agent response
+   for (int i = 0; i < expiredSessions.size(); i++)
+   {
+      TcpProxyWebSocketSession *session = expiredSessions.get(i);
+      nxlog_debug_tag(DEBUG_TAG, 5, L"Closing TCP proxy session with expired token (channel %u)", session->getAgentChannelId());
+      session->close();
+   }
 
    ThreadPoolScheduleRelative(g_mainThreadPool, 300000, CleanupExpiredTcpProxySessions);  // Reschedule itself to run in 5 minutes
 }
@@ -442,6 +514,7 @@ static int SetupTCPProxy(Context *context, uint32_t nodeId, uint32_t proxyId, In
    if (rcc != ERR_SUCCESS)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("TCP proxy setup failed: agent error %u"), rcc);
+      delete session;
       context->setErrorResponse("Agent connection failed");
       return 502;
    }
@@ -590,9 +663,14 @@ void WS_TcpProxyConnect(void *cls, MHD_Connection *connection, void *con_cls,
    if (time(nullptr) - session->getCreationTime() > TCP_PROXY_TOKEN_VALIDITY)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"TCP proxy WebSocket connection rejected: token expired");
-      session->close();
-      delete session;
       RejectWebsocketConnection(sock, responseHandle);
+      // Closing agent channel waits for agent response, so it is not done on web server thread
+      ThreadPoolExecute(g_mainThreadPool,
+         [session] () -> void
+         {
+            session->close();
+            delete session;
+         });
       return;
    }
 
