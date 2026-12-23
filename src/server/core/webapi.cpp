@@ -291,11 +291,12 @@ bool NXCORE_EXPORTABLE SendWebsocketFrame(SOCKET socketHandle, const void *data,
 }
 
 /**
- * Send websocket binary frame
+ * Send websocket binary frame. Returns false if frame was not sent completely within given timeout (in milliseconds);
+ * part of the frame could be written in that case, so connection cannot be used for sending anymore.
  */
-void NXCORE_EXPORTABLE SendWebsocketBinaryFrame(SOCKET socketHandle, const void *data, size_t dataLen)
+bool NXCORE_EXPORTABLE SendWebsocketBinaryFrame(SOCKET socketHandle, const void *data, size_t dataLen, uint32_t timeout)
 {
-   SendFrame(socketHandle, WS_OPCODE_BINARY, data, dataLen, 60000);
+   return SendFrame(socketHandle, WS_OPCODE_BINARY, data, dataLen, timeout);
 }
 
 /**

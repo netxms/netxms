@@ -81,6 +81,9 @@ private:
    TCHAR m_threadPoolKey[16];
    bool m_attached;
    uint64_t m_reportedBytesReceived;
+   Mutex m_suspendLock;
+   bool m_suspended;   // reading from channel should stop after current read
+   bool m_parked;      // reading from channel stopped because of suspension, channel is not polled
 
    void debugPrintf(int level, const TCHAR *format, ...);
 
@@ -94,7 +97,7 @@ public:
    shared_ptr<NXCPEncryptionContext> m_encryptionContext;
    CommChannelMessageReceiver *m_messageReceiver;
 
-   AgentConnectionReceiver(const shared_ptr<AgentConnection>& connection) : m_connection(connection), m_channel(connection->m_channel)
+   AgentConnectionReceiver(const shared_ptr<AgentConnection>& connection) : m_connection(connection), m_channel(connection->m_channel), m_suspendLock(MutexType::FAST)
    {
       m_debugId = connection->m_debugId;
       m_messageReceiver = new CommChannelMessageReceiver(m_channel, 4096, MAX_MSG_SIZE);
@@ -102,6 +105,8 @@ public:
       _sntprintf(m_threadPoolKey, 16, _T("RECV-%u"), m_debugId);
       m_attached = true;
       m_reportedBytesReceived = 0;
+      m_suspended = false;
+      m_parked = false;
    }
 
    ~AgentConnectionReceiver()
@@ -112,6 +117,8 @@ public:
    }
 
    void start();
+   bool suspend();
+   void resume();
 
    /**
     * Detach receiver from connection. Weak pointer to connection is not reset here because detach() can be called
@@ -144,6 +151,15 @@ void AgentConnectionReceiver::channelPollerCallback(BackgroundSocketPollResult p
    {
       if (!s_shutdownMode && receiver->m_attached && receiver->readChannel())
       {
+         receiver->m_suspendLock.lock();
+         if (receiver->m_suspended)
+         {
+            receiver->m_parked = true;
+            receiver->m_suspendLock.unlock();
+            receiver->debugPrintf(7, _T("Receiver suspended"));
+            return;
+         }
+         receiver->m_suspendLock.unlock();
          channel->backgroundPoll(receiver->m_recvTimeout, channelPollerCallback, receiver);
          return;
       }
@@ -164,6 +180,37 @@ void AgentConnectionReceiver::channelPollerCallback(BackgroundSocketPollResult p
 void AgentConnectionReceiver::start()
 {
    m_channel->backgroundPoll(m_recvTimeout, channelPollerCallback, shared_from_this());
+}
+
+/**
+ * Suspend reading from channel after current read, so that peer is slowed down by transport flow control. Returns false
+ * (and does nothing) if channel is not flow controlled, because data not read from such channel is buffered without limit.
+ */
+bool AgentConnectionReceiver::suspend()
+{
+   if (!m_channel->isFlowControlled())
+      return false;
+   m_suspendLock.lock();
+   m_suspended = true;
+   m_suspendLock.unlock();
+   return true;
+}
+
+/**
+ * Resume reading from channel
+ */
+void AgentConnectionReceiver::resume()
+{
+   m_suspendLock.lock();
+   m_suspended = false;
+   bool parked = m_parked;
+   m_parked = false;
+   m_suspendLock.unlock();
+   if (parked)
+   {
+      debugPrintf(7, _T("Receiver resumed"));
+      m_channel->backgroundPoll(m_recvTimeout, channelPollerCallback, shared_from_this());
+   }
 }
 
 /**
@@ -889,7 +936,12 @@ void AgentConnection::disconnect()
       m_channel->shutdown();
       m_channel.reset();
    }
+   shared_ptr<AgentConnectionReceiver> receiver = m_receiver;
    unlock();
+
+   // Suspended receiver does not poll channel, resume it so that it can detect shutdown and finalize
+   if (receiver != nullptr)
+      receiver->resume();
    debugPrintf(6, _T("Disconnect completed"));
 }
 
@@ -1324,6 +1376,32 @@ uint32_t AgentConnection::nop()
 
    // 750 ms should be enough for agent to respond to keepalive even on slow links
    return waitForRCC(requestId, std::min(m_commandTimeout, static_cast<uint32_t>(750)));
+}
+
+/**
+ * Stop reading messages from agent after current read, so that agent is slowed down by transport flow control. While
+ * receiver is suspended, responses to requests are not received either, so receiver should be resumed before sending
+ * requests that wait for response. Returns false (and does nothing) if connection is not connected or its channel is not
+ * flow controlled (connection through tunnel, where unread data is buffered on server side without limit).
+ */
+bool AgentConnection::suspendReceiver()
+{
+   lock();
+   shared_ptr<AgentConnectionReceiver> receiver = m_receiver;
+   unlock();
+   return (receiver != nullptr) ? receiver->suspend() : false;
+}
+
+/**
+ * Resume reading messages from agent after suspendReceiver()
+ */
+void AgentConnection::resumeReceiver()
+{
+   lock();
+   shared_ptr<AgentConnectionReceiver> receiver = m_receiver;
+   unlock();
+   if (receiver != nullptr)
+      receiver->resume();
 }
 
 /**

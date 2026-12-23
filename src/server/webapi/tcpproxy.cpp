@@ -35,10 +35,25 @@ static const int TCP_PROXY_TOKEN_VALIDITY = 30;
 static const uint32_t AGENT_KEEPALIVE_INTERVAL = 30000;
 
 /**
- * Maximum size of data received from agent and not yet sent to WebSocket client. Limits memory used when client
- * is not reading (or not connected yet); session is closed in that case.
+ * When more data than high mark received from agent is waiting to be sent to WebSocket client, reading from agent
+ * connection is suspended until queued data is sent and less than low mark is waiting, so that target is slowed down by
+ * TCP flow control. Connection through tunnel cannot be suspended, data is queued up to the limit below in that case.
  */
-static const size_t TCP_PROXY_OUTPUT_QUEUE_LIMIT = 16 * 1024 * 1024;
+static const size_t TCP_PROXY_OUTPUT_QUEUE_HIGH_MARK = 4 * 1024 * 1024;
+static const size_t TCP_PROXY_OUTPUT_QUEUE_LOW_MARK = 1024 * 1024;
+
+/**
+ * Maximum size of data received from agent and not yet sent to WebSocket client. Limits memory used when agent
+ * connection cannot be suspended and client is not reading fast enough (or not connected yet); session is closed in
+ * that case. Large enough for full uncompressed screen update of 5K display.
+ */
+static const size_t TCP_PROXY_OUTPUT_QUEUE_LIMIT = 128 * 1024 * 1024;
+
+/**
+ * Maximum size of binary frame sent to WebSocket client. Each frame has to be sent within send timeout, otherwise
+ * client is considered stalled and session is closed.
+ */
+static const size_t TCP_PROXY_MAX_FRAME_SIZE = 1024 * 1024;
 
 /**
  * WebSocket TCP proxy session. Data is relayed between WebSocket binary frames and agent TCP proxy channel.
@@ -48,6 +63,9 @@ static const size_t TCP_PROXY_OUTPUT_QUEUE_LIMIT = 16 * 1024 * 1024;
  * agent connections) while agent connection holds its callback lock, so they only queue data and state changes for
  * the writer thread and never block on socket I/O or call closeTcpProxy(). Reader thread (run()) forwards client
  * data to the agent and completes the close when the socket is shut down by the writer thread or by the client.
+ *
+ * When client does not keep up, data handler suspends agent connection receiver and writer thread resumes it once
+ * queued data is sent (flow control), so data is not accumulated on server side.
  */
 class TcpProxyWebSocketSession : public TcpProxyCallback
 {
@@ -67,6 +85,8 @@ private:
    bool m_started;
    bool m_closing;               // close() in progress or completed
    bool m_channelReleased;       // agent side has already released the channel (close notification received)
+   bool m_receiverSuspended;     // agent connection receiver suspended because client does not keep up
+   bool m_receiverNotSuspendable;   // agent connection receiver cannot be suspended (connection through tunnel)
    bool m_pongPending;           // pong frame has to be sent
    BYTE m_pongPayload[WS_MAX_CONTROL_PAYLOAD];  // payload of last received ping frame
    size_t m_pongPayloadSize;
@@ -112,6 +132,8 @@ TcpProxyWebSocketSession::TcpProxyWebSocketSession(const shared_ptr<AgentConnect
    m_started = false;
    m_closing = false;
    m_channelReleased = false;
+   m_receiverSuspended = false;
+   m_receiverNotSuspendable = false;
    m_pongPending = false;
    m_pongPayloadSize = 0;
    m_closeStatus = WS_CLOSE_NORMAL;
@@ -159,6 +181,19 @@ void TcpProxyWebSocketSession::onTcpProxyData(AgentConnectionEx *conn, uint32_t 
    else
    {
       m_outputQueue.write(data, size);
+      if (!m_receiverSuspended && !m_receiverNotSuspendable && (m_outputQueue.size() > TCP_PROXY_OUTPUT_QUEUE_HIGH_MARK))
+      {
+         if (m_agentConn->suspendReceiver())
+         {
+            m_receiverSuspended = true;
+            nxlog_debug_tag(DEBUG_TAG, 7, L"TCP proxy channel %u: client does not keep up, agent connection receiver suspended", m_agentChannelId);
+         }
+         else
+         {
+            m_receiverNotSuspendable = true;
+            nxlog_debug_tag(DEBUG_TAG, 6, L"TCP proxy channel %u: client does not keep up, agent connection receiver cannot be suspended", m_agentChannelId);
+         }
+      }
    }
    if (m_started)
       m_outputCondition.set();
@@ -231,8 +266,27 @@ void TcpProxyWebSocketSession::writerThread()
 
       if (size > 0)
       {
-         SendWebsocketBinaryFrame(m_socket, data, size);
+         bool sent = true;
+         for(size_t offset = 0; sent && (offset < size); offset += TCP_PROXY_MAX_FRAME_SIZE)
+            sent = SendWebsocketBinaryFrame(m_socket, data + offset, std::min(size - offset, TCP_PROXY_MAX_FRAME_SIZE));
          MemFree(data);
+         if (!sent)
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, L"TCP proxy channel %u: cannot send data to client, closing session", m_agentChannelId);
+            shutdown(m_socket, SHUT_RDWR);  // wake up reader thread, which completes the close
+            break;
+         }
+
+         m_mutex.lock();
+         bool resume = m_receiverSuspended && (m_outputQueue.size() < TCP_PROXY_OUTPUT_QUEUE_LOW_MARK);
+         if (resume)
+            m_receiverSuspended = false;
+         m_mutex.unlock();
+         if (resume)
+         {
+            nxlog_debug_tag(DEBUG_TAG, 7, L"TCP proxy channel %u: agent connection receiver resumed", m_agentChannelId);
+            m_agentConn->resumeReceiver();
+         }
       }
       if (pong)
          SendWebsocketPongFrame(m_socket, pongPayload, pongPayloadSize);
@@ -350,7 +404,13 @@ void TcpProxyWebSocketSession::close()
    m_closing = true;
    bool channelReleased = m_channelReleased;
    bool started = m_started;
+   bool receiverSuspended = m_receiverSuspended;
+   m_receiverSuspended = false;
    m_mutex.unlock();
+
+   // Suspended receiver would not read response to close request (data received after this point is dropped)
+   if (receiverSuspended)
+      m_agentConn->resumeReceiver();
 
    // setTcpProxyCallback() waits for any callback invocation in progress, so no callbacks for this session can happen after this point
    if (!channelReleased && (m_agentChannelId != 0))

@@ -123,6 +123,7 @@ CommSession::CommSession(const shared_ptr<AbstractCommChannel>& channel, const I
    m_acceptFileUpdates = false;
    m_stopCommandProcessing = false;
    m_pendingRequests = 0;
+   m_pendingTcpProxyBytes = 0;
    m_ipv6Aware = false;
    m_bulkReconciliationSupported = false;
    m_disconnected = false;
@@ -636,6 +637,28 @@ void CommSession::postRawMessage(const NXCP_MESSAGE *msg)
 void CommSession::sendMessageInBackground(NXCP_MESSAGE *msg)
 {
    sendRawMessage(msg, m_encryptionContext.get());
+}
+
+/**
+ * Post TCP proxy data message. Size of posted messages is counted until they are sent, so that TCP proxy read thread can
+ * stop reading from proxied sockets while server is not receiving.
+ */
+void CommSession::postTcpProxyData(const NXCP_MESSAGE *msg)
+{
+   if (m_disconnected)
+      return;
+   InterlockedAdd(&m_pendingTcpProxyBytes, static_cast<int32_t>(ntohl(msg->size)));
+   ThreadPoolExecuteSerialized(g_commThreadPool, m_key, self(), &CommSession::sendTcpProxyDataInBackground, MemCopyBlock(msg, ntohl(msg->size)));
+}
+
+/**
+ * Send TCP proxy data message on background thread
+ */
+void CommSession::sendTcpProxyDataInBackground(NXCP_MESSAGE *msg)
+{
+   int32_t size = static_cast<int32_t>(ntohl(msg->size));
+   sendRawMessage(msg, m_encryptionContext.get());
+   InterlockedAdd(&m_pendingTcpProxyBytes, -size);
 }
 
 /**
@@ -1917,6 +1940,11 @@ uint32_t CommSession::closeTcpProxy(NXCPMessage *request)
 }
 
 /**
+ * Maximum size of TCP proxy data read from proxied sockets and not yet sent to server
+ */
+static const int32_t TCP_PROXY_PENDING_DATA_LIMIT = 4 * 1024 * 1024;
+
+/**
  * TCP proxy read thread
  */
 void CommSession::tcpProxyReadThread()
@@ -1927,6 +1955,14 @@ void CommSession::tcpProxyReadThread()
    while(!m_disconnected)
    {
       sp.reset();
+
+      // Do not read from proxied sockets while server is not receiving data already read, so that sender
+      // is slowed down by TCP flow control instead of data being queued without limit
+      if (m_pendingTcpProxyBytes > TCP_PROXY_PENDING_DATA_LIMIT)
+      {
+         ThreadSleepMs(20);
+         continue;
+      }
 
       m_tcpProxyLock.lock();
       if (m_tcpProxies.isEmpty())

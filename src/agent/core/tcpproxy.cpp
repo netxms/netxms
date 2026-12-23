@@ -77,7 +77,7 @@ bool TcpProxy::readSocket()
       size += 8 - size % 8;
    header->size = htonl(size);
 
-   m_session->postRawMessage(header);
+   m_session->postTcpProxyData(header);
    return true;
 }
 

@@ -5173,6 +5173,12 @@ public:
    {
       backgroundPoll(timeout, AbstractCommChannel_PollWrapperCallback<C>, new AbstractCommChannel_PollWrapperData<C>(callback, context));
    }
+
+   /**
+    * Returns true if data not read from this channel makes the peer's sending block (stream socket), and false if such data
+    * is buffered locally without limit (channel multiplexed over a connection shared with other channels).
+    */
+   virtual bool isFlowControlled() const { return false; }
 };
 
 /**
@@ -5200,6 +5206,7 @@ public:
    virtual void backgroundPoll(uint32_t timeout, void (*callback)(BackgroundSocketPollResult, AbstractCommChannel*, void*), void *context) override;
    virtual int shutdown() override;
    virtual void close() override;
+   virtual bool isFlowControlled() const override { return true; }
 };
 
 /**

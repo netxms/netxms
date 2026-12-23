@@ -421,6 +421,7 @@ private:
    MsgWaitQueue *m_responseQueue;
    Mutex m_tcpProxyLock;
    ObjectArray<TcpProxy> m_tcpProxies;
+   VolatileCounter m_pendingTcpProxyBytes;    // TCP proxy data posted but not yet sent to server
    SynchronizedHashMap<uint32_t, Condition> m_responseConditionMap;
 
 	bool sendRawMessage(NXCP_MESSAGE *msg, NXCPEncryptionContext *ctx);
@@ -444,6 +445,7 @@ private:
    void queryWebService(NXCPMessage *request);
    void webServiceCustomRequest(NXCPMessage *request);
    void sendMessageInBackground(NXCP_MESSAGE *msg);
+   void sendTcpProxyDataInBackground(NXCP_MESSAGE *msg);
    void getHostNameByAddr(NXCPMessage *request, NXCPMessage *response);
    uint32_t setComponentToken(NXCPMessage *request);
    void getAITools(NXCPMessage *request, NXCPMessage *response);
@@ -471,6 +473,7 @@ public:
    virtual void postMessage(const NXCPMessage *msg) override;
    virtual bool sendRawMessage(const NXCP_MESSAGE *msg) override;
    virtual void postRawMessage(const NXCP_MESSAGE *msg) override;
+   void postTcpProxyData(const NXCP_MESSAGE *msg);
    virtual bool sendFile(uint32_t requestId, const TCHAR *file, off64_t offset, NXCPStreamCompressionMethod compressionMethod, VolatileCounter *cancellationFlag) override;
    virtual uint32_t doRequest(NXCPMessage *msg, uint32_t timeout) override;
    virtual NXCPMessage *doRequestEx(NXCPMessage *msg, uint32_t timeout) override;
