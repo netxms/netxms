@@ -53,6 +53,7 @@ void TestNetworkLossCorrelation();
 void TestAccessPointDuplicates();
 void TestNodeFirmware();
 void TestCustomAttributes();
+void TestDCIThresholds();
 void TestDelegateObjects();
 void TestEPPFilterScriptFailure();
 void TestNXSLAccess();
@@ -365,6 +366,7 @@ int main(int argc, char *argv[])
    TestAuthenticationTokens();
    TestNetworkLossCorrelation();
    TestCustomAttributes();
+   TestDCIThresholds();
    TestDelegateObjects();
    TestEPPFilterScriptFailure();
    TestNodeFirmware();
