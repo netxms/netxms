@@ -56,6 +56,7 @@ void TestAccessPointDuplicates();
 void TestNodeFirmware();
 void TestCustomAttributes();
 void TestDCIStatus();
+void TestDCIThresholds();
 void TestDelegateObjects();
 void TestDeviceBackupUnregistration();
 void TestEPPFilterScriptFailure();
@@ -474,6 +475,7 @@ int main(int argc, char *argv[])
    TestNetworkLossCorrelation();
    TestCustomAttributes();
    TestDCIStatus();
+   TestDCIThresholds();
    TestDelegateObjects();
    TestDeviceBackupUnregistration();
    TestEPPFilterScriptFailure();
