@@ -18,7 +18,7 @@ A combo that exists to restrict input to a known vocabulary (e.g. the DCI "Inter
 
 ## Java Client Library (netxms-client)
 
-**Parsing NXCP responses:** read new fields directly (`msg.getFieldAsX(VID_...)`). Do not add `isFieldPresent()` guards, "default when absent" fallbacks, or comments about older servers. Every release bumps the NXCP protocol version, so a client never connects to a server that lacks the fields it expects; such fallbacks are dead code.
+**Parsing NXCP responses:** read new fields directly (`msg.getFieldAsX(VID_...)`). Do not add `isFieldPresent()` guards, "default when absent" fallbacks, or comments about older servers. Every major.minor release bumps the NXCP protocol version, so a client never connects to a server of another major.minor; a field added in a patch release is allowed only when its value for a missing field is already correct (see NXCP Protocol Changes in the root `CLAUDE.md`). Such fallbacks are dead code.
 
 ## nxshell
 

@@ -199,7 +199,9 @@ When adding an NXCP field that semantically matches an existing `VID_*` constant
 
 By contract, client and server need to be protocol-compatible only within the same major.minor version. In a feature release (work on master), changing a record layout, or removing and replacing NXCP commands, is fine — no transitional support for older clients and no workaround designs to avoid the change.
 
-On maintenance branches, do not insert a new field into the middle of an existing NXCP record layout (for example the fixed-stride DCI last-value summary entry). Shifting subsequent fields breaks every released client of that version, and compensating with a `CLIENT_PROTOCOL_VERSION_*` bump is a product version change that is not acceptable in a maintenance release. Prefer a dedicated command that returns exactly what the new feature needs; if a shared record really must grow, use a fixed unused trailing offset and leave the protocol version alone.
+Client and server of the same major.minor must work in any combination of patch releases, including a newer client against an older server. A maintenance release therefore does not get a feature that needs a new client-server command: the older server answers a command it does not know with `RCC_NOT_IMPLEMENTED`. Such features go to master.
+
+New NXCP fields normally do not go into a maintenance release either, and adding one is strongly discouraged. The only exception is a field sent from server to client where the value a newer client reads when an older server does not send it is a sane default (for example a field read as int32 yields 0, and 0 is acceptable). Never insert a field into the middle of an existing record layout (for example the fixed-stride DCI last-value summary entry): shifting subsequent fields breaks every released client of that version, and compensating with a `CLIENT_PROTOCOL_VERSION_*` bump is a product version change that is not acceptable in a maintenance release.
 
 ## Translations
 
