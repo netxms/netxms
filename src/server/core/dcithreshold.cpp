@@ -765,7 +765,8 @@ ThresholdCheckResult Threshold::check(ItemValue &value, ItemValue **ppPrevValues
 		if (match)
 		{
 			m_numMatches++;
-			if (m_numMatches < m_sampleCount)
+			// Once active, any match interrupts the run of non-matching samples.
+			if (!m_isReached && (m_numMatches < m_sampleCount))
 				match = false;
 		}
 		else
@@ -834,7 +835,9 @@ ThresholdCheckResult Threshold::checkError(uint32_t errorCount)
    if (m_function != F_ERROR)
       return m_isReached ? ThresholdCheckResult::ALREADY_ACTIVE : ThresholdCheckResult::ALREADY_INACTIVE;
 
-   bool match = m_disabled ? false : (static_cast<uint32_t>(m_sampleCount) <= errorCount);
+   // The first error after a successful poll interrupts pending deactivation.
+   uint32_t requiredErrors = m_isReached ? 1 : static_cast<uint32_t>(m_sampleCount);
+   bool match = !m_disabled && (errorCount >= requiredErrors);
 
    // Check for number of consecutive non-matches before deactivation
    if (match)
