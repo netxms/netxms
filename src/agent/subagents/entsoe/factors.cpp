@@ -22,6 +22,7 @@
 **/
 
 #include "entsoe.h"
+#include <math.h>
 
 /**
  * Default emission factors (gCO2eq/kWh), lifecycle medians based on IPCC AR5.
@@ -49,7 +50,8 @@ static const EmissionFactor s_defaultFactors[] =
    { "B17",  700, GenCategory::FOSSIL    },   // Waste
    { "B18",   12, GenCategory::RENEWABLE },   // Wind Offshore
    { "B19",   11, GenCategory::RENEWABLE },   // Wind Onshore
-   { "B20",  500, GenCategory::OTHER     }    // Other
+   { "B20",  500, GenCategory::OTHER     },   // Other
+   { "B25",    0, GenCategory::STORAGE   }    // Energy storage
 };
 
 /**
@@ -82,7 +84,8 @@ static const PsrTypeName s_psrTypeNames[] =
    { "B17", _T("Waste") },
    { "B18", _T("Wind Offshore") },
    { "B19", _T("Wind Onshore") },
-   { "B20", _T("Other") }
+   { "B20", _T("Other") },
+   { "B25", _T("Energy storage") }
 };
 
 /**
@@ -247,6 +250,7 @@ bool EmissionFactorSet::loadFromFile(const TCHAR *path)
  * Compute carbon intensity and shares for a generation snapshot.
  * Storage discharge is excluded from all denominators; unmapped production
  * types use the configured default factor and trigger a one-time warning.
+ * Carbon intensity and shares are not defined (NaN) when total generation is zero.
  */
 void ComputeCarbonMetrics(GenerationSnapshot *snapshot, const EmissionFactorSet& factors)
 {
@@ -298,7 +302,7 @@ void ComputeCarbonMetrics(GenerationSnapshot *snapshot, const EmissionFactorSet&
    }
 
    snapshot->totalMW = total;
-   snapshot->carbonIntensity = (total > 0) ? weighted / total : 0;
-   snapshot->renewableShare = (total > 0) ? renewable / total * 100.0 : 0;
-   snapshot->lowCarbonShare = (total > 0) ? lowCarbon / total * 100.0 : 0;
+   snapshot->carbonIntensity = (total > 0) ? weighted / total : NAN;
+   snapshot->renewableShare = (total > 0) ? renewable / total * 100.0 : NAN;
+   snapshot->lowCarbonShare = (total > 0) ? lowCarbon / total * 100.0 : NAN;
 }

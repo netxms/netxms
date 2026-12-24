@@ -11,7 +11,8 @@
 bin_PROGRAMS = test-unit-entsoe
 test_unit_entsoe_SOURCES = main.cpp \
 	@top_srcdir@/src/agent/subagents/entsoe/adapter.cpp \
-	@top_srcdir@/src/agent/subagents/entsoe/factors.cpp
+	@top_srcdir@/src/agent/subagents/entsoe/factors.cpp \
+	@top_srcdir@/src/agent/subagents/entsoe/zone.cpp
 test_unit_entsoe_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/tests/include -I@top_srcdir@/build -I@top_srcdir@/src/agent/subagents/entsoe
 test_unit_entsoe_LDFLAGS = @EXEC_LDFLAGS@
 test_unit_entsoe_LDADD = @top_srcdir@/src/libnetxms/libnetxms.la @EXEC_LIBS@

@@ -26,6 +26,21 @@
 #include <nxlibcurl.h>
 #include <pugixml.h>
 #include <math.h>
+#include <limits.h>
+#include <algorithm>
+
+/**
+ * Time for which requests are suspended after HTTP 429 reply without Retry-After header
+ * (ENTSO-E blocks a token that exceeds the request limit for 10 minutes).
+ */
+#define DEFAULT_SUSPEND_TIME     600
+#define MAX_SUSPEND_TIME         3600
+
+/**
+ * Maximum number of intervals taken from one period of a forecast document
+ * (one month at 15 minute resolution).
+ */
+#define MAX_FORECAST_PERIOD_LENGTH  2976
 
 /**
  * Parse ISO 8601 UTC timestamp as used by ENTSO-E (e.g. "2026-07-09T10:00Z"
@@ -102,11 +117,26 @@ static size_t CurlWriteFunction(char *ptr, size_t size, size_t nmemb, ByteStream
 }
 
 /**
+ * cURL progress callback: abort transfer when client is cancelled.
+ */
+static int CurlProgressFunction(void *context, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
+{
+   return static_cast<EntsoeClient*>(context)->isCancelled() ? 1 : 0;
+}
+
+/**
  * Execute an API GET request.
  */
-bool EntsoeClient::get(const char *query, ByteStream *response, long *httpCode) const
+bool EntsoeClient::get(const char *query, ByteStream *response)
 {
-   *httpCode = 0;
+   if (m_cancelled)
+      return false;
+
+   if (time(nullptr) < m_suspendedUntil)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("Requests are suspended, query [%hs] not sent"), query);
+      return false;
+   }
 
    CURL *curl = curl_easy_init();
    if (curl == nullptr)
@@ -135,9 +165,12 @@ bool EntsoeClient::get(const char *query, ByteStream *response, long *httpCode) 
    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, static_cast<long>(2));
    EnableLibCURLUnexpectedEOFWorkaround(curl);
 
-   ByteStream *responseData = response;
    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteFunction);
-   curl_easy_setopt(curl, CURLOPT_WRITEDATA, responseData);
+   curl_easy_setopt(curl, CURLOPT_WRITEDATA, response);
+
+   curl_easy_setopt(curl, CURLOPT_NOPROGRESS, static_cast<long>(0));
+   curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, CurlProgressFunction);
+   curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this);
 
    char url[4096];
    snprintf(url, sizeof(url), "%s?securityToken=%s&%s", ENTSOE_API_URL, m_token, query);
@@ -148,16 +181,50 @@ bool EntsoeClient::get(const char *query, ByteStream *response, long *httpCode) 
       CURLcode rc = curl_easy_perform(curl);
       if (rc == CURLE_OK)
       {
-         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, httpCode);
-         if ((*httpCode >= 200) && (*httpCode <= 299))
+         long httpCode = 0;
+         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+         if ((httpCode >= 200) && (httpCode <= 299))
          {
-            responseData->write('\0');
+            response->write('\0');
             success = true;
+            if (m_tokenRejected)
+            {
+               m_tokenRejected = false;
+               nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("ENTSO-E API accepts security token again"));
+            }
+         }
+         else if (httpCode == 401)
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, _T("HTTP response code 401 for query [%hs]"), query);
+            if (!m_tokenRejected)
+            {
+               m_tokenRejected = true;
+               nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+                  _T("ENTSO-E API rejected security token (HTTP response code 401), no data can be collected until valid token is set in agent configuration"));
+            }
+         }
+         else if (httpCode == 429)
+         {
+            curl_off_t suspendTime = 0;
+#if LIBCURL_VERSION_NUM >= 0x074200
+            curl_easy_getinfo(curl, CURLINFO_RETRY_AFTER, &suspendTime);
+#endif
+            if (suspendTime <= 0)
+               suspendTime = DEFAULT_SUSPEND_TIME;
+            else if (suspendTime > MAX_SUSPEND_TIME)
+               suspendTime = MAX_SUSPEND_TIME;
+            m_suspendedUntil = time(nullptr) + static_cast<time_t>(suspendTime);
+            nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG,
+               _T("ENTSO-E API request limit exceeded (HTTP response code 429), requests suspended for %d seconds"), static_cast<int>(suspendTime));
          }
          else
          {
-            nxlog_debug_tag(DEBUG_TAG, 5, _T("HTTP response code %03ld for query [%hs]"), *httpCode, query);
+            nxlog_debug_tag(DEBUG_TAG, 5, _T("HTTP response code %03ld for query [%hs]"), httpCode, query);
          }
+      }
+      else if (m_cancelled)
+      {
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("Request cancelled"));
       }
       else
       {
@@ -178,73 +245,128 @@ struct RawPoint
 };
 
 /**
- * Parse a <Period> node into start time, resolution and points.
+ * Period of a time series. Interval at position p covers
+ * [start + (p - 1) * resolution, start + p * resolution).
  */
-static bool ParsePeriod(const pugi::xml_node& period, time_t *start, int *resolutionSec, StructArray<RawPoint> *points)
+struct Period
 {
-   pugi::xml_node ti = period.child("timeInterval");
-   *start = ParseIso8601Utc(ti.child("start").child_value());
-   if (*start == 0)
+   time_t start;
+   int resolution;   // seconds
+   int length;       // number of positions in the period
+   StructArray<RawPoint> points;
+
+   Period() : points(96, 96)
+   {
+      start = 0;
+      resolution = 0;
+      length = 0;
+   }
+
+   /**
+    * Position of the latest interval of this period that ends at or before given time.
+    * Returns 0 if there is no such interval.
+    */
+   int latestPosition(time_t t) const
+   {
+      if (t <= start)
+         return 0;
+      int64_t position = static_cast<int64_t>(t - start) / resolution;
+      return (position < length) ? static_cast<int>(position) : length;
+   }
+
+   /**
+    * Start time of the interval at given position.
+    */
+   time_t intervalStart(int position) const
+   {
+      return start + static_cast<time_t>(position - 1) * resolution;
+   }
+
+   /**
+    * Value at position with forward-fill (ENTSO-E omits unchanged points, so a gap
+    * means "same as the last present value"). Returns NaN if no point at or before.
+    */
+   double valueAt(int position) const
+   {
+      double v = NAN;
+      for(int i = 0; i < points.size(); i++)
+      {
+         const RawPoint *p = points.get(i);
+         if (p->position > position)
+            break;
+         v = p->value;
+      }
+      return v;
+   }
+};
+
+/**
+ * Parse a <Period> node. Period length is taken from the end of its time interval,
+ * or from position of the last point if the document does not provide valid end time.
+ */
+static bool ParsePeriod(const pugi::xml_node& node, Period *period)
+{
+   pugi::xml_node ti = node.child("timeInterval");
+   period->start = ParseIso8601Utc(ti.child("start").child_value());
+   if (period->start == 0)
       return false;
-   *resolutionSec = ParseIso8601Duration(period.child("resolution").child_value());
-   if (*resolutionSec <= 0)
+   period->resolution = ParseIso8601Duration(node.child("resolution").child_value());
+   if (period->resolution <= 0)
       return false;
 
-   points->clear();
-   for(pugi::xml_node pt = period.child("Point"); pt; pt = pt.next_sibling("Point"))
+   int lastPosition = 0;
+   period->points.clear();
+   for(pugi::xml_node pt = node.child("Point"); pt; pt = pt.next_sibling("Point"))
    {
       RawPoint rp;
       rp.position = atoi(pt.child("position").child_value());
       rp.value = atof(pt.child("quantity").child_value());
       if (rp.position >= 1)
-         points->add(&rp);
+      {
+         period->points.add(&rp);
+         if (rp.position > lastPosition)
+            lastPosition = rp.position;
+      }
    }
-   return points->size() > 0;
-}
+   if (period->points.isEmpty())
+      return false;
 
-/**
- * Value at position with forward-fill (ENTSO-E omits unchanged points, so a gap
- * means "same as the last present value"). Returns NaN if no point at or before.
- */
-static double ValueAtForwardFill(const StructArray<RawPoint>& points, int pos)
-{
-   double v = NAN;
-   for(int i = 0; i < points.size(); i++)
+   time_t end = ParseIso8601Utc(ti.child("end").child_value());
+   if (end > period->start)
    {
-      const RawPoint *p = points.get(i);
-      if (p->position <= pos)
-         v = p->value;
-      else
-         break;
+      int64_t length = static_cast<int64_t>(end - period->start) / period->resolution;
+      period->length = (length < INT_MAX) ? static_cast<int>(length) : INT_MAX;
    }
-   return v;
+   else
+   {
+      period->length = lastPosition;
+   }
+   return period->length > 0;
 }
 
 /**
- * Latest fully-elapsed interval position for a period given current time.
- * Interval at position p covers [start+(p-1)*res, start+p*res); it is fully
- * elapsed when start+p*res <= now. Returns 0 if none elapsed.
+ * Detect and log an ENTSO-E acknowledgement document, which is returned instead of
+ * the requested document when there is no data for the request or the request was
+ * not accepted. Returns true if the document is an acknowledgement and sets status
+ * to EMPTY or FAILURE accordingly.
  */
-static int LatestElapsedPosition(time_t start, int resolutionSec, time_t now)
-{
-   if (now <= start)
-      return 0;
-   return static_cast<int>((now - start) / resolutionSec);
-}
-
-/**
- * Detect and log an ENTSO-E acknowledgement (error) document. Returns true if
- * the document is an acknowledgement.
- */
-static bool IsAcknowledgement(const pugi::xml_node& root)
+static bool IsAcknowledgement(const pugi::xml_node& root, DocumentStatus *status)
 {
    if (strcmp(root.name(), "Acknowledgement_MarketDocument") != 0)
       return false;
    const char *reason = root.child("Reason").child("text").child_value();
-   nxlog_debug_tag(DEBUG_TAG, 5, _T("ENTSO-E acknowledgement document: %hs"),
-      ((reason != nullptr) && (*reason != 0)) ? reason : "(no reason text)");
+   nxlog_debug_tag(DEBUG_TAG, 5, _T("ENTSO-E acknowledgement document: %hs"), (*reason != 0) ? reason : "(no reason text)");
+   *status = !strnicmp(reason, "No matching data", 16) ? DocumentStatus::EMPTY : DocumentStatus::FAILURE;
    return true;
 }
+
+/**
+ * Period of a generation document with its production type.
+ */
+struct GenerationPeriod : public Period
+{
+   char psr[MAX_PSR_TYPE];
+};
 
 /**
  * Accumulator for one production type.
@@ -252,14 +374,33 @@ static bool IsAcknowledgement(const pugi::xml_node& root)
 struct GenAcc
 {
    char psr[MAX_PSR_TYPE];
+   time_t dataEnd;   // end of the latest elapsed interval with data
    double mw;
-   time_t t;
+   time_t t;         // start of the interval the value was taken from, 0 if there is no value
 };
 
 /**
- * Parse an actual-generation-per-type (A75) document.
+ * Find accumulator for given production type.
  */
-GenerationSnapshot *ParseGenerationDocument(const char *xml, size_t len, const EmissionFactorSet& factors)
+static GenAcc *FindGenAcc(StructArray<GenAcc> *accum, const char *psr)
+{
+   for(int i = 0; i < accum->size(); i++)
+   {
+      if (!strcmp(accum->get(i)->psr, psr))
+         return accum->get(i);
+   }
+   return nullptr;
+}
+
+/**
+ * Parse an actual-generation-per-type (A75) document.
+ *
+ * Data for different production types can end at different times. All values are
+ * taken at the same moment: the end of the latest interval for which every
+ * production type of the document has data. This is the served interval, and its
+ * start time is the time of the snapshot.
+ */
+GenerationSnapshot *ParseGenerationDocument(const char *xml, size_t len, const EmissionFactorSet& factors, time_t now)
 {
    pugi::xml_document doc;
    pugi::xml_parse_result result = doc.load_buffer(xml, len);
@@ -270,12 +411,12 @@ GenerationSnapshot *ParseGenerationDocument(const char *xml, size_t len, const E
    }
 
    pugi::xml_node root = doc.first_child();
-   if (IsAcknowledgement(root))
+   DocumentStatus status;
+   if (IsAcknowledgement(root, &status))
       return nullptr;
 
-   time_t now = time(nullptr);
+   ObjectArray<GenerationPeriod> periods(64, 64, Ownership::True);
    StructArray<GenAcc> accum(24, 24);
-   time_t snapTime = 0;
 
    for(pugi::xml_node ts = root.child("TimeSeries"); ts; ts = ts.next_sibling("TimeSeries"))
    {
@@ -287,179 +428,283 @@ GenerationSnapshot *ParseGenerationDocument(const char *xml, size_t len, const E
          continue;
 
       const char *psr = ts.child("MktPSRType").child("psrType").child_value();
-      if ((psr == nullptr) || (*psr == 0))
+      if (*psr == 0)
          continue;
 
-      pugi::xml_node period = ts.child("Period");
-      time_t start;
-      int resolutionSec;
-      StructArray<RawPoint> points(96, 96);
-      if (!ParsePeriod(period, &start, &resolutionSec, &points))
-         continue;
-
-      int pos = LatestElapsedPosition(start, resolutionSec, now);
-      if (pos < 1)
-         continue;
-      double v = ValueAtForwardFill(points, pos);
-      if (isnan(v))
-         continue;
-      time_t t = start + static_cast<time_t>(pos - 1) * resolutionSec;
-
-      // Accumulate by production type, keeping the value from the latest interval.
-      GenAcc *found = nullptr;
-      for(int i = 0; i < accum.size(); i++)
+      for(pugi::xml_node node = ts.child("Period"); node; node = node.next_sibling("Period"))
       {
-         if (!strcmp(accum.get(i)->psr, psr))
+         GenerationPeriod *period = new GenerationPeriod();
+         int pos;
+         if (!ParsePeriod(node, period) || ((pos = period->latestPosition(now)) < 1))
          {
-            found = accum.get(i);
-            break;
+            delete period;
+            continue;
+         }
+         strlcpy(period->psr, psr, MAX_PSR_TYPE);
+         periods.add(period);
+
+         time_t dataEnd = period->intervalStart(pos) + period->resolution;
+         GenAcc *acc = FindGenAcc(&accum, period->psr);
+         if (acc == nullptr)
+         {
+            GenAcc a;
+            strlcpy(a.psr, period->psr, MAX_PSR_TYPE);
+            a.dataEnd = dataEnd;
+            a.mw = 0;
+            a.t = 0;
+            accum.add(&a);
+         }
+         else if (dataEnd > acc->dataEnd)
+         {
+            acc->dataEnd = dataEnd;
          }
       }
-      if (found == nullptr)
-      {
-         GenAcc a;
-         strlcpy(a.psr, psr, MAX_PSR_TYPE);
-         a.mw = v;
-         a.t = t;
-         accum.add(&a);
-      }
-      else if (t > found->t)
-      {
-         found->mw = v;
-         found->t = t;
-      }
-      else if (t == found->t)
-      {
-         found->mw += v;
-      }
-      if (t > snapTime)
-         snapTime = t;
    }
 
-   if (accum.size() == 0)
+   // Latest moment for which all production types have data
+   time_t snapEnd = 0;
+   for(int i = 0; i < accum.size(); i++)
    {
-      nxlog_debug_tag(DEBUG_TAG, 5, _T("Generation document contains no usable data"));
-      return nullptr;
+      if ((snapEnd == 0) || (accum.get(i)->dataEnd < snapEnd))
+         snapEnd = accum.get(i)->dataEnd;
+   }
+
+   for(int i = 0; i < periods.size(); i++)
+   {
+      GenerationPeriod *period = periods.get(i);
+      int pos = period->latestPosition(snapEnd);
+      if (pos < 1)
+         continue;
+      double v = period->valueAt(pos);
+      if (isnan(v))
+         continue;
+      time_t t = period->intervalStart(pos);
+
+      // Keep the value from the latest interval; values of the same interval are summed.
+      GenAcc *acc = FindGenAcc(&accum, period->psr);
+      if ((acc->t == 0) || (t > acc->t))
+      {
+         acc->mw = v;
+         acc->t = t;
+      }
+      else if (t == acc->t)
+      {
+         acc->mw += v;
+      }
    }
 
    GenerationSnapshot *snapshot = new GenerationSnapshot();
-   snapshot->intervalTime = snapTime;
    for(int i = 0; i < accum.size(); i++)
    {
+      GenAcc *acc = accum.get(i);
+      if (acc->t == 0)
+         continue;
+
       GenerationValue gv;
-      strlcpy(gv.psrType, accum.get(i)->psr, MAX_PSR_TYPE);
-      gv.mw = accum.get(i)->mw;
+      strlcpy(gv.psrType, acc->psr, MAX_PSR_TYPE);
+      gv.mw = acc->mw;
       gv.category = GenCategory::OTHER;
       gv.factor = 0;
       snapshot->byType.add(&gv);
+      if ((snapshot->intervalTime == 0) || (acc->t < snapshot->intervalTime))
+         snapshot->intervalTime = acc->t;
    }
+
+   if (snapshot->byType.isEmpty())
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("Generation document contains no usable data"));
+      delete snapshot;
+      return nullptr;
+   }
+
    ComputeCarbonMetrics(snapshot, factors);
    return snapshot;
 }
 
 /**
- * Find or create a forecast point for a given target time.
+ * Parse a forecast document (A69 wind/solar or A65 load) and add values of all
+ * intervals of the document to the list (day-ahead horizon). Points omitted in
+ * the document are filled with the last present value.
  */
-static ForecastPoint *FindOrCreateForecastPoint(ForecastCurve *curve, time_t targetTime)
+DocumentStatus ParseForecastDocument(const char *xml, size_t len, int type, StructArray<ForecastInterval> *intervals)
 {
-   for(int i = 0; i < curve->points.size(); i++)
-      if (curve->points.get(i)->targetTime == targetTime)
-         return curve->points.get(i);
-   ForecastPoint p;
-   p.targetTime = targetTime;
-   p.windMW = NAN;
-   p.solarMW = NAN;
-   p.loadMW = NAN;
-   curve->points.add(&p);
-   return curve->points.get(curve->points.size() - 1);
+   pugi::xml_document doc;
+   pugi::xml_parse_result result = doc.load_buffer(xml, len);
+   if (!result)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("Cannot parse forecast document (%hs)"), result.description());
+      return DocumentStatus::FAILURE;
+   }
+
+   pugi::xml_node root = doc.first_child();
+   DocumentStatus status;
+   if (IsAcknowledgement(root, &status))
+      return status;
+
+   status = DocumentStatus::EMPTY;
+   for(pugi::xml_node ts = root.child("TimeSeries"); ts; ts = ts.next_sibling("TimeSeries"))
+   {
+      ForecastInterval interval;
+      if (type == FORECAST_LOAD)
+      {
+         interval.field = ForecastField::LOAD;
+      }
+      else
+      {
+         const char *psr = ts.child("MktPSRType").child("psrType").child_value();
+         if (!strcmp(psr, "B16"))
+            interval.field = ForecastField::SOLAR;
+         else if (!strcmp(psr, "B18") || !strcmp(psr, "B19"))
+            interval.field = ForecastField::WIND;
+         else
+            continue;
+      }
+
+      for(pugi::xml_node node = ts.child("Period"); node; node = node.next_sibling("Period"))
+      {
+         Period period;
+         if (!ParsePeriod(node, &period))
+            continue;
+
+         int length = std::min(period.length, MAX_FORECAST_PERIOD_LENGTH);
+         int index = 0;
+         interval.value = NAN;
+         for(int pos = 1; pos <= length; pos++)
+         {
+            while((index < period.points.size()) && (period.points.get(index)->position <= pos))
+               interval.value = period.points.get(index++)->value;
+            if (isnan(interval.value))
+               continue;
+            interval.start = period.intervalStart(pos);
+            interval.end = interval.start + period.resolution;
+            intervals->add(&interval);
+            status = DocumentStatus::HAS_DATA;
+         }
+      }
+   }
+   return status;
 }
 
 /**
- * Parse a forecast document (A69 wind/solar or A65 load) and merge into the
- * forecast curve. All points from the document are kept (day-ahead horizon).
+ * Comparator for sorting forecast points by target time.
  */
-bool ParseForecastDocument(const char *xml, size_t len, ForecastCurve *curve, int field)
+static int ForecastPointComparator(const void *a, const void *b)
 {
-   pugi::xml_document doc;
-   if (!doc.load_buffer(xml, len))
-      return false;
+   time_t ta = static_cast<const ForecastPoint*>(a)->targetTime;
+   time_t tb = static_cast<const ForecastPoint*>(b)->targetTime;
+   return (ta < tb) ? -1 : ((ta > tb) ? 1 : 0);
+}
 
-   pugi::xml_node root = doc.first_child();
-   if (IsAcknowledgement(root))
-      return false;
+/**
+ * Add value to forecast field (NaN means that field has no value yet).
+ */
+static inline void AddForecastValue(double *field, double value)
+{
+   *field = isnan(*field) ? value : *field + value;
+}
 
-   bool any = false;
-   for(pugi::xml_node ts = root.child("TimeSeries"); ts; ts = ts.next_sibling("TimeSeries"))
+/**
+ * Build forecast curve from interval values. The curve has one point for each
+ * distinct interval start. Value of a field at a point is the sum of all values of
+ * this field (wind forecast is published separately for onshore and offshore)
+ * given for intervals that include the point, so a series with lower resolution
+ * provides its value to all points within its interval.
+ */
+void BuildForecastCurve(const StructArray<ForecastInterval>& intervals, ForecastCurve *curve)
+{
+   curve->points.clear();
+   if (intervals.isEmpty())
+      return;
+
+   // Distinct start times in ascending order
+   Buffer<time_t, 4096> times(intervals.size());
+   for(int i = 0; i < intervals.size(); i++)
+      times[i] = intervals.get(i)->start;
+   std::sort(times.buffer(), times.buffer() + intervals.size());
+
+   for(int i = 0; i < intervals.size(); i++)
    {
-      const char *psr = ts.child("MktPSRType").child("psrType").child_value();
-      pugi::xml_node period = ts.child("Period");
-      time_t start;
-      int resolutionSec;
-      StructArray<RawPoint> points(96, 96);
-      if (!ParsePeriod(period, &start, &resolutionSec, &points))
+      if ((i > 0) && (times[i] == times[i - 1]))
          continue;
+      ForecastPoint p;
+      p.targetTime = times[i];
+      p.windMW = NAN;
+      p.solarMW = NAN;
+      p.loadMW = NAN;
+      curve->points.add(&p);
+   }
 
-      for(int i = 0; i < points.size(); i++)
+   for(int i = 0; i < intervals.size(); i++)
+   {
+      const ForecastInterval *interval = intervals.get(i);
+      ForecastPoint key;
+      key.targetTime = interval->start;
+      ForecastPoint *p = static_cast<ForecastPoint*>(bsearch(&key, curve->points.getBuffer(), curve->points.size(), sizeof(ForecastPoint), ForecastPointComparator));
+      if (p == nullptr)
+         continue;
+      for(ForecastPoint *last = curve->points.getBuffer() + curve->points.size(); (p < last) && (p->targetTime < interval->end); p++)
       {
-         const RawPoint *rp = points.get(i);
-         time_t targetTime = start + static_cast<time_t>(rp->position - 1) * resolutionSec;
-         ForecastPoint *fp = FindOrCreateForecastPoint(curve, targetTime);
-         if (field == FORECAST_LOAD)
+         switch(interval->field)
          {
-            fp->loadMW = rp->value;
+            case ForecastField::WIND:
+               AddForecastValue(&p->windMW, interval->value);
+               break;
+            case ForecastField::SOLAR:
+               AddForecastValue(&p->solarMW, interval->value);
+               break;
+            case ForecastField::LOAD:
+               AddForecastValue(&p->loadMW, interval->value);
+               break;
          }
-         else   // FORECAST_WINDSOLAR
-         {
-            if (!strcmp(psr, "B16"))
-               fp->solarMW = isnan(fp->solarMW) ? rp->value : fp->solarMW + rp->value;
-            else if (!strcmp(psr, "B18") || !strcmp(psr, "B19"))
-               fp->windMW = isnan(fp->windMW) ? rp->value : fp->windMW + rp->value;
-         }
-         any = true;
       }
    }
-   return any;
 }
 
 /**
  * Parse a cross-border physical flow (A11) document and return the value of the
- * latest fully-elapsed interval. Sets ok to false on failure/no data.
+ * latest fully-elapsed interval with data.
  */
-double ParseLatestFlow(const char *xml, size_t len, bool *ok)
+FlowReading ParseLatestFlow(const char *xml, size_t len, time_t now)
 {
-   *ok = false;
+   FlowReading reading;
+   reading.status = DocumentStatus::FAILURE;
+   reading.mw = 0;
+   reading.intervalTime = 0;
+
    pugi::xml_document doc;
-   if (!doc.load_buffer(xml, len))
-      return 0;
+   pugi::xml_parse_result result = doc.load_buffer(xml, len);
+   if (!result)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, _T("Cannot parse cross-border flow document (%hs)"), result.description());
+      return reading;
+   }
 
    pugi::xml_node root = doc.first_child();
-   if (IsAcknowledgement(root))
-      return 0;
+   if (IsAcknowledgement(root, &reading.status))
+      return reading;
 
-   time_t now = time(nullptr);
-   double value = 0;
-   time_t best = 0;
+   reading.status = DocumentStatus::EMPTY;
    for(pugi::xml_node ts = root.child("TimeSeries"); ts; ts = ts.next_sibling("TimeSeries"))
    {
-      pugi::xml_node period = ts.child("Period");
-      time_t start;
-      int resolutionSec;
-      StructArray<RawPoint> points(96, 96);
-      if (!ParsePeriod(period, &start, &resolutionSec, &points))
-         continue;
-      int pos = LatestElapsedPosition(start, resolutionSec, now);
-      if (pos < 1)
-         continue;
-      double v = ValueAtForwardFill(points, pos);
-      if (isnan(v))
-         continue;
-      time_t t = start + static_cast<time_t>(pos - 1) * resolutionSec;
-      if (t >= best)
+      for(pugi::xml_node node = ts.child("Period"); node; node = node.next_sibling("Period"))
       {
-         best = t;
-         value = v;
-         *ok = true;
+         Period period;
+         if (!ParsePeriod(node, &period))
+            continue;
+         int pos = period.latestPosition(now);
+         if (pos < 1)
+            continue;
+         double v = period.valueAt(pos);
+         if (isnan(v))
+            continue;
+         time_t t = period.intervalStart(pos);
+         if ((reading.status != DocumentStatus::HAS_DATA) || (t >= reading.intervalTime))
+         {
+            reading.status = DocumentStatus::HAS_DATA;
+            reading.mw = v;
+            reading.intervalTime = t;
+         }
       }
    }
-   return value;
+   return reading;
 }

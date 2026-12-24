@@ -48,14 +48,38 @@ Border = YY:10Y....                   ; name:EIC, repeatable; NAME alone looks u
 | `ENTSOE.TotalGeneration(zone)` | float | Total generation excluding storage (MW) |
 | `ENTSOE.Generation(zone, psrType)` | float | Generation for one production type, e.g. `B16` (MW) |
 | `ENTSOE.NetImport(zone)` | float | Net cross-border import (MW, import positive) |
-| `ENTSOE.DataAge(zone)` | int64 | Seconds since the served generation interval (freshness/health) |
+| `ENTSOE.DataAge(zone)` | int64 | Seconds since the start of the served generation interval (freshness/health) |
+| `ENTSOE.FlowDataAge(zone)` | int64 | Seconds since the start of the oldest cross-border flow interval used |
+| `ENTSOE.ForecastAge(zone)` | int64 | Seconds since the forecast was retrieved |
 
 Tables: `ENTSOE.Generation(zone)` (per-type breakdown), `ENTSOE.CrossBorderFlows(zone)`,
 `ENTSOE.Forecast(zone)` (wind/solar/load forward curve).
 Lists: `ENTSOE.Zones`, `ENTSOE.GenerationTypes(zone)` (for instance discovery).
 
-A metric for a configured zone that has not yet been polled returns an error
-(not `0`); `ENTSOE.DataAge` lets you threshold-alarm on a stale feed.
+A metric for a configured zone that has no data yet returns an error (not `0`).
+Carbon intensity and shares also return an error when total generation of the
+zone is zero.
+
+## Data freshness
+
+Generation values are taken from the latest interval for which every production
+type of the zone has published data, and `ENTSOE.DataAge` is the age of that
+interval. It includes the publication delay of the zone (from under an hour to
+a few hours, depending on the zone), so a threshold on it has to be above the
+normal delay.
+
+Generation, cross-border flows and forecast are updated independently. When one
+of them cannot be read, its previous values stay in place and the corresponding
+age metric grows:
+
+- `ENTSOE.NetImport` is the sum over all borders, so flows are updated only when
+  the requests for all borders were completed. A border direction for which the
+  platform has no data counts as no flow.
+- The forecast is updated only when both the wind/solar and the load forecast
+  requests were completed.
+
+A security token rejected by the platform and exceeding of the request limit are
+reported as warnings in the agent log.
 
 ## Emission factors
 
@@ -70,14 +94,14 @@ B16 = 45, renewable
 B14 = 12, nuclear
 ```
 
-`storage` production types are excluded from the carbon-intensity and share
-denominators.
+`storage` production types (by default `B10` pumped storage and `B25` energy
+storage) are excluded from the carbon-intensity and share denominators.
 
 ## Zone catalog
 
 The built-in catalog (`catalog_data.h`) is generated from ENTSO-E's published
-area/EIC registry by `tools/generate_catalog.py`. Re-run the generator after a
-bidding-zone topology change and regenerate the header:
+area/EIC registry by `tools/generate_catalog.py`. Do not edit the header: change
+the data in the generator after a bidding-zone topology change and regenerate it:
 
 ```
 python3 tools/generate_catalog.py > catalog_data.h

@@ -11,7 +11,7 @@
 vpath %.cpp $(TOPDIR)/src/agent/subagents/entsoe
 
 TOOL = test-unit-entsoe
-SOURCES = main.cpp adapter.cpp factors.cpp
+SOURCES = main.cpp adapter.cpp factors.cpp zone.cpp
 TOOL_CPPFLAGS = -I$(TOPDIR)/tests/include -I$(TOPDIR)/src/agent/subagents/entsoe
 TOOL_LIBS = -lnetxms $(CURL_LIBS)
 

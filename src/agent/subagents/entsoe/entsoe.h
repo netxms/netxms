@@ -96,14 +96,45 @@ struct GenerationValue
  */
 struct GenerationSnapshot
 {
-   time_t intervalTime;                    // UTC start of served interval
+   time_t intervalTime;                    // UTC start of served interval (the oldest one if resolution differs between production types)
    StructArray<GenerationValue> byType;
    double totalMW;                         // sum excluding storage
-   double carbonIntensity;                 // gCO2/kWh
+   double carbonIntensity;                 // gCO2/kWh, NaN if total generation is zero
    double renewableShare;                  // percent of totalMW
    double lowCarbonShare;                  // percent of totalMW (renewable + nuclear)
 
    GenerationSnapshot() : byType(24, 24) { intervalTime = 0; totalMW = 0; carbonIntensity = 0; renewableShare = 0; lowCarbonShare = 0; }
+};
+
+/**
+ * Result of reading one ENTSO-E document.
+ */
+enum class DocumentStatus
+{
+   HAS_DATA,   // document contains usable data
+   EMPTY,      // valid reply without data for the requested period
+   FAILURE     // request failed, was not accepted, or reply cannot be parsed
+};
+
+/**
+ * Forecast value kind.
+ */
+enum class ForecastField
+{
+   WIND,
+   SOLAR,
+   LOAD
+};
+
+/**
+ * Forecast value for one interval of one series, as read from a forecast document.
+ */
+struct ForecastInterval
+{
+   time_t start;
+   time_t end;
+   ForecastField field;
+   double value;
 };
 
 /**
@@ -122,9 +153,20 @@ struct ForecastPoint
  */
 struct ForecastCurve
 {
+   time_t retrievalTime;                   // time when forecast documents were read
    StructArray<ForecastPoint> points;      // sorted by targetTime
 
-   ForecastCurve() : points(48, 48) { }
+   ForecastCurve() : points(48, 48) { retrievalTime = 0; }
+};
+
+/**
+ * Cross-border flow in one direction as read from a flow document.
+ */
+struct FlowReading
+{
+   DocumentStatus status;
+   double mw;
+   time_t intervalTime;    // UTC start of the interval the value belongs to
 };
 
 /**
@@ -143,39 +185,64 @@ struct FlowValue
  */
 struct FlowSnapshot
 {
-   time_t intervalTime;
+   time_t intervalTime;                    // UTC start of the oldest interval used
    double netImportMW;
    StructArray<FlowValue> flows;
 
    FlowSnapshot() : flows(8, 8) { intervalTime = 0; netImportMW = 0; }
+
+   bool addBorder(const char *neighbour, const FlowReading& importFlow, const FlowReading& exportFlow);
 };
 
 /**
  * ENTSO-E API client: builds and executes token-authenticated requests.
+ * Requests are made by the poller thread only; cancel() can be called from any thread.
  */
 class EntsoeClient
 {
 private:
    char m_token[128];
-   uint32_t m_timeout;     // request timeout, ms
+   uint32_t m_timeout;        // request timeout, ms
+   bool m_cancelled;          // set on shutdown: aborts current request and rejects new ones
+   bool m_tokenRejected;      // last reply was HTTP 401 (already reported in log)
+   time_t m_suspendedUntil;   // no requests until this time after HTTP 429
 
 public:
-   EntsoeClient(const char *token, uint32_t timeout) { strlcpy(m_token, token, sizeof(m_token)); m_timeout = timeout; }
+   EntsoeClient(const char *token, uint32_t timeout)
+   {
+      strlcpy(m_token, token, sizeof(m_token));
+      m_timeout = timeout;
+      m_cancelled = false;
+      m_tokenRejected = false;
+      m_suspendedUntil = 0;
+   }
 
    // Execute a GET with the given query part (without token/URL); returns true on
-   // HTTP 2xx and fills response with the body. httpCode receives the HTTP status.
-   bool get(const char *query, ByteStream *response, long *httpCode) const;
+   // HTTP 2xx and fills response with the body.
+   bool get(const char *query, ByteStream *response);
+
+   void cancel() { m_cancelled = true; }
+   bool isCancelled() const { return m_cancelled; }
 };
 
 /**
- * Document parsers (adapter.cpp). Each returns a heap object on success or
- * nullptr on failure (bad XML, acknowledgement document, no usable data).
+ * Document parsers (adapter.cpp). Current time is passed by the caller, values are
+ * taken only from intervals that are fully elapsed at that time.
  */
-GenerationSnapshot *ParseGenerationDocument(const char *xml, size_t len, const EmissionFactorSet& factors);
-bool ParseForecastDocument(const char *xml, size_t len, ForecastCurve *curve, int field);  // field: 0=wind/solar, 1=load
-double ParseLatestFlow(const char *xml, size_t len, bool *ok);
 
-// Forecast field selectors for ParseForecastDocument
+// Returns a heap object, or nullptr on failure (bad XML, acknowledgement document, no usable data).
+GenerationSnapshot *ParseGenerationDocument(const char *xml, size_t len, const EmissionFactorSet& factors, time_t now);
+
+// Adds values of all intervals from the document to the list; type is FORECAST_WINDSOLAR or FORECAST_LOAD.
+DocumentStatus ParseForecastDocument(const char *xml, size_t len, int type, StructArray<ForecastInterval> *intervals);
+
+// Builds forecast curve with one point for each distinct interval start.
+void BuildForecastCurve(const StructArray<ForecastInterval>& intervals, ForecastCurve *curve);
+
+// Returns value and time of the latest interval of the document.
+FlowReading ParseLatestFlow(const char *xml, size_t len, time_t now);
+
+// Forecast document types for ParseForecastDocument
 #define FORECAST_WINDSOLAR  0
 #define FORECAST_LOAD       1
 
@@ -213,7 +280,7 @@ public:
    const char *getEic() const { return m_eic; }
    void addBorder(const char *name, const char *eic);
 
-   void poll(const EntsoeClient& client, const EmissionFactorSet& factors, uint32_t lookback);
+   void poll(EntsoeClient& client, const EmissionFactorSet& factors, uint32_t lookback);
 
    // Accessors: copy needed data out under lock. Return false when no data yet.
    bool getCarbonIntensity(double *value) const;
@@ -221,7 +288,9 @@ public:
    bool getTotalGeneration(double *value) const;
    bool getGenerationByType(const char *psrType, double *value) const;
    bool getNetImport(double *value) const;
-   bool getDataAge(int64_t *seconds) const;
+   bool getGenerationDataAge(int64_t *seconds) const;
+   bool getFlowDataAge(int64_t *seconds) const;
+   bool getForecastAge(int64_t *seconds) const;
    bool fillGenerationTable(Table *table) const;
    bool fillFlowsTable(Table *table) const;
    bool fillForecastTable(Table *table) const;

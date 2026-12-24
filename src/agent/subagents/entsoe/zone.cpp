@@ -57,16 +57,6 @@ static void FormatPeriod(time_t t, char *buffer)
 }
 
 /**
- * Comparator for sorting forecast points by target time.
- */
-static int ForecastPointComparator(const void *a, const void *b)
-{
-   time_t ta = static_cast<const ForecastPoint*>(a)->targetTime;
-   time_t tb = static_cast<const ForecastPoint*>(b)->targetTime;
-   return (ta < tb) ? -1 : ((ta > tb) ? 1 : 0);
-}
-
-/**
  * Constructor
  */
 EntsoeZone::EntsoeZone(const TCHAR *name, const char *eic) : m_borders(8, 8)
@@ -100,10 +90,59 @@ void EntsoeZone::addBorder(const char *name, const char *eic)
 }
 
 /**
- * Poll all ENTSO-E data for this zone and update cached state. Each document is
- * updated independently: a failed request leaves the previous value in place.
+ * Add flows over one border to the snapshot. Returns false if flow in any direction
+ * could not be read: sum of flows would not be net import of the zone, so the
+ * snapshot cannot be used. Absence of data is valid for one direction and counts
+ * as no flow; a border without data in both directions is not added.
  */
-void EntsoeZone::poll(const EntsoeClient& client, const EmissionFactorSet& factors, uint32_t lookback)
+bool FlowSnapshot::addBorder(const char *neighbour, const FlowReading& importFlow, const FlowReading& exportFlow)
+{
+   if ((importFlow.status == DocumentStatus::FAILURE) || (exportFlow.status == DocumentStatus::FAILURE))
+      return false;
+   if ((importFlow.status == DocumentStatus::EMPTY) && (exportFlow.status == DocumentStatus::EMPTY))
+      return true;
+
+   FlowValue fv;
+   strlcpy(fv.neighbour, neighbour, MAX_ZONE_NAME);
+   fv.importMW = (importFlow.status == DocumentStatus::HAS_DATA) ? importFlow.mw : 0;
+   fv.exportMW = (exportFlow.status == DocumentStatus::HAS_DATA) ? exportFlow.mw : 0;
+   fv.netMW = fv.importMW - fv.exportMW;
+   flows.add(&fv);
+   netImportMW += fv.netMW;
+
+   if ((importFlow.status == DocumentStatus::HAS_DATA) && ((intervalTime == 0) || (importFlow.intervalTime < intervalTime)))
+      intervalTime = importFlow.intervalTime;
+   if ((exportFlow.status == DocumentStatus::HAS_DATA) && ((intervalTime == 0) || (exportFlow.intervalTime < intervalTime)))
+      intervalTime = exportFlow.intervalTime;
+   return true;
+}
+
+/**
+ * Read cross-border physical flow (A11) in one direction.
+ */
+static FlowReading ReadFlow(EntsoeClient& client, const char *inDomain, const char *outDomain, const char *periodStart, const char *periodEnd, time_t now)
+{
+   char query[512];
+   snprintf(query, sizeof(query), "documentType=A11&in_Domain=%s&out_Domain=%s&periodStart=%s&periodEnd=%s", inDomain, outDomain, periodStart, periodEnd);
+   ByteStream response(8192);
+   response.setAllocationStep(8192);
+   if (client.get(query, &response))
+      return ParseLatestFlow(reinterpret_cast<const char*>(response.buffer()), response.size() - 1, now);
+
+   FlowReading reading;
+   reading.status = DocumentStatus::FAILURE;
+   reading.mw = 0;
+   reading.intervalTime = 0;
+   return reading;
+}
+
+/**
+ * Poll all ENTSO-E data for this zone and update cached state. Generation, forecast
+ * and cross-border flows are updated independently, and each of them is replaced only
+ * by a complete new data set: if it cannot be read, the previous one is left in place
+ * and its age grows.
+ */
+void EntsoeZone::poll(EntsoeClient& client, const EmissionFactorSet& factors, uint32_t lookback)
 {
    time_t now = time(nullptr);
    char periodStart[16], periodEnd[16];
@@ -111,7 +150,6 @@ void EntsoeZone::poll(const EntsoeClient& client, const EmissionFactorSet& facto
    FormatPeriod(now, periodEnd);
 
    char query[512];
-   long httpCode;
 
    // Actual generation per production type (A75 / A16 Realised)
    {
@@ -120,59 +158,61 @@ void EntsoeZone::poll(const EntsoeClient& client, const EmissionFactorSet& facto
          m_eic, periodStart, periodEnd);
       ByteStream response(32768);
       response.setAllocationStep(32768);
-      if (client.get(query, &response, &httpCode))
+      if (client.get(query, &response))
       {
          GenerationSnapshot *g = ParseGenerationDocument(
-            reinterpret_cast<const char*>(response.buffer()), response.size() - 1, factors);
+            reinterpret_cast<const char*>(response.buffer()), response.size() - 1, factors, now);
          if (g != nullptr)
          {
             m_lock.lock();
             delete m_generation;
             m_generation = g;
             m_lock.unlock();
-            nxlog_debug_tag(DEBUG_TAG, 6, _T("Zone %s: generation updated, CI=%.1f gCO2/kWh, renewable=%.1f%%"),
-               m_name, g->carbonIntensity, g->renewableShare);
+            nxlog_debug_tag(DEBUG_TAG, 6, _T("Zone %s: generation updated, CI=%.1f gCO2/kWh, renewable=%.1f%%, data age %d seconds"),
+               m_name, g->carbonIntensity, g->renewableShare, static_cast<int>(now - g->intervalTime));
          }
       }
    }
 
-   // Wind/solar forecast (A69) + load forecast (A65) merged into one curve
+   // Wind/solar forecast (A69) + load forecast (A65) merged into one curve. A zone can
+   // have no data for one of them, but both requests have to be completed.
    {
       char fStart[16], fEnd[16];
       FormatPeriod(now, fStart);
       FormatPeriod(now + FORECAST_HORIZON_SEC, fEnd);
-      ForecastCurve *curve = new ForecastCurve();
-      bool any = false;
+      StructArray<ForecastInterval> intervals(512, 512);
+      DocumentStatus windSolarStatus = DocumentStatus::FAILURE, loadStatus = DocumentStatus::FAILURE;
 
       snprintf(query, sizeof(query),
          "documentType=A69&processType=A01&in_Domain=%s&periodStart=%s&periodEnd=%s",
          m_eic, fStart, fEnd);
       ByteStream wsResponse(16384);
       wsResponse.setAllocationStep(16384);
-      if (client.get(query, &wsResponse, &httpCode) &&
-          ParseForecastDocument(reinterpret_cast<const char*>(wsResponse.buffer()), wsResponse.size() - 1, curve, FORECAST_WINDSOLAR))
-         any = true;
+      if (client.get(query, &wsResponse))
+         windSolarStatus = ParseForecastDocument(reinterpret_cast<const char*>(wsResponse.buffer()), wsResponse.size() - 1, FORECAST_WINDSOLAR, &intervals);
 
       snprintf(query, sizeof(query),
          "documentType=A65&processType=A01&outBiddingZone_Domain=%s&periodStart=%s&periodEnd=%s",
          m_eic, fStart, fEnd);
       ByteStream loadResponse(16384);
       loadResponse.setAllocationStep(16384);
-      if (client.get(query, &loadResponse, &httpCode) &&
-          ParseForecastDocument(reinterpret_cast<const char*>(loadResponse.buffer()), loadResponse.size() - 1, curve, FORECAST_LOAD))
-         any = true;
+      if (client.get(query, &loadResponse))
+         loadStatus = ParseForecastDocument(reinterpret_cast<const char*>(loadResponse.buffer()), loadResponse.size() - 1, FORECAST_LOAD, &intervals);
 
-      if (any)
+      if ((windSolarStatus != DocumentStatus::FAILURE) && (loadStatus != DocumentStatus::FAILURE) && !intervals.isEmpty())
       {
-         curve->points.sort(ForecastPointComparator);
+         ForecastCurve *curve = new ForecastCurve();
+         curve->retrievalTime = now;
+         BuildForecastCurve(intervals, curve);
          m_lock.lock();
          delete m_forecast;
          m_forecast = curve;
          m_lock.unlock();
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("Zone %s: forecast updated, %d points"), m_name, curve->points.size());
       }
       else
       {
-         delete curve;
+         nxlog_debug_tag(DEBUG_TAG, 5, _T("Zone %s: forecast not updated"), m_name);
       }
    }
 
@@ -180,52 +220,27 @@ void EntsoeZone::poll(const EntsoeClient& client, const EmissionFactorSet& facto
    if (m_borders.size() > 0)
    {
       FlowSnapshot *flows = new FlowSnapshot();
-      double netTotal = 0;
-      bool anyFlow = false;
+      bool complete = true;
       for(int i = 0; i < m_borders.size(); i++)
       {
          Border *b = m_borders.get(i);
-         bool ok1 = false, ok2 = false;
-         double importMW = 0, exportMW = 0;
-
-         // Import into this zone: in_Domain=this, out_Domain=neighbour
-         snprintf(query, sizeof(query),
-            "documentType=A11&in_Domain=%s&out_Domain=%s&periodStart=%s&periodEnd=%s",
-            m_eic, b->eic, periodStart, periodEnd);
-         ByteStream r1(8192);
-         r1.setAllocationStep(8192);
-         if (client.get(query, &r1, &httpCode))
-            importMW = ParseLatestFlow(reinterpret_cast<const char*>(r1.buffer()), r1.size() - 1, &ok1);
-
-         // Export from this zone: in_Domain=neighbour, out_Domain=this
-         snprintf(query, sizeof(query),
-            "documentType=A11&in_Domain=%s&out_Domain=%s&periodStart=%s&periodEnd=%s",
-            b->eic, m_eic, periodStart, periodEnd);
-         ByteStream r2(8192);
-         r2.setAllocationStep(8192);
-         if (client.get(query, &r2, &httpCode))
-            exportMW = ParseLatestFlow(reinterpret_cast<const char*>(r2.buffer()), r2.size() - 1, &ok2);
-
-         if (ok1 || ok2)
+         FlowReading importFlow = ReadFlow(client, m_eic, b->eic, periodStart, periodEnd, now);    // in_Domain=this, out_Domain=neighbour
+         FlowReading exportFlow = ReadFlow(client, b->eic, m_eic, periodStart, periodEnd, now);    // in_Domain=neighbour, out_Domain=this
+         if (!flows->addBorder(b->name, importFlow, exportFlow))
          {
-            FlowValue fv;
-            strlcpy(fv.neighbour, b->name, MAX_ZONE_NAME);
-            fv.importMW = ok1 ? importMW : 0;
-            fv.exportMW = ok2 ? exportMW : 0;
-            fv.netMW = fv.importMW - fv.exportMW;
-            flows->flows.add(&fv);
-            netTotal += fv.netMW;
-            anyFlow = true;
+            nxlog_debug_tag(DEBUG_TAG, 5, _T("Zone %s: cross-border flows not updated (cannot read flow for border with %hs)"), m_name, b->name);
+            complete = false;
+            break;
          }
       }
-      if (anyFlow)
+      if (complete && !flows->flows.isEmpty())
       {
-         flows->netImportMW = netTotal;
-         flows->intervalTime = now;
          m_lock.lock();
          delete m_flows;
          m_flows = flows;
          m_lock.unlock();
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("Zone %s: cross-border flows updated, net import %.1f MW, data age %d seconds"),
+            m_name, flows->netImportMW, static_cast<int>(now - flows->intervalTime));
       }
       else
       {
@@ -240,7 +255,7 @@ void EntsoeZone::poll(const EntsoeClient& client, const EmissionFactorSet& facto
 bool EntsoeZone::getCarbonIntensity(double *value) const
 {
    LockGuard lockGuard(m_lock);
-   if (m_generation == nullptr)
+   if ((m_generation == nullptr) || isnan(m_generation->carbonIntensity))
       return false;
    *value = m_generation->carbonIntensity;
    return true;
@@ -249,7 +264,7 @@ bool EntsoeZone::getCarbonIntensity(double *value) const
 bool EntsoeZone::getShare(bool lowCarbon, double *value) const
 {
    LockGuard lockGuard(m_lock);
-   if (m_generation == nullptr)
+   if ((m_generation == nullptr) || isnan(m_generation->renewableShare))
       return false;
    *value = lowCarbon ? m_generation->lowCarbonShare : m_generation->renewableShare;
    return true;
@@ -290,12 +305,30 @@ bool EntsoeZone::getNetImport(double *value) const
    return true;
 }
 
-bool EntsoeZone::getDataAge(int64_t *seconds) const
+bool EntsoeZone::getGenerationDataAge(int64_t *seconds) const
 {
    LockGuard lockGuard(m_lock);
    if (m_generation == nullptr)
       return false;
    *seconds = static_cast<int64_t>(time(nullptr) - m_generation->intervalTime);
+   return true;
+}
+
+bool EntsoeZone::getFlowDataAge(int64_t *seconds) const
+{
+   LockGuard lockGuard(m_lock);
+   if (m_flows == nullptr)
+      return false;
+   *seconds = static_cast<int64_t>(time(nullptr) - m_flows->intervalTime);
+   return true;
+}
+
+bool EntsoeZone::getForecastAge(int64_t *seconds) const
+{
+   LockGuard lockGuard(m_lock);
+   if (m_forecast == nullptr)
+      return false;
+   *seconds = static_cast<int64_t>(time(nullptr) - m_forecast->retrievalTime);
    return true;
 }
 
@@ -322,7 +355,8 @@ bool EntsoeZone::fillGenerationTable(Table *table) const
       table->set(1, PsrTypeFriendlyName(g->psrType));
       table->set(2, CategoryName(g->category));
       table->set(3, g->mw);
-      table->set(4, ((total > 0) && (g->category != GenCategory::STORAGE)) ? g->mw / total * 100.0 : 0.0);
+      if (total > 0)
+         table->set(4, (g->category != GenCategory::STORAGE) ? g->mw / total * 100.0 : 0.0);
    }
    return true;
 }

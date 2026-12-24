@@ -81,7 +81,9 @@ type for a zone and populates `ZoneState`. Every metric reads from `ZoneState`.
 - **Threading**: one background poller (`ThreadCreateEx`) loops over configured
   zones on the poll interval, builds a new snapshot off-lock (HTTP + parse are
   slow), then swaps it in under a brief lock. Handlers copy out under lock. The
-  poller honours a shutdown `Condition` on unload.
+  poller honours a shutdown `Condition` on unload, and the request in progress is
+  aborted through the libcurl progress callback, so unload does not wait for
+  request timeouts.
 
 **Deployment**: runs on any agent with internet egress (typically the server
 host's agent). Zone is a metric *argument*, so one instance serves N zones. DCIs
@@ -102,7 +104,9 @@ All metrics take **zone** (the catalog name, e.g. `LV`) as the first argument.
 | `ENTSOE.TotalGeneration(zone)` | MW | |
 | `ENTSOE.Generation(zone, psrType)` | MW | one production type, e.g. `B16` |
 | `ENTSOE.NetImport(zone)` | MW | net cross-border, import positive |
-| `ENTSOE.DataAge(zone)` | s | seconds since served interval → staleness threshold |
+| `ENTSOE.DataAge(zone)` | s | seconds since start of served generation interval → staleness threshold |
+| `ENTSOE.FlowDataAge(zone)` | s | seconds since start of the oldest flow interval used in net import |
+| `ENTSOE.ForecastAge(zone)` | s | seconds since the forecast was retrieved |
 
 ### Tables
 
@@ -124,7 +128,8 @@ Parameters and tables are separate NXCP registries, so sharing the base name
 
 Cold start or a persistently failing zone returns an NXCP error
 (`SYSINFO_RC_ERROR`), never a synthetic `0`, so a missing feed is distinguishable
-from genuine zero generation.
+from genuine zero generation. Carbon intensity and shares are not defined when
+total generation is zero and return an error as well.
 
 ## 4. ENTSO-E API mechanics (adapter)
 
@@ -138,28 +143,50 @@ UTC; `periodStart`/`periodEnd` in `yyyyMMddHHmm`.
 | Load forecast | `A65` | `A01` | `outBiddingZone_Domain=<zoneEIC>` |
 | Cross-border physical flow | `A11` | — | `in_Domain`/`out_Domain` per border, both directions |
 
-Request volume is `~3 + 2×neighbours` per zone per poll — well under the ENTSO-E
-400 req/min token limit. A small inter-request delay and `429` backoff are applied
-regardless.
+Request volume is `~3 + 2×neighbours` per zone per poll, made sequentially — well
+under the ENTSO-E 400 req/min token limit. After a `429` reply requests are
+suspended for the time given in `Retry-After`, or for 10 minutes (the time for
+which the platform blocks a token) if the header is absent.
 
 **Point → time mapping (parsing gotcha).** Each `TimeSeries` carries
 `MktPSRType/psrType`; each `Period` has `timeInterval/start` and `resolution`
 (`PT60M` or `PT15M` — handle both). A `Point` has 1-based `position` and
 `quantity`; `timestamp = start + (position − 1) × resolution`. **ENTSO-E omits
 unchanged points** — a gap means "carry forward the last value", so the adapter
-must forward-fill, not treat gaps as zero.
+must forward-fill, not treat gaps as zero. Forward-fill stops at the end of the
+period (`timeInterval/end`, or the last point if the end is not given): a value is
+never carried beyond the data that was published. A `TimeSeries` can have several
+`Period` elements, and one production type can be split into several `TimeSeries`;
+all of them are read.
 
-**Publication delay.** Actuals lag ~1 h and may be revised. The adapter fetches
-`[now − Lookback, now]` and serves the latest *fully elapsed* interval; its
-timestamp drives `ENTSOE.DataAge`.
+**Publication delay.** Actuals lag one to two hours and may be revised, and data
+of different production types of one zone can end at different times. The adapter
+fetches `[now − Lookback, now]` and serves the latest *fully elapsed* interval for
+which every production type of the document has data, so all values of a snapshot
+belong to the same moment. The start of that interval drives `ENTSOE.DataAge`
+(the oldest start if resolution differs between production types).
+
+**Forecast curve.** The curve has one point for each interval start found in the
+forecast documents. Wind/solar and load forecasts can have different resolution;
+a series with lower resolution provides its value to all points within its
+interval.
+
+**Cross-border flows.** For each direction of a border the latest fully elapsed
+interval with data is used. Net import is published only if the requests for all
+borders were completed: a partial sum is not net import. "No matching data" is a
+valid reply for one direction and counts as no flow; a border without data in both
+directions is left out.
 
 **Error responses.** On a bad/empty query ENTSO-E returns an
 `Acknowledgement_MarketDocument` with a `Reason/text` rather than the expected
-document. The adapter detects that root element, logs the reason, and retains the
-last good `ZoneState` instead of blanking it.
+document. "No matching data found" comes with HTTP code 200 and means absence of
+data; any other acknowledgement is a failed request. The adapter detects that root
+element, logs the reason, and retains the last good `ZoneState` instead of
+blanking it.
 
-**Pumped storage.** `B10` may include a separate consumption `TimeSeries`; the
-adapter keys it out so it is not double-counted in totals or CI.
+**Storage.** `B10` (pumped storage) and `B25` (energy storage) may include a
+separate consumption `TimeSeries`; the adapter keys it out so it is not
+double-counted in totals or CI.
 
 ## 5. Emission factors and carbon-intensity computation
 
@@ -180,6 +207,7 @@ B18  =   12,  renewable    # Wind Offshore
 B11  =   24,  renewable    # Hydro Run-of-river
 B01  =  230,  renewable    # Biomass (contested — re-tune here)
 B10  =    0,  storage      # Pumped storage — excluded from CI by default
+B25  =    0,  storage      # Energy storage — excluded from CI by default
 ```
 
 Computation per served interval (production-based):
@@ -240,16 +268,19 @@ is the zone name. The legacy `*Section` syntax is deprecated.)
 
 ## 7. Error handling and resilience
 
-- **Per-document last-good retention**: the poller updates `ZoneState` per
-  document, so a single failing request (e.g. `A11`) does not blank generation/CI.
-  A failed poll ages the snapshot rather than clearing it.
+- **Last-good retention per data set**: generation, forecast and cross-border
+  flows are updated independently, so a failing request (e.g. `A11`) does not blank
+  generation/CI. Each of them is replaced only by a complete new data set; a failed
+  poll ages the previous one rather than clearing it.
 - **Freshness as a first-class signal**: `ENTSOE.DataAge(zone)` lets an operator
   threshold-alarm on a stale feed (e.g. > 3 h), and lets the MILP refuse to act on
-  stale CI. This is native monitoring-product behaviour, not a bolt-on.
-- **Typed HTTP failures**, each logged distinctly via `nxlog_debug_tag("entsoe",…)`:
-  timeout/connection (transient), `401` (bad/expired token — loud, actionable),
-  `429` (honour `Retry-After`, exponential backoff), and the acknowledgement-doc
-  case.
+  stale CI. `ENTSOE.FlowDataAge(zone)` and `ENTSOE.ForecastAge(zone)` do the same
+  for cross-border flows and the forecast. This is native monitoring-product
+  behaviour, not a bolt-on.
+- **Typed HTTP failures**: timeout/connection (transient) and the
+  acknowledgement-doc case are logged via `nxlog_debug_tag("entsoe",…)`; `401`
+  (bad/expired token) and `429` (request limit) are written to the agent log as
+  warnings, `401` once until the token is accepted again.
 - **No synthetic zeros**: never-populated or persistently-failing zones return an
   NXCP error, not `0`.
 - **Bounded memory**: only the latest snapshot + forecast curve per zone.
@@ -268,6 +299,13 @@ is the zone name. The legacy `*Section` syntax is deprecated.)
   renewable %, low-carbon %; plus an unmapped `psrType` → `DefaultFactor` applied
   and warning logged.
 - Point→time mapping across `PT15M`/`PT60M`.
+- Selection of the served interval with the current time given to the parser: a
+  period that ended in the past, a period in progress, several periods, a
+  production type split into several time series, production types with different
+  data end and resolution.
+- Forecast curve (omitted points, several periods, series with different
+  resolution), cross-border flow parsing, and net import with a flow that could
+  not be read.
 
 **Integration smoke** (manual, gated on a real token): `nxagentd -c test.conf`,
 then `nxget … 'ENTSOE.CarbonIntensity(LV)'` returns a plausible value,

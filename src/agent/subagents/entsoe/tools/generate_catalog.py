@@ -98,7 +98,9 @@ NEIGHBOURS = {
     "SI": ["AT", "HR", "IT_NORD", "HU"],
     "RS": ["AL", "BA", "BG", "HR", "HU", "ME", "MK", "RO"],
     "PL": ["CZ", "DE_LU", "LT", "SE_4", "SK", "UA"],
-    "ME": ["AL", "BA", "RS"],
+    # IT_CSUD (HVDC cable Montenegro - Italy) is not in the source snapshot; the
+    # border was confirmed by physical flow data of the Transparency Platform.
+    "ME": ["AL", "BA", "IT_CSUD", "RS"],
     "DK_1": ["DE_LU", "DK_2", "NO_2", "SE_3", "NL", "GB"],
     "RO": ["BG", "HU", "RS", "UA"],
     "LT": ["BY", "LV", "PL", "RU_KGD", "SE_4"],

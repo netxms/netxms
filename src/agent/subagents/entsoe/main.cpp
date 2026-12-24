@@ -334,7 +334,20 @@ static LONG H_DataAge(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, Abstract
    if (zone == nullptr)
       return SYSINFO_RC_NO_SUCH_INSTANCE;
    int64_t seconds;
-   if (!zone->getDataAge(&seconds))
+   bool success;
+   switch(*arg)
+   {
+      case _T('F'):
+         success = zone->getFlowDataAge(&seconds);
+         break;
+      case _T('P'):
+         success = zone->getForecastAge(&seconds);
+         break;
+      default:
+         success = zone->getGenerationDataAge(&seconds);
+         break;
+   }
+   if (!success)
       return SYSINFO_RC_ERROR;
    ret_int64(value, seconds);
    return SYSINFO_RC_SUCCESS;
@@ -449,6 +462,8 @@ static bool SubagentInit(Config *config)
  */
 static void SubagentShutdown()
 {
+   if (s_client != nullptr)
+      s_client->cancel();   // abort request in progress, if any
    s_shutdownCondition.set();
    if (s_pollerThread != INVALID_THREAD_HANDLE)
       ThreadJoin(s_pollerThread);
@@ -463,7 +478,9 @@ static void SubagentShutdown()
 static NETXMS_SUBAGENT_PARAM s_parameters[] =
 {
    { _T("ENTSOE.CarbonIntensity(*)"), H_CarbonIntensity, nullptr, DCI_DT_FLOAT, _T("ENTSO-E: carbon intensity for {instance} (gCO2/kWh)") },
-   { _T("ENTSOE.DataAge(*)"), H_DataAge, nullptr, DCI_DT_INT64, _T("ENTSO-E: age of served generation interval for {instance} (seconds)") },
+   { _T("ENTSOE.DataAge(*)"), H_DataAge, _T("G"), DCI_DT_INT64, _T("ENTSO-E: age of served generation interval for {instance} (seconds)") },
+   { _T("ENTSOE.FlowDataAge(*)"), H_DataAge, _T("F"), DCI_DT_INT64, _T("ENTSO-E: age of oldest cross-border flow interval used for {instance} (seconds)") },
+   { _T("ENTSOE.ForecastAge(*)"), H_DataAge, _T("P"), DCI_DT_INT64, _T("ENTSO-E: time since retrieval of forecast for {instance} (seconds)") },
    { _T("ENTSOE.Generation(*)"), H_GenerationByType, nullptr, DCI_DT_FLOAT, _T("ENTSO-E: generation for {instance} (MW)") },
    { _T("ENTSOE.LowCarbonShare(*)"), H_Share, _T("L"), DCI_DT_FLOAT, _T("ENTSO-E: low-carbon share for {instance} (%)") },
    { _T("ENTSOE.NetImport(*)"), H_NetImport, nullptr, DCI_DT_FLOAT, _T("ENTSO-E: net cross-border import for {instance} (MW)") },
