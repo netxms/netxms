@@ -42,6 +42,7 @@
 
 void TestAuthenticationTokens();
 void TestCustomAttributes();
+void TestDCIThresholds();
 void TestDelegateObjects();
 void TestEPPFilterScriptFailure();
 void TestNXSLAudit();
@@ -266,6 +267,7 @@ int main(int argc, char *argv[])
 
    TestAuthenticationTokens();
    TestCustomAttributes();
+   TestDCIThresholds();
    TestDelegateObjects();
    TestEPPFilterScriptFailure();
    TestNXSLAudit();
