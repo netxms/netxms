@@ -1,0 +1,31 @@
+{
+  "description": "LM-SENSORS-MIB of NET-SNMP agent: temperatures, fan speeds and voltages reported by lm_sensors",
+  "sensors": [
+    {
+      "class": "Temperature",
+      "id": "lm",
+      "oid": "1.3.6.1.4.1.2021.13.16.2.1.3",
+      "divide": 1000,
+      "description": {
+        "oid": "1.3.6.1.4.1.2021.13.16.2.1.2"
+      }
+    },
+    {
+      "class": "FanSpeed",
+      "id": "lm",
+      "oid": "1.3.6.1.4.1.2021.13.16.3.1.3",
+      "description": {
+        "oid": "1.3.6.1.4.1.2021.13.16.3.1.2"
+      }
+    },
+    {
+      "class": "Voltage",
+      "id": "lm",
+      "oid": "1.3.6.1.4.1.2021.13.16.4.1.3",
+      "divide": 1000,
+      "description": {
+        "oid": "1.3.6.1.4.1.2021.13.16.4.1.2"
+      }
+    }
+  ]
+}

@@ -9,8 +9,10 @@
 # implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 bin_PROGRAMS = test-libnxsrv
-test_libnxsrv_SOURCES = test-libnxsrv.cpp apinfo.cpp bundle.cpp ed25519.cpp firmware.cpp
-test_libnxsrv_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I../include -I@top_srcdir@/build
+test_libnxsrv_SOURCES = test-libnxsrv.cpp apinfo.cpp bundle.cpp device_profile.cpp ed25519.cpp firmware.cpp \
+	../../src/server/drivers/profile/definition.cpp
+test_libnxsrv_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I../include -I@top_srcdir@/build \
+	-I@top_srcdir@/src/server/drivers/profile
 test_libnxsrv_LDFLAGS = @EXEC_LDFLAGS@
 test_libnxsrv_LDADD = \
 	@top_srcdir@/src/server/libnxsrv/libnxsrv.la \

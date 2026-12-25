@@ -1,0 +1,23 @@
+{
+  "name": "CISCO-ASYNCOS",
+  "vendor": "Cisco",
+  "class": "other",
+  "description": "Cisco (IronPort) email and web security appliances running AsyncOS; model, serial number and software version are taken from system description",
+  "match": {
+    "sysObjectId": "1.3.6.1.4.1.15497.1"
+  },
+  "hardware": {
+    "productName": {
+      "sysDescr": "Model\\s+([^,]+),"
+    },
+    "serialNumber": {
+      "sysDescr": "Serial #:\\s*(\\S+)"
+    }
+  },
+  "firmware": {
+    "name": "AsyncOS",
+    "version": {
+      "sysDescr": "AsyncOS Version:\\s*([^,\\s]+)"
+    }
+  }
+}

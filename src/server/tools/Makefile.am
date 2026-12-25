@@ -19,6 +19,11 @@ nddload_nddload_SOURCES = nddload/nddload.cpp
 nddload_nddload_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
 nddload_nddload_LDFLAGS = @EXEC_LDFLAGS@
 nddload_nddload_LDADD = $(COMMON_LDADD)
+if USE_INTERNAL_JANSSON
+nddload_nddload_LDADD += @top_srcdir@/src/jansson/libnxjansson.la
+else
+nddload_nddload_LDADD += -ljansson
+endif
 
 nxaction_nxaction_SOURCES = nxaction/nxaction.cpp
 nxaction_nxaction_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build

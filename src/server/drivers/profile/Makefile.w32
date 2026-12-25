@@ -1,0 +1,11 @@
+#
+# Makefile.w32 - data driven network device driver (device profiles) for Windows/MinGW
+# Part of NetXMS project
+#
+
+DRIVER = profile
+SOURCES = definition.cpp driver.cpp main.cpp
+# Profile files are JSON documents
+DRV_LIBS = -lnxjansson
+
+include $(TOPDIR)/src/server/drivers/ndd-common.mk

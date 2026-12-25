@@ -3,9 +3,13 @@
 # Part of NetXMS project
 #
 
+# Definition part of data driven network device driver is compiled into the test binary.
+# It is located through vpath so its object lands in this test's own object directory.
+vpath %.cpp $(TOPDIR)/src/server/drivers/profile
+
 TOOL = test-libnxsrv
-SOURCES = test-libnxsrv.cpp apinfo.cpp bundle.cpp ed25519.cpp firmware.cpp
-TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include
-TOOL_LIBS = -lnxsrv -lnxsnmp -lnxsl -lnxdb -lnxagent -lnetxms -lnxjansson
+SOURCES = test-libnxsrv.cpp apinfo.cpp bundle.cpp device_profile.cpp ed25519.cpp firmware.cpp definition.cpp
+TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include -I$(TOPDIR)/src/server/drivers/profile
+TOOL_LIBS = -lnxsrv -lnxsnmp -lnxsl -lnxdb -lnxagent -lnetxms -lnxjansson $(PCRE_LIBS)
 
 include $(TOPDIR)/build/tool-common.mk

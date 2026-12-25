@@ -6,6 +6,6 @@
 TOOL = nddload
 SOURCES = nddload.cpp
 TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include
-TOOL_LIBS = -lnxsrv -lnxsnmp -lnetxms $(SSL_LIBS)
+TOOL_LIBS = -lnxsrv -lnxsnmp -lnetxms -lnxjansson $(SSL_LIBS)
 
 include $(TOPDIR)/build/tool-common.mk

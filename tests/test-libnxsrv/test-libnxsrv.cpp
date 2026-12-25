@@ -13,6 +13,7 @@
 NETXMS_EXECUTABLE_HEADER(test-libnxsrv)
 
 void TestAgentPolicyInfo();
+void TestDeviceProfiles();
 void TestEd25519();
 void TestSignedBundles();
 void TestFirmwareVersions(const char *vectorFile);
@@ -2739,5 +2740,6 @@ int main(int argc, char *argv[])
    TestEd25519();
    TestSignedBundles();
 #endif
+   TestDeviceProfiles();
    return 0;
 }

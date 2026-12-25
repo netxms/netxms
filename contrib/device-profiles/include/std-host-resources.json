@@ -1,0 +1,41 @@
+{
+  "description": "HOST-RESOURCES-MIB (RFC 2790): average of hrProcessorLoad, physical memory from hrStorageTable row of type hrStorageRam",
+  "metrics": [
+    {
+      "name": "Device.CPU.Usage",
+      "walk": "1.3.6.1.2.1.25.3.3.1.2",
+      "aggregate": "avg",
+      "precision": 1
+    },
+    {
+      "name": "Device.Memory.Usage",
+      "used": "1.3.6.1.2.1.25.2.3.1.6",
+      "total": "1.3.6.1.2.1.25.2.3.1.5",
+      "row": {
+        "oid": "1.3.6.1.2.1.25.2.3.1.2",
+        "regex": "^\\.?1\\.3\\.6\\.1\\.2\\.1\\.25\\.2\\.1\\.2$"
+      },
+      "precision": 1
+    },
+    {
+      "name": "Device.Memory.Used",
+      "used": "1.3.6.1.2.1.25.2.3.1.6",
+      "total": "1.3.6.1.2.1.25.2.3.1.5",
+      "units": "1.3.6.1.2.1.25.2.3.1.4",
+      "row": {
+        "oid": "1.3.6.1.2.1.25.2.3.1.2",
+        "regex": "^\\.?1\\.3\\.6\\.1\\.2\\.1\\.25\\.2\\.1\\.2$"
+      }
+    },
+    {
+      "name": "Device.Memory.Total",
+      "used": "1.3.6.1.2.1.25.2.3.1.6",
+      "total": "1.3.6.1.2.1.25.2.3.1.5",
+      "units": "1.3.6.1.2.1.25.2.3.1.4",
+      "row": {
+        "oid": "1.3.6.1.2.1.25.2.3.1.2",
+        "regex": "^\\.?1\\.3\\.6\\.1\\.2\\.1\\.25\\.2\\.1\\.2$"
+      }
+    }
+  ]
+}

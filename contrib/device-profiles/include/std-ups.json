@@ -1,0 +1,148 @@
+{
+  "description": "UPS-MIB (RFC 1628): battery, input and output measurements",
+  "metrics": [
+    {
+      "name": "UPS.Battery.Charge",
+      "oid": "1.3.6.1.2.1.33.1.2.4.0"
+    },
+    {
+      "name": "UPS.Battery.RuntimeRemaining",
+      "oid": "1.3.6.1.2.1.33.1.2.3.0",
+      "multiply": 60
+    },
+    {
+      "name": "UPS.Battery.Temperature",
+      "oid": "1.3.6.1.2.1.33.1.2.7.0"
+    },
+    {
+      "name": "UPS.Battery.Voltage",
+      "oid": "1.3.6.1.2.1.33.1.2.5.0",
+      "divide": 10
+    },
+    {
+      "name": "UPS.Input.Voltage",
+      "oid": "1.3.6.1.2.1.33.1.3.3.1.3.1"
+    },
+    {
+      "name": "UPS.Input.Frequency",
+      "oid": "1.3.6.1.2.1.33.1.3.3.1.2.1",
+      "divide": 10
+    },
+    {
+      "name": "UPS.Output.Voltage",
+      "oid": "1.3.6.1.2.1.33.1.4.4.1.2.1"
+    },
+    {
+      "name": "UPS.Output.Frequency",
+      "oid": "1.3.6.1.2.1.33.1.4.2.0",
+      "divide": 10
+    },
+    {
+      "name": "UPS.Output.Current",
+      "oid": "1.3.6.1.2.1.33.1.4.4.1.3.1",
+      "divide": 10
+    },
+    {
+      "name": "UPS.Output.Power",
+      "walk": "1.3.6.1.2.1.33.1.4.4.1.4",
+      "aggregate": "sum"
+    },
+    {
+      "name": "UPS.Output.Load",
+      "walk": "1.3.6.1.2.1.33.1.4.4.1.5",
+      "aggregate": "max"
+    },
+    {
+      "name": "UPS.OnBattery",
+      "oid": "1.3.6.1.2.1.33.1.4.1.0",
+      "map": {
+        "5": 1,
+        "*": 0
+      }
+    }
+  ],
+  "sensors": [
+    {
+      "class": "State",
+      "id": "battery",
+      "oid": "1.3.6.1.2.1.33.1.2.1",
+      "description": {
+        "value": "Battery status"
+      },
+      "map": {
+        "1": 3,
+        "2": 0,
+        "3": 1,
+        "4": 2,
+        "*": 3
+      }
+    },
+    {
+      "class": "Voltage",
+      "id": "in",
+      "oid": "1.3.6.1.2.1.33.1.3.3.1.3",
+      "description": {
+        "value": "Input line {index}"
+      }
+    },
+    {
+      "class": "Current",
+      "id": "in",
+      "oid": "1.3.6.1.2.1.33.1.3.3.1.4",
+      "description": {
+        "value": "Input line {index}"
+      },
+      "divide": 10
+    },
+    {
+      "class": "Power",
+      "id": "in",
+      "oid": "1.3.6.1.2.1.33.1.3.3.1.5",
+      "description": {
+        "value": "Input line {index}"
+      }
+    },
+    {
+      "class": "Frequency",
+      "id": "in",
+      "oid": "1.3.6.1.2.1.33.1.3.3.1.2",
+      "description": {
+        "value": "Input line {index}"
+      },
+      "divide": 10
+    },
+    {
+      "class": "Voltage",
+      "id": "out",
+      "oid": "1.3.6.1.2.1.33.1.4.4.1.2",
+      "description": {
+        "value": "Output line {index}"
+      }
+    },
+    {
+      "class": "Current",
+      "id": "out",
+      "oid": "1.3.6.1.2.1.33.1.4.4.1.3",
+      "description": {
+        "value": "Output line {index}"
+      },
+      "divide": 10
+    },
+    {
+      "class": "Power",
+      "id": "out",
+      "oid": "1.3.6.1.2.1.33.1.4.4.1.4",
+      "description": {
+        "value": "Output line {index}"
+      }
+    },
+    {
+      "class": "Load",
+      "id": "out",
+      "oid": "1.3.6.1.2.1.33.1.4.4.1.5",
+      "description": {
+        "value": "Output line {index}"
+      }
+    }
+  ]
+}

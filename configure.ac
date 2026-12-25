@@ -1067,7 +1067,7 @@ AC_ARG_WITH(dist,
 	PDSDRV_DIRS="clickhouse influxdb"
 	TOP_LEVEL_MODULES="include sql images tests"
 	SERVER_INCLUDE="include"
-	CONTRIB_MODULES="mibs backgrounds music oui templates"
+	CONTRIB_MODULES="mibs backgrounds music oui templates device-profiles"
 	CLIENT_COMPONENTS="java nxalarm nxevent nxmc nxnotify nxpush nxshell"
 	SERVER_COMPONENTS="nxreportd otlp webapi"
 	DIST_BUILD="yes"
@@ -1326,7 +1326,7 @@ if test $? = 0; then
 	MODULES="$MODULES libnxsl server nxscript"
 	TEST_MODULES="$TEST_MODULES ha test-libnxcore test-libnxsl test-libnxsrv test-assess test-kpidirect test-ncd-webhook test-otlp test-server"
 	TOP_LEVEL_MODULES="$TOP_LEVEL_MODULES sql images"
-	CONTRIB_MODULES="$CONTRIB_MODULES mibs backgrounds music oui templates"
+	CONTRIB_MODULES="$CONTRIB_MODULES mibs backgrounds music oui templates device-profiles"
 	NCDRV_MODULES="$NCDRV_MODULES nxagent"
 	PDSDRV_DIRS="clickhouse influxdb"
 
@@ -4560,6 +4560,7 @@ AC_CONFIG_FILES([
 	contrib/backgrounds/Makefile
 	contrib/mibs/Makefile
 	contrib/music/Makefile
+	contrib/device-profiles/Makefile
 	contrib/oui/Makefile
 	contrib/startup/Makefile
 	contrib/startup/systemd/Makefile
@@ -4758,6 +4759,7 @@ AC_CONFIG_FILES([
 	src/server/drivers/origo/Makefile
 	src/server/drivers/ping3/Makefile
 	src/server/drivers/planet/Makefile
+	src/server/drivers/profile/Makefile
 	src/server/drivers/qtech/Makefile
 	src/server/drivers/rittal/Makefile
 	src/server/drivers/saf/Makefile

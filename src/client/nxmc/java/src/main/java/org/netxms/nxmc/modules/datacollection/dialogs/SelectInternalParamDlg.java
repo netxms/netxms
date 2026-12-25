@@ -57,6 +57,7 @@ public class SelectInternalParamDlg extends AbstractSelectParamDlg
    {
       ArrayList<AgentTable> list = new ArrayList<AgentTable>(10);
 
+      list.add(new AgentTable("Driver.Metrics", "Metrics provided by network device driver", new String[] { "NAME" }));
       list.add(new AgentTable("Hardware.Components", "Hardware components", new String[] { "CATEGORY", "INDEX" }));
 
       list.add(new AgentTable("Network.Interfaces", "Network interfaces", new String[] { "ID" }));

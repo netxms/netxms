@@ -1,0 +1,32 @@
+{
+  "name": "DELTA-UPS",
+  "vendor": "Delta Electronics",
+  "class": "ups",
+  "description": "Delta UPS with SNMP card (also sold under other brands), UPS-MIB with model information from DeltaUPS-MIB",
+  "include": [
+    "std-ups"
+  ],
+  "match": {
+    "sysObjectId": "1.3.6.1.4.1.2254.2.4"
+  },
+  "hardware": {
+    "productName": [
+      {
+        "oid": "1.3.6.1.4.1.2254.2.4.1.2.0"
+      },
+      {
+        "oid": "1.3.6.1.2.1.33.1.1.2.0"
+      }
+    ]
+  },
+  "firmware": {
+    "version": [
+      {
+        "oid": "1.3.6.1.4.1.2254.2.4.1.3.0"
+      },
+      {
+        "oid": "1.3.6.1.2.1.33.1.1.3.0"
+      }
+    ]
+  }
+}

@@ -23,7 +23,7 @@
 #include "nxcore.h"
 
 #define DEBUG_TAG             _T("ndd")
-#define MAX_DEVICE_DRIVERS		1024
+#define MAX_DEVICE_DRIVERS		4096
 
 /**
  * List of loaded drivers
@@ -57,7 +57,17 @@ static void LoadDriver(const TCHAR *file, const StringList &blacklist)
 				   for(int i = 0; i < drivers->size(); i++)
 				   {
 				      NetworkDeviceDriver *drv = drivers->get(i);
-				      if (!blacklist.containsIgnoreCase(drv->getName()))
+				      if (s_numDrivers == MAX_DEVICE_DRIVERS)
+				      {
+                     nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Network device driver %s not loaded (limit of %d drivers reached)", drv->getName(), MAX_DEVICE_DRIVERS);
+                     delete drv;
+				      }
+				      else if (FindDriverByName(drv->getName()) != &s_defaultDriver)
+				      {
+                     nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Network device driver %s from module \"%s\" not loaded (driver with this name is already loaded)", drv->getName(), file);
+                     delete drv;
+				      }
+				      else if (!blacklist.containsIgnoreCase(drv->getName()))
 				      {
                      s_drivers[s_numDrivers++] = drv;
                      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Network device driver %s loaded successfully"), drv->getName());
@@ -196,7 +206,7 @@ static NetworkDeviceDriver *SelectDriver(const wchar_t *name, const SNMP_ObjectI
    bool useObjectId = (availableTransports & NDD_TRANSPORT_SNMP) != 0;
    nxlog_debug_tag(DEBUG_TAG, 6, L"FindDriverForNode(%s): available transports 0x%04X", name, availableTransports);
 
-   SelectedDriver selection[MAX_DEVICE_DRIVERS];
+   Buffer<SelectedDriver, 32768> selection(s_numDrivers);
    int selected = 0;
    for(int i = 0; i < s_numDrivers; i++)
    {

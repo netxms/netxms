@@ -10,7 +10,7 @@
 
 DRIVERS = arista at avaya bdcom bulat cambium cisco dell dlink edgecore eltex \
 	etherwan extreme fortinet hirschmann hpe huawei ignitenet juniper \
-	lenovo mds mellanox mikrotik moxa net-snmp netonix origo ping3 planet qtech \
+	lenovo mds mellanox mikrotik moxa net-snmp netonix origo ping3 planet profile qtech \
 	rittal saf siemens symbol-ws tb tplink ubnt unix waystream westerstrand zyxel
 
 SUBDIRS = $(DRIVERS)
@@ -24,7 +24,7 @@ pkglib_LTLIBRARIES = arista.la at.la avaya.la bdcom.la bulat.la cambium.la cisco
 	dell.la dlink.la edgecore.la eltex.la etherwan.la extreme.la \
 	fortinet.la hirschmann.la hpe.la huawei.la ignitenet.la juniper.la \
 	lenovo.la mds.la mellanox.la mikrotik.la moxa.la net-snmp.la netonix.la origo.la \
-	ping3.la planet.la qtech.la rittal.la saf.la siemens.la symbol-ws.la \
+	ping3.la planet.la profile.la qtech.la rittal.la saf.la siemens.la symbol-ws.la \
 	tb.la tplink.la ubnt.la unix.la waystream.la westerstrand.la zyxel.la
 
 arista_la_SOURCES = arista/arista.cpp arista/eos.cpp
@@ -230,6 +230,18 @@ planet_la_LDFLAGS = -module -avoid-version
 planet_la_LIBADD = ../../libnetxms/libnetxms.la \
 	../../snmp/libnxsnmp/libnxsnmp.la \
 	../libnxsrv/libnxsrv.la
+
+profile_la_SOURCES = profile/definition.cpp profile/driver.cpp profile/main.cpp
+profile_la_CPPFLAGS=-I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build
+profile_la_LDFLAGS = -module -avoid-version
+profile_la_LIBADD = ../../libnetxms/libnetxms.la \
+	../../snmp/libnxsnmp/libnxsnmp.la \
+	../libnxsrv/libnxsrv.la
+if USE_INTERNAL_JANSSON
+profile_la_LIBADD += @top_srcdir@/src/jansson/libnxjansson.la
+else
+profile_la_LIBADD += -ljansson
+endif
 
 qtech_la_SOURCES = qtech/olt.cpp qtech/qtech.cpp qtech/sw.cpp
 qtech_la_CPPFLAGS=-I@top_srcdir@/include -I@top_srcdir@/src/server/include -I@top_srcdir@/build

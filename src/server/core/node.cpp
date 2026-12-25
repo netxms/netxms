@@ -11132,6 +11132,29 @@ DataCollectionError Node::getInternalTable(const TCHAR *name, shared_ptr<Table> 
    {
       rc = getDhcpScopeTable(result);
    }
+   else if (!wcsicmp(name, L"Driver.Metrics"))
+   {
+      // Metrics provided by network device driver for this device, as reported by the driver during last
+      // configuration poll. Intended for instance discovery: metric name is the instance.
+      auto table = make_shared<Table>();
+      table->addColumn(L"NAME", DCI_DT_STRING, L"Name", true);
+      table->addColumn(L"DESCRIPTION", DCI_DT_STRING, L"Description");
+      table->addColumn(L"TYPE", DCI_DT_STRING, L"Data type");
+      lockProperties();
+      if (m_driverParameters != nullptr)
+      {
+         for(int i = 0; i < m_driverParameters->size(); i++)
+         {
+            const AgentParameterDefinition *p = m_driverParameters->get(i);
+            table->addRow();
+            table->set(0, p->getName());
+            table->set(1, p->getDescription());
+            table->set(2, CodeToText(p->getDataType(), g_dciDataTypeNames, L"int32"));
+         }
+      }
+      unlockProperties();
+      *result = table;
+   }
    else if (!_tcsicmp(name, _T("Hardware.Components")))
    {
       lockProperties();

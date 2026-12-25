@@ -1,0 +1,56 @@
+{
+  "name": "BARRACUDA-ESG",
+  "vendor": "Barracuda Networks",
+  "class": "firewall",
+  "description": "Barracuda Email Security Gateway (Spam Firewall): NET-SNMP agent identified by system description, mail queues published through UCD-SNMP-MIB extTable",
+  "include": [
+    "std-ucd-snmp",
+    "std-host-resources"
+  ],
+  "match": {
+    "sysObjectId": "1.3.6.1.4.1.8072.3.2",
+    "sysDescr": "^Barracuda Spam Firewall"
+  },
+  "interfaces": {
+    "physical": [
+      {
+        "ifType": [
+          6
+        ],
+        "name": "^eth\\d+$"
+      }
+    ]
+  },
+  "metrics": [
+    {
+      "name": "Vendor.MailQueue.Inbound",
+      "description": "Messages in inbound mail queue",
+      "type": "uint",
+      "oid": "1.3.6.1.4.1.2021.8.1.100",
+      "row": {
+        "oid": "1.3.6.1.4.1.2021.8.1.2",
+        "value": "InMailQueue"
+      }
+    },
+    {
+      "name": "Vendor.MailQueue.Outbound",
+      "description": "Messages in outbound mail queue",
+      "type": "uint",
+      "oid": "1.3.6.1.4.1.2021.8.1.100",
+      "row": {
+        "oid": "1.3.6.1.4.1.2021.8.1.2",
+        "value": "OutMailQueue"
+      }
+    },
+    {
+      "name": "Vendor.MailQueue.Bounce",
+      "description": "Messages in bounce mail queue",
+      "type": "uint",
+      "oid": "1.3.6.1.4.1.2021.8.1.100",
+      "row": {
+        "oid": "1.3.6.1.4.1.2021.8.1.2",
+        "value": "BounceMailQueue"
+      }
+    }
+  ]
+}

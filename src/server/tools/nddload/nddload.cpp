@@ -42,6 +42,10 @@ static ObjectArray<NetworkDeviceDriver> *s_drivers = nullptr;
  */
 static bool s_showAccessPoints = false;
 static bool s_showInterfaces = false;
+static bool s_showMetrics = false;
+static bool s_selectDriver = false;
+static bool s_jsonOutput = false;
+static bool s_checkOnly = false;
 static bool s_showRadioInterfaces = false;
 static bool s_showVLANs = false;
 static bool s_showWirelessStations = false;
@@ -292,18 +296,222 @@ static EnumerationCallbackResult PrintAttributeCallback(const TCHAR *key, const 
 }
 
 /**
+ * Get SNMP object ID of the device. Device that does not report it is handled as device with empty object ID.
+ */
+static bool GetDeviceObjectId(SNMP_Transport *transport, SNMP_ObjectId *oid)
+{
+   uint32_t rc = SnmpGet(transport->getSnmpVersion(), transport, { 1, 3, 6, 1, 2, 1, 1, 2, 0 }, oid, 0, SG_OBJECT_ID_RESULT);
+   if ((rc != SNMP_ERR_SUCCESS) && (rc != SNMP_ERR_NO_OBJECT))
+   {
+      fprintf(stderr, "Cannot get device OID (%ls)\n", SnmpGetErrorText(rc));
+      return false;
+   }
+   return true;
+}
+
+/**
+ * Driver candidate
+ */
+struct Candidate
+{
+   int priority;
+   int index;
+   NetworkDeviceDriver *driver;
+};
+
+/**
+ * Select driver from loaded module the way server does it: candidates are ranked by priority returned by
+ * isPotentialDevice() (registration order within same priority) and first one that confirms the device
+ * with isDeviceSupported() is selected. If JSON array is given, checked candidates are added to it,
+ * otherwise they are printed.
+ */
+static NetworkDeviceDriver *SelectDriver(SNMP_Transport *transport, const SNMP_ObjectId& oid, json_t *output)
+{
+   StructArray<Candidate> candidates;
+   for(int i = 0; i < s_drivers->size(); i++)
+   {
+      Candidate c;
+      c.priority = std::min(s_drivers->get(i)->isPotentialDevice(oid), 255);
+      c.index = i;
+      c.driver = s_drivers->get(i);
+      if (c.priority > 0)
+         candidates.add(c);
+   }
+   candidates.sort(
+      [] (const Candidate *c1, const Candidate *c2) -> int
+      {
+         return (c1->priority != c2->priority) ? c2->priority - c1->priority : c1->index - c2->index;
+      });
+
+   SnmpDeviceContext context(transport);
+   for(int i = 0; i < candidates.size(); i++)
+   {
+      Candidate *c = candidates.get(i);
+      bool supported = c->driver->isDeviceSupported(&context, oid);
+      if (output != nullptr)
+      {
+         json_t *e = json_object();
+         json_object_set_new(e, "name", json_string_w(c->driver->getName()));
+         json_object_set_new(e, "priority", json_integer(c->priority));
+         json_object_set_new(e, "supported", json_boolean(supported));
+         json_array_append_new(output, e);
+      }
+      else
+      {
+         _tprintf(_T("Candidate driver %s, priority %d: %s\n"), c->driver->getName(), c->priority, supported ? _T("device is supported") : _T("device is not supported"));
+      }
+      if (supported)
+         return c->driver;
+   }
+   return nullptr;
+}
+
+/**
+ * Print metrics provided by driver for this device with their current values
+ */
+static void PrintMetrics(NetworkDeviceDriver *driver, SNMP_Transport *transport)
+{
+   SnmpDeviceContext context(transport);
+   ObjectArray<AgentParameterDefinition> *metrics = driver->hasMetrics() ? driver->getAvailableMetrics(&context, &s_object, s_driverData) : nullptr;
+   if (metrics == nullptr)
+   {
+      _tprintf(_T("\nMetrics are not available\n"));
+      return;
+   }
+
+   _tprintf(_T("\nMetrics (%d):\n"), metrics->size());
+   for(int i = 0; i < metrics->size(); i++)
+   {
+      AgentParameterDefinition *m = metrics->get(i);
+      wchar_t value[MAX_RESULT_LENGTH];
+      DataCollectionError rc = driver->getMetric(&context, &s_object, s_driverData, m->getName(), value, MAX_RESULT_LENGTH);
+      if (rc == DCE_SUCCESS)
+         _tprintf(_T("   %s = %s   [%s]\n"), m->getName(), value, m->getDescription());
+      else
+         _tprintf(_T("   %s: error %hs   [%s]\n"), m->getName(), DataCollectionErrorName(rc), m->getDescription());
+   }
+   delete metrics;
+}
+
+/**
+ * Print all information that driver provides for the device as JSON document
+ */
+static void PrintDeviceInformationAsJson(NetworkDeviceDriver *driver, SNMP_Transport *transport, const SNMP_ObjectId& oid, json_t *candidates)
+{
+   json_t *root = json_object();
+   json_object_set_new(root, "sysObjectId", json_string_w(oid.toString()));
+   json_object_set_new(root, "candidates", candidates);
+   if (driver == nullptr)
+   {
+      json_object_set_new(root, "driver", json_null());
+   }
+   else
+   {
+      json_object_set_new(root, "driver", json_string_w(driver->getName()));
+      json_object_set_new(root, "priority", json_integer(driver->isPotentialDevice(oid)));
+
+      SnmpDeviceContext context(transport);
+      driver->analyzeDevice(&context, oid, &s_object, &s_driverData);
+      json_object_set_new(root, "customAttributes", s_object.getCustomAttributesAsJson());
+
+      DeviceHardwareInfo hwInfo;
+      memset(&hwInfo, 0, sizeof(hwInfo));
+      if (driver->getHardwareInformation(&context, &s_object, s_driverData, &hwInfo))
+      {
+         json_t *hardware = json_object();
+         json_object_set_new(hardware, "vendor", json_string_w(hwInfo.vendor));
+         json_object_set_new(hardware, "productName", json_string_w(hwInfo.productName));
+         json_object_set_new(hardware, "productCode", json_string_w(hwInfo.productCode));
+         json_object_set_new(hardware, "productVersion", json_string_w(hwInfo.productVersion));
+         json_object_set_new(hardware, "serialNumber", json_string_w(hwInfo.serialNumber));
+         json_object_set_new(root, "hardware", hardware);
+      }
+      else
+      {
+         json_object_set_new(root, "hardware", json_null());
+      }
+
+      StructArray<FirmwareInfo> firmware;
+      if (driver->getFirmwareInformation(&context, &s_object, s_driverData, &firmware))
+      {
+         json_t *list = json_array();
+         for(int i = 0; i < firmware.size(); i++)
+            json_array_append_new(list, firmware.get(i)->toJson());
+         json_object_set_new(root, "firmware", list);
+      }
+      else
+      {
+         json_object_set_new(root, "firmware", json_null());
+      }
+
+      InterfaceList *ifList = driver->getInterfaces(&context, &s_object, s_driverData, true);
+      if (ifList != nullptr)
+      {
+         json_t *list = json_array();
+         for(int i = 0; i < ifList->size(); i++)
+         {
+            InterfaceInfo *iface = ifList->get(i);
+            json_t *e = json_object();
+            json_object_set_new(e, "index", json_integer(iface->index));
+            json_object_set_new(e, "name", json_string_w(iface->name));
+            json_object_set_new(e, "description", json_string_w(iface->description));
+            json_object_set_new(e, "type", json_integer(iface->type));
+            json_object_set_new(e, "physicalPort", json_boolean(iface->isPhysicalPort));
+            if (iface->isPhysicalPort)
+            {
+               wchar_t location[64];
+               json_object_set_new(e, "location", json_string_w(iface->location.toString(location, 64)));
+            }
+            json_array_append_new(list, e);
+         }
+         json_object_set_new(root, "interfaces", list);
+         delete ifList;
+      }
+      else
+      {
+         json_object_set_new(root, "interfaces", json_null());
+      }
+
+      ObjectArray<AgentParameterDefinition> *metrics = driver->hasMetrics() ? driver->getAvailableMetrics(&context, &s_object, s_driverData) : nullptr;
+      if (metrics != nullptr)
+      {
+         json_t *list = json_array();
+         for(int i = 0; i < metrics->size(); i++)
+         {
+            AgentParameterDefinition *m = metrics->get(i);
+            json_t *e = m->toJson();
+            wchar_t value[MAX_RESULT_LENGTH];
+            DataCollectionError rc = driver->getMetric(&context, &s_object, s_driverData, m->getName(), value, MAX_RESULT_LENGTH);
+            if (rc == DCE_SUCCESS)
+               json_object_set_new(e, "value", json_string_w(value));
+            else
+               json_object_set_new(e, "error", json_string(DataCollectionErrorName(rc)));
+            json_array_append_new(list, e);
+         }
+         json_object_set_new(root, "metrics", list);
+         delete metrics;
+      }
+      else
+      {
+         json_object_set_new(root, "metrics", json_null());
+      }
+   }
+
+   char *text = json_dumps(root, JSON_INDENT(2));
+   puts(text);
+   MemFree(text);
+   json_decref(root);
+}
+
+/**
  * Connect to device
  */
 static bool ConnectToDevice(NetworkDeviceDriver *driver, SNMP_Transport *transport)
 {
    SnmpDeviceContext context(transport);
    SNMP_ObjectId oid;
-   uint32_t snmpErr = SnmpGet(transport->getSnmpVersion(), transport, { 1, 3, 6, 1, 2, 1, 1, 2, 0 }, &oid, 0, SG_OBJECT_ID_RESULT);
-   if (snmpErr != SNMP_ERR_SUCCESS)
-   {
-      _tprintf(_T("Cannot get device OID (%s)\n"), SnmpGetErrorText(snmpErr));
+   if (!GetDeviceObjectId(transport, &oid))
       return false;
-   }
 
    TCHAR oidText[256];
    _tprintf(_T("Device OID: %s\n"), oid.toString(oidText, 256));
@@ -389,6 +597,9 @@ static void PrintDeviceInformation(NetworkDeviceDriver *driver, SNMP_Transport *
       _tprintf(_T("\nFirmware information is not available\n"));
    }
 
+   if (s_showMetrics)
+      PrintMetrics(driver, transport);
+
    if (s_showInterfaces)
       PrintInterfaces(driver, transport);
 
@@ -403,6 +614,59 @@ static void PrintDeviceInformation(NetworkDeviceDriver *driver, SNMP_Transport *
 
    if ((isWLC || isWAP) && s_showWirelessStations)
       PrintWirelessStations(driver, transport);
+}
+
+/**
+ * Load driver module and report drivers created by it, without connecting to any device. Module that reads driver
+ * definitions from files reports number of errors in them through variable nddProfileErrorCount (messages are
+ * written to log, which is printed to standard error). Returns process exit code.
+ */
+static int CheckDriverModule(const char *module)
+{
+   wchar_t errorText[1024];
+   wchar_t *wmodule = WideStringFromMBString(module);
+   HMODULE hModule = DLOpen(wmodule, errorText);
+   MemFree(wmodule);
+   if (hModule == nullptr)
+   {
+      WriteToTerminalEx(L"Cannot load driver: %s\n", errorText);
+      return 1;
+   }
+
+   int *apiVersion = static_cast<int*>(DLGetSymbolAddr(hModule, "nddAPIVersion", errorText));
+   ObjectArray<NetworkDeviceDriver> *(* CreateInstances)() = DLGetFunctionAddr<ObjectArray<NetworkDeviceDriver> *(*)()>(hModule, "nddCreateInstances", errorText);
+   if ((apiVersion == nullptr) || (CreateInstances == nullptr) || (*apiVersion != NDDRV_API_VERSION))
+   {
+      _tprintf(_T("Required entry points missing or driver API version mismatch\n"));
+      return 1;
+   }
+
+   ObjectArray<NetworkDeviceDriver> *drivers = CreateInstances();
+   if (drivers == nullptr)
+   {
+      _tprintf(_T("Initialization of network device driver failed\n"));
+      return 1;
+   }
+
+   StringSet names;
+   int errors = 0;
+   for(int i = 0; i < drivers->size(); i++)
+   {
+      const wchar_t *name = drivers->get(i)->getName();
+      if (names.contains(name))
+      {
+         _tprintf(_T("Duplicate driver name %s\n"), name);
+         errors++;
+      }
+      names.add(name);
+      _tprintf(_T("Driver %s (version %s) loaded\n"), name, drivers->get(i)->getVersion());
+   }
+
+   int *moduleErrors = static_cast<int*>(DLGetSymbolAddr(hModule, "nddProfileErrorCount", errorText));
+   if (moduleErrors != nullptr)
+      errors += *moduleErrors;
+   _tprintf(_T("%d drivers loaded, %d errors\n"), drivers->size(), errors);
+   return (errors > 0) ? 1 : 0;
 }
 
 /**
@@ -445,18 +709,40 @@ static void LoadDriver(const char *driver, const char *host, SNMP_Version snmpVe
             NetworkDeviceDriver *driver = s_drivers->get(0);
             for(int i = 0; i < s_drivers->size(); i++)
             {
-               _tprintf(_T("Driver %s (version %s) loaded\n"), s_drivers->get(i)->getName(), s_drivers->get(i)->getVersion());
+               if (!s_selectDriver && !s_jsonOutput)
+                  _tprintf(_T("Driver %s (version %s) loaded\n"), s_drivers->get(i)->getName(), s_drivers->get(i)->getVersion());
                if ((s_driverName != nullptr) && !_tcsicmp(s_driverName, s_drivers->get(i)->getName()))
                {
                   driver = s_drivers->get(i);
                }
             }
 
-            _tprintf(_T("Connecting to host %hs:%d using community string %hs and driver %s\n"), host, snmpPort, community, driver->getName());
-
-            if (ConnectToDevice(driver, transport))
+            if (s_selectDriver || s_jsonOutput)
             {
-               PrintDeviceInformation(driver, transport);
+               SNMP_ObjectId oid;
+               if (GetDeviceObjectId(transport, &oid))
+               {
+                  json_t *candidates = s_jsonOutput ? json_array() : nullptr;
+                  if (s_selectDriver)
+                     driver = SelectDriver(transport, oid, candidates);
+                  if (s_jsonOutput)
+                     PrintDeviceInformationAsJson(driver, transport, oid, candidates);
+                  else if (driver == nullptr)
+                     _tprintf(_T("No driver in this module supports the device\n"));
+               }
+               else
+               {
+                  driver = nullptr;
+               }
+            }
+
+            if ((driver != nullptr) && !s_jsonOutput)
+            {
+               _tprintf(_T("Connecting to host %hs:%d using community string %hs and driver %s\n"), host, snmpPort, community, driver->getName());
+               if (ConnectToDevice(driver, transport))
+               {
+                  PrintDeviceInformation(driver, transport);
+               }
             }
          }
          else
@@ -480,6 +766,16 @@ static void LoadDriver(const char *driver, const char *host, SNMP_Version snmpVe
 }
 
 /**
+ * Write log message of driver module to standard error
+ */
+static void WriteLogMessage(const wchar_t *tag, const wchar_t *format, va_list args)
+{
+   wchar_t message[4096];
+   nx_vswprintf(message, 4096, format, args);
+   fprintf(stderr, "[%ls] %ls\n", (tag != nullptr) ? tag : L"", message);
+}
+
+/**
  * Entry point
  */
 int main(int argc, char *argv[])
@@ -497,10 +793,25 @@ int main(int argc, char *argv[])
    opterr = 1;
    int ch;
    char *eptr;
-   while((ch = getopt(argc, argv, "a:Ac:in:p:rs:t:v:Vw")) != -1)
+   while((ch = getopt(argc, argv, "a:Ac:CD:ijmn:p:rs:St:v:Vw")) != -1)
    {
       switch(ch)
       {
+         case 'C':   // Check driver module without connecting to device
+            s_checkOnly = true;
+            break;
+         case 'D':   // Debug level
+            nxlog_set_debug_level(strtol(optarg, nullptr, 10));
+            break;
+         case 'j':   // JSON output
+            s_jsonOutput = true;
+            break;
+         case 'm':   // Show metrics
+            s_showMetrics = true;
+            break;
+         case 'S':   // Select driver the way server does it
+            s_selectDriver = true;
+            break;
          case 'a':   // proxy agent
             agentAddress = WideStringFromMBStringSysLocale(optarg);
             break;
@@ -567,9 +878,19 @@ int main(int argc, char *argv[])
       }
    }
 
+   nxlog_set_debug_writer(WriteLogMessage);
+
+   if (s_checkOnly && (argc - optind == 1))
+      return CheckDriverModule(argv[optind]);
+
    if (argc - optind < 2)
    {
-      _tprintf(_T("Usage: nddload [-a agent] [-A] [-c community] [-i] [-n driver-name] [-p port] [-r] [-s agent-secret] [-t timeout] [-v snmp-version] [-V] [-w] driver-module device\n"));
+      _tprintf(_T("Usage: nddload [-a agent] [-A] [-c community] [-D debug-level] [-i] [-j] [-m] [-n driver-name] [-p port] [-r] [-s agent-secret] [-S] [-t timeout] [-v snmp-version] [-V] [-w] driver-module device\n")
+               _T("       nddload -C driver-module\n")
+               _T("   -C : load driver module and report its drivers and errors in driver definitions, without connecting to device\n")
+               _T("   -j : print all information provided by driver (including interfaces and metrics) as JSON document\n")
+               _T("   -m : show metrics provided by driver with their current values\n")
+               _T("   -S : select driver from the module the way server does it (by priority, then by device check)\n"));
       return 1;
    }
 

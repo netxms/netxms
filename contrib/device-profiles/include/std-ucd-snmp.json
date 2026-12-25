@@ -1,0 +1,39 @@
+{
+  "description": "UCD-SNMP-MIB as implemented by NET-SNMP agent on Linux based devices: CPU usage from ssCpuIdle, memory from memTotalReal and memAvailReal",
+  "metrics": [
+    {
+      "name": "Device.CPU.Usage",
+      "oid": "1.3.6.1.4.1.2021.11.11.0",
+      "multiply": -1,
+      "offset": 100
+    },
+    {
+      "name": "Device.Memory.Usage",
+      "free": "1.3.6.1.4.1.2021.4.6.0",
+      "total": "1.3.6.1.4.1.2021.4.5.0",
+      "precision": 1
+    },
+    {
+      "name": "Device.Memory.Used",
+      "free": {
+        "oid": "1.3.6.1.4.1.2021.4.6.0",
+        "multiply": 1024
+      },
+      "total": {
+        "oid": "1.3.6.1.4.1.2021.4.5.0",
+        "multiply": 1024
+      }
+    },
+    {
+      "name": "Device.Memory.Total",
+      "free": {
+        "oid": "1.3.6.1.4.1.2021.4.6.0",
+        "multiply": 1024
+      },
+      "total": {
+        "oid": "1.3.6.1.4.1.2021.4.5.0",
+        "multiply": 1024
+      }
+    }
+  ]
+}
