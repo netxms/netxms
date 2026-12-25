@@ -100,7 +100,7 @@ bool CiscoSbDriver::getHardwareInformation(DeviceContext *context, NObject *node
 static uint32_t HandlerPhysicalPorts(SNMP_Variable *var, SNMP_Transport *snmp, SB_MODULE_LAYOUT *layout)
 {
    uint32_t moduleIndex = var->getValueAsUInt();
-   if (moduleIndex >= SB_MAX_MODULE_NUMBER)
+   if ((moduleIndex == 0) || (moduleIndex >= SB_MAX_MODULE_NUMBER))
       return SNMP_ERR_SUCCESS;
 
    SB_MODULE_LAYOUT *module = &layout[moduleIndex - 1];

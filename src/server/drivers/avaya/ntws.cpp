@@ -122,8 +122,12 @@ static uint32_t HandlerAccessPointListAdopted(SNMP_Variable *var, SNMP_Transport
    memcpy(oid, name.value(), nameLen * sizeof(uint32_t));
 
    // get serial number - it's encoded in OID as <length>.<serial>
+   if (nameLen < 17)
+      return SNMP_ERR_SUCCESS;
    TCHAR serial[128];
    uint32_t slen = oid[16];
+   if ((slen > nameLen - 17) || (slen >= sizeof(serial) / sizeof(TCHAR)))
+      return SNMP_ERR_SUCCESS;
    for(uint32_t i = 0; i < slen; i++)
       serial[i] = oid[i + 17];
    serial[slen] = 0;
