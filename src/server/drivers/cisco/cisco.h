@@ -56,12 +56,80 @@ static inline void StripCiscoConfigPreamble(ByteStream *output)
 }
 
 /**
+ * Time to skip reading of BRIDGE-MIB in per-VLAN SNMP contexts after device rejected all of them (in seconds)
+ */
+#define VLAN_CONTEXT_RETRY_INTERVAL 86400
+
+/**
+ * Time during which device should reject all per-VLAN SNMP contexts on every attempt before reading
+ * in these contexts is suspended (in seconds)
+ */
+#define VLAN_CONTEXT_REJECT_CONFIRMATION_TIME 3600
+
+/**
+ * Driver data for devices handled by CiscoDeviceDriver and derived drivers. Members are advisory values
+ * that can be accessed by concurrent polls without locking.
+ */
+class CiscoDriverData : public DriverData
+{
+private:
+   time_t m_vlanContextFirstRejectTime;   // Time of first attempt when device rejected all per-VLAN SNMP contexts (0 if last attempt was successful)
+   time_t m_vlanContextSuspendTime;       // Time when reading in per-VLAN SNMP contexts was suspended (0 if not suspended)
+
+public:
+   CiscoDriverData() : DriverData()
+   {
+      m_vlanContextFirstRejectTime = 0;
+      m_vlanContextSuspendTime = 0;
+   }
+
+   /**
+    * Check if reading in per-VLAN SNMP contexts is suspended
+    */
+   bool isVlanContextSuspended() const
+   {
+      return (m_vlanContextSuspendTime != 0) && (time(nullptr) - m_vlanContextSuspendTime < VLAN_CONTEXT_RETRY_INTERVAL);
+   }
+
+   /**
+    * Register successful request in per-VLAN SNMP context
+    */
+   void vlanContextAccepted()
+   {
+      m_vlanContextFirstRejectTime = 0;
+      m_vlanContextSuspendTime = 0;
+   }
+
+   /**
+    * Register attempt when device rejected all per-VLAN SNMP contexts. Reading in these contexts is suspended only
+    * when such attempt is made at least confirmation time after first one, without successful attempt in between,
+    * so that short term problem on a switch (lost responses when it is overloaded, for example) does not leave it
+    * without per-VLAN data. Time of first rejected attempt is kept when retry interval expires, so device that
+    * still rejects VLAN contexts is suspended again after one attempt. Returns true if reading was suspended.
+    */
+   bool vlanContextRejected()
+   {
+      time_t now = time(nullptr);
+      if (m_vlanContextFirstRejectTime == 0)
+      {
+         m_vlanContextFirstRejectTime = now;
+         return false;
+      }
+      if (now - m_vlanContextFirstRejectTime < VLAN_CONTEXT_REJECT_CONFIRMATION_TIME)
+         return false;
+      m_vlanContextSuspendTime = now;
+      return true;
+   }
+};
+
+/**
  * Generic Cisco driver
  */
 class CiscoDeviceDriver : public NetworkDeviceDriver
 {
 public:
    virtual const TCHAR *getVersion() override;
+   virtual void analyzeDevice(DeviceContext *context, const SNMP_ObjectId& oid, NObject *node, DriverData **driverData) override;
    virtual bool getHardwareInformation(DeviceContext *context, NObject *node, DriverData *driverData, DeviceHardwareInfo *hwInfo) override;
    virtual bool getFirmwareInformation(DeviceContext *context, NObject *node, DriverData *driverData, StructArray<FirmwareInfo> *firmware) override;
    virtual InterfaceList *getInterfaces(DeviceContext *context, NObject *node, DriverData *driverData, bool useIfXTable) override;

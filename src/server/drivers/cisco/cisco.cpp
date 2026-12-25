@@ -350,6 +350,70 @@ static void SetVlanSecurityContext(SNMP_Transport *snmp, const SNMP_SecurityCont
 }
 
 /**
+ * Do additional checks on the device required by driver. Driver data is needed to remember
+ * that device rejects per-VLAN SNMP contexts.
+ *
+ * @param context device context
+ * @param oid Device OID
+ * @param node Node
+ * @param driverData pointer to pointer to driver-specific data
+ */
+void CiscoDeviceDriver::analyzeDevice(DeviceContext *context, const SNMP_ObjectId& oid, NObject *node, DriverData **driverData)
+{
+   if (*driverData == nullptr)
+      *driverData = new CiscoDriverData();
+}
+
+/**
+ * Check if reading in per-VLAN SNMP contexts should be skipped, because device keeps rejecting all of them.
+ * Driver data is not available until first configuration poll after server startup, VLAN contexts are
+ * always used until then.
+ */
+static inline bool IsVlanContextSuspended(DriverData *driverData)
+{
+   return (driverData != nullptr) && static_cast<CiscoDriverData*>(driverData)->isVlanContextSuspended();
+}
+
+/**
+ * Update information on support of per-VLAN SNMP contexts after attempt to read in all of them. Routers and other
+ * devices without switching have default VLANs in VTP MIB and reject requests in VLAN contexts (and report
+ * authentication failure for each of them), so when device still answers in default context and keeps
+ * rejecting requests in every VLAN context for VLAN_CONTEXT_REJECT_CONFIRMATION_TIME, VLAN contexts are not
+ * used again until VLAN_CONTEXT_RETRY_INTERVAL expires. Should be called with default security context
+ * set on SNMP transport.
+ *
+ * @param vlanCount number of VLAN contexts tried
+ * @param accepted true if at least one request in VLAN context was successful
+ */
+static void UpdateVlanContextSupport(SNMP_Transport *snmp, NObject *node, DriverData *driverData, int vlanCount, bool accepted)
+{
+   if ((driverData == nullptr) || (vlanCount == 0))
+      return;
+
+   CiscoDriverData *data = static_cast<CiscoDriverData*>(driverData);
+   if (accepted)
+   {
+      data->vlanContextAccepted();
+      return;
+   }
+
+   // Requests could fail because device became unreachable, check that it still answers in default context
+   uint32_t sysUpTime;
+   if (SnmpGet(snmp->getSnmpVersion(), snmp, { 1, 3, 6, 1, 2, 1, 1, 3, 0 }, &sysUpTime, sizeof(uint32_t), 0) != SNMP_ERR_SUCCESS)
+      return;
+
+   if (data->vlanContextRejected())
+   {
+      nxlog_debug_tag(DEBUG_TAG_CISCO, 4, L"Device %s [%u] keeps rejecting requests in SNMP contexts of all %d VLANs, per-VLAN reading of BRIDGE-MIB is suspended for %d seconds",
+         node->getName(), node->getId(), vlanCount, VLAN_CONTEXT_RETRY_INTERVAL);
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG_CISCO, 5, L"Device %s [%u] rejected requests in SNMP contexts of all %d VLANs", node->getName(), node->getId(), vlanCount);
+   }
+}
+
+/**
  * Get switch forwarding database.
  *
  * @param context device context
@@ -364,10 +428,18 @@ StructArray<ForwardingDatabaseEntry> *CiscoDeviceDriver::getForwardingDatabase(D
    if (fdb == nullptr)
       return nullptr;
 
+   if (IsVlanContextSuspended(driverData))
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPO_FDB, 5, L"CiscoDeviceDriver::getForwardingDatabase(%s [%u]): per-VLAN SNMP contexts are rejected by device and are not used", node->getName(), node->getId());
+      return fdb;
+   }
+
    int size = fdb->size();
    VlanList *vlans = getVlans(context, node, driverData);
    if (vlans != nullptr)
    {
+      bool contextAccepted = false;
+
       // Entries read from dot1qTpFdbTable by base class implementation have only filtering database ID.
       // Where it is ID of a VLAN known on the device it is taken as VLAN ID, so that bridge port numbers
       // of such entries are resolved within SNMP context of their VLAN below. Other entries are left
@@ -393,6 +465,7 @@ StructArray<ForwardingDatabaseEntry> *CiscoDeviceDriver::getForwardingDatabase(D
          }
          if (rc == SNMP_ERR_SUCCESS)
          {
+            contextAccepted = true;
             nxlog_debug_tag(DEBUG_TAG_TOPO_FDB, 5, _T("CiscoDeviceDriver::getForwardingDatabase(%s [%u]): %d entries read from dot1dTpFdbTable in VLAN %u"), node->getName(), node->getId(), fdb->size() - size, vlanId);
          }
          else
@@ -460,8 +533,10 @@ StructArray<ForwardingDatabaseEntry> *CiscoDeviceDriver::getForwardingDatabase(D
 
          size = fdb->size();
       }
-      delete vlans;
       snmp->setSecurityContext(savedSecurityContext);
+      if (fdb != nullptr)
+         UpdateVlanContextSupport(snmp, node, driverData, vlans->size(), contextAccepted);
+      delete vlans;
    }
 
    return fdb;
@@ -484,9 +559,16 @@ StructArray<BridgePort> *CiscoDeviceDriver::getBridgePorts(DeviceContext *contex
    if (bridgePorts == nullptr)
       bridgePorts = new StructArray<BridgePort>(0, 64);
 
+   if (IsVlanContextSuspended(driverData))
+   {
+      nxlog_debug_tag(DEBUG_TAG_TOPO_FDB, 5, L"CiscoDeviceDriver::getBridgePorts(%s [%u]): per-VLAN SNMP contexts are rejected by device and are not used", node->getName(), node->getId());
+      return bridgePorts;
+   }
+
    VlanList *vlans = getVlans(context, node, driverData);
    if (vlans != nullptr)
    {
+      bool contextAccepted = false;
       int size = bridgePorts->size();
       SNMP_SecurityContext savedSecurityContext(snmp->getSecurityContext());
       for(int i = 0; i < vlans->size(); i++)
@@ -535,6 +617,7 @@ StructArray<BridgePort> *CiscoDeviceDriver::getBridgePorts(DeviceContext *contex
                return SNMP_ERR_SUCCESS;
             }) == SNMP_ERR_SUCCESS)
          {
+            contextAccepted = true;
             nxlog_debug_tag(DEBUG_TAG_TOPO_FDB, 5, _T("CiscoDeviceDriver::getBridgePorts(%s [%u]): %d mappings read from dot1dBasePortTable in VLAN %u"), node->getName(), node->getId(), bridgePorts->size() - size, vlanId);
          }
          else
@@ -545,8 +628,9 @@ StructArray<BridgePort> *CiscoDeviceDriver::getBridgePorts(DeviceContext *contex
 
          size = bridgePorts->size();
       }
-      delete vlans;
       snmp->setSecurityContext(savedSecurityContext);
+      UpdateVlanContextSupport(snmp, node, driverData, vlans->size(), contextAccepted);
+      delete vlans;
    }
 
    return bridgePorts;
