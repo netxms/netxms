@@ -395,6 +395,20 @@ void LDAPConnection::open()
    ldap_set_option(m_ldapConn, LDAP_OPT_TIMEOUT, &timeout);
 #endif
 #endif
+
+#ifdef _WIN32
+   // Session created by ldap_sslinit() is not connected yet, and implicit connect made by
+   // first request has no time limit, so connect here with timeout (limit for bind is set in login())
+   struct ldap_timeval timeout = { 10, 0 };
+   ULONG rc = ldap_connect(m_ldapConn, &timeout);
+   if (rc != LDAP_SUCCESS)
+   {
+      nxlog_debug_tag(LDAP_DEBUG_TAG, 4, _T("LDAPConnection::initLDAP(): cannot connect to LDAP server (%s)"), getErrorString(rc).cstr());
+      ldap_unbind(m_ldapConn);
+      m_ldapConn = nullptr;
+      return;
+   }
+#endif
    nxlog_debug_tag(LDAP_DEBUG_TAG, 6, _T("LDAPConnection::initLDAP(): LDAP session initialized"));
 }
 
@@ -1093,7 +1107,39 @@ uint32_t LDAPConnection::login(bool isSync)
    }
 
 #ifdef _WIN32
-   int rc = ldap_simple_bind_s(m_ldapConn, m_userDN, m_userPassword);
+   // Synchronous bind waits for server's answer without time limit, so send bind request
+   // asynchronously and wait for result with timeout
+   int rc;
+   bool responseReceived = false;
+   ULONG requestId = ldap_simple_bind(m_ldapConn, m_userDN, m_userPassword);
+   if (requestId != static_cast<ULONG>(-1))
+   {
+      struct ldap_timeval timeout = { 10, 0 };
+      LDAPMessage *response = nullptr;
+      ULONG messageType = ldap_result(m_ldapConn, requestId, LDAP_MSG_ALL, &timeout, &response);
+      if (messageType == 0)
+      {
+         ldap_abandon(m_ldapConn, requestId);
+         rc = LDAP_TIMEOUT;
+      }
+      else if (messageType == LDAP_RES_BIND)
+      {
+         rc = ldap_result2error(m_ldapConn, response, TRUE);  // also releases response message
+         responseReceived = true;
+      }
+      else
+      {
+         rc = (messageType == static_cast<ULONG>(-1)) ? LdapGetLastError() : LDAP_PROTOCOL_ERROR;
+         if (response != nullptr)
+            ldap_msgfree(response);
+      }
+   }
+   else
+   {
+      rc = LdapGetLastError();
+   }
+   if ((rc == LDAP_SUCCESS) && !responseReceived)
+      rc = LDAP_LOCAL_ERROR;  // only bind response from server can make login successful
 #else
    struct berval cred;
    cred.bv_val = m_userPassword;
