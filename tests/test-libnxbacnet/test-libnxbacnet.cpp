@@ -410,6 +410,15 @@ static void TestNames()
    AssertEquals(BACnetDecodeMaxApdu(5), 1476u);
    AssertEquals(BACnetDecodeMaxApdu(0), 50u);
 
+   AssertTrue(BACnetResult(BACnetStatus::SUCCESS).deviceResponded());
+   AssertTrue(BACnetResult(BACnetStatus::DEVICE_ERROR).deviceResponded());
+   AssertTrue(BACnetResult(BACnetStatus::REJECT).deviceResponded());
+   AssertTrue(BACnetResult(BACnetStatus::ABORT).deviceResponded());
+   AssertTrue(BACnetResult(BACnetStatus::MALFORMED_RESPONSE).deviceResponded());
+   AssertFalse(BACnetResult(BACnetStatus::TIMEOUT).deviceResponded());
+   AssertFalse(BACnetResult(BACnetStatus::COMM_FAILURE).deviceResponded());
+   AssertFalse(BACnetResult(BACnetStatus::INVALID_ARGUMENT).deviceResponded());
+
    BACnetResult result(BACnetStatus::DEVICE_ERROR);
    result.errorClass = 1;
    result.errorCode = 31;
@@ -1051,6 +1060,7 @@ static void TestClient()
    result = client.readObjectList(device, FAKE_DEVICE_INSTANCE, &objects);
    s_hugeObjectList = false;
    AssertEquals(static_cast<int32_t>(result.status), static_cast<int32_t>(BACnetStatus::MALFORMED_RESPONSE));
+   AssertTrue(result.deviceResponded());
    AssertEquals(objects.size(), 0);
    EndTest();
 
@@ -1107,6 +1117,7 @@ static void TestClient()
    AssertTrue(requests.get(0)->result.isSuccess());
    AssertEquals(requests.get(0)->value->toString().cstr(), _T("26.5"));
    AssertEquals(static_cast<int32_t>(requests.get(1)->result.status), static_cast<int32_t>(BACnetStatus::MALFORMED_RESPONSE));
+   AssertTrue(requests.get(1)->result.deviceResponded());
    AssertNull(requests.get(1)->value);
    AssertEquals(static_cast<int32_t>(requests.get(2)->result.status), static_cast<int32_t>(BACnetStatus::MALFORMED_RESPONSE));
    EndTest();

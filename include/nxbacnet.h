@@ -250,11 +250,12 @@ struct LIBNXBACNET_EXPORTABLE BACnetResult
    bool isSuccess() const { return status == BACnetStatus::SUCCESS; }
 
    /**
-    * Check if device has responded to request (successfully or with Error, Reject or Abort)
+    * Check if device has responded to request (successfully, with Error, Reject or Abort, or with response that cannot be decoded)
     */
    bool deviceResponded() const
    {
-      return (status == BACnetStatus::SUCCESS) || (status == BACnetStatus::DEVICE_ERROR) || (status == BACnetStatus::REJECT) || (status == BACnetStatus::ABORT);
+      return (status == BACnetStatus::SUCCESS) || (status == BACnetStatus::DEVICE_ERROR) || (status == BACnetStatus::REJECT) ||
+             (status == BACnetStatus::ABORT) || (status == BACnetStatus::MALFORMED_RESPONSE);
    }
 
    /**

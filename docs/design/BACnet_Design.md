@@ -163,8 +163,8 @@ Value conversion to DCI text:
 | Null | `DCE_NO_SUCH_INSTANCE` (empty priority-array slot) |
 
 Error mapping: error class/code `unknown-object` / `unknown-property` → `DCE_NOT_SUPPORTED`;
-Reject, Abort → `DCE_NOT_SUPPORTED`; timeout → `DCE_COMM_ERROR`. Error class and code are written
-by name in level 6 debug output (tag `bacnet`).
+Reject, Abort and response whose service data cannot be decoded → `DCE_NOT_SUPPORTED`; timeout →
+`DCE_COMM_ERROR`. Error class and code are written by name in level 6 debug output (tag `bacnet`).
 
 One ReadProperty per DCI. Requests to one device are serialized by the existing per-device
 mechanism used for Modbus in `dctarget.cpp` (MS/TP devices behind routers are slow token-passing
@@ -191,8 +191,8 @@ On success:
 
 ReadProperty of `system-status` on the Device object, with the required-polls hysteresis used by the
 Modbus check, posting `SYS_BACNET_UNREACHABLE` / `SYS_BACNET_OK`. Any response, including Error,
-Reject or Abort, counts as reachable. The value is exposed as internal metric `BACnet.SystemStatus`;
-`non-operational` does not count as unreachable. A reachable BACnet device keeps the node out of
+Reject, Abort or a response whose service data cannot be decoded, counts as reachable. The value is
+exposed as internal metric `BACnet.SystemStatus`; `non-operational` does not count as unreachable. A reachable BACnet device keeps the node out of
 "unreachable" state (like SNMP; there is no TCP port to ping).
 
 ### 3.5 Discovery
