@@ -45,6 +45,40 @@ static Condition m_condRelease(false);
 #define DEBUG_TAG _T("db.cpool")
 
 /**
+ * Set when failure to open database connection was written to log. Advisory flag: used to write
+ * warning once per outage and not on every attempt of every waiting thread.
+ */
+static bool s_connectFailureReported = false;
+
+/**
+ * Report failure to open database connection
+ */
+static void ReportConnectFailure(const TCHAR *errorText)
+{
+   if (!s_connectFailureReported)
+   {
+      s_connectFailureReported = true;
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, _T("Cannot open database connection (%s)"), errorText);
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG, 3, _T("Cannot open database connection (%s)"), errorText);
+   }
+}
+
+/**
+ * Report successfully opened database connection
+ */
+static void ReportConnectSuccess()
+{
+   if (s_connectFailureReported)
+   {
+      s_connectFailureReported = false;
+      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Database connections can be opened again"));
+   }
+}
+
+/**
  * Create connections on pool initialization
  */
 static bool DBConnectionPoolPopulate()
@@ -103,30 +137,56 @@ static void DBConnectionPoolShrink()
 	m_poolAccessMutex.unlock();
 }
 
-/*
- * Reset connection
+/**
+ * Mark connection as being reset and detach its handle. Pool must be locked by caller. Handle is detached
+ * because it becomes invalid during reset, which is done without pool lock, and should not be matched
+ * with handle given to DBConnectionPoolReleaseConnection() by another thread.
  */
-static bool ResetConnection(PoolConnectionInfo *conn)
+static DB_HANDLE DetachConnectionForReset(PoolConnectionInfo *conn)
 {
-	time_t now = time(NULL);
-	DBDisconnect(conn->handle);
+   DB_HANDLE handle = conn->handle;
+   conn->handle = nullptr;
+   conn->inUse = true;
+   strcpy(conn->srcFile, "[reset]");
+   conn->srcLine = 0;
+   return handle;
+}
+
+/**
+ * Reset connection detached with DetachConnectionForReset() - close given handle and open new one. Connection
+ * becomes available again on success and is removed from pool on failure. Should be called without pool lock,
+ * because attempt to connect can take long time when database server does not answer.
+ */
+static void ResetConnection(PoolConnectionInfo *conn, DB_HANDLE handle)
+{
+	DBDisconnect(handle);
 
 	TCHAR errorText[DBDRV_MAX_ERROR_TEXT];
-	conn->handle = DBConnect(m_driver, m_server, m_dbName, m_login, m_password, m_schema, errorText);
-	if (conn->handle != NULL)
-   {
-		conn->connectTime = now;
-		conn->lastAccessTime = now;
-		conn->usageCount = 0;
+	handle = DBConnect(m_driver, m_server, m_dbName, m_login, m_password, m_schema, errorText);
 
+	m_poolAccessMutex.lock();
+	if (handle != nullptr)
+   {
 		nxlog_debug_tag(DEBUG_TAG, 3, _T("Connection %p reconnected"), conn);
+		ReportConnectSuccess();
+		conn->handle = handle;
+		conn->connectTime = time(nullptr);
+		conn->lastAccessTime = conn->connectTime;
+		conn->usageCount = 0;
+		conn->resetOnRelease = false;
+		conn->srcFile[0] = 0;
+		conn->inUse = false;
 	}
    else
    {
-		nxlog_debug_tag(DEBUG_TAG, 3, _T("Connection %p reconnect failure (%s)"), conn, errorText);
+		nxlog_debug_tag(DEBUG_TAG, 3, _T("Connection %p reconnect failure"), conn);
+		ReportConnectFailure(errorText);
+		m_connections.remove(conn);
 	}
-   conn->resetOnRelease = false;
-   return conn->handle != nullptr;
+	m_poolAccessMutex.unlock();
+
+	// Waiting threads can use this connection or place in the pool that became free
+	m_condRelease.pulse();
 }
 
 /**
@@ -169,26 +229,15 @@ static void ResetExpiredConnections()
          reconnList.remove(count);
    }
 
+   DB_HANDLE *handles = MemAllocArray<DB_HANDLE>(count);
    for(i = 0; i < count; i++)
-      reconnList.get(i)->inUse = true;
+      handles[i] = DetachConnectionForReset(reconnList.get(i));
    m_poolAccessMutex.unlock();
 
    // do reconnects
    for(i = 0; i < count; i++)
-	{
-   	PoolConnectionInfo *conn = reconnList.get(i);
-   	bool success = ResetConnection(conn);
-   	m_poolAccessMutex.lock();
-		if (success)
-		{
-			conn->inUse = false;
-		}
-		else
-		{
-			m_connections.remove(conn);
-		}
-		m_poolAccessMutex.unlock();
-	}
+      ResetConnection(reconnList.get(i), handles[i]);
+   MemFree(handles);
 }
 
 /**
@@ -280,6 +329,10 @@ void LIBNXDB_EXPORTABLE DBConnectionPoolReset()
 {
    m_poolAccessMutex.lock();
 
+   // Idle connections are marked as in use and reconnected without pool lock, because
+   // attempt to connect can take long time when database server does not answer
+   ObjectArray<PoolConnectionInfo> reconnList(m_connections.size(), 16, Ownership::False);
+   DB_HANDLE *handles = MemAllocArray<DB_HANDLE>(m_connections.size());
    for(int i = 0; i < m_connections.size(); i++)
    {
       PoolConnectionInfo *conn = m_connections.get(i);
@@ -295,15 +348,44 @@ void LIBNXDB_EXPORTABLE DBConnectionPoolReset()
       }
       else
       {
-         if (!ResetConnection(conn))
-         {
-            m_connections.remove(i);
-            i--;
-         }
+         handles[reconnList.size()] = DetachConnectionForReset(conn);
+         reconnList.add(conn);
       }
    }
 
    m_poolAccessMutex.unlock();
+
+   for(int i = 0; i < reconnList.size(); i++)
+      ResetConnection(reconnList.get(i), handles[i]);
+   MemFree(handles);
+}
+
+/**
+ * Find least used idle connection and mark it as acquired. Pool must be locked by caller.
+ */
+static PoolConnectionInfo *AcquireIdleConnection(const char *srcFile, int srcLine)
+{
+   uint32_t count = 0xFFFFFFFF;
+   PoolConnectionInfo *selected = nullptr;
+   for(int i = 0; (i < m_connections.size()) && (count > 0); i++)
+   {
+      PoolConnectionInfo *conn = m_connections.get(i);
+      if (!conn->inUse && (conn->usageCount < count))
+      {
+         count = conn->usageCount;
+         selected = conn;
+      }
+   }
+
+   if (selected != nullptr)
+   {
+      selected->inUse = true;
+      selected->lastAccessTime = time(nullptr);
+      selected->usageCount++;
+      strlcpy(selected->srcFile, srcFile, 128);
+      selected->srcLine = srcLine;
+   }
+   return selected;
 }
 
 /**
@@ -316,52 +398,53 @@ retry:
 	m_poolAccessMutex.lock();
 
 	DB_HANDLE handle = nullptr;
+	bool connectFailed = false;
 
-	// find less used connection
-   uint32_t count = 0xFFFFFFFF;
-	int index = -1;
-   for(int i = 0; (i < m_connections.size()) && (count > 0); i++)
+	PoolConnectionInfo *idleConnection = AcquireIdleConnection(srcFile, srcLine);
+	if (idleConnection != nullptr)
 	{
-      PoolConnectionInfo *conn = m_connections.get(i);
-      if (!conn->inUse && (conn->usageCount < count))
-      {
-         count = conn->usageCount;
-         index = i;
-		}
-	}
-
-	if (index > -1)
-	{
-		PoolConnectionInfo *conn = m_connections.get(index);
-		handle = conn->handle;
-		conn->inUse = true;
-		conn->lastAccessTime = time(nullptr);
-		conn->usageCount++;
-		strlcpy(conn->srcFile, srcFile, 128);
-		conn->srcLine = srcLine;
+		handle = idleConnection->handle;
 	}
    else if (m_connections.size() < m_maxPoolSize)
 	{
-	   TCHAR errorText[DBDRV_MAX_ERROR_TEXT];
+      // Reserve slot in the pool and connect without pool lock. Attempt to connect can take long time
+      // when database server does not answer, and other threads should be able to acquire and release
+      // connections during that time.
       PoolConnectionInfo *conn = new PoolConnectionInfo;
-      conn->handle = DBConnect(m_driver, m_server, m_dbName, m_login, m_password, m_schema, errorText);
-      if (conn->handle != nullptr)
+      conn->handle = nullptr;
+      conn->inUse = true;
+      conn->resetOnRelease = false;
+      conn->connectTime = time(nullptr);
+      conn->lastAccessTime = conn->connectTime;
+      conn->usageCount = 0;
+      strlcpy(conn->srcFile, srcFile, 128);
+      conn->srcLine = srcLine;
+      m_connections.add(conn);
+      m_poolAccessMutex.unlock();
+
+	   TCHAR errorText[DBDRV_MAX_ERROR_TEXT];
+      handle = DBConnect(m_driver, m_server, m_dbName, m_login, m_password, m_schema, errorText);
+
+      m_poolAccessMutex.lock();
+      if (handle != nullptr)
       {
-         conn->inUse = true;
-         conn->resetOnRelease = false;
+         conn->handle = handle;
+         conn->resetOnRelease = false; // could be set by pool reset during connect, but this connection is new
          conn->connectTime = time(nullptr);
          conn->lastAccessTime = conn->connectTime;
-         conn->usageCount = 0;
-         strlcpy(conn->srcFile, srcFile, 128);
-         conn->srcLine = srcLine;
-         m_connections.add(conn);
-         handle = conn->handle;
          nxlog_debug_tag(DEBUG_TAG, 3, _T("Connection %p created"), conn);
+         ReportConnectSuccess();
       }
       else
       {
-         nxlog_debug_tag(DEBUG_TAG, 3, _T("Cannot create additional DB connection (%s)"), errorText);
-         delete conn;
+         m_connections.remove(conn);
+         ReportConnectFailure(errorText);
+         connectFailed = true;
+
+         // Notification about connection released during connection attempt could be missed
+         idleConnection = AcquireIdleConnection(srcFile, srcLine);
+         if (idleConnection != nullptr)
+            handle = idleConnection->handle;
       }
 	}
 
@@ -369,7 +452,10 @@ retry:
 
 	if (handle == nullptr)
 	{
-   	nxlog_debug_tag(DEBUG_TAG, 1, _T("Database connection pool exhausted (call from %hs:%d)"), srcFile, srcLine);
+      if (connectFailed)
+         nxlog_debug_tag(DEBUG_TAG, 3, _T("Cannot open additional database connection, waiting for released connection (call from %hs:%d)"), srcFile, srcLine);
+      else
+         nxlog_debug_tag(DEBUG_TAG, 1, _T("Database connection pool exhausted (call from %hs:%d)"), srcFile, srcLine);
       m_condRelease.wait(10000);
       nxlog_debug_tag(DEBUG_TAG, 5, _T("Retry acquire connection (call from %hs:%d)"), srcFile, srcLine);
       goto retry;
@@ -384,6 +470,11 @@ retry:
  */
 void LIBNXDB_EXPORTABLE DBConnectionPoolReleaseConnection(DB_HANDLE handle)
 {
+   if (handle == nullptr)
+      return;  // Connections that are being opened or reset have no handle and should not be matched
+
+   PoolConnectionInfo *resetConnection = nullptr;
+
 	m_poolAccessMutex.lock();
 
    for(int i = 0; i < m_connections.size(); i++)
@@ -391,26 +482,17 @@ void LIBNXDB_EXPORTABLE DBConnectionPoolReleaseConnection(DB_HANDLE handle)
       PoolConnectionInfo *conn = m_connections.get(i);
       if (conn->handle == handle)
 		{
-         conn->srcFile[0] = 0;
-         conn->srcLine = 0;
          if (conn->resetOnRelease)
          {
-            m_poolAccessMutex.unlock();
-            bool success = ResetConnection(conn);
-            m_poolAccessMutex.lock();
-            if (success)
-            {
-               conn->inUse = false;
-            }
-            else
-            {
-               m_connections.remove(i);
-            }
+            DetachConnectionForReset(conn);
+            resetConnection = conn;
          }
          else
          {
+            conn->srcFile[0] = 0;
+            conn->srcLine = 0;
             conn->inUse = false;
-            conn->lastAccessTime = time(NULL);
+            conn->lastAccessTime = time(nullptr);
          }
 			break;
 		}
@@ -419,7 +501,10 @@ void LIBNXDB_EXPORTABLE DBConnectionPoolReleaseConnection(DB_HANDLE handle)
 	m_poolAccessMutex.unlock();
 
    nxlog_debug_tag(DEBUG_TAG, 7, _T("Handle %p released"), handle);
-   m_condRelease.pulse();
+   if (resetConnection != nullptr)
+      ResetConnection(resetConnection, handle);   // makes connection available and notifies waiting threads
+   else
+      m_condRelease.pulse();
 }
 
 /**

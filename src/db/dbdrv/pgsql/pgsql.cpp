@@ -83,10 +83,35 @@ static StringBuffer PrepareString(const TCHAR *str, size_t maxSize)
 }
 
 /**
+ * Connection options supported by libpq in use (keepalive options were added in version 9.0, tcp_user_timeout in version 12)
+ */
+static bool s_connectTimeoutSupported = false;
+static bool s_keepalivesSupported = false;
+static bool s_tcpUserTimeoutSupported = false;
+
+/**
  * Initialize driver
  */
 static bool Initialize(const char *options)
 {
+   PQconninfoOption *connectionOptions = PQconndefaults();
+   if (connectionOptions != nullptr)
+   {
+      for(PQconninfoOption *o = connectionOptions; o->keyword != nullptr; o++)
+      {
+         if (!strcmp(o->keyword, "connect_timeout"))
+            s_connectTimeoutSupported = true;
+         else if (!strcmp(o->keyword, "keepalives_count"))
+            s_keepalivesSupported = true;
+         else if (!strcmp(o->keyword, "tcp_user_timeout"))
+            s_tcpUserTimeoutSupported = true;
+      }
+      PQconninfoFree(connectionOptions);
+   }
+   nxlog_debug_tag(DEBUG_TAG, 2, _T("PostgreSQL driver: connect timeout %s, TCP keepalive %s, TCP user timeout %s"),
+      s_connectTimeoutSupported ? _T("supported") : _T("not supported"), s_keepalivesSupported ? _T("supported") : _T("not supported"),
+      s_tcpUserTimeoutSupported ? _T("supported") : _T("not supported"));
+
 #ifndef _WIN32
    s_libpq = dlopen("libpq.so.5", RTLD_NOW);
    if (s_libpq != nullptr)
@@ -142,8 +167,53 @@ static DBDRV_CONNECTION Connect(const char *serverAddress,	const char *login, co
 	
 	PG_CONN *connection = nullptr;
 
-	// should be replaced with PQconnectdb();
-	PGconn *handle = PQsetdbLogin(host, port, nullptr, nullptr, (database != nullptr) ? database : "template1", login, password);
+   // Without limits set here attempt to connect to server that accepts TCP connection and does not answer
+   // never ends, and broken connection is detected only after TCP timeouts of operating system (hours
+   // for idle connection). Database name can be connection string (libpq expands it); options given
+   // there replace these defaults, because they are placed before database name. Host, port, login and
+   // password are placed after it and replace values from connection string, as PQsetdbLogin() does.
+   // Defaults are not set when connection service is used, because they would replace options set
+   // in service file.
+   const char *keywords[12], *values[12];
+   int count = 0;
+   bool connectionString = (database != nullptr) &&
+      ((strchr(database, '=') != nullptr) || !strncmp(database, "postgresql://", 13) || !strncmp(database, "postgres://", 11));
+   bool setDefaults = (getenv("PGSERVICE") == nullptr) && !(connectionString && (strstr(database, "service") != nullptr));
+   if (setDefaults && s_connectTimeoutSupported && (getenv("PGCONNECT_TIMEOUT") == nullptr))
+   {
+      keywords[count] = "connect_timeout";
+      values[count++] = "30";
+   }
+   if (setDefaults && s_keepalivesSupported)
+   {
+      keywords[count] = "keepalives";
+      values[count++] = "1";
+      keywords[count] = "keepalives_idle";
+      values[count++] = "60";
+      keywords[count] = "keepalives_interval";
+      values[count++] = "10";
+      keywords[count] = "keepalives_count";
+      values[count++] = "6";
+   }
+   if (setDefaults && s_tcpUserTimeoutSupported)
+   {
+      keywords[count] = "tcp_user_timeout";
+      values[count++] = "120000";
+   }
+   keywords[count] = "dbname";
+   values[count++] = (database != nullptr) ? database : "template1";
+   keywords[count] = "host";
+   values[count++] = host;
+   keywords[count] = "port";
+   values[count++] = port;
+   keywords[count] = "user";
+   values[count++] = login;
+   keywords[count] = "password";
+   values[count++] = password;
+   keywords[count] = nullptr;
+   values[count] = nullptr;
+
+	PGconn *handle = PQconnectdbParams(keywords, values, 1);
    if (PQstatus(handle) != CONNECTION_BAD)
    {
       PGresult *pResult = PQexec(handle, "SET standard_conforming_strings TO off");

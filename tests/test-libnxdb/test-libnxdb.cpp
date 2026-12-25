@@ -225,6 +225,97 @@ static void TestSQLiteFailedCommit()
 }
 
 /**
+ * Number of connections acquired by worker threads of connection pool test
+ */
+static VolatileCounter s_poolWorkerAcquired = 0;
+
+/**
+ * Worker thread for connection pool test
+ */
+static void PoolTestWorker()
+{
+   for(int i = 0; i < 50; i++)
+   {
+      DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+      InterlockedIncrement(&s_poolWorkerAcquired);
+      DB_RESULT hResult = DBSelect(hdb, _T("SELECT 1"));
+      if (hResult != nullptr)
+         DBFreeResult(hResult);
+      DBConnectionPoolReleaseConnection(hdb);
+   }
+}
+
+/**
+ * Connection pool: growth above base size (connection is opened with pool unlocked), reuse of released connections,
+ * and waiting for released connection when pool is at maximum size
+ */
+static void TestConnectionPool()
+{
+   StartTest(_T("SQLite: connection pool"));
+
+   DB_DRIVER drv = DBLoadDriver(_T("sqlite.ddr"), _T(""), nullptr, nullptr);
+   AssertNotNull(drv);
+   AssertTrue(DBConnectionPoolStartup(drv, nullptr, SQLITE_DB, nullptr, nullptr, nullptr, 1, 3, 300, 0));
+   AssertEquals(DBConnectionPoolGetSize(), 1);
+   AssertEquals(DBConnectionPoolGetAcquiredCount(), 0);
+
+   DB_HANDLE h1 = DBConnectionPoolAcquireConnection();
+   DB_HANDLE h2 = DBConnectionPoolAcquireConnection();
+   DB_HANDLE h3 = DBConnectionPoolAcquireConnection();
+   AssertNotNull(h1);
+   AssertNotNull(h2);
+   AssertNotNull(h3);
+   AssertTrue((h1 != h2) && (h2 != h3) && (h1 != h3));
+   AssertEquals(DBConnectionPoolGetSize(), 3);
+   AssertEquals(DBConnectionPoolGetAcquiredCount(), 3);
+
+   ObjectArray<PoolConnectionInfo> *list = DBConnectionPoolGetConnectionList();
+   AssertEquals(list->size(), 3);
+   for(int i = 0; i < list->size(); i++)
+      AssertNotNull(list->get(i)->handle);
+   delete list;
+
+   // Pool is at maximum size, so workers can get connection only after it is released
+   THREAD workers[4];
+   for(int i = 0; i < 4; i++)
+      workers[i] = ThreadCreateEx(PoolTestWorker);
+   ThreadSleepMs(200);
+   AssertEquals(static_cast<int32_t>(s_poolWorkerAcquired), 0);
+   AssertEquals(DBConnectionPoolGetSize(), 3);
+
+   DBConnectionPoolReleaseConnection(h2);
+   for(int i = 0; i < 4; i++)
+      ThreadJoin(workers[i]);
+   AssertEquals(static_cast<int32_t>(s_poolWorkerAcquired), 200);
+   AssertEquals(DBConnectionPoolGetSize(), 3);
+   AssertEquals(DBConnectionPoolGetAcquiredCount(), 2);
+
+   // Reset closes idle connections above base size and reconnects connections in use when they are released
+   DBConnectionPoolReset();
+   AssertEquals(DBConnectionPoolGetSize(), 2);
+   AssertEquals(DBConnectionPoolGetAcquiredCount(), 2);
+   DBConnectionPoolReleaseConnection(h1);
+   DBConnectionPoolReleaseConnection(h3);
+   AssertEquals(DBConnectionPoolGetAcquiredCount(), 0);
+   AssertEquals(DBConnectionPoolGetSize(), 2);
+
+   // Reset with idle connections only: one is closed, another one (within base size) is reconnected
+   DBConnectionPoolReset();
+   AssertEquals(DBConnectionPoolGetSize(), 1);
+   AssertEquals(DBConnectionPoolGetAcquiredCount(), 0);
+
+   h1 = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(h1, _T("SELECT 1"));
+   AssertNotNull(hResult);
+   DBFreeResult(hResult);
+   DBConnectionPoolReleaseConnection(h1);
+
+   DBConnectionPoolShutdown();
+   DBUnloadDriver(drv);
+   EndTest();
+}
+
+/**
  * main()
  */
 int main(int argc, char *argv[])
@@ -262,6 +353,7 @@ int main(int argc, char *argv[])
    {
       CommonTests(_T("SQLite"), _T("sqlite.ddr"), SQLITE_DB, NULL, NULL, NULL, _T("SQLITE"));
       TestSQLiteFailedCommit();
+      TestConnectionPool();
    }
    return 0;
 }

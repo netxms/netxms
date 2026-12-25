@@ -175,8 +175,13 @@ static void DBReconnect(DB_HANDLE hConn)
       if (nCount == 0)
       {
          hConn->m_driver->m_mutexReconnect->lock();
-         if ((hConn->m_driver->m_reconnect == 0) && (hConn->m_driver->m_fpEventHandler != nullptr))
-				hConn->m_driver->m_fpEventHandler(DBEVENT_CONNECTION_LOST, NULL, NULL, true, hConn->m_driver->m_context);
+         if (hConn->m_driver->m_reconnect == 0)
+         {
+            // Written once for all connections that are being restored
+            nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_CONNECTION, _T("Connection with database is lost and cannot be restored at first attempt (%ls)"), errorText);
+            if (hConn->m_driver->m_fpEventHandler != nullptr)
+               hConn->m_driver->m_fpEventHandler(DBEVENT_CONNECTION_LOST, NULL, NULL, true, hConn->m_driver->m_context);
+         }
          hConn->m_driver->m_reconnect++;
          hConn->m_driver->m_mutexReconnect->unlock();
       }
@@ -186,8 +191,12 @@ static void DBReconnect(DB_HANDLE hConn)
    {
       hConn->m_driver->m_mutexReconnect->lock();
       hConn->m_driver->m_reconnect--;
-      if ((hConn->m_driver->m_reconnect == 0) && (hConn->m_driver->m_fpEventHandler != nullptr))
-			hConn->m_driver->m_fpEventHandler(DBEVENT_CONNECTION_RESTORED, NULL, NULL, false, hConn->m_driver->m_context);
+      if (hConn->m_driver->m_reconnect == 0)
+      {
+         nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_CONNECTION, _T("Connection with database is restored"));
+         if (hConn->m_driver->m_fpEventHandler != nullptr)
+            hConn->m_driver->m_fpEventHandler(DBEVENT_CONNECTION_RESTORED, NULL, NULL, false, hConn->m_driver->m_context);
+      }
       hConn->m_driver->m_mutexReconnect->unlock();
    }
 }
