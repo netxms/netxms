@@ -229,7 +229,7 @@ static bool HostIsReachable(DiscoveredAddress *address, bool fullCheck)
             DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT secret FROM shared_secrets WHERE zone=? OR zone=-1 ORDER BY zone DESC, id ASC"));
             if (hStmt != nullptr)
             {
-              DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, (proxyNode != nullptr) ? proxyNode->getZoneUIN() : 0);
+              DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, zoneUIN);  // zone of the address, proxy node can be in another zone
 
               DB_RESULT hResult = DBSelectPrepared(hStmt);
               if (hResult != nullptr)
@@ -254,10 +254,9 @@ static bool HostIsReachable(DiscoveredAddress *address, bool fullCheck)
                   break;
                }
 
-               if (((rcc != ERR_AUTH_REQUIRED) || (rcc != ERR_AUTH_FAILED)))
-               {
+               // Try next secret only if this one was rejected by agent
+               if ((rcc != ERR_AUTH_REQUIRED) && (rcc != ERR_AUTH_FAILED))
                   break;
-               }
             }
          }
       }

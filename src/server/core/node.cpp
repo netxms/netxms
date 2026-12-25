@@ -7006,15 +7006,17 @@ bool Node::confPollAgent()
             pAgentConn->setSharedSecret(secrets.get(i));
             if (pAgentConn->connect(g_serverKey, &rcc))
             {
+               lockProperties();
                _tcslcpy(m_agentSecret, secrets.get(i), MAX_SECRET_LENGTH);
-               nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("ConfPoll(%s): checking for NetXMS agent - shared secret changed to system default"), m_name);
+               unlockProperties();
+               hasChanges = true;   // otherwise new secret is saved only if this poll changes something else
+               nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("ConfPoll(%s): checking for NetXMS agent - shared secret changed to one from network credentials"), m_name);
                break;
             }
 
-            if (((rcc != ERR_AUTH_REQUIRED) || (rcc != ERR_AUTH_FAILED)))
-            {
+            // Try next secret only if this one was rejected by agent
+            if ((rcc != ERR_AUTH_REQUIRED) && (rcc != ERR_AUTH_FAILED))
                break;
-            }
          }
       }
    }
