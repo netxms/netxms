@@ -231,18 +231,16 @@ static uint32_t ReadSNMPTableRow(SNMP_Transport *snmp, const SNMP_ObjectId *rowO
       {
          uint32_t oid[MAX_OID_LEN];
          size_t oidLen = c->getSnmpOid().length();
+         size_t suffixLen = (rowOid != nullptr) ? rowOid->length() - baseOidLen : 1;
+         if (oidLen + suffixLen > MAX_OID_LEN)
+            return SNMP_ERR_BAD_OID;
+
          memcpy(oid, c->getSnmpOid().value(), oidLen * sizeof(uint32_t));
          if (rowOid != nullptr)
-         {
-            size_t suffixLen = rowOid->length() - baseOidLen;
             memcpy(&oid[oidLen], rowOid->value() + baseOidLen, suffixLen * sizeof(uint32_t));
-            oidLen += suffixLen;
-         }
          else
-         {
-            oid[oidLen++] = index;
-         }
-         request.bindVariable(new SNMP_Variable(oid, oidLen));
+            oid[oidLen] = index;
+         request.bindVariable(new SNMP_Variable(oid, oidLen + suffixLen));
       }
    }
 

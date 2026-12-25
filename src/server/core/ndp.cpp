@@ -29,6 +29,8 @@ static uint32_t ReadRemoteSlotAndPort(const SNMP_ObjectId& oid, SNMP_Transport *
 {
 	// Read data from appropriate entry in s5EnMsTopNmmEosTable
 	uint32_t eosEntryOID[64];
+	if (oid.length() > sizeof(eosEntryOID) / sizeof(uint32_t))
+		return 0;
 	memcpy(eosEntryOID, oid.value(), oid.length() * sizeof(uint32_t));
 	eosEntryOID[11] = 3;
 	eosEntryOID[12] = 1;

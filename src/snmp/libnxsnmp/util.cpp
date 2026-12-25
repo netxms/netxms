@@ -167,10 +167,15 @@ uint32_t LIBNXSNMP_EXPORTABLE SnmpGetEx(SNMP_Transport *pTransport, const TCHAR 
          result = SNMP_ERR_BAD_OID;
       }
    }
-   else
+   else if (oidLen <= MAX_OID_LEN)
    {
       memcpy(varName, oidBinary, oidLen * sizeof(uint32_t));
       nameLength = oidLen;
+   }
+   else
+   {
+      nameLength = 0;
+      result = SNMP_ERR_BAD_OID;
    }
 
    if (result == SNMP_ERR_SUCCESS)   // Still no errors
@@ -351,6 +356,9 @@ uint32_t LIBNXSNMP_EXPORTABLE SnmpWalk(SNMP_Transport *transport, const uint32_t
    if (transport == nullptr)
       return SNMP_ERR_COMM;
 
+   if (rootOidLen > MAX_OID_LEN)
+      return SNMP_ERR_BAD_OID;
+
    // First OID to request
    uint32_t objectName[MAX_OID_LEN];
    memcpy(objectName, rootOid, rootOidLen * sizeof(uint32_t));
@@ -449,6 +457,14 @@ uint32_t LIBNXSNMP_EXPORTABLE SnmpWalk(SNMP_Transport *transport, const uint32_t
          if ((var->getName().length() < rootOidLen) ||
              memcmp(rootOid, var->getName().value(), rootOidLen * sizeof(uint32_t)))
          {
+            running = false;
+            break;
+         }
+
+         // Name of received object is copied into objectName to be used in next request
+         if (var->getName().length() > MAX_OID_LEN)
+         {
+            result = SNMP_ERR_BAD_RESPONSE;
             running = false;
             break;
          }

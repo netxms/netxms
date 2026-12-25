@@ -16,3 +16,4 @@ And to Edgar Chupit for many useful patches and ideas.
 
 - Dickson Wu (SEAL & CertiK)
 - Zackary Loevseth [LinkedIn](https://linkedin.com/in/zackaryloevseth)
+- Fernando Mata Cano [GitHub](https://github.com/MountainFlayer)

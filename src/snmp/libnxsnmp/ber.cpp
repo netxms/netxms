@@ -202,6 +202,16 @@ bool BER_DecodeContent(uint32_t type, const BYTE *data, size_t length, BYTE *buf
                // Last octet in element
                if (length > 0)
                {
+                  if (oid->length == MAX_OID_LEN)
+                  {
+                     // OID cannot have more than 128 sub-identifiers (RFC 2578 section 3.5)
+                     if (oid->value != oid->internalBuffer)
+                        MemFree(oid->value);
+                     oid->value = oid->internalBuffer;
+                     oid->length = 0;
+                     bResult = false;
+                     break;
+                  }
                   if (oid->length == SNMP_OID_INTERNAL_BUFFER_SIZE)
                   {
                      // Need to allocate memory for OID
@@ -423,8 +433,10 @@ size_t BER_Encode(uint32_t type, const BYTE *data, size_t dataLength, BYTE *buff
    *pbCurrPos++ = (BYTE)type;
    bytes++;
 
-   // Encode content (unsigned integer with high bit set needs one extra byte for leading zero)
-   BYTE *pEncodedData = static_cast<BYTE*>(SNMP_MemAlloc(dataLength + 1));
+   // Encode content (unsigned integer with high bit set needs one extra byte for leading zero,
+   // and each 4 byte OID sub-identifier can take up to 5 bytes)
+   size_t encodedDataSize = dataLength + dataLength / 4 + 1;
+   BYTE *pEncodedData = static_cast<BYTE*>(SNMP_MemAlloc(encodedDataSize));
    size_t nDataBytes = EncodeContent(contentType, data, dataLength, pEncodedData);
 
    // Encode length
@@ -447,7 +459,7 @@ size_t BER_Encode(uint32_t type, const BYTE *data, size_t dataLength, BYTE *buff
       // Check for available buffer size
       if (bufferSize < (uint32_t)nHdrBytes + bytes + 1)
       {
-         SNMP_MemFree(pEncodedData, dataLength + 1);
+         SNMP_MemFree(pEncodedData, encodedDataSize);
          return 0;
       }
 
@@ -469,7 +481,7 @@ size_t BER_Encode(uint32_t type, const BYTE *data, size_t dataLength, BYTE *buff
       bytes = 0;   // Buffer is too small
    }
 
-   SNMP_MemFree(pEncodedData, dataLength + 1);
+   SNMP_MemFree(pEncodedData, encodedDataSize);
    return bytes;
 }
 

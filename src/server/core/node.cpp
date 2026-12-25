@@ -10222,23 +10222,22 @@ static void SetTableCellFromSNMPVariable(Table *table, int column, SNMP_Variable
 }
 
 /**
- * Build OID for SNMP table cell (column OID + row suffix)
+ * Build OID for SNMP table cell (column OID + row suffix) in buffer of MAX_OID_LEN elements.
+ * Returns length of OID or 0 if it does not fit into buffer.
  */
 static size_t BuildSNMPTableCellOID(const DCTableColumn *c, const SNMP_ObjectId *rowOid, size_t baseOidLen, uint32_t index, uint32_t *oid)
 {
    size_t oidLen = c->getSnmpOid().length();
+   size_t suffixLen = (rowOid != nullptr) ? rowOid->length() - baseOidLen : 1;
+   if (oidLen + suffixLen > MAX_OID_LEN)
+      return 0;
+
    memcpy(oid, c->getSnmpOid().value(), oidLen * sizeof(uint32_t));
    if (rowOid != nullptr)
-   {
-      size_t suffixLen = rowOid->length() - baseOidLen;
       memcpy(&oid[oidLen], rowOid->value() + baseOidLen, suffixLen * sizeof(uint32_t));
-      oidLen += suffixLen;
-   }
    else
-   {
-      oid[oidLen++] = index;
-   }
-   return oidLen;
+      oid[oidLen] = index;
+   return oidLen + suffixLen;
 }
 
 /**
@@ -10273,6 +10272,8 @@ static uint32_t ReadSNMPTableRowOneByOne(SNMP_Transport *snmp, const SNMP_Object
 
       uint32_t oid[MAX_OID_LEN];
       size_t oidLen = BuildSNMPTableCellOID(c, rowOid, baseOidLen, index, oid);
+      if (oidLen == 0)
+         return SNMP_ERR_BAD_OID;
 
       SNMP_PDU singleRequest(SNMP_GET_REQUEST, SnmpNewRequestId(), snmp->getSnmpVersion());
       singleRequest.bindVariable(new SNMP_Variable(oid, oidLen));
@@ -10306,6 +10307,8 @@ static uint32_t ReadSNMPTableRow(SNMP_Transport *snmp, const SNMP_ObjectId *rowO
       {
          uint32_t oid[MAX_OID_LEN];
          size_t oidLen = BuildSNMPTableCellOID(c, rowOid, baseOidLen, index, oid);
+         if (oidLen == 0)
+            return SNMP_ERR_BAD_OID;
          request.bindVariable(new SNMP_Variable(oid, oidLen));
       }
    }

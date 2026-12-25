@@ -83,6 +83,8 @@ uint32_t VRRPHandler(SNMP_Variable *var, SNMP_Transport *transport, VrrpInfo *in
 	const SNMP_ObjectId& oid = var->getName();
 
 	// Entries indexed by ifIndex and VRID
+	if (oid.length() != 13)
+		return SNMP_ERR_SUCCESS;
 	uint32_t ifIndex = oid.value()[11];
 	uint32_t vrid = oid.value()[12];
 	int state = var->getValueAsInt();

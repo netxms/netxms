@@ -911,7 +911,14 @@ size_t SNMP_PDU::encode(SNMP_PDUBuffer *outBuffer, SNMP_SecurityContext *securit
    for(int i = 0; i < m_variables.size(); i++)
    {
       SNMP_Variable *var = m_variables.get(i);
-      bufferSize += var->getValueLength() + var->getName().length() * 4 + 16;
+      if ((var->getName().length() > MAX_OID_LEN) ||
+          ((var->getType() == ASN_OBJECT_ID) && (var->getValueLength() > MAX_OID_LEN * sizeof(uint32_t))))
+      {
+         // OID cannot have more than 128 sub-identifiers (RFC 2578 section 3.5)
+         nxlog_debug_tag(LIBNXSNMP_DEBUG_TAG, 5, _T("Cannot encode PDU: object identifier in variable binding %d is too long"), i + 1);
+         return 0;
+      }
+      bufferSize += var->getValueLength() + var->getValueLength() / 4 + var->getName().length() * 5 + 16;
    }
    BYTE *block = static_cast<BYTE*>(SNMP_MemAlloc(bufferSize));
    BYTE *varBinds = static_cast<BYTE*>(SNMP_MemAlloc(bufferSize));

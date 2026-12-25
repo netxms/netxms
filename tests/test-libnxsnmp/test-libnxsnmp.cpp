@@ -239,6 +239,80 @@ static SNMP_Variable *EncodeDecodeVarbind(const SNMP_Variable& v)
 }
 
 /**
+ * Decode varbind with name and value being OIDs with given number of sub-identifiers
+ */
+static bool DecodeVarbindWithLongOid(size_t nameLength, size_t valueLength)
+{
+   // First content byte encodes two sub-identifiers, each of the following bytes encodes one
+   BYTE data[512];
+   size_t pos = 0;
+   for(size_t length : { nameLength, valueLength })
+   {
+      data[pos++] = ASN_OBJECT_ID;
+      data[pos++] = 0x82;
+      data[pos++] = static_cast<BYTE>((length - 1) >> 8);
+      data[pos++] = static_cast<BYTE>((length - 1) & 0xFF);
+      memset(&data[pos], 0x2B, length - 1);
+      pos += length - 1;
+   }
+
+   SNMP_Variable v;
+   return v.decode(data, pos) && (v.getName().length() == nameLength) && (v.getValueLength() == valueLength * sizeof(uint32_t));
+}
+
+/**
+ * Test handling of long OIDs
+ */
+static void TestLongOids()
+{
+   StartTest(_T("SNMP_Variable::decode - limit on OID length"));
+   AssertTrue(DecodeVarbindWithLongOid(MAX_OID_LEN, MAX_OID_LEN));
+   AssertFalse(DecodeVarbindWithLongOid(MAX_OID_LEN + 1, 10));
+   AssertFalse(DecodeVarbindWithLongOid(10, MAX_OID_LEN + 1));
+   AssertFalse(DecodeVarbindWithLongOid(200, 200));
+   EndTest();
+
+   StartTest(_T("SNMP_Variable::encode - OID with large sub-identifiers"));
+   uint32_t oid[MAX_OID_LEN];
+   oid[0] = 1;
+   oid[1] = 3;
+   for(size_t i = 2; i < MAX_OID_LEN; i++)
+      oid[i] = 0xFFFFFFFF;   // Each sub-identifier takes 5 bytes when encoded
+   SNMP_Variable v(oid, MAX_OID_LEN);
+   v.setValueFromObjectId(ASN_OBJECT_ID, SNMP_ObjectId(oid, MAX_OID_LEN));
+   BYTE encoded[2048];
+   size_t bytes = v.encode(encoded, sizeof(encoded));
+   // Name and value are 635 bytes each (type, 3 bytes of length, 631 bytes of content), sequence header is 4 bytes
+   AssertEquals(bytes, static_cast<size_t>(1274));
+   SNMP_Variable decoded;
+   AssertTrue(decoded.decode(encoded + 4, bytes - 4));
+   AssertEquals(decoded.getName().compare(oid, MAX_OID_LEN), OID_EQUAL);
+   AssertEquals(decoded.getValueAsObjectId().compare(oid, MAX_OID_LEN), OID_EQUAL);
+   EndTest();
+
+   StartTest(_T("SNMP_PDU::encode - limit on OID length"));
+   SNMP_SecurityContext securityContext("public");
+   SNMP_PDUBuffer encodedPDU;
+
+   SNMP_PDU request1(SNMP_GET_REQUEST, 1, SNMP_VERSION_2C);
+   request1.bindVariable(new SNMP_Variable(oid, MAX_OID_LEN));
+   AssertTrue(request1.encode(&encodedPDU, &securityContext) > 0);
+
+   SNMP_ObjectId longOid(oid, MAX_OID_LEN);
+   longOid.extend(1);
+   SNMP_PDU request2(SNMP_GET_REQUEST, 2, SNMP_VERSION_2C);
+   request2.bindVariable(new SNMP_Variable(longOid));
+   AssertEquals(request2.encode(&encodedPDU, &securityContext), static_cast<size_t>(0));
+
+   SNMP_PDU request3(SNMP_SET_REQUEST, 3, SNMP_VERSION_2C);
+   auto v3 = new SNMP_Variable(s_oidSysLocation);
+   v3->setValueFromObjectId(ASN_OBJECT_ID, longOid);
+   request3.bindVariable(v3);
+   AssertEquals(request3.encode(&encodedPDU, &securityContext), static_cast<size_t>(0));
+   EndTest();
+}
+
+/**
  * Test SNMP_Variable class
  */
 static void TestVariableClass()
@@ -1894,6 +1968,7 @@ int main(int argc, char *argv[])
    TestOidConversion();
    TestOidClass();
    TestVariableClass();
+   TestLongOids();
    TestDisplayHint();
    TestMIBTree();
    TestSecurityContext();

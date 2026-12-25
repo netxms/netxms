@@ -414,6 +414,8 @@ static uint32_t HandlerWirelessStationList(SNMP_Variable *var, SNMP_Transport *t
    const uint32_t *value = name.value();
 
    uint32_t oid[32];
+   if (nameLen > sizeof(oid) / sizeof(oid[0]))
+      return SNMP_ERR_SUCCESS;
    memcpy(oid, value, nameLen * sizeof(value[0]));
 
    uint32_t ipAddr;

@@ -110,6 +110,8 @@ static uint32_t HandlerPhysicalPorts(SNMP_Variable *var, SNMP_Transport *snmp, S
 
    uint32_t oid[16];
    size_t oidLen = var->getName().length();
+   if (oidLen > sizeof(oid) / sizeof(uint32_t))
+      return SNMP_ERR_SUCCESS;
    memcpy(oid, var->getName().value(), oidLen * sizeof(uint32_t));
    oid[13] = 6;   // rlPhdPortsRow
    request.bindVariable(new SNMP_Variable(oid, oidLen));

@@ -906,7 +906,8 @@ size_t SNMP_Variable::encode(BYTE *pBuffer, size_t bufferSize) const
    size_t bytes, dwWorkBufSize;
    BYTE *pWorkBuf;
 
-   dwWorkBufSize = (UINT32)(m_valueLength + m_name.length() * 4 + 16);
+   // Each OID sub-identifier (in name or in value) can take up to 5 bytes when encoded
+   dwWorkBufSize = m_valueLength + m_valueLength / 4 + m_name.length() * 5 + 16;
    pWorkBuf = static_cast<BYTE*>(SNMP_MemAlloc(dwWorkBufSize));
    bytes = BER_Encode(ASN_OBJECT_ID, (BYTE *)m_name.value(), m_name.length() * sizeof(uint32_t), pWorkBuf, dwWorkBufSize);
    if ((m_type == ASN_FLOAT) || (m_type == ASN_DOUBLE) || (m_type == ASN_INTEGER64) || (m_type == ASN_UINTEGER64))
