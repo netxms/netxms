@@ -334,7 +334,12 @@ DeviceBackupApiStatus OxidizedRegisterDevice(Node *node)
    if (!GetConfiguredGroup(node, &group))
    {
       ReportInvalidGroup(node);
-      return DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED;
+      if (g_oxidizedUseGroupAttribute)
+         return DeviceBackupApiStatus::DEVICE_NOT_SUPPORTED;
+
+      // Invalid $oxidized.group set by script or event processing action does not block registration: attribute
+      // is left unchanged and device is published without group, same as for already registered device
+      group = node->getCustomAttribute(L"$oxidized.group");
    }
 
    WCHAR wmodel[64];
@@ -342,7 +347,7 @@ DeviceBackupApiStatus OxidizedRegisterDevice(Node *node)
    PublishRegistration(node, wmodel, group);
 
    nxlog_debug_tag(DEBUG_TAG, 4, L"OxidizedRegisterDevice(%s [%u]): registered with model %hs, group \"%s\" (driver: %s, vendor: %s)",
-      node->getName(), node->getId(), model.c_str(), group.cstr(), node->getDriverName(), node->getVendor().cstr());
+      node->getName(), node->getId(), model.c_str(), GetPublishedOxidizedGroup(*node).cstr(), node->getDriverName(), node->getVendor().cstr());
    return DeviceBackupApiStatus::SUCCESS;
 }
 
