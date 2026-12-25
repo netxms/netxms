@@ -15,9 +15,11 @@ proxies and gap map #3835; engine cycle, records and derivation #3902; ledger an
 
 **Related documents in the tree:**
 
-- [`src/server/kpidirect/README.md`](../../src/server/kpidirect/README.md) — rules of the open
-  computation provider (per series, per component, measurement basis). Authoritative for
-  provider behaviour; this document describes the engine side of the provider interface.
+- [`KPIDirect_Method_Specification.md`](KPIDirect_Method_Specification.md) — computation method
+  of the open computation provider (per series, per component, measurement basis, diagnostics,
+  test vectors). Authoritative for provider behaviour; this document describes the engine side
+  of the provider interface. A summary for operators is in
+  [`src/server/kpidirect/README.md`](../../src/server/kpidirect/README.md).
 - `tests/test-kpidirect/` — reference implementation of the provider (`kpidirect_ref.py`), test
   vectors and their generator.
 - [`src/server/webapi/openapi.yaml`](../../src/server/webapi/openapi.yaml) — WebAPI reference.
@@ -706,7 +708,8 @@ only and never estimates:
 - proxies are applied pro rata to the day length and mark the component `PROXY`;
 - `NOT_APPLICABLE` gives 0 with quality `MEASURED`, bounds [0, 0] and completeness 1.
 
-The full rules, constants and diagnostics are in the module README. Its two source files
+The full rules, constants and diagnostics are in the method specification
+(`KPIDirect_Method_Specification.md`). The two source files of the method
 (`integrate.cpp`, `compose.cpp`) depend on libnetxms only, so the unit test builds them without
 the server and checks them against the reference implementation's vectors.
 

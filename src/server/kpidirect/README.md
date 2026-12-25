@@ -8,9 +8,11 @@ not fully cover the day is refused and recorded as `MISSING`, with a diagnostic 
 
 Method id `kpidirect`, version `1.0`. Selected with `Facility.provider_id = "kpidirect"`.
 
-The provider is specified by *GreenDC KPIDirect Design v0.1* and verified against the reference
-implementation and test vectors in `tests/test-kpidirect`. The constants below are part of the
-method version: changing any of them is a new version, not a setting.
+The method is specified by
+[`docs/design/KPIDirect_Method_Specification.md`](../../../docs/design/KPIDirect_Method_Specification.md)
+and verified against the reference implementation and test vectors in `tests/test-kpidirect`. The
+constants below are part of the method version: changing any of them is a new version, not a
+setting.
 
 | Constant | Value |
 |---|---|

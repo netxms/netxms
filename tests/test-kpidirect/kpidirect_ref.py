@@ -2,13 +2,13 @@
 """
 Reference implementation of the kpidirect provider (Green DC direct KPI computation), method version 1.0.
 
-Normative companion of GreenDC_KPIDirect_Design_v0.1.md. The C++ module is verified against the
+Normative companion of docs/design/KPIDirect_Method_Specification.md. The C++ module is verified against the
 test vectors produced from this file (kpidirect_vectors.json), not against the prose of the
 document. Where the two disagree, the disagreement is a defect in one of them and is resolved
 by changing the document first.
 
 Pure functions only; no NetXMS dependencies. Times are UTC seconds, values in the DCI's declared
-unit, outputs in canonical units (kWh, m3). Section references (§) are to the design document.
+unit, outputs in canonical units (kWh, m3). Section references (§) are to that document.
 """
 
 import math
@@ -71,7 +71,7 @@ def classify(unit, delta_mode, slot, origin='POLLED'):
 
 
 # --------------------------------------------------------------------------------------------
-# Diagnostics (§4.2 A-3, §10.1)
+# Diagnostics (§10.1)
 # --------------------------------------------------------------------------------------------
 
 def dg(code, component=-1, dci=0, frm=0, to=0, detail=None):
