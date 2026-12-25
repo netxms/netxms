@@ -47,7 +47,9 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
+import org.netxms.client.kpi.KpiCarbon;
 import org.netxms.client.kpi.KpiComponentTotal;
+import org.netxms.client.kpi.KpiEmissionFactorPeriod;
 import org.netxms.client.kpi.KpiRatingClass;
 import org.netxms.client.kpi.KpiSnapshotInfo;
 import org.netxms.client.kpi.KpiValue;
@@ -244,6 +246,22 @@ public class KpiSnapshotComparisonDialog extends Dialog
       rows.add(new Row(groupKpi, i18n.tr("PUE class"), formatClass(snapshotWindow, (w) -> w.getPueClass()), formatClass(liveWindow, (w) -> w.getPueClass())));
       rows.add(new Row(groupKpi, i18n.tr("WUE class"), formatClass(snapshotWindow, (w) -> w.getWueClass()), formatClass(liveWindow, (w) -> w.getWueClass())));
 
+      KpiCarbon snapshotCarbon = snapshotWindow.getCarbon();
+      KpiCarbon liveCarbon = liveWindow.getCarbon();
+      String groupCarbon = i18n.tr("Carbon emissions");
+      rows.add(createValueRow(groupCarbon, "CUE", getCarbonValue(snapshotCarbon, (c) -> c.getCue()), getCarbonValue(liveCarbon, (c) -> c.getCue()), 3));
+      rows.add(createValueRow(groupCarbon, i18n.tr("Emissions (kgCO2eq)"), getCarbonValue(snapshotCarbon, (c) -> c.getEmissions()), getCarbonValue(liveCarbon, (c) -> c.getEmissions()), 3));
+      rows.add(createValueRow(groupCarbon, i18n.tr("Grid emissions (kgCO2eq)"), getCarbonValue(snapshotCarbon, (c) -> c.getGridEmissions()),
+            getCarbonValue(liveCarbon, (c) -> c.getGridEmissions()), 3));
+      rows.add(createValueRow(groupCarbon, i18n.tr("Back-up generator emissions (kgCO2eq)"), getCarbonValue(snapshotCarbon, (c) -> c.getGeneratorEmissions()),
+            getCarbonValue(liveCarbon, (c) -> c.getGeneratorEmissions()), 3));
+      rows.add(createValueRow(groupCarbon, i18n.tr("Grid energy (kWh)"), getCarbonValue(snapshotCarbon, (c) -> c.getGridEnergy()), getCarbonValue(liveCarbon, (c) -> c.getGridEnergy()), 3));
+      rows.add(createValueRow(groupCarbon, i18n.tr("Back-up generator energy (kWh)"), getCarbonValue(snapshotCarbon, (c) -> c.getGeneratorEnergy()),
+            getCarbonValue(liveCarbon, (c) -> c.getGeneratorEnergy()), 3));
+      rows.add(new Row(groupCarbon, i18n.tr("Grid emission factor (gCO2eq/kWh)"), formatFactors(snapshotCarbon, (c) -> c.getGridFactors()), formatFactors(liveCarbon, (c) -> c.getGridFactors())));
+      rows.add(new Row(groupCarbon, i18n.tr("Back-up generator emission factor (gCO2eq/kWh)"), formatFactors(snapshotCarbon, (c) -> c.getGeneratorFactors()),
+            formatFactors(liveCarbon, (c) -> c.getGeneratorFactors())));
+
       String groupQuantity = i18n.tr("Regulatory quantity");
       for(String name : mergeKeys(new String[0], snapshotWindow.getQuantities(), liveWindow.getQuantities()))
          rows.add(createValueRow(groupQuantity, name, get(snapshotWindow.getQuantities(), name), get(liveWindow.getQuantities(), name), 3));
@@ -299,6 +317,22 @@ public class KpiSnapshotComparisonDialog extends Dialog
       }
       keys.addAll(others);
       return keys;
+   }
+
+   /**
+    * Get value from carbon emissions that may be absent (snapshot frozen by server that did not derive them).
+    */
+   private static KpiValue getCarbonValue(KpiCarbon carbon, Function<KpiCarbon, KpiValue> getter)
+   {
+      return (carbon != null) ? getter.apply(carbon) : null;
+   }
+
+   /**
+    * Format emission factors of carbon emissions that may be absent.
+    */
+   private static String formatFactors(KpiCarbon carbon, Function<KpiCarbon, List<KpiEmissionFactorPeriod>> getter)
+   {
+      return (carbon != null) ? KpiDisplay.formatEmissionFactors(getter.apply(carbon)) : "";
    }
 
    /**

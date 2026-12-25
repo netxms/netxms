@@ -1032,7 +1032,7 @@ static void RecomputeDays(ServerConsole *console, const wchar_t *args)
  */
 static void ShowDerivedValue(ServerConsole *console, const wchar_t *name, const KpiValue& value)
 {
-   static const wchar_t *reasons[] = { L"", L"undefined: missing input", L"undefined: zero denominator", L"not defined by the set" };
+   static const wchar_t *reasons[] = { L"", L"undefined: missing input", L"undefined: zero denominator", L"not defined by the set", L"undefined: emission factor not declared" };
    wchar_t buffer[32], lower[32], upper[32];
    if (value.undefined != Undefined::NONE)
       ConsolePrintf(console, L"   %-12s %s\n", name, reasons[static_cast<int>(value.undefined)]);
@@ -1052,6 +1052,16 @@ static void ShowRatingClass(ServerConsole *console, const wchar_t *name, const R
       ConsolePrintf(console, L"   %-12s %c (%c .. %c), margin to nearest threshold %s\n", name, ratingClass.value, ratingClass.low, ratingClass.high, FormatNumber(ratingClass.margin, buffer));
    else
       ConsolePrintf(console, L"   %-12s undefined\n", name);
+}
+
+/**
+ * Show emission factors applied to days of a window
+ */
+static void ShowEmissionFactors(ServerConsole *console, const wchar_t *name, const std::vector<EmissionFactorPeriod>& periods)
+{
+   wchar_t buffer[32];
+   for(const EmissionFactorPeriod& p : periods)
+      ConsolePrintf(console, L"   %s %s gCO2eq/kWh on days %d..%d\n", name, FormatNumber(p.factor, buffer), p.dayFrom, p.dayTo);
 }
 
 /**
@@ -1131,6 +1141,21 @@ static void DeriveWindow(ServerConsole *console, const wchar_t *args)
    {
       ConsoleWrite(console, L"\nRating classes are given only for a calendar year or 12 months ending on the last day\n");
    }
+
+   const CarbonWindow& carbon = window.carbon;
+   ConsoleWrite(console, L"\nCarbon emissions by method " KPI_CARBON_METHOD_ID L" version " KPI_CARBON_METHOD_VERSION L" (energy in kWh, emissions in kgCO2eq, CUE in kgCO2eq/kWh):\n");
+   ShowDerivedValue(console, L"E_GRID", carbon.gridEnergy);
+   ShowDerivedValue(console, L"E_BG", carbon.generatorEnergy);
+   ShowDerivedValue(console, L"CO2_GRID", carbon.gridEmissions);
+   ShowDerivedValue(console, L"CO2_BG", carbon.generatorEmissions);
+   ShowDerivedValue(console, L"CO2_DC", carbon.emissions);
+   ShowDerivedValue(console, L"CUE", carbon.cue);
+   ShowEmissionFactors(console, L"Grid emission factor", carbon.gridFactors);
+   ShowEmissionFactors(console, L"Generator emission factor", carbon.generatorFactors);
+   if (carbon.factorBasis[0] != 0)
+      ConsolePrintf(console, L"   Basis of emission factors: %s\n", carbon.factorBasis);
+   if (carbon.negativeGridEnergy)
+      ConsoleWrite(console, L"\nWARNING: Generation on site and heat upgrade exceed gross energy supply on at least one day\n");
    ConsoleWrite(console, L"\n");
 }
 

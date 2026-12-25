@@ -124,8 +124,9 @@ tags:
       assessment bundles and keys trusted for their signatures. Available only when the ASSESS module is loaded.
   - name: Energy KPI
     description: >-
-      Energy KPI engine of facilities (EED data points PUE, WUE, ERF, REF, LEEF): catalog, engine state, daily records,
-      derived windows, gap map, configuration, energy attribute ledger and annual snapshots. Facility-local days are
+      Energy KPI engine of facilities (EED data points PUE, WUE, ERF, REF, LEEF, and carbon usage effectiveness):
+      catalog, engine state, daily records, derived windows, gap map, configuration, energy attribute ledger and
+      annual snapshots. Facility-local days are
       strings in form YYYY-MM-DD. Reads need read access to the facility, changes need the manageKpi right.
 paths:
   /:
@@ -24964,7 +24965,7 @@ components:
                 type: string
               format:
                 type: string
-                enum: [TEXT, NUTS3, ENTRY_INTO_OPERATION, CERTIFICATION, YES_NO, ENUM]
+                enum: [TEXT, NUTS3, ENTRY_INTO_OPERATION, CERTIFICATION, YES_NO, ENUM, EMISSION_FACTOR]
               values:
                 type: array
                 nullable: true
@@ -25125,7 +25126,10 @@ components:
         undefined:
           type: string
           nullable: true
-          enum: [MISSING_INPUT, ZERO_DENOMINATOR, NOT_IN_SET]
+          enum: [MISSING_INPUT, ZERO_DENOMINATOR, NOT_IN_SET, FACTOR_NOT_DECLARED]
+          description: >-
+            Reason for value being undefined. FACTOR_NOT_DECLARED is given only for carbon emissions: emission factor
+            is not declared for a day with energy from the source.
         lower:
           type: number
           nullable: true
@@ -25290,6 +25294,67 @@ components:
           type: array
           items:
             type: integer
+        carbon:
+          $ref: '#/components/schemas/KpiCarbon'
+    KpiCarbon:
+      type: object
+      description: >-
+        Carbon emissions and carbon usage effectiveness (CUE, ISO/IEC 30134-8) of the window, location-based, derived
+        with emission factors declared for the facility (declarations gridEmissionFactor and generatorEmissionFactor,
+        in gCO2eq/kWh). Emissions of each day are grid energy (EDC_GROSS - EDC_BG - RES_OS - HU) multiplied by grid
+        emission factor in force on that day plus back-up generator energy (EDC_BG) multiplied by generator emission
+        factor; CUE is total emissions divided by IT energy. Energy generated on site from renewable sources has no
+        emissions and reused energy gives no credit. Energy is in kWh, emissions in kgCO2eq, CUE in kgCO2eq/kWh.
+        Not part of regulatory definition set.
+      properties:
+        methodId:
+          type: string
+          description: ID of carbon derivation method
+          example: CUE-LB
+        methodVersion:
+          type: string
+        cue:
+          $ref: '#/components/schemas/KpiValue'
+        emissions:
+          $ref: '#/components/schemas/KpiValue'
+        gridEmissions:
+          $ref: '#/components/schemas/KpiValue'
+        generatorEmissions:
+          $ref: '#/components/schemas/KpiValue'
+        gridEnergy:
+          $ref: '#/components/schemas/KpiValue'
+        generatorEnergy:
+          $ref: '#/components/schemas/KpiValue'
+        gridFactors:
+          type: array
+          description: Grid emission factors applied within the window, ordered by day
+          items:
+            $ref: '#/components/schemas/KpiEmissionFactorPeriod'
+        generatorFactors:
+          type: array
+          description: Back-up generator emission factors applied within the window, ordered by day
+          items:
+            $ref: '#/components/schemas/KpiEmissionFactorPeriod'
+        factorBasis:
+          type: string
+          nullable: true
+          description: Declared source and basis of emission factors in force on the last day of the window (declaration emissionFactorBasis)
+        negativeGridEnergy:
+          type: boolean
+          description: Set if generation on site and heat upgrade exceed gross energy supply on at least one day of the window
+    KpiEmissionFactorPeriod:
+      type: object
+      description: Emission factor applied to days of a window (one declaration in force on those days)
+      properties:
+        dayFrom:
+          type: string
+          format: date
+        dayTo:
+          type: string
+          format: date
+        factor:
+          type: number
+          description: Emission factor in gCO2eq/kWh
     KpiLevel:
       type: object
       nullable: true
@@ -25548,6 +25613,10 @@ components:
             $ref: '#/components/schemas/KpiSnapshotStatus'
         missingDeclarations:
           type: array
+          description: >-
+            Keys of declarations with no value in force on the last day of the window. Emission factors
+            (gridEmissionFactor, generatorEmissionFactor, emissionFactorBasis) are not listed: they are needed only for
+            carbon emissions, and missing one is reported by the carbon part of derived window.
           items:
             type: string
     KpiDeclaration:

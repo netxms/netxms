@@ -250,7 +250,8 @@ static void CreateAIToolList()
       "state of the KPI engine (selected computation provider, reason the facility is not processed, last computed and settled days, "
       "annual snapshot state of each reporting year) and the window derived from stored daily records and the energy attribute ledger - "
       "component totals with quality and completeness, regulatory quantities, KPIs with bounds or the reason they are undefined, "
-      "indicative PUE/WUE rating classes, IT energy measurement basis and ledger contributions. "
+      "indicative PUE/WUE rating classes, IT energy measurement basis, ledger contributions, and carbon emissions with "
+      "carbon usage effectiveness (CUE) derived with emission factors declared for the facility. "
       "Days before entry of the facility into operation are left out. Use get-kpi-gap-map to find out why data is missing.",
       {
          { "object", "mandatory name or ID of a facility" },

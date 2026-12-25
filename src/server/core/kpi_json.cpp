@@ -344,7 +344,7 @@ json_t *LedgerContributionsToJson(const std::vector<LedgerContribution>& contrib
  */
 static json_t *KpiValueToJson(const KpiValue& v)
 {
-   static const char *reasons[] = { "", "MISSING_INPUT", "ZERO_DENOMINATOR", "NOT_IN_SET" };
+   static const char *reasons[] = { "", "MISSING_INPUT", "ZERO_DENOMINATOR", "NOT_IN_SET", "FACTOR_NOT_DECLARED" };
    bool defined = (v.undefined == Undefined::NONE);
    json_t *json = json_object();
    json_object_set_new(json, "value", defined ? NumberToJson(v.value) : json_null());
@@ -380,6 +380,44 @@ static json_t *EitBasisToJson(const EitBasis& basis)
    for(int i = 0; i < 4; i++)
       json_array_append_new(shares, NumberToJson(basis.share[i]));
    json_object_set_new(json, "shares", shares);
+   return json;
+}
+
+/**
+ * Create JSON array from emission factors applied to days of a window
+ */
+static json_t *EmissionFactorPeriodsToJson(const std::vector<EmissionFactorPeriod>& periods)
+{
+   json_t *array = json_array();
+   for(const EmissionFactorPeriod& p : periods)
+   {
+      json_t *json = json_object();
+      json_object_set_new(json, "dayFrom", KpiDayToJson(p.dayFrom));
+      json_object_set_new(json, "dayTo", KpiDayToJson(p.dayTo));
+      json_object_set_new(json, "factor", NumberToJson(p.factor));
+      json_array_append_new(array, json);
+   }
+   return array;
+}
+
+/**
+ * Create JSON document from carbon emissions derived for a window
+ */
+static json_t *CarbonWindowToJson(const CarbonWindow& c)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "methodId", json_string_w(KPI_CARBON_METHOD_ID));
+   json_object_set_new(json, "methodVersion", json_string_w(KPI_CARBON_METHOD_VERSION));
+   json_object_set_new(json, "cue", KpiValueToJson(c.cue));
+   json_object_set_new(json, "emissions", KpiValueToJson(c.emissions));
+   json_object_set_new(json, "gridEmissions", KpiValueToJson(c.gridEmissions));
+   json_object_set_new(json, "generatorEmissions", KpiValueToJson(c.generatorEmissions));
+   json_object_set_new(json, "gridEnergy", KpiValueToJson(c.gridEnergy));
+   json_object_set_new(json, "generatorEnergy", KpiValueToJson(c.generatorEnergy));
+   json_object_set_new(json, "gridFactors", EmissionFactorPeriodsToJson(c.gridFactors));
+   json_object_set_new(json, "generatorFactors", EmissionFactorPeriodsToJson(c.generatorFactors));
+   json_object_set_new(json, "factorBasis", (c.factorBasis[0] != 0) ? json_string_w(c.factorBasis) : json_null());
+   json_object_set_new(json, "negativeGridEnergy", json_boolean(c.negativeGridEnergy));
    return json;
 }
 
@@ -432,6 +470,7 @@ json_t *KpiWindowToJson(const KpiWindow& w)
    for(uint32_t id : w.ledgerEntryIds)
       json_array_append_new(ids, json_integer(id));
    json_object_set_new(json, "ledgerEntryIds", ids);
+   json_object_set_new(json, "carbon", CarbonWindowToJson(w.carbon));
    return json;
 }
 

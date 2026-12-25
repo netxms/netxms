@@ -276,7 +276,7 @@ public class KpiCatalog
       }
 
       /**
-       * @return value format (TEXT, NUTS3, ENTRY_INTO_OPERATION, CERTIFICATION, YES_NO, ENUM)
+       * @return value format (TEXT, NUTS3, ENTRY_INTO_OPERATION, CERTIFICATION, YES_NO, ENUM, EMISSION_FACTOR)
        */
       public String getFormat()
       {

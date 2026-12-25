@@ -117,6 +117,19 @@ void TestKpiFacilityDeclarations()
    for(const wchar_t *value : { L"ANNUAL", L"MONTHLY", L"DAILY", L"HOURLY" })
       AssertTrue(IsAccepted(*facility, L"goGranularity", value));
    AssertFalse(IsAccepted(*facility, L"goGranularity", L"WEEKLY"));
+   for(const wchar_t *key : { L"gridEmissionFactor", L"generatorEmissionFactor" })
+   {
+      AssertTrue(IsAccepted(*facility, key, L"0"));
+      AssertTrue(IsAccepted(*facility, key, L"92.5"));
+      AssertTrue(IsAccepted(*facility, key, L" 5000 "));   // trimmed
+      AssertFalse(IsAccepted(*facility, key, L"5000.1"));
+      AssertFalse(IsAccepted(*facility, key, L"-1"));
+      AssertFalse(IsAccepted(*facility, key, L"92,5"));
+      AssertFalse(IsAccepted(*facility, key, L"1e3"));
+      AssertFalse(IsAccepted(*facility, key, L"92 g"));
+      AssertTrue(Declaration(*facility, key, 19990101).equals(L"5000"));
+   }
+   AssertTrue(IsAccepted(*facility, L"emissionFactorBasis", L"National inventory report 2026, location-based"));
 
    // Day must be a calendar date
    AssertEquals(SetFacilityDeclaration(*facility, L"dcType", 0, L"x", nullptr), RCC_INVALID_ARGUMENT);
@@ -127,7 +140,7 @@ void TestKpiFacilityDeclarations()
 
    size_t keyCount;
    const wchar_t * const *keys = GetFacilityDeclarationKeys(&keyCount);
-   AssertEquals(static_cast<int>(keyCount), 11);
+   AssertEquals(static_cast<int>(keyCount), 14);
    AssertTrue(Declaration(*facility, L"dcType", 20991231).isEmpty());   // refused declarations stored nothing
    for(size_t i = 0; i < keyCount; i++)
       AssertTrue(Declaration(*otherFacility, keys[i], 20991231).isEmpty());

@@ -30,6 +30,7 @@ import org.netxms.client.constants.PowerDomainType;
 import org.netxms.client.constants.UserAccessRights;
 import org.netxms.client.kpi.KpiComputationResult;
 import org.netxms.client.kpi.KpiEitBasis;
+import org.netxms.client.kpi.KpiEmissionFactorPeriod;
 import org.netxms.client.kpi.KpiEngineStatus;
 import org.netxms.client.kpi.KpiLevel;
 import org.netxms.client.kpi.KpiRatingClass;
@@ -138,6 +139,43 @@ public final class KpiDisplay
    public static String formatTimestamp(Date timestamp)
    {
       return (timestamp != null) ? DateFormatFactory.getDateTimeFormat().format(timestamp) : "";
+   }
+
+   /**
+    * Format emission factors applied within a window: the factor alone if it is the same for all days it is declared
+    * for, otherwise each factor with the days it is applied to.
+    *
+    * @param periods emission factors by period (may be null)
+    * @return formatted factors or empty string if there are none
+    */
+   public static String formatEmissionFactors(List<KpiEmissionFactorPeriod> periods)
+   {
+      if ((periods == null) || periods.isEmpty())
+         return "";
+      if (periods.size() == 1)
+         return formatEmissionFactor(periods.get(0).getFactor());
+      StringBuilder sb = new StringBuilder();
+      for(KpiEmissionFactorPeriod p : periods)
+      {
+         if (sb.length() > 0)
+            sb.append(", ");
+         sb.append(formatEmissionFactor(p.getFactor())).append(" (").append(formatPeriod(p.getDayFrom(), p.getDayTo())).append(")");
+      }
+      return sb.toString();
+   }
+
+   /**
+    * Format emission factor without insignificant zeros.
+    *
+    * @param factor emission factor (may be null)
+    * @return formatted factor or empty string for null
+    */
+   private static String formatEmissionFactor(Double factor)
+   {
+      if (factor == null)
+         return "";
+      String text = String.format("%.6f", factor);
+      return text.replaceAll("0+$", "").replaceAll("[.,]$", "");
    }
 
    /**
@@ -265,6 +303,8 @@ public final class KpiDisplay
             return i18n.tr("Zero denominator");
          case "NOT_IN_SET":
             return i18n.tr("Not in definition set");
+         case "FACTOR_NOT_DECLARED":
+            return i18n.tr("Emission factor not declared");
          default:
             return reason;
       }
@@ -582,6 +622,12 @@ public final class KpiDisplay
             return i18n.tr("Freshwater classification basis");
          case "goGranularity":
             return i18n.tr("Granularity of guarantees of origin");
+         case "gridEmissionFactor":
+            return i18n.tr("Grid emission factor (gCO2eq/kWh)");
+         case "generatorEmissionFactor":
+            return i18n.tr("Back-up generator emission factor (gCO2eq/kWh)");
+         case "emissionFactorBasis":
+            return i18n.tr("Source and basis of emission factors");
          default:
             return key;
       }
@@ -604,6 +650,8 @@ public final class KpiDisplay
             return i18n.tr("YYYY-MM or YYYY-MM-DD, or DESIGN:YYYY for facility that is not in operation yet");
          case "CERTIFICATION":
             return i18n.tr("NONE, SELF:<scheme>, or THIRD_PARTY:<scheme>");
+         case "EMISSION_FACTOR":
+            return i18n.tr("Number from 0 to 5000 with decimal point, in grams of CO2 equivalent per kWh (for example 92.5)");
          default:
             return null;
       }

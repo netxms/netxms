@@ -44,6 +44,7 @@ public class KpiWindow
    private KpiRatingClass wueClass;
    private List<KpiLedgerContribution> ledger;
    private List<Long> ledgerEntryIds;
+   private KpiCarbon carbon;
 
    /**
     * @return facility ID
@@ -179,5 +180,13 @@ public class KpiWindow
    public List<Long> getLedgerEntryIds()
    {
       return ledgerEntryIds;
+   }
+
+   /**
+    * @return carbon emissions and carbon usage effectiveness or null (annual snapshot frozen by server that did not derive them)
+    */
+   public KpiCarbon getCarbon()
+   {
+      return carbon;
    }
 }

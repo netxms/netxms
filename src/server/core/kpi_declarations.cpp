@@ -140,12 +140,56 @@ static bool ValidateGoGranularity(const wchar_t *value)
 }
 
 /**
+ * Parse emission factor (gCO2eq/kWh): decimal number from 0 to KPI_MAX_EMISSION_FACTOR written with digits and
+ * optional decimal point (up to 4 digits before it and up to 6 after it), whatever the locale of the server is.
+ * Returns false if value is not such a number.
+ */
+bool ParseEmissionFactor(const wchar_t *value, double *factor)
+{
+   size_t integerDigits = 0;
+   while((value[integerDigits] >= L'0') && (value[integerDigits] <= L'9'))
+      integerDigits++;
+   if ((integerDigits == 0) || (integerDigits > 4))
+      return false;
+
+   double result = ParseNumber(value, integerDigits);
+   const wchar_t *p = &value[integerDigits];
+   if (*p == L'.')
+   {
+      p++;
+      size_t fractionDigits = wcslen(p);
+      if ((fractionDigits == 0) || (fractionDigits > 6) || !IsDigits(p, fractionDigits))
+         return false;
+      result += ParseNumber(p, fractionDigits) / pow(10.0, static_cast<double>(fractionDigits));
+   }
+   else if (*p != 0)
+   {
+      return false;
+   }
+
+   if (result > KPI_MAX_EMISSION_FACTOR)
+      return false;
+   *factor = result;
+   return true;
+}
+
+/**
+ * Validator: emission factor
+ */
+static bool ValidateEmissionFactor(const wchar_t *value)
+{
+   double factor;
+   return ParseEmissionFactor(value, &factor);
+}
+
+/**
  * Declaration keys. Order is the order of presentation.
  */
 static const wchar_t *s_keys[] =
 {
    L"reportedName", L"operatorName", L"dcType", L"locationNuts3", L"entryIntoOperation", L"certification",
-   L"gridFlexibility", L"wasteHeatReuseReady", L"mixedUseBuilding", L"freshwaterBasis", L"goGranularity"
+   L"gridFlexibility", L"wasteHeatReuseReady", L"mixedUseBuilding", L"freshwaterBasis", L"goGranularity",
+   L"gridEmissionFactor", L"generatorEmissionFactor", L"emissionFactorBasis"
 };
 
 /**
@@ -154,7 +198,18 @@ static const wchar_t *s_keys[] =
 static bool (*s_validators[])(const wchar_t *) =
 {
    ValidateText, ValidateText, ValidateText, ValidateNuts3, ValidateEntryIntoOperation, ValidateCertification,
-   ValidateYesNo, ValidateYesNo, ValidateYesNo, ValidateFreshwaterBasis, ValidateGoGranularity
+   ValidateYesNo, ValidateYesNo, ValidateYesNo, ValidateFreshwaterBasis, ValidateGoGranularity,
+   ValidateEmissionFactor, ValidateEmissionFactor, ValidateText
+};
+
+/**
+ * Declarations expected from every facility (index = index of key). Emission factors are not: they are needed only for
+ * carbon emissions, which are not part of reporting under a regulatory definition set.
+ */
+static const bool s_expected[] =
+{
+   true, true, true, true, true, true, true, true, true, true, true,
+   false, false, false
 };
 
 /**
@@ -162,14 +217,16 @@ static bool (*s_validators[])(const wchar_t *) =
  */
 static const char *s_formats[] =
 {
-   "TEXT", "TEXT", "TEXT", "NUTS3", "ENTRY_INTO_OPERATION", "CERTIFICATION", "YES_NO", "YES_NO", "YES_NO", "ENUM", "ENUM"
+   "TEXT", "TEXT", "TEXT", "NUTS3", "ENTRY_INTO_OPERATION", "CERTIFICATION", "YES_NO", "YES_NO", "YES_NO", "ENUM", "ENUM",
+   "EMISSION_FACTOR", "EMISSION_FACTOR", "TEXT"
 };
 static const char *s_freshwaterBasisValues[] = { "NATIONAL", "REGULATION", nullptr };
 static const char *s_goGranularityValues[] = { "ANNUAL", "MONTHLY", "DAILY", "HOURLY", nullptr };
 static const char *s_yesNoValues[] = { "YES", "NO", nullptr };
 static const char **s_values[] =
 {
-   nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, s_yesNoValues, s_yesNoValues, s_yesNoValues, s_freshwaterBasisValues, s_goGranularityValues
+   nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, s_yesNoValues, s_yesNoValues, s_yesNoValues, s_freshwaterBasisValues, s_goGranularityValues,
+   nullptr, nullptr, nullptr
 };
 
 /**
@@ -207,6 +264,17 @@ const wchar_t * const *GetFacilityDeclarationKeys(size_t *count)
 {
    *count = sizeof(s_keys) / sizeof(s_keys[0]);
    return s_keys;
+}
+
+/**
+ * Check if declaration with given key is expected from every facility, so that it is a gap when there is no value in force
+ */
+bool IsFacilityDeclarationExpected(const wchar_t *key)
+{
+   for(size_t i = 0; i < sizeof(s_keys) / sizeof(s_keys[0]); i++)
+      if (!wcscmp(s_keys[i], key))
+         return s_expected[i];
+   return false;
 }
 
 /**

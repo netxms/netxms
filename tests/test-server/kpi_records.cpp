@@ -223,6 +223,69 @@ void TestKpiDailyRecords()
    AssertTrue(fabs(w.kpis[static_cast<int>(KpiId::PUE)].value - (62.0 - 155.0) / 31.0) < 1e-9);
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, FindDefinitionSet(L"eed-2026"), &w));
 
+   // Carbon emissions need emission factors declared for the facility. Grid energy is EDC_GROSS - EDC_BG - RES_OS - HU:
+   // (22 + 40) - (33 + 60) - (44 + 80) - (55 + 100), which is negative
+   AssertTrue(w.carbon.gridEnergy.undefined == Undefined::NONE);
+   AssertTrue(fabs(w.carbon.gridEnergy.value + 310) < 1e-9);
+   AssertTrue(w.carbon.negativeGridEnergy);
+   AssertTrue(w.carbon.emissions.undefined == Undefined::FACTOR_NOT_DECLARED);
+   AssertTrue(w.carbon.cue.undefined == Undefined::FACTOR_NOT_DECLARED);
+   AssertTrue(w.carbon.gridFactors.empty());
+   AssertEquals(w.carbon.factorBasis, L"");
+   AssertEquals(SetFacilityDeclaration(*facility, L"gridEmissionFactor", 20200101, L"100", nullptr), RCC_SUCCESS);
+   AssertEquals(SetFacilityDeclaration(*facility, L"generatorEmissionFactor", 20260302, L"1000", nullptr), RCC_SUCCESS);
+   AssertEquals(SetFacilityDeclaration(*facility, L"emissionFactorBasis", 20200101, L"national inventory", nullptr), RCC_SUCCESS);
+   AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, nullptr, &w));
+   AssertTrue(w.carbon.gridEmissions.undefined == Undefined::NONE);
+   AssertTrue(fabs(w.carbon.gridEmissions.value + 31) < 1e-9);
+   AssertTrue(w.carbon.generatorEmissions.undefined == Undefined::FACTOR_NOT_DECLARED);   // no generator factor on the first day
+   AssertTrue(w.carbon.cue.undefined == Undefined::FACTOR_NOT_DECLARED);
+   AssertEquals(static_cast<int>(w.carbon.generatorFactors.size()), 1);
+   AssertEquals(w.carbon.generatorFactors[0].dayFrom, 20260302);
+   AssertEquals(SetFacilityDeclaration(*facility, L"generatorEmissionFactor", 20200101, L"1000", nullptr), RCC_SUCCESS);
+   AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, nullptr, &w));
+   AssertTrue(w.carbon.emissions.undefined == Undefined::NONE);
+   AssertTrue(fabs(w.carbon.emissions.value - (93 - 31)) < 1e-9);
+   AssertTrue(w.carbon.cue.undefined == Undefined::NONE);
+   AssertTrue(fabs(w.carbon.cue.value - 2) < 1e-9);
+   AssertEquals(static_cast<int>(w.carbon.gridFactors.size()), 1);
+   AssertEquals(w.carbon.gridFactors[0].dayFrom, 20260301);
+   AssertEquals(w.carbon.gridFactors[0].dayTo, 20260302);
+   AssertEquals(static_cast<int>(w.carbon.generatorFactors.size()), 2);   // one period for each declaration
+   AssertEquals(w.carbon.generatorFactors[0].dayFrom, 20260301);
+   AssertEquals(w.carbon.generatorFactors[0].dayTo, 20260301);
+   AssertEquals(w.carbon.generatorFactors[1].dayFrom, 20260302);
+   AssertEquals(w.carbon.factorBasis, L"national inventory");
+
+   json_t *document = KpiWindowToJson(w);
+   json_t *carbon = json_object_get(document, "carbon");
+   AssertTrue(!strcmp(json_string_value(json_object_get(carbon, "methodId")), "CUE-LB"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(carbon, "methodVersion")), "1"));
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(carbon, "cue"), "value")) - 2) < 1e-9);
+   AssertTrue(json_is_null(json_object_get(json_object_get(carbon, "cue"), "undefined")));
+   AssertTrue(json_is_null(json_object_get(json_object_get(carbon, "cue"), "lower")));   // records have no bounds
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(carbon, "generatorEnergy"), "value")) - 93) < 1e-9);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(carbon, "gridFactors"))), 1);
+   json_t *period = json_array_get(json_object_get(carbon, "gridFactors"), 0);
+   AssertTrue(!strcmp(json_string_value(json_object_get(period, "dayFrom")), "2026-03-01"));
+   AssertTrue(!strcmp(json_string_value(json_object_get(period, "dayTo")), "2026-03-02"));
+   AssertTrue(fabs(json_number_value(json_object_get(period, "factor")) - 100) < 1e-9);
+   AssertTrue(!strcmp(json_string_value(json_object_get(carbon, "factorBasis")), "national inventory"));
+   AssertTrue(json_is_true(json_object_get(carbon, "negativeGridEnergy")));
+   json_decref(document);
+
+   StringBufferConsole console;
+   wchar_t command[256];
+   nx_swprintf(command, 256, L"kpi derive %u 20260301 20260302", id);
+   ProcessConsoleCommand(command, &console);
+   const StringBuffer& output = console.getOutput();
+   AssertTrue(output.contains(L"Carbon emissions by method CUE-LB version 1"));
+   AssertTrue(output.contains(L"Grid emission factor 100 gCO2eq/kWh on days 20260301..20260302"));
+   AssertTrue(output.contains(L"Generator emission factor 1000 gCO2eq/kWh on days 20260302..20260302"));
+   AssertTrue(output.contains(L"Basis of emission factors: national inventory"));
+   AssertTrue(output.contains(L"WARNING: Generation on site and heat upgrade exceed gross energy supply"));
+   AssertFalse(output.contains(L"emission factor not declared"));
+
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260303, nullptr, &w));
    AssertEquals(w.components[static_cast<int>(EnergyComponent::EIT)].daysMissing, 1);
    AssertTrue(w.kpis[static_cast<int>(KpiId::PUE)].undefined == Undefined::MISSING_INPUT);
@@ -252,13 +315,17 @@ void TestKpiDailyRecords()
    {
       // Registered on server start
       DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-      DB_RESULT hResult = DBSelect(hdb, L"SELECT set_id,version,parameters FROM kpi_definition_sets");
+      DB_RESULT hResult = DBSelect(hdb, L"SELECT set_id,version,parameters FROM kpi_definition_sets ORDER BY set_id");
       AssertNotNull(hResult);
-      AssertEquals(DBGetNumRows(hResult), 1);
+      AssertEquals(DBGetNumRows(hResult), 2);
       wchar_t buffer[1024];
-      AssertEquals(DBGetField(hResult, 0, 0, buffer, 1024), L"EED-2026");
-      AssertEquals(DBGetField(hResult, 0, 1, buffer, 1024), FindDefinitionSet(L"EED-2026")->version());
+      AssertEquals(DBGetField(hResult, 0, 0, buffer, 1024), KPI_CARBON_METHOD_ID);
+      AssertEquals(DBGetField(hResult, 0, 1, buffer, 1024), KPI_CARBON_METHOD_VERSION);
       DBGetField(hResult, 0, 2, buffer, 1024);
+      AssertNotNull(wcsstr(buffer, L"\"emissionFactorUnit\":\"gCO2eq/kWh\""));
+      AssertEquals(DBGetField(hResult, 1, 0, buffer, 1024), L"EED-2026");
+      AssertEquals(DBGetField(hResult, 1, 1, buffer, 1024), FindDefinitionSet(L"EED-2026")->version());
+      DBGetField(hResult, 1, 2, buffer, 1024);
       AssertNotNull(wcsstr(buffer, L"\"minimumEitBasis\":2"));
       DBFreeResult(hResult);
       DBConnectionPoolReleaseConnection(hdb);

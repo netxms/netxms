@@ -648,13 +648,15 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
    }
    json_object_set_new(root, "snapshots", snapshots);
 
-   // Declarations with no value in force on the last day of the window (DECLARATION_MISSING)
+   // Declarations expected from every facility with no value in force on the last day of the window (DECLARATION_MISSING)
    json_t *missing = json_array();
    json_object_set_new(root, "missingDeclarations", missing);
    size_t keyCount;
    const wchar_t * const *keys = GetFacilityDeclarationKeys(&keyCount);
    for(size_t i = 0; i < keyCount; i++)
    {
+      if (!IsFacilityDeclarationExpected(keys[i]))
+         continue;
       MutableString value;
       if (!GetFacilityDeclaration(facility, keys[i], lastDay, &value))
       {

@@ -209,52 +209,67 @@ json_t *DefinitionSetParametersToJson(const DefinitionSetParameters& p)
 }
 
 /**
- * Record definition sets compiled into the server in the registry (kpi_definition_sets), so that results stay
- * attributable to the set and version they were derived with. Registry rows are never updated or deleted.
+ * Record set of definitions with given ID and version in the registry (kpi_definition_sets) if it is not there yet.
+ * Registry rows are never updated or deleted. Reference to parameters is taken over.
+ */
+static void RegisterDefinitions(DB_HANDLE hdb, const wchar_t *id, const wchar_t *version, const wchar_t *displayName, json_t *parameters)
+{
+   bool registered = true;   // nothing is written if registry cannot be read
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT set_id FROM kpi_definition_sets WHERE set_id=? AND version=?");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, id, DB_BIND_STATIC);
+      DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, version, DB_BIND_STATIC);
+      DB_RESULT hResult = DBSelectPrepared(hStmt);
+      if (hResult != nullptr)
+      {
+         registered = (DBGetNumRows(hResult) > 0);
+         DBFreeResult(hResult);
+      }
+      DBFreeStatement(hStmt);
+   }
+   if (registered)
+   {
+      json_decref(parameters);
+      return;
+   }
+
+   bool success = false;
+   hStmt = DBPrepare(hdb, L"INSERT INTO kpi_definition_sets (set_id,version,display_name,parameters,registered_at) VALUES (?,?,?,?,?)");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, id, DB_BIND_STATIC);
+      DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, version, DB_BIND_STATIC);
+      DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, displayName, DB_BIND_STATIC);
+      DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, parameters, DB_BIND_TRANSIENT);
+      DBBind(hStmt, 5, DB_SQLTYPE_BIGINT, static_cast<int64_t>(time(nullptr)));
+      success = DBExecute(hStmt);
+      DBFreeStatement(hStmt);
+   }
+   json_decref(parameters);
+
+   if (success)
+      nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"Definition set %s version %s registered", id, version);
+   else
+      nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, L"Cannot register definition set %s version %s", id, version);
+}
+
+/**
+ * Record definition sets and carbon derivation method compiled into the server in the registry, so that results
+ * stay attributable to the definitions and version they were derived with
  */
 void RegisterDefinitionSets()
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    for(const RegulatoryDefinitionSet *set : s_definitionSets)
-   {
-      bool registered = true;   // nothing is written if registry cannot be read
-      DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT set_id FROM kpi_definition_sets WHERE set_id=? AND version=?");
-      if (hStmt != nullptr)
-      {
-         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, set->id(), DB_BIND_STATIC);
-         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, set->version(), DB_BIND_STATIC);
-         DB_RESULT hResult = DBSelectPrepared(hStmt);
-         if (hResult != nullptr)
-         {
-            registered = (DBGetNumRows(hResult) > 0);
-            DBFreeResult(hResult);
-         }
-         DBFreeStatement(hStmt);
-      }
-      if (registered)
-         continue;
+      RegisterDefinitions(hdb, set->id(), set->version(), set->displayName(), DefinitionSetParametersToJson(set->parameters()));
 
-      json_t *parameters = DefinitionSetParametersToJson(set->parameters());
-
-      bool success = false;
-      hStmt = DBPrepare(hdb, L"INSERT INTO kpi_definition_sets (set_id,version,display_name,parameters,registered_at) VALUES (?,?,?,?,?)");
-      if (hStmt != nullptr)
-      {
-         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, set->id(), DB_BIND_STATIC);
-         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, set->version(), DB_BIND_STATIC);
-         DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, set->displayName(), DB_BIND_STATIC);
-         DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, parameters, DB_BIND_TRANSIENT);
-         DBBind(hStmt, 5, DB_SQLTYPE_BIGINT, static_cast<int64_t>(time(nullptr)));
-         success = DBExecute(hStmt);
-         DBFreeStatement(hStmt);
-      }
-      json_decref(parameters);
-
-      if (success)
-         nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"Definition set %s version %s registered", set->id(), set->version());
-      else
-         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, L"Cannot register definition set %s version %s", set->id(), set->version());
-   }
+   json_t *parameters = json_object();
+   json_object_set_new(parameters, "emissionFactorUnit", json_string("gCO2eq/kWh"));
+   json_object_set_new(parameters, "onSiteRenewableEmissionFactor", json_integer(0));
+   json_object_set_new(parameters, "heatUpgradeEnergyDeducted", json_true());
+   RegisterDefinitions(hdb, KPI_CARBON_METHOD_ID, KPI_CARBON_METHOD_VERSION,
+      L"Carbon usage effectiveness (ISO/IEC 30134-8), location-based with declared emission factors", parameters);
    DBConnectionPoolReleaseConnection(hdb);
 }
 

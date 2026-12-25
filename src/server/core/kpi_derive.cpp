@@ -133,7 +133,7 @@ static void DeriveClass(const RegulatoryDefinitionSet& set, KpiId kpi, const Kpi
  * Derive KPI for window of days (YYYYMMDD, inclusive) from daily records, which should be given for that window
  * (records of other days are ignored). Day without a record counts as day with all components missing.
  * Numerator and denominator of each KPI are totals over the whole window, so KPI is undefined for window with
- * a missing day in any component it needs.
+ * a missing day in any component it needs. Carbon emissions are not derived (see DeriveCarbonWindow).
  */
 void DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int32_t dayFrom, int32_t dayTo,
       const RegulatoryDefinitionSet& set, const LedgerTotals& ledger, KpiWindow *out)
@@ -145,6 +145,7 @@ void DeriveKpiWindowFromRecords(const std::vector<KpiDailyRecord>& records, int3
    wcslcpy(out->setVersion, set.version(), 32);
    out->ledger.clear();
    out->ledgerEntryIds.clear();
+   out->carbon = CarbonWindow();
 
    int32_t firstDay, lastDay;
    int32_t daysTotal = (GetKpiDayNumber(dayFrom, &firstDay) && GetKpiDayNumber(dayTo, &lastDay) && (firstDay <= lastDay)) ? lastDay - firstDay + 1 : 0;
@@ -263,7 +264,7 @@ bool GetKpiWindowStart(const Facility& facility, int32_t dayFrom, int32_t dayTo,
 /**
  * Derive KPI of facility for window of facility-local days (YYYYMMDD, inclusive) from stored daily records under
  * given definition set (set in force for the year of the last day if not given) and current entries of energy
- * attribute ledger. Days before entry of the facility into operation are outside the window. Computation providers are not called and nothing is stored.
+ * attribute ledger, and carbon emissions with emission factors declared for the facility. Days before entry of the facility into operation are outside the window. Computation providers are not called and nothing is stored.
  * Returns false if window is not valid, lies before entry into operation, facility is in design on the last day,
  * or on database failure.
  */
@@ -295,7 +296,12 @@ bool DeriveKpiWindow(const Facility& facility, int32_t dayFrom, int32_t dayTo, c
    if (!ReadKpiLedgerContributions(facility.getId(), dayFrom, dayTo, *set, &ledger, &contributions))
       return false;
 
+   std::vector<FacilityDeclaration> declarations;
+   if (!LoadFacilityDeclarations(facility.getId(), &declarations))
+      return false;
+
    DeriveKpiWindowFromRecords(records, dayFrom, dayTo, *set, ledger, out);
+   DeriveCarbonWindow(records, dayFrom, dayTo, declarations, &out->carbon);
    out->facilityId = facility.getId();
    for(const LedgerContribution& c : contributions)
       if ((c.windowVolume > 0) && (std::find(out->ledgerEntryIds.begin(), out->ledgerEntryIds.end(), c.entry.id) == out->ledgerEntryIds.end()))

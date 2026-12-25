@@ -37,7 +37,7 @@ public class KpiValue
    }
 
    /**
-    * @return reason for being undefined (MISSING_INPUT, ZERO_DENOMINATOR, NOT_IN_SET) or null
+    * @return reason for being undefined (MISSING_INPUT, ZERO_DENOMINATOR, NOT_IN_SET, FACTOR_NOT_DECLARED) or null
     */
    public String getUndefined()
    {

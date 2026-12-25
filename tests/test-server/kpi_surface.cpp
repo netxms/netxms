@@ -159,10 +159,17 @@ void TestKpiCatalog()
    size_t keyCount;
    GetFacilityDeclarationKeys(&keyCount);
    AssertEquals(json_array_size(keys), keyCount);
-   json_t *key = json_array_get(keys, json_array_size(keys) - 1);
+   json_t *key = json_array_get(keys, 10);
    AssertEquals(json_string_value(json_object_get(key, "key")), "goGranularity");
    AssertEquals(json_string_value(json_object_get(key, "format")), "ENUM");
    AssertEquals(json_array_size(json_object_get(key, "values")), static_cast<size_t>(4));
+   key = json_array_get(keys, 11);
+   AssertEquals(json_string_value(json_object_get(key, "key")), "gridEmissionFactor");
+   AssertEquals(json_string_value(json_object_get(key, "format")), "EMISSION_FACTOR");
+   AssertTrue(json_is_null(json_object_get(key, "values")));
+   key = json_array_get(keys, json_array_size(keys) - 1);
+   AssertEquals(json_string_value(json_object_get(key, "key")), "emissionFactorBasis");
+   AssertEquals(json_string_value(json_object_get(key, "format")), "TEXT");
 
    json_decref(catalog);
 

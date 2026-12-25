@@ -89,6 +89,7 @@ Set a record for every slot with `set-kpi-metering-profile`, in one call.
 ### 6. Declarations and proxies
 
 - Declarations are regulatory facts about the facility. Keys and formats come from `get-kpi-configuration`. Ask the user for each missing value; never invent one. "Entry into operation" keeps earlier days out of computation and reporting.
+- Carbon usage effectiveness (CUE, the `carbon` part of `get-facility-kpi`) is not an EED indicator and needs emission factors as declarations: `gridEmissionFactor` and, for a facility with back-up generator energy, `generatorEmissionFactor` (per kWh of electrical output), both in gCO2eq/kWh, and `emissionFactorBasis` naming their source. A factor applies from its day until the next declaration, so a new annual grid factor is declared from January 1 of its year. The factors are the operator's figures (national inventory, supplier, generator data sheet): do not take them from a carbon intensity DCI or from general knowledge. Without a factor CUE is undefined with reason `FACTOR_NOT_DECLARED`; the gap map does not list emission factors among missing declarations.
 - A proxy is a constant daily quantity for a flow no meter sees (`ADD`), or for a flow a meter sees that is not the data centre's (`DEDUCT`). Quantity and justification are the user's; record the justification in their words. Proxies are never edited or deleted, only superseded or ended.
 
 ### 7. Verify, then enable

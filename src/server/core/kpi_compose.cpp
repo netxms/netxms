@@ -22,6 +22,7 @@
 
 #include "nxcore.h"
 #include <cmath>
+#include <algorithm>
 
 /**
  * Create undefined value
@@ -216,4 +217,217 @@ void ComposeEed2026(const DefinitionSetParameters& parameters, const ComponentTo
 
    #undef Q
    #undef RAW
+}
+
+/**
+ * Number of components carbon derivation reads: EIT, EDC_GROSS, EDC_BG, RES_OS, and HU (numeric values 0 to 4)
+ */
+#define CARBON_COMPONENT_COUNT 5
+
+/**
+ * Components of one day as read by carbon derivation (index = EnergyComponent). Component without a value on that
+ * day is a missing input.
+ */
+struct CarbonDay
+{
+   KpiValue components[CARBON_COMPONENT_COUNT];
+};
+
+/**
+ * Check if energy is not zero, or can be not zero within its bounds
+ */
+static inline bool IsEnergyPresent(const KpiValue& energy)
+{
+   return (energy.value != 0) || (energy.bounded && ((energy.lower != 0) || (energy.upper != 0)));
+}
+
+/**
+ * Emissions (kgCO2eq) for given energy (kWh) with given emission factor (gCO2eq/kWh). Factor is taken as exact.
+ */
+static KpiValue Emissions(const KpiValue& energy, double factor)
+{
+   KpiValue v = energy;
+   v.value *= factor / 1000;
+   v.lower *= factor / 1000;
+   v.upper *= factor / 1000;
+   return v;
+}
+
+/**
+ * Emission factors declared under one key, stepped through days of a window in ascending order
+ */
+class EmissionFactorCursor
+{
+private:
+   std::vector<std::pair<int32_t, double>> m_factors;   // day the declaration is effective from, factor (NaN if value cannot be read)
+   size_t m_next;
+   double m_current;
+   std::vector<EmissionFactorPeriod> *m_periods;
+
+public:
+   EmissionFactorCursor(const std::vector<FacilityDeclaration>& declarations, const wchar_t *key, std::vector<EmissionFactorPeriod> *periods)
+   {
+      for(const FacilityDeclaration& d : declarations)
+      {
+         if (wcscmp(d.key, key))
+            continue;
+         double factor;
+         m_factors.push_back(std::pair<int32_t, double>(d.effectiveFrom, ParseEmissionFactor(d.value, &factor) ? factor : NAN));
+      }
+      std::sort(m_factors.begin(), m_factors.end(),
+         [] (const std::pair<int32_t, double>& a, const std::pair<int32_t, double>& b) { return a.first < b.first; });
+      m_next = 0;
+      m_current = NAN;
+      m_periods = periods;
+      m_periods->clear();
+   }
+
+   /**
+    * Get factor in force on given day (NaN if there is none) and record the day in periods of applied factors
+    */
+   double advance(int32_t day)
+   {
+      bool changed = false;
+      while((m_next < m_factors.size()) && (m_factors[m_next].first <= day))
+      {
+         m_current = m_factors[m_next++].second;
+         changed = true;
+      }
+      if (!std::isnan(m_current))
+      {
+         if (changed)
+         {
+            EmissionFactorPeriod period;
+            period.dayFrom = day;
+            period.dayTo = day;
+            period.factor = m_current;
+            m_periods->push_back(period);
+         }
+         else
+         {
+            m_periods->back().dayTo = day;
+         }
+      }
+      return m_current;
+   }
+};
+
+/**
+ * Derive carbon emissions and carbon usage effectiveness (ISO/IEC 30134-8, location-based) for window of days
+ * (YYYYMMDD, inclusive) from daily records, which should be given for that window, and declarations of the facility:
+ *
+ *    grid energy of a day = EDC_GROSS - EDC_BG - RES_OS - HU
+ *    emissions = sum over days of (grid energy * grid emission factor + EDC_BG * generator emission factor)
+ *    CUE = emissions / EIT
+ *
+ * Factor applied to a day is the one declared to be in force on that day (gridEmissionFactor, generatorEmissionFactor,
+ * in gCO2eq/kWh), so window with a change of factor inside is weighted by energy of each day. Energy generated on site
+ * from renewable sources has no emissions. Energy for upgrade of reused heat is outside the boundary, as in total energy
+ * consumption of the data centre, so with grid as the only source CUE is grid emission factor multiplied by PUE; reused
+ * energy itself gives no credit. Factors are taken as exact and bounds of daily records are propagated by interval
+ * arithmetic with bounds of all days taken as fully correlated; grid energy is a difference of components that can
+ * share meters, so its bounds are wider than the meters alone would give.
+ *
+ * Values are undefined for a window with a day that has no value in a component they need, and emissions also for
+ * a window with a day that has energy from a source and no factor declared for it.
+ */
+void DeriveCarbonWindow(const std::vector<KpiDailyRecord>& records, int32_t dayFrom, int32_t dayTo,
+      const std::vector<FacilityDeclaration>& declarations, CarbonWindow *out)
+{
+   *out = CarbonWindow();
+
+   int32_t firstDay, lastDay;
+   if (!GetKpiDayNumber(dayFrom, &firstDay) || !GetKpiDayNumber(dayTo, &lastDay) || (firstDay > lastDay))
+      return;
+
+   std::vector<CarbonDay> days(lastDay - firstDay + 1);
+   for(CarbonDay& d : days)
+      for(int i = 0; i < CARBON_COMPONENT_COUNT; i++)
+         d.components[i] = UndefinedValue(Undefined::MISSING_INPUT);
+
+   for(const KpiDailyRecord& r : records)
+   {
+      int index = static_cast<int>(r.component);
+      int32_t number;
+      if ((r.day < dayFrom) || (r.day > dayTo) || (index < 0) || (index >= CARBON_COMPONENT_COUNT) || (r.attributes.quality == SampleQuality::MISSING) ||
+          !GetKpiDayNumber(r.day, &number))
+         continue;
+
+      KpiValue *v = &days[number - firstDay].components[index];
+      v->undefined = Undefined::NONE;
+      v->value = r.value;
+      v->bounded = r.attributes.bounded;
+      v->lower = r.attributes.bounded ? r.attributes.lower : 0;
+      v->upper = r.attributes.bounded ? r.attributes.upper : 0;
+   }
+
+   EmissionFactorCursor gridFactors(declarations, L"gridEmissionFactor", &out->gridFactors);
+   EmissionFactorCursor generatorFactors(declarations, L"generatorEmissionFactor", &out->generatorFactors);
+
+   KpiValue eit = ExactValue(0);
+   out->gridEnergy = ExactValue(0);
+   out->generatorEnergy = ExactValue(0);
+   out->gridEmissions = ExactValue(0);
+   out->generatorEmissions = ExactValue(0);
+   bool gridFactorMissing = false, generatorFactorMissing = false;
+
+   for(size_t i = 0; i < days.size(); i++)
+   {
+      #define DAY(n) days[i].components[static_cast<int>(EnergyComponent::n)]
+
+      int32_t day = AddDaysToKpiDay(dayFrom, static_cast<int32_t>(i));
+      double gridFactor = gridFactors.advance(day);
+      double generatorFactor = generatorFactors.advance(day);
+
+      eit = Add(eit, DAY(EIT));
+
+      // Undefined operand makes the sum undefined for the rest of the window
+      KpiValue gridEnergy = Subtract(Subtract(Subtract(DAY(EDC_GROSS), DAY(EDC_BG)), DAY(RES_OS)), DAY(HU));
+      out->gridEnergy = Add(out->gridEnergy, gridEnergy);
+      out->generatorEnergy = Add(out->generatorEnergy, DAY(EDC_BG));
+
+      // Difference of exactly equal energy can give small negative number because of rounding, so difference below 1 Wh is ignored
+      if ((gridEnergy.undefined == Undefined::NONE) && (gridEnergy.value < -0.001))
+         out->negativeGridEnergy = true;
+
+      if ((gridEnergy.undefined == Undefined::NONE) && IsEnergyPresent(gridEnergy))
+      {
+         if (!std::isnan(gridFactor))
+            out->gridEmissions = Add(out->gridEmissions, Emissions(gridEnergy, gridFactor));
+         else
+            gridFactorMissing = true;
+      }
+      if ((DAY(EDC_BG).undefined == Undefined::NONE) && IsEnergyPresent(DAY(EDC_BG)))
+      {
+         if (!std::isnan(generatorFactor))
+            out->generatorEmissions = Add(out->generatorEmissions, Emissions(DAY(EDC_BG), generatorFactor));
+         else
+            generatorFactorMissing = true;
+      }
+
+      #undef DAY
+   }
+
+   // Missing input takes precedence over missing factor
+   if (out->gridEnergy.undefined != Undefined::NONE)
+      out->gridEmissions = UndefinedValue(out->gridEnergy.undefined);
+   else if (gridFactorMissing)
+      out->gridEmissions = UndefinedValue(Undefined::FACTOR_NOT_DECLARED);
+   if (out->generatorEnergy.undefined != Undefined::NONE)
+      out->generatorEmissions = UndefinedValue(out->generatorEnergy.undefined);
+   else if (generatorFactorMissing)
+      out->generatorEmissions = UndefinedValue(Undefined::FACTOR_NOT_DECLARED);
+
+   // Grid energy needs generator energy, so undefined generator energy is already the reason for grid emissions
+   out->emissions = Add(out->gridEmissions, out->generatorEmissions);
+   out->cue = (eit.undefined != Undefined::NONE) ? UndefinedValue(eit.undefined) : Divide(out->emissions, eit, 1);
+
+   // Declarations are not required to be in any order
+   int32_t basisDay = 0;
+   for(const FacilityDeclaration& d : declarations)
+      if (!wcscmp(d.key, L"emissionFactorBasis") && (d.effectiveFrom <= dayTo) && (d.effectiveFrom >= basisDay))
+      {
+         basisDay = d.effectiveFrom;
+         wcslcpy(out->factorBasis, d.value, 256);
+      }
 }

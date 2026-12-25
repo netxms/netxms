@@ -314,9 +314,17 @@ void TestKpiGapMap()
    json_t *missing = json_object_get(map, "missingDeclarations");
    size_t keyCount;
    GetFacilityDeclarationKeys(&keyCount);
-   AssertEquals(static_cast<int>(json_array_size(missing)), static_cast<int>(keyCount) - 1);
+   AssertEquals(static_cast<int>(keyCount), 14);
+   AssertEquals(static_cast<int>(json_array_size(missing)), 10);   // all but declared one and emission factors
    AssertFalse(Contains(missing, "reportedName"));
    AssertTrue(Contains(missing, "operatorName"));
+   AssertTrue(Contains(missing, "goGranularity"));
+   AssertFalse(Contains(missing, "gridEmissionFactor"));
+   AssertFalse(Contains(missing, "generatorEmissionFactor"));
+   AssertFalse(Contains(missing, "emissionFactorBasis"));
+   AssertTrue(IsFacilityDeclarationExpected(L"reportedName"));
+   AssertFalse(IsFacilityDeclarationExpected(L"gridEmissionFactor"));
+   AssertFalse(IsFacilityDeclarationExpected(L"unknownKey"));
    json_decref(map);
 
    EndTest();

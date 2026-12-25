@@ -19,7 +19,7 @@
 ** File: kpi_derive.cpp
 **
 ** Unit tests for KPI engine parts that work without a server: digest of computation input,
-** window derivation, composition under definition set EED-2026 and rating classes.
+** window derivation, composition under definition set EED-2026, rating classes and carbon emissions.
 **
 **/
 
@@ -308,6 +308,39 @@ static void AddDays(std::vector<KpiDailyRecord> *records, int32_t dayFrom, int32
       else
          day = (year + 1) * 10000 + 101;
    }
+}
+
+/**
+ * Add facility declaration
+ */
+static void AddDeclaration(std::vector<FacilityDeclaration> *declarations, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value)
+{
+   FacilityDeclaration d;
+   wcslcpy(d.key, key, 32);
+   d.effectiveFrom = effectiveFrom;
+   wcslcpy(d.value, value, 256);
+   d.createdAt = 0;
+   d.createdBy = 0;
+   declarations->push_back(d);
+}
+
+/**
+ * Set value of daily record (with bounds of zero width)
+ */
+static void SetRecord(std::vector<KpiDailyRecord> *records, int32_t day, EnergyComponent component, double value)
+{
+   KpiDailyRecord *r = FindRecord(records, day, component);
+   r->value = value;
+   r->attributes.lower = value;
+   r->attributes.upper = value;
+}
+
+/**
+ * Check that derived value is defined and is close to expected one
+ */
+static bool IsValue(const KpiValue& v, double expected)
+{
+   return (v.undefined == Undefined::NONE) && IsClose(v.value, expected);
 }
 
 #define TOTAL(w, c) ((w).components[static_cast<int>(EnergyComponent::c)])
@@ -663,6 +696,246 @@ void TestKpiDerivation()
       DeriveKpiWindowFromRecords(records, 20230301, 20240228, *set, LedgerTotals(), &w);
       AssertEquals(TOTAL(w, EIT).daysTotal, 365);
       AssertTrue(w.classApplicable);
+   }
+   EndTest();
+
+   StartTest(_T("KPI derivation - emission factor format"));
+   {
+      double factor = -1;
+      AssertTrue(ParseEmissionFactor(L"0", &factor) && (factor == 0));
+      AssertTrue(ParseEmissionFactor(L"92", &factor) && IsClose(factor, 92));
+      AssertTrue(ParseEmissionFactor(L"92.5", &factor) && IsClose(factor, 92.5));
+      AssertTrue(ParseEmissionFactor(L"0.000001", &factor) && IsClose(factor * 1000000, 1));
+      AssertTrue(ParseEmissionFactor(L"0920.50", &factor) && IsClose(factor, 920.5));
+      AssertTrue(ParseEmissionFactor(L"5000", &factor) && IsClose(factor, 5000));
+      AssertTrue(ParseEmissionFactor(L"5000.000000", &factor) && IsClose(factor, 5000));
+      for(const wchar_t *value : { L"", L" 92", L"92 ", L"-1", L"+1", L"92.", L".5", L"92,5", L"1e3", L"0x10", L"5000.1", L"5001", L"12345", L"1.1234567", L"1.2.3", L"NaN", L"g92" })
+         AssertFalse(ParseEmissionFactor(value, &factor));
+      AssertTrue(IsClose(factor, 5000));   // not changed by refused values
+   }
+   EndTest();
+
+   StartTest(_T("KPI derivation - carbon emissions with grid as the only source"));
+   {
+      std::vector<KpiDailyRecord> records;
+      AddDay(&records, 20260301, 80, 100, 10, 27);
+      AddDay(&records, 20260302, 160, 200, 20, 54);
+      AddDay(&records, 20260303, 1000, 1000);   // outside of the window
+
+      std::vector<FacilityDeclaration> declarations;
+      AddDeclaration(&declarations, L"emissionFactorBasis", 20270101, L"inventory 2027");
+      AddDeclaration(&declarations, L"gridEmissionFactor", 20250101, L"100");
+      AddDeclaration(&declarations, L"emissionFactorBasis", 20260101, L"inventory 2026");
+      AddDeclaration(&declarations, L"emissionFactorBasis", 20250101, L"inventory 2025");
+
+      // Energy for upgrade of reused heat is outside the boundary and reused energy gives no credit
+      CarbonWindow c;
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.gridEnergy, 270));
+      AssertTrue(IsValue(c.generatorEnergy, 0));
+      AssertTrue(IsValue(c.gridEmissions, 27));
+      AssertTrue(IsValue(c.generatorEmissions, 0));
+      AssertTrue(IsValue(c.emissions, 27));
+      AssertTrue(IsValue(c.cue, 27.0 / 240.0));
+      AssertTrue(c.cue.bounded && IsClose(c.cue.lower, 27.0 / 240.0) && IsClose(c.cue.upper, 27.0 / 240.0));
+      AssertFalse(c.negativeGridEnergy);
+      AssertEquals(c.factorBasis, L"inventory 2026");
+      AssertEquals(static_cast<int>(c.gridFactors.size()), 1);
+      AssertEquals(c.gridFactors[0].dayFrom, 20260301);
+      AssertEquals(c.gridFactors[0].dayTo, 20260302);
+      AssertTrue(IsClose(c.gridFactors[0].factor, 100));
+      AssertEquals(static_cast<int>(c.generatorFactors.size()), 0);
+
+      // CUE is grid emission factor (in kgCO2eq/kWh) multiplied by PUE
+      KpiWindow w;
+      DeriveKpiWindowFromRecords(records, 20260301, 20260302, *set, LedgerTotals(), &w);
+      AssertTrue(IsValue(c.cue, 0.1 * KPI(w, PUE).value));
+      AssertTrue(w.carbon.cue.undefined == Undefined::MISSING_INPUT);   // not derived from records alone
+      AssertTrue(w.carbon.gridFactors.empty());
+
+      // Window of one day
+      DeriveCarbonWindow(records, 20260302, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.emissions, 18));
+      AssertTrue(IsValue(c.cue, 18.0 / 160.0));
+      AssertEquals(c.gridFactors[0].dayFrom, 20260302);
+   }
+   EndTest();
+
+   StartTest(_T("KPI derivation - carbon emissions with change of factor"));
+   {
+      std::vector<KpiDailyRecord> records;
+      AddDay(&records, 20251231, 80, 100, 10);
+      AddDay(&records, 20260101, 160, 200, 20);
+      AddDay(&records, 20260102, 160, 200, 20);
+
+      // Declarations are given in no particular order
+      std::vector<FacilityDeclaration> declarations;
+      AddDeclaration(&declarations, L"gridEmissionFactor", 20260101, L"200.5");
+      AddDeclaration(&declarations, L"gridEmissionFactor", 20250101, L"100");
+      AddDeclaration(&declarations, L"gridEmissionFactor", 20270101, L"300");
+      AddDeclaration(&declarations, L"generatorEmissionFactor", 20260102, L"800");
+
+      CarbonWindow c;
+      DeriveCarbonWindow(records, 20251231, 20260102, declarations, &c);
+      AssertTrue(IsValue(c.gridEmissions, 90 * 0.1 + 360 * 0.2005));
+      AssertTrue(IsValue(c.emissions, 90 * 0.1 + 360 * 0.2005));
+      AssertTrue(IsValue(c.cue, (90 * 0.1 + 360 * 0.2005) / 400));
+      AssertEquals(static_cast<int>(c.gridFactors.size()), 2);
+      AssertEquals(c.gridFactors[0].dayFrom, 20251231);
+      AssertEquals(c.gridFactors[0].dayTo, 20251231);
+      AssertTrue(IsClose(c.gridFactors[0].factor, 100));
+      AssertEquals(c.gridFactors[1].dayFrom, 20260101);
+      AssertEquals(c.gridFactors[1].dayTo, 20260102);
+      AssertTrue(IsClose(c.gridFactors[1].factor, 200.5));
+      AssertEquals(static_cast<int>(c.generatorFactors.size()), 1);
+      AssertEquals(c.generatorFactors[0].dayFrom, 20260102);
+      AssertEquals(c.generatorFactors[0].dayTo, 20260102);
+      AssertEquals(c.factorBasis, L"");
+
+      // Factor declared from a day inside the window leaves days before it without one
+      declarations.erase(declarations.begin() + 1);
+      DeriveCarbonWindow(records, 20251231, 20260102, declarations, &c);
+      AssertTrue(IsValue(c.gridEnergy, 450));
+      AssertTrue(c.gridEmissions.undefined == Undefined::FACTOR_NOT_DECLARED);
+      AssertTrue(c.emissions.undefined == Undefined::FACTOR_NOT_DECLARED);
+      AssertTrue(c.cue.undefined == Undefined::FACTOR_NOT_DECLARED);
+      AssertTrue(IsValue(c.generatorEmissions, 0));
+      AssertEquals(static_cast<int>(c.gridFactors.size()), 1);
+      AssertEquals(c.gridFactors[0].dayFrom, 20260101);
+      DeriveCarbonWindow(records, 20260101, 20260102, declarations, &c);
+      AssertTrue(IsValue(c.emissions, 360 * 0.2005));
+
+      // No factor is needed for a day without energy from the source
+      SetRecord(&records, 20251231, EnergyComponent::EDC_GROSS, 10);
+      DeriveCarbonWindow(records, 20251231, 20260102, declarations, &c);
+      AssertTrue(IsValue(c.gridEnergy, 360));
+      AssertTrue(IsValue(c.emissions, 360 * 0.2005));
+
+      // Declared value that cannot be read is no factor
+      wcscpy(declarations[0].value, L"abc");
+      DeriveCarbonWindow(records, 20260101, 20260102, declarations, &c);
+      AssertTrue(c.emissions.undefined == Undefined::FACTOR_NOT_DECLARED);
+      AssertTrue(c.gridFactors.empty());
+   }
+   EndTest();
+
+   StartTest(_T("KPI derivation - carbon emissions with generation on site"));
+   {
+      std::vector<KpiDailyRecord> records;
+      AddDay(&records, 20260301, 80, 100, 10, 0, 0, 30);
+      AddDay(&records, 20260302, 80, 100, 10, 0, 0, 30);
+      SetRecord(&records, 20260301, EnergyComponent::EDC_BG, 20);
+
+      std::vector<FacilityDeclaration> declarations;
+      AddDeclaration(&declarations, L"gridEmissionFactor", 20250101, L"100");
+
+      // Generator energy without generator factor
+      CarbonWindow c;
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.gridEnergy, 40 + 60));
+      AssertTrue(IsValue(c.generatorEnergy, 20));
+      AssertTrue(IsValue(c.gridEmissions, 10));
+      AssertTrue(c.generatorEmissions.undefined == Undefined::FACTOR_NOT_DECLARED);
+      AssertTrue(c.emissions.undefined == Undefined::FACTOR_NOT_DECLARED);
+      AssertTrue(c.cue.undefined == Undefined::FACTOR_NOT_DECLARED);
+      DeriveCarbonWindow(records, 20260302, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.emissions, 6));
+
+      // Energy generated on site from renewable sources has no emissions
+      AddDeclaration(&declarations, L"generatorEmissionFactor", 20250101, L"800");
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.gridEmissions, 10));
+      AssertTrue(IsValue(c.generatorEmissions, 16));
+      AssertTrue(IsValue(c.emissions, 26));
+      AssertTrue(IsValue(c.cue, 26.0 / 160.0));
+      AssertFalse(c.negativeGridEnergy);
+
+      // Generation on site above gross energy supply
+      SetRecord(&records, 20260302, EnergyComponent::RES_OS, 95);
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(c.negativeGridEnergy);
+      AssertTrue(IsValue(c.gridEnergy, 40 - 5));
+      AssertTrue(IsValue(c.emissions, 3.5 + 16));
+      SetRecord(&records, 20260302, EnergyComponent::RES_OS, 90);
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertFalse(c.negativeGridEnergy);
+      AssertTrue(IsValue(c.gridEnergy, 40));
+   }
+   EndTest();
+
+   StartTest(_T("KPI derivation - carbon emissions bounds and undefined values"));
+   {
+      std::vector<KpiDailyRecord> records;
+      AddDay(&records, 20260301, 80, 100, 10);
+      AddDay(&records, 20260302, 80, 100, 10);
+      SetRecord(&records, 20260301, EnergyComponent::EDC_BG, 20);
+      for(int32_t day = 20260301; day <= 20260302; day++)
+      {
+         FindRecord(&records, day, EnergyComponent::EDC_GROSS)->attributes.lower = 95;
+         FindRecord(&records, day, EnergyComponent::EDC_GROSS)->attributes.upper = 105;
+         FindRecord(&records, day, EnergyComponent::EIT)->attributes.lower = 78;
+         FindRecord(&records, day, EnergyComponent::EIT)->attributes.upper = 82;
+      }
+      FindRecord(&records, 20260301, EnergyComponent::EDC_BG)->attributes.lower = 18;
+      FindRecord(&records, 20260301, EnergyComponent::EDC_BG)->attributes.upper = 22;
+
+      std::vector<FacilityDeclaration> declarations;
+      AddDeclaration(&declarations, L"gridEmissionFactor", 20250101, L"100");
+      AddDeclaration(&declarations, L"generatorEmissionFactor", 20250101, L"800");
+
+      // Day 1: grid 70 [63 .. 77], generator 20 [18 .. 22]; day 2: grid 90 [85 .. 95]
+      CarbonWindow c;
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.gridEnergy, 160) && c.gridEnergy.bounded && IsClose(c.gridEnergy.lower, 148) && IsClose(c.gridEnergy.upper, 172));
+      AssertTrue(IsValue(c.generatorEnergy, 20) && c.generatorEnergy.bounded && IsClose(c.generatorEnergy.lower, 18) && IsClose(c.generatorEnergy.upper, 22));
+      AssertTrue(IsValue(c.emissions, 16 + 16) && c.emissions.bounded && IsClose(c.emissions.lower, 14.8 + 14.4) && IsClose(c.emissions.upper, 17.2 + 17.6));
+      AssertTrue(IsValue(c.cue, 32.0 / 160.0) && c.cue.bounded && IsClose(c.cue.lower, 29.2 / 164.0) && IsClose(c.cue.upper, 34.8 / 156.0));
+
+      // Record without bounds
+      FindRecord(&records, 20260302, EnergyComponent::HU)->attributes.bounded = false;
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.cue, 32.0 / 160.0));
+      AssertFalse(c.gridEnergy.bounded);
+      AssertFalse(c.emissions.bounded);
+      AssertFalse(c.cue.bounded);
+      AssertTrue(c.generatorEnergy.bounded && c.generatorEmissions.bounded);
+
+      // Zero IT energy
+      for(int32_t day = 20260301; day <= 20260302; day++)
+      {
+         SetRecord(&records, day, EnergyComponent::EIT, 0);
+      }
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.emissions, 32));
+      AssertTrue(c.cue.undefined == Undefined::ZERO_DENOMINATOR);
+
+      // Day without IT energy: emissions are still defined
+      FindRecord(&records, 20260302, EnergyComponent::EIT)->attributes.quality = SampleQuality::MISSING;
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(IsValue(c.emissions, 32));
+      AssertTrue(c.cue.undefined == Undefined::MISSING_INPUT);
+
+      // Day without generator energy: nothing is defined, and missing input is reported rather than missing factor
+      declarations.clear();
+      FindRecord(&records, 20260302, EnergyComponent::EDC_BG)->attributes.quality = SampleQuality::MISSING;
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(c.gridEnergy.undefined == Undefined::MISSING_INPUT);
+      AssertTrue(c.generatorEnergy.undefined == Undefined::MISSING_INPUT);
+      AssertTrue(c.gridEmissions.undefined == Undefined::MISSING_INPUT);
+      AssertTrue(c.generatorEmissions.undefined == Undefined::MISSING_INPUT);
+      AssertTrue(c.emissions.undefined == Undefined::MISSING_INPUT);
+      AssertTrue(c.cue.undefined == Undefined::MISSING_INPUT);
+
+      // Day without a record, window without records, and window that is not valid
+      DeriveCarbonWindow(records, 20260301, 20260303, declarations, &c);
+      AssertTrue(c.emissions.undefined == Undefined::MISSING_INPUT);
+      records.clear();
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertTrue(c.emissions.undefined == Undefined::MISSING_INPUT);
+      AssertTrue(c.cue.undefined == Undefined::MISSING_INPUT);
+      DeriveCarbonWindow(records, 20260302, 20260301, declarations, &c);
+      AssertTrue(c.gridEnergy.undefined == Undefined::MISSING_INPUT);
+      AssertTrue(c.cue.undefined == Undefined::MISSING_INPUT);
    }
    EndTest();
 

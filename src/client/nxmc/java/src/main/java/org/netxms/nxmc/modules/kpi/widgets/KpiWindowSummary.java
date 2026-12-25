@@ -36,6 +36,7 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
+import org.netxms.client.kpi.KpiCarbon;
 import org.netxms.client.kpi.KpiComponentTotal;
 import org.netxms.client.kpi.KpiLedgerContribution;
 import org.netxms.client.kpi.KpiRatingClass;
@@ -49,8 +50,8 @@ import org.netxms.nxmc.tools.ElementLabelComparator;
 import org.xnap.commons.i18n.I18n;
 
 /**
- * Summary of derived KPI window: window information, KPI tiles, IT energy measurement basis, component totals and
- * energy attribute ledger contributions.
+ * Summary of derived KPI window: window information, KPI tiles, IT energy measurement basis, carbon emissions,
+ * component totals and energy attribute ledger contributions.
  */
 public class KpiWindowSummary extends Composite
 {
@@ -58,9 +59,12 @@ public class KpiWindowSummary extends Composite
 
    private Label windowInfo;
    private Tile[] tiles = new Tile[KpiDisplay.KPIS.length];
+   private Tile cueTile;
    private Label eitBasisLine;
+   private Label carbonLine;
    private Label eitBasisWarning;
    private Label onSiteRenewableWarning;
+   private Label gridEnergyWarning;
    private SortableTableViewer componentViewer;
    private SortableTableViewer ledgerViewer;
 
@@ -94,19 +98,24 @@ public class KpiWindowSummary extends Composite
 
       Composite tileArea = new Composite(this, SWT.NONE);
       layout = new GridLayout();
-      layout.numColumns = KpiDisplay.KPIS.length;
+      layout.numColumns = KpiDisplay.KPIS.length + 1;
       layout.makeColumnsEqualWidth = true;
       layout.marginWidth = 0;
       tileArea.setLayout(layout);
       tileArea.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
       for(int i = 0; i < KpiDisplay.KPIS.length; i++)
          tiles[i] = createTile(tileArea, KpiDisplay.KPIS[i]);
+      cueTile = createTile(tileArea, i18n.tr("CUE (kgCO2eq/kWh)"));
 
       eitBasisLine = new Label(this, SWT.NONE);
       eitBasisLine.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
+      carbonLine = new Label(this, SWT.NONE);
+      carbonLine.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+
       eitBasisWarning = createWarning(i18n.tr("IT energy is not measured at conformant basis for whole window"));
       onSiteRenewableWarning = createWarning(i18n.tr("On-site adjustments in the ledger deduct more than on-site renewable generation of the window"));
+      gridEnergyWarning = createWarning(i18n.tr("Generation on site and heat upgrade exceed gross energy supply on at least one day of the window"));
 
       SashForm sashForm = new SashForm(this, SWT.VERTICAL);
       sashForm.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
@@ -196,9 +205,14 @@ public class KpiWindowSummary extends Composite
             t.bounds.setText("");
             t.details.setText("");
          }
+         cueTile.value.setText("");
+         cueTile.bounds.setText("");
+         cueTile.details.setText("");
          eitBasisLine.setText("");
+         carbonLine.setText("");
          setWarningVisible(eitBasisWarning, false);
          setWarningVisible(onSiteRenewableWarning, false);
+         setWarningVisible(gridEnergyWarning, false);
          componentViewer.setInput(new Object[0]);
          ledgerViewer.setInput(new Object[0]);
          return;
@@ -235,6 +249,11 @@ public class KpiWindowSummary extends Composite
       setWarningVisible(eitBasisWarning, window.isNonConformantBasis());
       setWarningVisible(onSiteRenewableWarning, window.isNegativeOnSiteRenewable());
 
+      KpiCarbon carbon = window.getCarbon();
+      showTile(cueTile, (carbon != null) ? carbon.getCue() : null, null);
+      carbonLine.setText(formatCarbon(carbon));
+      setWarningVisible(gridEnergyWarning, (carbon != null) && carbon.isNegativeGridEnergy());
+
       List<Entry<String, KpiComponentTotal>> components = new ArrayList<>();
       if (window.getComponents() != null)
       {
@@ -248,6 +267,53 @@ public class KpiWindowSummary extends Composite
       componentViewer.setInput(components);
       ledgerViewer.setInput((window.getLedger() != null) ? window.getLedger() : new ArrayList<KpiLedgerContribution>());
       layout(true, true);
+   }
+
+   /**
+    * Format carbon emissions and emission factors they were derived with.
+    *
+    * @param carbon carbon emissions of the window (may be null)
+    * @return formatted text
+    */
+   private String formatCarbon(KpiCarbon carbon)
+   {
+      if (carbon == null)
+         return "";
+
+      StringBuilder sb = new StringBuilder();
+      KpiValue emissions = carbon.getEmissions();
+      if ((emissions != null) && emissions.isDefined())
+      {
+         sb.append(i18n.tr("Carbon emissions: {0} kgCO2eq (grid {1}, back-up generators {2})", KpiDisplay.formatNumber(emissions.getValue(), 3),
+               formatCarbonValue(carbon.getGridEmissions()), formatCarbonValue(carbon.getGeneratorEmissions())));
+      }
+      else
+      {
+         sb.append(i18n.tr("Carbon emissions: undefined ({0})", (emissions != null) ? KpiDisplay.getUndefinedReasonText(emissions.getUndefined()) : ""));
+      }
+
+      String factors = KpiDisplay.formatEmissionFactors(carbon.getGridFactors());
+      if (!factors.isEmpty())
+         sb.append("   ").append(i18n.tr("Grid emission factor: {0} gCO2eq/kWh", factors));
+      factors = KpiDisplay.formatEmissionFactors(carbon.getGeneratorFactors());
+      if (!factors.isEmpty())
+         sb.append("   ").append(i18n.tr("Back-up generator emission factor: {0} gCO2eq/kWh", factors));
+      if ((carbon.getFactorBasis() != null) && !carbon.getFactorBasis().isEmpty())
+         sb.append("   ").append(i18n.tr("Basis: {0}", carbon.getFactorBasis()));
+      return sb.toString();
+   }
+
+   /**
+    * Format emissions of one source.
+    *
+    * @param v emissions (may be null)
+    * @return formatted value, or reason for value being undefined
+    */
+   private static String formatCarbonValue(KpiValue v)
+   {
+      if (v == null)
+         return "";
+      return v.isDefined() ? KpiDisplay.formatNumber(v.getValue(), 3) : KpiDisplay.getUndefinedReasonText(v.getUndefined());
    }
 
    /**

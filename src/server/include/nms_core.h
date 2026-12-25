@@ -1735,6 +1735,7 @@ struct FacilityDeclaration
 int32_t NXCORE_EXPORTABLE GetFacilityLocalDay(const Facility& facility, time_t t);
 time_t NXCORE_EXPORTABLE GetFacilityLocalDayStart(const Facility& facility, int32_t day);
 const wchar_t NXCORE_EXPORTABLE * const *GetFacilityDeclarationKeys(size_t *count);
+bool NXCORE_EXPORTABLE IsFacilityDeclarationExpected(const wchar_t *key);
 uint32_t NXCORE_EXPORTABLE SetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t effectiveFrom, const wchar_t *value, const GenericClientSession *session, StringBuffer *errorText = nullptr);
 bool NXCORE_EXPORTABLE GetFacilityDeclaration(const Facility& facility, const wchar_t *key, int32_t day, MutableString *value);
 bool NXCORE_EXPORTABLE LoadFacilityDeclarations(uint32_t facilityId, std::vector<FacilityDeclaration> *declarations);
@@ -1768,6 +1769,7 @@ bool NXCORE_EXPORTABLE FindProxyDeclaration(uint32_t id, ProxyDeclarationRecord 
 bool NXCORE_EXPORTABLE LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations);
 bool NXCORE_EXPORTABLE GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations);
 int32_t NXCORE_EXPORTABLE ParseEntryIntoOperation(const wchar_t *value);
+bool NXCORE_EXPORTABLE ParseEmissionFactor(const wchar_t *value, double *factor);
 bool NXCORE_EXPORTABLE GetFacilityClipDay(const Facility& facility, int32_t day, int32_t *clipDay);
 
 /**
@@ -1850,7 +1852,8 @@ enum class Undefined : int16_t
    NONE = 0,              // value is defined
    MISSING_INPUT = 1,     // required component has no value on at least one day of the window
    ZERO_DENOMINATOR = 2,  // denominator is zero or its interval contains zero
-   NOT_IN_SET = 3         // definition set does not define the quantity
+   NOT_IN_SET = 3,        // definition set does not define the quantity
+   FACTOR_NOT_DECLARED = 4   // emission factor is not declared for a day with energy from the source
 };
 
 /**
@@ -1998,6 +2001,61 @@ struct LedgerContribution
 };
 
 /**
+ * Carbon derivation method: carbon usage effectiveness by ISO/IEC 30134-8, location-based, with emission factors
+ * declared for the facility. Change to the formula is a new version.
+ */
+#define KPI_CARBON_METHOD_ID        L"CUE-LB"
+#define KPI_CARBON_METHOD_VERSION   L"1"
+
+/**
+ * Highest emission factor that can be declared (gCO2eq/kWh)
+ */
+#define KPI_MAX_EMISSION_FACTOR     5000
+
+/**
+ * Emission factor applied to days of a window (declaration in force on those days)
+ */
+struct EmissionFactorPeriod
+{
+   int32_t dayFrom;    // first day of the window the factor is applied to (YYYYMMDD)
+   int32_t dayTo;      // last day, inclusive
+   double factor;      // gCO2eq/kWh
+};
+
+/**
+ * Carbon emissions and carbon usage effectiveness derived for a window. Energy is in kWh, emissions in kgCO2eq,
+ * carbon usage effectiveness in kgCO2eq/kWh. Constructed with all values undefined.
+ */
+struct CarbonWindow
+{
+   KpiValue gridEnergy;           // energy supplied from the grid within the boundary of total energy consumption
+   KpiValue generatorEnergy;      // energy from back-up generators
+   KpiValue gridEmissions;
+   KpiValue generatorEmissions;
+   KpiValue emissions;            // total emissions for energy consumption of the data centre
+   KpiValue cue;
+   std::vector<EmissionFactorPeriod> gridFactors;        // factors in force within the window, ordered by day
+   std::vector<EmissionFactorPeriod> generatorFactors;
+   wchar_t factorBasis[256];      // declared source and basis of emission factors in force on the last day; empty if not declared
+   bool negativeGridEnergy;       // on at least one day generation on site and heat upgrade exceed gross energy supply
+
+   CarbonWindow()
+   {
+      KpiValue *values[] = { &gridEnergy, &generatorEnergy, &gridEmissions, &generatorEmissions, &emissions, &cue };
+      for(KpiValue *v : values)
+      {
+         v->undefined = Undefined::MISSING_INPUT;
+         v->value = NAN;
+         v->bounded = false;
+         v->lower = 0;
+         v->upper = 0;
+      }
+      factorBasis[0] = 0;
+      negativeGridEnergy = false;
+   }
+};
+
+/**
  * KPI derived for one facility over a window of facility-local days
  */
 struct KpiWindow
@@ -2018,6 +2076,7 @@ struct KpiWindow
    RatingClass wueClass;
    std::vector<LedgerContribution> ledger;      // every current ledger entry overlapping the window, per reporting year
    std::vector<uint32_t> ledgerEntryIds;        // entries with volume in the window
+   CarbonWindow carbon;           // filled by DeriveKpiWindow; all values undefined after DeriveKpiWindowFromRecords
 };
 
 /**
@@ -2070,6 +2129,8 @@ void RegisterDefinitionSets();
 json_t *DefinitionSetParametersToJson(const DefinitionSetParameters& p);
 void ComposeEed2026(const DefinitionSetParameters& parameters, const ComponentTotal *raw, const LedgerTotals& ledger, KpiWindow *out);
 LedgerQualification QualifyEed2026(const DefinitionSetParameters& parameters, const LedgerEntry& entry, int reportYear, const std::vector<FacilityDeclaration>& declarations);
+void NXCORE_EXPORTABLE DeriveCarbonWindow(const std::vector<KpiDailyRecord>& records, int32_t dayFrom, int32_t dayTo,
+      const std::vector<FacilityDeclaration>& declarations, CarbonWindow *out);
 const wchar_t NXCORE_EXPORTABLE *LedgerReasonName(LedgerReason reason);
 const wchar_t NXCORE_EXPORTABLE *LedgerEntryKindName(LedgerEntryKind kind);
 uint32_t NXCORE_EXPORTABLE AddKpiLedgerEntry(const Facility& facility, const LedgerEntry& entry, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText = nullptr);
