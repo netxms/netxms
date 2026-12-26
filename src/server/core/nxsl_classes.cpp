@@ -2076,21 +2076,12 @@ NXSL_METHOD_DEFINITION(DataCollectionTarget, createDCI)
    if (argv[0]->isInteger())
    {
       origin = argv[0]->getValueAsInt32();
-      if ((origin < 0) || (origin > 12))
+      if (CodeToText(origin, g_dciOriginNames, nullptr) == nullptr)
          origin = -1;
    }
    else
    {
-      static const wchar_t *originNames[] = {
-         L"internal", L"agent", L"snmp", L"websvc", L"push", L"winperf",
-         L"smclp", L"script", L"ssh", L"mqtt", L"driver", L"modbus", L"ethernetip", nullptr };
-      const wchar_t *name = argv[0]->getValueAsCString();
-      for(int i = 0; originNames[i] != nullptr; i++)
-         if (!wcsicmp(originNames[i], name))
-         {
-            origin = i;
-            break;
-         }
+      origin = CodeFromText(argv[0]->getValueAsCString(), g_dciOriginNames, -1);
    }
 
    int dataType = -1;

@@ -57,6 +57,7 @@ void TestDelegateObjects();
 void TestEPPFilterScriptFailure();
 void TestNXSLAccess();
 void TestNXSLAudit();
+void TestNXSLCreateDCI();
 void TestNXSLHttp();
 void TestNXSLParents();
 void TestNodeIPChange();
@@ -371,6 +372,7 @@ int main(int argc, char *argv[])
    TestNodeFirmware();
    TestNXSLAccess();
    TestNXSLAudit();
+   TestNXSLCreateDCI();
    TestNXSLHttp();
    TestNXSLParents();
    TestNodeIPChange();
