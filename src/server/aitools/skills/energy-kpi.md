@@ -96,7 +96,7 @@ Set a record for every slot with `set-kpi-metering-profile`, in one call.
 
 1. Call `get-kpi-gap-map` for the last few days. Bindings and profile are evaluated without daily records, so this works before computation is on.
 2. Continue only when every metered slot has as many primary bindings as expected and nothing is rejected except meters the user left out on purpose.
-3. Select the provider with `set-kpi-computation-provider`. The first record appears for the first full facility-local day, after that day has ended.
+3. Select the provider with `set-kpi-computation-provider`. Records do not start with the day of selection: at the next hourly engine cycle they appear for the last completed facility-local days (`settlementLag` + 1 days, none before entry into operation), so tell the user to expect records for days before the provider was selected. Older days are computed only on request (step 4).
 4. Offer to compute history with `compute-kpi-days`, for as far back as raw samples of the bound DCIs are kept. Then read the gap map again and explain days that are missing.
 
 ## Troubleshooting
