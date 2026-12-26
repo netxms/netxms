@@ -45,6 +45,13 @@ ObjectQueue<NXCPMessage> g_notificationProcessorQueue(256, Ownership::True);
 static THREAD s_notificationProcessorThread = INVALID_THREAD_HANDLE;
 
 /**
+ * Event ID generator. Server accepts event only if its ID is higher than ID of the last accepted event,
+ * so IDs are assigned by notification processor thread in the order messages are taken from the queue.
+ */
+static uint64_t s_eventIdBase = static_cast<uint64_t>(time(nullptr)) << 32;
+static uint32_t s_eventIdCounter = 0;
+
+/**
  * Synchronization status
  */
 enum class SyncStatus
@@ -160,7 +167,12 @@ static void MasterNotificationProcessor()
       nxlog_debug_tag(DEBUG_TAG, 6, _T("NotificationProcessor: new message received"));
 
       uint64_t targetServerId = msg->getFieldAsUInt64(VID_SERVER_ID);
-      uint64_t trapId = msg->getFieldAsUInt64(VID_TRAP_ID);
+      uint64_t trapId = 0;
+      if (msg->getCode() == CMD_TRAP)
+      {
+         trapId = s_eventIdBase | static_cast<uint64_t>(++s_eventIdCounter);
+         msg->setField(VID_TRAP_ID, trapId);
+      }
 
       s_serverSyncStatusLock.lock();
       nxlog_debug_tag(DEBUG_TAG, 8, _T("NotificationProcessor: Server count: %d"), s_serverSyncStatus.size());

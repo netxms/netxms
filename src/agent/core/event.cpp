@@ -29,12 +29,11 @@
  * Static data
  */
 static uint64_t s_generatedEventsCount = 0;
-static uint64_t s_eventIdBase = static_cast<uint64_t>(time(nullptr)) << 32;
-static VolatileCounter s_eventIdCounter = 0;
 static time_t s_lastEventTimestamp = 0;
 
 /**
- * Send event to server
+ * Send event to server. Event ID (VID_TRAP_ID) is assigned by notification processor when it takes
+ * message from the queue, so that IDs are always ascending in the order events are sent to server.
  */
 void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp)
 {
@@ -45,7 +44,6 @@ void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp)
    }
 
    NXCPMessage *msg = new NXCPMessage(CMD_TRAP, 0, 4); // Use version 4
-   msg->setField(VID_TRAP_ID, s_eventIdBase | static_cast<uint64_t>(InterlockedIncrement(&s_eventIdCounter)));
    msg->setField(VID_EVENT_CODE, eventCode);
    if (eventName != nullptr)
       msg->setField(VID_EVENT_NAME, eventName);
@@ -86,7 +84,6 @@ void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp, con
    }
 
    NXCPMessage *msg = new NXCPMessage(CMD_TRAP, 0, 4); // Use version 4
-   msg->setField(VID_TRAP_ID, s_eventIdBase | static_cast<uint64_t>(InterlockedIncrement(&s_eventIdCounter)));
    msg->setField(VID_EVENT_CODE, eventCode);
    if (eventName != nullptr)
       msg->setField(VID_EVENT_NAME, eventName);
@@ -131,7 +128,6 @@ void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp, con
    }
 
    NXCPMessage *msg = new NXCPMessage(CMD_TRAP, 0, 4); // Use version 4
-   msg->setField(VID_TRAP_ID, s_eventIdBase | static_cast<uint64_t>(InterlockedIncrement(&s_eventIdCounter)));
    msg->setField(VID_EVENT_CODE, eventCode);
    if (eventName != nullptr)
       msg->setField(VID_EVENT_NAME, eventName);
@@ -154,11 +150,10 @@ void PostEvent(uint32_t eventCode, const TCHAR *eventName, time_t timestamp, con
 }
 
 /**
- * Forward event from external subagent to server
+ * Forward event from external subagent to server (event ID is assigned by notification processor)
  */
 void ForwardEvent(NXCPMessage *msg)
 {
-	msg->setField(VID_TRAP_ID, s_eventIdBase | static_cast<uint64_t>(InterlockedIncrement(&s_eventIdCounter)));
 	s_generatedEventsCount++;
 	s_lastEventTimestamp = time(nullptr);
 	g_notificationProcessorQueue.put(msg);
