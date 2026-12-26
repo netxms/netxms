@@ -337,7 +337,19 @@ static void HandleSuppressCommand(ServerConsole *console, const wchar_t *arg, bo
       console->print(L"Object is not a node\n");
       return;
    }
-   if ((wcslen(sourceId) >= MAX_FINDING_SOURCE_ID_LENGTH) || ((sourceType == FindingSourceType::ADVISORY) && (GetAdvisoryDataset()->findRecord(sourceId) == nullptr)))
+
+   // Suppression is accepted only for a source that exists: a policy, or a vulnerability record known to the server
+   // (ID that does not fit into finding source ID cannot belong to any of them). Suppression for a policy that
+   // does not exist can be removed, because nothing else deletes it when it is already stored.
+   if (sourceType == FindingSourceType::POLICY)
+   {
+      if ((wcslen(sourceId) >= MAX_FINDING_SOURCE_ID_LENGTH) || (suppress && (FindPolicy(sourceId) == nullptr)))
+      {
+         console->print(L"Policy not found\n");
+         return;
+      }
+   }
+   else if ((wcslen(sourceId) >= MAX_FINDING_SOURCE_ID_LENGTH) || (GetAdvisoryDataset()->findRecord(sourceId) == nullptr))
    {
       console->print(L"Vulnerability record not found\n");
       return;
