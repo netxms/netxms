@@ -546,6 +546,8 @@ kpi_facility_declarations
 | `gridFlexibility`, `wasteHeatReuseReady`, `mixedUseBuilding` | `YES` / `NO` |
 | `freshwaterBasis` | `NATIONAL` / `REGULATION` |
 | `goGranularity` | `ANNUAL` / `MONTHLY` / `DAILY` / `HOURLY` |
+| `gridEmissionFactor`, `generatorEmissionFactor` | emission factor in gCO2eq/kWh: number from 0 to 5000 written with digits and an optional decimal point, up to 6 digits after it |
+| `emissionFactorBasis` | text: source and basis of the declared emission factors |
 
 Keys, value formats and validators are a table in `kpi_declarations.cpp`. The value in force on a
 day is the record with the greatest `effective_from` not after that day. Declarations are insert
@@ -553,13 +555,16 @@ only: a correction is a new record with a later day. A declaration made again fo
 replaces the record, unless that record is in effect in a reporting year that has an annual
 snapshot; then it is refused and the correction must be declared from another day.
 
-Two keys change engine behaviour:
+These keys change engine behaviour:
 
 - `entryIntoOperation` sets the **clip day**: the first day of the month for `YYYY-MM`, the day
   itself for `YYYY-MM-DD`. Days before it are not computed and are outside every window. A
   facility with `DESIGN:YYYY` in force is not computed and has no windows. Without the
   declaration there is no clipping.
 - `goGranularity` is used by ledger qualification (§8.2).
+- `gridEmissionFactor`, `generatorEmissionFactor` and `emissionFactorBasis` are the input of
+  carbon derivation (§7.2). They are not expected from every facility
+  (`IsFacilityDeclarationExpected()`), so the gap map does not list them when missing.
 
 The others are recorded for reporting, copied into snapshots, and listed in the gap map when
 missing.
@@ -892,6 +897,7 @@ A quantity or KPI that cannot be given has a reason instead of a value (`Undefin
 | `MISSING_INPUT` | a required component has no value on at least one day of the window |
 | `ZERO_DENOMINATOR` | the denominator is zero or its interval contains zero |
 | `NOT_IN_SET` | the definition set does not define the quantity |
+| `FACTOR_NOT_DECLARED` | carbon derivation only (§7.2): a day of the window has energy from a source with no emission factor in force |
 
 Numerator and denominator are totals over the whole window, so one missing day in a component
 makes every KPI that needs it undefined for that window.
@@ -961,6 +967,48 @@ and GOO point also as `_NC`.
 
 There is no per-facility override of the default set. Derivation and ledger qualification take
 an optional set ID; a snapshot is always frozen under the default set of its year.
+
+### 7.2 Carbon usage effectiveness
+
+Carbon usage effectiveness (CUE, ISO/IEC 30134-8) is not an indicator of the regulation, so it
+is not part of a regulatory definition set. It is a separate derivation over the same daily
+records and the same clipped window (`DeriveCarbonWindow()` in `kpi_compose.cpp`, called by
+`DeriveKpiWindow()`), with its own method ID and version: **`CUE-LB` version `1`**,
+location-based, with emission factors declared for the facility. The method is recorded in
+`kpi_definition_sets` like a definition set, and a change to the formula is a new version.
+
+```
+E_GRID(day) = EDC_GROSS − EDC_BG − RES_OS − HU
+CO2_DC      = Σ over days (E_GRID × gridEmissionFactor + EDC_BG × generatorEmissionFactor) / 1000
+CUE         = CO2_DC / EIT                                              [kgCO2eq/kWh]
+```
+
+- **Factors** are facility declarations in gCO2eq/kWh (§4.8). The factor applied to a day is the
+  one in force on that day, so a window with a change of factor inside is weighted by the energy
+  of each day. The generator factor is per kWh of electrical output, because that is what
+  `EDC_BG` meters; efficiency of the generator is part of the declared number.
+- **Basis** of the factors (direct or lifecycle, production or consumption based, source and
+  year) is the operator's choice and is recorded as text in `emissionFactorBasis`; the engine
+  does not interpret it. Grid carbon intensity collected by the `entsoe` subagent is not an
+  input of this method.
+- **Energy generated on site from renewable sources** (`RES_OS`) carries zero emissions. Any
+  part of `EDC_GROSS` that is neither `EDC_BG` nor `RES_OS` is taken as grid energy.
+- **Reused energy** gives no credit. Energy for upgrade of reused heat (`HU`) is outside the
+  boundary, as it is in `EDC`, so with the grid as the only source CUE is the grid factor (in
+  kgCO2eq/kWh) multiplied by PUE.
+- **Bounds**: factors are taken as exact, and bounds of daily records are propagated by interval
+  arithmetic with bounds of all days taken as fully correlated. Grid energy is a difference of
+  components that can share meters, so its bounds are wider than the meters alone would give.
+
+The result (`CarbonWindow`) has grid and generator energy, emissions of each and in total, CUE,
+the factors applied with the days they were applied to, the basis text in force on the last day,
+and the flag `negativeGridEnergy`, set when on at least one day generation on site and heat
+upgrade exceed gross energy supply by more than 1 Wh.
+
+A value is `MISSING_INPUT` for a window with a day that has no value in a component it needs,
+and emissions are `FACTOR_NOT_DECLARED` when a day has energy from a source and no factor in
+force for it; missing input takes precedence. A facility with no generator energy does not need
+a generator factor. CUE is `ZERO_DENOMINATOR` or `MISSING_INPUT` by `EIT`, as PUE is.
 
 ---
 
@@ -1165,9 +1213,12 @@ undefined value carries its reason. A snapshot is served exactly as it was store
 
 A window document has `dayFrom`, `dayTo`, `setId`, `setVersion`, `components`, `quantities`,
 `kpis`, `eitBasis`, `nonConformantBasis`, `negativeOnSiteRenewable`, `classApplicable`,
-`pueClass`, `wueClass`, `ledger` and `ledgerEntryIds`. Default window of a read request: last
-day = yesterday in facility-local time, first day = January 1 of that year. Compute and
-recompute have no defaults, because they change stored records.
+`pueClass`, `wueClass`, `ledger`, `ledgerEntryIds` and `carbon` (§7.2: `methodId`,
+`methodVersion`, `cue`, `emissions`, `gridEmissions`, `generatorEmissions`, `gridEnergy`,
+`generatorEnergy`, `gridFactors`, `generatorFactors`, `factorBasis`, `negativeGridEnergy`).
+Default window of a read request: last day = yesterday in facility-local time, first day =
+January 1 of that year. Compute and recompute have no defaults, because they change stored
+records.
 
 A failed change returns an RCC and, in addition, a reason text for the operator.
 
@@ -1333,7 +1384,7 @@ version or a definition set version.
 | `core/kpi_digest.cpp` | input digest |
 | `core/kpi_records.cpp` | daily records and diagnostics |
 | `core/kpi_derive.cpp` | day arithmetic, window derivation, rating class |
-| `core/kpi_defsets.cpp`, `kpi_compose.cpp`, `kpi_qualify.cpp` | definition set `EED-2026`: registry, composition, ledger qualification |
+| `core/kpi_defsets.cpp`, `kpi_compose.cpp`, `kpi_qualify.cpp` | definition set `EED-2026`: registry, composition, ledger qualification; carbon method `CUE-LB` |
 | `core/kpi_ledger.cpp` | energy attribute ledger |
 | `core/kpi_snapshot.cpp` | annual snapshots |
 | `core/kpi_gapmap.cpp` | gap map |
@@ -1357,9 +1408,10 @@ client against a running server).
 
 **Not implemented**
 
-- **Carbon usage effectiveness (CUE)**, issue #4234. In progress and not committed: derivation
-  of location-based CUE for a window from daily records and emission factors declared for the
-  facility. This document gets a section for it when it lands.
+- **Carbon derivation other than `CUE-LB`** (§7.2): market-based CUE (supplier factors, PPA and
+  guarantees of origin from the ledger), CUE weighted by hourly grid intensity (daily records
+  carry no hourly grid energy), emission factors taken from the `entsoe` subagent, a factor per
+  generator PowerDomain, and uncertainty of emission factors.
 - **External lifecycle of a snapshot** (submitted, completed, labelled with the classes
   attributed by the European database). There is no table for it.
 - **Estimation provider.** Only the provider interface exists in this tree. Quality classes
