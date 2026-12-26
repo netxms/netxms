@@ -556,7 +556,7 @@ ConditionOutcome ConfigCondition::evaluate(const AssessmentSubject& subject, jso
       {
          outcome.reason = AssessmentReason::NO_CONFIG_DIALECT;
       }
-      else if ((configuration.dialect == ConfigDialect::JUNOS) && (m_block.size() > 0))
+      else if ((m_block.size() > 0) && ((configuration.dialect == ConfigDialect::JUNOS) || (configuration.dialect == ConfigDialect::FLAT)))
       {
          outcome.reason = AssessmentReason::BLOCK_NOT_SUPPORTED;
       }

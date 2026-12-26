@@ -2116,11 +2116,18 @@ int main(int argc, char *argv[])
    TestConfigDialects(root);
    json_decref(root);
 
+   // No built-in platform has configuration dialect "flat", so condition vectors use an imported one
+   StructArray<FirmwarePlatform> imported;
+   FirmwarePlatform flatPlatform = { L"test-flat-os", L"test-vendor", L"Test OS with flat configuration", FirmwareVersionScheme::INTDOT, ConfigDialect::FLAT };
+   imported.add(flatPlatform);
+   SetImportedFirmwarePlatforms(imported, nullptr);
+
    root = LoadVectors(directory, "assess-conditions.json");
    TestEvaluation(root);
    TestInvalidConditions(root);
    TestPolicies(root);
    json_decref(root);
+   SetImportedFirmwarePlatforms(StructArray<FirmwarePlatform>(), nullptr);
    TestConfigurationReuse();
 
    root = LoadVectors(directory, "assess-advisories.json");
