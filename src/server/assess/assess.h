@@ -322,7 +322,7 @@ bool LoadObjectFindings(DB_HANDLE hdb, uint32_t objectId, ObjectArray<Assessment
 bool LoadObjectSuppressions(DB_HANDLE hdb, uint32_t objectId, ObjectArray<FindingSuppression> *suppressions);
 bool LoadSourceFindings(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<AssessmentFinding> *findings);
 bool LoadSourceSuppressions(DB_HANDLE hdb, FindingSourceType sourceType, const wchar_t *sourceId, ObjectArray<FindingSuppression> *suppressions);
-bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts);
+bool GetPolicyFindingCounts(uint32_t userId, StringObjectMap<PolicyFindingCounts> *counts);
 bool GetVulnerabilityExposure(uint32_t userId, StringObjectMap<VulnerabilityExposure> *exposure);
 bool GetObjectFindingSummaries(uint32_t userId, StructArray<ObjectFindingSummary> *summaries);
 bool LoadObjectFindingDetails(uint32_t objectId, ObjectArray<FindingDetails> *details);

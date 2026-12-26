@@ -19084,7 +19084,7 @@ public class NXCSession
 
    /**
     * Get list of compliance policies with their assignments and number of findings by effective state. Finding counts
-    * cover all objects regardless of access rights of current user.
+    * cover only objects current user has read access to.
     *
     * @return list of compliance policies
     * @throws IOException if socket I/O error occurs

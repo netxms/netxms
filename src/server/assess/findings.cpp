@@ -250,9 +250,10 @@ static void SelectObjectSuppressions(const ObjectArray<FindingSuppression>& supp
 }
 
 /**
- * Count findings of every policy by effective state. Policy without findings has no entry.
+ * Count findings of every policy by effective state. Only findings on objects accessible by given user are
+ * counted. Policy without findings on such objects has no entry.
  */
-bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
+bool GetPolicyFindingCounts(uint32_t userId, StringObjectMap<PolicyFindingCounts> *counts)
 {
    ObjectArray<AssessmentFinding> findings(0, 1024, Ownership::True);
    ObjectArray<FindingSuppression> suppressions(0, 64, Ownership::True);
@@ -262,6 +263,7 @@ bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
 
    ObjectArray<FindingSuppression> objectSuppressions(0, 8, Ownership::False);
    uint32_t objectId = 0;
+   bool accessible = false;
    int pos = 0;
    for(int i = 0; i < findings.size(); i++)
    {
@@ -269,8 +271,12 @@ bool GetPolicyFindingCounts(StringObjectMap<PolicyFindingCounts> *counts)
       if (f->objectId != objectId)
       {
          objectId = f->objectId;
+         shared_ptr<NetObj> object = FindObjectById(objectId);
+         accessible = (object != nullptr) && object->checkAccessRights(userId, OBJECT_ACCESS_READ);
          SelectObjectSuppressions(suppressions, objectId, &pos, &objectSuppressions);
       }
+      if (!accessible)
+         continue;
 
       PolicyFindingCounts *c = counts->get(f->sourceId);
       if (c == nullptr)

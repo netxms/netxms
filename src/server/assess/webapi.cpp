@@ -407,7 +407,7 @@ static json_t *AccessibleFindingsToJson(const ObjectArray<FindingDetails>& detai
 static int H_Policies(Context *context)
 {
    StringObjectMap<PolicyFindingCounts> counts(Ownership::True);
-   if (!GetPolicyFindingCounts(&counts))
+   if (!GetPolicyFindingCounts(context->getUserId(), &counts))
       return 500;
 
    unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();
@@ -429,7 +429,7 @@ static int H_PolicyDetails(Context *context)
       return 404;
 
    StringObjectMap<PolicyFindingCounts> counts(Ownership::True);
-   if (!GetPolicyFindingCounts(&counts))
+   if (!GetPolicyFindingCounts(context->getUserId(), &counts))
       return 500;
 
    json_t *output = PolicyToJson(*policy, counts.get(policy->getId()));
@@ -629,7 +629,7 @@ static int SendPolicy(Context *context, const wchar_t *id, int responseCode)
       return 404;   // Deleted by concurrent request
 
    StringObjectMap<PolicyFindingCounts> counts(Ownership::True);
-   if (!GetPolicyFindingCounts(&counts))
+   if (!GetPolicyFindingCounts(context->getUserId(), &counts))
       return 500;
 
    json_t *output = PolicyToJson(*policy, counts.get(policy->getId()));

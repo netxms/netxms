@@ -87,12 +87,12 @@ static void SetJsonField(NXCPMessage *msg, uint32_t fieldId, json_t *json)
 }
 
 /**
- * Get list of policies with assignments and finding counts
+ * Get list of policies with assignments and counts of findings on objects accessible by given user
  */
-static void GetPolicies(NXCPMessage *response)
+static void GetPolicies(NXCPMessage *response, uint32_t userId)
 {
    StringObjectMap<PolicyFindingCounts> counts(Ownership::True);
-   if (!GetPolicyFindingCounts(&counts))
+   if (!GetPolicyFindingCounts(userId, &counts))
    {
       response->setField(VID_RCC, RCC_DB_FAILURE);
       return;
@@ -1105,7 +1105,7 @@ int ProcessClientCommand(uint32_t command, NXCPMessage *request, ClientSession *
    switch(command)
    {
       case CMD_GET_COMPLIANCE_POLICIES:
-         GetPolicies(&response);
+         GetPolicies(&response, session->getUserId());
          break;
       case CMD_GET_ASSESSMENT_FINDINGS:
          GetFindings(*request, &response, session);

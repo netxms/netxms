@@ -722,7 +722,7 @@ static json_t *PolicyToJson(const Policy& policy)
 static AIToolResult F_GetCompliancePolicies(json_t *arguments, uint32_t userId)
 {
    StringObjectMap<PolicyFindingCounts> counts(Ownership::True);
-   if (!GetPolicyFindingCounts(&counts))
+   if (!GetPolicyFindingCounts(userId, &counts))
       return AIToolResult::error("Database error while reading assessment findings");
 
    unique_ptr<SharedObjectArray<Policy>> policies = GetPolicies();

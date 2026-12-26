@@ -11442,7 +11442,7 @@ paths:
       summary: List compliance policies
       description: >-
         List all compliance policies with their definitions, assignments and number of findings by effective
-        state. Finding counts cover all objects regardless of access rights of the user. Provided by the
+        state. Finding counts cover only objects the user has read access to. Provided by the
         ASSESS module; when the module is not loaded the route does not exist and every request returns 404.
       tags:
         - Compliance
@@ -27936,7 +27936,7 @@ components:
             $ref: '#/components/schemas/PolicyAssignment'
         findings:
           type: object
-          description: Number of findings of the policy by effective state, over all objects.
+          description: Number of findings of the policy by effective state, on objects the user has read access to.
           properties:
             total:
               type: integer
