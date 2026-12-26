@@ -933,6 +933,13 @@ REF  = min(ERES_TOT / EDC, 1)
 LEEF = ELE_TOT / EDC
 ```
 
+WUE is computed from freshwater input only, because Annex III point (b) of the amended
+regulation defines it so (WUE = WIN-FRE ⁄ EIT). Total water input `WIN` is a stored component
+and a reportable data point, but it enters no KPI. LEEF is the Low-Emission Energy Factor added
+by the act as Annex III point (e): the part of `EDC` covered by low-emission energy, which is
+renewable and nuclear energy together (`ELE_TOT`, Annex II point (v)). It is the counterpart of
+REF with nuclear energy added to the numerator, and it has no rating class.
+
 Regulatory quantities (`RegQuantity`): `EDC`, `EIT`, `WIN`, `WIN_FRE`, `REUSE`, `ERES_OS`,
 `ERES_PPA`, `ERES_GOO`, `ERES_TOT`, `ENUC_OS`, `ENUC_PPA`, `ENUC_GOO`, `ELE_TOT`, and the
 new-capacity parts `ERES_PPA_NC`, `ERES_GOO_NC`, `ENUC_PPA_NC`, `ENUC_GOO_NC`.
