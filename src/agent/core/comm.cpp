@@ -237,14 +237,18 @@ void NotifyConnectedServers(const TCHAR *notificationCode)
    NXCPMessage msg(CMD_NOTIFY, 0);
    msg.setField(VID_NOTIFICATION_CODE, notificationCode);
 
+   // Send can block for a long time when server does not read, so it is done without session list lock
+   SharedObjectArray<CommSession> sessions;
    g_sessionLock.lock();
-   for(int j = 0; j < g_sessions.size(); j++)
+   for(int i = 0; i < g_sessions.size(); i++)
    {
-      CommSession *session = g_sessions.get(j);
-      if (session->canAcceptTraps())
-         session->sendMessage(msg);
+      if (g_sessions.get(i)->canAcceptTraps())
+         sessions.add(g_sessions.getShared(i));
    }
    g_sessionLock.unlock();
+
+   for(int i = 0; i < sessions.size(); i++)
+      sessions.get(i)->sendMessage(msg);
 }
 
 /**
