@@ -48,6 +48,7 @@
 #include <unistd.h>
 #endif
 
+void TestAlarmDbWriter();
 void TestAuthenticationTokens();
 void TestNetworkLossCorrelation();
 void TestAccessPointDuplicates();
@@ -364,6 +365,7 @@ int main(int argc, char *argv[])
    SetTestFailureHook(TestFailureHandler);
 
    TestAccessPointDuplicates();
+   TestAlarmDbWriter();
    TestAuthenticationTokens();
    TestNetworkLossCorrelation();
    TestCustomAttributes();

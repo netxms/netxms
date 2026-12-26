@@ -149,6 +149,15 @@ void LIBNXDB_EXPORTABLE DBEnableReconnect(DB_HANDLE hConn, bool enabled)
 }
 
 /**
+ * Get number of reconnects done on given connection after connection loss. A caller can compare
+ * values taken before and after failed operation to find out if it failed because of lost connection.
+ */
+uint32_t LIBNXDB_EXPORTABLE DBGetReconnectCount(DB_HANDLE hConn)
+{
+   return (hConn != nullptr) ? hConn->m_reconnectCount : 0;
+}
+
+/**
  * Reconnect to database
  */
 static void DBReconnect(DB_HANDLE hConn)
@@ -157,6 +166,8 @@ static void DBReconnect(DB_HANDLE hConn)
 	WCHAR errorText[DBDRV_MAX_ERROR_TEXT];
 
    nxlog_debug_tag(DEBUG_TAG_CONNECTION, 4, _T("DB reconnect: handle=%p"), hConn);
+
+   hConn->m_reconnectCount++;
 
    InvalidatePreparedStatements(hConn);
 	hConn->m_driver->m_callTable.Disconnect(hConn->m_connection);

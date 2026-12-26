@@ -77,6 +77,7 @@ struct db_handle_t
    DBDRV_CONNECTION m_connection;
 	DB_DRIVER m_driver;
 	bool m_reconnectEnabled;
+	uint32_t m_reconnectCount;   // Number of reconnects after connection loss
 	uint32_t m_sqlQueryExecTimeThreshold;
    Mutex m_mutexTransLock;      // Transaction lock
    int m_transactionLevel;
@@ -93,6 +94,7 @@ struct db_handle_t
    {
       m_driver = driver;
       m_reconnectEnabled = true;
+      m_reconnectCount = 0;
       m_sqlQueryExecTimeThreshold = 0;
       m_connection = connection;
       m_transactionLevel = 0;

@@ -123,6 +123,7 @@ DB_HANDLE LIBNXDB_EXPORTABLE DBConnect(DB_DRIVER driver, const TCHAR *server, co
                                        const TCHAR *login, const TCHAR *password, const TCHAR *schema, TCHAR *errorText);
 void LIBNXDB_EXPORTABLE DBDisconnect(DB_HANDLE hConn);
 void LIBNXDB_EXPORTABLE DBEnableReconnect(DB_HANDLE hConn, bool enabled);
+uint32_t LIBNXDB_EXPORTABLE DBGetReconnectCount(DB_HANDLE hConn);
 bool LIBNXDB_EXPORTABLE DBSetPrefetchLimit(DB_HANDLE hConn, int limit);
 void LIBNXDB_EXPORTABLE DBSetSessionInitCallback(void (*cb)(DB_HANDLE));
 DB_DRIVER LIBNXDB_EXPORTABLE DBGetDriver(DB_HANDLE hConn);

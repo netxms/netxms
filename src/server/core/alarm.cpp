@@ -404,6 +404,7 @@ struct AlarmDbWriteRequest
    uint32_t timeout;
    uint32_t timeoutEvent;
    uint32_t commentCount;
+   int failedAttempts;  // number of failed write attempts not caused by lost database connection
    time_t creationTime;
    time_t lastChangeTime;
    time_t lastStateChangeTime;
@@ -949,7 +950,15 @@ static void FreeAlarmDbWriteRequest(AlarmDbWriteRequest *rq)
 }
 
 /**
- * Background thread for writing alarm changes to database
+ * Maximum number of attempts to execute alarm DB write request
+ */
+#define ALARM_DB_WRITE_MAX_ATTEMPTS 3
+
+/**
+ * Background thread for writing alarm changes to database. Failed request is kept at the head of the queue
+ * (order of changes is preserved) and retried after a delay. Request is retried without limit while it fails
+ * because of lost database connection; any other failure, as well as any failure during server shutdown, is
+ * counted, and request is dropped after ALARM_DB_WRITE_MAX_ATTEMPTS such failures.
  */
 static void AlarmDbWriterThread()
 {
@@ -966,6 +975,7 @@ static void AlarmDbWriterThread()
          break;   // node fenced - no further role-sensitive work
 
       DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+      uint32_t reconnectCount = DBGetReconnectCount(hdb);
 
       // Alarm write and its HA journal entry commit atomically
       DBBegin(hdb);
@@ -1085,8 +1095,25 @@ static void AlarmDbWriterThread()
       else
       {
          DBRollback(hdb);
-         nxlog_debug_tag(DEBUG_TAG, 6, L"Failed to write alarm %u to database", rq->alarmId);
-         s_alarmDbWriterQueue.insert(rq); // put request back to queue for retry
+         bool connectionLost = (DBGetReconnectCount(hdb) != reconnectCount) || ((g_flags & AF_DB_CONNECTION_LOST) != 0);
+
+         bool shutdown = s_shutdown.wait(0);
+         if ((!connectionLost || shutdown) && !HAIsFenced())
+            rq->failedAttempts++;
+         if (rq->failedAttempts >= ALARM_DB_WRITE_MAX_ATTEMPTS)
+         {
+            nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, L"Cannot write alarm %u to database (%s request dropped after %d failed attempts)",
+               rq->alarmId, (rq->type == ALARM_DB_INSERT) ? L"insert" : L"update", rq->failedAttempts);
+            FreeAlarmDbWriteRequest(rq);
+         }
+         else
+         {
+            nxlog_debug_tag(DEBUG_TAG, 4, L"Failed to write alarm %u to database (%s), will retry",
+               rq->alarmId, connectionLost ? L"database connection lost" : L"query failed");
+            s_alarmDbWriterQueue.insert(rq); // put request back to queue for retry
+            if (!shutdown)
+               s_shutdown.wait(1000);
+         }
       }
       DBConnectionPoolReleaseConnection(hdb);
    }
