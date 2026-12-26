@@ -47,6 +47,8 @@ bool RegisterOnServer(const TCHAR *server, int32_t zoneUIN)
    }
 
    bool success = false;
+   bool rejected = false;
+   uint32_t rcc = 0;
    SOCKET hSocket = CreateSocket(addr.getFamily(), SOCK_STREAM, 0);
    if (hSocket != INVALID_SOCKET)
    {
@@ -79,11 +81,13 @@ bool RegisterOnServer(const TCHAR *server, int32_t zoneUIN)
             NXCPMessage *response = receiver.readMessage(30000, &result);
             if (response != nullptr)
             {
-               if ((response->getCode() == CMD_REQUEST_COMPLETED) &&
-                   (response->getId() == 2) &&
-                   (response->getFieldAsUInt32(VID_RCC) == 0))
+               if ((response->getCode() == CMD_REQUEST_COMPLETED) && (response->getId() == 2))
                {
-                  success = true;
+                  rcc = response->getFieldAsUInt32(VID_RCC);
+                  if (rcc == 0)
+                     success = true;
+                  else
+                     rejected = true;
                }
                delete response;
             }
@@ -93,6 +97,10 @@ bool RegisterOnServer(const TCHAR *server, int32_t zoneUIN)
 			if (success)
 			{
 				nxlog_write(NXLOG_INFO, _T("Successfully registered on management server %s"), server);
+			}
+			else if (rejected)
+			{
+		      nxlog_write(NXLOG_WARNING, _T("Registration on management server failed (request rejected by server with error code %u)"), rcc);
 			}
 			else
 			{

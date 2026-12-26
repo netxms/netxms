@@ -21,6 +21,7 @@
 **/
 
 #include "nxcore.h"
+#include <atomic>
 #include <sstream>
 #include <netxms_mt.h>
 #include <nxtools.h>
@@ -269,7 +270,7 @@ ClientSession::ClientSession(SOCKET hSocket, const InetAddress& addr) : m_downlo
    m_socketReadSuspended = false;
    m_loginDeadlinePoll = false;
    m_messageReceived = false;
-   m_agentConfigRequested = false;
+   m_agentRequestReceived = false;
 	m_console = nullptr;
    m_loginTime = time(nullptr);
    m_soundFileTypes.add(_T("wav"));
@@ -540,10 +541,10 @@ MessageReceiverResult ClientSession::readMessage(bool allowSocketRead)
       return result;
    }
 
-   // Agent configuration request is the only request processed in a session; session is closed after response
-   if (m_agentConfigRequested)
+   // Request from agent (configuration download or registration) is the only request processed in a session; session is closed after response
+   if (m_agentRequestReceived)
    {
-      debugPrintf(5, L"Message ignored: session is closing after agent configuration request");
+      debugPrintf(5, L"Message ignored: session is closing after request from agent");
       delete msg;
       return MSGRECV_SUCCESS;
    }
@@ -662,17 +663,18 @@ MessageReceiverResult ClientSession::readMessage(bool allowSocketRead)
             delete msg;
          }
       }
-      else if (msg->getCode() == CMD_GET_MY_CONFIG)
+      else if ((msg->getCode() == CMD_GET_MY_CONFIG) || (msg->getCode() == CMD_REGISTER_AGENT))
       {
          if (firstMessage)
          {
-            m_agentConfigRequested = true;
+            m_agentRequestReceived = true;
             incRefCount();
             ThreadPoolExecute(g_clientThreadPool, this, &ClientSession::processRequest, msg);
          }
          else
          {
-            debugPrintf(4, L"Agent configuration request from %s rejected: not first message in session", m_clientAddr.toString().cstr());
+            debugPrintf(4, L"Agent %s request from %s rejected: not first message in session",
+               (msg->getCode() == CMD_GET_MY_CONFIG) ? L"configuration" : L"registration", m_clientAddr.toString().cstr());
             NXCPMessage response(CMD_REQUEST_COMPLETED, msg->getId());
             response.setField(VID_RCC, RCC_OUT_OF_STATE_REQUEST);
             postMessage(response);
@@ -1248,8 +1250,12 @@ void ClientSession::processRequest(NXCPMessage *request)
          sendServerInfo(*request);
          break;
       case CMD_GET_MY_CONFIG:
-         sendConfigForAgent(*request);
-         // Agent configuration request is the only request of the session
+      case CMD_REGISTER_AGENT:
+         if (code == CMD_GET_MY_CONFIG)
+            sendConfigForAgent(*request);
+         else
+            registerAgent(*request);
+         // Request from agent is the only request of the session
          InterlockedOr(&m_flags, CSF_TERMINATE_REQUESTED);
          m_socketPoller->poller.cancel(m_socket);
          break;
@@ -1785,9 +1791,6 @@ void ClientSession::processRequest(NXCPMessage *request)
          break;
       case CMD_DELETE_PSTORAGE_VALUE:
          deletePstorageValue(*request);
-         break;
-      case CMD_REGISTER_AGENT:
-         registerAgent(*request);
          break;
       case CMD_GET_SERVER_FILE:
          getServerFile(*request);
@@ -13080,6 +13083,11 @@ void ClientSession::deletePstorageValue(const NXCPMessage& request)
 }
 
 /**
+ * Time of last warning about rejected agent registration request
+ */
+static std::atomic<int64_t> s_agentRegistrationWarningTime(0);
+
+/**
  * Register agent
  */
 void ClientSession::registerAgent(const NXCPMessage& request)
@@ -13106,6 +13114,18 @@ void ClientSession::registerAgent(const NXCPMessage& request)
 	}
 	else
 	{
+      // Request is sent without authentication, so warning is written to log no more than once per hour
+      int64_t now = time(nullptr);
+      int64_t lastWarningTime = s_agentRegistrationWarningTime.load();
+      if ((now - lastWarningTime >= 3600) && s_agentRegistrationWarningTime.compare_exchange_strong(lastWarningTime, now))
+      {
+         nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Agent registration request from %s rejected: agent registration is disabled (server configuration variable Agent.EnableRegistration)",
+            m_clientAddr.toString().cstr());
+      }
+      else
+      {
+         debugPrintf(4, L"Agent registration request from %s rejected: agent registration is disabled", m_clientAddr.toString().cstr());
+      }
       response.setField(VID_RCC, RCC_ACCESS_DENIED);
 	}
 

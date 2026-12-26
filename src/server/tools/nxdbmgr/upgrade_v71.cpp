@@ -24,6 +24,18 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.57 to 71.58
+ */
+static bool H_UpgradeFromV57()
+{
+   // Agent self-registration is off by default and is turned off on upgrade (variable is created if it was deleted)
+   CHK_EXEC(CreateConfigParam(L"Agent.EnableRegistration", L"0", L"", nullptr, 'B', true, false, false, false));
+   CHK_EXEC(SQLQuery(L"UPDATE config SET var_value='0',default_value='0',description='Enable/disable agent self-registration (agents started with option -r). Registration request is accepted without authentication from any host: node is created for address of that host without check by network discovery filter, and server attempts to communicate with it using all configured credentials.' WHERE var_name='Agent.EnableRegistration'"));
+   CHK_EXEC(SetMinorSchemaVersion(58));
+   return true;
+}
+
+/**
  * Upgrade from 71.56 to 71.57
  */
 static bool H_UpgradeFromV56()
@@ -1697,6 +1709,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 57, 71, 58, H_UpgradeFromV57 },
    { 56, 71, 57, H_UpgradeFromV56 },
    { 55, 71, 56, H_UpgradeFromV55 },
    { 54, 71, 55, H_UpgradeFromV54 },
