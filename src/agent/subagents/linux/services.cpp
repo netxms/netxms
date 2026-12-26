@@ -37,12 +37,15 @@ struct ServiceInfo
    char unitFileState[64];
    uint32_t mainPid;
    char execMainStart[512];
+   char type[32];
 };
 
 /**
- * Get service information via D-Bus for a specific service
+ * Get service information via D-Bus for a specific service. Unit is loaded by systemd if it is not loaded yet, so information
+ * is available also for installed service that is not active and is not referenced by other units.
+ * Returns SYSINFO_RC_NO_SUCH_INSTANCE if there is no unit with given name.
  */
-static bool GetServiceInfoViaDbus(const char *serviceName, ServiceInfo *info)
+static LONG GetServiceInfoViaDbus(const char *serviceName, ServiceInfo *info)
 {
    // Connect to system bus
    sd_bus *bus = nullptr;
@@ -50,28 +53,32 @@ static bool GetServiceInfoViaDbus(const char *serviceName, ServiceInfo *info)
    if (ret < 0)
    {
       nxlog_debug_tag(DEBUG_TAG, 6, _T("GetServiceInfoViaDbus: Failed to connect to system bus (%hs)"), strerror(-ret));
-      return false;
+      return SYSINFO_RC_ERROR;
    }
+
+   LONG rc = SYSINFO_RC_ERROR;
 
    // Initialize the structure
    memset(info, 0, sizeof(ServiceInfo));
    strlcpy(info->name, serviceName, sizeof(info->name));
 
-   // Get unit properties
+   // Get unit object path (GetUnit cannot be used because it fails for unit that is not loaded)
    sd_bus_error error = SD_BUS_ERROR_NULL;
    sd_bus_message *message = nullptr;
    ret = sd_bus_call_method(bus,
                            "org.freedesktop.systemd1",
                            "/org/freedesktop/systemd1",
                            "org.freedesktop.systemd1.Manager",
-                           "GetUnit",
+                           "LoadUnit",
                            &error,
                            &message,
                            "s",
                            serviceName);
    if (ret < 0)
    {
-      nxlog_debug_tag(DEBUG_TAG, 6, _T("GetServiceInfoViaDbus: Failed to get unit %hs (%hs)"), serviceName, error.message);
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("GetServiceInfoViaDbus: Failed to load unit %hs (%hs)"), serviceName, error.message);
+      if (sd_bus_error_has_name(&error, SD_BUS_ERROR_INVALID_ARGS))
+         rc = SYSINFO_RC_NO_SUCH_INSTANCE;   // Name is not valid as unit name
       goto cleanup;
    }
 
@@ -156,12 +163,15 @@ static bool GetServiceInfoViaDbus(const char *serviceName, ServiceInfo *info)
       sd_bus_message_exit_container(message);
    }
 
+   // Unit object is provided by systemd also for unit that does not exist
+   rc = (strcmp(info->loadState, "not-found") != 0) ? SYSINFO_RC_SUCCESS : SYSINFO_RC_NO_SUCH_INSTANCE;
+
 cleanup:
    sd_bus_error_free(&error);
    sd_bus_message_unref(message);
    sd_bus_unref(bus);
 
-   return (ret >= 0);
+   return rc;
 }
 
 /**
@@ -326,7 +336,7 @@ static bool ListServicesViaDbus(ObjectArray<ServiceInfo> *services)
             sd_bus_error_free(&unitPropError);
             sd_bus_message_unref(unitPropMessage);
 
-            // Get Service-specific properties (MainPID, ExecStart)
+            // Get Service-specific properties (MainPID, ExecStart, Type)
             sd_bus_message *serviceMessage = nullptr;
             sd_bus_error serviceError = SD_BUS_ERROR_NULL;
             int serviceRet = sd_bus_call_method(bus,
@@ -353,6 +363,16 @@ static bool ListServicesViaDbus(ObjectArray<ServiceInfo> *services)
                            if (sd_bus_message_enter_container(serviceMessage, SD_BUS_TYPE_VARIANT, "u") >= 0)
                            {
                               sd_bus_message_read(serviceMessage, "u", &info->mainPid);
+                              sd_bus_message_exit_container(serviceMessage);
+                           }
+                        }
+                        else if (strcmp(propName, "Type") == 0)
+                        {
+                           if (sd_bus_message_enter_container(serviceMessage, SD_BUS_TYPE_VARIANT, "s") >= 0)
+                           {
+                              const char *type;
+                              if (sd_bus_message_read(serviceMessage, "s", &type) >= 0)
+                                 strlcpy(info->type, type, sizeof(info->type));
                               sd_bus_message_exit_container(serviceMessage);
                            }
                         }
@@ -427,7 +447,7 @@ static bool ListServicesViaDbus(ObjectArray<ServiceInfo> *services)
             sd_bus_error_free(&fileStateError);
             sd_bus_message_unref(fileStateMessage);
 
-            // Try to load the unit temporarily to get description and ExecStart
+            // Try to load the unit temporarily to get description, ExecStart and service type
             sd_bus_message *loadMessage = nullptr;
             sd_bus_error loadError = SD_BUS_ERROR_NULL;
             int loadRet = sd_bus_call_method(bus,
@@ -508,6 +528,33 @@ static bool ListServicesViaDbus(ObjectArray<ServiceInfo> *services)
                   }
                   sd_bus_error_free(&tempServiceError);
                   sd_bus_message_unref(tempServiceMessage);
+
+                  // Get service type from the temporarily loaded unit
+                  sd_bus_message *tempTypeMessage = nullptr;
+                  sd_bus_error tempTypeError = SD_BUS_ERROR_NULL;
+                  int tempTypeRet = sd_bus_call_method(bus,
+                                                     "org.freedesktop.systemd1",
+                                                     tempUnitPath,
+                                                     "org.freedesktop.DBus.Properties",
+                                                     "Get",
+                                                     &tempTypeError,
+                                                     &tempTypeMessage,
+                                                     "ss",
+                                                     "org.freedesktop.systemd1.Service",
+                                                     "Type");
+
+                  if (tempTypeRet >= 0)
+                  {
+                     if (sd_bus_message_enter_container(tempTypeMessage, SD_BUS_TYPE_VARIANT, "s") >= 0)
+                     {
+                        const char *type;
+                        if (sd_bus_message_read(tempTypeMessage, "s", &type) >= 0)
+                           strlcpy(info->type, type, sizeof(info->type));
+                        sd_bus_message_exit_container(tempTypeMessage);
+                     }
+                  }
+                  sd_bus_error_free(&tempTypeError);
+                  sd_bus_message_unref(tempTypeMessage);
                }
             }
             sd_bus_error_free(&loadError);
@@ -593,16 +640,22 @@ LONG H_ServiceTable(const TCHAR *cmd, const TCHAR *arg, Table *value, AbstractCo
 
       value->set(0, info->name); // Service name
       value->set(1, info->description); // Display name (use description)
-      value->set(2, _T("Own")); // Type (always "Own" to mimic Windows services)
 
-      // State (map systemd states to Windows-like states)
+      // Type (service type as set in unit file: simple, forking, oneshot, notify, etc.)
+      if (info->type[0] != 0)
+      {
+         value->set(2, info->type);
+      }
+
+      // State (map systemd states to Windows-like states). Unit in active/exited state has no running
+      // processes but is considered active by systemd (oneshot service that completed successfully).
       const TCHAR *state = _T("Unknown");
       if (strcmp(info->activeState, "active") == 0)
       {
          if (strcmp(info->subState, "running") == 0)
             state = _T("Running");
          else if (strcmp(info->subState, "exited") == 0)
-            state = _T("Stopped");
+            state = _T("Exited");
          else
             state = _T("Active");
       }
@@ -681,24 +734,23 @@ LONG H_ServiceState(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCo
    }
 
    ServiceInfo info;
-   if (!GetServiceInfoViaDbus(fullServiceName, &info))
+   LONG rc = GetServiceInfoViaDbus(fullServiceName, &info);
+   if (rc != SYSINFO_RC_SUCCESS)
    {
-      nxlog_debug_tag(DEBUG_TAG, 6, _T("H_ServiceState: Failed to get service info for %hs"), serviceName);
-      return SYSINFO_RC_ERROR;
+      if (rc == SYSINFO_RC_NO_SUCH_INSTANCE)
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("H_ServiceState: Service %hs not found"), serviceName);
+      else
+         nxlog_debug_tag(DEBUG_TAG, 6, _T("H_ServiceState: Failed to get service info for %hs"), serviceName);
+      return rc;
    }
 
    int state = -1;  // Unknown by default
 
    // Map systemd states to numeric values:
-   // 0=running, 2=starting, 5=stopping, 6=stopped, 7=failed
+   // 0=active (running, or completed successfully and still considered active by systemd), 2=starting, 5=stopping, 6=stopped, 7=failed
    if (strcmp(info.activeState, "active") == 0)
    {
-      if (strcmp(info.subState, "running") == 0)
-         state = 0; // running
-      else if (strcmp(info.subState, "exited") == 0)
-         state = 6; // stopped (service that ran and exited successfully)
-      else
-         state = 0; // consider other active substates as running
+      state = 0; // all active substates, same result as "systemctl is-active"
    }
    else if (strcmp(info.activeState, "inactive") == 0)
    {
@@ -715,16 +767,6 @@ LONG H_ServiceState(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, AbstractCo
    else if (strcmp(info.activeState, "deactivating") == 0)
    {
       state = 5; // stopping
-   }
-   else
-   {
-      // Unknown state, check load state
-      if (!strcmp(info.loadState, "not-found"))
-      {
-         nxlog_debug_tag(DEBUG_TAG, 6, _T("H_ServiceState: Service %hs not found"), serviceName);
-         return SYSINFO_RC_NO_SUCH_INSTANCE;
-      }
-      state = -1; // Unknown
    }
 
    ret_int(value, state);

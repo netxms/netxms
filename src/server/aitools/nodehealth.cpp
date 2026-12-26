@@ -749,7 +749,8 @@ static json_t *AgentServiceSection(Node *node, Findings *findings)
    if ((cName == -1) || (cState == -1) || (cStartup == -1))
       return SectionError(DCE_INVALID_DATA, "unexpected structure of System.Services table");
 
-   // On systemd hosts, oneshot units that completed successfully are reported as "Stopped" as well,
+   // On systemd hosts enabled unit that is not active is not a problem in most cases (oneshot unit that completed,
+   // service started on demand by socket, timer or bus name, unit with start condition that is not met),
    // so automatic+stopped is only reported as a finding on other platforms
    const wchar_t *platform = node->getPlatformName();
    bool systemd = (platform != nullptr) && !wcsnicmp(platform, L"Linux", 5);
@@ -796,7 +797,8 @@ static json_t *AgentServiceSection(Node *node, Findings *findings)
    if (systemd)
    {
       json_object_set_new(section, "enabledButInactive", json_integer(enabledStopped));
-      json_object_set_new(section, "note", json_string("systemd reports enabled oneshot units that already finished the same way as stopped services, "
+      json_object_set_new(section, "note", json_string("on systemd hosts enabled unit that is not active is normal in most cases (oneshot unit that completed, "
+         "service started on demand by socket, timer or bus name, unit with start condition that is not met), "
          "so only failed units are listed; enabledButInactive counts the rest (full list is in agent table System.Services)"));
    }
    return section;
