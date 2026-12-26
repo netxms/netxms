@@ -78,6 +78,7 @@ void TestRecommission();
 void TestRetentionPolicies();
 void TestSampleAttributes();
 void TestSshKeys();
+void TestBusinessServiceCheckFailureReason();
 void TestSubnetBinding();
 void TestUserGroups();
 
@@ -390,6 +391,7 @@ int main(int argc, char *argv[])
    TestKpiConsoleAttribution();
    TestKpiConfigurationRequests();
    TestSshKeys();
+   TestBusinessServiceCheckFailureReason();
    TestSubnetBinding();
    TestUserGroups();
    TestKpiEngineShutdown();

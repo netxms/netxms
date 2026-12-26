@@ -402,14 +402,12 @@ int BusinessServiceCheck::execute(const shared_ptr<BusinessServiceTicketData>& t
 					if ((obj->getStatus() >= threshold) && (obj->getStatus() <= STATUS_CRITICAL))
 					{
 					   m_status = STATUS_CRITICAL;
-					   if (oldState != STATUS_CRITICAL)
-	                  _tcscpy(m_reason, _T("Object status threshold violation"));
+					   wcscpy(m_reason, L"Object status threshold violation");
 					}
 					else if ((obj->getStatus() > STATUS_NORMAL) && (obj->getStatus() <= STATUS_CRITICAL))
 					{
                   m_status = STATUS_MINOR;
-                  if (oldState != STATUS_MINOR)
-                     _tcscpy(m_reason, _T("Object status threshold violation"));
+                  wcscpy(m_reason, L"Object status threshold violation");
 					}
 					else
 					{
@@ -486,14 +484,12 @@ int BusinessServiceCheck::execute(const shared_ptr<BusinessServiceTicketData>& t
 					if (dciStatus >= threshold)
 					{
 					   m_status = STATUS_CRITICAL;
-					   if (oldState != STATUS_CRITICAL)
-					      _tcscpy(m_reason, _T("DCI threshold violation"));
+					   wcscpy(m_reason, L"DCI threshold violation");
 					}
 					else if (dciStatus != STATUS_NORMAL)
 					{
                   m_status = STATUS_MINOR;
-                  if (oldState != STATUS_MINOR)
-                     _tcscpy(m_reason, _T("DCI threshold violation"));
+                  wcscpy(m_reason, L"DCI threshold violation");
 					}
 					else
 					{
@@ -517,10 +513,12 @@ int BusinessServiceCheck::execute(const shared_ptr<BusinessServiceTicketData>& t
 		else if (oldState == STATUS_CRITICAL)
 		{
 			closeTicket();
-			if (m_status == STATUS_NORMAL)
-			   m_reason[0] = 0;
 		}
 	}
+
+	// Failure reason is kept only while check is not in normal state
+	if (m_status == STATUS_NORMAL)
+	   m_reason[0] = 0;
 	unlock();
 	return m_status;
 }
@@ -610,11 +608,10 @@ static void CloseTicketInDB(uint32_t checkId, int state, time_t timestamp, uint3
 }
 
 /**
- * Close current ticket.  Expected to be called while lock on check is held.
+ * Close current ticket (failure reason of the check is not changed). Expected to be called while lock on check is held.
  */
 void BusinessServiceCheck::closeTicket()
 {
    ThreadPoolExecuteSerialized(g_mainThreadPool, _T("BizSvcTicketUpdate"), CloseTicketInDB, m_id, m_status, time(nullptr), m_currentTicket);
 	m_currentTicket = 0;
-	m_reason[0] = 0;
 }
