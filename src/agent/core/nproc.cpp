@@ -254,19 +254,23 @@ static void NotificationSync(const shared_ptr<CommSession>& session)
       count = DBGetNumRows(result);
       for(int i = 0; i < count; i++)
       {
+         // Stored record is usable only if it decodes into complete NXCP message
          char *base64Msg = DBGetFieldUTF8(result, i, 0, nullptr, 0);
          char *rawMsg = nullptr;
          size_t outlen = 0;
-         base64_decode_alloc(base64Msg, strlen(base64Msg), &rawMsg, &outlen);
+         NXCPMessage *msg = nullptr;
+         if ((base64Msg != nullptr) && base64_decode_alloc(base64Msg, strlen(base64Msg), &rawMsg, &outlen) && (rawMsg != nullptr) &&
+             (outlen >= NXCP_HEADER_SIZE) && (ntohl(reinterpret_cast<NXCP_MESSAGE*>(rawMsg)->size) <= outlen))
+         {
+            msg = NXCPMessage::deserialize(reinterpret_cast<NXCP_MESSAGE*>(rawMsg));
+         }
          MemFree(base64Msg);
-
-         NXCPMessage *msg = NXCPMessage::deserialize(reinterpret_cast<NXCP_MESSAGE*>(rawMsg));
          MemFree(rawMsg);
          if (msg == nullptr)
          {
             // Record cannot be sent, delete it together with sent ones
-            nxlog_debug_tag(DEBUG_TAG, 1, _T("NotificationSync: failed to deserialize message"));
             lastId = DBGetFieldULong(result, i, 1);
+            nxlog_debug_tag(DEBUG_TAG, 1, _T("NotificationSync: stored record %u cannot be decoded and is dropped"), lastId);
             processed = true;
             continue;
          }
