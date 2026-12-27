@@ -2005,7 +2005,7 @@ struct LedgerContribution
  * declared for the facility. Change to the formula is a new version.
  */
 #define KPI_CARBON_METHOD_ID        L"CUE-LB"
-#define KPI_CARBON_METHOD_VERSION   L"1"
+#define KPI_CARBON_METHOD_VERSION   L"2"
 
 /**
  * Highest emission factor that can be declared (gCO2eq/kWh)
@@ -2037,7 +2037,9 @@ struct CarbonWindow
    std::vector<EmissionFactorPeriod> gridFactors;        // factors in force within the window, ordered by day
    std::vector<EmissionFactorPeriod> generatorFactors;
    wchar_t factorBasis[256];      // declared source and basis of emission factors in force on the last day; empty if not declared
-   bool negativeGridEnergy;       // on at least one day generation on site and heat upgrade exceed gross energy supply
+   bool negativeGridEnergy;       // on at least one day generation on site and heat upgrade exceed gross energy supply (grid energy of that day is taken as zero)
+   bool gridFactorMissing;        // on at least one day there is grid energy and no grid emission factor in force
+   bool generatorFactorMissing;   // on at least one day there is back-up generator energy and no generator emission factor in force
 
    CarbonWindow()
    {
@@ -2052,6 +2054,8 @@ struct CarbonWindow
       }
       factorBasis[0] = 0;
       negativeGridEnergy = false;
+      gridFactorMissing = false;
+      generatorFactorMissing = false;
    }
 };
 

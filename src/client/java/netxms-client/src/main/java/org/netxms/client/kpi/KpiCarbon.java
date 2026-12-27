@@ -128,7 +128,8 @@ public class KpiCarbon
    }
 
    /**
-    * @return true if generation on site and heat upgrade exceed gross energy supply on at least one day of the window
+    * @return true if generation on site and heat upgrade exceed gross energy supply on at least one day of the window (grid
+    *         energy of such day is taken as zero)
     */
    public boolean isNegativeGridEnergy()
    {

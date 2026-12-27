@@ -838,8 +838,11 @@ void TestKpiDerivation()
       AssertTrue(c.generatorEmissions.undefined == Undefined::FACTOR_NOT_DECLARED);
       AssertTrue(c.emissions.undefined == Undefined::FACTOR_NOT_DECLARED);
       AssertTrue(c.cue.undefined == Undefined::FACTOR_NOT_DECLARED);
+      AssertFalse(c.gridFactorMissing);
+      AssertTrue(c.generatorFactorMissing);
       DeriveCarbonWindow(records, 20260302, 20260302, declarations, &c);
       AssertTrue(IsValue(c.emissions, 6));
+      AssertFalse(c.generatorFactorMissing);
 
       // Energy generated on site from renewable sources has no emissions
       AddDeclaration(&declarations, L"generatorEmissionFactor", 20250101, L"800");
@@ -850,16 +853,32 @@ void TestKpiDerivation()
       AssertTrue(IsValue(c.cue, 26.0 / 160.0));
       AssertFalse(c.negativeGridEnergy);
 
-      // Generation on site above gross energy supply
+      // Generation on site above gross energy supply: grid energy of that day is zero, so export gives no credit
       SetRecord(&records, 20260302, EnergyComponent::RES_OS, 95);
       DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
       AssertTrue(c.negativeGridEnergy);
-      AssertTrue(IsValue(c.gridEnergy, 40 - 5));
-      AssertTrue(IsValue(c.emissions, 3.5 + 16));
+      AssertTrue(IsValue(c.gridEnergy, 40));
+      AssertTrue(IsValue(c.gridEmissions, 4));
+      AssertTrue(IsValue(c.emissions, 4 + 16));
       SetRecord(&records, 20260302, EnergyComponent::RES_OS, 90);
       DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
       AssertFalse(c.negativeGridEnergy);
       AssertTrue(IsValue(c.gridEnergy, 40));
+
+      // Bounds of such day are cut at zero: grid energy 0 [-5 .. 5] is taken as 0 [0 .. 5]
+      FindRecord(&records, 20260302, EnergyComponent::EDC_GROSS)->attributes.lower = 95;
+      FindRecord(&records, 20260302, EnergyComponent::EDC_GROSS)->attributes.upper = 105;
+      DeriveCarbonWindow(records, 20260301, 20260302, declarations, &c);
+      AssertFalse(c.negativeGridEnergy);
+      AssertTrue(IsValue(c.gridEnergy, 40) && c.gridEnergy.bounded && IsClose(c.gridEnergy.lower, 40) && IsClose(c.gridEnergy.upper, 45));
+      AssertTrue(IsValue(c.emissions, 20) && c.emissions.bounded && IsClose(c.emissions.lower, 20) && IsClose(c.emissions.upper, 20.5));
+
+      // Grid energy that can be above zero within its bounds needs grid factor
+      declarations.clear();
+      AddDeclaration(&declarations, L"generatorEmissionFactor", 20250101, L"800");
+      DeriveCarbonWindow(records, 20260302, 20260302, declarations, &c);
+      AssertTrue(c.gridFactorMissing);
+      AssertTrue(c.gridEmissions.undefined == Undefined::FACTOR_NOT_DECLARED);
    }
    EndTest();
 
@@ -925,6 +944,10 @@ void TestKpiDerivation()
       AssertTrue(c.generatorEmissions.undefined == Undefined::MISSING_INPUT);
       AssertTrue(c.emissions.undefined == Undefined::MISSING_INPUT);
       AssertTrue(c.cue.undefined == Undefined::MISSING_INPUT);
+
+      // Factors are still reported as missing for the day that has energy from both sources
+      AssertTrue(c.gridFactorMissing);
+      AssertTrue(c.generatorFactorMissing);
 
       // Day without a record, window without records, and window that is not valid
       DeriveCarbonWindow(records, 20260301, 20260303, declarations, &c);

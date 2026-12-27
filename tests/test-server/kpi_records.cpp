@@ -224,10 +224,12 @@ void TestKpiDailyRecords()
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, FindDefinitionSet(L"eed-2026"), &w));
 
    // Carbon emissions need emission factors declared for the facility. Grid energy is EDC_GROSS - EDC_BG - RES_OS - HU:
-   // (22 + 40) - (33 + 60) - (44 + 80) - (55 + 100), which is negative
+   // 22 - 33 - 44 - 55 and 40 - 60 - 80 - 100, which are negative and so taken as zero
    AssertTrue(w.carbon.gridEnergy.undefined == Undefined::NONE);
-   AssertTrue(fabs(w.carbon.gridEnergy.value + 310) < 1e-9);
+   AssertTrue(w.carbon.gridEnergy.value == 0);
    AssertTrue(w.carbon.negativeGridEnergy);
+   AssertFalse(w.carbon.gridFactorMissing);
+   AssertTrue(w.carbon.generatorFactorMissing);
    AssertTrue(w.carbon.emissions.undefined == Undefined::FACTOR_NOT_DECLARED);
    AssertTrue(w.carbon.cue.undefined == Undefined::FACTOR_NOT_DECLARED);
    AssertTrue(w.carbon.gridFactors.empty());
@@ -237,7 +239,7 @@ void TestKpiDailyRecords()
    AssertEquals(SetFacilityDeclaration(*facility, L"emissionFactorBasis", 20200101, L"national inventory", nullptr), RCC_SUCCESS);
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, nullptr, &w));
    AssertTrue(w.carbon.gridEmissions.undefined == Undefined::NONE);
-   AssertTrue(fabs(w.carbon.gridEmissions.value + 31) < 1e-9);
+   AssertTrue(w.carbon.gridEmissions.value == 0);
    AssertTrue(w.carbon.generatorEmissions.undefined == Undefined::FACTOR_NOT_DECLARED);   // no generator factor on the first day
    AssertTrue(w.carbon.cue.undefined == Undefined::FACTOR_NOT_DECLARED);
    AssertEquals(static_cast<int>(w.carbon.generatorFactors.size()), 1);
@@ -245,9 +247,9 @@ void TestKpiDailyRecords()
    AssertEquals(SetFacilityDeclaration(*facility, L"generatorEmissionFactor", 20200101, L"1000", nullptr), RCC_SUCCESS);
    AssertTrue(DeriveKpiWindow(*facility, 20260301, 20260302, nullptr, &w));
    AssertTrue(w.carbon.emissions.undefined == Undefined::NONE);
-   AssertTrue(fabs(w.carbon.emissions.value - (93 - 31)) < 1e-9);
+   AssertTrue(fabs(w.carbon.emissions.value - 93) < 1e-9);
    AssertTrue(w.carbon.cue.undefined == Undefined::NONE);
-   AssertTrue(fabs(w.carbon.cue.value - 2) < 1e-9);
+   AssertTrue(fabs(w.carbon.cue.value - 3) < 1e-9);
    AssertEquals(static_cast<int>(w.carbon.gridFactors.size()), 1);
    AssertEquals(w.carbon.gridFactors[0].dayFrom, 20260301);
    AssertEquals(w.carbon.gridFactors[0].dayTo, 20260302);
@@ -260,8 +262,8 @@ void TestKpiDailyRecords()
    json_t *document = KpiWindowToJson(w);
    json_t *carbon = json_object_get(document, "carbon");
    AssertTrue(!strcmp(json_string_value(json_object_get(carbon, "methodId")), "CUE-LB"));
-   AssertTrue(!strcmp(json_string_value(json_object_get(carbon, "methodVersion")), "1"));
-   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(carbon, "cue"), "value")) - 2) < 1e-9);
+   AssertTrue(!strcmp(json_string_value(json_object_get(carbon, "methodVersion")), "2"));
+   AssertTrue(fabs(json_real_value(json_object_get(json_object_get(carbon, "cue"), "value")) - 3) < 1e-9);
    AssertTrue(json_is_null(json_object_get(json_object_get(carbon, "cue"), "undefined")));
    AssertTrue(json_is_null(json_object_get(json_object_get(carbon, "cue"), "lower")));   // records have no bounds
    AssertTrue(fabs(json_real_value(json_object_get(json_object_get(carbon, "generatorEnergy"), "value")) - 93) < 1e-9);
@@ -279,7 +281,7 @@ void TestKpiDailyRecords()
    nx_swprintf(command, 256, L"kpi derive %u 20260301 20260302", id);
    ProcessConsoleCommand(command, &console);
    const StringBuffer& output = console.getOutput();
-   AssertTrue(output.contains(L"Carbon emissions by method CUE-LB version 1"));
+   AssertTrue(output.contains(L"Carbon emissions by method CUE-LB version 2"));
    AssertTrue(output.contains(L"Grid emission factor 100 gCO2eq/kWh on days 20260301..20260302"));
    AssertTrue(output.contains(L"Generator emission factor 1000 gCO2eq/kWh on days 20260302..20260302"));
    AssertTrue(output.contains(L"Basis of emission factors: national inventory"));

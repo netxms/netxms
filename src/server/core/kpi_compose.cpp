@@ -316,7 +316,7 @@ public:
  * Derive carbon emissions and carbon usage effectiveness (ISO/IEC 30134-8, location-based) for window of days
  * (YYYYMMDD, inclusive) from daily records, which should be given for that window, and declarations of the facility:
  *
- *    grid energy of a day = EDC_GROSS - EDC_BG - RES_OS - HU
+ *    grid energy of a day = max(EDC_GROSS - EDC_BG - RES_OS - HU, 0)
  *    emissions = sum over days of (grid energy * grid emission factor + EDC_BG * generator emission factor)
  *    CUE = emissions / EIT
  *
@@ -324,7 +324,9 @@ public:
  * in gCO2eq/kWh), so window with a change of factor inside is weighted by energy of each day. Energy generated on site
  * from renewable sources has no emissions. Energy for upgrade of reused heat is outside the boundary, as in total energy
  * consumption of the data centre, so with grid as the only source CUE is grid emission factor multiplied by PUE; reused
- * energy itself gives no credit. Factors are taken as exact and bounds of daily records are propagated by interval
+ * energy itself gives no credit. Day on which generation on site and heat upgrade exceed gross energy supply (energy
+ * exported to the grid, or a metering fault) has no grid energy, so export gives no credit either. Factors are taken
+ * as exact and bounds of daily records are propagated by interval
  * arithmetic with bounds of all days taken as fully correlated; grid energy is a difference of components that can
  * share meters, so its bounds are wider than the meters alone would give.
  *
@@ -369,8 +371,6 @@ void DeriveCarbonWindow(const std::vector<KpiDailyRecord>& records, int32_t dayF
    out->generatorEnergy = ExactValue(0);
    out->gridEmissions = ExactValue(0);
    out->generatorEmissions = ExactValue(0);
-   bool gridFactorMissing = false, generatorFactorMissing = false;
-
    for(size_t i = 0; i < days.size(); i++)
    {
       #define DAY(n) days[i].components[static_cast<int>(EnergyComponent::n)]
@@ -381,28 +381,34 @@ void DeriveCarbonWindow(const std::vector<KpiDailyRecord>& records, int32_t dayF
 
       eit = Add(eit, DAY(EIT));
 
-      // Undefined operand makes the sum undefined for the rest of the window
       KpiValue gridEnergy = Subtract(Subtract(Subtract(DAY(EDC_GROSS), DAY(EDC_BG)), DAY(RES_OS)), DAY(HU));
+      if (gridEnergy.undefined == Undefined::NONE)
+      {
+         // Difference of exactly equal energy can give small negative number because of rounding, so difference below 1 Wh is not reported
+         if (gridEnergy.value < -0.001)
+            out->negativeGridEnergy = true;
+         gridEnergy.value = std::max(gridEnergy.value, 0.0);
+         gridEnergy.lower = std::max(gridEnergy.lower, 0.0);
+         gridEnergy.upper = std::max(gridEnergy.upper, 0.0);
+      }
+
+      // Undefined operand makes the sum undefined for the rest of the window
       out->gridEnergy = Add(out->gridEnergy, gridEnergy);
       out->generatorEnergy = Add(out->generatorEnergy, DAY(EDC_BG));
-
-      // Difference of exactly equal energy can give small negative number because of rounding, so difference below 1 Wh is ignored
-      if ((gridEnergy.undefined == Undefined::NONE) && (gridEnergy.value < -0.001))
-         out->negativeGridEnergy = true;
 
       if ((gridEnergy.undefined == Undefined::NONE) && IsEnergyPresent(gridEnergy))
       {
          if (!std::isnan(gridFactor))
             out->gridEmissions = Add(out->gridEmissions, Emissions(gridEnergy, gridFactor));
          else
-            gridFactorMissing = true;
+            out->gridFactorMissing = true;
       }
       if ((DAY(EDC_BG).undefined == Undefined::NONE) && IsEnergyPresent(DAY(EDC_BG)))
       {
          if (!std::isnan(generatorFactor))
             out->generatorEmissions = Add(out->generatorEmissions, Emissions(DAY(EDC_BG), generatorFactor));
          else
-            generatorFactorMissing = true;
+            out->generatorFactorMissing = true;
       }
 
       #undef DAY
@@ -411,11 +417,11 @@ void DeriveCarbonWindow(const std::vector<KpiDailyRecord>& records, int32_t dayF
    // Missing input takes precedence over missing factor
    if (out->gridEnergy.undefined != Undefined::NONE)
       out->gridEmissions = UndefinedValue(out->gridEnergy.undefined);
-   else if (gridFactorMissing)
+   else if (out->gridFactorMissing)
       out->gridEmissions = UndefinedValue(Undefined::FACTOR_NOT_DECLARED);
    if (out->generatorEnergy.undefined != Undefined::NONE)
       out->generatorEmissions = UndefinedValue(out->generatorEnergy.undefined);
-   else if (generatorFactorMissing)
+   else if (out->generatorFactorMissing)
       out->generatorEmissions = UndefinedValue(Undefined::FACTOR_NOT_DECLARED);
 
    // Grid energy needs generator energy, so undefined generator energy is already the reason for grid emissions

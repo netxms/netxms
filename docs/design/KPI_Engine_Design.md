@@ -564,7 +564,9 @@ These keys change engine behaviour:
 - `goGranularity` is used by ledger qualification (§8.2).
 - `gridEmissionFactor`, `generatorEmissionFactor` and `emissionFactorBasis` are the input of
   carbon derivation (§7.2). They are not expected from every facility
-  (`IsFacilityDeclarationExpected()`), so the gap map does not list them when missing.
+  (`IsFacilityDeclarationExpected()`): the gap map lists a factor only when a day of its window
+  has energy from that source and no factor in force, and the basis only when a factor is applied
+  in the window and no basis is in force on its last day (§9.2).
 
 The others are recorded for reporting, copied into snapshots, and listed in the gap map when
 missing.
@@ -973,12 +975,14 @@ an optional set ID; a snapshot is always frozen under the default set of its yea
 Carbon usage effectiveness (CUE, ISO/IEC 30134-8) is not an indicator of the regulation, so it
 is not part of a regulatory definition set. It is a separate derivation over the same daily
 records and the same clipped window (`DeriveCarbonWindow()` in `kpi_compose.cpp`, called by
-`DeriveKpiWindow()`), with its own method ID and version: **`CUE-LB` version `1`**,
+`DeriveKpiWindow()`), with its own method ID and version: **`CUE-LB` version `2`**,
 location-based, with emission factors declared for the facility. The method is recorded in
 `kpi_definition_sets` like a definition set, and a change to the formula is a new version.
+Version `1` (release 7.1.0) took negative daily grid energy as it was; version `2` takes it as
+zero.
 
 ```
-E_GRID(day) = EDC_GROSS − EDC_BG − RES_OS − HU
+E_GRID(day) = max(EDC_GROSS − EDC_BG − RES_OS − HU, 0)
 CO2_DC      = Σ over days (E_GRID × gridEmissionFactor + EDC_BG × generatorEmissionFactor) / 1000
 CUE         = CO2_DC / EIT                                              [kgCO2eq/kWh]
 ```
@@ -996,6 +1000,9 @@ CUE         = CO2_DC / EIT                                              [kgCO2eq
 - **Reused energy** gives no credit. Energy for upgrade of reused heat (`HU`) is outside the
   boundary, as it is in `EDC`, so with the grid as the only source CUE is the grid factor (in
   kgCO2eq/kWh) multiplied by PUE.
+- **Export** gives no credit. A day on which `EDC_BG + RES_OS + HU` exceeds `EDC_GROSS` (energy
+  exported to the grid, or a metering fault) has no grid energy; each bound is cut at zero the
+  same way.
 - **Bounds**: factors are taken as exact, and bounds of daily records are propagated by interval
   arithmetic with bounds of all days taken as fully correlated. Grid energy is a difference of
   components that can share meters, so its bounds are wider than the meters alone would give.
@@ -1003,7 +1010,10 @@ CUE         = CO2_DC / EIT                                              [kgCO2eq
 The result (`CarbonWindow`) has grid and generator energy, emissions of each and in total, CUE,
 the factors applied with the days they were applied to, the basis text in force on the last day,
 and the flag `negativeGridEnergy`, set when on at least one day generation on site and heat
-upgrade exceed gross energy supply by more than 1 Wh.
+upgrade exceed gross energy supply by more than 1 Wh. It also records, for the gap map, whether
+some day has energy from a source and no factor in force (`gridFactorMissing`,
+`generatorFactorMissing`); these are set whatever other days of the window are missing, and are
+not part of the window document.
 
 A value is `MISSING_INPUT` for a window with a day that has no value in a component it needs,
 and emissions are `FACTOR_NOT_DECLARED` when a day has energy from a source and no factor in
@@ -1173,7 +1183,8 @@ facility to report" in one JSON document:
 - achieved EIT measurement basis over the window, estimated from stored samples;
 - ledger entries covering days of the window in operation, with their qualification;
 - state of the annual snapshot of each reporting year the window touches;
-- declarations missing on the last day of the window.
+- declarations missing on the last day of the window, and emission factors that carbon
+  derivation of the window needs (§4.8, §7.2).
 
 Sample presence of a binding is the number of stored values against the number expected from the
 nominal collection interval (no expectation for event-driven series), plus counts by quality

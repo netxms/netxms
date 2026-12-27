@@ -315,7 +315,7 @@ void TestKpiGapMap()
    size_t keyCount;
    GetFacilityDeclarationKeys(&keyCount);
    AssertEquals(static_cast<int>(keyCount), 14);
-   AssertEquals(static_cast<int>(json_array_size(missing)), 10);   // all but declared one and emission factors
+   AssertEquals(static_cast<int>(json_array_size(missing)), 10);   // all but declared one; no records, so no emission factor is needed
    AssertFalse(Contains(missing, "reportedName"));
    AssertTrue(Contains(missing, "operatorName"));
    AssertTrue(Contains(missing, "goGranularity"));
@@ -354,4 +354,73 @@ void TestKpiGapMap()
    meter->deleteObject();
    pdu->deleteObject();
    facility->deleteObject();
+
+   StartTest(L"KPI gap map - emission factors");
+
+   // One day with grid and back-up generator energy: EIT 10, EDC_GROSS 20, EDC_BG 5
+   shared_ptr<Facility> carbonFacility = make_shared<Facility>(L"kpi-gap-carbon-facility");
+   NetObjInsert(carbonFacility, true, false);
+   KpiDailyRecord records[ENERGY_COMPONENT_COUNT];
+   for(int i = 0; i < ENERGY_COMPONENT_COUNT; i++)
+   {
+      KpiDailyRecord *r = &records[i];
+      r->facilityId = carbonFacility->getId();
+      r->day = 20260301;
+      r->component = static_cast<EnergyComponent>(i);
+      r->value = 0;
+      r->attributes = SampleAttributes();
+      r->attributes.methodId = 7;
+      r->state = KpiDayState::PROVISIONAL;
+      r->basis.lowest = -1;
+      memset(r->basis.share, 0, sizeof(r->basis.share));
+      strcpy(r->inputDigest, "gap-carbon");
+      r->computedAt = 1770000000;
+   }
+   records[static_cast<int>(EnergyComponent::EIT)].value = 10;
+   records[static_cast<int>(EnergyComponent::EDC_GROSS)].value = 20;
+   records[static_cast<int>(EnergyComponent::EDC_BG)].value = 5;
+   AssertTrue(WriteKpiDailyRecords(records, std::vector<ComputationDiagnostic>()));
+
+   from = GetFacilityLocalDayStart(*carbonFacility, 20260301);
+   to = GetFacilityLocalDayStart(*carbonFacility, 20260302);
+
+   map = BuildGapMap(*carbonFacility, from, to, 0);
+   AssertNotNull(map);
+   missing = json_object_get(map, "missingDeclarations");
+   AssertTrue(Contains(missing, "gridEmissionFactor"));
+   AssertTrue(Contains(missing, "generatorEmissionFactor"));
+   AssertFalse(Contains(missing, "emissionFactorBasis"));   // no factor is applied yet
+   json_decref(map);
+
+   // Basis is needed once a factor is applied
+   AssertEquals(SetFacilityDeclaration(*carbonFacility, L"gridEmissionFactor", 20200101, L"100", nullptr), RCC_SUCCESS);
+   map = BuildGapMap(*carbonFacility, from, to, 0);
+   AssertNotNull(map);
+   missing = json_object_get(map, "missingDeclarations");
+   AssertFalse(Contains(missing, "gridEmissionFactor"));
+   AssertTrue(Contains(missing, "generatorEmissionFactor"));
+   AssertTrue(Contains(missing, "emissionFactorBasis"));
+   json_decref(map);
+
+   // Generator factor declared after the window does not cover it
+   AssertEquals(SetFacilityDeclaration(*carbonFacility, L"generatorEmissionFactor", 20260302, L"800", nullptr), RCC_SUCCESS);
+   AssertEquals(SetFacilityDeclaration(*carbonFacility, L"emissionFactorBasis", 20200101, L"national inventory", nullptr), RCC_SUCCESS);
+   map = BuildGapMap(*carbonFacility, from, to, 0);
+   AssertNotNull(map);
+   missing = json_object_get(map, "missingDeclarations");
+   AssertTrue(Contains(missing, "generatorEmissionFactor"));
+   AssertFalse(Contains(missing, "emissionFactorBasis"));
+   json_decref(map);
+
+   AssertEquals(SetFacilityDeclaration(*carbonFacility, L"generatorEmissionFactor", 20200101, L"800", nullptr), RCC_SUCCESS);
+   map = BuildGapMap(*carbonFacility, from, to, 0);
+   AssertNotNull(map);
+   missing = json_object_get(map, "missingDeclarations");
+   AssertFalse(Contains(missing, "gridEmissionFactor"));
+   AssertFalse(Contains(missing, "generatorEmissionFactor"));
+   AssertFalse(Contains(missing, "emissionFactorBasis"));
+   json_decref(map);
+
+   carbonFacility->deleteObject();
+   EndTest();
 }

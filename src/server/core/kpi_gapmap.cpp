@@ -283,15 +283,13 @@ static json_t *AchievedEitBasisToJson(const BindingSet& bindings, const std::vec
 }
 
 /**
- * Describe daily records of the window: state, quality of each component and stored diagnostics for each day.
- * Returns nullptr on database failure.
+ * Describe daily records of the window (records of these days, ordered by day): state, quality of each component and
+ * stored diagnostics for each day. Returns nullptr on database failure.
  */
-static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days)
+static json_t *DaysToJson(uint32_t facilityId, const std::vector<int32_t>& days, const std::vector<KpiDailyRecord>& records)
 {
-   std::vector<KpiDailyRecord> records;
    std::vector<std::pair<int32_t, ComputationDiagnostic>> diagnostics;
-   if (days.empty() || !ReadKpiDailyRecords(facilityId, days.front(), days.back(), &records) ||
-       !ReadKpiDailyDiagnostics(facilityId, days.front(), days.back(), &diagnostics))
+   if (!ReadKpiDailyDiagnostics(facilityId, days.front(), days.back(), &diagnostics))
       return nullptr;
 
    json_t *array = json_array();
@@ -469,7 +467,10 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
    json_object_set_new(root, "lastDay", KpiDayToJson(lastDay));
 
    KpiEngineStatus engineStatus;
-   json_t *dayRecords = GetKpiEngineStatus(facility, &engineStatus) ? DaysToJson(facility.getId(), days) : nullptr;
+   std::vector<KpiDailyRecord> records;
+   std::vector<FacilityDeclaration> declarations;
+   json_t *dayRecords = (!days.empty() && GetKpiEngineStatus(facility, &engineStatus) && ReadKpiDailyRecords(facility.getId(), days.front(), days.back(), &records) &&
+         LoadFacilityDeclarations(facility.getId(), &declarations)) ? DaysToJson(facility.getId(), days, records) : nullptr;
    if (dayRecords == nullptr)
    {
       json_decref(root);
@@ -649,6 +650,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
    json_object_set_new(root, "snapshots", snapshots);
 
    // Declarations expected from every facility with no value in force on the last day of the window (DECLARATION_MISSING)
+   // and emission factors needed by carbon derivation of the window
    json_t *missing = json_array();
    json_object_set_new(root, "missingDeclarations", missing);
    size_t keyCount;
@@ -666,6 +668,16 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
       if (value.isEmpty())
          json_array_append_new(missing, json_string_w(keys[i]));
    }
+
+   // Emission factor is needed for a day with energy from its source, and basis once a factor is applied
+   CarbonWindow carbon;
+   DeriveCarbonWindow(records, days.front(), days.back(), declarations, &carbon);
+   if (carbon.gridFactorMissing)
+      json_array_append_new(missing, json_string("gridEmissionFactor"));
+   if (carbon.generatorFactorMissing)
+      json_array_append_new(missing, json_string("generatorEmissionFactor"));
+   if ((!carbon.gridFactors.empty() || !carbon.generatorFactors.empty()) && (carbon.factorBasis[0] == 0))
+      json_array_append_new(missing, json_string("emissionFactorBasis"));
 
    nxlog_debug_tag(DEBUG_TAG, 5, L"Gap map of facility %s [%u] for days %d..%d built in %d ms", facility.getName(), facility.getId(),
       firstDay, lastDay, static_cast<int>(GetMonotonicClockTime() - startTime));

@@ -204,7 +204,8 @@ static bool (*s_validators[])(const wchar_t *) =
 
 /**
  * Declarations expected from every facility (index = index of key). Emission factors are not: they are needed only for
- * carbon emissions, which are not part of reporting under a regulatory definition set.
+ * carbon emissions of days with energy from their source, which are not part of reporting under a regulatory
+ * definition set, so the gap map lists them only when carbon derivation of its window needs them.
  */
 static const bool s_expected[] =
 {

@@ -1155,7 +1155,7 @@ static void DeriveWindow(ServerConsole *console, const wchar_t *args)
    if (carbon.factorBasis[0] != 0)
       ConsolePrintf(console, L"   Basis of emission factors: %s\n", carbon.factorBasis);
    if (carbon.negativeGridEnergy)
-      ConsoleWrite(console, L"\nWARNING: Generation on site and heat upgrade exceed gross energy supply on at least one day\n");
+      ConsoleWrite(console, L"\nWARNING: Generation on site and heat upgrade exceed gross energy supply on at least one day (grid energy of such day is taken as zero)\n");
    ConsoleWrite(console, L"\n");
 }
 

@@ -268,6 +268,7 @@ void RegisterDefinitionSets()
    json_object_set_new(parameters, "emissionFactorUnit", json_string("gCO2eq/kWh"));
    json_object_set_new(parameters, "onSiteRenewableEmissionFactor", json_integer(0));
    json_object_set_new(parameters, "heatUpgradeEnergyDeducted", json_true());
+   json_object_set_new(parameters, "negativeDailyGridEnergyAsZero", json_true());
    RegisterDefinitions(hdb, KPI_CARBON_METHOD_ID, KPI_CARBON_METHOD_VERSION,
       L"Carbon usage effectiveness (ISO/IEC 30134-8), location-based with declared emission factors", parameters);
    DBConnectionPoolReleaseConnection(hdb);

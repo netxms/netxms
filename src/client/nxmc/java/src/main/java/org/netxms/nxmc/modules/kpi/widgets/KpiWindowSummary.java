@@ -115,7 +115,7 @@ public class KpiWindowSummary extends Composite
 
       eitBasisWarning = createWarning(i18n.tr("IT energy is not measured at conformant basis for whole window"));
       onSiteRenewableWarning = createWarning(i18n.tr("On-site adjustments in the ledger deduct more than on-site renewable generation of the window"));
-      gridEnergyWarning = createWarning(i18n.tr("Generation on site and heat upgrade exceed gross energy supply on at least one day of the window"));
+      gridEnergyWarning = createWarning(i18n.tr("Generation on site and heat upgrade exceed gross energy supply on at least one day of the window; grid energy of such day is taken as zero"));
 
       SashForm sashForm = new SashForm(this, SWT.VERTICAL);
       sashForm.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));

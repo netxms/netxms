@@ -25325,7 +25325,7 @@ components:
       description: >-
         Carbon emissions and carbon usage effectiveness (CUE, ISO/IEC 30134-8) of the window, location-based, derived
         with emission factors declared for the facility (declarations gridEmissionFactor and generatorEmissionFactor,
-        in gCO2eq/kWh). Emissions of each day are grid energy (EDC_GROSS - EDC_BG - RES_OS - HU) multiplied by grid
+        in gCO2eq/kWh). Emissions of each day are grid energy (EDC_GROSS - EDC_BG - RES_OS - HU, zero if negative) multiplied by grid
         emission factor in force on that day plus back-up generator energy (EDC_BG) multiplied by generator emission
         factor; CUE is total emissions divided by IT energy. Energy generated on site from renewable sources has no
         emissions and reused energy gives no credit. Energy is in kWh, emissions in kgCO2eq, CUE in kgCO2eq/kWh.
@@ -25365,7 +25365,9 @@ components:
           description: Declared source and basis of emission factors in force on the last day of the window (declaration emissionFactorBasis)
         negativeGridEnergy:
           type: boolean
-          description: Set if generation on site and heat upgrade exceed gross energy supply on at least one day of the window
+          description: >-
+            Set if generation on site and heat upgrade exceed gross energy supply on at least one day of the window; grid
+            energy of such day is taken as zero
     KpiEmissionFactorPeriod:
       type: object
       description: Emission factor applied to days of a window (one declaration in force on those days)
@@ -25638,9 +25640,11 @@ components:
         missingDeclarations:
           type: array
           description: >-
-            Keys of declarations with no value in force on the last day of the window. Emission factors
-            (gridEmissionFactor, generatorEmissionFactor, emissionFactorBasis) are not listed: they are needed only for
-            carbon emissions, and missing one is reported by the carbon part of derived window.
+            Keys of declarations with no value in force on the last day of the window. Emission factors are needed
+            only for carbon emissions and are listed only when carbon derivation of the window needs them:
+            gridEmissionFactor or generatorEmissionFactor when a day of the window has energy from that source and no
+            factor in force, emissionFactorBasis when a factor is applied within the window and no basis is in force
+            on its last day.
           items:
             type: string
     KpiDeclaration:
