@@ -1059,7 +1059,7 @@ AC_ARG_WITH(dist,
 	DB_DRIVERS="mysql mariadb pgsql odbc mssql sqlite oracle db2 informix"
 	MODULES="jansson libargon2 java-common libnetxms libnxjava install sqlite snmp bacnet ethernetip libnxsl libnxmb libnxlp libnxnetconf db client server agent nxscript nxcproxy mobile-agent"
 	TEST_MODULES="agent fuzz ha test-libethernetip test-libnxbacnet test-libnxagent test-libnxcore test-libnxsl test-libnxnetconf test-libnxsnmp test-libnxsrv test-assess test-kpidirect test-ncd-webhook test-nxshell test-otlp test-server"
-	AGENT_UNIT_TESTS="entsoe extcheck prometheus weather linux-cpu-usage-collector"
+	AGENT_UNIT_TESTS="entsoe extcheck prometheus weather fbdev linux-cpu-usage-collector"
 	TOOLS="nxlptest"
 	SUBAGENT_DIRS="linux ds18x20 fbdev freebsd openbsd mqtt mysql pgsql netbsd sunos aix informix oracle prometheus lmsensors darwin rpi java jmx opcua ubntlw db2 tuxedo mongodb netconf ssh vmgr xen asterisk redis lldpd"
 	AGENT_DIRS="libnxtux nxsagent"
@@ -1270,7 +1270,7 @@ if test $? = 0; then
 	case "$PLATFORM" in
 		Linux)
 			SUBAGENT_DIRS="$SUBAGENT_DIRS linux ds18x20"
-			AGENT_UNIT_TESTS="$AGENT_UNIT_TESTS linux-cpu-usage-collector"
+			AGENT_UNIT_TESTS="$AGENT_UNIT_TESTS fbdev linux-cpu-usage-collector"
 			;;
 		FreeBSD)
 			SUBAGENT_DIRS="$SUBAGENT_DIRS freebsd"
@@ -4830,6 +4830,7 @@ AC_CONFIG_FILES([
 	tests/agent/unit/Makefile
 	tests/agent/unit/entsoe/Makefile
 	tests/agent/unit/extcheck/Makefile
+	tests/agent/unit/fbdev/Makefile
 	tests/agent/unit/prometheus/Makefile
 	tests/agent/unit/weather/Makefile
 	tests/agent/unit/linux-cpu-usage-collector/Makefile

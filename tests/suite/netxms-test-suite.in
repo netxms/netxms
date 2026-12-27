@@ -110,6 +110,12 @@ if [ -x $BINDIR/test-unit-extcheck ]; then
 	$BINDIR/test-unit-extcheck || exit 1
 fi
 
+if [ -x $BINDIR/test-unit-fbdev ]; then
+	echo ""
+	echo "********** test-unit-fbdev **********"
+	$BINDIR/test-unit-fbdev || exit 1
+fi
+
 if [ -x $BINDIR/test-unit-prometheus ]; then
 	echo ""
 	echo "********** test-unit-prometheus **********"

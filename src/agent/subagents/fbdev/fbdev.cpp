@@ -20,18 +20,14 @@
 **
 **/
 
-#include <nms_common.h>
-#include <nms_util.h>
+#include "fbdev.h"
 #include <nms_agent.h>
 #include <netxms-version.h>
 #include <png.h>
-#include <linux/fb.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <unistd.h>
-
-#define DEBUG_TAG _T("fbdev")
 
 /**
  * Maximum number of framebuffer devices to scan
@@ -92,11 +88,22 @@ static bool CaptureFramebuffer(const char *devPath, NXCPMessage *response)
    int bpp = static_cast<int>(vinfo.bits_per_pixel);
    size_t screenSize = finfo.smem_len;
 
-   nxlog_debug_tag(DEBUG_TAG, 5, _T("Framebuffer %hs: %dx%d, %d bpp, %zu bytes"), devPath, width, height, bpp, screenSize);
+   nxlog_debug_tag(DEBUG_TAG, 5, _T("Framebuffer %hs: %dx%d at offset %u,%u, %d bpp (R %u/%u, G %u/%u, B %u/%u), %zu bytes"),
+      devPath, width, height, vinfo.xoffset, vinfo.yoffset, bpp, vinfo.red.offset, vinfo.red.length,
+      vinfo.green.offset, vinfo.green.length, vinfo.blue.offset, vinfo.blue.length, screenSize);
 
-   if (bpp != 32 && bpp != 24 && bpp != 16)
+   if (!IsSupportedPixelFormat(vinfo))
    {
-      nxlog_debug_tag(DEBUG_TAG, 3, _T("Unsupported bpp %d for %hs"), bpp, devPath);
+      nxlog_debug_tag(DEBUG_TAG, 3, _T("Unsupported pixel format for %hs (%d bpp, R %u/%u, G %u/%u, B %u/%u)"), devPath, bpp,
+         vinfo.red.offset, vinfo.red.length, vinfo.green.offset, vinfo.green.length, vinfo.blue.offset, vinfo.blue.length);
+      close(fd);
+      response->setField(VID_RCC, ERR_INTERNAL_ERROR);
+      return true;
+   }
+
+   if (!IsVisibleAreaMapped(vinfo, finfo.line_length, screenSize))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 3, _T("Visible area of %hs is outside of framebuffer memory"), devPath);
       close(fd);
       response->setField(VID_RCC, ERR_INTERNAL_ERROR);
       return true;
@@ -144,51 +151,10 @@ static bool CaptureFramebuffer(const char *devPath, NXCPMessage *response)
    png_set_write_fn(png_ptr, pngData, PngWriteData, PngFlushData);
    png_write_info(png_ptr, info_ptr);
 
+   for (int y = 0; y < height; y++)
    {
-      int stride = static_cast<int>(finfo.line_length);
-
-      for (int y = 0; y < height; y++)
-      {
-         const uint8_t *src = static_cast<const uint8_t*>(fbmem) + y * stride;
-
-         if (bpp == 32)
-         {
-            // Use fb_var_screeninfo color offsets for correct pixel format
-            int rOff = vinfo.red.offset / 8;
-            int gOff = vinfo.green.offset / 8;
-            int bOff = vinfo.blue.offset / 8;
-            for (int x = 0; x < width; x++)
-            {
-               rowBuf[x * 3 + 0] = src[x * 4 + rOff];
-               rowBuf[x * 3 + 1] = src[x * 4 + gOff];
-               rowBuf[x * 3 + 2] = src[x * 4 + bOff];
-            }
-         }
-         else if (bpp == 24)
-         {
-            int rOff = vinfo.red.offset / 8;
-            int gOff = vinfo.green.offset / 8;
-            int bOff = vinfo.blue.offset / 8;
-            for (int x = 0; x < width; x++)
-            {
-               rowBuf[x * 3 + 0] = src[x * 3 + rOff];
-               rowBuf[x * 3 + 1] = src[x * 3 + gOff];
-               rowBuf[x * 3 + 2] = src[x * 3 + bOff];
-            }
-         }
-         else  // bpp == 16, assume RGB565
-         {
-            for (int x = 0; x < width; x++)
-            {
-               uint16_t pixel = *reinterpret_cast<const uint16_t*>(src + x * 2);
-               rowBuf[x * 3 + 0] = static_cast<BYTE>((pixel >> 8) & 0xF8);  // R
-               rowBuf[x * 3 + 1] = static_cast<BYTE>((pixel >> 3) & 0xFC);  // G
-               rowBuf[x * 3 + 2] = static_cast<BYTE>((pixel << 3) & 0xF8);  // B
-            }
-         }
-
-         png_write_row(png_ptr, rowBuf);
-      }
+      ConvertRowToRGB(vinfo, static_cast<const BYTE*>(fbmem) + GetVisibleRowOffset(vinfo, finfo.line_length, y), rowBuf);
+      png_write_row(png_ptr, rowBuf);
    }
 
    png_write_end(png_ptr, info_ptr);
