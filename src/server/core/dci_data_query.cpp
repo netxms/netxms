@@ -506,18 +506,51 @@ DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t n
 }
 
 /**
- * Resolve DciTier from caller request to the actual tier the dispatcher will read.
- *
- * AUTO heuristic: pick the densest tier whose point count fits within autoSelectThreshold.
- * Explicit tiers are honored, with several safety downgrades that force RAW:
- *   - Global DataCollection.Aggregation.Enabled switch is off
- *   - DCI is not aggregation-eligible (per-DCI opt-out, non-numeric, or polling interval > 12h)
- *   - Per-tier Rule B: hourly tier requires polling interval <= 1800 s (bucket/2)
- *   - Non-TSDB tier read where the per-object aggregate table doesn't exist
+ * Get retention time of DCI data in each storage tier. Retention time of a tier that holds no data for the DCI is 0:
+ *   - all tiers when data storage is disabled for the DCI
+ *   - hourly and daily tiers for table DCIs and DCIs with string values (aggregates are numeric single-value only)
+ *   - hourly and daily tiers when global DataCollection.Aggregation.Enabled switch is off. Aggregate tables are then
+ *     either missing (fresh install) or stale (toggled off after a previous enable)
+ *   - hourly and daily tiers when DCI is not aggregation-eligible (per-DCI opt-out, non-numeric, or polling interval > 12h)
+ *   - hourly tier when polling interval is above 1800 s (half of the bucket)
+ *   - aggregate tier on non-TSDB database when the per-object aggregate table does not exist
  *
  * runtimeFlags is the data collection target's runtime flag bitmask (used to check
  * ODF_HAS_IDATA_1H_TABLE / ODF_HAS_IDATA_1D_TABLE on non-TSDB). On TSDB the unified views
  * always exist when aggregation is enabled, so the flags are not consulted.
+ */
+DciRetentionInfo NXCORE_EXPORTABLE GetDciRetentionInfo(const DCObject& dci, uint32_t runtimeFlags)
+{
+   DciRetentionInfo info = { 0, 0, 0 };
+   if (!dci.isDataStorageEnabled())
+      return info;
+
+   info.raw = dci.getEffectiveRetentionTime();
+
+   if (dci.getType() != DCO_TYPE_ITEM)
+      return info;
+   const DCItem& item = static_cast<const DCItem&>(dci);
+   if ((item.getTransformedDataType() == DCI_DT_STRING) || !ConfigReadBoolean(L"DataCollection.Aggregation.Enabled", false) || !item.isAggregationEligible())
+      return info;
+
+   bool tsdb = (g_dbSyntax == DB_SYNTAX_TSDB);
+   if ((tsdb || ((runtimeFlags & ODF_HAS_IDATA_1H_TABLE) != 0)) && item.isHourlyAggregationEligible())
+      info.hourly = item.getEffectiveHourlyRetention();
+   if (tsdb || ((runtimeFlags & ODF_HAS_IDATA_1D_TABLE) != 0))
+      info.daily = item.getEffectiveDailyRetention();
+   return info;
+}
+
+/**
+ * Resolve DciTier from caller request to the actual tier the dispatcher will read.
+ *
+ * Explicit tiers are honored when the tier holds data for the DCI (see GetDciRetentionInfo) and are
+ * downgraded to RAW otherwise.
+ *
+ * AUTO heuristic: pick the densest tier whose point count fits within autoSelectThreshold and that
+ * still keeps data for the start of the requested period, so that a period in the past beyond raw data
+ * retention time is served from aggregates. Daily tier is not limited by point count. When start of the
+ * period is older than data in every such tier, the one with the longest retention time is used.
  */
 DciTier NXCORE_EXPORTABLE ResolveDciTier(DciTier requested, const DCObject& dci, int dciType, int64_t timeFrom, int64_t timeTo,
          uint32_t runtimeFlags, int autoSelectThreshold)
@@ -525,41 +558,22 @@ DciTier NXCORE_EXPORTABLE ResolveDciTier(DciTier requested, const DCObject& dci,
    // Aggregates are numeric single-value DCIs only
    if (dciType != DCO_TYPE_ITEM)
       return DCI_TIER_RAW;
-   const DCItem& item = static_cast<const DCItem&>(dci);
-   if (item.getTransformedDataType() == DCI_DT_STRING)
-      return DCI_TIER_RAW;
-
-   // Global master switch gates all aggregate tier dispatch. When off, aggregate tables
-   // are either missing (fresh install) or stale (toggled off after a previous enable),
-   // so routing AUTO long-range requests to them returns empty or frozen data.
-   if (!ConfigReadBoolean(L"DataCollection.Aggregation.Enabled", false))
-      return DCI_TIER_RAW;
-
-   // Per-DCI eligibility: opt-out flag, numeric data type, polling interval <= 12 h.
-   // Stricter hourly eligibility (interval <= 30 min) is checked per-tier below.
-   if (!item.isAggregationEligible())
-      return DCI_TIER_RAW;
-
-   auto hasTierTable = [&](DciTier tier) -> bool
-   {
-      if (g_dbSyntax == DB_SYNTAX_TSDB)
-         return true;   // Unified views always present when feature is initialized
-      uint32_t flag = (tier == DCI_TIER_HOURLY) ? ODF_HAS_IDATA_1H_TABLE : ODF_HAS_IDATA_1D_TABLE;
-      return (runtimeFlags & flag) != 0;
-   };
-
-   const bool hourlyAvailable = hasTierTable(DCI_TIER_HOURLY) && item.isHourlyAggregationEligible();
-   const bool dailyAvailable = hasTierTable(DCI_TIER_DAILY);   // daily eligibility already covered above
 
    if (requested == DCI_TIER_RAW)
       return DCI_TIER_RAW;
+
+   DciRetentionInfo retention = GetDciRetentionInfo(dci, runtimeFlags);
+   const bool hourlyAvailable = (retention.hourly > 0);
+   const bool dailyAvailable = (retention.daily > 0);
+   if (!hourlyAvailable && !dailyAvailable)
+      return DCI_TIER_RAW;
+
    if (requested == DCI_TIER_HOURLY)
       return hourlyAvailable ? DCI_TIER_HOURLY : DCI_TIER_RAW;
    if (requested == DCI_TIER_DAILY)
       return dailyAvailable ? DCI_TIER_DAILY : DCI_TIER_RAW;
 
-   // AUTO: choose the densest tier whose point count fits the threshold.
-   // Time arithmetic on the wire is in milliseconds.
+   // AUTO. Time arithmetic on the wire is in milliseconds.
    if ((timeFrom <= 0) || (timeTo <= timeFrom))
       return DCI_TIER_RAW;
 
@@ -568,17 +582,37 @@ DciTier NXCORE_EXPORTABLE ResolveDciTier(DciTier requested, const DCObject& dci,
    if (pollingInterval <= 0)
       pollingInterval = 60;   // Defensive: guard against div-by-zero with sensible default
 
-   int64_t pointsRaw = spanMs / (static_cast<int64_t>(pollingInterval) * 1000);
-   if (pointsRaw <= autoSelectThreshold)
-      return DCI_TIER_RAW;
+   // Tiers from densest to coarsest. Margin is added to retention time when checking if the tier keeps data
+   // for the start of the period: within one bucket of the next coarser tier that tier could add one point
+   // at most, and request for the last N days with N equal to retention time should stay on the denser tier.
+   struct TierCandidate
+   {
+      DciTier tier;
+      int32_t retentionTime;
+      int64_t margin;
+      bool usable;
+   };
+   const TierCandidate candidates[] =
+   {
+      { DCI_TIER_RAW, retention.raw, 3600000LL, spanMs / (static_cast<int64_t>(pollingInterval) * 1000) <= autoSelectThreshold },
+      { DCI_TIER_HOURLY, retention.hourly, 86400000LL, hourlyAvailable && (spanMs / 3600000LL <= autoSelectThreshold) },
+      { DCI_TIER_DAILY, retention.daily, 0, dailyAvailable }
+   };
 
-   int64_t pointsHourly = spanMs / (3600LL * 1000);
-   if ((pointsHourly <= autoSelectThreshold) && hourlyAvailable)
-      return DCI_TIER_HOURLY;
+   int64_t now = GetCurrentTimeMs();
+   const TierCandidate *longest = nullptr;
+   for(const TierCandidate& c : candidates)
+   {
+      if (!c.usable)
+         continue;
+      if (timeFrom >= now - c.retentionTime * 86400000LL - c.margin)
+         return c.tier;
+      if ((longest == nullptr) || (c.retentionTime > longest->retentionTime))
+         longest = &c;
+   }
+   if (longest != nullptr)
+      return longest->tier;
 
-   if (dailyAvailable)
-      return DCI_TIER_DAILY;
-   if (hourlyAvailable)
-      return DCI_TIER_HOURLY;
-   return DCI_TIER_RAW;
+   // Too many points for raw and hourly tiers and no daily tier
+   return hourlyAvailable ? DCI_TIER_HOURLY : DCI_TIER_RAW;
 }

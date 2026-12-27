@@ -2365,6 +2365,18 @@ json_t *DefinitionSetsToJson();
 json_t *FacilityDeclarationKeysToJson();
 DB_STATEMENT NXCORE_EXPORTABLE PrepareTieredDataSelect(DB_HANDLE hdb, uint32_t nodeId, DciTier tier,
          DciAggregationFunction function, uint32_t maxRows, const wchar_t *condition);
+
+/**
+ * Retention time of DCI data by storage tier, in days (0 if the tier holds no data for the DCI)
+ */
+struct DciRetentionInfo
+{
+   int32_t raw;
+   int32_t hourly;
+   int32_t daily;
+};
+
+DciRetentionInfo NXCORE_EXPORTABLE GetDciRetentionInfo(const DCObject& dci, uint32_t runtimeFlags);
 DciTier NXCORE_EXPORTABLE ResolveDciTier(DciTier requested, const DCObject& dci, int dciType, int64_t timeFrom, int64_t timeTo,
          uint32_t runtimeFlags, int autoSelectThreshold);
 

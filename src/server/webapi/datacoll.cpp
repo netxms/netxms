@@ -320,6 +320,17 @@ int H_DataCollectionHistory(Context *context)
       json_integer(((dataSource != DS_PUSH_AGENT) && (dataSource != DS_OTLP) && (dataSource != DS_COMPUTED)) ? dci->getEffectivePollingInterval() : 0));
    json_object_set_new(response, "storeChangesOnly", json_boolean(dci->isStoreChangesOnly()));
 
+   // Retention time by storage tier, only for tiers that hold data for this DCI
+   DciRetentionInfo retentionInfo = GetDciRetentionInfo(*dci, static_cast<DataCollectionTarget&>(*object).getRuntimeFlags());
+   json_t *retention = json_object();
+   if (retentionInfo.raw > 0)
+      json_object_set_new(retention, "raw", json_integer(retentionInfo.raw));
+   if (retentionInfo.hourly > 0)
+      json_object_set_new(retention, "hourly", json_integer(retentionInfo.hourly));
+   if (retentionInfo.daily > 0)
+      json_object_set_new(retention, "daily", json_integer(retentionInfo.daily));
+   json_object_set_new(response, "retention", retention);
+
    // Sparse list of samples with non-default attributes (quality, bounds, completeness, method)
    if (context->getQueryParameterAsBoolean("attributes") && (dciType == DCO_TYPE_ITEM))
    {

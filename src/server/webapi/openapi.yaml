@@ -9020,7 +9020,9 @@ paths:
         The server can serve data from one of three storage tiers: raw samples, hourly
         aggregates, or daily aggregates. The `tier` query parameter selects which tier to
         read from (default `auto`, which picks the densest tier whose point count fits
-        within the server-side `DataCollection.Aggregation.MaxAutoSelectPoints` threshold).
+        within the server-side `DataCollection.Aggregation.MaxAutoSelectPoints` threshold and
+        that still keeps data for `timeFrom`, so a period older than raw data retention time is
+        served from aggregates). Retention time of each tier is reported in `retention`.
         When the resolved tier is hourly or daily, each row carries pre-computed avg/min/max
         and a `sampleCount` of raw samples that contributed to the bucket. The `function`
         query parameter selects which value column(s) the server returns from the aggregate
@@ -9106,7 +9108,10 @@ paths:
             default: auto
             description: |
               Storage tier to read from. `auto` picks the densest tier whose point count
-              fits the server-side auto-select threshold. Explicit tiers are downgraded to
+              fits the server-side auto-select threshold and that still keeps data for
+              `timeFrom` (daily tier is not limited by point count). When `timeFrom` is older
+              than data in every such tier, the one with the longest retention time is used.
+              It resolves to `raw` unless both `timeFrom` and `timeTo` are given. Explicit tiers are downgraded to
               raw when the requested aggregate is not available for the DCI (e.g. string
               DCIs, raw values requested with `historicalDataType` 1 or 2, or non-TSDB targets where the per-object aggregate table has not been
               created yet). The actually-served tier is reported in `tierServed`.
@@ -9147,6 +9152,25 @@ paths:
                     description: |
                       `true` if only changed values are stored, so samples are sparse by design
                       and the distance between them does not indicate missing data.
+                  retention:
+                    type: object
+                    description: |
+                      Retention time of the DCI's data by storage tier, in days. A tier that holds
+                      no data for the DCI is left out: `hourly` and `daily` for table DCIs, DCIs with
+                      string values, DCIs excluded from aggregation (also by polling interval) and
+                      when aggregation is disabled on the server; all tiers when data storage is
+                      disabled for the DCI. The longest of the values is how far back history can
+                      reach; data can be missing within it (DCI created later, aggregation enabled later).
+                    properties:
+                      raw:
+                        type: integer
+                        description: Retention time of raw samples.
+                      hourly:
+                        type: integer
+                        description: Retention time of hourly aggregates.
+                      daily:
+                        type: integer
+                        description: Retention time of daily aggregates.
                   sampleAttributes:
                     type: array
                     description: Present only with `attributes=true`. Samples with non-default attributes, oldest first.
