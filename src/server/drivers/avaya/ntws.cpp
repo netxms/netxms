@@ -272,32 +272,32 @@ static uint32_t HandlerWirelessStationList(SNMP_Variable *var, SNMP_Transport *t
    const UINT32 *value = name.value();
 
    uint32_t oid[32];
-   if (nameLen > sizeof(oid) / sizeof(oid[0]))
+   if ((nameLen < 16) || (nameLen > sizeof(oid) / sizeof(oid[0])))   // name must contain column (element 14) and row index
       return SNMP_ERR_SUCCESS;
    memcpy(oid, value, nameLen * sizeof(value[0]));
 
    uint32_t ipAddr;
    oid[14] = 6; // wsCcRfMuIpAddr
-   ret = SnmpGetEx(transport, nullptr, oid, sizeof(oid) / sizeof(oid[0]), &ipAddr, sizeof(ipAddr), 0, nullptr);
+   ret = SnmpGetEx(transport, nullptr, oid, nameLen, &ipAddr, sizeof(ipAddr), 0, nullptr);
    uint32_t vlanInfex;
    if (ret == SNMP_ERR_SUCCESS)
    {
       oid[14] = 4; // wsCcRfMuVlanIndex
-      ret = SnmpGetEx(transport, nullptr, oid, sizeof(oid) / sizeof(oid[0]), &vlanInfex, sizeof(vlanInfex), 0, nullptr);
+      ret = SnmpGetEx(transport, nullptr, oid, nameLen, &vlanInfex, sizeof(vlanInfex), 0, nullptr);
    }
 
    uint32_t wlanInfex;
    if (ret == SNMP_ERR_SUCCESS)
    {
       oid[14] = 2; // wsCcRfMuWlanIndex
-      ret = SnmpGetEx(transport, nullptr, oid, sizeof(oid) / sizeof(oid[0]), &wlanInfex, sizeof(wlanInfex), 0, nullptr);
+      ret = SnmpGetEx(transport, nullptr, oid, nameLen, &wlanInfex, sizeof(wlanInfex), 0, nullptr);
    }
 
    UINT32 rfIndex;
    if (ret == SNMP_ERR_SUCCESS)
    {
       oid[14] = 3; // wsCcRfMuRadioIndex
-      ret = SnmpGetEx(transport, nullptr, oid, sizeof(oid) / sizeof(oid[0]), &rfIndex, sizeof(rfIndex), 0, nullptr);
+      ret = SnmpGetEx(transport, nullptr, oid, nameLen, &rfIndex, sizeof(rfIndex), 0, nullptr);
    }
 
    TCHAR ssid[MAX_SSID_LENGTH];
