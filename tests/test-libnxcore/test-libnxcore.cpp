@@ -36,6 +36,7 @@ void TestAIMemoryPromptBlock();
 void TestAnomalyDetection();
 void TestForwardingDatabaseVlans();
 void TestLinkLayerNeighborRecords();
+void TestLogParserRuleIsolation();
 void TestObjectIndex();
 void TestSeriesClassification(const char *vectorsFile);
 void TestSlotCatalog();
@@ -112,6 +113,7 @@ int main(int argc, char *argv[])
    TestAnomalyDetection();
    TestForwardingDatabaseVlans();
    TestLinkLayerNeighborRecords();
+   TestLogParserRuleIsolation();
    TestObjectIndex();
    TestInheritedRightsCache();
    TestSlotCatalog();

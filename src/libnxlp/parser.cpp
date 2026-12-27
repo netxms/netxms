@@ -689,6 +689,9 @@ static void StartElement(void *userData, const char *name, const char **attrs)
 		ps->absenceRule = false;
 		ps->absenceInterval = 0;
 		ps->absenceRealertInterval = 0;
+		ps->repeatCount = 0;
+		ps->repeatInterval = 0;
+		ps->resetRepeat = true;
 		ps->event.clear();
 		ps->context.clear();
 		ps->contextAction = CONTEXT_SET_AUTOMATIC;
@@ -697,6 +700,7 @@ static void StartElement(void *userData, const char *name, const char **attrs)
 		ps->source.clear();
 		ps->level.clear();
 		ps->agentAction.clear();
+		ps->agentActionArgs.clear();
 		ps->metrics.clear();
       ps->logName.clear();
 #ifdef UNICODE
