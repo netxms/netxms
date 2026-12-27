@@ -56,6 +56,7 @@ void TestNodeFirmware();
 void TestCustomAttributes();
 void TestDelegateObjects();
 void TestEPPFilterScriptFailure();
+void TestForwardEventAction();
 void TestNXSLAccess();
 void TestNXSLAudit();
 void TestNXSLCreateDCI();
@@ -371,6 +372,7 @@ int main(int argc, char *argv[])
    TestCustomAttributes();
    TestDelegateObjects();
    TestEPPFilterScriptFailure();
+   TestForwardEventAction();
    TestNodeFirmware();
    TestNXSLAccess();
    TestNXSLAudit();

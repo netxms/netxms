@@ -279,7 +279,10 @@ struct ServerActionExecutionContext
    ~ServerActionExecutionContext()
    {
       WriteServerActionExecutionLog(eventId, eventCode, action->id, action->name, action->channelName, recipient, subject, data, ruleGuid, ruleDescription, success);
-      if (!success && (action->type != ServerActionType::NOTIFICATION))
+      // Failure to forward action execution failure event is not reported by another event, because the same
+      // rule would match it again and create endless loop
+      if (!success && (action->type != ServerActionType::NOTIFICATION) &&
+          ((action->type != ServerActionType::FORWARD_EVENT) || (eventCode != EVENT_ACTION_EXECUTION_FAILURE)))
       {
          EventBuilder(EVENT_ACTION_EXECUTION_FAILURE, GetServerEventSourceId())
             .param(L"actionName", action->name)
@@ -638,7 +641,7 @@ void ExecuteAction(uint32_t actionId, const Event& event, const Alarm *alarm, co
          if (action->channelName[0] != 0)
          {
             nxlog_debug_tag(DEBUG_TAG, 3, _T("Forwarding event using forwarder \"%s\""), action->channelName);
-            ForwardEventToForwarder(action->channelName, event, context->recipient, FindObjectById(event.getSourceId()));
+            context->success = ForwardEventToForwarder(action->channelName, event, context->recipient, FindObjectById(event.getSourceId()));
          }
          else
          {

@@ -124,7 +124,7 @@ public:
             const wchar_t *driverName, json_t *configuration, const wchar_t *errorMessage);
    ~EventForwarder();
 
-   void enqueue(const Event& event, const TCHAR *recipient, const shared_ptr<NetObj>& source);
+   bool enqueue(const Event& event, const TCHAR *recipient, const shared_ptr<NetObj>& source);
 
    const wchar_t *getName() const { return m_name; }
    const wchar_t *getDescription() const { return m_description; }
@@ -281,9 +281,9 @@ void EventForwarder::workerThread()
 }
 
 /**
- * Enqueue event for forwarding
+ * Enqueue event for forwarding. Returns false if event was dropped because queue is full.
  */
-void EventForwarder::enqueue(const Event& event, const TCHAR *recipient, const shared_ptr<NetObj>& source)
+bool EventForwarder::enqueue(const Event& event, const TCHAR *recipient, const shared_ptr<NetObj>& source)
 {
    uint32_t maxQueueSize = ConfigReadULong(L"EventForwarders.MaxQueueSize", 1000);
    if ((maxQueueSize > 0) && (m_queue.size() >= maxQueueSize))
@@ -296,7 +296,7 @@ void EventForwarder::enqueue(const Event& event, const TCHAR *recipient, const s
             L"Event forwarder \"%s\" queue size exceeds threshold (size=%u, max=%u), new events will be dropped",
             m_name, static_cast<uint32_t>(m_queue.size()), maxQueueSize);
       }
-      return;
+      return false;
    }
 
    if (m_queueOverflow)
@@ -306,6 +306,7 @@ void EventForwarder::enqueue(const Event& event, const TCHAR *recipient, const s
    }
 
    m_queue.put(new ForwardedEvent(event, recipient, source));
+   return true;
 }
 
 /**
@@ -820,21 +821,20 @@ void NXCORE_EXPORTABLE GetEventForwarderDrivers(NXCPMessage *msg)
 }
 
 /**
- * Forward event using named forwarder instance
+ * Forward event using named forwarder instance. Returns true if event was accepted for delivery (delivery itself
+ * is asynchronous), false if forwarder does not exist or its queue is full.
  */
-void NXCORE_EXPORTABLE ForwardEventToForwarder(const wchar_t *name, const Event& event, const TCHAR *recipient, const shared_ptr<NetObj>& source)
+bool NXCORE_EXPORTABLE ForwardEventToForwarder(const wchar_t *name, const Event& event, const TCHAR *recipient, const shared_ptr<NetObj>& source)
 {
    s_forwarderListLock.lock();
    shared_ptr<EventForwarder> ef = s_forwarderList.getShared(name);
    s_forwarderListLock.unlock();
-   if (ef != nullptr)
-   {
-      ef->enqueue(event, recipient, source);
-   }
-   else
+   if (ef == nullptr)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, L"ForwardEventToForwarder: event forwarder \"%s\" not found", name);
+      return false;
    }
+   return ef->enqueue(event, recipient, source);
 }
 
 /**
