@@ -52,7 +52,6 @@ public class DataReconciliation extends TableElement
    public DataReconciliation(Composite parent, OverviewPageElement anchor, ObjectView objectView)
    {
       super(parent, anchor, objectView);
-      refreshController = new ViewRefreshController(objectView, -1, () -> refresh());
    }
 
    /**
@@ -80,7 +79,7 @@ public class DataReconciliation extends TableElement
    protected Control createClientArea(Composite parent)
    {
       Control area = super.createClientArea(parent);
-      refreshController.setInterval(10);
+      refreshController = new ViewRefreshController(getObjectView(), 10, () -> refresh());
       refresh();
       return area;
    }
@@ -92,7 +91,10 @@ public class DataReconciliation extends TableElement
    public void dispose()
    {
       if (refreshController != null)
+      {
          refreshController.dispose();
+         refreshController = null;
+      }
       super.dispose();
    }
 
