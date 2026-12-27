@@ -11,6 +11,26 @@
 
 NETXMS_EXECUTABLE_HEADER(test-libnxagent)
 
+void LIBNXAGENT_EXPORTABLE InitSubAgentAPI(
+      void (*postEvent)(uint32_t, const TCHAR *, time_t),
+      void (*postEvent2)(uint32_t, const TCHAR *, time_t, const StringMap &),
+      void (*postEvent3)(uint32_t, const TCHAR *, time_t, const StringMap &, uint64_t),
+      bool (*enumerateSessions)(EnumerationCallbackResult (*)(AbstractCommSession *, void *), void *),
+      shared_ptr<AbstractCommSession> (*findServerSession)(uint64_t),
+      bool (*pushData)(const TCHAR *, const TCHAR *, uint32_t, Timestamp),
+      bool (*pushData2)(const TCHAR *, const TCHAR *, uint32_t, Timestamp, uint64_t),
+      DB_HANDLE (*getLocalDatabaseHandle)(),
+      const TCHAR *dataDirectory,
+      void (*executeAction)(const TCHAR *, const StringList &),
+      bool (*getScreenInfoForUserSession)(uint32_t, uint32_t *, uint32_t *, uint32_t *),
+      void (*queueNotificationMessage)(NXCPMessage *),
+      void (*registerProblem)(int, const TCHAR *, const TCHAR *),
+      void (*unregisterProblem)(const TCHAR *),
+      ThreadPool *timerThreadPool,
+      void (*registerScreenshotProvider)(const TCHAR *, ScreenshotProviderCallback),
+      void (*unregisterScreenshotProvider)(const TCHAR *)
+   );
+
 /**
  * Test metric argument substitution into exec form command
  */
@@ -137,6 +157,69 @@ static void TestExecFormArgumentBoundaries()
 #endif
 
 /**
+ * Last value passed to push callback
+ */
+static TCHAR s_pushedValue[256] = _T("");
+
+/**
+ * Push callback that saves value
+ */
+static bool SavePushedValue(const TCHAR *parameter, const TCHAR *value, uint32_t objectId, Timestamp timestamp)
+{
+   _tcslcpy(s_pushedValue, value, 256);
+   return true;
+}
+
+/**
+ * Push double value and check its text form
+ */
+static void CheckPushedDouble(double value, const TCHAR *expected)
+{
+   AssertTrue(AgentPushParameterDataDouble(_T("Test.Metric"), value));
+   AssertEquals(s_pushedValue, expected);
+   AssertTrue(_tcstod(s_pushedValue, nullptr) == value);
+}
+
+/**
+ * Test formatting of pushed floating point values
+ */
+static void TestPushDouble()
+{
+   StartTest(_T("Push of floating point values"));
+
+   InitSubAgentAPI(nullptr, nullptr, nullptr, nullptr, nullptr, SavePushedValue, nullptr, nullptr, nullptr,
+         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+
+   CheckPushedDouble(0, _T("0"));
+   CheckPushedDouble(42, _T("42"));
+   CheckPushedDouble(0.1, _T("0.1"));
+   CheckPushedDouble(-2.5, _T("-2.5"));
+   CheckPushedDouble(0.000123456789, _T("0.000123456789"));
+
+   // Small values have no exponent, so conversion to integer gives 0
+   CheckPushedDouble(5e-05, _T("0.00005"));
+   CheckPushedDouble(1e-8, _T("0.00000001"));
+   CheckPushedDouble(-1.5e-10, _T("-0.00000000015"));
+   CheckPushedDouble(1e-5 / 3.0, _T("0.0000033333333333333337"));
+   AssertTrue(AgentPushParameterDataDouble(_T("Test.Metric"), -1.0e-199 / 3.0));
+   AssertTrue(_tcschr(s_pushedValue, _T('e')) == nullptr);
+   AssertTrue(_tcstod(s_pushedValue, nullptr) == -1.0e-199 / 3.0);
+   AssertTrue(_tcstoll(s_pushedValue, nullptr, 0) == 0);
+   CheckPushedDouble(1.5e-300, _T("1.5e-300"));
+
+   CheckPushedDouble(1.0 / 3.0, _T("0.33333333333333331"));
+
+   // Whole numbers have no exponent
+   CheckPushedDouble(1e15, _T("1000000000000000"));
+   CheckPushedDouble(1700000000000000000.0, _T("1700000000000000000"));
+   CheckPushedDouble(-9223372036854775808.0, _T("-9223372036854775808"));
+   CheckPushedDouble(1e22, _T("10000000000000000000000"));
+   CheckPushedDouble(1.5e300, _T("1.5e+300"));
+
+   EndTest();
+}
+
+/**
  * main()
  */
 int main(int argc, char *argv[])
@@ -149,6 +232,7 @@ int main(int argc, char *argv[])
    TestCommandSubstitutionShellForm();
    TestQuerySubstitution();
    TestActionSubstitution();
+   TestPushDouble();
 #ifndef _WIN32
    TestExecFormArgumentBoundaries();
 #endif

@@ -21,6 +21,7 @@
 **/
 
 #include "libnxagent.h"
+#include <math.h>
 
 /**
  * Static data
@@ -179,13 +180,43 @@ bool LIBNXAGENT_EXPORTABLE AgentPushParameterDataUInt64(const TCHAR *parameter, 
 }
 
 /**
- * Push parameter's value
+ * Push parameter's value. Value is formatted with as many significant digits as needed to get the same value when
+ * it is converted back. Fixed notation is used for absolute values between 1e-200 and 1e200, because server takes only
+ * digits before decimal point or exponent when it converts value of integer DCI ("5e-05" would be read as 5).
+ * Values outside of that range are sent with exponent to stay within the length limit of DCI value.
  */
 bool LIBNXAGENT_EXPORTABLE AgentPushParameterDataDouble(const TCHAR *parameter, double value)
 {
-	TCHAR buffer[64];
-	_sntprintf(buffer, 64, _T("%f"), value);
-	return AgentPushParameterData(parameter, buffer);
+   char text[MAX_RESULT_LENGTH];
+   double absValue = fabs(value);
+   if ((absValue < 1e200) && (value == floor(value)))
+   {
+      snprintf(text, MAX_RESULT_LENGTH, "%.0f", value);
+   }
+   else
+   {
+      int precision = 15;
+      snprintf(text, MAX_RESULT_LENGTH, "%.*g", precision, value);
+      if (strtod(text, nullptr) != value)
+      {
+         precision = 17;
+         snprintf(text, MAX_RESULT_LENGTH, "%.*g", precision, value);
+      }
+
+      // %g switches to exponent notation for values below 1e-4
+      char *exponent = strchr(text, 'e');
+      if ((exponent != nullptr) && (absValue >= 1e-200) && (absValue < 1))
+      {
+         snprintf(text, MAX_RESULT_LENGTH, "%.*f", precision - 1 - atoi(exponent + 1), value);
+         char *last = text + strlen(text) - 1;
+         while(*last == '0')
+            *last-- = 0;
+      }
+   }
+
+   TCHAR buffer[MAX_RESULT_LENGTH];
+   utf8_to_tchar(text, -1, buffer, MAX_RESULT_LENGTH);
+   return AgentPushParameterData(parameter, buffer);
 }
 
 /**

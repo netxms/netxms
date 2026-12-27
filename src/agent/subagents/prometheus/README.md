@@ -74,7 +74,7 @@ Metric=[job:http_requests:rate5m]:Http.Requests.Rate:job
 Metric=prometheus_name:netxms_name:name_arguments
 ```
 
-Pushes the metric's numeric value.
+Pushes the metric's numeric value. The value is sent with full precision and without exponent (for example, `0.00000001`).
 
 **Parameters:**
 - `prometheus_name` - Name of the Prometheus metric (value of `__name__` label)
@@ -94,7 +94,7 @@ node_network_transmit_drop_total{device="eth0", instance="server1.local", job="v
 
 Pushed to NetXMS:
 ```
-Net.Interface.TxDrops(server1,eth0) = 42.0
+Net.Interface.TxDrops(server1,eth0) = 42
 ```
 
 #### Format 2: Based on metrics attribute
