@@ -231,7 +231,7 @@ static void TestTemplates(const shared_ptr<Node>& node, const shared_ptr<Templat
    StartTest(L"NXSL access: templates");
 
    static const wchar_t *applyScript = L"return $template.applyTo($node);";
-   static const wchar_t *removeScript = L"r = $template.removeFrom($node); return (r == null) ? \"null\" : r;";
+   static const wchar_t *removeScript = L"return $template.removeFrom($node);";
 
    tmpl->setUserAccess(TEST_USER_ID, OBJECT_ACCESS_READ | OBJECT_ACCESS_MODIFY);
    node->setUserAccess(TEST_USER_ID, OBJECT_ACCESS_READ);
@@ -247,8 +247,37 @@ static void TestTemplates(const shared_ptr<Node>& node, const shared_ptr<Templat
    AssertTrue(tmpl->isDirectChild(node->getId()));
 
    node->setUserAccess(TEST_USER_ID, OBJECT_ACCESS_READ | OBJECT_ACCESS_MODIFY);
-   AssertEquals(RunAsUser(removeScript, node, tmpl).cstr(), L"null");
+   AssertEquals(RunAsUser(removeScript, node, tmpl).cstr(), L"true");
    AssertFalse(tmpl->isDirectChild(node->getId()));
+
+   EndTest();
+}
+
+/**
+ * Object modification methods return false on access denial and true on success
+ */
+static void TestModificationResults(const shared_ptr<Node>& node, const shared_ptr<Template>& tmpl)
+{
+   StartTest(L"NXSL access: modification method results");
+
+   static const wchar_t *aliasScript = L"r = $node.setAlias(\"nxsl-access-alias\"); return (r == null) ? \"null\" : r;";
+   static const wchar_t *flagScript = L"r = $node.enableSnmp(false); return (r == null) ? \"null\" : r;";
+   static const wchar_t *autoApplyScript = L"r = $template.setAutoApplyMode(false, false); return (r == null) ? \"null\" : r;";
+
+   node->setUserAccess(TEST_USER_ID, OBJECT_ACCESS_READ);
+   tmpl->setUserAccess(TEST_USER_ID, OBJECT_ACCESS_READ);
+   AssertEquals(RunAsUser(aliasScript, node, tmpl).cstr(), L"false");
+   AssertEquals(RunAsUser(flagScript, node, tmpl).cstr(), L"false");
+   AssertEquals(RunAsUser(autoApplyScript, node, tmpl).cstr(), L"false");
+   AssertTrue((node->getFlags() & NF_DISABLE_SNMP) == 0);
+
+   node->setUserAccess(TEST_USER_ID, OBJECT_ACCESS_READ | OBJECT_ACCESS_MODIFY);
+   tmpl->setUserAccess(TEST_USER_ID, OBJECT_ACCESS_READ | OBJECT_ACCESS_MODIFY);
+   AssertEquals(RunAsUser(aliasScript, node, tmpl).cstr(), L"true");
+   AssertEquals(node->getAlias().cstr(), L"nxsl-access-alias");
+   AssertEquals(RunAsUser(flagScript, node, tmpl).cstr(), L"true");
+   AssertTrue((node->getFlags() & NF_DISABLE_SNMP) != 0);
+   AssertEquals(RunAsUser(autoApplyScript, node, tmpl).cstr(), L"true");
 
    EndTest();
 }
@@ -270,6 +299,7 @@ void TestNXSLAccess()
    TestWebService(node, tmpl);
    TestAlarms(node, tmpl);
    TestTemplates(node, tmpl);
+   TestModificationResults(node, tmpl);
 
    node->deleteObject();
    tmpl->deleteObject();

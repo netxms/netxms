@@ -121,7 +121,7 @@ static int ChangeFlagMethod(NXSL_Object *object, NXSL_Value *arg, NXSL_Value **r
    object->vm()->writeAuditLog(AUDIT_OBJECTS, true, nobject->getId(), L"Object %s modified by script (%s(%s) called)",
       nobject->getName(), methodName, arg->isTrue() ? L"true" : L"false");
 
-   *result = object->vm()->createValue();
+   *result = object->vm()->createValue(true);
    return 0;
 }
 
@@ -258,7 +258,7 @@ NXSL_METHOD_DEFINITION(NetObj, clearGeoLocation)
    NetObj *netobj = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
    netobj->setGeoLocation(GeoLocation());
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Geolocation of object %s cleared by script", netobj->getName());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -318,7 +318,7 @@ NXSL_METHOD_DEFINITION(NetObj, delete)
    }
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Object %s deleted by script", netobj->getName());
    netobj->deleteObject();
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -374,7 +374,7 @@ NXSL_METHOD_DEFINITION(NetObj, enterMaintenance)
    NetObj *netobj = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
    netobj->enterMaintenanceMode(vm->getUserId(), (argc != 0) ? argv[0]->getValueAsCString() : nullptr);
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Requested maintenance mode enter for object %s [%u] by script", netobj->getName(), netobj->getId());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -575,7 +575,7 @@ NXSL_METHOD_DEFINITION(NetObj, leaveMaintenance)
    NetObj *netobj = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
    netobj->leaveMaintenanceMode(vm->getUserId());
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Requested maintenance mode exit for object %s [%u] by script", netobj->getName(), netobj->getId());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -597,7 +597,7 @@ NXSL_METHOD_DEFINITION(NetObj, manage)
    }
    netobj->setMgmtStatus(true);
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Object %s set to managed state by script", netobj->getName());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -638,7 +638,7 @@ NXSL_METHOD_DEFINITION(NetObj, rename)
    netobj->setName(argv[0]->getValueAsCString());
    vm->writeAuditLogWithValues(AUDIT_OBJECTS, true, netobj->getId(), oldName, argv[0]->getValueAsCString(), 'T',
       L"Object %s renamed to %s by script", oldName.cstr(), argv[0]->getValueAsCString());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -661,7 +661,7 @@ NXSL_METHOD_DEFINITION(NetObj, setAlias)
    netobj->setAlias(argv[0]->getValueAsCString());
    vm->writeAuditLogWithValues(AUDIT_OBJECTS, true, netobj->getId(), oldAlias, argv[0]->getValueAsCString(), 'T',
       L"Alias of object %s changed by script", netobj->getName());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -801,7 +801,7 @@ NXSL_METHOD_DEFINITION(NetObj, setComments)
    vm->writeAuditLogWithValues(AUDIT_OBJECTS, true, netobj->getId(), oldComments, netobj->getComments(), 'T',
       L"Comments of object %s changed by script", netobj->getName());
 
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -891,7 +891,7 @@ NXSL_METHOD_DEFINITION(NetObj, setGeoLocation)
    netobj->setGeoLocation(*gl);
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Geolocation of object %s set to %s %s by script",
       netobj->getName(), gl->getLatitudeAsString(), gl->getLongitudeAsString());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -968,7 +968,7 @@ NXSL_METHOD_DEFINITION(NetObj, setNameOnMap)
    netobj->setNameOnMap(argv[0]->getValueAsCString());
    vm->writeAuditLogWithValues(AUDIT_OBJECTS, true, netobj->getId(), oldName, argv[0]->getValueAsCString(), 'T',
       L"Name on map of object %s changed by script", netobj->getName());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -1001,7 +1001,7 @@ NXSL_METHOD_DEFINITION(NetObj, setPostalAddress)
    NetObj *netobj = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
    netobj->setPostalAddress(addr);
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Postal address of object %s changed by script", netobj->getName());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -1140,7 +1140,7 @@ NXSL_METHOD_DEFINITION(NetObj, unbind)
    vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"%s %s [%u] unbound from %s %s [%u] by script",
       child->getObjectClassName(), child->getName(), child->getId(), thisObject->getObjectClassName(), thisObject->getName(), thisObject->getId());
 
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -1173,7 +1173,7 @@ NXSL_METHOD_DEFINITION(NetObj, unbindFrom)
    vm->writeAuditLog(AUDIT_OBJECTS, true, parent->getId(), L"%s %s [%u] unbound from %s %s [%u] by script",
       thisObject->getObjectClassName(), thisObject->getName(), thisObject->getId(), parent->getObjectClassName(), parent->getName(), parent->getId());
 
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -1190,7 +1190,7 @@ NXSL_METHOD_DEFINITION(NetObj, unmanage)
    NetObj *netobj = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
    netobj->setMgmtStatus(false);
    vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Object %s set to unmanaged state by script", netobj->getName());
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return NXSL_ERR_SUCCESS;
 }
 
@@ -1924,7 +1924,7 @@ NXSL_METHOD_DEFINITION(DataCollectionTarget, removeTemplate)
    vm->writeAuditLog(AUDIT_OBJECTS, true, thisObject->getId(), L"Template %s [%u] removed from %s %s [%u] by script",
       tmpl->getName(), tmpl->getId(), thisObject->getObjectClassName(), thisObject->getName(), thisObject->getId());
 
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3385,7 +3385,7 @@ NXSL_METHOD_DEFINITION(Node, setExpectedCapabilities)
    capabilities &= NC_IS_NATIVE_AGENT | NC_IS_SNMP | NC_IS_ETHERNET_IP | NC_IS_MODBUS_TCP | NC_IS_BACNET | NC_IS_SSH;
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setExpectedCapabilities(capabilities);
    AuditObjectModification(vm, object, L"Node::setExpectedCapabilities");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3409,7 +3409,7 @@ NXSL_METHOD_DEFINITION(Node, setIfXTableUsageMode)
 
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setIfXtableUsageMode(mode);
    AuditObjectModification(vm, object, L"Node::setIfXTableUsageMode");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3433,7 +3433,7 @@ NXSL_METHOD_DEFINITION(Node, setPollCountForStatusChange)
       static_cast<shared_ptr<Node>*>(object->getData())->get()->setRequiredPollCount(count);
       AuditObjectModification(vm, object, L"Node::setPollCountForStatusChange");
    }
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3453,7 +3453,7 @@ NXSL_METHOD_DEFINITION(Node, setProductCode)
 
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setProductCode(argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"Node::setProductCode");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3473,7 +3473,7 @@ NXSL_METHOD_DEFINITION(Node, setProductName)
 
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setProductName(argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"Node::setProductName");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3493,7 +3493,7 @@ NXSL_METHOD_DEFINITION(Node, setProductVersion)
 
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setProductVersion(argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"Node::setProductVersion");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3707,7 +3707,7 @@ NXSL_METHOD_DEFINITION(Node, setSerialNumber)
 
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setSerialNumber(argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"Node::setSerialNumber");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -3727,7 +3727,7 @@ NXSL_METHOD_DEFINITION(Node, setVendor)
 
    static_cast<shared_ptr<Node>*>(object->getData())->get()->setVendor(argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"Node::setVendor");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -4757,6 +4757,7 @@ NXSL_METHOD_DEFINITION(Interface, clearPeer)
       ClearPeer(iface->getId());
       AuditObjectModification(vm, object, L"Interface::clearPeer");
    }
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -4849,7 +4850,7 @@ NXSL_METHOD_DEFINITION(Interface, setExcludeFromTopology)
    Interface *iface = static_cast<shared_ptr<Interface>*>(object->getData())->get();
    iface->setExcludeFromTopology(argv[0]->getValueAsBoolean());
    AuditObjectModification(vm, object, L"Interface::setExcludeFromTopology");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -4892,7 +4893,7 @@ NXSL_METHOD_DEFINITION(Interface, setExpectedState)
          L"Expected state of interface %s [%u] on node %s changed by script", iface->getName(), iface->getId(), iface->getParentNodeName().cstr());
    }
 
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -4909,7 +4910,7 @@ NXSL_METHOD_DEFINITION(Interface, setIncludeInIcmpPoll)
    Interface *iface = static_cast<shared_ptr<Interface>*>(object->getData())->get();
    iface->setIncludeInIcmpPoll(argv[0]->getValueAsBoolean());
    AuditObjectModification(vm, object, L"Interface::setIncludeInIcmpPoll");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -4933,7 +4934,7 @@ NXSL_METHOD_DEFINITION(Interface, setPollCountForStatusChange)
       static_cast<shared_ptr<Interface>*>(object->getData())->get()->setRequiredPollCount(count);
       AuditObjectModification(vm, object, L"Interface::setPollCountForStatusChange");
    }
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -6535,7 +6536,7 @@ NXSL_METHOD_DEFINITION(Container, setAutoBindMode)
    }
    static_cast<shared_ptr<Container>*>(object->getData())->get()->setAutoBindMode(0, argv[0]->getValueAsBoolean(), argv[1]->getValueAsBoolean());
    AuditObjectModification(vm, object, L"Container::setAutoBindMode");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -6555,7 +6556,7 @@ NXSL_METHOD_DEFINITION(Container, setAutoBindScript)
 
    static_cast<shared_ptr<Container>*>(object->getData())->get()->setAutoBindFilter(0, argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"Container::setAutoBindScript");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -6686,7 +6687,7 @@ static int SetAutoBindModeImpl(NXSL_Object *object, int argc, NXSL_Value **argv,
    }
    static_cast<shared_ptr<DataCollectionContainer>*>(object->getData())->get()->setAutoBindMode(0, argv[0]->getValueAsBoolean(), argv[1]->getValueAsBoolean());
    AuditObjectModification(vm, object, L"setAutoBindMode");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -6706,7 +6707,7 @@ static int SetAutoBindScriptImpl(NXSL_Object *object, int argc, NXSL_Value **arg
 
    static_cast<shared_ptr<DataCollectionContainer>*>(object->getData())->get()->setAutoBindFilter(0, argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"setAutoBindScript");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -7743,7 +7744,7 @@ NXSL_METHOD_DEFINITION(Template, removeFrom)
    vm->writeAuditLog(AUDIT_OBJECTS, true, target->getId(), L"Template %s [%u] removed from %s %s [%u] by script",
       thisObject->getName(), thisObject->getId(), target->getObjectClassName(), target->getName(), target->getId());
 
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -7759,7 +7760,7 @@ NXSL_METHOD_DEFINITION(Template, setAutoApplyMode)
    }
    static_cast<shared_ptr<Template>*>(object->getData())->get()->setAutoBindMode(0, argv[0]->getValueAsBoolean(), argv[1]->getValueAsBoolean());
    AuditObjectModification(vm, object, L"Template::setAutoApplyMode");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
@@ -7779,7 +7780,7 @@ NXSL_METHOD_DEFINITION(Template, setAutoApplyScript)
 
    static_cast<shared_ptr<Template>*>(object->getData())->get()->setAutoBindFilter(0, argv[0]->getValueAsCString());
    AuditObjectModification(vm, object, L"Template::setAutoApplyScript");
-   *result = vm->createValue();
+   *result = vm->createValue(true);
    return 0;
 }
 
