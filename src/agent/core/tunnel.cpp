@@ -190,7 +190,7 @@ private:
 
    static THREAD_RESULT THREAD_CALL recvThreadStarter(void *arg);
 
-   bool verifyServerCertificateFingerprint(STACK_OF(X509) * certChain);
+   bool verifyServerCertificateFingerprint(X509 *cert);
 
 protected:
    virtual bool processCustomMessage(NXCPMessage *msg) override;
@@ -1054,26 +1054,13 @@ static bool VerifyServerCertificate(X509 *cert)
 }
 
 /**
- * Verify server certificate
+ * Verify fingerprint of server certificate. Only peer's own certificate is checked, because it is the only one
+ * bound to the private key used in TLS handshake - other certificates sent by the peer prove nothing about its identity.
  */
-bool OutboundTunnel::verifyServerCertificateFingerprint(STACK_OF(X509) * chain)
+bool OutboundTunnel::verifyServerCertificateFingerprint(X509 *cert)
 {
-   bool valid = false;
-   if (chain != nullptr)
-   {
-      for (int i = 0; i < sk_X509_num(chain); i++)
-      {
-         X509 *cert = sk_X509_value(chain, i);
-         BYTE md[SHA256_DIGEST_SIZE];
-
-         if (X509_digest(cert, EVP_sha256(), md, nullptr) && !memcmp(md, m_fingerprint, SHA256_DIGEST_SIZE))
-         {
-            valid = true;
-            break;
-         }
-      }
-   }
-   return valid;
+   BYTE md[SHA256_DIGEST_SIZE];
+   return X509_digest(cert, EVP_sha256(), md, nullptr) && !memcmp(md, m_fingerprint, SHA256_DIGEST_SIZE);
 }
 
 /**
@@ -1261,7 +1248,7 @@ bool OutboundTunnel::connectToServer()
       if (m_fingerprint != nullptr)
       {
          debugPrintf(3, _T("Verifying server certificate fingerprint"));
-         isValid = verifyServerCertificateFingerprint(SSL_get_peer_cert_chain(m_ssl));
+         isValid = verifyServerCertificateFingerprint(cert);
          debugPrintf(3, _T("Certificate \"%s\" for issuer %s - fingerprint verification %s"), subject.cstr(), issuer.cstr(), isValid ? _T("successful") : _T("failed"));
       }
       else
