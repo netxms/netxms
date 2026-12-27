@@ -882,7 +882,7 @@ uint32_t NXCORE_EXPORTABLE DeleteSshKey(uint32_t id, bool forceDelete, SharedObj
    {
       for (int i = 0; i < objects->size(); i++)
       {
-         static_cast<Node *>(objects->get(i))->clearSshKey();
+         static_cast<Node *>(objects->get(i))->clearSshKey(id);
       }
       wchar_t threadKey[32] = L"ssh-key-";
       IntegerToString(id, &threadKey[8]);

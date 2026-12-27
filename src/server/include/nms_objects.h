@@ -5022,7 +5022,16 @@ public:
    void scheduleDataCollectionSyncWithAgent();
    uint32_t getAgentCacheElementCount() const { return m_agentCacheElementCount; }
    void relatedNodeDataCollectionChanged() { onDataCollectionChange(); }
-   void clearSshKey() { m_sshKeyId = 0; }
+   void clearSshKey(uint32_t keyId)
+   {
+      lockProperties();
+      if (m_sshKeyId == keyId)
+      {
+         m_sshKeyId = 0;
+         setModified(MODIFY_NODE_PROPERTIES);
+      }
+      unlockProperties();
+   }
 
    shared_ptr<ArpCache> getArpCache(bool forceRead = false);
    MacAddress findMacAddressInArpCache(const InetAddress& ipAddr);

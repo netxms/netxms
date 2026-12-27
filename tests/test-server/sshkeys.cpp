@@ -417,6 +417,71 @@ static void TestEditDeleted()
 }
 
 /**
+ * Save node the way object syncer does (modified objects only) and return SSH key ID from its database record
+ */
+static uint32_t SyncAndReadSshKeyId(Node *node)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   if (node->isModified())
+   {
+      AssertTrue(DBBegin(hdb));
+      AssertTrue(node->saveToDatabase(hdb));
+      AssertTrue(DBCommit(hdb));
+      node->markAsSaved();
+   }
+
+   wchar_t query[256];
+   nx_swprintf(query, 256, L"SELECT ssh_key_id FROM nodes WHERE id=%u", node->getId());
+   DB_RESULT hResult = DBSelect(hdb, query);
+   AssertNotNull(hResult);
+   AssertEquals(DBGetNumRows(hResult), 1);
+   uint32_t keyId = DBGetFieldULong(hResult, 0, 0);
+   DBFreeResult(hResult);
+   DBConnectionPoolReleaseConnection(hdb);
+   return keyId;
+}
+
+/**
+ * Forced delete clears key reference on nodes in memory and in database; reference to another key is kept
+ */
+static void TestDeleteUsedKey()
+{
+   StartTest(_T("SSH key forced delete clears node reference"));
+
+   uint32_t id = 0, otherId = 0;
+   AssertEquals(UpdateSshKeyJson(0, KeyRequest("test-used", s_keyEd25519), &id), RCC_SUCCESS);
+   AssertEquals(UpdateSshKeyJson(0, KeyRequest("test-used-other", s_keyEcdsa256), &otherId), RCC_SUCCESS);
+
+   NewNodeData data((InetAddress()));
+   wcscpy(data.name, L"test-ssh-key-node");
+   data.sshKeyId = id;
+   shared_ptr<Node> node = make_shared<Node>(&data, 0);
+   node->unpublish();   // Keep poll manager away from this node
+   NetObjInsert(node, true, false);
+   AssertEquals(SyncAndReadSshKeyId(node.get()), id);
+
+   SharedObjectArray<NetObj> *references = nullptr;
+   AssertEquals(DeleteSshKey(id, false, &references), RCC_SSH_KEY_IN_USE);
+   AssertNotNull(references);
+   AssertEquals(references->size(), 1);
+   delete references;
+   AssertEquals(node->getSshKeyId(), id);
+
+   // Node that was switched to another key after reference check keeps new key
+   node->clearSshKey(otherId);
+   AssertEquals(node->getSshKeyId(), id);
+   AssertFalse(node->isModified(MODIFY_NODE_PROPERTIES));
+
+   AssertEquals(DeleteSshKey(id, true, nullptr), RCC_SUCCESS);
+   AssertEquals(node->getSshKeyId(), 0u);
+   AssertEquals(SyncAndReadSshKeyId(node.get()), 0u);
+
+   AssertEquals(DeleteSshKey(otherId, true, nullptr), RCC_SUCCESS);
+   node->deleteObject();
+   EndTest();
+}
+
+/**
  * Entry point
  */
 void TestSshKeys()
@@ -427,4 +492,5 @@ void TestSshKeys()
    TestRename();
    TestReplace();
    TestEditDeleted();
+   TestDeleteUsedKey();
 }
