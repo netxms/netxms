@@ -157,6 +157,34 @@ struct Chat
 };
 
 /**
+ * Find forum topic ID by topic name for recipient given as numeric chat ID or as public user name with leading @.
+ * Same chat can be registered twice (under user name when restored from persistent storage and under title when
+ * received from Telegram server), so all matching entries are checked and most recently registered one takes priority.
+ */
+static int64_t FindTopicId(const StringObjectMap<Chat>& chats, const char *recipient, const TCHAR *topicName)
+{
+   TCHAR *userName = (recipient[0] == '@') ? TStringFromUTF8String(&recipient[1]) : nullptr;
+   int64_t chatId = (userName == nullptr) ? strtoll(recipient, nullptr, 10) : 0;
+
+   int64_t topicId = 0;
+   chats.forEach(
+      [userName, chatId, topicName, &topicId] (const TCHAR *key, const Chat *chat) -> EnumerationCallbackResult
+      {
+         // Telegram user names are case-insensitive
+         if ((userName != nullptr) ? (_tcsicmp(chat->userName, userName) == 0) : (chat->id == chatId))
+         {
+            const TCHAR *id = chat->topics.get(topicName);
+            if (id != nullptr)
+               topicId = _tcstoll(id, nullptr, 10);
+         }
+         return _CONTINUE;
+      });
+
+   MemFree(userName);
+   return topicId;
+}
+
+/**
  * Proxy info structure
  */
 struct ProxyInfo
@@ -1245,6 +1273,17 @@ int TelegramDriver::send(const NotificationContext& context)
       m_chatsLock.unlock();
       MemFree(recipientKey);
    }
+   else if ((subject != nullptr) && (*subject != 0) && (topicId == 0))
+   {
+      TCHAR *topicName = TStringFromUTF8String(subject);
+      m_chatsLock.lock();
+      topicId = FindTopicId(m_chats, recipient, topicName);
+      m_chatsLock.unlock();
+      MemFree(topicName);
+   }
+
+   if ((subject != nullptr) && (*subject != 0) && (topicId == 0))
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("No known topic \"%hs\" for recipient %hs and bot %s, message will be sent without topic"), subject, recipient, m_botName);
 
    if ((chatId != 0) || useRecipientName)
    {
