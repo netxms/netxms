@@ -56,6 +56,7 @@ void TestAccessPointDuplicates();
 void TestNodeFirmware();
 void TestCustomAttributes();
 void TestDelegateObjects();
+void TestDeviceBackupUnregistration();
 void TestEPPFilterScriptFailure();
 void TestForwardEventAction();
 void TestNXSLAccess();
@@ -175,6 +176,7 @@ static bool WriteConfigFile(const TCHAR *configFile)
    content.append(_T("ListenAddress = 127.0.0.1\n"));
    content.append(_T("LocalAdminInterface = no\n"));
    content.append(_T("DBCacheConfigurationTables = no\n"));
+   content.append(_T("Module = devbackup.nxm\n"));
    content.append(_T("Module = kpidirect.nxm\n"));
    content.append(_T("\n[WEBAPI]\n"));
    content.append(_T("Enable = no\n"));
@@ -440,6 +442,7 @@ int main(int argc, char *argv[])
    TestNetworkLossCorrelation();
    TestCustomAttributes();
    TestDelegateObjects();
+   TestDeviceBackupUnregistration();
    TestEPPFilterScriptFailure();
    TestForwardEventAction();
    TestNodeFirmware();

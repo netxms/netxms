@@ -19,6 +19,7 @@
 ** File: retention_policies.cpp
 **
 ** Tests for DCI retention policies: effective retention, storage class decision, policy change and deletion.
+** Tests for retention of stored device configuration backups when backup registration is removed.
 **
 **/
 
@@ -26,6 +27,7 @@
 #include <nms_util.h>
 #include <nxcpapi.h>
 #include <nms_core.h>
+#include <device-backup.h>
 #include <testtools.h>
 
 /**
@@ -153,4 +155,89 @@ void TestRetentionPolicies()
 
    owner->deleteObject();
    templateObject->deleteObject();
+}
+
+/**
+ * ID of stored device configuration backup used by test
+ */
+#define TEST_BACKUP_ID  5000
+
+/**
+ * Add stored backup for given node
+ */
+static void AddStoredBackup(uint32_t nodeId, time_t timestamp)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"INSERT INTO device_configs (id,node_id,backup_time,last_check_time,running_config) VALUES (?,?,?,?,?)");
+   AssertNotNull(hStmt);
+   DBBind(hStmt, 1, DB_SQLTYPE_BIGINT, static_cast<int64_t>(TEST_BACKUP_ID));
+   DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, nodeId);
+   DBBind(hStmt, 3, DB_SQLTYPE_INTEGER, static_cast<int32_t>(timestamp));
+   DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, static_cast<int32_t>(timestamp));
+   DBBind(hStmt, 5, DB_SQLTYPE_TEXT, L"hostname test", DB_BIND_STATIC);
+   AssertTrue(DBExecute(hStmt));
+   DBFreeStatement(hStmt);
+   DBConnectionPoolReleaseConnection(hdb);
+}
+
+/**
+ * Check that stored backup of given node is available and was not changed
+ */
+static void CheckStoredBackup(const Node& node, time_t timestamp)
+{
+   auto list = DevBackupGetBackupList(node);
+   AssertTrue(list.first == DeviceBackupApiStatus::SUCCESS);
+   AssertEquals(static_cast<int32_t>(list.second.size()), 1);
+
+   auto backup = DevBackupGetBackupById(node, TEST_BACKUP_ID);
+   AssertTrue(backup.first == DeviceBackupApiStatus::SUCCESS);
+   AssertEquals(static_cast<int64_t>(backup.second.lastCheckTime), static_cast<int64_t>(timestamp));
+   AssertEquals(static_cast<int32_t>(backup.second.runningConfigSize), 13);
+   AssertTrue(!memcmp(backup.second.runningConfig, "hostname test", 13));
+}
+
+/**
+ * Test that stored backups are kept when hook script rejects registered node. Default hook script accepts only
+ * nodes with SNMP support, so test node without SNMP is always rejected.
+ */
+void TestDeviceBackupUnregistration()
+{
+   StartTest(L"Device backup: stored backups are kept on unregistration");
+
+   AssertTrue((g_flags & AF_DEVICE_BACKUP_API_ENABLED) != 0);
+
+   NewNodeData data(InetAddress::parse(L"10.255.255.41"));
+   data.creationFlags = NF_DISABLE_NXCP | NF_DISABLE_SNMP | NF_DISABLE_ICMP | NF_DISABLE_SSH | NF_DISABLE_NETCONF |
+      NF_DISABLE_VNC | NF_DISABLE_ETHERNET_IP | NF_DISABLE_MODBUS_TCP;
+   shared_ptr<Node> node = make_shared<Node>(&data, 0);
+   node->setName(L"Device Backup Test Node");
+   node->unpublish();   // Keep poll manager away from this node
+   NetObjInsert(node, true, false);
+   node->setMgmtStatus(true);
+
+   time_t now = time(nullptr);
+   node->setCustomAttribute(L"$devbackup.registered", L"true", StateChange::IGNORE);
+   node->setCustomAttribute(L"$devbackup.lastBackupTime", static_cast<int64_t>(now));
+   AddStoredBackup(node->getId(), now);
+   AssertTrue(DevBackupIsDeviceRegistered(*node));
+   CheckStoredBackup(*node, now);
+
+   // Registration is removed with message in poller output
+   PollOutputBuffer output;
+   ExecuteForcedPoll(node, POLL_CONFIGURATION, &output);
+   AssertFalse(DevBackupIsDeviceRegistered(*node));
+   AssertFalse(node->isRegisteredForBackup());
+   AssertTrue(wcsstr(output.snapshot().cstr(), L"Registration for device configuration backup removed because node was rejected by hook script") != nullptr);
+   CheckStoredBackup(*node, now);
+   AssertEquals(node->getCustomAttributeAsInt64(L"$devbackup.lastBackupTime", 0), static_cast<int64_t>(now));
+
+   // Next poll does not report removal again and does not touch stored backups
+   PollOutputBuffer nextOutput;
+   ExecuteForcedPoll(node, POLL_CONFIGURATION, &nextOutput);
+   AssertTrue(wcsstr(nextOutput.snapshot().cstr(), L"Registration for device configuration backup blocked by hook script") != nullptr);
+   AssertTrue(wcsstr(nextOutput.snapshot().cstr(), L"backup removed") == nullptr);
+   CheckStoredBackup(*node, now);
+
+   node->deleteObject();
+   EndTest();
 }

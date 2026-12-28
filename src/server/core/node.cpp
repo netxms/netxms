@@ -6374,7 +6374,16 @@ void Node::configurationPoll(PollerInfo *poller, PollOutputWriter *output)
          if (!hookPass)
          {
             nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("ConfigurationPoll(%s [%u]): hook script rejected previously registered node, unregistering"), m_name, m_id);
-            DevBackupDeleteDevice(this);
+            DeviceBackupApiStatus status = DevBackupDeleteDevice(this);
+            if (status == DeviceBackupApiStatus::SUCCESS)
+            {
+               sendPollerMsg(PollOutputLevel::WARNING, L"Registration for device configuration backup removed because node was rejected by hook script");
+            }
+            else
+            {
+               sendPollerMsg(PollOutputLevel::FAILURE, L"Node was rejected by hook script but registration for device configuration backup cannot be removed (%s)", GetDeviceBackupApiErrorMessage(status));
+               nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfigurationPoll(%s [%u]): cannot remove registration for device configuration backup (%s)", m_name, m_id, GetDeviceBackupApiErrorMessage(status));
+            }
             lockProperties();
             m_capabilities &= ~NC_REGISTERED_FOR_BACKUP;
             modified |= MODIFY_NODE_PROPERTIES;

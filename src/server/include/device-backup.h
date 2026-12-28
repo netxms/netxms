@@ -199,7 +199,8 @@ const TCHAR NXCORE_EXPORTABLE *GetDeviceBackupApiErrorMessage(DeviceBackupApiSta
 DeviceBackupApiStatus NXCORE_EXPORTABLE DevBackupRegisterDevice(Node *node);
 
 /**
- * Delete device from backup service
+ * Delete device from backup service. Called when registration hook script rejects registered device, which can be
+ * temporary, so provider should only remove registration and keep stored backups.
  */
 DeviceBackupApiStatus NXCORE_EXPORTABLE DevBackupDeleteDevice(Node *node);
 

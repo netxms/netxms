@@ -59,7 +59,7 @@ DeviceBackupApiStatus NXCORE_EXPORTABLE DevBackupRegisterDevice(Node *node)
 }
 
 /**
- * Delete device from backup service
+ * Delete device from backup service (removes registration, stored backups should be kept by provider)
  */
 DeviceBackupApiStatus NXCORE_EXPORTABLE DevBackupDeleteDevice(Node *node)
 {

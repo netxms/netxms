@@ -48,24 +48,13 @@ DeviceBackupApiStatus NxDevBackupRegisterDevice(Node *node)
 }
 
 /**
- * Delete device from native backup
+ * Delete device from native backup. Only registration is removed: stored backups are kept and deleted by housekeeper
+ * after retention time, and time of last backup is kept to determine when next backup is due if device is registered again.
  */
 DeviceBackupApiStatus NxDevBackupDeleteDevice(Node *node)
 {
    node->deleteCustomAttribute(L"$devbackup.registered");
-   node->deleteCustomAttribute(L"$devbackup.lastBackupTime");
-
-   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"DELETE FROM device_configs WHERE node_id=?");
-   if (hStmt != nullptr)
-   {
-      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, node->getId());
-      DBExecute(hStmt);
-      DBFreeStatement(hStmt);
-   }
-   DBConnectionPoolReleaseConnection(hdb);
-
-   nxlog_debug_tag(DEBUG_TAG, 4, L"NxDevBackupDeleteDevice(%s [%u]): device unregistered and backup data deleted", node->getName(), node->getId());
+   nxlog_debug_tag(DEBUG_TAG, 4, L"NxDevBackupDeleteDevice(%s [%u]): device unregistered", node->getName(), node->getId());
    return DeviceBackupApiStatus::SUCCESS;
 }
 
