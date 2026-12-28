@@ -8912,7 +8912,9 @@ paths:
         '404':
           description: Object with given ID does not exist
         '502':
-          description: BACnet device or proxy did not answer or returned an error
+          description: >-
+            BACnet device or proxy did not answer or returned an error, BACnet polling is disabled on the node (gateway node
+            for a sensor), or BACnet port is blocked by port stop list
       security:
         - BearerAuth: []
       tags:

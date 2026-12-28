@@ -3863,6 +3863,10 @@ restart_status_poll:
 
       nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, L"StatusPoll(%s): BACnet check finished", m_name);
    }
+   else
+   {
+      m_bacnetSystemStatus = -1;
+   }
 
    poller->setStatus(_T("prepare polling list"));
 
@@ -7767,6 +7771,12 @@ bool Node::identifyBACnetDevice(uint32_t *instance, bool probe, StringBuffer *er
  */
 bool Node::readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, StringBuffer *errorText)
 {
+   if (isPortBlocked(m_bacnetPort, false))
+   {
+      errorText->append(L"port is blocked by port stop list");
+      return false;
+   }
+
    uint32_t proxyId = getEffectiveBACnetProxy();
    if (proxyId == 0)
    {
@@ -7843,6 +7853,18 @@ bool Node::readBACnetDeviceInfo(uint32_t instance, BACnetDeviceInfo *info, Strin
  */
 bool Node::readBACnetDeviceObjects(uint32_t instance, ObjectArray<BACnetObjectInfo> *objects, StringBuffer *errorText)
 {
+   if (m_flags & NF_DISABLE_BACNET)
+   {
+      errorText->append(L"BACnet polling is disabled");
+      return false;
+   }
+
+   if (isPortBlocked(m_bacnetPort, false))
+   {
+      errorText->append(L"port is blocked by port stop list");
+      return false;
+   }
+
    uint32_t proxyId = getEffectiveBACnetProxy();
    if (proxyId == 0)
    {
@@ -7897,7 +7919,8 @@ bool Node::readBACnetDeviceObjects(uint32_t instance, ObjectArray<BACnetObjectIn
 /**
  * Read list of objects of BACnet device represented by given node (node's own device) or sensor (device behind
  * sensor's gateway node). Returns RCC_SUCCESS, RCC_INCOMPATIBLE_OPERATION if object does not represent BACnet
- * device, or RCC_COMM_FAILURE if device cannot be read.
+ * device, or RCC_COMM_FAILURE if device cannot be read (including when BACnet polling is disabled on the node or
+ * gateway, or BACnet port is blocked by port stop list).
  */
 uint32_t NXCORE_EXPORTABLE ReadBACnetDeviceObjects(NetObj& object, ObjectArray<BACnetObjectInfo> *objects)
 {

@@ -849,8 +849,10 @@ void Sensor::statusPoll(PollerInfo *poller, PollOutputWriter *output)
       nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 7, _T("StatusPoll(%s): Modbus check finished"), m_name);
    }
 
-   // Check BACnet connectivity
-   if ((m_capabilities & SC_IS_BACNET) && (m_bacnetDeviceInstance != BACNET_WILDCARD_INSTANCE))
+   // Check BACnet connectivity (skipped if BACnet polling is disabled on gateway node, same as in node status poll)
+   shared_ptr<NetObj> bacnetGateway = FindObjectById(m_gatewayNodeId, OBJECT_NODE);
+   if ((m_capabilities & SC_IS_BACNET) && (m_bacnetDeviceInstance != BACNET_WILDCARD_INSTANCE) &&
+       ((bacnetGateway == nullptr) || !(static_cast<Node&>(*bacnetGateway).getFlags() & NF_DISABLE_BACNET)))
    {
       nxlog_debug_tag(DEBUG_TAG_STATUS_POLL, 6, L"StatusPoll(%s): checking BACnet", m_name);
       poller->setStatus(L"check BACnet");

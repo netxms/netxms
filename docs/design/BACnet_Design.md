@@ -192,7 +192,8 @@ On success:
 ReadProperty of `system-status` on the Device object, with the required-polls hysteresis used by the
 Modbus check, posting `SYS_BACNET_UNREACHABLE` / `SYS_BACNET_OK`. Any response, including Error,
 Reject, Abort or a response whose service data cannot be decoded, counts as reachable. The value is
-exposed as internal metric `BACnet.SystemStatus`; `non-operational` does not count as unreachable. A reachable BACnet device keeps the node out of
+exposed as internal metric `BACnet.SystemStatus` (no value while the check is skipped because of
+`NF_DISABLE_BACNET`); `non-operational` does not count as unreachable. A reachable BACnet device keeps the node out of
 "unreachable" state (like SNMP; there is no TCP port to ping).
 
 ### 3.5 Discovery
@@ -234,7 +235,8 @@ exposed as internal metric `BACnet.SystemStatus`; `non-operational` does not cou
   vendor, model and serial number, and the `bacnet.objectName` / `location` / `description`
   custom attributes; removing the instance clears the capability.
 - Status poll reads `DEV:<instance>.system-status`; no response sets `SSF_BACNET_UNREACHABLE`
-  and posts `SYS_BACNET_UNREACHABLE` on the sensor, `SYS_BACNET_OK` on recovery. BACnet DCIs of
+  and posts `SYS_BACNET_UNREACHABLE` on the sensor, `SYS_BACNET_OK` on recovery. The check is skipped
+  when the gateway node has `NF_DISABLE_BACNET` set. BACnet DCIs of
   the sensor are skipped by the sensor's own state, not the gateway's, and are serialized per
   sensor (each sensor is a separate device).
 - Not supported, as for Modbus sensors: agent cache mode for sensor DCIs (sensors do not take
@@ -251,7 +253,9 @@ exposed as internal metric `BACnet.SystemStatus`; `non-operational` does not cou
 - NXCP command `CMD_BACNET_GET_DEVICE_OBJECTS` (0x0255) for a node or a sensor (sensor's device is
   read through its gateway node, directly or through the gateway's effective BACnet proxy). Requires
   `OBJECT_ACCESS_READ_AGENT` (as live SM-CLP reads); `RCC_INCOMPATIBLE_OPERATION` for objects that
-  are not BACnet devices, `RCC_COMM_FAILURE` when the device cannot be read. Response: element
+  are not BACnet devices, `RCC_COMM_FAILURE` when the device cannot be read, including when the node
+  (gateway node for a sensor) has `NF_DISABLE_BACNET` set or its BACnet port is in the port stop
+  list. Response: element
   list at `VID_ELEMENT_LIST_BASE` with stride 10 (type, instance, reference, type name, name,
   description, units, units name, present value, suggested data type). Java client
   `NXCSession.getBACnetDeviceObjects()` waits up to 120 s for large devices behind slow networks.
