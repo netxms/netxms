@@ -256,6 +256,8 @@
 #define EVENT_BACNET_UNREACHABLE                    202
 #define EVENT_BACNET_OK                             203
 #define EVENT_TUNNEL_ADDRESS_MISMATCH               204
+#define EVENT_KPI_COMPONENT_MISSING                 205
+#define EVENT_KPI_COMPONENT_RESTORED                206
 
 #define EVENT_SNMP_UNMATCHED_TRAP                   500
 #define EVENT_SNMP_COLD_START                       501

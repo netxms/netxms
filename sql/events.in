@@ -2564,6 +2564,34 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'   5) nodeIPAddress - Primary IP address of the node' CONCAT CRLF CONCAT
 		'   6) agentId - Agent ID'
 	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_KPI_COMPONENT_MISSING, 'SYS_KPI_COMPONENT_MISSING', 'a6f08ce0-5d21-4338-887e-67382133ae6f',
+		EVENT_SEVERITY_MAJOR, 1,
+		'No value of component %<component> for day %<day>: %<details>',
+		'Generated when daily value of KPI component cannot be computed for the last completed day of a facility, although slot of the component is declared in the metering profile, and the component was not missing before. Not generated again while the component stays without a value. Source of the event is the facility.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) facility - Facility name' CONCAT CRLF CONCAT
+		'   2) day - First facility-local day without a value (YYYYMMDD)' CONCAT CRLF CONCAT
+		'   3) component - Component name (EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE)' CONCAT CRLF CONCAT
+		'   4) reason - Code of diagnostic reported by computation provider for the component (INPUT_REFUSED, BINDING_COUNT_MISMATCH, etc.), or UNSPECIFIED' CONCAT CRLF CONCAT
+		'   5) dciCount - Number of DCIs with unusable data' CONCAT CRLF CONCAT
+		'   6) details - Description of the reason with list of DCIs with unusable data'
+	);
+INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,description) VALUES
+	(
+		EVENT_KPI_COMPONENT_RESTORED, 'SYS_KPI_COMPONENT_RESTORED', 'a4572999-b9ef-463f-ac1a-379a55718c71',
+		EVENT_SEVERITY_NORMAL, 1,
+		'Component %<component> is no longer missing on day %<day> (days lost: %<lostDays>)',
+		'Generated when KPI component that was missing has a value again for the last completed day of a facility, or its slot is no longer declared in the metering profile. Lost days stay without a value until they are recomputed with usable data. Source of the event is the facility.' CONCAT CRLF CONCAT
+		'Parameters:' CONCAT CRLF CONCAT
+		'   1) facility - Facility name' CONCAT CRLF CONCAT
+		'   2) day - Facility-local day on which the component is not missing (YYYYMMDD)' CONCAT CRLF CONCAT
+		'   3) component - Component name (EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE)' CONCAT CRLF CONCAT
+		'   4) lostDays - Number of days without a value in this outage (0 if the only one got a value from late data or recomputation)' CONCAT CRLF CONCAT
+		'   5) firstLostDay - First day without a value (YYYYMMDD, empty if there are none)' CONCAT CRLF CONCAT
+		'   6) lastLostDay - Last day without a value (YYYYMMDD, empty if there are none)'
+	);
 
 /*
 ** SNMP traps

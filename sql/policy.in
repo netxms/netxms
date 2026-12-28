@@ -251,6 +251,14 @@ INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_messag
     VALUES (0,58,'6ff2f62e-649f-4b51-aacd-aabea3c2684b',7944,'Terminate vulnerability exposure alarm when exposure is resolved',
         '%m',6,'VULN_%i_%<vulnId>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
 
+INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window)
+    VALUES (0,59,'12365b73-c337-497d-a8cd-51b9561c6284',7944,'Generate alarm when KPI component has no value because of metering outage',
+        '%m',5,'KPI_COMPONENT_MISSING_%i_%<component>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
+
+INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window)
+    VALUES (0,60,'5d45ff6a-7532-4a44-84be-5bbbbdbdb7e2',7944,'Terminate metering outage alarm when KPI component is not missing anymore',
+        '%m',6,'KPI_COMPONENT_MISSING_%i_%<component>','',0,EVENT_ALARM_TIMEOUT,0,0,0,0);
+
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,0,EVENT_NODE_DOWN);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,1,EVENT_NODE_UP);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,2,EVENT_SERVICE_DOWN);
@@ -323,3 +331,5 @@ INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,55,EVENT_P
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,56,EVENT_POLICY_VIOLATION_RESOLVED);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,57,EVENT_VULN_EXPOSURE_OPENED);
 INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,58,EVENT_VULN_EXPOSURE_RESOLVED);
+INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,59,EVENT_KPI_COMPONENT_MISSING);
+INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,60,EVENT_KPI_COMPONENT_RESTORED);

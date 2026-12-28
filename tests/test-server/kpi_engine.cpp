@@ -39,6 +39,8 @@
 #define START_20260330  1774818000   // 2026-03-29 21:00:00 UTC
 #define START_20260331  1774904400   // 2026-03-30 21:00:00 UTC
 
+#define START_20260410  1775779200   // 2026-04-10 00:00:00 UTC
+
 #define SAMPLE_INTERVAL 900
 
 /**
@@ -132,10 +134,9 @@ static shared_ptr<DCItem> CreateCounter(const shared_ptr<Collector>& owner, cons
  * Store history of energy counter with one sample every 15 minutes: counter grows by given increment per sample and
  * is replaced by a new one (restarts from zero) at given moment. Returns number of samples.
  */
-static size_t StoreCounterHistory(const shared_ptr<DCItem>& dci, time_t from, time_t to, double increment, time_t replacedAt)
+static size_t StoreCounterHistory(const shared_ptr<DCItem>& dci, time_t from, time_t to, double increment, time_t replacedAt, double value = 1000)
 {
    size_t count = 0;
-   double value = 1000;
    for(time_t t = from; t <= to; t += SAMPLE_INTERVAL)
    {
       if (t == replacedAt)
@@ -250,6 +251,44 @@ static int CountRows(const wchar_t *query)
 }
 
 /**
+ * Wait until given number of events of given code from given facility, with message matching given pattern, is in event log;
+ * returns number found
+ */
+static int WaitForEvents(uint32_t facilityId, uint32_t eventCode, const wchar_t *messagePattern, int expectedCount)
+{
+   StringBuffer query(L"SELECT count(*) FROM event_log WHERE event_source=");
+   query.append(facilityId).append(L" AND event_code=").append(eventCode).append(L" AND event_message LIKE '").append(messagePattern).append(L"'");
+   int count = 0;
+   for(int i = 0; (i < 300) && (count < expectedCount); i++)
+   {
+      ThreadSleepMs(100);
+      count = CountRows(query);
+   }
+   return count;
+}
+
+/**
+ * Wait until alarm about missing component of given facility is present or absent
+ */
+static bool WaitForOutageAlarm(uint32_t facilityId, const wchar_t *component, bool present)
+{
+   wchar_t key[128];
+   nx_swprintf(key, 128, L"KPI_COMPONENT_MISSING_0x%08X_%s", facilityId, component);
+   for(int i = 0; i < 300; i++)
+   {
+      bool found = false;
+      unique_ptr<ObjectArray<Alarm>> alarms(GetAlarms(facilityId));
+      for(int j = 0; j < alarms->size(); j++)
+         if (!wcsicmp(alarms->get(j)->getKey(), key))
+            found = true;
+      if (found == present)
+         return true;
+      ThreadSleepMs(100);
+   }
+   return false;
+}
+
+/**
  * Find mirrored DCI of facility by system tag
  */
 static shared_ptr<DCItem> FindMirror(const Facility& facility, const wchar_t *systemTag)
@@ -259,6 +298,111 @@ static shared_ptr<DCItem> FindMirror(const Facility& facility, const wchar_t *sy
    AssertNotNull(dci.get());
    AssertEquals(dci->getDataSource(), DS_COMPUTED);
    return static_pointer_cast<DCItem>(dci);
+}
+
+/**
+ * Create facility in UTC with one PDU and IT energy metered at PDU level. All other slots are not declared.
+ */
+static shared_ptr<Facility> CreateOutageTestFacility(const wchar_t *name, shared_ptr<PowerDomain> *pdu)
+{
+   json_t *attributes = json_pack("{s:s}", "providerId", "kpidirect");
+   shared_ptr<Facility> facility = make_shared<Facility>(name, attributes);
+   json_decref(attributes);
+   NetObjInsert(facility, true, false);
+   AssertEquals(facility->setTimeZone(L"UTC", L"UTC0"), RCC_SUCCESS);
+   wchar_t pduName[64];
+   nx_swprintf(pduName, 64, L"%s-pdu", name);
+   *pdu = CreateDomain(facility, pduName, "PDU");
+   SetProfile(*facility, L"eed.eit", SlotState::METERED, 1);
+   return facility;
+}
+
+/**
+ * Test events for metering outages
+ */
+static void TestMeteringOutageEvents()
+{
+   StartTest(L"KPI engine - metering outage events");
+
+   shared_ptr<PowerDomain> pdu;
+   shared_ptr<Facility> facility = CreateOutageTestFacility(L"kpi-outage-facility", &pdu);
+   uint32_t id = facility->getId();
+   shared_ptr<Collector> meter = make_shared<Collector>(L"kpi-outage-meter");
+   NetObjInsert(meter, true, false);
+   AssertTrue(NetObj::linkObjects(facility, meter));
+   shared_ptr<DCItem> counter = CreateCounter(meter, L"eed.eit", pdu->getId());
+
+   // History covers 2026-04-10 and 2026-04-11. First cycle computes days from 2026-04-06: outage that is already over is
+   // reported once, slots that are not declared are not reported.
+   std::vector<AttributedSample> samples;
+   size_t count = StoreCounterHistory(counter, START_20260410 - 7200, START_20260410 + 2 * 86400 + 7200, 1, 0);
+   WaitForSamples(*counter, START_20260410 - 7200, START_20260410 + 2 * 86400 + 7200, count, samples);
+   RunKpiEngineCycle(START_20260410 + 2 * 86400 + 5400);
+   AssertRecord(id, 20260409, EnergyComponent::EIT, 0, SampleQuality::MISSING, KpiDayState::PROVISIONAL);
+   AssertRecord(id, 20260411, EnergyComponent::EIT, 96, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   AssertRecord(id, 20260411, EnergyComponent::EDC_GROSS, 0, SampleQuality::MISSING, KpiDayState::PROVISIONAL);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_RESTORED, L"Component EIT is no longer missing on day 20260410 (days lost: 4)", 1), 1);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"%", 1), 1);
+   wchar_t pattern[256];
+   nx_swprintf(pattern, 256, L"No value of component EIT for day 20260406: meter data is not usable: kpi-outage-meter / eed.eit _%u_: TOO_FEW_SAMPLES", counter->getId());
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, pattern, 1), 1);
+   AssertTrue(WaitForOutageAlarm(id, L"EIT", false));
+
+   // Meter is silent for two days: one event and alarm
+   RunKpiEngineCycle(START_20260410 + 3 * 86400 + 5400);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"No value of component EIT for day 20260412: %: UNCOVERED_TIME", 1), 1);
+   AssertTrue(WaitForOutageAlarm(id, L"EIT", true));
+   RunKpiEngineCycle(START_20260410 + 4 * 86400 + 5400);
+   AssertRecord(id, 20260413, EnergyComponent::EIT, 0, SampleQuality::MISSING, KpiDayState::PROVISIONAL);
+
+   // Late data from replaced meter: first day of the outage stays lost
+   time_t from = START_20260410 + 2 * 86400 + 7200 + SAMPLE_INTERVAL;
+   time_t to = START_20260410 + 4 * 86400 + 7200;
+   count = StoreCounterHistory(counter, from, to, 1, 0, 0);
+   WaitForSamples(*counter, from, to, count, samples);
+   RunKpiEngineCycle(START_20260410 + 4 * 86400 + 5400);
+   AssertRecord(id, 20260412, EnergyComponent::EIT, 0, SampleQuality::MISSING, KpiDayState::PROVISIONAL);
+   AssertRecord(id, 20260413, EnergyComponent::EIT, 96, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_RESTORED, L"Component EIT is no longer missing on day 20260413 (days lost: 1)", 1), 1);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"%", 2), 2);
+   AssertTrue(WaitForOutageAlarm(id, L"EIT", false));
+
+   // Last recorded day gets a value by recomputation on request
+   RunKpiEngineCycle(START_20260410 + 5 * 86400 + 5400);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"No value of component EIT for day 20260414: %", 1), 1);
+   double value = static_cast<double>(count);
+   from = to + SAMPLE_INTERVAL;
+   to += 86400;
+   count = StoreCounterHistory(counter, from, to, 1, 0, value);
+   WaitForSamples(*counter, from, to, count, samples);
+   AssertEquals(RecomputeKpiDays(*facility, 20260414, 20260414, L"Late data", nullptr), RCC_SUCCESS);
+   AssertRecord(id, 20260414, EnergyComponent::EIT, 96, SampleQuality::MEASURED, KpiDayState::PROVISIONAL);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_RESTORED, L"Component EIT is no longer missing on day 20260414 (days lost: 0)", 1), 1);
+   AssertTrue(WaitForOutageAlarm(id, L"EIT", false));
+
+   // Slot is not declared anymore
+   RunKpiEngineCycle(START_20260410 + 6 * 86400 + 5400);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"No value of component EIT for day 20260415: %", 1), 1);
+   SetProfile(*facility, L"eed.eit", SlotState::ABSENT, 0);
+   RunKpiEngineCycle(START_20260410 + 6 * 86400 + 5400);
+   AssertRecord(id, 20260415, EnergyComponent::EIT, 0, SampleQuality::MISSING, KpiDayState::PROVISIONAL);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_RESTORED, L"%", 4), 4);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"%", 4), 4);
+
+   // Computation of history reports only the state of the last recorded day
+   facility = CreateOutageTestFacility(L"kpi-outage-history-facility", &pdu);
+   id = facility->getId();
+   int32_t computedDays;
+   AssertEquals(ComputeKpiDays(*facility, 20260401, 20260410, &computedDays), RCC_SUCCESS);
+   AssertEquals(computedDays, 10);
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING,
+      L"No value of component EIT for day 20260410: number of bound meters differs from the metering profile (0 bound)", 1), 1);
+   AssertEquals(ComputeKpiDays(*facility, 20260320, 20260331, &computedDays), RCC_SUCCESS);
+   AssertEquals(computedDays, 12);
+   AssertTrue(WaitForOutageAlarm(id, L"EIT", true));
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"%", 1), 1);
+
+   EndTest();
 }
 
 /**
@@ -771,6 +915,8 @@ void TestKpiEngine()
    AssertEquals(recomputeResult, RCC_SUCCESS);
    AssertEquals(ComputeKpiDays(*testFacility, testDay, testDay, &computedDays), RCC_SUCCESS);
    EndTest();
+
+   TestMeteringOutageEvents();
 }
 
 /**

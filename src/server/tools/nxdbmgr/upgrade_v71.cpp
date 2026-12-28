@@ -24,6 +24,63 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.58 to 71.59
+ */
+static bool H_UpgradeFromV58()
+{
+   CHK_EXEC(CreateEventTemplate(EVENT_KPI_COMPONENT_MISSING, L"SYS_KPI_COMPONENT_MISSING",
+            EVENT_SEVERITY_MAJOR, EF_LOG, L"a6f08ce0-5d21-4338-887e-67382133ae6f",
+            L"No value of component %<component> for day %<day>: %<details>",
+            L"Generated when daily value of KPI component cannot be computed for the last completed day of a facility, although slot of the component is declared in the metering profile, and the component was not missing before. Not generated again while the component stays without a value. Source of the event is the facility.\r\n"
+            L"Parameters:\r\n"
+            L"   1) facility - Facility name\r\n"
+            L"   2) day - First facility-local day without a value (YYYYMMDD)\r\n"
+            L"   3) component - Component name (EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE)\r\n"
+            L"   4) reason - Code of diagnostic reported by computation provider for the component (INPUT_REFUSED, BINDING_COUNT_MISMATCH, etc.), or UNSPECIFIED\r\n"
+            L"   5) dciCount - Number of DCIs with unusable data\r\n"
+            L"   6) details - Description of the reason with list of DCIs with unusable data"));
+
+   CHK_EXEC(CreateEventTemplate(EVENT_KPI_COMPONENT_RESTORED, L"SYS_KPI_COMPONENT_RESTORED",
+            EVENT_SEVERITY_NORMAL, EF_LOG, L"a4572999-b9ef-463f-ac1a-379a55718c71",
+            L"Component %<component> is no longer missing on day %<day> (days lost: %<lostDays>)",
+            L"Generated when KPI component that was missing has a value again for the last completed day of a facility, or its slot is no longer declared in the metering profile. Lost days stay without a value until they are recomputed with usable data. Source of the event is the facility.\r\n"
+            L"Parameters:\r\n"
+            L"   1) facility - Facility name\r\n"
+            L"   2) day - Facility-local day on which the component is not missing (YYYYMMDD)\r\n"
+            L"   3) component - Component name (EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE)\r\n"
+            L"   4) lostDays - Number of days without a value in this outage (0 if the only one got a value from late data or recomputation)\r\n"
+            L"   5) firstLostDay - First day without a value (YYYYMMDD, empty if there are none)\r\n"
+            L"   6) lastLostDay - Last day without a value (YYYYMMDD, empty if there are none)"));
+
+   // Rule number is position within chain, so new rules are added after last rule of main chain
+   int ruleId = 0;
+   DB_RESULT hResult = SQLSelect(L"SELECT count(*),max(rule_id) FROM event_policy WHERE chain_id=0");
+   if (hResult == nullptr)
+      return false;
+   if (DBGetFieldLong(hResult, 0, 0) > 0)
+      ruleId = DBGetFieldLong(hResult, 0, 1) + 1;
+   DBFreeResult(hResult);
+
+   CHK_EXEC(SQLQueryFormatted(
+      L"INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window) "
+      L"VALUES (0,%d,'12365b73-c337-497d-a8cd-51b9561c6284',7944,'Generate alarm when KPI component has no value because of metering outage',"
+      L"'%%m',5,'KPI_COMPONENT_MISSING_%%i_%%<component>','',0,%d,0,0,0,0)",
+      ruleId, EVENT_ALARM_TIMEOUT));
+   CHK_EXEC(SQLQueryFormatted(L"INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,%d,%d)", ruleId, EVENT_KPI_COMPONENT_MISSING));
+
+   ruleId++;
+   CHK_EXEC(SQLQueryFormatted(
+      L"INSERT INTO event_policy (chain_id,rule_id,rule_guid,flags,comments,alarm_message,alarm_severity,alarm_key,filter_script,alarm_timeout,alarm_timeout_event,incident_delay,incident_ai_depth,alarm_flap_count,alarm_flap_window) "
+      L"VALUES (0,%d,'5d45ff6a-7532-4a44-84be-5bbbbdbdb7e2',7944,'Terminate metering outage alarm when KPI component is not missing anymore',"
+      L"'%%m',6,'KPI_COMPONENT_MISSING_%%i_%%<component>','',0,%d,0,0,0,0)",
+      ruleId, EVENT_ALARM_TIMEOUT));
+   CHK_EXEC(SQLQueryFormatted(L"INSERT INTO policy_event_list (chain_id,rule_id,event_code) VALUES (0,%d,%d)", ruleId, EVENT_KPI_COMPONENT_RESTORED));
+
+   CHK_EXEC(SetMinorSchemaVersion(59));
+   return true;
+}
+
+/**
  * Upgrade from 71.57 to 71.58
  */
 static bool H_UpgradeFromV57()
@@ -1709,6 +1766,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 58, 71, 59, H_UpgradeFromV58 },
    { 57, 71, 58, H_UpgradeFromV57 },
    { 56, 71, 57, H_UpgradeFromV56 },
    { 55, 71, 56, H_UpgradeFromV55 },

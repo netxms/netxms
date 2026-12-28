@@ -1802,6 +1802,8 @@ bool NXCORE_EXPORTABLE ReadKpiDailyDiagnostics(uint32_t facilityId, int day, std
 bool NXCORE_EXPORTABLE ReadKpiDailyDiagnostics(uint32_t facilityId, int dayFrom, int dayTo, std::vector<std::pair<int32_t, ComputationDiagnostic>> *diagnostics);
 bool NXCORE_EXPORTABLE WriteKpiDailyRecords(const KpiDailyRecord *records, const std::vector<ComputationDiagnostic>& diagnostics);
 bool NXCORE_EXPORTABLE SettleKpiDay(uint32_t facilityId, int32_t day);
+bool NXCORE_EXPORTABLE ReadLastKpiDay(uint32_t facilityId, int32_t *day);
+bool NXCORE_EXPORTABLE ReadKpiLostDays(uint32_t facilityId, EnergyComponent component, int32_t day, int32_t endDay, int32_t *firstDay, int32_t *lastDay, int32_t *count);
 void NXCORE_EXPORTABLE CalculateKpiInputDigest(const ComputationInput& input, const char *timeZoneRule, char *digest);
 
 /**

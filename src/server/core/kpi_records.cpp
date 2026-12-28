@@ -337,6 +337,85 @@ bool ReadKpiDayStates(uint32_t facilityId, std::vector<std::pair<int32_t, KpiDay
 }
 
 /**
+ * Read last facility-local day for which given facility has records (0 if there are none). Returns false on database failure.
+ */
+bool ReadLastKpiDay(uint32_t facilityId, int32_t *day)
+{
+   wchar_t query[128];
+   nx_swprintf(query, 128, L"SELECT max(record_day) FROM kpi_daily_records WHERE facility_id=%u", facilityId);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, query);
+   if (hResult != nullptr)
+   {
+      *day = DBGetFieldLong(hResult, 0, 0);
+      DBFreeResult(hResult);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return hResult != nullptr;
+}
+
+/**
+ * Read first field of query result as integer (0 if it is null). Returns false on database failure.
+ */
+static bool SelectInteger(DB_HANDLE hdb, const wchar_t *query, int32_t *value)
+{
+   DB_RESULT hResult = DBSelect(hdb, query);
+   if (hResult == nullptr)
+      return false;
+   *value = DBGetFieldLong(hResult, 0, 0);
+   DBFreeResult(hResult);
+   return true;
+}
+
+/**
+ * Read days (YYYYMMDD) lost by given component in the outage that includes given day: days without a value between the last
+ * day on or before given one that has a value (or on which the slot was not declared) and the next day that has a value,
+ * but not after end day (exclusive). Returns false on database failure.
+ */
+bool ReadKpiLostDays(uint32_t facilityId, EnergyComponent component, int32_t day, int32_t endDay, int32_t *firstDay, int32_t *lastDay, int32_t *count)
+{
+   wchar_t query[256];
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+
+   int32_t valueBefore = 0, absentBefore = 0, valueAfter = 0;
+   nx_swprintf(query, 256, L"SELECT max(record_day) FROM kpi_daily_records WHERE facility_id=%u AND component=%d AND quality<>%d AND record_day<=%d",
+      facilityId, static_cast<int>(component), static_cast<int>(SampleQuality::MISSING), day);
+   bool success = SelectInteger(hdb, query, &valueBefore);
+   if (success)
+   {
+      nx_swprintf(query, 256, L"SELECT max(record_day) FROM kpi_daily_diagnostics WHERE facility_id=%u AND component=%d AND code=%d AND record_day<=%d",
+         facilityId, static_cast<int>(component), static_cast<int>(ComputationDiagnosticCode::SLOT_ABSENT), day);
+      success = SelectInteger(hdb, query, &absentBefore);
+   }
+   if (success)
+   {
+      nx_swprintf(query, 256, L"SELECT min(record_day) FROM kpi_daily_records WHERE facility_id=%u AND component=%d AND quality<>%d AND record_day>%d",
+         facilityId, static_cast<int>(component), static_cast<int>(SampleQuality::MISSING), day);
+      success = SelectInteger(hdb, query, &valueAfter);
+   }
+   if (success)
+   {
+      nx_swprintf(query, 256, L"SELECT count(*),min(record_day),max(record_day) FROM kpi_daily_records WHERE facility_id=%u AND component=%d AND record_day>%d AND record_day<%d",
+         facilityId, static_cast<int>(component), std::max(valueBefore, absentBefore), (valueAfter != 0) ? std::min(valueAfter, endDay) : endDay);
+      DB_RESULT hResult = DBSelect(hdb, query);
+      if (hResult != nullptr)
+      {
+         *count = DBGetFieldLong(hResult, 0, 0);
+         *firstDay = DBGetFieldLong(hResult, 0, 1);
+         *lastDay = DBGetFieldLong(hResult, 0, 2);
+         DBFreeResult(hResult);
+      }
+      else
+      {
+         success = false;
+      }
+   }
+
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
  * Get name of sample quality
  */
 const wchar_t *SampleQualityName(SampleQuality quality)

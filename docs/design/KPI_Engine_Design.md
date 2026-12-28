@@ -6,12 +6,14 @@ ledger and immutable annual snapshots.
 
 **State described:** `master` at commit `7ae4a5957a` (2026-12-25), database schema 71.57. The
 engine exists on `master` only; it is not part of any release yet. Work that is not committed
-is not described (§13 names what is in progress).
+is not described (§13 names what is in progress). Metering outage events (§6.7, schema 71.59)
+were added later.
 
 **Tracking:** epic #3624. Object classes #3625, #3628; time zone #3626, #3648; sample attributes
 and method registry #3627; computed data origin #3629; catalog, bindings, profile, declarations,
 proxies and gap map #3835; engine cycle, records and derivation #3902; ledger and snapshots
-#4235; client, WebAPI and scripting access #4320; AI assistant skill #4334.
+#4235; client, WebAPI and scripting access #4320; AI assistant skill #4334; metering outage events
+#4360.
 
 **Related documents in the tree:**
 
@@ -859,6 +861,36 @@ and dashboards, and `ResyncKpiDcis()` rebuilds them from records. Regulatory qua
 are not mirrored: they depend on a definition set and would have to be rewritten in history when
 it changes.
 
+### 6.7 Metering outage events
+
+A component is **in outage** when it is `MISSING` on the last recorded day of the facility and that
+day has no `SLOT_ABSENT` diagnostic for it. Configuration faults (wrong number of meters, ambiguous
+summing level) lose the day like a dead meter and count as well; slots that are not declared do not.
+
+| Change on the last recorded day | Event |
+|---|---|
+| component gets into outage | `SYS_KPI_COMPONENT_MISSING`: day, component, `reason` (code of the component diagnostic, `UNSPECIFIED` if the provider gave none), number of refused DCIs, readable details with those DCIs |
+| component is not in outage anymore | `SYS_KPI_COMPONENT_RESTORED`: day, component, number of lost days with the first and the last of them |
+
+There is one event per outage, not per lost day. Lost days stay in the records and in the gap map
+after the outage is over. The default event processing policy generates an alarm per facility and
+component and terminates it.
+
+The state is not stored separately: it is read from records and diagnostics of the last recorded day
+before days are processed, and compared after a write (`CheckOutages()`).
+
+- The **cycle** compares after every written day that is not older than the last recorded one, so
+  an outage that began and ended while the server was down is reported.
+- **Compute and recompute requests** compare once, after the whole range, so computation of history
+  does not report every outage of the past.
+- Late data or recomputation that gives the last recorded day a value ends the outage. Changes of
+  older days post nothing.
+
+The verdict is that of the daily computation, so the event comes when the day is computed, about an
+hour after its end, and a collection gap that costs no value posts nothing. Names of refused DCIs
+and their owners are part of the event and are visible to every user with access to events of the
+facility, also when the user has no access to the owner object.
+
 ---
 
 ## 7. Window derivation
@@ -1366,6 +1398,8 @@ never removes them.
 | `SYS_KPI_SUBSET_VIOLATION` | 197 | a subset component exceeds its parent |
 | `SYS_KPI_SNAPSHOT_FROZEN` | 200 | version 1 of an annual snapshot was frozen |
 | `SYS_KPI_SNAPSHOT_SUPERSEDED` | 201 | a later version of an annual snapshot was frozen |
+| `SYS_KPI_COMPONENT_MISSING` | 205 | a component of a declared slot has no value on the last recorded day (§6.7) |
+| `SYS_KPI_COMPONENT_RESTORED` | 206 | that component is not missing anymore |
 
 **Scheduled tasks**: `System.KPIEngineCycle` (`15 * * * *`), `System.KPISnapshotFreeze`
 (`45 * * * *`).
@@ -1432,9 +1466,10 @@ client against a running server).
 - **Slots of cardinality `SINGLE`**: the catalog has none.
 - **Per-facility choice of definition set**, and freezing a snapshot under a non-default set.
 - **Evidence documents** of ledger entries: only a reference text is stored.
-- **Events for metering gaps**: a refused component is visible in records, diagnostics and the
-  gap map, and raises no event. Thresholds on the mirrored DCIs do not see it either, because a
-  missing component has no sample.
+- **Early warning of a metering outage**: events (§6.7) follow the daily result. There is no event
+  while the day is still running, and none for days that are not computed at all (provider not
+  registered, no time zone). An outage alarm stays open if the engine is disabled for the facility
+  while the outage lasts.
 - **Slots for fuel or cogeneration inputs**, and a metered slot for nuclear generation on site.
 - **Import of historical data** into DCI history.
 - **Sample attributes in NXSL**: scripts see plain values only.

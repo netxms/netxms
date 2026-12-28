@@ -660,6 +660,230 @@ static DayResult ProcessDay(const FacilityContext& context, const Facility& faci
 }
 
 /**
+ * Maximum number of DCIs listed in details of metering outage event
+ */
+#define MAX_LISTED_ITEMS   5
+
+/**
+ * Stored result of the last recorded day of a facility. Component is in outage if it has no value on that day.
+ */
+struct LastDayResult
+{
+   int32_t day;   // 0 if facility has no records
+   std::vector<KpiDailyRecord> records;
+   std::vector<ComputationDiagnostic> diagnostics;
+};
+
+/**
+ * Read stored result of the last recorded day of given facility. Returns false on database failure.
+ */
+static bool ReadLastDayResult(uint32_t facilityId, LastDayResult *result)
+{
+   if (!ReadLastKpiDay(facilityId, &result->day))
+      return false;
+   if (result->day == 0)
+   {
+      result->records.clear();
+      result->diagnostics.clear();
+      return true;
+   }
+   return ReadKpiDailyRecords(facilityId, result->day, result->day, &result->records) &&
+          ReadKpiDailyDiagnostics(facilityId, result->day, &result->diagnostics);
+}
+
+/**
+ * Check if given component has no value although its slot is declared in the metering profile
+ */
+static bool IsInOutage(const LastDayResult& result, EnergyComponent component)
+{
+   const KpiDailyRecord *record = FindRecord(result.records, component);
+   if ((record == nullptr) || (record->attributes.quality != SampleQuality::MISSING))
+      return false;
+   for(const ComputationDiagnostic& d : result.diagnostics)
+      if ((d.component == static_cast<int16_t>(component)) && (d.code == ComputationDiagnosticCode::SLOT_ABSENT))
+         return false;
+   return true;
+}
+
+/**
+ * List DCIs refused as input of given component with the first problem reported for each of them. Returns number of refused DCIs.
+ */
+static int ListRefusedItems(const FacilityContext& context, const LastDayResult& result, EnergyComponent component, StringBuffer *list)
+{
+   int count = 0;
+   for(const ResolvedBinding& b : context.bindings)
+   {
+      if ((b.component != component) || (b.role != BindingRole::PRIMARY))
+         continue;
+
+      bool refused = false;
+      ComputationDiagnosticCode cause = ComputationDiagnosticCode::UNCOVERED_TIME;
+      for(const ComputationDiagnostic& d : result.diagnostics)
+      {
+         if (d.dciId != b.dciId)
+            continue;
+         if ((d.code == ComputationDiagnosticCode::INSUFFICIENT_COVERAGE) || (d.code == ComputationDiagnosticCode::TOO_FEW_SAMPLES))
+            refused = true;
+         if ((cause == ComputationDiagnosticCode::UNCOVERED_TIME) && (d.code != ComputationDiagnosticCode::INSUFFICIENT_COVERAGE) &&
+             (d.code != ComputationDiagnosticCode::DUPLICATE_TIMESTAMP))
+            cause = d.code;
+      }
+      if (!refused)
+         continue;
+
+      count++;
+      if (count > MAX_LISTED_ITEMS)
+         continue;
+
+      if (count > 1)
+         list->append(L"; ");
+      shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
+      if (dci != nullptr)
+         list->append(dci->getOwnerName()).append(L" / ").append(dci->getDescription().cstr()).append(L" ");
+      list->append(L"[").append(b.dciId).append(L"]: ").append(ComputationDiagnosticCodeName(cause));
+   }
+   if (count > MAX_LISTED_ITEMS)
+      list->append(L"; and ").append(count - MAX_LISTED_ITEMS).append(L" more");
+   return count;
+}
+
+/**
+ * Post event about component that has no value on the last recorded day
+ */
+static void PostComponentMissingEvent(const FacilityContext& context, const Facility& facility, const LastDayResult& result, EnergyComponent component)
+{
+   // Notices about proxies do not explain missing value
+   const ComputationDiagnostic *diagnostic = nullptr;
+   for(const ComputationDiagnostic& d : result.diagnostics)
+   {
+      if ((d.component == static_cast<int16_t>(component)) && (d.code != ComputationDiagnosticCode::PROXY_USED) &&
+          (d.code != ComputationDiagnosticCode::PROXY_IGNORED_STATE))
+      {
+         diagnostic = &d;
+         break;
+      }
+   }
+
+   StringBuffer details;
+   int itemCount = ListRefusedItems(context, result, component, &details);
+   if (diagnostic != nullptr)
+   {
+      StringBuffer text;
+      switch(diagnostic->code)
+      {
+         case ComputationDiagnosticCode::BINDING_COUNT_MISMATCH:
+            text.append(L"number of bound meters differs from the metering profile");
+            if (!std::isnan(diagnostic->detail))
+               text.append(L" (").append(static_cast<int32_t>(diagnostic->detail)).append(L" bound)");
+            break;
+         case ComputationDiagnosticCode::DEDUCTION_WITHOUT_MEASUREMENT:
+            text.append(L"deduction is declared for a slot without meters");
+            break;
+         case ComputationDiagnosticCode::INPUT_REFUSED:
+            text.append(L"meter data is not usable");
+            break;
+         case ComputationDiagnosticCode::NEGATIVE_RESULT:
+            text.append(L"declared deductions exceed measured value");
+            break;
+         case ComputationDiagnosticCode::NO_VALID_PROXY:
+            text.append(L"no proxy declaration is in force");
+            break;
+         case ComputationDiagnosticCode::PROFILE_INVALID:
+            text.append(L"metering profile record is not valid");
+            break;
+         case ComputationDiagnosticCode::SLOT_LEVEL_AMBIGUOUS:
+            text.append(L"meters are bound at several levels and summing level is not declared");
+            break;
+         case ComputationDiagnosticCode::SUBSET_UNRESOLVED:
+            text.append(L"subset component has no value");
+            if (!std::isnan(diagnostic->detail))
+               text.append(L" (").append(EnergyComponentName(static_cast<EnergyComponent>(static_cast<int16_t>(diagnostic->detail)))).append(L")");
+            break;
+         default:
+            text.append(ComputationDiagnosticCodeName(diagnostic->code));
+            break;
+      }
+      if (!details.isEmpty())
+         text.append(L": ").append(details);
+      details = text;
+   }
+   else if (details.isEmpty())
+   {
+      details = L"computation provider returned no usable value";
+   }
+
+   EventBuilder(EVENT_KPI_COMPONENT_MISSING, facility.getId())
+      .param(L"facility", facility.getName())
+      .param(L"day", result.day)
+      .param(L"component", EnergyComponentName(component))
+      .param(L"reason", (diagnostic != nullptr) ? ComputationDiagnosticCodeName(diagnostic->code) : L"UNSPECIFIED")
+      .param(L"dciCount", itemCount)
+      .param(L"details", details)
+      .post();
+}
+
+/**
+ * Post event about component that is not missing anymore on the last recorded day
+ */
+static void PostComponentRestoredEvent(const Facility& facility, int32_t outageDay, int32_t day, EnergyComponent component)
+{
+   // Last recorded day can get a value from late data, then only days before it are lost
+   if (outageDay >= day)
+      outageDay = AddDaysToKpiDay(day, -1);
+
+   wchar_t lostDays[16] = L"", firstLostDay[16] = L"", lastLostDay[16] = L"";
+   int32_t first, last, count;
+   if (ReadKpiLostDays(facility.getId(), component, outageDay, day, &first, &last, &count))
+   {
+      IntegerToString(count, lostDays);
+      if (count > 0)
+      {
+         IntegerToString(first, firstLostDay);
+         IntegerToString(last, lastLostDay);
+      }
+   }
+
+   EventBuilder(EVENT_KPI_COMPONENT_RESTORED, facility.getId())
+      .param(L"facility", facility.getName())
+      .param(L"day", day)
+      .param(L"component", EnergyComponentName(component))
+      .param(L"lostDays", lostDays)
+      .param(L"firstLostDay", firstLostDay)
+      .param(L"lastLostDay", lastLostDay)
+      .post();
+}
+
+/**
+ * Compare result of the last recorded day with given previous one, post events for components that lost their value or got
+ * it back, and replace previous result with the new one. If new result cannot be read, previous one is kept.
+ */
+static void CheckOutages(const FacilityContext& context, const Facility& facility, LastDayResult *previous)
+{
+   LastDayResult current;
+   if (!ReadLastDayResult(facility.getId(), &current))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u]: metering outages cannot be checked", facility.getName(), facility.getId());
+      return;
+   }
+
+   for(int i = 0; i < ENERGY_COMPONENT_COUNT; i++)
+   {
+      EnergyComponent component = static_cast<EnergyComponent>(i);
+      bool missing = IsInOutage(current, component);
+      if (missing == IsInOutage(*previous, component))
+         continue;
+
+      nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u], day %d: component %s is %s", facility.getName(), facility.getId(), current.day,
+         EnergyComponentName(component), missing ? L"missing" : L"not missing anymore");
+      if (missing)
+         PostComponentMissingEvent(context, facility, current, component);
+      else
+         PostComponentRestoredEvent(facility, previous->day, current.day, component);
+   }
+   *previous = std::move(current);
+}
+
+/**
  * Process one facility within engine cycle. Does nothing if daily records of the facility are being computed on request.
  */
 static void ProcessFacility(const Facility& facility, time_t now)
@@ -675,8 +899,9 @@ static void ProcessFacility(const Facility& facility, time_t now)
    if (PrepareContext(facility, now, true, &context) != KpiSkipReason::NONE)
       return;
 
+   LastDayResult lastDayResult;
    std::vector<std::pair<int32_t, KpiDayState>> existingDays;
-   if (!ReadKpiDayStates(facility.getId(), &existingDays))
+   if (!ReadKpiDayStates(facility.getId(), &existingDays) || !ReadLastDayResult(facility.getId(), &lastDayResult))
    {
       nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u] skipped: cannot read daily records", facility.getName(), facility.getId());
       return;
@@ -698,7 +923,11 @@ static void ProcessFacility(const Facility& facility, time_t now)
          break;
       }
       if (result == DayResult::WRITTEN)
+      {
          computed++;
+         if (p.day >= lastDayResult.day)
+            CheckOutages(context, facility, &lastDayResult);
+      }
    }
    nxlog_debug_tag(DEBUG_TAG, 5, L"Facility %s [%u]: %d of %d candidate days computed", facility.getName(), facility.getId(), computed, static_cast<int>(plan.size()));
 }
@@ -738,6 +967,7 @@ void KpiEngineCycleTask(const shared_ptr<ScheduledTaskParameters>& parameters)
  * are left out. Processing stops at the first day that fails and on server shutdown. Returns RCC (RCC_INTERNAL_ERROR if
  * the provider could not compute a day, RCC_OPERATION_IN_PROGRESS if another computation for the facility is running,
  * RCC_OPERATION_CANCELLED on server shutdown); number of days with written records is returned in writtenDays.
+ * Metering outages are checked once for the whole range, so computation of history does not report outages that are over.
  */
 static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32_t dayTo, DayMode mode, json_t *auditOld, json_t *auditNew, int32_t *writtenDays)
 {
@@ -760,26 +990,36 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
    if (AddDaysToKpiDay(firstDay, KPI_MAX_DAYS_PER_REQUEST) <= lastDay)
       return RCC_INVALID_ARGUMENT;
 
+   LastDayResult lastDayResult;
+   if (!ReadLastDayResult(facility.getId(), &lastDayResult))
+      return RCC_DB_FAILURE;
+
+   uint32_t rcc = RCC_SUCCESS;
    for(int32_t day = firstDay; day <= lastDay; day = AddDaysToKpiDay(day, 1))
    {
       if (IsShutdownInProgress())
       {
          nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: processing of days %d..%d interrupted at day %d by server shutdown",
             facility.getName(), facility.getId(), dayFrom, dayTo, day);
-         return RCC_OPERATION_CANCELLED;
+         rcc = RCC_OPERATION_CANCELLED;
+         break;
       }
 
       KpiDayPlan plan;
       GetKpiDayPlan(context.rule, day, now, facility.getSettlementLag(), &plan);
       DayResult result = ProcessDay(context, facility, plan, mode, auditOld, auditNew);
-      if (result == DayResult::FAILED)
-         return RCC_DB_FAILURE;
-      if (result == DayResult::PROVIDER_FAILED)
-         return RCC_INTERNAL_ERROR;
+      if ((result == DayResult::FAILED) || (result == DayResult::PROVIDER_FAILED))
+      {
+         rcc = (result == DayResult::FAILED) ? RCC_DB_FAILURE : RCC_INTERNAL_ERROR;
+         break;
+      }
       if (result == DayResult::WRITTEN)
          (*writtenDays)++;
    }
-   return RCC_SUCCESS;
+
+   if (*writtenDays > 0)
+      CheckOutages(context, facility, &lastDayResult);
+   return rcc;
 }
 
 /**
