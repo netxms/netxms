@@ -1190,7 +1190,7 @@ static bool H_UpgradeFromV6()
       TCHAR query[256];
       for (int i = 0; i < size; i++)
       {
-         if (mpaId != DBGetFieldLong(result, i, 1))
+         if (mpaId != DBGetFieldULong(result, i, 1))
          {
             // Save map
             if ((maxWidth > defaultWeight) || (maxHeight > defaultHeight))
