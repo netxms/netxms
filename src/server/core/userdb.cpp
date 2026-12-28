@@ -1800,7 +1800,7 @@ static bool IsStringContainsSubsequence(const char *str, const char *sequence, s
       return false;
 
    char subseq[256];
-   for(int i = 0; i <= sequenceLen - len; i++)
+   for(size_t i = 0; i <= sequenceLen - len; i++)
    {
       strlcpy(subseq, &sequence[i], len + 1);
       if (strstr(str, subseq) != nullptr)
