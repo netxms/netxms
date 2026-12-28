@@ -1872,7 +1872,7 @@ static bool H_UpgradeFromV0()
       _T("   2) duration - Duration\r\n")
       _T("   3) threshold - Threshold'")
       _T("WHERE event_code=110")));
-      
+
    CHK_EXEC(SQLQuery(_T("UPDATE event_cfg SET ")
       _T("description='Generated when agent ID change detected.\r\n")
       _T("Parameters:\r\n")
