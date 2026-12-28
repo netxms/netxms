@@ -18450,10 +18450,9 @@ void ClientSession::recallUserAgentNotification(const NXCPMessage& request)
    if (m_systemAccessRights & SYSTEM_ACCESS_UA_NOTIFICATIONS)
    {
       g_userAgentNotificationListMutex.lock();
-      int base = VID_UA_NOTIFICATION_BASE;
       UserAgentNotificationItem *uan = nullptr;
       uint32_t objectId = request.getFieldAsUInt32(VID_OBJECT_ID);
-      for(int i = 0; i < g_userAgentNotificationList.size(); i++, base+=10)
+      for(int i = 0; i < g_userAgentNotificationList.size(); i++)
       {
          UserAgentNotificationItem *tmp = g_userAgentNotificationList.get(i);
          if(tmp->getId() == objectId)
