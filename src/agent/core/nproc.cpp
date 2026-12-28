@@ -192,9 +192,10 @@ static void MasterNotificationProcessor()
                if ((session->getServerId() == server->serverId) && session->canAcceptTraps())
                {
                   sent = session->sendMessage(msg);
-                  if (sent && session->serverAcksTraps())
+                  if (sent && (trapId != 0) && session->serverAcksTraps())
                   {
-                     // Retain a copy until server acknowledges; flushed to database on disconnect if still unacknowledged
+                     // Retain a copy until server acknowledges; flushed to database on disconnect if still unacknowledged.
+                     // Server acknowledges only events, so messages without trap ID (syslog records, SNMP traps) are not retained.
                      server->pendingTraps.add(new PendingTrap(trapId, msg->serialize(true)));
                      held = true;
                   }
@@ -474,7 +475,6 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session)
  * Process cumulative trap acknowledgement from server. Releases all pending traps with
  * ID lower than or equal to the high water mark reported by the server. Upper 32 bits of
  * trap ID identify agent process run, so acknowledgement only covers traps from the same run.
- * Pending messages without trap ID (syslog records, SNMP traps) are released by any acknowledgement.
  */
 void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId)
 {
@@ -492,7 +492,7 @@ void ProcessTrapAcknowledgement(uint64_t serverId, uint64_t highWaterMarkId)
       while(!server->pendingTraps.isEmpty())
       {
          uint64_t trapId = server->pendingTraps.get(0)->trapId;
-         if ((trapId != 0) && (((trapId >> 32) != (highWaterMarkId >> 32)) || (trapId > highWaterMarkId)))
+         if (((trapId >> 32) != (highWaterMarkId >> 32)) || (trapId > highWaterMarkId))
             break;
          server->pendingTraps.remove(0);   // owned entry is destroyed, releasing serialized message
          removed++;
