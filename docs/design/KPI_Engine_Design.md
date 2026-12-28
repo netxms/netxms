@@ -599,7 +599,8 @@ The table is append only; only `superseded_by` is ever updated. A declaration is
 superseding it with a new one for the same slot and kind, and ended by superseding it with a
 copy that has a last day. It is in force on a day if it is current and the day is within its
 validity. Overlapping declarations on one slot are allowed. `DEDUCT` is accepted only for a slot
-that is `METERED` in the profile, and justification is mandatory.
+that is `METERED` in the profile, and justification is mandatory. An existing deduction can still
+be ended, but not replaced or extended, when its slot is no longer metered.
 
 Only declarations in force on the computed day are passed to the provider, and they are part of
 the input digest: adding or superseding one recomputes the provisional days in its range, while

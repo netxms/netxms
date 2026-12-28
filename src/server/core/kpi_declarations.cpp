@@ -653,8 +653,7 @@ bool FindProxyDeclaration(uint32_t id, ProxyDeclarationRecord *record, bool *fou
 }
 
 /**
- * Validate content of new proxy declaration record and trim justification. Deduction needs a metered flow to deduct from,
- * so it is accepted only for slot that is METERED in facility's metering profile.
+ * Validate content of new proxy declaration record and trim justification
  */
 static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r, StringBuffer *errorText)
 {
@@ -693,18 +692,26 @@ static uint32_t ValidateProxyDeclaration(ProxyDeclarationRecord *r, StringBuffer
       SetKpiErrorText(errorText, L"Justification is mandatory");
       return RCC_INVALID_ARGUMENT;
    }
+   return RCC_SUCCESS;
+}
 
-   if (r->kind == ProxyKind::DEDUCT)
+/**
+ * Check that slot of given proxy declaration can have such declaration in current metering profile. Deduction needs a
+ * metered flow to deduct from, so it is accepted only for slot that is METERED.
+ */
+static uint32_t CheckProxyDeclarationSlotState(const ProxyDeclarationRecord& r, StringBuffer *errorText)
+{
+   if (r.kind != ProxyKind::DEDUCT)
+      return RCC_SUCCESS;
+
+   std::vector<MeteringProfileRecord> profile;
+   if (!LoadMeteringProfile(r.facilityId, &profile))
+      return RCC_DB_FAILURE;
+   const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, r.slotTag);
+   if ((record == nullptr) || (record->state != SlotState::METERED))
    {
-      std::vector<MeteringProfileRecord> profile;
-      if (!LoadMeteringProfile(r->facilityId, &profile))
-         return RCC_DB_FAILURE;
-      const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, r->slotTag);
-      if ((record == nullptr) || (record->state != SlotState::METERED))
-      {
-         SetKpiErrorText(errorText, L"Deduction is allowed only for slot that is metered in metering profile");
-         return RCC_INVALID_ARGUMENT;
-      }
+      SetKpiErrorText(errorText, L"Deduction is allowed only for slot that is metered in metering profile");
+      return RCC_INVALID_ARGUMENT;
    }
    return RCC_SUCCESS;
 }
@@ -833,6 +840,8 @@ uint32_t AddProxyDeclaration(const Facility& facility, const wchar_t *slotTag, P
 
    uint32_t rcc = ValidateProxyDeclaration(&r, errorText);
    if (rcc == RCC_SUCCESS)
+      rcc = CheckProxyDeclarationSlotState(r, errorText);
+   if (rcc == RCC_SUCCESS)
       rcc = StoreProxyDeclaration(&r, 0);
    if (rcc != RCC_SUCCESS)
       return rcc;
@@ -866,6 +875,33 @@ static uint32_t FindCurrentProxyDeclaration(const Facility& facility, uint32_t i
 }
 
 /**
+ * Replace current proxy declaration with given record (slot and kind should be the same). ID, author, and creation time
+ * of the new record are set by this function. Returns RCC and ID of the new declaration.
+ */
+static uint32_t ReplaceProxyDeclaration(const Facility& facility, const ProxyDeclarationRecord& current, ProxyDeclarationRecord *r,
+      const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText)
+{
+   r->createdBy = (session != nullptr) ? session->getUserId() : 0;
+   r->createdAt = time(nullptr);
+   r->supersededBy = 0;
+
+   uint32_t rcc = ValidateProxyDeclaration(r, errorText);
+   if (rcc == RCC_SUCCESS)
+   {
+      rcc = StoreProxyDeclaration(r, current.id);
+      if (rcc == RCC_INVALID_ARGUMENT)
+         SetKpiErrorText(errorText, L"Proxy declaration is already superseded");
+   }
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: proxy declaration [%u] superseded by [%u]", facility.getName(), facility.getId(), current.id, r->id);
+   AuditProxyDeclaration(facility, session, ProxyDeclarationToJson(current), ProxyDeclarationToJson(*r), L"superseded", current.id, r->slotTag);
+   *newId = r->id;
+   return RCC_SUCCESS;
+}
+
+/**
  * Supersede current proxy declaration of given facility with a new one for the same slot and kind. Returns RCC and ID
  * of the new declaration; RCC_INVALID_ARGUMENT if facility has no such declaration, it is already superseded, or new
  * content is not valid.
@@ -889,30 +925,17 @@ uint32_t SupersedeProxyDeclaration(const Facility& facility, uint32_t id, double
    r.validFrom = validFrom;
    r.validTo = validTo;
    wcslcpy(r.justification, justification, 1024);
-   r.createdBy = (session != nullptr) ? session->getUserId() : 0;
-   r.createdAt = time(nullptr);
-   r.supersededBy = 0;
 
-   rcc = ValidateProxyDeclaration(&r, errorText);
-   if (rcc == RCC_SUCCESS)
-   {
-      rcc = StoreProxyDeclaration(&r, id);
-      if (rcc == RCC_INVALID_ARGUMENT)
-         SetKpiErrorText(errorText, L"Proxy declaration is already superseded");
-   }
+   rcc = CheckProxyDeclarationSlotState(r, errorText);
    if (rcc != RCC_SUCCESS)
       return rcc;
-
-   nxlog_debug_tag(DEBUG_TAG, 4, L"Facility %s [%u]: proxy declaration [%u] superseded by [%u]", facility.getName(), facility.getId(), id, r.id);
-   AuditProxyDeclaration(facility, session, ProxyDeclarationToJson(current), ProxyDeclarationToJson(r), L"superseded", id, r.slotTag);
-   *newId = r.id;
-   return RCC_SUCCESS;
+   return ReplaceProxyDeclaration(facility, current, &r, session, newId, errorText);
 }
 
 /**
  * End current proxy declaration of given facility on given facility-local day (last day it is in force). Stored
- * records are never changed, so declaration is superseded by a copy with given last day. Returns RCC and ID of the
- * new declaration.
+ * records are never changed, so declaration is superseded by a copy with given last day. Deduction can be ended even if
+ * its slot is not metered anymore. Returns RCC and ID of the new declaration.
  */
 uint32_t EndProxyDeclaration(const Facility& facility, uint32_t id, int32_t lastDay, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText)
 {
@@ -926,5 +949,15 @@ uint32_t EndProxyDeclaration(const Facility& facility, uint32_t id, int32_t last
    uint32_t rcc = FindCurrentProxyDeclaration(facility, id, &current, errorText);
    if (rcc != RCC_SUCCESS)
       return rcc;
-   return SupersedeProxyDeclaration(facility, id, current.dailyQuantity, current.validFrom, lastDay, current.justification, session, newId, errorText);
+
+   if ((current.validTo != 0) && (lastDay > current.validTo))
+   {
+      rcc = CheckProxyDeclarationSlotState(current, errorText);
+      if (rcc != RCC_SUCCESS)
+         return rcc;
+   }
+
+   ProxyDeclarationRecord r = current;
+   r.validTo = lastDay;
+   return ReplaceProxyDeclaration(facility, current, &r, session, newId, errorText);
 }

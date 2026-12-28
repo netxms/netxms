@@ -403,6 +403,14 @@ void TestKpiProxyDeclarations()
    AssertEquals(SupersedeProxyDeclaration(*facility, deduct, 50, 20260301, 0, L"more tenants", nullptr, &ignored), RCC_INVALID_ARGUMENT);
    AssertTrue(InForce(*facility, 20260701).equals(StringBuffer().append(deduct)));
 
+   // It can still be ended, but not extended
+   uint32_t endedDeduct = 0;
+   AssertEquals(EndProxyDeclaration(*facility, deduct, 20260731, nullptr, &endedDeduct), RCC_SUCCESS);
+   AssertTrue(InForce(*facility, 20260731).equals(StringBuffer().append(endedDeduct)));
+   AssertTrue(InForce(*facility, 20260801).isEmpty());
+   AssertEquals(EndProxyDeclaration(*facility, endedDeduct, 20260831, nullptr, &ignored), RCC_INVALID_ARGUMENT);
+   AssertEquals(EndProxyDeclaration(*facility, endedDeduct, 20260630, nullptr, &ignored), RCC_SUCCESS);
+
    AssertTrue(LoadProxyDeclarations(otherFacility->getId(), &records));
    AssertEquals(static_cast<int>(records.size()), 1);
 
