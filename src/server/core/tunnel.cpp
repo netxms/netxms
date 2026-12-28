@@ -1370,9 +1370,10 @@ static void SetupTunnel(ConnectionRequest *request)
       }
    }
 
+   // Not an error: agent does not have certificate until its tunnel is bound for the first time
    if ((nodeId == 0) && (cert == nullptr))
    {
-      ReportError(debugPrefix, request->addr, _T("Agent certificate not provided"));
+      nxlog_debug_tag(DEBUG_TAG, 4, L"SetupTunnel(%s): Agent certificate not provided", debugPrefix);
    }
 
    // Select socket poller
