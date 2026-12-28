@@ -31,4 +31,6 @@ else
 test_server_LDADD += -ljansson
 endif
 
+test_server_SOURCES += file_delivery_policy.cpp
+
 EXTRA_DIST = Makefile.w32 kpi_test_session.h

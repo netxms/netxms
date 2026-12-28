@@ -1136,15 +1136,19 @@ void FileDeliveryPolicy::deploy(shared_ptr<AgentPolicyDeploymentData> data)
       return;
    }
 
+   int processedCount = 0, failedCount = 0;
    for (int i = 0; (i < remoteFiles->size()) && !IsShutdownInProgress(); i++)
    {
+      processedCount++;
       RemoteFileInfo *remoteFile = remoteFiles->get(i);
       if ((remoteFile->status() != ERR_SUCCESS) && (remoteFile->status() != ERR_FILE_STAT_FAILED))
       {
          nxlog_debug_tag(DEBUG_TAG, 4, _T("FileDeliveryPolicy::deploy(%s): file %s with status %d skipped"), data->debugId, remoteFile->name(), remoteFile->status());
+         failedCount++;
          continue;
       }
 
+      bool failed = false;
       FileInfo *localFile = files->get(i);
       if (!localFile->guid.isNull())
       {
@@ -1154,7 +1158,13 @@ void FileDeliveryPolicy::deploy(shared_ptr<AgentPolicyDeploymentData> data)
          localFilePath.append(localFile->guid.toString());
 
          BYTE localHash[MD5_DIGEST_SIZE];
-         if (CalculateFileMD5Hash(localFilePath, localHash) && ((remoteFile->status() == ERR_FILE_STAT_FAILED) || memcmp(localHash, remoteFile->hash(), MD5_DIGEST_SIZE)))
+         if (!CalculateFileMD5Hash(localFilePath, localHash))
+         {
+            nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): cannot read local file %s, upload of %s skipped"), data->debugId, localFilePath.cstr(), localFile->path);
+            rcc = ERR_FILE_OPEN_ERROR;
+            failed = true;
+         }
+         else if ((remoteFile->status() == ERR_FILE_STAT_FAILED) || memcmp(localHash, remoteFile->hash(), MD5_DIGEST_SIZE))
          {
             uint32_t bwLimit = data->node->getCustomAttributeAsUInt32(L"SysConfig:Agent.UploadBandwidthLimit", g_agentUploadBandwidthLimit);
             uint32_t bandwidthLimit = (bwLimit > 0) ? bwLimit * 1024 : 0;
@@ -1163,7 +1173,10 @@ void FileDeliveryPolicy::deploy(shared_ptr<AgentPolicyDeploymentData> data)
             if (rcc == ERR_SUCCESS)
                nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): upload completed"), data->debugId);
             else
+            {
                nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): upload failed (%s)"), data->debugId, AgentErrorCodeToText(rcc));
+               failed = true;
+            }
          }
          else
          {
@@ -1189,7 +1202,10 @@ void FileDeliveryPolicy::deploy(shared_ptr<AgentPolicyDeploymentData> data)
          if (rcc == ERR_SUCCESS)
             nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): remote directory created"), data->debugId);
          else
+         {
             nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): cannot create remote directory (%s)"), data->debugId, AgentErrorCodeToText(rcc));
+            failed = true;
+         }
       }
 
       // Windows agent reports owner name in DOMAIN\name format and does not support group ownership,
@@ -1219,7 +1235,10 @@ void FileDeliveryPolicy::deploy(shared_ptr<AgentPolicyDeploymentData> data)
          if (rcc == ERR_SUCCESS)
             nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): ownership changed"), data->debugId);
          else
+         {
             nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): cannot change file ownership (%s)"), data->debugId, AgentErrorCodeToText(rcc));
+            failed = true;
+         }
       }
 
       uint32_t requiredPermissions = localFile->permissions;
@@ -1229,7 +1248,8 @@ void FileDeliveryPolicy::deploy(shared_ptr<AgentPolicyDeploymentData> data)
          requiredPermissions = MaskWindowsPermissions(requiredPermissions, localFile);
          currentPermissions = MaskWindowsPermissions(currentPermissions, localFile);
       }
-      if (requiredPermissions != currentPermissions)
+      // Zero means that permissions are not set in policy, agent rejects request to set them
+      if ((localFile->permissions != 0) && (requiredPermissions != currentPermissions))
       {
          TCHAR buffer[16];
          nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): changing permissions for %s to %s"),
@@ -1238,12 +1258,24 @@ void FileDeliveryPolicy::deploy(shared_ptr<AgentPolicyDeploymentData> data)
          if (rcc == ERR_SUCCESS)
             nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): permissions changed"), data->debugId);
          else
+         {
             nxlog_debug_tag(DEBUG_TAG, 5, _T("FileDeliveryPolicy::deploy(%s): cannot change permissions (%s)"), data->debugId, AgentErrorCodeToText(rcc));
+            failed = true;
+         }
       }
+
+      if (failed)
+         failedCount++;
    }
    delete remoteFiles;
 
-   nxlog_debug_tag(DEBUG_TAG, 4, _T("FileDeliveryPolicy::deploy(%s): policy successfully deployed"), data->debugId);
+   // Failed deletion is not counted: agent reports the same error for a file that was already deleted by previous deployment
+   if (failedCount > 0)
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"File delivery policy deployment to %s completed with errors (%d of %d files failed)", data->debugId, failedCount, files->size());
+   else if (processedCount < files->size())
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("FileDeliveryPolicy::deploy(%s): policy deployment interrupted by server shutdown"), data->debugId);
+   else
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("FileDeliveryPolicy::deploy(%s): policy successfully deployed"), data->debugId);
 }
 
 /**

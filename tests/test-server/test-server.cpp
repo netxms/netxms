@@ -79,6 +79,7 @@ void TestKpiConsoleAttribution();
 void TestKpiConfigurationRequests();
 void TestObjectHierarchy();
 void TestRecommission();
+void TestFileDeliveryPolicy();
 void TestRetentionPolicies();
 void TestSampleAttributes();
 void TestSshKeys();
@@ -450,6 +451,7 @@ int main(int argc, char *argv[])
    TestNodeIPChange();
    TestObjectHierarchy();
    TestRecommission();
+   TestFileDeliveryPolicy();
    TestRetentionPolicies();
    TestSampleAttributes();
    TestKpiBindingResolution();
