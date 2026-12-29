@@ -41,6 +41,7 @@ void TestThreadCountAndMaxWaitTime();
 void TestThreadPoolStalledExpansion();
 void TestProcessExecutor(const char *procname);
 void TestProcessExecutorWorker();
+void TestNamedPipeLargeMessages();
 #ifndef _WIN32
 void TestNamedPipeRejectedConnections();
 #endif
@@ -4287,6 +4288,7 @@ int main(int argc, char *argv[])
    TestSubProcess(argv[0], debug);
 #endif
 
+   TestNamedPipeLargeMessages();
 #ifndef _WIN32
    TestNamedPipeRejectedConnections();
 #endif

@@ -37,6 +37,10 @@
 #include <nxcpapi.h>
 #include <nxproc.h>
 
+#ifdef _WIN32
+#include <wtsapi32.h>
+#endif
+
 /**
  * Initialization function declaration macro
  */
@@ -1431,6 +1435,43 @@ struct LIBNXAGENT_EXPORTABLE ProcessInformation
    }
 };
 
+/**
+ * User session (from WTS enumeration or console fallback)
+ */
+struct WtsSession
+{
+   DWORD id;
+   WTS_CONNECTSTATE_CLASS state;
+   TCHAR name[64];
+   bool console;
+};
+
+/**
+ * PE file signer certificate information
+ */
+struct PE_CERT_INFO
+{
+   BYTE *fingerprint;
+   DWORD fingerprintSize;
+   LPWSTR subjectName;
+   LPWSTR issuerName;
+
+   PE_CERT_INFO()
+   {
+      fingerprint = nullptr;
+      fingerprintSize = 0;
+      subjectName = nullptr;
+      issuerName = nullptr;
+   }
+
+   ~PE_CERT_INFO()
+   {
+      MemFree(fingerprint);
+      MemFree(subjectName);
+      MemFree(issuerName);
+   }
+};
+
 #endif
 
 /**
@@ -1576,6 +1617,15 @@ bool LIBNXAGENT_EXPORTABLE ODMReadSysDeviceAttribute(const char *attribute, char
 #ifdef _WIN32
 ObjectArray<ProcessInformation> LIBNXAGENT_EXPORTABLE *GetProcessListForUserSession(DWORD sessionId);
 bool LIBNXAGENT_EXPORTABLE CheckProcessPresenseInSession(DWORD sessionId, const TCHAR *processName);
+
+StructArray<WtsSession> LIBNXAGENT_EXPORTABLE EnumerateUserSessions();
+bool LIBNXAGENT_EXPORTABLE GetConsoleSession(WtsSession *session);
+bool LIBNXAGENT_EXPORTABLE GetSessionUserName(const WtsSession& session, MutableString *qualifiedUser);
+bool LIBNXAGENT_EXPORTABLE IsUserInList(const TCHAR *qualifiedUser, const StringList& users);
+bool LIBNXAGENT_EXPORTABLE ExecuteInSession(const WtsSession& session, TCHAR *command, HANDLE *processHandle = nullptr, DWORD *pid = nullptr);
+
+BOOL LIBNXAGENT_EXPORTABLE GetPeCertificateInfo(LPCWSTR filePath, PE_CERT_INFO *certInfo);
+bool LIBNXAGENT_EXPORTABLE VerifyAgentExecutable(const TCHAR *path);
 #endif
 
 void LIBNXAGENT_EXPORTABLE AddLocalCRL(const TCHAR *fileName);

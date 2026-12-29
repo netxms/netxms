@@ -239,6 +239,81 @@ void TestSubProcess(const char *procname, bool debug)
    EndTest();
 }
 
+/**
+ * Context for named pipe message test
+ */
+struct PipeMessageTestContext
+{
+   Condition messagesSent;
+   Condition completed;
+   int validMessages;
+
+   PipeMessageTestContext() : messagesSent(true), completed(true)
+   {
+      validMessages = 0;
+   }
+};
+
+/**
+ * Request handler for named pipe message test. Starts to read when messages are already in the pipe.
+ */
+static void MessageReaderNamedPipeRequestHandler(NamedPipe *pipe, void *userArg)
+{
+   PipeMessageTestContext *context = static_cast<PipeMessageTestContext*>(userArg);
+   context->messagesSent.wait(1000);   // writer can be blocked until data is read
+   PipeMessageReceiver receiver(pipe->handle(), 8192, 1048576);
+   for(uint32_t i = 0; i < 4; i++)
+   {
+      MessageReceiverResult result;
+      NXCPMessage *msg = receiver.readMessage(5000, &result);
+      if (msg == nullptr)
+         break;
+      size_t size;
+      const BYTE *data = msg->getBinaryFieldPtr(1, &size);
+      if ((msg->getId() == i + 1) && (data != nullptr) && (size == 20000) && (data[0] == i) && (data[size - 1] == i))
+         context->validMessages++;
+      delete msg;
+   }
+   context->completed.set();
+}
+
+/**
+ * Test receiving of messages that are larger than receiver's buffer and are in the pipe before read is started
+ */
+void TestNamedPipeLargeMessages()
+{
+   StartTest(_T("Named pipe - messages larger than receive buffer"));
+
+   TCHAR name[64];
+   _sntprintf(name, 64, _T("nxtest.npipe.msg.%u"), static_cast<unsigned int>(GetCurrentProcessId()));
+   PipeMessageTestContext context;
+   NamedPipeListener *listener = NamedPipeListener::create(name, MessageReaderNamedPipeRequestHandler, &context);
+   AssertNotNull(listener);
+   listener->start();
+
+   NamedPipe *pipe = NamedPipe::connect(name);
+   AssertNotNull(pipe);
+   BYTE data[20000];
+   for(uint32_t i = 0; i < 4; i++)
+   {
+      memset(data, i, sizeof(data));
+      NXCPMessage msg(CMD_KEEPALIVE, i + 1);
+      msg.setField(1, data, sizeof(data));
+      NXCP_MESSAGE *rawMsg = msg.serialize();
+      bool success = pipe->write(rawMsg, ntohl(rawMsg->size));
+      MemFree(rawMsg);
+      AssertTrue(success);
+   }
+   context.messagesSent.set();
+   AssertTrue(context.completed.wait(10000));
+   AssertEquals(context.validMessages, 4);
+
+   delete pipe;
+   listener->stop();
+   delete listener;
+   EndTest();
+}
+
 #ifndef _WIN32
 
 /**

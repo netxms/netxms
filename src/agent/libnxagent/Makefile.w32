@@ -9,7 +9,7 @@
 TARGET = $(BIN_DIR)/libnxagent.dll
 IMPLIB = $(LIB_DIR)/libnxagent.dll.a
 
-# Source files (Windows build includes wtsproc.cpp)
+# Source files (Windows build includes pe_cert.cpp, wtsproc.cpp and wtssession.cpp)
 # Note: modbus.cpp compiles to a stub unless WITH_MODBUS is defined
 SOURCES = \
 	bridge.cpp \
@@ -21,6 +21,7 @@ SOURCES = \
 	main.cpp \
 	modbus.cpp \
 	optionlist.cpp \
+	pe_cert.cpp \
 	procexec.cpp \
 	registry.cpp \
 	smbios.cpp \
@@ -28,7 +29,8 @@ SOURCES = \
 	tftp.cpp \
 	tools.cpp \
 	ua_notification.cpp \
-	wtsproc.cpp
+	wtsproc.cpp \
+	wtssession.cpp
 
 # Resource file for version info
 RC_SOURCE = $(TOPDIR)/build/netxms-build-tag.rc

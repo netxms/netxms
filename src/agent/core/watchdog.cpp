@@ -203,21 +203,6 @@ int WatchdogMain(DWORD pid, const TCHAR *configSection)
 #ifdef _WIN32
 
 /**
- * Verify executable
- */
-static inline bool VerifyExecutable(const wchar_t *path)
-{
-   if (VerifyFileSignature(path))
-      return true;
-
-   PE_CERT_INFO exeCert, agentCert;
-   if (GetPeCertificateInfo(path, &exeCert) && GetPeCertificateInfo(GetAgentExecutableName(), &agentCert))
-      return (exeCert.fingerprintSize == agentCert.fingerprintSize) && !memcmp(exeCert.fingerprint, agentCert.fingerprint, exeCert.fingerprintSize);
-
-   return false;
-}
-
-/**
  * Watchdog for user agents
  */
 void UserAgentWatchdog(TCHAR *executableName)
@@ -226,7 +211,7 @@ void UserAgentWatchdog(TCHAR *executableName)
 
    while (!AgentSleepAndCheckForShutdown(60000))
    {
-      StructArray<UserSession> sessions = EnumerateUserSessions();
+      StructArray<WtsSession> sessions = EnumerateUserSessions();
       if (sessions.isEmpty())
          continue;
 
@@ -258,7 +243,7 @@ void UserAgentWatchdog(TCHAR *executableName)
 
       for (int i = 0; i < sessions.size(); i++)
       {
-         const UserSession *session = sessions.get(i);
+         const WtsSession *session = sessions.get(i);
          if ((session->state != WTSActive) && (session->state != WTSConnected))
             continue;
 
@@ -274,10 +259,10 @@ void UserAgentWatchdog(TCHAR *executableName)
             command.append(binDir);
             command.append(_T("\\"));
             command.append(executableName);
-            if (VerifyExecutable(command.cstr() + 1)) // skip leading "
+            if (VerifyAgentExecutable(command.cstr() + 1)) // skip leading "
             {
                command.append(_T("\""));
-               ExecuteInSession(*session, command.getBuffer(), false, nullptr, nullptr);
+               ExecuteInSession(*session, command.getBuffer());
             }
             else
             {
@@ -491,18 +476,6 @@ static void ReadExternalSubagentExcludedUsers(StringList *users)
 }
 
 /**
- * Check if given user (in DOMAIN\user form) is in the list of users excluded from running external subagents.
- * List entries are matched case-insensitively either as bare user name or as DOMAIN\user.
- */
-static bool IsUserExcludedFromExternalSubagents(const TCHAR *qualifiedUser, const StringList& excludedUsers)
-{
-   if (excludedUsers.containsIgnoreCase(qualifiedUser))
-      return true;
-   const TCHAR *user = _tcsrchr(qualifiedUser, _T('\\'));
-   return (user != nullptr) && excludedUsers.containsIgnoreCase(user + 1);
-}
-
-/**
  * Startup check for external subagent loader: returns false (and logs the reason) if loader runs under user
  * excluded from running external subagents. Loader can be started not only by the watchdog (autostart entry,
  * scheduled task, manual start), so the exclusion list is enforced in the loader itself as well.
@@ -526,7 +499,7 @@ bool CheckExternalSubagentLoaderUser()
       return true;
    }
 
-   if (!IsUserExcludedFromExternalSubagents(user, excludedUsers))
+   if (!IsUserInList(user, excludedUsers))
       return true;
 
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_STARTUP, _T("External subagent loader is running as user %s listed in ExternalSubagentWatchdogExcludedUsers, exiting"), user);
@@ -537,46 +510,21 @@ bool CheckExternalSubagentLoaderUser()
  * Check if external subagents can be started in given session. Session is not suitable if logged on user
  * cannot be determined, nobody is logged on to it, or logged on user is in the list of excluded users.
  */
-static bool IsSessionSuitableForExternalSubagents(const UserSession& session, const StringList& excludedUsers)
+static bool IsSessionSuitableForExternalSubagents(const WtsSession& session, const StringList& excludedUsers)
 {
-   MutableString user, domain;
-   LPTSTR wtsUser;
-   DWORD bytes;
-   if (WTSQuerySessionInformation(WTS_CURRENT_SERVER_HANDLE, session.id, WTSUserName, &wtsUser, &bytes))
+   MutableString user;
+   if (!GetSessionUserName(session, &user))
    {
-      user = wtsUser;
-      WTSFreeMemory(wtsUser);
-      if (user.isEmpty())
-      {
-         nxlog_debug_tag(DEBUG_TAG, 6, _T("Session %u (%s) skipped: no logged on user"), session.id, session.name);
-         return false;
-      }
-
-      LPTSTR wtsDomain;
-      if (!WTSQuerySessionInformation(WTS_CURRENT_SERVER_HANDLE, session.id, WTSDomainName, &wtsDomain, &bytes))
-      {
-         TCHAR errorText[1024];
-         nxlog_debug_tag(DEBUG_TAG, 6, _T("Session %u (%s) skipped: cannot get domain of logged on user %s (%s)"),
-               session.id, session.name, user.cstr(), GetSystemErrorText(GetLastError(), errorText, 1024));
-         return false;
-      }
-      domain = wtsDomain;
-      WTSFreeMemory(wtsDomain);
-   }
-   else if (!GetInteractiveUserName(session.id, &user, &domain))
-   {
-      nxlog_debug_tag(DEBUG_TAG, 6, _T("Session %u (%s) skipped: cannot determine logged on user"), session.id, session.name);
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("Session %u (%s) skipped: logged on user not found"), session.id, session.name);
       return false;
    }
 
-   StringBuffer qualifiedUser(domain);
-   qualifiedUser.append(_T("\\"));
-   qualifiedUser.append(user);
-   bool suitable = !IsUserExcludedFromExternalSubagents(qualifiedUser.cstr(), excludedUsers);
-   if (!suitable)
-      nxlog_debug_tag(DEBUG_TAG, 6, _T("Session %u (%s) skipped: logged on user %s is excluded"), session.id, session.name, qualifiedUser.cstr());
-
-   return suitable;
+   if (IsUserInList(user, excludedUsers))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 6, _T("Session %u (%s) skipped: logged on user %s is excluded"), session.id, session.name, user.cstr());
+      return false;
+   }
+   return true;
 }
 
 /**
@@ -645,11 +593,11 @@ void ExternalSubagentWatchdog()
          continue;
 
       // Find session to run
-      StructArray<UserSession> sessions = EnumerateUserSessions();
+      StructArray<WtsSession> sessions = EnumerateUserSessions();
       bool found = false;
       for (int i = 0; i < sessions.size(); i++)
       {
-         const UserSession *session = sessions.get(i);
+         const WtsSession *session = sessions.get(i);
          if ((session->state != WTSActive) && (session->state != WTSConnected))
             continue;
 
@@ -665,7 +613,7 @@ void ExternalSubagentWatchdog()
             command.append(name);
             HANDLE hProcess = nullptr;
             DWORD pid = 0;
-            if (ExecuteInSession(*session, command.getBuffer(), false, &hProcess, &pid))
+            if (ExecuteInSession(*session, command.getBuffer(), &hProcess, &pid))
             {
                nxlog_debug_tag(DEBUG_TAG, 6, L"Started external subagent %s (PID %u) in session %u", name, pid, session->id);
                ExternalSubagentInstance *instance = new ExternalSubagentInstance();

@@ -9,4 +9,4 @@ libnxagent_la_CPPFLAGS=-I@top_srcdir@/include -DLIBNXAGENT_EXPORTS -I@top_srcdir
 libnxagent_la_LDFLAGS = -version-info $(NETXMS_LIBRARY_VERSION) @LIBMODBUS_LDFLAGS@
 libnxagent_la_LIBADD = ../../db/libnxdb/libnxdb.la ../../libnetxms/libnetxms.la @LIBNXAGENT_LIBS@
 
-EXTRA_DIST = libnxagent.h wtsproc.cpp
+EXTRA_DIST = libnxagent.h pe_cert.cpp wtsproc.cpp wtssession.cpp

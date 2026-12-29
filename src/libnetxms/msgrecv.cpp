@@ -469,16 +469,21 @@ ssize_t PipeMessageReceiver::readBytes(BYTE *buffer, size_t size, uint32_t timeo
       return bytes;   // completed immediately
    }
 
-	if (GetLastError() != ERROR_IO_PENDING)
-		return -1;
+	// ERROR_MORE_DATA means that read was completed immediately, but message in the pipe is larger than the buffer
+	DWORD error = GetLastError();
+	if (error != ERROR_MORE_DATA)
+	{
+		if (error != ERROR_IO_PENDING)
+			return -1;
 
-	HANDLE handles[2] = { m_readEvent, m_cancelEvent };
-	DWORD rc = WaitForMultipleObjects(2, handles, FALSE, timeout);
-   if (rc != WAIT_OBJECT_0)
-   {
-      CancelIo(m_pipe);
-      return (rc == WAIT_OBJECT_0 + 1) ? 0 : -2;
-   }
+		HANDLE handles[2] = { m_readEvent, m_cancelEvent };
+		DWORD rc = WaitForMultipleObjects(2, handles, FALSE, timeout);
+		if (rc != WAIT_OBJECT_0)
+		{
+			CancelIo(m_pipe);
+			return (rc == WAIT_OBJECT_0 + 1) ? 0 : -2;
+		}
+	}
 
 	if (!GetOverlappedResult(m_pipe, &ov, &bytes, TRUE))
 	{

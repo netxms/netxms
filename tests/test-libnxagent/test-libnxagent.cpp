@@ -219,6 +219,67 @@ static void TestPushDouble()
    EndTest();
 }
 
+#ifdef _WIN32
+
+/**
+ * Test user name matching
+ */
+static void TestUserListMatching()
+{
+   StartTest(_T("User list matching"));
+
+   StringList users;
+   AssertFalse(IsUserInList(_T("ATM\\operator"), users));
+
+   users.add(_T("Administrator"));
+   users.add(_T("BANK\\service"));
+   AssertTrue(IsUserInList(_T("ATM\\Administrator"), users));
+   AssertTrue(IsUserInList(_T("BANK\\ADMINISTRATOR"), users));
+   AssertTrue(IsUserInList(_T("Administrator"), users));
+   AssertTrue(IsUserInList(_T("bank\\Service"), users));
+   AssertFalse(IsUserInList(_T("ATM\\service"), users));
+   AssertFalse(IsUserInList(_T("service"), users));
+   AssertFalse(IsUserInList(_T("ATM\\operator"), users));
+   AssertFalse(IsUserInList(_T("Administrator\\operator"), users));
+
+   EndTest();
+}
+
+/**
+ * Test user session discovery
+ */
+static void TestUserSessions()
+{
+   StartTest(_T("User session discovery"));
+
+   StructArray<WtsSession> sessions = EnumerateUserSessions();
+   int consoleCount = 0;
+   for(int i = 0; i < sessions.size(); i++)
+   {
+      if (sessions.get(i)->console)
+         consoleCount++;
+   }
+
+   WtsSession console;
+   if (GetConsoleSession(&console))
+   {
+      AssertTrue(console.console);
+      AssertEquals(consoleCount, 1);
+
+      MutableString user;
+      if (GetSessionUserName(console, &user))
+      {
+         const TCHAR *separator = _tcschr(user, _T('\\'));
+         AssertNotNull(separator);
+         AssertTrue(separator[1] != 0);
+      }
+   }
+
+   EndTest();
+}
+
+#endif
+
 /**
  * main()
  */
@@ -233,7 +294,10 @@ int main(int argc, char *argv[])
    TestQuerySubstitution();
    TestActionSubstitution();
    TestPushDouble();
-#ifndef _WIN32
+#ifdef _WIN32
+   TestUserListMatching();
+   TestUserSessions();
+#else
    TestExecFormArgumentBoundaries();
 #endif
 

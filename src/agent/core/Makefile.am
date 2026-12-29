@@ -44,8 +44,7 @@ EXTRA_DIST = \
     nxagentd.h \
     nxagentd.manifest \
     nxagentd.rc \
-    pe_cert.cpp \
+    pkgverify.cpp \
     resource.h \
     service.cpp \
-    session_fallback.cpp \
     wincert.cpp

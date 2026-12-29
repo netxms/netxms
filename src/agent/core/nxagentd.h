@@ -836,36 +836,6 @@ public:
    bool isConvertSnmpStringToHex() const { return (m_flags & TCF_SNMP_HEX_STRING) != 0; }
 };
 
-#ifdef _WIN32
-
-/**
-  * Structure to hold certificate information including fingerprint
-  */
-struct PE_CERT_INFO
-{
-   BYTE *fingerprint;
-   DWORD fingerprintSize;
-   LPWSTR subjectName;
-   LPWSTR issuerName;
-
-   PE_CERT_INFO()
-   {
-      fingerprint = nullptr;
-      fingerprintSize = 0;
-      subjectName = nullptr;
-      issuerName = nullptr;
-   }
-
-   ~PE_CERT_INFO()
-   {
-      MemFree(fingerprint);
-      MemFree(subjectName);
-      MemFree(issuerName);
-   }
-};
-
-#endif
-
 /**
  * Functions
  */
@@ -1030,26 +1000,9 @@ bool WaitForService(DWORD dwDesiredState);
 void InstallEventSource(const TCHAR *path);
 void RemoveEventSource();
 
-/**
- * User session (from WTS enumeration or console fallback)
- */
-struct UserSession
-{
-   DWORD id;
-   WTS_CONNECTSTATE_CLASS state;
-   TCHAR name[64];
-   bool console;
-};
-
-StructArray<UserSession> EnumerateUserSessions();
-bool GetConsoleSession(UserSession *session);
-HANDLE FindInteractiveUserToken(DWORD sessionId);
-bool GetInteractiveUserName(DWORD sessionId, MutableString *user, MutableString *domain);
-bool ExecuteInSession(const UserSession& session, TCHAR *command, bool allSessions, HANDLE *processHandle, DWORD *pid);
 bool ExecuteInAllSessions(const TCHAR *command);
 bool CheckExternalSubagentLoaderUser();
 
-BOOL GetPeCertificateInfo(LPCWSTR filePath, PE_CERT_INFO *certInfo);
 uint32_t ValidateUpgradePackage(const TCHAR *pkgFile, bool allowDowngrade);
 
 #endif

@@ -250,14 +250,13 @@ bool NamedPipe::write(const void *data, size_t size)
    ov.hEvent = m_writeEvent;
    ResetEvent(m_writeEvent);
    BOOL success = WriteFile(m_handle, data, (DWORD)size, nullptr, &ov);
-   if (!success && (GetLastError() == ERROR_IO_PENDING))
-      success = (WaitForSingleObject(m_writeEvent, 10000) == WAIT_OBJECT_0);
-   if (success)
+   if (success || (GetLastError() == ERROR_IO_PENDING))
    {
+      // Cancelled operation should be waited for, because system uses OVERLAPPED structure until it is completed
+      if (!success && (WaitForSingleObject(m_writeEvent, 10000) != WAIT_OBJECT_0))
+         CancelIo(m_handle);
       DWORD bytes;
-      success = GetOverlappedResult(m_handle, &ov, &bytes, FALSE);
-      if (bytes != static_cast<DWORD>(size))
-         success = FALSE;
+      success = GetOverlappedResult(m_handle, &ov, &bytes, TRUE) && (bytes == static_cast<DWORD>(size));
    }
    m_writeLock.unlock();
    return success ? true : false;

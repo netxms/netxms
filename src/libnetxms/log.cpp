@@ -952,6 +952,7 @@ void LIBNETXMS_EXPORTABLE nxlog_close()
             s_writerStopCondition.reset();
          }
 
+         LockGuard lockGuard(s_mutexLogAccess);   // other threads can be writing
          if (s_logFileHandle != -1)
          {
             _close(s_logFileHandle);

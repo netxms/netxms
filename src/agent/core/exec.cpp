@@ -24,8 +24,6 @@
 
 #ifdef _WIN32
 #include <winternl.h>
-#include <userenv.h>
-#define WTS_DEBUG_TAG   _T("wts")
 #endif
 
 #define EXEC_DEBUG_TAG  _T("exec")
@@ -263,127 +261,11 @@ uint32_t H_SystemExecute(const shared_ptr<ActionExecutionContext>& context)
 #ifdef _WIN32
 
 /**
- * Log error for ExecuteInAllSessions
- */
-static inline void ExecuteInAllSessionsLogError(const TCHAR *function, const TCHAR *message)
-{
-   TCHAR buffer[1024];
-   nxlog_debug_tag(WTS_DEBUG_TAG, 4, _T("%s: %s (%s)"),
-         function, message, GetSystemErrorText(GetLastError(), buffer, 1024));
-}
-
-/**
- * Enumerate user sessions. When WTS enumeration is not available (for example, Terminal Services
- * service is stopped), active console session is returned as the only session.
- */
-StructArray<UserSession> EnumerateUserSessions()
-{
-   StructArray<UserSession> result;
-   DWORD consoleSessionId = WTSGetActiveConsoleSessionId();
-
-   WTS_SESSION_INFO *sessions;
-   DWORD sessionCount;
-   if (WTSEnumerateSessions(WTS_CURRENT_SERVER_HANDLE, 0, 1, &sessions, &sessionCount))
-   {
-      for (DWORD i = 0; i < sessionCount; i++)
-      {
-         UserSession *s = result.addPlaceholder();
-         s->id = sessions[i].SessionId;
-         s->state = sessions[i].State;
-         _tcslcpy(s->name, sessions[i].pWinStationName, 64);
-         s->console = (sessions[i].SessionId == consoleSessionId);
-      }
-      WTSFreeMemory(sessions);
-      return result;
-   }
-
-   TCHAR buffer[1024];
-   nxlog_debug_tag(WTS_DEBUG_TAG, 6, _T("EnumerateUserSessions: call to WTSEnumerateSessions failed (%s)"),
-         GetSystemErrorText(GetLastError(), buffer, 1024));
-   UserSession console;
-   if (GetConsoleSession(&console))
-      result.add(console);
-   return result;
-}
-
-/**
- * Execute given command in specific session
- */
-bool ExecuteInSession(const UserSession& session, TCHAR *command, bool allSessions, HANDLE *processHandle, DWORD *pid)
-{
-   const TCHAR *function = allSessions ? _T("ExecuteInAllSessions") : _T("ExecuteInSession");
-   nxlog_debug_tag(WTS_DEBUG_TAG, 7, _T("%s: attempting to execute command in session #%u (%s)"),
-         function, session.id, session.name);
-
-   HANDLE sessionToken;
-   if (!WTSQueryUserToken(session.id, &sessionToken))
-   {
-      TCHAR buffer[1024];
-      nxlog_debug_tag(WTS_DEBUG_TAG, 6, _T("%s: call to WTSQueryUserToken for session #%u (%s) failed (%s)"),
-            function, session.id, session.name, GetSystemErrorText(GetLastError(), buffer, 1024));
-      sessionToken = FindInteractiveUserToken(session.id);
-      if (sessionToken == nullptr)
-      {
-         nxlog_debug_tag(WTS_DEBUG_TAG, 6, _T("%s: no interactive user in session #%u (%s)"), function, session.id, session.name);
-         return false;
-      }
-   }
-
-   bool success = false;
-   HANDLE primaryToken;
-   if (DuplicateTokenEx(sessionToken, TOKEN_ALL_ACCESS, NULL, SecurityDelegation, TokenPrimary, &primaryToken))
-   {
-      // Without explicit environment block new process inherits environment of the agent service (USERPROFILE,
-      // APPDATA, etc. of the service account), and per-user folder lookup in it then resolves to service profile
-      // or fails, depending on token elevation
-      void *environment = nullptr;
-      if (!CreateEnvironmentBlock(&environment, primaryToken, FALSE))
-      {
-         ExecuteInAllSessionsLogError(function, _T("call to CreateEnvironmentBlock failed"));
-         environment = nullptr;
-      }
-
-      STARTUPINFO si;
-      memset(&si, 0, sizeof(si));
-      si.cb = sizeof(si);
-      TCHAR desktop[] = _T("winsta0\\default");
-      si.lpDesktop = desktop;
-      PROCESS_INFORMATION pi;
-      if (CreateProcessAsUser(primaryToken, NULL, command, NULL, NULL, FALSE, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, environment, _T("C:\\"), &si, &pi))
-      {
-         nxlog_debug_tag(WTS_DEBUG_TAG, 7, _T("%s: process created in session #%u (%s), PID %u"),
-               function, session.id, session.name, pi.dwProcessId);
-         if (pid != nullptr)
-            *pid = pi.dwProcessId;
-         CloseHandle(pi.hThread);
-         if (processHandle != nullptr)
-            *processHandle = pi.hProcess;   // caller takes ownership of the handle
-         else
-            CloseHandle(pi.hProcess);
-         success = true;
-      }
-      else
-      {
-         ExecuteInAllSessionsLogError(function, _T("call to CreateProcessAsUser failed"));
-      }
-      if (environment != nullptr)
-         DestroyEnvironmentBlock(environment);
-      CloseHandle(primaryToken);
-   }
-   else
-   {
-      ExecuteInAllSessionsLogError(function, _T("call to DuplicateTokenEx failed"));
-   }
-   CloseHandle(sessionToken);
-   return success;
-}
-
-/**
  * Execute given command for all logged in users
  */
 bool ExecuteInAllSessions(const TCHAR *command)
 {
-   StructArray<UserSession> sessions = EnumerateUserSessions();
+   StructArray<WtsSession> sessions = EnumerateUserSessions();
    if (sessions.isEmpty())
       return false;
 
@@ -393,10 +275,10 @@ bool ExecuteInAllSessions(const TCHAR *command)
    bool success = true;
    for (int i = 0; i < sessions.size(); i++)
    {
-      const UserSession *s = sessions.get(i);
+      const WtsSession *s = sessions.get(i);
       if ((s->id == 0) && !s->console)
          continue;
-      ExecuteInSession(*s, cmdLine, true, nullptr, nullptr);
+      ExecuteInSession(*s, cmdLine);
    }
 
    return success;
