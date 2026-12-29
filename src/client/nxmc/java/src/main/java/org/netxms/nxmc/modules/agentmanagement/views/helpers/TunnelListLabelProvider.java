@@ -93,7 +93,7 @@ public class TunnelListLabelProvider extends LabelProvider implements ITableLabe
          case TunnelManager.COL_DIRECTION:
             return t.isInbound() ? "Inbound" : "Outbound";
          case TunnelManager.COL_CERTIFICATE:
-            return t.isExternallyProvisionedCertificate() ? "External" : "Server-issued";
+            return getCertificateTypeText(t);
          case TunnelManager.COL_SYSINFO:
             return t.getSystemInformation();
          case TunnelManager.COL_SYSNAME:
@@ -114,6 +114,27 @@ public class TunnelListLabelProvider extends LabelProvider implements ITableLabe
             return DateFormatFactory.getDateTimeFormat().format(t.getConnectionTime());            
       }
       return null;
+   }
+
+   /**
+    * Get text for type of certificate used by agent.
+    *
+    * @param tunnel agent tunnel
+    * @return certificate type as text
+    */
+   private static String getCertificateTypeText(AgentTunnel tunnel)
+   {
+      switch(tunnel.getCertificateType())
+      {
+         case EXTERNAL:
+            return "External";
+         case SELF_SIGNED:
+            return "Self-signed (pinned)";
+         case SERVER_ISSUED:
+            return "Server-issued";
+         default:
+            return "None";
+      }
    }
 
    /**

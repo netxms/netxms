@@ -23,6 +23,7 @@ import java.util.Date;
 import java.util.UUID;
 import org.netxms.base.NXCPMessage;
 import org.netxms.base.NXCommon;
+import org.netxms.client.constants.AgentTunnelCertificateType;
 import org.netxms.client.constants.AgentTunnelMismatch;
 
 /**
@@ -248,6 +249,21 @@ public class AgentTunnel
    public boolean isExternallyProvisionedCertificate()
    {
       return externallyProvisionedCertificate;
+   }
+
+   /**
+    * Get type of certificate used by agent for this tunnel. Agent reports externally provisioned certificate based on its
+    * configuration, even if that certificate was not actually presented, so presence of certificate is checked first.
+    *
+    * @return type of certificate used by agent for this tunnel
+    */
+   public AgentTunnelCertificateType getCertificateType()
+   {
+      if (!inbound)
+         return AgentTunnelCertificateType.SELF_SIGNED;
+      if ((certificateExpirationTime == null) || (certificateExpirationTime.getTime() == 0))
+         return AgentTunnelCertificateType.NONE;
+      return externallyProvisionedCertificate ? AgentTunnelCertificateType.EXTERNAL : AgentTunnelCertificateType.SERVER_ISSUED;
    }
 
    /**

@@ -112,7 +112,7 @@ public class TunnelListComparator extends ViewerComparator
             result = t1.getMismatch().getValue() - t2.getMismatch().getValue();
             break;
          case TunnelManager.COL_CERTIFICATE:
-            result = Boolean.compare(t1.isExternallyProvisionedCertificate(), t2.isExternallyProvisionedCertificate());
+            result = t1.getCertificateType().compareTo(t2.getCertificateType());
             break;
          case TunnelManager.COL_SYSINFO:
             result = t1.getSystemInformation().compareToIgnoreCase(t2.getSystemInformation());
