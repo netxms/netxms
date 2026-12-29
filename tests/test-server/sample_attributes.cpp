@@ -19,7 +19,8 @@
 ** File: sample_attributes.cpp
 **
 ** Tests for per-sample attributes of DCI history (write path, read path,
-** deletion) and for computation method registry.
+** deletion), for computation method registry, and for processing of values
+** that are older than the last one.
 **
 **/
 
@@ -268,6 +269,79 @@ void TestSampleAttributes()
    AssertTrue(ReadAttributedSamples(*failItem, t1, t4, samples));
    AssertEquals(static_cast<int>(samples.size()), 2);
    AssertTrue(samples[0].value == 200.0);
+   EndTest();
+
+   owner->deleteObject();
+}
+
+/**
+ * Create table with single cell
+ */
+static shared_ptr<Table> CreateTable(const wchar_t *value)
+{
+   shared_ptr<Table> table = make_shared<Table>();
+   table->addColumn(L"VALUE");
+   table->addRow();
+   table->set(0, value);
+   return table;
+}
+
+/**
+ * Test that value older than the last one is skipped without being counted as data collection error
+ */
+void TestOldValues()
+{
+   shared_ptr<Collector> owner = make_shared<Collector>(L"old-values-test");
+   NetObjInsert(owner, true, false);
+
+   Timestamp last = Timestamp::now();
+   Timestamp old = Timestamp::fromMilliseconds(last.asMilliseconds() - 60000);
+   Timestamp next = Timestamp::fromMilliseconds(last.asMilliseconds() + 1000);
+
+   StartTest(L"Old value of single-value DCI is not a collection error");
+   DCItem *item = new DCItem(CreateUniqueId(IDG_ITEM), L"Test.OldValue", DS_PUSH_AGENT, DCI_DT_INT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
+         DC_RETENTION_NONE, nullptr, owner, L"Test.OldValue");
+   json_t *json = json_pack("{s:s, s:i}", "function", "error", "sampleCount", 1);
+   item->addThreshold(new Threshold(json, item));
+   json_decref(json);
+   AssertTrue(owner->addDCObject(item));
+   shared_ptr<DCObject> dci = owner->getDCObjectById(item->getId(), 0);
+   AssertNotNull(dci.get());
+
+   AssertTrue(owner->processNewDCValue(dci, last, L"10", shared_ptr<Table>(), false));
+   AssertTrue(dci->getLastValueTimestamp() == last);
+
+   AssertFalse(owner->processNewDCValue(dci, old, L"5", shared_ptr<Table>(), false));
+   AssertEquals(dci->getErrorCount(), static_cast<uint32_t>(0));
+   AssertTrue(dci->getLastCollectionError() == DCE_SUCCESS);
+   AssertFalse(item->hasActiveThreshold());
+   AssertTrue(dci->getLastValueTimestamp() == last);
+
+   // Old value does not change state set by real error
+   dci->processNewError(DCE_NO_SUCH_INSTANCE);
+   AssertTrue(item->hasActiveThreshold());
+   AssertFalse(owner->processNewDCValue(dci, old, L"5", shared_ptr<Table>(), false));
+   AssertEquals(dci->getErrorCount(), static_cast<uint32_t>(1));
+   AssertTrue(dci->getLastCollectionError() == DCE_NO_SUCH_INSTANCE);
+
+   AssertTrue(owner->processNewDCValue(dci, next, L"11", shared_ptr<Table>(), false));
+   AssertEquals(dci->getErrorCount(), static_cast<uint32_t>(0));
+   EndTest();
+
+   StartTest(L"Old value of table DCI is not a collection error");
+   DCTable *table = new DCTable(CreateUniqueId(IDG_ITEM), L"Test.OldTable", DS_PUSH_AGENT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
+         DC_RETENTION_NONE, nullptr, owner, L"Test.OldTable");
+   AssertTrue(owner->addDCObject(table));
+   dci = owner->getDCObjectById(table->getId(), 0);
+   AssertNotNull(dci.get());
+
+   AssertTrue(owner->processNewDCValue(dci, last, nullptr, CreateTable(L"10"), false));
+   AssertTrue(dci->getLastValueTimestamp() == last);
+
+   AssertFalse(owner->processNewDCValue(dci, old, nullptr, CreateTable(L"5"), false));
+   AssertEquals(dci->getErrorCount(), static_cast<uint32_t>(0));
+   AssertTrue(dci->getLastCollectionError() == DCE_SUCCESS);
+   AssertTrue(dci->getLastValueTimestamp() == last);
    EndTest();
 
    owner->deleteObject();

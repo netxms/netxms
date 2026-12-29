@@ -276,12 +276,12 @@ bool DCTable::deleteEntry(Timestamp timestamp)
 }
 
 /**
- * Process new collected value. Any returned value other than DCE_SUCCESS will be converted
+ * Process new collected value. Any returned value other than DCE_SUCCESS or DCE_IGNORE will be converted
  * into data collection error with that error as a reason code.
  * If allowPastDataPoints is false, data points with timestamp older than last stored one
- * will be rejected.
+ * will be skipped and DCE_IGNORE returned.
  *
- * @return DCE_SUCCESS on success or reason code on failure
+ * @return DCE_SUCCESS on success, DCE_IGNORE if value was skipped, or reason code on failure
  */
 DataCollectionError DCTable::processNewValue(Timestamp timestamp, const shared_ptr<Table>& value, bool *updateStatus, bool allowPastDataPoints)
 {
@@ -301,7 +301,7 @@ DataCollectionError DCTable::processNewValue(Timestamp timestamp, const shared_p
    {
       // Old value, ignore
       unlock();
-      return DCE_COLLECTION_ERROR;
+      return DCE_IGNORE;
    }
 
    // Transform input value

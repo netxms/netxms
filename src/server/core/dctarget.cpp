@@ -1287,7 +1287,10 @@ uint32_t DataCollectionTarget::getThresholdSummary(NXCPMessage *msg, uint32_t ba
 }
 
 /**
- * Process new DCI value
+ * Process new DCI value. Value older than the last one is skipped if allowPastDataPoints is false; this is not
+ * a data collection error.
+ *
+ * @return true if value was accepted
  */
 bool DataCollectionTarget::processNewDCValue(const shared_ptr<DCObject>& dcObject, Timestamp timestamp, const wchar_t *itemValue, const shared_ptr<Table>& tableValue, bool allowPastDataPoints)
 {
@@ -1301,7 +1304,7 @@ bool DataCollectionTarget::processNewDCValue(const shared_ptr<DCObject>& dcObjec
 	DataCollectionError error = (dcObject->getType() == DCO_TYPE_ITEM) ?
 	         static_cast<DCItem&>(*dcObject).processNewValue(timestamp, itemValue, &updateStatus, allowPastDataPoints) :
 	         static_cast<DCTable&>(*dcObject).processNewValue(timestamp, tableValue, &updateStatus, allowPastDataPoints);
-	if (error != DCE_SUCCESS)
+	if ((error != DCE_SUCCESS) && (error != DCE_IGNORE))
 	{
       // value processing failed, convert to data collection error
       dcObject->processNewError(error);

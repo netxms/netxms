@@ -81,6 +81,7 @@ void TestKpiCatalog();
 void TestKpiConsoleAttribution();
 void TestKpiConfigurationRequests();
 void TestObjectHierarchy();
+void TestOldValues();
 void TestRecommission();
 void TestFileDeliveryPolicy();
 void TestRetentionPolicies();
@@ -628,6 +629,7 @@ int main(int argc, char *argv[])
    TestNXSLParents();
    TestNodeIPChange();
    TestObjectHierarchy();
+   TestOldValues();
    TestRecommission();
    TestFileDeliveryPolicy();
    TestRetentionPolicies();

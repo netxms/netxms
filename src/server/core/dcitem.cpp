@@ -1357,15 +1357,15 @@ bool DCItem::processNewValue(Timestamp timestamp, double value, const SampleAttr
 }
 
 /**
- * Process new collected value. Any returned value other than DCE_SUCCESS will be converted
+ * Process new collected value. Any returned value other than DCE_SUCCESS or DCE_IGNORE will be converted
  * into data collection error with that error as a reason code.
  * If allowPastDataPoints is false, data points with timestamp older than last stored one
- * will be rejected. Sample attributes (can be nullptr) are written only if value itself
+ * will be skipped and DCE_IGNORE returned. Sample attributes (can be nullptr) are written only if value itself
  * is written into database; sample with attributes replaces stored sample with same timestamp
  * and is written on calling thread. If that write fails, the sample is not accepted: value cache and last value
  * are not updated, and the value is not checked against thresholds.
  *
- * @return DCE_SUCCESS on success or reason code on failure
+ * @return DCE_SUCCESS on success, DCE_IGNORE if value was skipped, or reason code on failure
  */
 DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *originalValue, bool *updateStatus, bool allowPastDataPoints, const SampleAttributes *attributes)
 {
@@ -1388,7 +1388,7 @@ DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *
    {
       // Old value, ignore
       unlock();
-      return DCE_COLLECTION_ERROR;
+      return DCE_IGNORE;
    }
 
    // Create new ItemValue object and transform it as needed
