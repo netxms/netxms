@@ -140,6 +140,7 @@ static void ExecuteDatabasePasswordCommand()
    _tprintf(_T("Executing database password command: %s\n"), s_dbPasswordCommand);
 
    OutputCapturingProcessExecutor executor(s_dbPasswordCommand, true);
+   executor.discardErrorStream();  // Only standard output should be used as password
 
    if (!executor.execute())
    {
@@ -155,35 +156,33 @@ static void ExecuteDatabasePasswordCommand()
 
    if (executor.getExitCode() == 0)
    {
-      const char *output = executor.getOutput();
-      if (output != nullptr && *output != 0)
+      const char *output = CHECK_NULL_EX_A(executor.getOutput());
+
+      // Trim trailing whitespace (including newlines)
+      size_t len = strlen(output);
+      while (len > 0 && (output[len-1] == '\n' || output[len-1] == '\r' ||
+             output[len-1] == ' ' || output[len-1] == '\t'))
       {
-         // Trim trailing whitespace (including newlines)
-         size_t len = strlen(output);
-         while (len > 0 && (output[len-1] == '\n' || output[len-1] == '\r' ||
-                output[len-1] == ' ' || output[len-1] == '\t'))
-         {
-            len--;
-         }
+         len--;
+      }
 
-         if (len < MAX_PASSWORD)
-         {
-            // Convert to wide char and store as password
-            char password[MAX_PASSWORD];
-            memcpy(password, output, len);
-            password[len] = 0;
-            MultiByteToWideCharSysLocale(password, s_dbPassword, MAX_PASSWORD);
+      if (len == 0)
+      {
+         _tprintf(_T("WARNING: Database password command returned empty output\n"));
+      }
+      else if (len < MAX_PASSWORD)
+      {
+         // Convert to wide char and store as password
+         char password[MAX_PASSWORD];
+         memcpy(password, output, len);
+         password[len] = 0;
+         MultiByteToWideCharSysLocale(password, s_dbPassword, MAX_PASSWORD);
 
-            _tprintf(_T("Database password successfully retrieved from command\n"));
-         }
-         else
-         {
-            _tprintf(_T("ERROR: Database password command returned password that is too long (maximum length is %d bytes)\n"), MAX_PASSWORD - 1);
-         }
+         _tprintf(_T("Database password successfully retrieved from command\n"));
       }
       else
       {
-         _tprintf(_T("WARNING: Database password command returned empty output\n"));
+         _tprintf(_T("ERROR: Database password command returned password that is too long (maximum length is %d bytes)\n"), MAX_PASSWORD - 1);
       }
    }
    else

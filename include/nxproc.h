@@ -121,6 +121,7 @@ protected:
    bool m_sendOutput;
    bool m_replaceNullCharacters;
    bool m_selfDestruct;
+   bool m_discardErrorStream;
    StringMap m_environment;
 
 #ifdef _WIN32
@@ -164,6 +165,12 @@ public:
 #ifdef _WIN32
    void detach();
 #endif
+
+   /**
+    * Discard standard error stream of the process instead of capturing it together with standard output.
+    * Has effect only for executors that capture output, and should be called before execute().
+    */
+   void discardErrorStream() { m_discardErrorStream = true; }
 
    void setEnvironmentVariable(const TCHAR *name, const TCHAR *value)
    {

@@ -17,10 +17,10 @@ The option is read by both the server (`netxmsd`) and the database manager (`nxd
 ## How It Works
 
 1. When NetXMS server starts (or `nxdbmgr` is run), it executes the specified command through the system shell, so pipes and redirections can be used
-2. The command's output is captured and used as the database password. Standard output and standard error are captured together, so the command must print the password and nothing else
+2. The command's standard output is captured and used as the database password, so the command must print the password and nothing else to standard output. Standard error is discarded
 3. Trailing whitespace (newlines, spaces, tabs) is automatically trimmed
 4. The command must complete within 30 seconds
-5. If the command fails, times out, or prints nothing, NetXMS will use the password from `DBPassword` or `DBEncryptedPassword` if specified
+5. If the command fails, times out, or prints nothing except whitespace, NetXMS will use the password from `DBPassword` or `DBEncryptedPassword` if specified
 6. If [HashiCorp Vault integration](VaultIntegration.md) is also configured, it is processed after the command, and a password retrieved from Vault replaces the one returned by the command
 
 ## Examples
@@ -53,10 +53,11 @@ DBPasswordCommand = /opt/netxms/scripts/get_db_password.sh
 
 - If the command exits with non-zero status, an error is logged
 - If the command times out (30 seconds), it is terminated and an error is logged
-- If the command returns empty output, a warning is logged
+- If the command returns empty output (or only whitespace), a warning is logged
 - If the command returns more than 255 bytes (after trimming), an error is logged
-- In all error cases, NetXMS falls back to the statically configured password
-- Anything the command writes to standard error becomes part of the password when the command exits with status 0. Redirect diagnostic output away (`2>/dev/null` on UNIX, `2>NUL` on Windows) if the tool can print warnings on success
+- In all these cases, NetXMS falls back to the statically configured password
+- Anything the command writes to standard error is discarded and does not appear in the log. To troubleshoot a failing command, run it manually or redirect its standard error to a file (`2>/path/to/file`)
+- Versions before 7.1.1 capture standard error together with standard output. With these versions, redirect diagnostic output away (`2>/dev/null` on UNIX, `2>NUL` on Windows) if the tool can print warnings on success
 
 ## Security Considerations
 
@@ -74,5 +75,5 @@ The server reports command execution in its log with the tag `config`: an inform
 
 - NetXMS version 6.0.0 or later
 - External command must be in PATH or use absolute path
-- Command must output only the password (stdout and stderr are both captured)
+- Command must output only the password to standard output
 - Password must not be longer than 255 bytes; longer output is rejected with an error and the statically configured password is used

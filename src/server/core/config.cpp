@@ -270,6 +270,7 @@ void ExecuteDatabasePasswordCommand()
    nxlog_write_tag(NXLOG_INFO, L"config", L"Executing database password command: %s", s_dbPasswordCommand);
 
    OutputCapturingProcessExecutor executor(s_dbPasswordCommand, true);
+   executor.discardErrorStream();  // Only standard output should be used as password
    if (!executor.execute())
    {
       nxlog_write_tag(NXLOG_ERROR, L"config", L"Failed to execute database password command: %s", s_dbPasswordCommand);
@@ -285,35 +286,33 @@ void ExecuteDatabasePasswordCommand()
 
    if (executor.getExitCode() == 0)
    {
-      const char *output = executor.getOutput();
-      if (output != nullptr && *output != 0)
+      const char *output = CHECK_NULL_EX_A(executor.getOutput());
+
+      // Trim trailing whitespace (including newlines)
+      size_t len = strlen(output);
+      while (len > 0 && (output[len-1] == '\n' || output[len-1] == '\r' ||
+             output[len-1] == ' ' || output[len-1] == '\t'))
       {
-         // Trim trailing whitespace (including newlines)
-         size_t len = strlen(output);
-         while (len > 0 && (output[len-1] == '\n' || output[len-1] == '\r' ||
-                output[len-1] == ' ' || output[len-1] == '\t'))
-         {
-            len--;
-         }
+         len--;
+      }
 
-         if (len < MAX_PASSWORD)
-         {
-            // Convert to wide char and store as password
-            char password[MAX_PASSWORD];
-            memcpy(password, output, len);
-            password[len] = 0;
-            MultiByteToWideCharSysLocale(password, g_szDbPassword, MAX_PASSWORD);
+      if (len == 0)
+      {
+         nxlog_write_tag(NXLOG_WARNING, L"config", L"Database password command returned empty output");
+      }
+      else if (len < MAX_PASSWORD)
+      {
+         // Convert to wide char and store as password
+         char password[MAX_PASSWORD];
+         memcpy(password, output, len);
+         password[len] = 0;
+         MultiByteToWideCharSysLocale(password, g_szDbPassword, MAX_PASSWORD);
 
-            nxlog_write_tag(NXLOG_INFO, L"config", L"Database password successfully retrieved from command");
-         }
-         else
-         {
-            nxlog_write_tag(NXLOG_ERROR, L"config", L"Database password command returned password that is too long (maximum length is %d bytes)", MAX_PASSWORD - 1);
-         }
+         nxlog_write_tag(NXLOG_INFO, L"config", L"Database password successfully retrieved from command");
       }
       else
       {
-         nxlog_write_tag(NXLOG_WARNING, L"config", L"Database password command returned empty output");
+         nxlog_write_tag(NXLOG_ERROR, L"config", L"Database password command returned password that is too long (maximum length is %d bytes)", MAX_PASSWORD - 1);
       }
    }
    else

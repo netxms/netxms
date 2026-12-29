@@ -4169,6 +4169,13 @@ int main(int argc, char *argv[])
             printf("%s|", argv[i]);
          return 0;
       }
+      else if (!strcmp(argv[1], "@stderr"))
+      {
+         fputs("warning|", stderr);
+         fflush(stderr);
+         fputs("output", stdout);
+         return 0;
+      }
       else if (!strcmp(argv[1], "@subproc"))
       {
          if ((argc > 2) && !strcmp(argv[2], "-debug"))

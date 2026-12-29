@@ -166,6 +166,14 @@ static bool WriteConfigFile(const TCHAR *configFile)
       content.append(_T("DBName = "));
       content.append(s_workDir);
       content.append(FS_PATH_SEPARATOR _T("netxms.db\n"));
+
+      // SQLite driver ignores password, so password command can be set without affecting database connection
+      content.append(_T("DBPassword = static-password\n"));
+#ifdef _WIN32
+      content.append(_T("DBPasswordCommand = echo warning 1>&2 & echo.\n"));
+#else
+      content.append(_T("DBPasswordCommand = echo warning >&2; echo\n"));
+#endif
    }
    content.append(_T("DataDirectory = "));
    content.append(s_workDir);
@@ -241,6 +249,26 @@ static bool PrepareDatabase(const TCHAR *configFile)
          return false;
    }
    return true;
+}
+
+/**
+ * Test processing of database password command output. Configured command writes message to standard error and
+ * blank line to standard output, which should be treated as empty output. Password itself is not accessible outside
+ * of server core library, so result is checked by messages in server log.
+ */
+static void TestDatabasePasswordCommand()
+{
+   StartTest(L"Database password command: blank output is ignored");
+   wchar_t logFile[MAX_PATH];
+   nx_swprintf(logFile, MAX_PATH, L"%s" FS_PATH_SEPARATOR L"netxmsd.log", s_workDir);
+   char *log = LoadFileAsUTF8String(logFile);
+   AssertNotNull(log);
+   bool emptyOutputReported = (strstr(log, "Database password command returned empty output") != nullptr);
+   bool passwordReplaced = (strstr(log, "Database password successfully retrieved from command") != nullptr);
+   MemFree(log);
+   AssertTrue(emptyOutputReported);
+   AssertFalse(passwordReplaced);
+   EndTest();
 }
 
 /**
@@ -435,6 +463,9 @@ int main(int argc, char *argv[])
    EndTest();
 
    SetTestFailureHook(TestFailureHandler);
+
+   if (s_dbConfigFile == nullptr)
+      TestDatabasePasswordCommand();
 
    TestAccessPointDuplicates();
    TestAlarmDbWriter();

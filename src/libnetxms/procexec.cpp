@@ -114,6 +114,7 @@ ProcessExecutor::ProcessExecutor(const TCHAR *cmd, bool shellExec, bool selfDest
    m_sendOutput = false;
    m_replaceNullCharacters = false;
    m_selfDestruct = selfDestruct;
+   m_discardErrorStream = false;
    m_outputThread = INVALID_THREAD_HANDLE;
    m_started = false;
    m_running = false;
@@ -145,9 +146,9 @@ ProcessExecutor::~ProcessExecutor()
 #if (_WIN32_WINNT >= 0x0600)
 
 /**
- * Set explicit list of inherited handles
+ * Set explicit list of inherited handles (array should stay valid until process is created)
  */
-static bool SetInheritedHandle(STARTUPINFOEX *si, HANDLE *handle, uint32_t executorId)
+static bool SetInheritedHandles(STARTUPINFOEX *si, HANDLE *handles, size_t count, uint32_t executorId)
 {
    SIZE_T size;
    if (!InitializeProcThreadAttributeList(nullptr, 1, 0, &size))
@@ -169,7 +170,7 @@ static bool SetInheritedHandle(STARTUPINFOEX *si, HANDLE *handle, uint32_t execu
       return false;
    }
 
-   if (!UpdateProcThreadAttribute(si->lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handle, sizeof(HANDLE), nullptr, nullptr))
+   if (!UpdateProcThreadAttribute(si->lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, count * sizeof(HANDLE), nullptr, nullptr))
    {
       TCHAR buffer[1024];
       nxlog_debug_tag_object(DEBUG_TAG, executorId, 4, _T("ProcessExecutor::execute(): UpdateProcThreadAttribute failed (%s)"), GetSystemErrorText(GetLastError(), buffer, 1024));
@@ -395,6 +396,20 @@ bool ProcessExecutor::executeWithOutput()
    // Ensure the read handle to the pipe for STDOUT is not inherited.
    SetHandleInformation(stdoutRead, HANDLE_FLAG_INHERIT, 0);
 
+   HANDLE stderrWrite = stdoutWrite;
+   if (m_discardErrorStream)
+   {
+      stderrWrite = CreateFile(_T("NUL"), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      if (stderrWrite == INVALID_HANDLE_VALUE)
+      {
+         TCHAR buffer[1024];
+         nxlog_debug_tag_object(DEBUG_TAG, m_id, 4, _T("ProcessExecutor::execute(): cannot open NUL device (%s)"), GetSystemErrorText(GetLastError(), buffer, 1024));
+         CloseHandle(stdoutRead);
+         CloseHandle(stdoutWrite);
+         return false;
+      }
+   }
+
 #if (_WIN32_WINNT >= 0x0600)
    STARTUPINFOEX si;
    PROCESS_INFORMATION pi;
@@ -403,8 +418,9 @@ bool ProcessExecutor::executeWithOutput()
    si.StartupInfo.cb = sizeof(STARTUPINFOEX);
    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
    si.StartupInfo.hStdOutput = stdoutWrite;
-   si.StartupInfo.hStdError = stdoutWrite;
-   SetInheritedHandle(&si, &stdoutWrite, m_id);
+   si.StartupInfo.hStdError = stderrWrite;
+   HANDLE inheritedHandles[2] = { stdoutWrite, stderrWrite };
+   SetInheritedHandles(&si, inheritedHandles, m_discardErrorStream ? 2 : 1, m_id);
 #else
    // Windows XP: PROC_THREAD_ATTRIBUTE_HANDLE_LIST (scoped handle inheritance)
    // is unavailable. Use a plain STARTUPINFO and inherit all inheritable
@@ -416,7 +432,7 @@ bool ProcessExecutor::executeWithOutput()
    si.cb = sizeof(STARTUPINFO);
    si.dwFlags = STARTF_USESTDHANDLES;
    si.hStdOutput = stdoutWrite;
-   si.hStdError = stdoutWrite;
+   si.hStdError = stderrWrite;
 #endif
 
    bool success = false;
@@ -483,6 +499,9 @@ bool ProcessExecutor::executeWithOutput()
       CloseHandle(stdoutRead);
       CloseHandle(stdoutWrite);
    }
+
+   if (m_discardErrorStream)
+      CloseHandle(stderrWrite);
 
 #if (_WIN32_WINNT >= 0x0600)
    DeleteProcThreadAttributeList(si.lpAttributeList);
@@ -661,6 +680,7 @@ struct ProcessEntryArgs
 {
    char *cmdline;
    bool shellExec;
+   bool discardErrorStream;
    int pipe[2];
    const char *workingDirectory;
    char **envp;
@@ -691,6 +711,19 @@ static int ProcessEntry(void *argsp)
    else
    {
       close(STDIN_FILENO);
+   }
+   if (args->discardErrorStream)
+   {
+      fd = open("/dev/null", O_WRONLY);
+      if (fd != -1)
+      {
+         dup2(fd, STDERR_FILENO);
+         close(fd);
+      }
+      else
+      {
+         close(STDERR_FILENO);
+      }
    }
    if (args->workingDirectory != nullptr)
    {
@@ -893,11 +926,12 @@ static int ProcessEntry(void *argsp)
 /**
  * Spawn new process
  */
-static pid_t spawn(char *cmdline, bool shellExec, int *pipe, const char *workingDirectory, char **envp, int *execError)
+static pid_t spawn(char *cmdline, bool shellExec, bool discardErrorStream, int *pipe, const char *workingDirectory, char **envp, int *execError)
 {
    ProcessEntryArgs args;
    args.cmdline = cmdline;
    args.shellExec = shellExec;
+   args.discardErrorStream = discardErrorStream;
    memcpy(args.pipe, pipe, sizeof(int) * 2);
    args.workingDirectory = workingDirectory;
    args.envp = envp;
@@ -988,7 +1022,7 @@ bool ProcessExecutor::execute()
 #endif
    int execError = 0;
    char **envp = BuildEnvironmentBlock(m_environment);
-   m_pid = spawn(cmdline, m_shellExec, m_pipe, m_workingDirectory, envp, &execError);
+   m_pid = spawn(cmdline, m_shellExec, m_discardErrorStream, m_pipe, m_workingDirectory, envp, &execError);
    MemFree(cmdline);
    FreeEnvironmentBlock(envp);
 

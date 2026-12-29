@@ -157,6 +157,25 @@ void TestProcessExecutor(const char *procname)
       AssertEquals(unbalanced.getOutput(), "");
    }
    EndTest();
+
+   _sntprintf(cmdLine, MAX_PATH, _T("%hs @stderr"), procname);
+
+   StartTest(_T("Process executor - capture standard error with output"));
+   OutputCapturingProcessExecutor e10(cmdLine);
+   AssertTrue(e10.execute());
+   AssertTrue(e10.waitForCompletion(5000));
+   AssertEquals(e10.getExitCode(), 0u);
+   AssertEquals(e10.getOutput(), "warning|output");
+   EndTest();
+
+   StartTest(_T("Process executor - discard standard error"));
+   OutputCapturingProcessExecutor e11(cmdLine);
+   e11.discardErrorStream();
+   AssertTrue(e11.execute());
+   AssertTrue(e11.waitForCompletion(5000));
+   AssertEquals(e11.getExitCode(), 0u);
+   AssertEquals(e11.getOutput(), "output");
+   EndTest();
 }
 
 /**
