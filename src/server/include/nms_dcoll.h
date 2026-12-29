@@ -1364,7 +1364,7 @@ void GetV5DataMigrationStatus(V5DataMigrationStatus *status);
 /**
  * Threshold runtime state
  */
-bool ReloadThresholdStates();
+bool NXCORE_EXPORTABLE ReloadThresholdStates();
 
 class GenericClientSession;
 

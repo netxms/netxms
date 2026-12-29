@@ -126,9 +126,10 @@ Threshold::Threshold(const Threshold& src, bool shadowCopy) : m_value(src.m_valu
  * This constructor assumes that SELECT query look as following:
  * SELECT threshold_id,fire_value,rearm_value,check_function,check_operation,
  *        sample_count,script,event_code,current_state,rearm_event_code,
- *        repeat_interval,current_severity,last_event_timestamp,match_count,
+ *        repeat_interval,current_severity,last_event_timestamp,
  *        state_before_maint,last_checked_value,last_event_message,is_disabled,
- *        deactivation_sample_count,clear_match_count,regenerate_on_value_change FROM thresholds
+ *        deactivation_sample_count,regenerate_on_value_change FROM thresholds
+ * Sample counters are not stored in database, so counting starts from zero.
  */
 Threshold::Threshold(DB_RESULT hResult, int row, DCItem *relatedItem) : m_value(hResult, row, 1, Timestamp::fromMilliseconds(0), true)
 {
@@ -147,16 +148,16 @@ Threshold::Threshold(DB_RESULT hResult, int row, DCItem *relatedItem) : m_value(
    m_repeatInterval = DBGetFieldLong(hResult, row, 10);
    m_currentSeverity = (BYTE)DBGetFieldLong(hResult, row, 11);
    m_lastEventTimestamp = (time_t)DBGetFieldULong(hResult, row, 12);
-   m_numMatches = DBGetFieldLong(hResult, row, 13);
-   m_wasReachedBeforeMaint = DBGetFieldLong(hResult, row, 14) ? true : false;
-   DBGetField(hResult, row, 15, textBuffer, MAX_DB_STRING);
+   m_numMatches = 0;
+   m_wasReachedBeforeMaint = DBGetFieldLong(hResult, row, 13) ? true : false;
+   DBGetField(hResult, row, 14, textBuffer, MAX_DB_STRING);
    m_lastCheckValue = textBuffer;
-   DBGetField(hResult, row, 16, textBuffer, MAX_EVENT_MSG_LENGTH);
+   DBGetField(hResult, row, 15, textBuffer, MAX_EVENT_MSG_LENGTH);
    m_lastEventMessage = (textBuffer[0] != 0) ? MemCopyString(textBuffer) : nullptr;
-   m_disabled = DBGetFieldLong(hResult, row, 17) ? true : false;
-   m_deactivationSampleCount = DBGetFieldLong(hResult, row, 18);
-   m_numClearMatches = DBGetFieldLong(hResult, row, 19);
-   m_regenerateOnValueChange = DBGetFieldLong(hResult, row, 20) ? true : false;
+   m_disabled = DBGetFieldLong(hResult, row, 16) ? true : false;
+   m_deactivationSampleCount = DBGetFieldLong(hResult, row, 17);
+   m_numClearMatches = 0;
+   m_regenerateOnValueChange = DBGetFieldLong(hResult, row, 18) ? true : false;
 
    m_lastScriptErrorReport = 0;
    m_itemId = relatedItem->getId();
@@ -294,8 +295,8 @@ bool Threshold::saveToDB(DB_HANDLE hdb, uint32_t index)
    static const TCHAR *columns[] = {
       _T("item_id"), _T("fire_value"), _T("rearm_value"), _T("check_function"), _T("check_operation"), _T("sample_count"),
       _T("script"), _T("event_code"), _T("sequence_number"), _T("current_state"), _T("state_before_maint"), _T("rearm_event_code"),
-      _T("repeat_interval"), _T("current_severity"), _T("last_event_timestamp"), _T("match_count"), _T("last_checked_value"),
-      _T("last_event_message"), _T("is_disabled"), _T("deactivation_sample_count"), _T("clear_match_count"), _T("regenerate_on_value_change"), nullptr
+      _T("repeat_interval"), _T("current_severity"), _T("last_event_timestamp"), _T("last_checked_value"),
+      _T("last_event_message"), _T("is_disabled"), _T("deactivation_sample_count"), _T("regenerate_on_value_change"), nullptr
    };
 	DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("thresholds"), _T("threshold_id"), m_id, columns);
 	if (hStmt == nullptr)
@@ -316,14 +317,12 @@ bool Threshold::saveToDB(DB_HANDLE hdb, uint32_t index)
 	DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, m_repeatInterval);
 	DBBind(hStmt, 14, DB_SQLTYPE_INTEGER, static_cast<int32_t>(m_currentSeverity));
 	DBBind(hStmt, 15, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(m_lastEventTimestamp));
-	DBBind(hStmt, 16, DB_SQLTYPE_INTEGER, m_numMatches);
-   DBBind(hStmt, 17, DB_SQLTYPE_VARCHAR, m_lastCheckValue.getString(), DB_BIND_STATIC);
-   DBBind(hStmt, 18, DB_SQLTYPE_VARCHAR, m_lastEventMessage, DB_BIND_STATIC);
-   DBBind(hStmt, 19, DB_SQLTYPE_VARCHAR, (m_disabled ? _T("1") : _T("0")), DB_BIND_STATIC);
-   DBBind(hStmt, 20, DB_SQLTYPE_INTEGER, m_deactivationSampleCount);
-   DBBind(hStmt, 21, DB_SQLTYPE_INTEGER, m_numClearMatches);
-   DBBind(hStmt, 22, DB_SQLTYPE_VARCHAR, (m_regenerateOnValueChange ? _T("1") : _T("0")), DB_BIND_STATIC);
-	DBBind(hStmt, 23, DB_SQLTYPE_INTEGER, m_id);
+   DBBind(hStmt, 16, DB_SQLTYPE_VARCHAR, m_lastCheckValue.getString(), DB_BIND_STATIC);
+   DBBind(hStmt, 17, DB_SQLTYPE_VARCHAR, m_lastEventMessage, DB_BIND_STATIC);
+   DBBind(hStmt, 18, DB_SQLTYPE_VARCHAR, (m_disabled ? _T("1") : _T("0")), DB_BIND_STATIC);
+   DBBind(hStmt, 19, DB_SQLTYPE_INTEGER, m_deactivationSampleCount);
+   DBBind(hStmt, 20, DB_SQLTYPE_VARCHAR, (m_regenerateOnValueChange ? _T("1") : _T("0")), DB_BIND_STATIC);
+	DBBind(hStmt, 21, DB_SQLTYPE_INTEGER, m_id);
 
 	bool success = DBExecute(hStmt);
 	DBFreeStatement(hStmt);
@@ -350,8 +349,9 @@ static void SaveThresholdStateChange(uint32_t thresholdId, bool isReached)
 
 /**
  * Load threshold runtime state from database. Expected column order:
- * threshold_id,current_state,current_severity,last_event_timestamp,match_count,
- * state_before_maint,last_checked_value,last_event_message,clear_match_count
+ * threshold_id,current_state,current_severity,last_event_timestamp,
+ * state_before_maint,last_checked_value,last_event_message
+ * Sample counters are not stored in database, so counting starts from zero.
  */
 void Threshold::loadRuntimeState(DB_RESULT hResult, int row)
 {
@@ -359,14 +359,14 @@ void Threshold::loadRuntimeState(DB_RESULT hResult, int row)
    m_isReached = DBGetFieldLong(hResult, row, 1) ? true : false;
    m_currentSeverity = static_cast<uint8_t>(DBGetFieldLong(hResult, row, 2));
    m_lastEventTimestamp = static_cast<time_t>(DBGetFieldULong(hResult, row, 3));
-   m_numMatches = DBGetFieldLong(hResult, row, 4);
-   m_wasReachedBeforeMaint = DBGetFieldLong(hResult, row, 5) ? true : false;
-   DBGetField(hResult, row, 6, textBuffer, MAX_DB_STRING);
+   m_numMatches = 0;
+   m_numClearMatches = 0;
+   m_wasReachedBeforeMaint = DBGetFieldLong(hResult, row, 4) ? true : false;
+   DBGetField(hResult, row, 5, textBuffer, MAX_DB_STRING);
    m_lastCheckValue = textBuffer;
-   DBGetField(hResult, row, 7, textBuffer, MAX_EVENT_MSG_LENGTH);
+   DBGetField(hResult, row, 6, textBuffer, MAX_EVENT_MSG_LENGTH);
    MemFree(m_lastEventMessage);
    m_lastEventMessage = (textBuffer[0] != 0) ? MemCopyString(textBuffer) : nullptr;
-   m_numClearMatches = DBGetFieldLong(hResult, row, 8);
 }
 
 /**
@@ -378,8 +378,8 @@ void Threshold::loadRuntimeState(DB_RESULT hResult, int row)
 bool ReloadThresholdStates()
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_RESULT itemStates = DBSelect(hdb, L"SELECT threshold_id,current_state,current_severity,last_event_timestamp,match_count,state_before_maint,last_checked_value,last_event_message,clear_match_count FROM thresholds");
-   DB_RESULT tableStates = DBSelect(hdb, L"SELECT threshold_id,instance,match_count,is_active,tt_row_number,clear_match_count,maint_copy FROM dct_threshold_instances ORDER BY threshold_id");
+   DB_RESULT itemStates = DBSelect(hdb, L"SELECT threshold_id,current_state,current_severity,last_event_timestamp,state_before_maint,last_checked_value,last_event_message FROM thresholds");
+   DB_RESULT tableStates = DBSelect(hdb, L"SELECT threshold_id,instance,is_active,tt_row_number,maint_copy FROM dct_threshold_instances ORDER BY threshold_id");
    DBConnectionPoolReleaseConnection(hdb);
    if ((itemStates == nullptr) || (tableStates == nullptr))
    {

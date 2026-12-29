@@ -1197,13 +1197,11 @@ CREATE TABLE thresholds
   repeat_interval integer not null,
   current_state integer not null,
   current_severity integer not null,
-  match_count integer not null,
   last_event_timestamp integer not null,
   last_event_message varchar(2000) null,
   state_before_maint char(1) not null,
   is_disabled char(1) not null,
   deactivation_sample_count integer not null,
-  clear_match_count integer not null,
   regenerate_on_value_change char(1) not null,
   PRIMARY KEY(threshold_id)
 ) TABLE_TYPE;
@@ -1309,11 +1307,9 @@ CREATE TABLE dct_threshold_instances
   threshold_id integer not null,
   instance_id integer not null,
   instance varchar(255) not null,
-  match_count integer not null,
   is_active char(1) not null,
   tt_row_number integer not null,
   maint_copy char(1) not null,
-  clear_match_count integer not null,
   PRIMARY KEY(threshold_id,instance_id)
 ) TABLE_TYPE;
 

@@ -630,7 +630,7 @@ void DCTableThreshold::loadConditions(DB_HANDLE hdb)
  */
 void DCTableThreshold::loadInstances(DB_HANDLE hdb)
 {
-   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT threshold_id,instance,match_count,is_active,tt_row_number,clear_match_count,maint_copy FROM dct_threshold_instances WHERE threshold_id=?"));
+   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT threshold_id,instance,is_active,tt_row_number,maint_copy FROM dct_threshold_instances WHERE threshold_id=?"));
    if (hStmt == nullptr)
       return;
 
@@ -647,7 +647,8 @@ void DCTableThreshold::loadInstances(DB_HANDLE hdb)
 /**
  * Load instances from rows [first, last) of given query result, replacing
  * current instances. Expected column order:
- * threshold_id,instance,match_count,is_active,tt_row_number,clear_match_count,maint_copy
+ * threshold_id,instance,is_active,tt_row_number,maint_copy
+ * Sample counters are not stored in database, so counting starts from zero.
  */
 void DCTableThreshold::loadInstances(DB_RESULT hResult, int first, int last)
 {
@@ -657,11 +658,8 @@ void DCTableThreshold::loadInstances(DB_RESULT hResult, int first, int last)
    {
       TCHAR name[1024];
       DBGetField(hResult, i, 1, name, 1024);
-      auto instance = new DCTableThresholdInstance(name, DBGetFieldLong(hResult, i, 2), DBGetFieldLong(hResult, i, 3) ? true : false, DBGetFieldLong(hResult, i, 4));
-      int clearCount = DBGetFieldLong(hResult, i, 5);
-      for(int c = 0; c < clearCount; c++)
-         instance->incClearMatchCount();
-      if (DBGetFieldLong(hResult, i, 6))
+      auto instance = new DCTableThresholdInstance(name, 0, DBGetFieldLong(hResult, i, 2) ? true : false, DBGetFieldLong(hResult, i, 3));
+      if (DBGetFieldLong(hResult, i, 4))
          m_instancesBeforeMaint.set(name, instance);
       else
          m_instances.set(name, instance);
@@ -685,10 +683,8 @@ static EnumerationCallbackResult SaveThresholdInstancesCallback(const TCHAR *key
    DB_STATEMENT hStmt = context->hStmt;
    DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, context->instanceId++);
    DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, instance->getName(), DB_BIND_STATIC);
-   DBBind(hStmt, 4, DB_SQLTYPE_INTEGER, instance->getMatchCount());
-   DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, instance->isActive() ? _T("1") : _T("0"), DB_BIND_STATIC);
-   DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, instance->getRow());
-   DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, instance->getClearMatchCount());
+   DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, instance->isActive() ? _T("1") : _T("0"), DB_BIND_STATIC);
+   DBBind(hStmt, 5, DB_SQLTYPE_INTEGER, instance->getRow());
    DBExecute(hStmt);
    return _CONTINUE;
 }
@@ -747,7 +743,7 @@ bool DCTableThreshold::saveInstances(DB_HANDLE hdb) const
    if ((m_instances.size() == 0) && (m_instancesBeforeMaint.size() == 0))
       return true;
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, _T("INSERT INTO dct_threshold_instances (threshold_id,instance_id,instance,match_count,is_active,tt_row_number,clear_match_count,maint_copy) VALUES (?,?,?,?,?,?,?,?)"));
+   DB_STATEMENT hStmt = DBPrepare(hdb, _T("INSERT INTO dct_threshold_instances (threshold_id,instance_id,instance,is_active,tt_row_number,maint_copy) VALUES (?,?,?,?,?,?)"));
    if (hStmt == nullptr)
       return false;
 
@@ -757,10 +753,10 @@ bool DCTableThreshold::saveInstances(DB_HANDLE hdb) const
 
    DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, m_id);
 
-   DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, _T("0"), DB_BIND_STATIC);
+   DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, _T("0"), DB_BIND_STATIC);
    m_instances.forEach(SaveThresholdInstancesCallback, &data);
 
-   DBBind(hStmt, 8, DB_SQLTYPE_VARCHAR, _T("1"), DB_BIND_STATIC);
+   DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, _T("1"), DB_BIND_STATIC);
    m_instancesBeforeMaint.forEach(SaveThresholdInstancesCallback, &data);
 
    DBFreeStatement(hStmt);

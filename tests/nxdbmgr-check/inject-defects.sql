@@ -1,7 +1,7 @@
 /* Injected defects. IDs of deleted or never-existing objects are in the 999xxx range. */
 
 /* Threshold 999001 for non-existing DCI 999002, caught by the existing DCI thresholds stage */
-INSERT INTO thresholds (threshold_id,item_id,sequence_number,fire_value,rearm_value,last_checked_value,check_function,check_operation,sample_count,script,event_code,rearm_event_code,repeat_interval,current_state,current_severity,match_count,last_event_timestamp,last_event_message,state_before_maint,is_disabled,deactivation_sample_count,clear_match_count,regenerate_on_value_change) VALUES (999001,999002,0,'90',NULL,NULL,0,2,1,NULL,17,18,-1,0,0,0,0,NULL,'0','0',1,0,'0');
+INSERT INTO thresholds (threshold_id,item_id,sequence_number,fire_value,rearm_value,last_checked_value,check_function,check_operation,sample_count,script,event_code,rearm_event_code,repeat_interval,current_state,current_severity,last_event_timestamp,last_event_message,state_before_maint,is_disabled,deactivation_sample_count,regenerate_on_value_change) VALUES (999001,999002,0,'90',NULL,NULL,0,2,1,NULL,17,18,-1,0,0,0,NULL,'0','0',1,'0');
 
 /* Task 2: one orphan row per relation, parent object IDs 999101 and up never existed */
 INSERT INTO acl (object_id,user_id,access_rights) VALUES (999101,1,0);
@@ -82,7 +82,7 @@ INSERT INTO cluster_resources (cluster_id,resource_id,resource_name,ip_addr,curr
 INSERT INTO dashboard_associations (object_id,dashboard_id) VALUES (990002,999242);
 INSERT INTO dc_table_columns (table_id,sequence_number,column_name,snmp_oid,flags,display_name) VALUES (999243,0,'x',NULL,0,NULL);
 INSERT INTO dct_threshold_conditions (threshold_id,group_id,sequence_number,column_name,check_operation,check_value) VALUES (999244,0,0,NULL,0,NULL);
-INSERT INTO dct_threshold_instances (threshold_id,instance_id,instance,match_count,is_active,tt_row_number,maint_copy,clear_match_count) VALUES (999245,1,'x',0,'0',0,'0',0);
+INSERT INTO dct_threshold_instances (threshold_id,instance_id,instance,is_active,tt_row_number,maint_copy) VALUES (999245,1,'x','0',0,'0');
 INSERT INTO dci_schedules (item_id,schedule_id,schedule) VALUES (999246,1,'* * * * *');
 INSERT INTO dci_access (dci_id,user_id) VALUES (999247,1);
 

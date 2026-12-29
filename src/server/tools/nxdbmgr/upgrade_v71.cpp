@@ -24,6 +24,19 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.59 to 71.60
+ */
+static bool H_UpgradeFromV59()
+{
+   CHK_EXEC(DBDropColumn(g_dbHandle, L"thresholds", L"match_count"));
+   CHK_EXEC(DBDropColumn(g_dbHandle, L"thresholds", L"clear_match_count"));
+   CHK_EXEC(DBDropColumn(g_dbHandle, L"dct_threshold_instances", L"match_count"));
+   CHK_EXEC(DBDropColumn(g_dbHandle, L"dct_threshold_instances", L"clear_match_count"));
+   CHK_EXEC(SetMinorSchemaVersion(60));
+   return true;
+}
+
+/**
  * Upgrade from 71.58 to 71.59
  */
 static bool H_UpgradeFromV58()
@@ -1766,6 +1779,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 59, 71, 60, H_UpgradeFromV59 },
    { 58, 71, 59, H_UpgradeFromV58 },
    { 57, 71, 58, H_UpgradeFromV57 },
    { 56, 71, 57, H_UpgradeFromV56 },

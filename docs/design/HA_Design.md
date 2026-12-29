@@ -569,11 +569,15 @@ Threshold runtime state is also written outside the change journal: a DCI
 threshold state transition updates `thresholds.current_state` synchronously
 before its event is posted, and a table DCI threshold rewrites its
 `dct_threshold_instances` rows in one transaction before its events are
-posted. Other runtime fields (match counts, last checked value, last event)
-reach the database with object saves. After the journal replay, activation
-reloads all of it (`ReloadThresholdStates`: one query per table), giving the
-same threshold state as a server restart — no duplicate activation or missed
-deactivation events after takeover. Only the last event severity/time/message
+posted. Last checked value and last event reach the database with object
+saves. After the journal replay, activation reloads all of it
+(`ReloadThresholdStates`: one query per table), giving the same threshold state
+as a server restart — no duplicate activation or missed deactivation events
+after takeover. Counts of consecutive matches and non-matches are kept only in
+memory (a saved count could be older than the state), so counting starts from
+zero, both after a failover and after a server restart. This can delay activation or
+deactivation of a threshold by at most the configured sample count less one,
+and cannot cause an early one. Only the last event severity/time/message
 still goes through the lazy writer, so the repeat interval of an active
 threshold may restart after a failover.
 

@@ -47,7 +47,7 @@ static bool DoResetMonitoringState()
 
    // Reset thresholds
    CHK_EXEC_RB(SQLQuery(L"UPDATE thresholds SET current_state=0, current_severity=0, "
-      L"match_count=0, clear_match_count=0, last_checked_value=NULL, "
+      L"last_checked_value=NULL, "
       L"last_event_timestamp=0, last_event_message=NULL, state_before_maint='0'"));
    CHK_EXEC_RB(TruncateTable(L"dct_threshold_instances"));
 

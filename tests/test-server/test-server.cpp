@@ -89,6 +89,7 @@ void TestSampleAttributes();
 void TestSshKeys();
 void TestBusinessServiceCheckFailureReason();
 void TestSubnetBinding();
+void TestThresholdReload();
 void TestThresholdSuspension();
 void TestUserGroups();
 
@@ -739,6 +740,7 @@ int main(int argc, char *argv[])
    TestThresholdDisable();
    TestBusinessServiceCheckFailureReason();
    TestSubnetBinding();
+   TestThresholdReload();
    TestThresholdSuspension();
    TestTunnelSetup();
    TestErrorThresholds();
