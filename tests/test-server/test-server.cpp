@@ -427,6 +427,71 @@ static void TestFailureHandler()
 }
 
 /**
+ * Apply JSON update to threshold
+ */
+static void UpdateThreshold(Threshold *threshold, const char *text)
+{
+   json_t *json = json_loads(text, 0, nullptr);
+   AssertNotNull(json);
+   threshold->updateFromJson(json);
+   json_decref(json);
+}
+
+/**
+ * Check threshold against given value
+ */
+static ThresholdCheckResult CheckValue(Threshold *threshold, const wchar_t *text)
+{
+   ItemValue value(text, Timestamp::now(), false), checkValue, thresholdValue;
+   return threshold->check(value, nullptr, checkValue, thresholdValue, shared_ptr<NetObj>(), nullptr);
+}
+
+/**
+ * Check that threshold is activated by third consecutive match
+ */
+static void CheckActivationOnThirdMatch(Threshold *threshold)
+{
+   AssertTrue(CheckValue(threshold, L"20") == ThresholdCheckResult::ALREADY_INACTIVE);
+   AssertTrue(CheckValue(threshold, L"20") == ThresholdCheckResult::ALREADY_INACTIVE);
+   AssertTrue(CheckValue(threshold, L"20") == ThresholdCheckResult::ACTIVATED);
+}
+
+/**
+ * Test sample counting in threshold that was disabled and enabled again
+ */
+static void TestThresholdDisable()
+{
+   StartTest(L"DCI threshold - sample counters after disable");
+
+   Threshold threshold;
+   threshold.setDataType(DCI_DT_INT);
+   UpdateThreshold(&threshold, "{\"function\":\"last\",\"condition\":\"greater\",\"value\":\"10\",\"sampleCount\":3,\"deactivationSampleCount\":3}");
+   AssertEquals(threshold.getFunction(), F_LAST);
+   AssertEquals(threshold.getOperation(), OP_GT);
+   CheckActivationOnThirdMatch(&threshold);
+
+   // Disabled while active, value returns to normal while threshold is disabled
+   UpdateThreshold(&threshold, "{\"disabled\":true}");
+   AssertTrue(CheckValue(&threshold, L"20") == ThresholdCheckResult::DEACTIVATED);
+   AssertTrue(CheckValue(&threshold, L"5") == ThresholdCheckResult::ALREADY_INACTIVE);
+   UpdateThreshold(&threshold, "{\"disabled\":false}");
+   CheckActivationOnThirdMatch(&threshold);
+
+   // Disabled while inactive, with activation count in progress
+   for(int i = 0; i < 3; i++)
+      CheckValue(&threshold, L"5");
+   AssertFalse(threshold.isReached());
+   AssertTrue(CheckValue(&threshold, L"20") == ThresholdCheckResult::ALREADY_INACTIVE);
+   AssertTrue(CheckValue(&threshold, L"20") == ThresholdCheckResult::ALREADY_INACTIVE);
+   UpdateThreshold(&threshold, "{\"disabled\":true}");
+   AssertTrue(CheckValue(&threshold, L"5") == ThresholdCheckResult::ALREADY_INACTIVE);
+   UpdateThreshold(&threshold, "{\"disabled\":false}");
+   CheckActivationOnThirdMatch(&threshold);
+
+   EndTest();
+}
+
+/**
  * Process exit handler. Shutdown() terminates the process itself, so completion of the
  * shutdown step and removal of the work directory happen here. On the failure path
  * (assertion failure or initialization error) nothing is done and the work directory
@@ -580,6 +645,7 @@ int main(int argc, char *argv[])
    TestKpiConsoleAttribution();
    TestKpiConfigurationRequests();
    TestSshKeys();
+   TestThresholdDisable();
    TestBusinessServiceCheckFailureReason();
    TestSubnetBinding();
    TestThresholdSuspension();

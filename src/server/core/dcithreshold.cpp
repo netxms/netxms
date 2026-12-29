@@ -443,6 +443,10 @@ ThresholdCheckResult Threshold::check(ItemValue &value, ItemValue **ppPrevValues
 {
    if (m_disabled)
    {
+      // Consecutive sample counting should start from zero when threshold is enabled again
+      m_numMatches = 0;
+      m_numClearMatches = 0;
+
       if (!m_isReached)
          return ThresholdCheckResult::ALREADY_INACTIVE;
 
