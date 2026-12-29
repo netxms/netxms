@@ -3533,8 +3533,9 @@ uint32_t NXCORE_EXPORTABLE ModifyPhysicalPlacementFromJson(json_t *group, const 
  * Copy the fields whose keys are present in the physical placement group from staged to target.
  * Fields the group does not mention are left untouched in target, so a concurrent change made while
  * the staged copy was validated without the property lock is not overwritten.
+ * Returns true if at least one target field was changed.
  */
-void NXCORE_EXPORTABLE CommitPhysicalPlacement(json_t *group, const PhysicalPlacementRef& staged, const PhysicalPlacementRef& target);
+bool NXCORE_EXPORTABLE CommitPhysicalPlacement(json_t *group, const PhysicalPlacementRef& staged, const PhysicalPlacementRef& target);
 
 /**
  * Check that a device of given height placed at given rack unit fits inside the rack.
@@ -3580,6 +3581,7 @@ protected:
    virtual void onDataCollectionChange() override;
    virtual void collectProxyInfo(ProxyInfo *info) override;
 
+   uint32_t modifyPhysicalPlacementLocked(json_t *group, bool *changed);
    void updateRackBinding();
    void updateControllerBinding();
 
@@ -3609,10 +3611,14 @@ public:
    uint32_t getControllerId() const { return m_controllerId; }
    uint32_t getRackId() const { return m_rackId; }
    int16_t getRackHeight() const { return m_rackHeight; }
+   uuid getRackImageFront() const { return GetAttributeWithLock(m_rackImageFront, m_mutexProperties); }
+   uuid getRackImageRear() const { return GetAttributeWithLock(m_rackImageRear, m_mutexProperties); }
+   RackOrientation getRackOrientation() const { return m_rackOrientation; }
    int16_t getRackPosition() const { return m_rackPosition; }
    bool bindUnderController() { return (m_flags & CHF_BIND_UNDER_CONTROLLER) ? true : false; }
 
    void setBindUnderController(bool doBind);
+   uint32_t modifyPhysicalPlacement(json_t *group, bool *changed);
 };
 
 /**
@@ -4753,6 +4759,7 @@ protected:
    bool deleteDuplicateInterfaces();
    void executeInterfaceUpdateHook(Interface *iface);
    void updateInterfacesFromEntityMib(const Component *component);
+   uint32_t modifyPhysicalPlacementLocked(json_t *group, bool *changed);
    void updatePhysicalContainerBinding();
    DuplicateCheckResult checkForDuplicates(shared_ptr<Node> *duplicate, TCHAR *reason, size_t size);
    bool isDuplicateOf(Node *node, TCHAR *reason, size_t size);
@@ -4828,6 +4835,7 @@ public:
    void setVendor(const TCHAR *vendor) { lockProperties(); m_vendor = vendor; setModified(MODIFY_NODE_PROPERTIES); unlockProperties(); }
    void setProductName(const TCHAR *name) { lockProperties(); m_productName = name; setModified(MODIFY_NODE_PROPERTIES); unlockProperties(); }
    void setProductVersion(const TCHAR *version) { lockProperties(); m_productVersion = version; setModified(MODIFY_NODE_PROPERTIES); unlockProperties(); }
+   uint32_t modifyPhysicalPlacement(json_t *group, bool *changed);
    void setProductCode(const TCHAR *code) { lockProperties(); m_productCode = code; setModified(MODIFY_NODE_PROPERTIES); unlockProperties(); }
    void setSerialNumber(const TCHAR *serialNumber) { lockProperties(); m_serialNumber = serialNumber; setModified(MODIFY_NODE_PROPERTIES); unlockProperties(); }
 
@@ -4932,6 +4940,9 @@ public:
    uint32_t getAgentProxy() const { return m_agentProxy; }
    uint32_t getPhysicalContainerId() const { return m_physicalContainer; }
    int16_t getRackHeight() const { return m_rackHeight; }
+   uuid getRackImageFront() const { return GetAttributeWithLock(m_rackImageFront, m_mutexProperties); }
+   uuid getRackImageRear() const { return GetAttributeWithLock(m_rackImageRear, m_mutexProperties); }
+   RackOrientation getRackOrientation() const { return m_rackOrientation; }
    int16_t getRackPosition() const { return m_rackPosition; }
    bool hasFileUpdateConnection() const
    {

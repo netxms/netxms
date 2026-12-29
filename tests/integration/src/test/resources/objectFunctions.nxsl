@@ -73,6 +73,24 @@ assert(GetCustomAttribute(node, "CustomAttribute") == "test");
 DeleteCustomAttribute(node, "CustomAttribute");
 assert(GetCustomAttribute(node, "CustomAttribute") == null);
 
+//Physical placement
+assert(node.setRackHeight(3));
+assert(node.rackHeight == 3);
+assert(!node.setRackHeight(0));
+assert(!node.setRackHeight(65537));
+assert(node.rackHeight == 3);
+assert(node.setRackOrientation(RackOrientation::REAR));
+assert(node.rackOrientation == RackOrientation::REAR);
+assert(!node.setRackOrientation(3));
+assert(!node.setRackImageFront("No such image"));
+assert(node.setRackImageFront(null));
+assert(node.rackImageFront == "00000000-0000-0000-0000-000000000000");
+assert(node.setPhysicalContainer(null, 5, 2, RackOrientation::FRONT));
+assert(node.physicalContainerId == 0);
+assert(node.rackPosition == 5);
+assert(node.rackHeight == 2);
+assert(node.rackOrientation == RackOrientation::FRONT);
+
 //Find our node in all nodes
 nodeFound = false;
 for (n : GetAllNodes()) 

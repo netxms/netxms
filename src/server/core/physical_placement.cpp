@@ -183,22 +183,48 @@ uint32_t ModifyPhysicalPlacementFromJson(json_t *group, const NetObj *object, co
 }
 
 /**
- * Copy the fields whose keys are present in the physical placement group from staged to target
+ * Set field to new value. Returns true if field value was changed.
  */
-void CommitPhysicalPlacement(json_t *group, const PhysicalPlacementRef& staged, const PhysicalPlacementRef& target)
+template<typename T> static inline bool UpdateField(T *target, const T& value)
 {
+   if (*target == value)
+      return false;
+   *target = value;
+   return true;
+}
+
+/**
+ * Set UUID field to new value. Returns true if field value was changed. Separate overload is needed because
+ * uuid is implicitly converted to array, so operator == compares addresses.
+ */
+static inline bool UpdateField(uuid *target, const uuid& value)
+{
+   if (target->equals(value))
+      return false;
+   *target = value;
+   return true;
+}
+
+/**
+ * Copy the fields whose keys are present in the physical placement group from staged to target.
+ * Returns true if at least one target field was changed.
+ */
+bool CommitPhysicalPlacement(json_t *group, const PhysicalPlacementRef& staged, const PhysicalPlacementRef& target)
+{
+   bool changed = false;
    if (json_object_get(group, "containerId") != nullptr)
-      *target.containerId = *staged.containerId;
+      changed |= UpdateField(target.containerId, *staged.containerId);
    if (json_object_get(group, "position") != nullptr)
-      *target.position = *staged.position;
+      changed |= UpdateField(target.position, *staged.position);
    if (json_object_get(group, "height") != nullptr)
-      *target.height = *staged.height;
+      changed |= UpdateField(target.height, *staged.height);
    if (json_object_get(group, "orientation") != nullptr)
-      *target.orientation = *staged.orientation;
+      changed |= UpdateField(target.orientation, *staged.orientation);
    if (json_object_get(group, "imageFront") != nullptr)
-      *target.imageFront = *staged.imageFront;
+      changed |= UpdateField(target.imageFront, *staged.imageFront);
    if (json_object_get(group, "imageRear") != nullptr)
-      *target.imageRear = *staged.imageRear;
+      changed |= UpdateField(target.imageRear, *staged.imageRear);
+   return changed;
 }
 
 /**

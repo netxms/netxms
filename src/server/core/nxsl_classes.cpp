@@ -896,6 +896,41 @@ NXSL_METHOD_DEFINITION(NetObj, setGeoLocation)
 }
 
 /**
+ * Find image in image library by GUID or name. Null value and null GUID are resolved to null GUID.
+ * Returns false if there is no such image.
+ */
+static bool FindLibraryImage(NXSL_Value *reference, uuid *guid)
+{
+   if (reference->isNull() || !wcscmp(reference->getValueAsCString(), L"00000000-0000-0000-0000-000000000000"))
+   {
+      *guid = uuid::NULL_UUID;
+      return true;
+   }
+
+   bool success = false;
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT guid FROM images WHERE upper(guid)=upper(?) OR upper(name)=upper(?)");
+   if (hStmt != nullptr)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, reference->getValueAsCString(), DB_BIND_STATIC);
+      DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, reference->getValueAsCString(), DB_BIND_STATIC);
+      DB_RESULT hResult = DBSelectPrepared(hStmt);
+      if (hResult != nullptr)
+      {
+         if (DBGetNumRows(hResult) > 0)
+         {
+            *guid = DBGetFieldGUID(hResult, 0, 0);
+            success = true;
+         }
+         DBFreeResult(hResult);
+      }
+      DBFreeStatement(hStmt);
+   }
+   DBConnectionPoolReleaseConnection(hdb);
+   return success;
+}
+
+/**
  * setMapImage(image)
  */
 NXSL_METHOD_DEFINITION(NetObj, setMapImage)
@@ -909,41 +944,14 @@ NXSL_METHOD_DEFINITION(NetObj, setMapImage)
    if (!argv[0]->isString() && !argv[0]->isNull())
       return NXSL_ERR_NOT_STRING;
 
-   bool success = false;
-   if (argv[0]->isNull() || !_tcscmp(argv[0]->getValueAsCString(), _T("00000000-0000-0000-0000-000000000000")))
-   {
-      static_cast<shared_ptr<NetObj>*>(object->getData())->get()->setMapImage(uuid::NULL_UUID);
-      success = true;
-   }
-   else
-   {
-      DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-      DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT guid FROM images WHERE upper(guid)=upper(?) OR upper(name)=upper(?)"));
-      if (hStmt != nullptr)
-      {
-         DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, argv[0]->getValueAsCString(), DB_BIND_STATIC);
-         DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, argv[0]->getValueAsCString(), DB_BIND_STATIC);
-         DB_RESULT hResult = DBSelectPrepared(hStmt);
-         if (hResult != nullptr)
-         {
-            if (DBGetNumRows(hResult) > 0)
-            {
-               uuid guid = DBGetFieldGUID(hResult, 0, 0);
-               static_cast<shared_ptr<NetObj>*>(object->getData())->get()->setMapImage(guid);
-               success = true;
-            }
-            DBFreeResult(hResult);
-         }
-         DBFreeStatement(hStmt);
-      }
-      DBConnectionPoolReleaseConnection(hdb);
-   }
-
+   uuid image;
+   bool success = FindLibraryImage(argv[0], &image);
    if (success)
    {
       NetObj *netobj = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
+      netobj->setMapImage(image);
       vm->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Map image of object %s set to %s by script",
-         netobj->getName(), netobj->getMapImage().toString().cstr());
+         netobj->getName(), image.toString().cstr());
    }
    *result = vm->createValue(success);
    return NXSL_ERR_SUCCESS;
@@ -3880,6 +3888,169 @@ NXSL_METHOD_DEFINITION(Node, wakeUp)
 }
 
 /**
+ * Modify physical placement of node or chassis. Takes ownership of property group document.
+ */
+static int ModifyPhysicalPlacement(NXSL_Object *object, json_t *group, NXSL_Value **result, const wchar_t *methodName)
+{
+   NetObj *netobj = static_cast<shared_ptr<NetObj>*>(object->getData())->get();
+   bool changed;
+   uint32_t rcc = (netobj->getObjectClass() == OBJECT_NODE) ?
+      static_cast<Node*>(netobj)->modifyPhysicalPlacement(group, &changed) :
+      static_cast<Chassis*>(netobj)->modifyPhysicalPlacement(group, &changed);
+   json_decref(group);
+   if (changed)
+      object->vm()->writeAuditLog(AUDIT_OBJECTS, true, netobj->getId(), L"Object %s modified by script (%s::%s called)",
+         netobj->getName(), netobj->getObjectClassName(), methodName);
+   *result = object->vm()->createValue(rcc == RCC_SUCCESS);
+   return NXSL_ERR_SUCCESS;
+}
+
+/**
+ * Generic implementation for methods changing rack image
+ */
+static int SetRackImage(NXSL_Object *object, NXSL_Value *image, NXSL_Value **result, const char *key, const wchar_t *methodName)
+{
+   NXSL_VM *vm = object->vm();
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, static_cast<shared_ptr<NetObj>*>(object->getData())->get()))
+   {
+      *result = vm->createValue(false);
+      return NXSL_ERR_SUCCESS;
+   }
+
+   if (!image->isString() && !image->isNull())
+      return NXSL_ERR_NOT_STRING;
+
+   uuid guid;
+   if (!FindLibraryImage(image, &guid))
+   {
+      *result = vm->createValue(false);
+      return NXSL_ERR_SUCCESS;
+   }
+
+   json_t *group = json_object();
+   json_object_set_new(group, key, guid.toJson());
+   return ModifyPhysicalPlacement(object, group, result, methodName);
+}
+
+/**
+ * Add integer property to physical placement property group. Returns false if value is out of range. Upper
+ * limit is checked here because placement properties are stored as 16 bit integers and core code truncates them.
+ */
+static bool AddPlacementProperty(json_t *group, const char *key, NXSL_Value *value, int64_t minValue)
+{
+   int64_t v = value->getValueAsInt64();
+   if ((v < minValue) || (v > INT16_MAX))
+      return false;
+   json_object_set_new(group, key, json_integer(v));
+   return true;
+}
+
+/**
+ * setPhysicalContainer(container, [position], [height], [orientation]) method (class Node and Chassis)
+ */
+NXSL_METHOD_DEFINITION(PhysicalPlacement, setPhysicalContainer)
+{
+   if ((argc < 1) || (argc > 4))
+      return NXSL_ERR_INVALID_ARGUMENT_COUNT;
+
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, static_cast<shared_ptr<NetObj>*>(object->getData())->get()))
+   {
+      *result = vm->createValue(false);
+      return NXSL_ERR_SUCCESS;
+   }
+
+   uint32_t containerId = 0;
+   if (!argv[0]->isNull())
+   {
+      if (!argv[0]->isObject())
+         return NXSL_ERR_NOT_OBJECT;
+
+      NXSL_Object *container = argv[0]->getValueAsObject();
+      if (!container->getClass()->instanceOf(g_nxslRackClass.getName()) && !container->getClass()->instanceOf(g_nxslChassisClass.getName()))
+         return NXSL_ERR_BAD_CLASS;
+      containerId = static_cast<shared_ptr<NetObj>*>(container->getData())->get()->getId();
+   }
+
+   for(int i = 1; i < argc; i++)
+      if (!argv[i]->isInteger() && !argv[i]->isNull())
+         return NXSL_ERR_NOT_INTEGER;
+
+   json_t *group = json_object();
+   json_object_set_new(group, "containerId", json_integer(containerId));
+
+   static const struct { const char *key; int64_t minValue; } properties[] = { { "position", 1 }, { "height", 1 }, { "orientation", FILL } };
+   for(int i = 1; i < argc; i++)
+   {
+      if (argv[i]->isNull())
+         continue;
+      if (!AddPlacementProperty(group, properties[i - 1].key, argv[i], properties[i - 1].minValue))
+      {
+         json_decref(group);
+         *result = vm->createValue(false);
+         return NXSL_ERR_SUCCESS;
+      }
+   }
+   return ModifyPhysicalPlacement(object, group, result, L"setPhysicalContainer");
+}
+
+/**
+ * Generic implementation for methods changing single integer placement property
+ */
+static int SetPlacementProperty(NXSL_Object *object, NXSL_Value *value, NXSL_Value **result, const char *key, int64_t minValue, const wchar_t *methodName)
+{
+   NXSL_VM *vm = object->vm();
+   if (!vm->validateAccess(NXSL_AC_OBJECT, OBJECT_ACCESS_MODIFY, static_cast<shared_ptr<NetObj>*>(object->getData())->get()))
+   {
+      *result = vm->createValue(false);
+      return NXSL_ERR_SUCCESS;
+   }
+
+   if (!value->isInteger())
+      return NXSL_ERR_NOT_INTEGER;
+
+   json_t *group = json_object();
+   if (!AddPlacementProperty(group, key, value, minValue))
+   {
+      json_decref(group);
+      *result = vm->createValue(false);
+      return NXSL_ERR_SUCCESS;
+   }
+   return ModifyPhysicalPlacement(object, group, result, methodName);
+}
+
+/**
+ * setRackHeight(height) method (class Node and Chassis)
+ */
+NXSL_METHOD_DEFINITION(PhysicalPlacement, setRackHeight)
+{
+   return SetPlacementProperty(object, argv[0], result, "height", 1, L"setRackHeight");
+}
+
+/**
+ * setRackImageFront(image) method (class Node and Chassis)
+ */
+NXSL_METHOD_DEFINITION(PhysicalPlacement, setRackImageFront)
+{
+   return SetRackImage(object, argv[0], result, "imageFront", L"setRackImageFront");
+}
+
+/**
+ * setRackImageRear(image) method (class Node and Chassis)
+ */
+NXSL_METHOD_DEFINITION(PhysicalPlacement, setRackImageRear)
+{
+   return SetRackImage(object, argv[0], result, "imageRear", L"setRackImageRear");
+}
+
+/**
+ * setRackOrientation(orientation) method (class Node and Chassis)
+ */
+NXSL_METHOD_DEFINITION(PhysicalPlacement, setRackOrientation)
+{
+   return SetPlacementProperty(object, argv[0], result, "orientation", FILL, L"setRackOrientation");
+}
+
+/**
  * NXSL class Node: constructor
  */
 NXSL_NodeClass::NXSL_NodeClass() : NXSL_DCTargetClass()
@@ -3933,10 +4104,15 @@ NXSL_NodeClass::NXSL_NodeClass() : NXSL_DCTargetClass()
    NXSL_REGISTER_METHOD(Node, readWebServiceParameter, 1);
    NXSL_REGISTER_METHOD(Node, setExpectedCapabilities, 1);
    NXSL_REGISTER_METHOD(Node, setIfXTableUsageMode, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setPhysicalContainer, -1);
    NXSL_REGISTER_METHOD(Node, setPollCountForStatusChange, 1);
    NXSL_REGISTER_METHOD(Node, setProductCode, 1);
    NXSL_REGISTER_METHOD(Node, setProductName, 1);
    NXSL_REGISTER_METHOD(Node, setProductVersion, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackHeight, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackImageFront, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackImageRear, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackOrientation, 1);
    NXSL_REGISTER_METHOD(Node, setSNMPCommunity, 1);
    NXSL_REGISTER_METHOD(Node, setSNMPTrapCommunity, 1);
    NXSL_REGISTER_METHOD(Node, setSNMPTrapUSMCredentials, 5);
@@ -4563,6 +4739,20 @@ NXSL_Value *NXSL_NodeClass::getAttr(NXSL_Object *object, const NXSL_Identifier& 
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackHeight"))
    {
       value = vm->createValue(node->getRackHeight());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackImageFront"))
+   {
+      TCHAR buffer[64];
+      value = vm->createValue(node->getRackImageFront().toString(buffer));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackImageRear"))
+   {
+      TCHAR buffer[64];
+      value = vm->createValue(node->getRackImageRear().toString(buffer));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackOrientation"))
+   {
+      value = vm->createValue(static_cast<int32_t>(node->getRackOrientation()));
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackPosition"))
    {
@@ -5897,6 +6087,12 @@ NXSL_Value *NXSL_MobileDeviceClass::getAttr(NXSL_Object *object, const NXSL_Iden
 NXSL_ChassisClass::NXSL_ChassisClass() : NXSL_DCTargetClass()
 {
    setName(_T("Chassis"));
+
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setPhysicalContainer, -1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackHeight, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackImageFront, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackImageRear, 1);
+   NXSL_REGISTER_METHOD(PhysicalPlacement, setRackOrientation, 1);
 }
 
 /**
@@ -5949,6 +6145,20 @@ NXSL_Value *NXSL_ChassisClass::getAttr(NXSL_Object *object, const NXSL_Identifie
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackHeight"))
    {
       value = vm->createValue(chassis->getRackHeight());
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackImageFront"))
+   {
+      TCHAR buffer[64];
+      value = vm->createValue(chassis->getRackImageFront().toString(buffer));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackImageRear"))
+   {
+      TCHAR buffer[64];
+      value = vm->createValue(chassis->getRackImageRear().toString(buffer));
+   }
+   else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackOrientation"))
+   {
+      value = vm->createValue(static_cast<int32_t>(chassis->getRackOrientation()));
    }
    else if (NXSL_COMPARE_ATTRIBUTE_NAME("rackPosition"))
    {

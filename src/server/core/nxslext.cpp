@@ -3093,6 +3093,14 @@ NXSL_Value *NXSL_ServerEnv::getConstantValue(const NXSL_Identifier& name, NXSL_V
       NXSL_ENV_CONSTANT("NodeCapability::WindowsPDH", NC_HAS_WINPDH);
    }
 
+   if (name.value[0] == 'R')
+   {
+      // Orientation of object in rack
+      NXSL_ENV_CONSTANT("RackOrientation::FILL", static_cast<int32_t>(FILL));
+      NXSL_ENV_CONSTANT("RackOrientation::FRONT", static_cast<int32_t>(FRONT));
+      NXSL_ENV_CONSTANT("RackOrientation::REAR", static_cast<int32_t>(REAR));
+   }
+
    if (name.value[0] == 'S')
    {
       // Sensor device classes

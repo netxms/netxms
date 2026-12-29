@@ -442,6 +442,49 @@ static void TestValidateChassisPlacement()
 }
 
 /**
+ * Commit must touch only fields mentioned in the document and report if anything was changed
+ */
+static void TestCommitPlacement()
+{
+   StartTest(_T("Physical placement commit"));
+
+   TestPlacement target;
+   target.containerId = 326;
+   target.position = 36;
+   target.height = 2;
+   target.orientation = REAR;
+   target.imageFront = uuid::parseA("fd21a79f-e8d4-4c28-bf07-81b5fce4a26a");
+
+   TestPlacement staged;
+   staged.containerId = 400;
+   staged.position = 10;
+   staged.height = 4;
+   staged.orientation = FRONT;
+
+   json_t *group = ParseJson("{\"height\":4}");
+   AssertTrue(CommitPhysicalPlacement(group, staged.ref, target.ref));
+   AssertEquals(target.height, static_cast<int16_t>(4));
+   AssertEquals(target.containerId, static_cast<uint32_t>(326));
+   AssertEquals(target.position, static_cast<int16_t>(36));
+   AssertTrue(target.orientation == REAR);
+   AssertFalse(target.imageFront.isNull());
+   AssertFalse(CommitPhysicalPlacement(group, staged.ref, target.ref));
+   json_decref(group);
+
+   group = ParseJson("{\"imageFront\":null,\"imageRear\":null}");
+   AssertTrue(CommitPhysicalPlacement(group, staged.ref, target.ref));
+   AssertTrue(target.imageFront.isNull());
+   AssertFalse(CommitPhysicalPlacement(group, staged.ref, target.ref));
+   json_decref(group);
+
+   group = ParseJson("{}");
+   AssertFalse(CommitPhysicalPlacement(group, staged.ref, target.ref));
+   json_decref(group);
+
+   EndTest();
+}
+
+/**
  * Physical placement tests
  */
 void TestPhysicalPlacement()
@@ -454,6 +497,7 @@ void TestPhysicalPlacement()
    TestModifyStoredZeroHeight();
    TestModifyUnknownContainer();
    TestModifyImages();
+   TestCommitPlacement();
    TestChassisPlacementToXml();
    TestValidateChassisPlacement();
 }

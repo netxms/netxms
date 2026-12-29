@@ -222,6 +222,53 @@ uint32_t Chassis::modifyFromMessageInternal(const NXCPMessage& msg, ClientSessio
 }
 
 /**
+ * Modify physical placement from JSON property group. Must be called with property lock held; the lock
+ * is released while new values are validated (see ModifyPhysicalPlacementFromJson).
+ */
+uint32_t Chassis::modifyPhysicalPlacementLocked(json_t *group, bool *changed)
+{
+   *changed = false;
+
+   uint32_t containerId = m_rackId;
+   int16_t position = m_rackPosition;
+   int16_t height = m_rackHeight;
+   RackOrientation orientation = m_rackOrientation;
+   uuid imageFront = m_rackImageFront;
+   uuid imageRear = m_rackImageRear;
+   PhysicalPlacementRef staged = { &containerId, &position, &height, &orientation, &imageFront, &imageRear };
+   unlockProperties();
+   // A chassis can only be placed in a rack, never inside another chassis
+   uint32_t rcc = ModifyPhysicalPlacementFromJson(group, this, staged, false);
+   lockProperties();
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   PhysicalPlacementRef target = { &m_rackId, &m_rackPosition, &m_rackHeight, &m_rackOrientation, &m_rackImageFront, &m_rackImageRear };
+   *changed = CommitPhysicalPlacement(group, staged, target);
+
+   // Rebind is scheduled at the point the id is committed: NetObj::modifyFromJSON marks the object
+   // as modified regardless of the result, so a committed id reaches the database even when a later
+   // property is rejected, and a deferred rebind would be skipped
+   if (json_object_get(group, "containerId") != nullptr)
+      ThreadPoolExecuteSerialized(g_mainThreadPool, PHYSICAL_BINDING_TASK_KEY, this, &Chassis::updateRackBinding);
+   return RCC_SUCCESS;
+}
+
+/**
+ * Modify physical placement from JSON property group. Object is marked as modified only if new values
+ * are accepted and at least one of them differs from the current one.
+ */
+uint32_t Chassis::modifyPhysicalPlacement(json_t *group, bool *changed)
+{
+   lockProperties();
+   uint32_t rcc = modifyPhysicalPlacementLocked(group, changed);
+   if (*changed)
+      setModified(MODIFY_OTHER);
+   unlockProperties();
+   return rcc;
+}
+
+/**
  * Modify object from JSON document
  */
 uint32_t Chassis::modifyFromJSONInternal(json_t *json, GenericClientSession *session)
@@ -257,28 +304,10 @@ uint32_t Chassis::modifyFromJSONInternal(json_t *json, GenericClientSession *ses
    json_t *physicalPlacement = json_object_get(json, "physicalPlacement");
    if (physicalPlacement != nullptr)
    {
-      // Stage into locals and drop property lock for the call (see ModifyPhysicalPlacementFromJson)
-      uint32_t rackId = m_rackId;
-      int16_t position = m_rackPosition;
-      int16_t height = m_rackHeight;
-      RackOrientation orientation = m_rackOrientation;
-      uuid imageFront = m_rackImageFront;
-      uuid imageRear = m_rackImageRear;
-      PhysicalPlacementRef placementRef = { &rackId, &position, &height, &orientation, &imageFront, &imageRear };
-      unlockProperties();
-      // A chassis can only be placed in a rack, never inside another chassis
-      uint32_t rcc = ModifyPhysicalPlacementFromJson(physicalPlacement, this, placementRef, false);
-      lockProperties();
+      bool changed;
+      uint32_t rcc = modifyPhysicalPlacementLocked(physicalPlacement, &changed);
       if (rcc != RCC_SUCCESS)
          return rcc;
-      PhysicalPlacementRef target = { &m_rackId, &m_rackPosition, &m_rackHeight, &m_rackOrientation, &m_rackImageFront, &m_rackImageRear };
-      CommitPhysicalPlacement(physicalPlacement, placementRef, target);
-
-      // Rebinds are scheduled at the point the id is committed, not after the result code:
-      // the caller marks the object as modified regardless of the result, so a committed id reaches
-      // the database even when a later property is rejected, and a deferred rebind would be skipped
-      if (json_object_get(physicalPlacement, "containerId") != nullptr)
-         ThreadPoolExecuteSerialized(g_mainThreadPool, PHYSICAL_BINDING_TASK_KEY, this, &Chassis::updateRackBinding);
    }
 
    if (json_object_get(json, "controllerId") != nullptr)

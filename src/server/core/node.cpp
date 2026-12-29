@@ -13162,6 +13162,54 @@ uint32_t Node::modifyJsonProtocolGroups(json_t *json)
 }
 
 /**
+ * Modify physical placement from JSON property group. Must be called with property lock held; the lock
+ * is released while new values are validated (see ModifyPhysicalPlacementFromJson).
+ */
+uint32_t Node::modifyPhysicalPlacementLocked(json_t *group, bool *changed)
+{
+   *changed = false;
+
+   uint32_t containerId = m_physicalContainer;
+   int16_t position = m_rackPosition;
+   int16_t height = m_rackHeight;
+   RackOrientation orientation = m_rackOrientation;
+   uuid imageFront = m_rackImageFront;
+   uuid imageRear = m_rackImageRear;
+   PhysicalPlacementRef staged = { &containerId, &position, &height, &orientation, &imageFront, &imageRear };
+   unlockProperties();
+   uint32_t rcc = ModifyPhysicalPlacementFromJson(group, this, staged, true);
+   lockProperties();
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+
+   PhysicalPlacementRef target = { &m_physicalContainer, &m_rackPosition, &m_rackHeight, &m_rackOrientation, &m_rackImageFront, &m_rackImageRear };
+   *changed = CommitPhysicalPlacement(group, staged, target);
+
+   // Relink at the point the container id is committed, exactly as modifyFromMessageInternal
+   // does. NetObj::modifyFromJSON marks the object as modified regardless of the result code, so the
+   // new container id reaches the database even when a later property of the same document is
+   // rejected; a rebind deferred until after that result code would then be skipped, leaving
+   // the node naming a container it is not a child of.
+   if (json_object_get(group, "containerId") != nullptr)
+      ThreadPoolExecuteSerialized(g_mainThreadPool, PHYSICAL_BINDING_TASK_KEY, this, &Node::updatePhysicalContainerBinding);
+   return RCC_SUCCESS;
+}
+
+/**
+ * Modify physical placement from JSON property group. Object is marked as modified only if new values
+ * are accepted and at least one of them differs from the current one.
+ */
+uint32_t Node::modifyPhysicalPlacement(json_t *group, bool *changed)
+{
+   lockProperties();
+   uint32_t rcc = modifyPhysicalPlacementLocked(group, changed);
+   if (*changed)
+      setModified(MODIFY_NODE_PROPERTIES);
+   unlockProperties();
+   return rcc;
+}
+
+/**
  * Modify node from JSON document (WebAPI path). Handles primary host name, per-protocol
  * property groups ("polling", "snmp", "agent", "ssh", "vnc", "modbus", "bacnet", "etherNetIp", "netconf",
  * "icmp"), physical placement, and node level scalars; all other fields are delegated to the
@@ -13319,29 +13367,10 @@ uint32_t Node::modifyFromJSONInternal(json_t *json, GenericClientSession *sessio
          }
       }
 
-      // Stage into locals and drop property lock for the call (see ModifyPhysicalPlacementFromJson)
-      uint32_t containerId = m_physicalContainer;
-      int16_t position = m_rackPosition;
-      int16_t height = m_rackHeight;
-      RackOrientation orientation = m_rackOrientation;
-      uuid imageFront = m_rackImageFront;
-      uuid imageRear = m_rackImageRear;
-      PhysicalPlacementRef placementRef = { &containerId, &position, &height, &orientation, &imageFront, &imageRear };
-      unlockProperties();
-      uint32_t rcc = ModifyPhysicalPlacementFromJson(physicalPlacement, this, placementRef, true);
-      lockProperties();
+      bool changed;
+      uint32_t rcc = modifyPhysicalPlacementLocked(physicalPlacement, &changed);
       if (rcc != RCC_SUCCESS)
          return rcc;
-      PhysicalPlacementRef target = { &m_physicalContainer, &m_rackPosition, &m_rackHeight, &m_rackOrientation, &m_rackImageFront, &m_rackImageRear };
-      CommitPhysicalPlacement(physicalPlacement, placementRef, target);
-
-      // Relink at the point the container id is committed, exactly as modifyFromMessageInternal
-      // does. The caller marks the object as modified regardless of the result code, so the new
-      // container id reaches the database even when a later property of the same document is
-      // rejected; a rebind deferred until after that result code would then be skipped, leaving
-      // the node naming a container it is not a child of.
-      if (json_object_get(physicalPlacement, "containerId") != nullptr)
-         ThreadPoolExecuteSerialized(g_mainThreadPool, PHYSICAL_BINDING_TASK_KEY, this, &Node::updatePhysicalContainerBinding);
 
       if (chassisPlacement != nullptr)
       {
