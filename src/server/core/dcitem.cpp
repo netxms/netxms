@@ -1707,6 +1707,13 @@ void DCItem::processNewError(DataCollectionError error, Timestamp timestamp)
    m_errorCount++;
    m_lastCollectionError = static_cast<BYTE>(error);
 
+   // Do not check thresholds while threshold processing is suspended
+   if ((m_thresholdDisableEndTime != 0) && ((m_thresholdDisableEndTime < 0) || (m_thresholdDisableEndTime >= timestamp.asTime())))
+   {
+      unlock();
+      return;
+   }
+
    bool hasActiveThresholds = false;
    bool thresholdDeactivated = false;
 	for(int i = 0; i < getThresholdCount(); i++)

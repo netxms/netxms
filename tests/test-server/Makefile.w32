@@ -9,6 +9,6 @@ SOURCES = alarm_dbwriter.cpp ap_duplicates.cpp authtokens.cpp bizsvc_check.cpp c
 TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include -I$(MICROHTTPD_ROOT)/include
 TOOL_LIBS = -lnxcore -lnxsrv -lnxsnmp -lnxsl -lnxdb -lnxagent -lnetxms -lnxjansson $(MICROHTTPD_LIBS)
 
-SOURCES += file_delivery_policy.cpp
+SOURCES += file_delivery_policy.cpp threshold_suspension.cpp
 
 include $(TOPDIR)/build/tool-common.mk

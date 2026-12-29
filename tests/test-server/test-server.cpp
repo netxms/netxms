@@ -88,6 +88,7 @@ void TestSampleAttributes();
 void TestSshKeys();
 void TestBusinessServiceCheckFailureReason();
 void TestSubnetBinding();
+void TestThresholdSuspension();
 void TestUserGroups();
 
 /**
@@ -507,6 +508,7 @@ int main(int argc, char *argv[])
    TestSshKeys();
    TestBusinessServiceCheckFailureReason();
    TestSubnetBinding();
+   TestThresholdSuspension();
    TestTunnelSetup();
    TestUserGroups();
    TestKpiEngineShutdown();
