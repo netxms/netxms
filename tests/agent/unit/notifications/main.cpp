@@ -13,7 +13,7 @@
 NETXMS_EXECUTABLE_HEADER(test-unit-notifications)
 
 void RegisterSessionForNotifications(const shared_ptr<CommSession>& session);
-void FlushPendingNotifications(uint64_t serverId);
+void FlushPendingNotifications(uint64_t serverId, uint32_t sessionId);
 void StartNotificationProcessor();
 void StopNotificationProcessor();
 void QueueNotificationMessage(NXCPMessage *msg);
@@ -57,6 +57,7 @@ CommSession::CommSession(const shared_ptr<AbstractCommChannel>& channel, const I
    m_serverId = TEST_SERVER_ID;
    m_acceptTraps = true;
    m_serverAcksTraps = true;
+   m_disconnected = false;
    m_debugTag[0] = 0;
 }
 
@@ -107,7 +108,7 @@ static shared_ptr<CommSession> ConnectServer()
  */
 static void DisconnectServer(const shared_ptr<CommSession>& session)
 {
-   FlushPendingNotifications(session->getServerId());
+   FlushPendingNotifications(session->getServerId(), session->getId());
    g_sessionLock.lock();
    g_sessions.remove(g_sessions.indexOf(session.get()));
    g_sessionLock.unlock();

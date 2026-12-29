@@ -44,7 +44,6 @@ AgentConnectionEx::AgentConnectionEx(uint32_t nodeId, const InetAddress& ipAddr,
    m_proxyNodeId = 0;
    m_tcpProxyCallback = nullptr;
    m_trapAckScheduled = false;
-   m_lastSentTrapAckId = 0;
 
    // Set DB writer queue threshold to 3/4 of max db writer queue size, or 250000 if queue size is not limited
    m_dbWriterQueueThreshold = ConfigReadInt64(_T("DBWriter.MaxQueueSize"), 0) * 3 / 4;
@@ -62,7 +61,6 @@ AgentConnectionEx::AgentConnectionEx(uint32_t nodeId, const shared_ptr<AgentTunn
    m_proxyNodeId = 0;
    m_tcpProxyCallback = nullptr;
    m_trapAckScheduled = false;
-   m_lastSentTrapAckId = 0;
 
    // Set DB writer queue threshold to 3/4 of max db writer queue size, or 250000 if queue size is not limited
    m_dbWriterQueueThreshold = ConfigReadInt64(_T("DBWriter.MaxQueueSize"), 0) * 3 / 4;
@@ -195,7 +193,7 @@ void AgentConnectionEx::onTrap(NXCPMessage *pMsg)
 
 		   // Acknowledge processed trap so agent can release it from its retransmission buffer.
 		   // Cumulative acknowledgement is coalesced on a timer and reports node's high water mark trap ID.
-		   if (isTrapAckSupported() && (trapId != 0))
+		   if (trapId != 0)
 		      scheduleTrapAcknowledgement();
       }
       else
@@ -230,7 +228,8 @@ void AgentConnectionEx::scheduleTrapAcknowledgement()
 
 /**
  * Send cumulative trap acknowledgement to agent. Acknowledged trap ID is the node's
- * high water mark, so agent can release all traps with lower or equal ID.
+ * high water mark, so agent can release all traps with lower or equal ID. It is sent even if high
+ * water mark was not changed, because agent repeats trap when previous acknowledgement was lost.
  */
 void AgentConnectionEx::sendTrapAcknowledgement()
 {
@@ -238,21 +237,18 @@ void AgentConnectionEx::sendTrapAcknowledgement()
    m_trapAckScheduled = false;
    m_trapAckLock.unlock();
 
+   if (!isTrapAckSupported())
+      return;
+
    shared_ptr<Node> node = static_pointer_cast<Node>(FindObjectById(m_nodeId, OBJECT_NODE));
    if (node == nullptr)
       return;
 
    uint64_t highWaterMark = node->getLastAgentTrapId();
-   if (highWaterMark == m_lastSentTrapAckId)
-      return;  // Nothing new to acknowledge
-
    NXCPMessage msg(CMD_TRAP_ACK, 0, getProtocolVersion());
    msg.setField(VID_TRAP_ID, highWaterMark);
    if (sendMessage(&msg))
-   {
-      m_lastSentTrapAckId = highWaterMark;
       debugPrintf(6, _T("AgentConnectionEx::sendTrapAcknowledgement(): acknowledged traps up to ID ") UINT64_FMT, highWaterMark);
-   }
 }
 
 /**
