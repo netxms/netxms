@@ -444,12 +444,16 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session)
    time_t now = time(nullptr);
    UpdateServerRegistration(session->getServerId(), now);
 
+   bool hasLocalDatabase = (GetLocalDatabaseHandle() != nullptr);
+
    s_serverSyncStatusLock.lock();
    int i;
    for(i = 0; i < s_serverSyncStatus.size(); i++)
       if (s_serverSyncStatus.get(i)->serverId == session->getServerId())
       {
-         s_serverSyncStatus.get(i)->status = SyncStatus::SYNCHRONIZING;
+         // Without local database there is nothing to synchronize, so server stays online
+         if (hasLocalDatabase)
+            s_serverSyncStatus.get(i)->status = SyncStatus::SYNCHRONIZING;
          break;
       }
    if (i == s_serverSyncStatus.size()) // New server
@@ -461,12 +465,16 @@ void RegisterSessionForNotifications(const shared_ptr<CommSession>& session)
       s->status = SyncStatus::ONLINE;
       s_serverSyncStatus.add(s);
    }
-   else
+   else if (hasLocalDatabase)
    {
       nxlog_debug_tag(DEBUG_TAG, 4, _T("RegisterSessionForNotifications: starting background sync for server ") UINT64X_FMT(_T("016")), session->getServerId());
       TCHAR key[64];
       _sntprintf(key, 64, _T("NSync-") UINT64X_FMT(_T("016")), session->getServerId());
       ThreadPoolExecuteSerialized(g_commThreadPool, key, NotificationSync, session);
+   }
+   else
+   {
+      nxlog_debug_tag(DEBUG_TAG, 4, _T("RegisterSessionForNotifications: synchronization for server ") UINT64X_FMT(_T("016")) _T(" is not needed because local database is not available"), session->getServerId());
    }
    s_serverSyncStatusLock.unlock();
 }

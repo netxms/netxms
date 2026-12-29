@@ -116,6 +116,12 @@ if [ -x $BINDIR/test-unit-fbdev ]; then
 	$BINDIR/test-unit-fbdev || exit 1
 fi
 
+if [ -x $BINDIR/test-unit-notifications ]; then
+	echo ""
+	echo "********** test-unit-notifications **********"
+	$BINDIR/test-unit-notifications || exit 1
+fi
+
 if [ -x $BINDIR/test-unit-prometheus ]; then
 	echo ""
 	echo "********** test-unit-prometheus **********"
