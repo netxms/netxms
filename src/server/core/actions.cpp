@@ -479,7 +479,7 @@ static void RunCommand(ServerActionExecutionContext *context)
    const TCHAR *command;
    if (ConfigReadBoolean(_T("Server.EscapeLocalCommands"), false))
    {
-      StringBuffer s(context->data);
+      s = std::move(context->data);
 #ifdef _WIN32
       s.replace(_T("\t"), _T("\\t"));
       s.replace(_T("\n"), _T("\\n"));
