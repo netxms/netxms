@@ -1305,7 +1305,7 @@ bool DCItem::updateFromMessage(const NXCPMessage& msg, uint32_t *numMaps, uint32
  * that are not aware of sample attributes. Sample replaces stored sample with same timestamp, and it is
  * already in the database when this method returns (it is not passed through writer queue).
  *
- * @return true if sample was accepted
+ * @return true if sample was accepted, false if it was rejected or cannot be written to the database
  */
 bool DCItem::processNewValue(Timestamp timestamp, double value, const SampleAttributes& attributes)
 {
@@ -1362,7 +1362,8 @@ bool DCItem::processNewValue(Timestamp timestamp, double value, const SampleAttr
  * If allowPastDataPoints is false, data points with timestamp older than last stored one
  * will be rejected. Sample attributes (can be nullptr) are written only if value itself
  * is written into database; sample with attributes replaces stored sample with same timestamp
- * and is written on calling thread.
+ * and is written on calling thread. If that write fails, the sample is not accepted: value cache and last value
+ * are not updated, and the value is not checked against thresholds.
  *
  * @return DCE_SUCCESS on success or reason code on failure
  */
@@ -1410,6 +1411,40 @@ DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *
       }
    }
 
+   // Check if this is the N-th sample that should be saved
+   bool shouldSave = true;
+   if (m_sampleSaveInterval > 1)
+   {
+      m_sampleSaveCounter++;
+      if (m_sampleSaveCounter < m_sampleSaveInterval)
+         shouldSave = false;
+      else
+         m_sampleSaveCounter = 0;
+   }
+
+   // Then check if user wants to collect all values or only changed values
+   if (shouldSave && isStoreChangesOnly())
+      shouldSave = m_cacheLoaded && (m_cacheSize > 0) && (wcscmp(pValue->getString(), m_ppValueCache[0]->getString()) != 0);
+
+   bool storedInDb = false;
+   if (shouldSave && (attributes != nullptr) && (m_retentionType != DC_RETENTION_NONE))
+   {
+      // Sample with attributes replaces stored sample with same timestamp. It is written with this DCI
+      // unlocked and without writer queue, so that repeated writes for same timestamp cannot be reordered.
+      // It is written before any change to the state of this DCI, so that failed write leaves no trace of the sample.
+      DCObjectStorageClass storageClass = getStorageClass();
+      unlock();
+      if (!ReplaceIDataRecord(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), storageClass, attributes))
+      {
+         nxlog_debug_tag(DEBUG_TAG_DC_COLLECTOR, 4, L"DCItem::processNewValue(%s [%u]): cannot write sample with timestamp " INT64_FMT L" to database",
+            m_name.cstr(), m_id, timestamp.asMilliseconds());
+         delete pValue;
+         return DCE_COLLECTION_ERROR;
+      }
+      lock();
+      storedInDb = true;
+   }
+
    m_errorCount = 0;
    m_lastCollectionError = DCE_SUCCESS;
 
@@ -1430,34 +1465,12 @@ DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *
          (m_cacheLoaded && (m_cacheSize > 0)) ? m_ppValueCache[m_cacheSize - 1]->getTimeStamp() : Timestamp::fromMilliseconds(0), m_anomalyDetected);
    }
 
-	// Check if this is the N-th sample that should be saved
-   bool shouldSave = true;
-   if (m_sampleSaveInterval > 1)
+   if (shouldSave)
    {
-      m_sampleSaveCounter++;
-      if (m_sampleSaveCounter < m_sampleSaveInterval)
-         shouldSave = false;
-      else
-         m_sampleSaveCounter = 0;
-   }
-
-   // Then check if user wants to collect all values or only changed values
-   bool storedInDb = false;
-   if (shouldSave && (!isStoreChangesOnly() || (m_cacheLoaded && (m_cacheSize > 0) && wcscmp(pValue->getString(), m_ppValueCache[0]->getString()))))
-   {
-      // Save transformed value to database
+      // Save transformed value to database (sample with attributes is already there)
       if (m_retentionType != DC_RETENTION_NONE)
       {
-         if (attributes != nullptr)
-         {
-            // Sample with attributes replaces stored sample with same timestamp. It is written with this DCI
-            // unlocked and without writer queue, so that repeated writes for same timestamp cannot be reordered.
-            DCObjectStorageClass storageClass = getStorageClass();
-            unlock();
-            storedInDb = ReplaceIDataRecord(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), storageClass, attributes);
-            lock();
-         }
-         else
+         if (attributes == nullptr)
          {
             QueueIDataInsert(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), getStorageClass());
             storedInDb = true;

@@ -75,6 +75,17 @@ static int GetAttributeRecordCount(uint32_t dciId)
 }
 
 /**
+ * Execute SQL query that should succeed
+ */
+static void ExecuteQuery(const wchar_t *query)
+{
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   bool success = DBQuery(hdb, query);
+   DBConnectionPoolReleaseConnection(hdb);
+   AssertTrue(success);
+}
+
+/**
  * Test sample attributes
  */
 void TestSampleAttributes()
@@ -223,6 +234,40 @@ void TestSampleAttributes()
    ReadSamples(*deltaItem, t1, t2, 2, samples);
    AssertTrue(samples[0].value == 130.0);
    AssertTrue(samples[1].value == 100.0);
+   EndTest();
+
+   StartTest(L"Sample attributes - database write failure");
+   shared_ptr<DCItem> failItem = CreateItem(owner, L"Test.ComputedWriteFailure", DS_COMPUTED);
+   AssertTrue(failItem->processNewValue(t1, 100.0, estimated));
+   AssertTrue(failItem->getLastValueTimestamp() == t1);
+   String lastValue = failItem->getLastValue();
+   AssertFalse(lastValue.isEmpty());
+
+   // Without attribute table every direct write of a sample fails
+   ExecuteQuery(L"ALTER TABLE dci_sample_attributes RENAME TO dci_sample_attributes_hidden");
+   bool newAccepted = failItem->processNewValue(t2, 200.0, estimated);
+   bool replacementAccepted = failItem->processNewValue(t1, 300.0, estimated);
+   bool missingAccepted = failItem->processNewValue(t2, 0, missing);
+   ExecuteQuery(L"ALTER TABLE dci_sample_attributes_hidden RENAME TO dci_sample_attributes");
+
+   AssertFalse(newAccepted);
+   AssertFalse(replacementAccepted);
+   AssertFalse(missingAccepted);
+   AssertTrue(failItem->getLastCollectionError() == DCE_COLLECTION_ERROR);
+   AssertTrue(failItem->getLastValueTimestamp() == t1);
+   AssertTrue(wcscmp(failItem->getLastValue(), lastValue) == 0);
+   AssertTrue(ReadAttributedSamples(*failItem, t1, t4, samples));
+   AssertEquals(static_cast<int>(samples.size()), 1);
+   AssertTrue(samples[0].timestamp == t1);
+   AssertTrue(samples[0].value == 100.0);
+
+   // Same sample is accepted when database is writable again
+   AssertTrue(failItem->processNewValue(t2, 200.0, estimated));
+   AssertTrue(failItem->getLastCollectionError() == DCE_SUCCESS);
+   AssertTrue(failItem->getLastValueTimestamp() == t2);
+   AssertTrue(ReadAttributedSamples(*failItem, t1, t4, samples));
+   AssertEquals(static_cast<int>(samples.size()), 2);
+   AssertTrue(samples[0].value == 200.0);
    EndTest();
 
    owner->deleteObject();
