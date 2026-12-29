@@ -21,6 +21,7 @@ EXTRA_DIST = \
 	design/Anomaly_Detection.md \
 	design/Chat_Bots_Design.md \
 	design/DCI_Data_Aggregation.md \
+	design/DCI_History_File_Store_Design.md \
 	design/ENTSOE_Integration_Design.md \
 	design/HA_Design.md \
 	design/Traffic_Observer_Integration_Design.md \
