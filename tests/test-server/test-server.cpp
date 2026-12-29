@@ -489,6 +489,17 @@ static void TestThresholdDisable()
    UpdateThreshold(&threshold, "{\"disabled\":false}");
    CheckActivationOnThirdMatch(&threshold);
 
+   // Only collection errors while threshold is disabled
+   for(int i = 0; i < 3; i++)
+      CheckValue(&threshold, L"5");
+   AssertFalse(threshold.isReached());
+   AssertTrue(CheckValue(&threshold, L"20") == ThresholdCheckResult::ALREADY_INACTIVE);
+   AssertTrue(CheckValue(&threshold, L"20") == ThresholdCheckResult::ALREADY_INACTIVE);
+   UpdateThreshold(&threshold, "{\"disabled\":true}");
+   AssertTrue(threshold.checkError(1) == ThresholdCheckResult::ALREADY_INACTIVE);
+   UpdateThreshold(&threshold, "{\"disabled\":false}");
+   CheckActivationOnThirdMatch(&threshold);
+
    EndTest();
 }
 
@@ -505,6 +516,84 @@ static void ExitHandler()
    EndTest();
    if (!s_keepWorkDir)
       DeleteDirectoryTree(s_workDir);
+}
+
+/**
+ * Create DCI for threshold tests
+ */
+static shared_ptr<DCItem> CreateThresholdTestItem(const shared_ptr<Collector>& owner, const wchar_t *name)
+{
+   DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), name, DS_PUSH_AGENT, DCI_DT_INT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
+         DC_RETENTION_POLICY, nullptr, owner, name);
+   AssertTrue(owner->addDCObject(dci));
+   shared_ptr<DCObject> object = owner->getDCObjectById(dci->getId(), 0);
+   AssertNotNull(object.get());
+   return static_pointer_cast<DCItem>(object);
+}
+
+/**
+ * Add threshold to DCI. Returned object is owned by the DCI.
+ */
+static Threshold *AddThreshold(DCItem *dci, const char *definition)
+{
+   json_t *json = json_loads(definition, 0, nullptr);
+   AssertNotNull(json);
+   Threshold *threshold = new Threshold(json, dci);
+   json_decref(json);
+   dci->addThreshold(threshold);
+   return threshold;
+}
+
+/**
+ * Test threshold processing on data collection errors
+ */
+static void TestErrorThresholds()
+{
+   shared_ptr<Collector> owner = make_shared<Collector>(L"error-thresholds-test");
+   NetObjInsert(owner, true, false);
+
+   StartTest(L"Error thresholds - disabled threshold is deactivated at once");
+   shared_ptr<DCItem> dci = CreateThresholdTestItem(owner, L"Test.Error");
+   Threshold *first = AddThreshold(dci.get(), "{\"function\":\"error\",\"sampleCount\":1,\"deactivationSampleCount\":5,\"repeatInterval\":0}");
+   Threshold *second = AddThreshold(dci.get(), "{\"function\":\"error\",\"sampleCount\":1,\"repeatInterval\":0}");
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertTrue(first->isReached());
+   AssertFalse(second->isReached());   // Processing stops at first active threshold
+
+   UpdateThreshold(first, "{\"disabled\":true}");
+   AssertTrue(first->isReached());
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertFalse(first->isReached());
+   AssertTrue(second->isReached());    // Not blocked by disabled threshold
+
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertFalse(first->isReached());
+
+   UpdateThreshold(first, "{\"disabled\":false}");
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertTrue(first->isReached());
+   EndTest();
+
+   StartTest(L"Error thresholds - disabled value threshold does not block error threshold");
+   dci = CreateThresholdTestItem(owner, L"Test.Value");
+   first = AddThreshold(dci.get(), "{\"function\":\"last\",\"condition\":\"greater\",\"value\":\"5\",\"sampleCount\":1,\"deactivationSampleCount\":5,\"repeatInterval\":0}");
+   second = AddThreshold(dci.get(), "{\"function\":\"error\",\"sampleCount\":1,\"repeatInterval\":0}");
+   bool updateStatus;
+   dci->processNewValue(Timestamp::now(), L"10", &updateStatus, false);
+   AssertTrue(first->isReached());
+
+   // Enabled value threshold keeps its state on collection error
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertTrue(first->isReached());
+   AssertFalse(second->isReached());
+
+   UpdateThreshold(first, "{\"disabled\":true}");
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertFalse(first->isReached());
+   AssertTrue(second->isReached());
+   EndTest();
+
+   owner->deleteObject();
 }
 
 /**
@@ -652,6 +741,7 @@ int main(int argc, char *argv[])
    TestSubnetBinding();
    TestThresholdSuspension();
    TestTunnelSetup();
+   TestErrorThresholds();
    TestUserGroups();
    TestThresholdRegeneration();
    TestKpiEngineShutdown();

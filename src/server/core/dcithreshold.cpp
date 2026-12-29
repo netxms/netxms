@@ -838,12 +838,26 @@ void Threshold::markLastEvent(int severity, const wchar_t *message)
  */
 ThresholdCheckResult Threshold::checkError(uint32_t errorCount)
 {
+   if (m_disabled)
+   {
+      // Consecutive sample counting should start from zero when threshold is enabled again
+      m_numMatches = 0;
+      m_numClearMatches = 0;
+
+      if (!m_isReached)
+         return ThresholdCheckResult::ALREADY_INACTIVE;
+
+      m_isReached = false;
+      SaveThresholdStateChange(m_id, false);
+      return ThresholdCheckResult::DEACTIVATED;
+   }
+
    if (m_function != F_ERROR)
       return m_isReached ? ThresholdCheckResult::ALREADY_ACTIVE : ThresholdCheckResult::ALREADY_INACTIVE;
 
    // The first error after a successful poll interrupts pending deactivation.
    uint32_t requiredErrors = m_isReached ? 1 : static_cast<uint32_t>(m_sampleCount);
-   bool match = !m_disabled && (errorCount >= requiredErrors);
+   bool match = (errorCount >= requiredErrors);
 
    // Check for number of consecutive non-matches before deactivation
    if (match)
