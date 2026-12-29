@@ -361,6 +361,7 @@ DCObject::DCObject(ConfigEntry *config, const shared_ptr<DataCollectionOwner>& o
    m_userTag = config->getSubEntryValue(_T("userTag"), 0, nullptr);
    m_source = (BYTE)config->getSubEntryValueAsInt(_T("origin"));
    m_flags = config->getSubEntryValueAsInt(_T("flags"));
+   m_stateFlags = 0;
    m_pollingIntervalSrc = config->getSubEntryValue(_T("interval"), 0, nullptr);
    if (config->findEntry(_T("scheduleType")) != nullptr)
    {
@@ -477,6 +478,7 @@ DCObject::DCObject(json_t *json, const shared_ptr<DataCollectionOwner>& owner, I
    m_userTag = json_object_get_string(json, "userTag", nullptr);
    m_source = static_cast<BYTE>(json_object_get_int32(json, "origin"));
    m_flags = json_object_get_int32(json, "flags");
+   m_stateFlags = 0;
    m_pollingIntervalSrc = json_object_get_string(json, "interval", _T(""));
    m_pollingScheduleType = json_object_get_int32(json, "scheduleType", (m_pollingIntervalSrc.isEmpty() || !_tcscmp(m_pollingIntervalSrc, _T("0"))) ? DC_POLLING_SCHEDULE_DEFAULT : DC_POLLING_SCHEDULE_CUSTOM);
    m_retentionTimeSrc = json_object_get_string(json, "retention", _T(""));
@@ -765,19 +767,18 @@ void DCObject::changeBinding(uint32_t newId, shared_ptr<DataCollectionOwner> new
 }
 
 /**
- * Set DCI status
+ * Set DCI status. Only user can change status of DCI disabled by user. "Disabled by user" flag is meaningful only while
+ * DCI is disabled: on DCI in any other status it is invalid (could be left in database by configuration import),
+ * does not block status change, and is cleared by it.
  */
 void DCObject::setStatus(int status, bool generateEvent, bool userChange)
 {
-   if ((m_status != static_cast<BYTE>(status)) && (userChange || !isDisabledByUser()))
+   if ((m_status != static_cast<BYTE>(status)) && (userChange || (m_status != ITEM_STATUS_DISABLED) || !isDisabledByUser()))
    {
-      if (userChange)
-      {
-         if (status == ITEM_STATUS_DISABLED)
-            m_stateFlags |= DCO_STATE_DISABLED_BY_USER;
-         else
-            m_stateFlags &= ~DCO_STATE_DISABLED_BY_USER;
-      }
+      if (userChange && (status == ITEM_STATUS_DISABLED))
+         m_stateFlags |= DCO_STATE_DISABLED_BY_USER;
+      else
+         m_stateFlags &= ~DCO_STATE_DISABLED_BY_USER;
 
       auto owner = m_owner.lock();
       if (owner != nullptr)
