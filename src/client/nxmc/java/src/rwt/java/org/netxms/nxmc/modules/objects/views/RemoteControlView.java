@@ -26,6 +26,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.widgets.Composite;
 import org.netxms.client.NXCSession;
+import org.netxms.client.constants.UserAccessRights;
 import org.netxms.client.objects.AbstractNode;
 import org.netxms.client.objects.Node;
 import org.netxms.nxmc.Registry;
@@ -96,6 +97,9 @@ public class RemoteControlView extends AdHocObjectView
             tcpPortForwarder.setMessageArea(RemoteControlView.this);
             tcpPortForwarder.run();
 
+            // Server sends mask instead of actual password if user has no access to node credentials
+            final boolean credentialsReadable = (node.getEffectiveRights() & (UserAccessRights.OBJECT_ACCESS_MODIFY | UserAccessRights.OBJECT_ACCESS_READ_CREDENTIALS)) != 0;
+
             VncSocketEndpoint.registerForwarder(tcpPortForwarder);
             runInUIThread(() -> {
                String pageLocation = RWT.getResourceManager().getLocation("vncviewer/vnc.html");
@@ -105,7 +109,7 @@ public class RemoteControlView extends AdHocObjectView
                // Empty host overrides a host saved in the browser's local storage, which would make noVNC ignore the relative path
                url.append("&host=&ultravnc_blank_screen=");
                url.append(session.getClientConfigurationHintAsBoolean("RemoteControl.BlankScreenOnConnect", false));
-               if ((node.getVncPassword() != null) && !node.getVncPassword().isEmpty())
+               if (credentialsReadable && (node.getVncPassword() != null) && !node.getVncPassword().isEmpty())
                {
                   try
                   {
