@@ -342,6 +342,80 @@ static void TestTunnelSetup()
 }
 
 /**
+ * Get number of events with given code logged for given DCI
+ */
+static int GetDCIEventCount(uint32_t eventCode, uint32_t dciId)
+{
+   wchar_t query[256];
+   nx_swprintf(query, 256, L"SELECT count(*) FROM event_log WHERE event_code=%u AND dci_id=%u", eventCode, dciId);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, query);
+   AssertNotNull(hResult);
+   int count = DBGetFieldLong(hResult, 0, 0);
+   DBFreeResult(hResult);
+   DBConnectionPoolReleaseConnection(hdb);
+   return count;
+}
+
+/**
+ * Check that threshold created from given definition generates activation event only when value changes.
+ * Definition should describe a threshold that is active for values above 5.
+ */
+static void CheckThresholdRegeneration(const shared_ptr<Collector>& owner, const wchar_t *name, json_t *definition)
+{
+   json_object_set_new(definition, "regenerateOnValueChange", json_true());
+   json_object_set_new(definition, "repeatInterval", json_integer(0));
+
+   DCItem *dci = new DCItem(CreateUniqueId(IDG_ITEM), name, DS_COMPUTED, DCI_DT_FLOAT, DC_POLLING_SCHEDULE_DEFAULT, nullptr,
+         DC_RETENTION_POLICY, nullptr, owner, name);
+   dci->addThreshold(new Threshold(definition, dci));
+   json_decref(definition);
+   uint32_t dciId = dci->getId();
+   AssertTrue(owner->addDCObject(dci));
+   shared_ptr<DCItem> item = static_pointer_cast<DCItem>(owner->getDCObjectById(dciId, 0));
+   AssertNotNull(item.get());
+
+   // First value only fills the cache, last one deactivates the threshold
+   static const double values[] = { 0, 10, 10, 10, 20, 20, 0 };
+   int64_t timestamp = Timestamp::now().asMilliseconds() - 60000;
+   for(double v : values)
+   {
+      AssertTrue(item->processNewValue(Timestamp::fromMilliseconds(timestamp), v, SampleAttributes()));
+      timestamp += 1000;
+   }
+
+   // Deactivation event is posted last, so when it is in the log, all activation events are there as well
+   for(int i = 0; (i < 100) && (GetDCIEventCount(EVENT_THRESHOLD_REARMED, dciId) == 0); i++)
+      ThreadSleepMs(100);
+   AssertEquals(GetDCIEventCount(EVENT_THRESHOLD_REARMED, dciId), 1);
+   AssertEquals(GetDCIEventCount(EVENT_THRESHOLD_REACHED, dciId), 2);   // Activation and change from 10 to 20
+}
+
+/**
+ * Test thresholds with "regenerate on value change" option
+ */
+static void TestThresholdRegeneration()
+{
+   shared_ptr<Collector> owner = make_shared<Collector>(L"threshold-regeneration-test");
+   NetObjInsert(owner, true, false);
+   owner->setCustomAttribute(L"limit", SharedString(L"5"), StateChange::IGNORE);
+
+   StartTest(L"Threshold regeneration on value change - constant value");
+   CheckThresholdRegeneration(owner, L"Test.Constant", json_pack("{s:s, s:s, s:s}", "function", "last", "condition", "greater", "value", "5"));
+   EndTest();
+
+   StartTest(L"Threshold regeneration on value change - value with macro");
+   CheckThresholdRegeneration(owner, L"Test.Macro", json_pack("{s:s, s:s, s:s}", "function", "last", "condition", "greater", "value", "%{limit}"));
+   EndTest();
+
+   StartTest(L"Threshold regeneration on value change - script");
+   CheckThresholdRegeneration(owner, L"Test.Script", json_pack("{s:s, s:s}", "function", "script", "script", "return $1 > 5;"));
+   EndTest();
+
+   owner->deleteObject();
+}
+
+/**
  * Failed assertion inside the running server: bring the server down before the test
  * process exits, so that the database is unlocked and the log is flushed. The work
  * directory is kept for inspection.
@@ -511,6 +585,7 @@ int main(int argc, char *argv[])
    TestThresholdSuspension();
    TestTunnelSetup();
    TestUserGroups();
+   TestThresholdRegeneration();
    TestKpiEngineShutdown();
 
    SetTestFailureHook(nullptr);

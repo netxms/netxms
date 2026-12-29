@@ -117,6 +117,8 @@ Threshold::Threshold(const Threshold& src, bool shadowCopy) : m_value(src.m_valu
 	m_numMatches = shadowCopy ? src.m_numMatches : 0;
 	m_numClearMatches = shadowCopy ? src.m_numClearMatches : 0;
    m_activationSequence = shadowCopy ? src.m_activationSequence : 0;
+   if (shadowCopy)
+      m_lastCheckValue = src.m_lastCheckValue;
 }
 
 /**
