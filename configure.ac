@@ -4,7 +4,7 @@
 # Configure script
 #
 
-AC_INIT([NetXMS], [7.1.0], [bugs@netxms.org])
+AC_INIT([NetXMS], [7.2.0], [bugs@netxms.org])
 AC_CONFIG_AUX_DIR(config)
 AC_CONFIG_HEADERS(config.h)
 AM_INIT_AUTOMAKE([foreign -Wportability tar-ustar subdir-objects])
