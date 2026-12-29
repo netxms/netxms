@@ -10,7 +10,7 @@ vpath %.cpp $(TOPDIR)/src/agent/core
 
 TOOL = test-unit-notifications
 SOURCES = main.cpp nproc.cpp
-TOOL_CPPFLAGS = -I$(TOPDIR)/tests/include -I$(TOPDIR)/src/agent/core
+TOOL_CPPFLAGS = -I$(TOPDIR)/tests/include -I$(TOPDIR)/src/agent/core -DSYNC_RETRY_DELAY=200
 TOOL_LIBS = -lnxagent -lnxdb -lnetxms
 
 include $(TOPDIR)/build/tool-common.mk

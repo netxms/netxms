@@ -11,7 +11,7 @@
 bin_PROGRAMS = test-unit-notifications
 test_unit_notifications_SOURCES = main.cpp \
 	@top_srcdir@/src/agent/core/nproc.cpp
-test_unit_notifications_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/tests/include -I@top_srcdir@/build -I@top_srcdir@/src/agent/core
+test_unit_notifications_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/tests/include -I@top_srcdir@/build -I@top_srcdir@/src/agent/core -DSYNC_RETRY_DELAY=200
 test_unit_notifications_LDFLAGS = @EXEC_LDFLAGS@
 test_unit_notifications_LDADD = @top_srcdir@/src/agent/libnxagent/libnxagent.la @top_srcdir@/src/db/libnxdb/libnxdb.la @top_srcdir@/src/libnetxms/libnetxms.la @EXEC_LIBS@
 
