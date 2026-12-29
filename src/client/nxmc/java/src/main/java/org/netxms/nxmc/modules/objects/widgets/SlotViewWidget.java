@@ -223,7 +223,9 @@ public class SlotViewWidget extends Canvas implements PaintListener, MouseListen
 
    /**
     * Group ports into cages. Each cage corresponds to one port on device front panel and contains either single port or all
-    * interfaces (lanes) of a split (breakout) port. Ports are expected to be sorted by PIC, port, and lane.
+    * interfaces (lanes) of a split (breakout) port. Ports that are not split (with negative lane number) are never grouped, even
+    * if they have same location (some drivers report same location for interfaces of different type with same number). Ports are
+    * expected to be sorted by PIC, port, and lane, so within same location ports that are not split always precede lanes.
     *
     * @return list of cages
     */
@@ -233,7 +235,7 @@ public class SlotViewWidget extends Canvas implements PaintListener, MouseListen
       List<PortInfo> cage = null;
       for(PortInfo p : ports)
       {
-         if ((cage == null) || (cage.get(0).getPIC() != p.getPIC()) || (cage.get(0).getPort() != p.getPort()))
+         if ((cage == null) || (cage.get(0).getLane() < 0) || (cage.get(0).getPIC() != p.getPIC()) || (cage.get(0).getPort() != p.getPort()))
          {
             cage = new ArrayList<PortInfo>(4);
             cages.add(cage);
