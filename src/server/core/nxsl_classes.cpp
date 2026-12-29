@@ -668,8 +668,8 @@ NXSL_METHOD_DEFINITION(NetObj, setAlias)
 /**
  * setTimeZone(name, [rule])
  * Sets object's time zone. Name is an IANA time zone name; optional rule is a POSIX TZ rule string, required
- * when the server cannot resolve the name via system time zone database. Null or empty name removes object's
- * own setting (time zone inherited from parent objects, if any, stays in effect). Returns true on success.
+ * when the server does not know the name. Null or empty name removes object's own setting (time zone inherited
+ * from parent objects, if any, stays in effect). Returns true on success.
  */
 NXSL_METHOD_DEFINITION(NetObj, setTimeZone)
 {

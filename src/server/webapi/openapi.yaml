@@ -5274,8 +5274,8 @@ paths:
                     container it applies to all objects within it unless they define their own. `null` or empty
                     string removes the object's own setting, so the zone inherited from parent objects (if any)
                     applies again. Without `timeZoneRule` the server resolves the name using its system time zone
-                    database; if that is not possible (no zoneinfo database, for example on Windows servers), the
-                    request is rejected with 400.
+                    database or, if the name is not found there (for example on Windows servers), the table built
+                    into the server. A name that cannot be resolved is rejected with 400.
                 timeZoneRule:
                   type: string
                   nullable: true

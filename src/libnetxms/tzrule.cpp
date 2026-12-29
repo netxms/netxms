@@ -22,6 +22,7 @@
 **/
 
 #include "libnetxms.h"
+#include "tzdata.h"
 
 /**
  * Check if given year is a leap year in the proleptic Gregorian calendar
@@ -506,10 +507,31 @@ static bool ExtractTZifFooter(const uint8_t *data, size_t size, char *rule, size
 }
 
 /**
+ * Find POSIX TZ rule for given IANA time zone name in built-in table. Returns nullptr if the name is not found.
+ */
+static const char *FindBuiltinTimeZoneRule(const char *name)
+{
+   size_t first = 0, last = sizeof(s_builtinTimeZones) / sizeof(BuiltinTimeZone);
+   while(first < last)
+   {
+      size_t mid = (first + last) / 2;
+      int rc = strcmp(name, s_builtinTimeZones[mid].name);
+      if (rc == 0)
+         return s_builtinTimeZones[mid].rule;
+      if (rc < 0)
+         last = mid;
+      else
+         first = mid + 1;
+   }
+   return nullptr;
+}
+
+/**
  * Resolve IANA time zone name (e.g. "Europe/Riga") into POSIX TZ rule string using the system time zone database
  * (TZif file footer). Directories searched: $TZDIR, then standard zoneinfo locations on UNIX systems; file without
- * usable footer or with footer that cannot be parsed by TimeZoneRule is skipped. Returns false if the name is not
- * well-formed or no searched directory contains usable file for it. Buffer should be at least 128 characters long.
+ * usable footer or with footer that cannot be parsed by TimeZoneRule is skipped. If no searched directory contains
+ * usable file (always the case on Windows, unless $TZDIR is set), the rule is taken from the built-in table. Returns
+ * false if the name is not well-formed or is not known. Buffer should be at least 128 characters long.
  */
 bool LIBNETXMS_EXPORTABLE ResolveTimeZoneName(const char *name, char *rule, size_t size)
 {
@@ -573,6 +595,14 @@ bool LIBNETXMS_EXPORTABLE ResolveTimeZoneName(const char *name, char *rule, size
       return true;
    }
 
-   nxlog_debug_tag(_T("tzdb"), 7, _T("ResolveTimeZoneName: time zone \"%hs\" not found in system time zone database"), name);
-   return false;
+   const char *builtinRule = FindBuiltinTimeZoneRule(name);
+   if ((builtinRule == nullptr) || (strlen(builtinRule) >= size))
+   {
+      nxlog_debug_tag(_T("tzdb"), 7, _T("ResolveTimeZoneName: time zone \"%hs\" not found"), name);
+      return false;
+   }
+
+   strlcpy(rule, builtinRule, size);
+   nxlog_debug_tag(_T("tzdb"), 6, _T("ResolveTimeZoneName: time zone \"%hs\" resolved to rule \"%hs\" using built-in table (version %hs)"), name, rule, BUILTIN_TZDATA_VERSION);
+   return true;
 }

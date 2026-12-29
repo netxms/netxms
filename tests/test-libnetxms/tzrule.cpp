@@ -388,23 +388,11 @@ static void TestTimeZoneNameValidation()
 }
 
 /**
- * Test resolution of IANA time zone names via system time zone database
+ * Test resolution of IANA time zone names via system time zone database and built-in table
  */
 static void TestTimeZoneResolver()
 {
    StartTest(_T("Time zone name resolution"));
-
-#ifdef _WIN32
-   char rule[128];
-   AssertFalse(ResolveTimeZoneName("Europe/Riga", rule, sizeof(rule)));   // no zoneinfo database on Windows
-#else
-   const char *tzdir = getenv("TZDIR");
-   if ((access("/usr/share/zoneinfo/Europe/Riga", R_OK) != 0) && ((tzdir == nullptr) || (*tzdir == 0)))
-   {
-      _tprintf(_T("(skipped, no zoneinfo database) "));
-      EndTest();
-      return;
-   }
 
    char rule[128];
    AssertTrue(ResolveTimeZoneName("Europe/Riga", rule, sizeof(rule)));
@@ -413,6 +401,16 @@ static void TestTimeZoneResolver()
    AssertEquals(rule, "UTC0");
    AssertTrue(ResolveTimeZoneName("Asia/Kolkata", rule, sizeof(rule)));
    AssertEquals(rule, "IST-5:30");
+
+   // Alias that is missing from system time zone database on some systems
+   AssertTrue(ResolveTimeZoneName("US/Pacific", rule, sizeof(rule)));
+   AssertEquals(rule, "PST8PDT,M3.2.0,M11.1.0");
+
+   // First and last names in built-in table
+   AssertTrue(ResolveTimeZoneName("Africa/Abidjan", rule, sizeof(rule)));
+   AssertEquals(rule, "GMT0");
+   AssertTrue(ResolveTimeZoneName("Zulu", rule, sizeof(rule)));
+   AssertEquals(rule, "UTC0");
 
    AssertFalse(ResolveTimeZoneName("Europe/Nowhere", rule, sizeof(rule)));
    AssertFalse(ResolveTimeZoneName("Europe", rule, sizeof(rule)));   // directory
@@ -426,7 +424,9 @@ static void TestTimeZoneResolver()
    AssertEquals(tz.offsetAt(UTC(2026, 1, 15)), 7200);
    AssertTransition(tz, UTC(2026, 3, 29, 1), 7200, 10800);
 
+#ifndef _WIN32
    // File with unparseable rule found in $TZDIR should not hide valid file in standard location
+   const char *tzdir = getenv("TZDIR");
    FILE *f = fopen("/usr/share/zoneinfo/UTC", "rb");
    if (f != nullptr)
    {

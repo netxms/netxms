@@ -27,7 +27,7 @@ endif
 
 EXTRA_DIST = \
 	libnetxms.h diff.h ice.h lz4.h md5.h sha1.h strmap-internal.h unicode_cc.h \
-	debug_tag_tree.h \
+	debug_tag_tree.h tzdata.h \
 	crashdump.cpp \
 	dir.cpp dirw.cpp \
 	npipe_win32.cpp \

@@ -3144,8 +3144,8 @@ uint32_t NetObj::getTimeZoneSourceObjectId() const
 
 /**
  * Set object's time zone. Name is an IANA time zone name. Rule is a POSIX TZ rule string; if null or empty,
- * the rule is resolved from the name using system time zone database. Returns RCC_INVALID_TIME_ZONE if the
- * name is malformed, the rule cannot be parsed, or the name cannot be resolved.
+ * the rule is resolved from the name using system time zone database or built-in table. Returns RCC_INVALID_TIME_ZONE
+ * if the name is malformed, the rule cannot be parsed, or the name cannot be resolved.
  */
 uint32_t NetObj::setTimeZone(const wchar_t *name, const wchar_t *rule)
 {
