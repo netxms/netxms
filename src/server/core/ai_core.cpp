@@ -3249,6 +3249,20 @@ bool InitAIAssistant()
             strlcpy(config.authToken, tokenUtf8, sizeof(config.authToken));
          }
 
+         const wchar_t *reasoningEffort = entry->getSubEntryValue(L"ReasoningEffort", 0, nullptr);
+         if ((reasoningEffort != nullptr) && (*reasoningEffort != 0))
+         {
+            if (config.type == LLMProviderType::OPENAI)
+            {
+               size_t bytes = wchar_to_utf8(reasoningEffort, -1, config.reasoningEffort, sizeof(config.reasoningEffort) - 1);
+               config.reasoningEffort[bytes] = 0;
+            }
+            else
+            {
+               nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG, L"Parameter \"ReasoningEffort\" of AI provider \"%s\" ignored (only supported for provider type \"openai\")", config.name.cstr());
+            }
+         }
+
          config.temperature = entry->getSubEntryValueAsDouble(_T("Temperature"), 0, -1);
          config.topP = entry->getSubEntryValueAsDouble(_T("TopP"), 0, -1);
          config.contextSize = entry->getSubEntryValueAsInt(_T("ContextSize"), 0, 0);

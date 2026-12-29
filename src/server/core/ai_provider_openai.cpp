@@ -26,11 +26,16 @@
 #define DEBUG_TAG _T("ai.prov.openai")
 
 /**
- * OpenAIProvider constructor
+ * OpenAIProvider constructor. Model gpt-6-luna (default for this provider type) uses reasoning by default and
+ * rejects requests with tools on chat completions endpoint unless reasoning effort is explicitly set to "none".
  */
 OpenAIProvider::OpenAIProvider(const LLMProviderConfig& config) : LLMProvider(config)
 {
-   nxlog_debug_tag(DEBUG_TAG, 4, _T("Created OpenAI provider \"%s\" (URL=%hs, model=%hs)"), config.name.cstr(), config.url, config.model);
+   if ((m_config.reasoningEffort[0] == 0) && !strcmp(m_config.model, "gpt-6-luna"))
+      strlcpy(m_config.reasoningEffort, "none", sizeof(m_config.reasoningEffort));
+
+   nxlog_debug_tag(DEBUG_TAG, 4, L"Created OpenAI provider \"%s\" (URL=%hs, model=%hs, reasoningEffort=%hs)", m_config.name.cstr(), m_config.url, m_config.model,
+      (m_config.reasoningEffort[0] != 0) ? m_config.reasoningEffort : "default");
 }
 
 /**
@@ -49,6 +54,8 @@ json_t *OpenAIProvider::chat(const char *systemPrompt, json_t *messages, json_t 
    updateModelLimits();
 
    json_t *request = buildBaseRequest();
+   if (m_config.reasoningEffort[0] != 0)
+      json_object_set_new(request, "reasoning_effort", json_string(m_config.reasoningEffort));
 
    json_object_set_new(request, "messages", buildMessageList(systemPrompt, messages));
    if (tools != nullptr && json_array_size(tools) > 0)

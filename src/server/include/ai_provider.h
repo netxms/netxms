@@ -47,6 +47,7 @@ struct NXCORE_EXPORTABLE LLMProviderConfig
    char url[256];
    char model[64];
    char authToken[256];
+   char reasoningEffort[32];   // reasoning effort for OpenAI models, sent as is (empty = not set)
    double temperature;    // -1 = not set
    double topP;           // -1 = not set
    int contextSize;       // context window size in tokens (0 = detect from provider API)
@@ -60,6 +61,7 @@ struct NXCORE_EXPORTABLE LLMProviderConfig
       url[0] = 0;
       model[0] = 0;
       authToken[0] = 0;
+      reasoningEffort[0] = 0;
       temperature = -1.0;
       topP = -1.0;
       contextSize = 0;
