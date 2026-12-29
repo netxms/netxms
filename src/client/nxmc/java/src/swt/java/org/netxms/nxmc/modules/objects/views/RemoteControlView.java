@@ -57,6 +57,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
 import org.netxms.client.NXCSession;
+import org.netxms.client.constants.UserAccessRights;
 import org.netxms.client.objects.AbstractNode;
 import org.netxms.client.objects.Node;
 import org.netxms.nxmc.Registry;
@@ -380,7 +381,9 @@ public class RemoteControlView extends AdHocObjectView
       });
 
       config.setPasswordSupplier(() -> {
-         String password = node.getVncPassword();
+         // Server sends mask instead of actual password if user has no access to node credentials
+         boolean credentialsReadable = (node.getEffectiveRights() & (UserAccessRights.OBJECT_ACCESS_MODIFY | UserAccessRights.OBJECT_ACCESS_READ_CREDENTIALS)) != 0;
+         String password = credentialsReadable ? node.getVncPassword() : "";
          if (password.isEmpty())
          {
             final String[] result = new String[1];
