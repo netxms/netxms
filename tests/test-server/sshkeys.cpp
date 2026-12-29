@@ -30,6 +30,7 @@
 #include <nxcpapi.h>
 #include <nms_core.h>
 #include <testtools.h>
+#include <atomic>
 #include <string>
 
 /**
@@ -482,6 +483,117 @@ static void TestDeleteUsedKey()
 }
 
 /**
+ * Shared state of threads editing same SSH key
+ */
+struct ConcurrentEditContext
+{
+   uint32_t keyId;
+   Condition start;
+   std::atomic<int32_t> stop;
+   std::atomic<int32_t> editCount;
+   std::atomic<int32_t> unexpectedResultCount;
+
+   ConcurrentEditContext(uint32_t id) : start(true), stop(0), editCount(0), unexpectedResultCount(0)
+   {
+      keyId = id;
+   }
+};
+
+/**
+ * Edit SSH key until it is deleted or test requests stop. Name is different on each edit.
+ */
+static void EditSshKeyThread(ConcurrentEditContext *context, int threadIndex)
+{
+   context->start.wait(INFINITE);
+   for(int i = 0; context->stop == 0; i++)
+   {
+      wchar_t name[64];
+      nx_swprintf(name, 64, L"test-concurrent-%d-%d", threadIndex, i);
+      uint32_t rcc = UpdateSshKeyNXCP(context->keyId, name, (i % 2 == 0) ? s_keyEd25519 : nullptr);
+      if (rcc == RCC_INVALID_SSH_KEY_ID)
+         break;
+      if (rcc != RCC_SUCCESS)
+         context->unexpectedResultCount++;
+      context->editCount++;
+   }
+}
+
+/**
+ * Wait for completion of all queued database writes for given SSH key
+ */
+static void WaitForSshKeyWriter(uint32_t id)
+{
+   wchar_t threadKey[32];
+   nx_swprintf(threadKey, 32, L"ssh-key-%u", id);
+   Condition completed(true);
+   ThreadPoolExecuteSerialized(g_mainThreadPool, threadKey, +[](Condition *c) { c->set(); }, &completed);
+   AssertTrue(completed.wait(60000));
+}
+
+/**
+ * Get name of SSH key from database (empty string if there is no such key)
+ */
+static std::string GetSshKeyNameFromDatabase(uint32_t id)
+{
+   wchar_t query[256];
+   nx_swprintf(query, 256, L"SELECT name FROM ssh_keys WHERE id=%u", id);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, query);
+   AssertNotNull(hResult);
+   char name[1024] = "";
+   if (DBGetNumRows(hResult) > 0)
+      DBGetFieldUTF8(hResult, 0, 0, name, 1024);
+   DBFreeResult(hResult);
+   DBConnectionPoolReleaseConnection(hdb);
+   return name;
+}
+
+/**
+ * Concurrent edits leave same data in memory and in database, and delete is not undone by edit running at the same time
+ */
+static void TestConcurrentEditAndDelete()
+{
+   StartTest(_T("SSH key concurrent edit and delete"));
+
+   for(int i = 0; i < 100; i++)
+   {
+      uint32_t id = 0;
+      AssertEquals(UpdateSshKeyJson(0, KeyRequest("test-concurrent", s_keyEd25519), &id), RCC_SUCCESS);
+
+      // Even rounds delete key while it is being edited, odd rounds only stop editing
+      bool deleteKey = (i % 2 == 0);
+      ConcurrentEditContext context(id);
+      THREAD threads[4];
+      for(int t = 0; t < 4; t++)
+         threads[t] = ThreadCreateEx(EditSshKeyThread, &context, t);
+      context.start.set();
+      while(context.editCount < 8)
+         ThreadSleepMs(1);
+      if (deleteKey)
+         AssertEquals(DeleteSshKey(id, true, nullptr), RCC_SUCCESS);
+      context.stop = 1;
+      for(int t = 0; t < 4; t++)
+         ThreadJoin(threads[t]);
+      AssertEquals(static_cast<int32_t>(context.unexpectedResultCount), 0);
+
+      WaitForSshKeyWriter(id);
+      std::string storedName = GetSshKeyNameFromDatabase(id);
+      if (deleteKey)
+      {
+         AssertFalse(SshKeyExists(id));
+         AssertEquals(storedName.c_str(), "");
+      }
+      else
+      {
+         AssertEquals(FindSshKeyIdByName(storedName.c_str()), id);
+         AssertEquals(DeleteSshKey(id, true, nullptr), RCC_SUCCESS);
+      }
+   }
+
+   EndTest();
+}
+
+/**
  * Entry point
  */
 void TestSshKeys()
@@ -493,4 +605,5 @@ void TestSshKeys()
    TestReplace();
    TestEditDeleted();
    TestDeleteUsedKey();
+   TestConcurrentEditAndDelete();
 }

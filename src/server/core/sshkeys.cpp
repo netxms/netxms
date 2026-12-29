@@ -61,6 +61,12 @@ public:
 static SynchronizedSharedHashMap<uint32_t, SshKeyPair> s_sshKeys;
 
 /**
+ * Serializes changes to SSH keys. Must be held across key lookup, update of s_sshKeys, and queuing of database write,
+ * so that changes are applied to memory and to database in the same order. Not needed for reading.
+ */
+static Mutex s_sshKeyUpdateLock;
+
+/**
  * Default constructor
  */
 SshKeyPair::SshKeyPair()
@@ -765,10 +771,12 @@ uint32_t NXCORE_EXPORTABLE GenerateSshKey(const wchar_t *name, uint32_t *newKeyI
    {
       if (newKeyId != nullptr)
          *newKeyId = key->getId();
-      s_sshKeys.set(key->getId(), key);
       wchar_t threadKey[32] = L"ssh-key-";
       IntegerToString(key->getId(), &threadKey[8]);
+      s_sshKeyUpdateLock.lock();
       ThreadPoolExecuteSerialized(g_mainThreadPool, threadKey, key, &SshKeyPair::saveToDatabase);
+      s_sshKeys.set(key->getId(), key);
+      s_sshKeyUpdateLock.unlock();
       NotifyClientSessions(NX_NOTIFY_SSH_KEY_DATA_CHAGED, 0);
       return RCC_SUCCESS;
    }
@@ -784,31 +792,37 @@ uint32_t NXCORE_EXPORTABLE GenerateSshKey(const wchar_t *name, uint32_t *newKeyI
  */
 static uint32_t StoreSshKey(uint32_t id, const wchar_t *name, const char *privateKeyText, uint32_t *keyId)
 {
-   shared_ptr<SshKeyPair> oldKey;
-   if (id != 0)
-   {
-      oldKey = s_sshKeys.getShared(id);
-      if (oldKey == nullptr)
-         return RCC_INVALID_SSH_KEY_ID;
-   }
+   if ((id != 0) && !s_sshKeys.contains(id))
+      return RCC_INVALID_SSH_KEY_ID;
 
    if (!IsValidSshKeyName(name))
       return RCC_INVALID_OBJECT_NAME;
 
-   char *privateKey, *publicKey;
-   if (privateKeyText != nullptr)
-   {
-      if (!ParseOpenSshPrivateKey(privateKeyText, name, &privateKey, &publicKey))
-         return RCC_INVALID_ARGUMENT;
-   }
-   else if (oldKey != nullptr)
-   {
-      privateKey = MemCopyStringA(oldKey->getPrivateKey());
-      publicKey = MemCopyStringA(oldKey->getPublicKey());
-   }
-   else
-   {
+   if ((id == 0) && (privateKeyText == nullptr))
       return RCC_INVALID_ARGUMENT;
+
+   char *privateKey = nullptr, *publicKey = nullptr;
+   if ((privateKeyText != nullptr) && !ParseOpenSshPrivateKey(privateKeyText, name, &privateKey, &publicKey))
+      return RCC_INVALID_ARGUMENT;
+
+   s_sshKeyUpdateLock.lock();
+
+   if (id != 0)
+   {
+      // Key could be deleted or changed by another session since the check above
+      shared_ptr<SshKeyPair> oldKey = s_sshKeys.getShared(id);
+      if (oldKey == nullptr)
+      {
+         s_sshKeyUpdateLock.unlock();
+         MemFree(privateKey);
+         MemFree(publicKey);
+         return RCC_INVALID_SSH_KEY_ID;
+      }
+      if (privateKeyText == nullptr)
+      {
+         privateKey = MemCopyStringA(oldKey->getPrivateKey());
+         publicKey = MemCopyStringA(oldKey->getPublicKey());
+      }
    }
 
    shared_ptr<SshKeyPair> newKey = make_shared<SshKeyPair>(id, name, publicKey, privateKey);
@@ -819,6 +833,9 @@ static uint32_t StoreSshKey(uint32_t id, const wchar_t *name, const char *privat
    IntegerToString(newKey->getId(), &threadKey[8]);
    ThreadPoolExecuteSerialized(g_mainThreadPool, threadKey, newKey, &SshKeyPair::saveToDatabase);
    s_sshKeys.set(newKey->getId(), newKey);
+
+   s_sshKeyUpdateLock.unlock();
+
    NotifyClientSessions(NX_NOTIFY_SSH_KEY_DATA_CHAGED, 0);
    return RCC_SUCCESS;
 }
@@ -873,28 +890,37 @@ static bool CheckIfSshKeyIsUsed(NetObj *object, uint32_t *data)
  */
 uint32_t NXCORE_EXPORTABLE DeleteSshKey(uint32_t id, bool forceDelete, SharedObjectArray<NetObj> **references)
 {
+   s_sshKeyUpdateLock.lock();
+
    shared_ptr<SshKeyPair> key = s_sshKeys.getShared(id);
    if (key == nullptr)
-      return RCC_INVALID_SSH_KEY_ID;
-
-   unique_ptr<SharedObjectArray<NetObj>> objects = g_idxNodeById.findAll(CheckIfSshKeyIsUsed, &id);
-   if (objects->isEmpty() || forceDelete)
    {
-      for (int i = 0; i < objects->size(); i++)
-      {
-         static_cast<Node *>(objects->get(i))->clearSshKey(id);
-      }
-      wchar_t threadKey[32] = L"ssh-key-";
-      IntegerToString(id, &threadKey[8]);
-      ThreadPoolExecuteSerialized(g_mainThreadPool, threadKey, key, &SshKeyPair::deleteFromDatabase);
-      s_sshKeys.remove(id);
-      NotifyClientSessions(NX_NOTIFY_SSH_KEY_DATA_CHAGED, 0);
-      return RCC_SUCCESS;
+      s_sshKeyUpdateLock.unlock();
+      return RCC_INVALID_SSH_KEY_ID;
    }
 
-   if (references != nullptr)
-      *references = objects.release();
-   return RCC_SSH_KEY_IN_USE;
+   unique_ptr<SharedObjectArray<NetObj>> objects = g_idxNodeById.findAll(CheckIfSshKeyIsUsed, &id);
+   if (!objects->isEmpty() && !forceDelete)
+   {
+      s_sshKeyUpdateLock.unlock();
+      if (references != nullptr)
+         *references = objects.release();
+      return RCC_SSH_KEY_IN_USE;
+   }
+
+   for (int i = 0; i < objects->size(); i++)
+   {
+      static_cast<Node *>(objects->get(i))->clearSshKey(id);
+   }
+   wchar_t threadKey[32] = L"ssh-key-";
+   IntegerToString(id, &threadKey[8]);
+   ThreadPoolExecuteSerialized(g_mainThreadPool, threadKey, key, &SshKeyPair::deleteFromDatabase);
+   s_sshKeys.remove(id);
+
+   s_sshKeyUpdateLock.unlock();
+
+   NotifyClientSessions(NX_NOTIFY_SSH_KEY_DATA_CHAGED, 0);
+   return RCC_SUCCESS;
 }
 
 /**
