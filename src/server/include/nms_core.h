@@ -2385,6 +2385,8 @@ struct DciRetentionInfo
 DciRetentionInfo NXCORE_EXPORTABLE GetDciRetentionInfo(const DCObject& dci, uint32_t runtimeFlags);
 DciTier NXCORE_EXPORTABLE ResolveDciTier(DciTier requested, const DCObject& dci, int dciType, int64_t timeFrom, int64_t timeTo,
          uint32_t runtimeFlags, int autoSelectThreshold);
+void NXCORE_EXPORTABLE HourlyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
+void NXCORE_EXPORTABLE DailyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
 
 /**
  * DCI history export request (optionally with event log records of selected objects)

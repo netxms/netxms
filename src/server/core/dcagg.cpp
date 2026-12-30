@@ -385,16 +385,18 @@ static int64_t RollupHourlyForDCI(DB_HANDLE hdb, DataCollectionTarget *target, D
 }
 
 /**
- * Roll up hourly aggregate rows for a single eligible DCI into daily aggregate buckets.
+ * Roll up data of a single eligible DCI into daily aggregate buckets.
  *
  * Reads from idata_1h_<N> so hourly corrections (via watermark push-back and re-rollup)
- * flow naturally into daily. Re-processes a sliding safety window to cover any late
- * hourly backfills that post-date the most recent daily row.
+ * flow naturally into daily. DCIs polled too rarely for the hourly tier have no hourly
+ * rows and are rolled up from raw data in idata_<N>. Re-processes a sliding safety window
+ * to cover any late data that post-dates the most recent daily row.
  */
 static void RollupDailyForDCI(DB_HANDLE hdb, DataCollectionTarget *target, DCItem *dci,
          int64_t nowMs, int64_t dailyCloseWindowMs)
 {
-   if (!(target->getRuntimeFlags() & ODF_HAS_IDATA_1H_TABLE))
+   const bool fromRawData = !dci->isHourlyAggregationEligible();
+   if (!fromRawData && !(target->getRuntimeFlags() & ODF_HAS_IDATA_1H_TABLE))
       return;   // No hourly aggregates to roll up from
 
    int64_t cutoff = FloorToBucket(nowMs - dailyCloseWindowMs, ONE_DAY_MS);
@@ -402,6 +404,7 @@ static void RollupDailyForDCI(DB_HANDLE hdb, DataCollectionTarget *target, DCIte
       return;
 
    const int64_t safetyWindowMs = 7 * ONE_DAY_MS;
+   int64_t maxDay = 0;
    int64_t rangeStart = 0;
 
    wchar_t query[256];
@@ -416,7 +419,7 @@ static void RollupDailyForDCI(DB_HANDLE hdb, DataCollectionTarget *target, DCIte
       {
          if (DBGetNumRows(hResult) > 0)
          {
-            int64_t maxDay = DBGetFieldInt64(hResult, 0, 0);
+            maxDay = DBGetFieldInt64(hResult, 0, 0);
             if (maxDay > 0)
                rangeStart = maxDay - safetyWindowMs;
          }
@@ -424,7 +427,23 @@ static void RollupDailyForDCI(DB_HANDLE hdb, DataCollectionTarget *target, DCIte
       }
    }
 
-   if (rangeStart <= 0)
+   if (fromRawData)
+   {
+      nx_swprintf(query, 256, L"SELECT MIN(idata_timestamp) FROM idata_%u WHERE item_id=%u", target->getId(), dci->getId());
+      hResult = DBSelect(hdb, query);
+      if (hResult == nullptr)
+         return;
+      int64_t firstTimestamp = (DBGetNumRows(hResult) > 0) ? DBGetFieldInt64(hResult, 0, 0) : 0;
+      DBFreeResult(hResult);
+      if (firstTimestamp <= 0)
+         return;   // No raw data to roll up from
+
+      // Oldest day with raw data may be already partially deleted by housekeeper, so existing
+      // daily row for that day should not be replaced
+      int64_t firstDay = FloorToBucket(firstTimestamp, ONE_DAY_MS);
+      rangeStart = (maxDay > 0) ? std::min(std::max(rangeStart, firstDay + ONE_DAY_MS), maxDay + ONE_DAY_MS) : firstDay;
+   }
+   else if (rangeStart <= 0)
    {
       nx_swprintf(query, 256, L"SELECT MIN(bucket_start) FROM idata_1h_%u WHERE item_id=%u", target->getId(), dci->getId());
       hResult = DBSelect(hdb, query);
@@ -445,7 +464,10 @@ static void RollupDailyForDCI(DB_HANDLE hdb, DataCollectionTarget *target, DCIte
       return;
 
    wchar_t selectSql[1024];
-   BuildHourlyToDailySelect(selectSql, 1024, target->getId());
+   if (fromRawData)
+      BuildRawBucketSelect(selectSql, 1024, target->getId(), ONE_DAY_MS);
+   else
+      BuildHourlyToDailySelect(selectSql, 1024, target->getId());
 
    DB_STATEMENT hSelect = DBPrepare(hdb, selectSql);
    if (hSelect == nullptr)
@@ -595,7 +617,7 @@ static void AdvanceAggregationWatermark(DCItem *dci, int64_t expectedStart, int6
  *
  * No-op on TSDB (continuous aggregates handle this natively).
  */
-void HourlyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters)
+void NXCORE_EXPORTABLE HourlyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters)
 {
    if (!ConfigReadBoolean(L"DataCollection.Aggregation.Enabled", false))
    {
@@ -646,11 +668,12 @@ void HourlyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& para
 /**
  * Scheduled task handler - daily DCI data aggregation rollup.
  *
- * Runs at 00:30 daily. For every eligible DCI reads from idata_1h_<N> and UPSERTs day
- * buckets into idata_1d_<N>. A sliding 7-day safety window handles late hourly backfills.
+ * Runs at 00:30 daily. For every eligible DCI reads from idata_1h_<N> (or from raw data in
+ * idata_<N> if DCI is not eligible for the hourly tier) and UPSERTs day buckets into
+ * idata_1d_<N>. A sliding 7-day safety window handles late data.
  * No-op on TSDB.
  */
-void DailyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters)
+void NXCORE_EXPORTABLE DailyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters)
 {
    if (!ConfigReadBoolean(L"DataCollection.Aggregation.Enabled", false))
    {
@@ -974,8 +997,8 @@ static void BackfillNonTSDBAggregates()
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"Backfilling non-TSDB aggregation watermarks");
    int64_t startTime = GetMonotonicClockTime();
 
-   // Hourly tier eligibility (interval <= 30 min). Daily-only-eligible DCIs cannot
-   // produce daily aggregates without hourly aggregates anyway, so they're skipped.
+   // Hourly tier eligibility (interval <= 30 min). Daily rollup of DCIs polled less often
+   // reads raw data and does not use the watermark, so they're skipped.
    const int minPollingIntervalSeconds = 1800;
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();

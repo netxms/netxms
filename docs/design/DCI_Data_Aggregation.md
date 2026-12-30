@@ -116,6 +116,8 @@ Per run, for each eligible DCI:
    - Else — UPSERT into `idata_1h_<N>` / `idata_1d_<N>` (PG `ON CONFLICT`, MySQL `ON DUPLICATE KEY UPDATE`, MSSQL `MERGE`, SQLite `INSERT OR REPLACE`)
 3. Advance watermark; null if fully caught up
 
+The daily rollup reads `idata_1h_<N>`. DCIs that are not eligible for the hourly tier (30 min < interval ≤ 12 h) have no hourly rows, so their daily rows are built directly from raw data in `idata_<N>`. This does not use the watermark: the first run covers all retained raw data regardless of `BackfillOnEnable`, later runs re-process the last 7 days. An existing daily row is not replaced when its day is the oldest one with raw data or older, because raw data for it may be already partially deleted.
+
 Per-object parallelism via existing data collection thread pool.
 
 ### TSDB — continuous aggregates
