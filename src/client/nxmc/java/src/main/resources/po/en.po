@@ -28173,3 +28173,31 @@ msgstr ""
 #, java-printf-format
 msgid "Cannot show object %s in object browser"
 msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Protocols"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxies"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Agent shared secret"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "BACnet port"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Disable usage of &BACnet for all polls"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxy for BACnet"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
+msgstr ""

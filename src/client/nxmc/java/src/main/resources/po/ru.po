@@ -15479,7 +15479,7 @@ msgstr "Основное имя хоста"
 #: src/main/java/org/netxms/nxmc/modules/objects/propertypages/Communication.java:133
 #: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java:202
 msgid "Node without IP address"
-msgstr ""
+msgstr "Узел без IP-адреса"
 
 #: src/main/java/org/netxms/nxmc/modules/objects/propertypages/Communication.java:166
 msgid "Communication through external gateway"
@@ -28622,6 +28622,34 @@ msgstr "Перейти к &порту коммутатора"
 #, java-printf-format
 msgid "Cannot show object %s in object browser"
 msgstr "Невозможно показать объект %s в обозревателе объектов"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Protocols"
+msgstr "Протоколы"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxies"
+msgstr "Прокси"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Agent shared secret"
+msgstr "Общий секрет агента"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "BACnet port"
+msgstr "Порт BACnet"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Disable usage of &BACnet for all polls"
+msgstr "Отключить использование &BACnet при опросе"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxy for BACnet"
+msgstr "Прокси для BACnet"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
+msgstr "Введите основное имя узла или IP-адрес либо выберите опцию \"Узел без IP-адреса\""
 
 #~ msgid "Select..."
 #~ msgstr "Выбрать..."

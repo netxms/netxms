@@ -40,7 +40,6 @@ import org.netxms.client.SessionListener;
 import org.netxms.client.SessionNotification;
 import org.netxms.client.constants.CertificateMappingMethod;
 import org.netxms.client.constants.RCC;
-import org.netxms.client.objects.AbstractObject;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.actions.ExportToCsvAction;
 import org.netxms.nxmc.base.jobs.Job;
@@ -366,9 +365,10 @@ public class TunnelManager extends ConfigurationView implements SessionListener
       if (tunnel.isBound())
          return;
 
-      CreateNodeDialog dlg = new CreateNodeDialog(getWindow().getShell(), null);
+      CreateNodeDialog dlg = new CreateNodeDialog(getWindow().getShell(), 2, null);
       dlg.setEnableShowAgainFlag(false);
       dlg.setObjectName(tunnel.getSystemName());
+      dlg.selectNodeWithoutAddress();   // Node will be accessed via tunnel, avoid direct communications by default
       dlg.setZoneUIN(tunnel.getZoneUIN());
       if (dlg.open() != Window.OK)
          return;
@@ -386,29 +386,7 @@ public class TunnelManager extends ConfigurationView implements SessionListener
          mappingMethod = CertificateMappingMethod.SUBJECT;
       }
 
-      final NXCObjectCreationData cd = new NXCObjectCreationData(AbstractObject.OBJECT_NODE, dlg.getObjectName(), 2);
-      cd.setCreationFlags(dlg.getCreationFlags());
-      cd.setPrimaryName(dlg.getHostName());
-      cd.setObjectAlias(dlg.getObjectAlias());
-      cd.setAgentPort(dlg.getAgentPort());
-      cd.setAgentProxyId(dlg.getAgentProxy());
-      cd.setSnmpPort(dlg.getSnmpPort());
-      cd.setSnmpProxyId(dlg.getSnmpProxy());
-      cd.setIcmpProxyId(dlg.getIcmpProxy());
-      cd.setEtherNetIpPort(dlg.getEtherNetIpPort());
-      cd.setEtherNetIpProxyId(dlg.getEtherNetIpProxy());
-      cd.setModbusTcpPort(dlg.getModbusTcpPort());
-      cd.setBACnetPort(dlg.getBACnetPort());
-      cd.setModbusUnitId(dlg.getModbusUnitId());
-      cd.setModbusProxyId(dlg.getModbusProxy());
-      cd.setBACnetProxyId(dlg.getBACnetProxy());
-      cd.setWebServiceProxyId(dlg.getWebServiceProxy());
-      cd.setSshPort(dlg.getSshPort());
-      cd.setSshProxyId(dlg.getSshProxy());
-      cd.setSshLogin(dlg.getSshLogin());
-      cd.setSshPassword(dlg.getSshPassword());
-      cd.setMqttProxyId(dlg.getMqttProxy());
-      cd.setZoneUIN(dlg.getZoneUIN());
+      final NXCObjectCreationData cd = dlg.getCreationData();
 
       new Job(i18n.tr("Create new node and bind tunnel"), this) {
          @Override

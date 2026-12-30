@@ -300,37 +300,14 @@ public class ArpCacheView extends ObjectView
     */
    private void createSingleNode(ArpCacheEntry entry, long defaultParentId, int defaultZoneUIN)
    {
-      String ipAddress = entry.getIpAddress().getHostAddress();
-      CreateNodeDialog dlg = new CreateNodeDialog(getWindow().getShell(), null);
-      dlg.setObjectName(ipAddress);
+      CreateNodeDialog dlg = new CreateNodeDialog(getWindow().getShell(), defaultParentId, null);
+      dlg.setHostName(entry.getIpAddress().getHostAddress());
       dlg.setEnableShowAgainFlag(false);
       dlg.setZoneUIN(defaultZoneUIN);
       if (dlg.open() != Window.OK)
          return;
 
-      final NXCObjectCreationData cd = new NXCObjectCreationData(AbstractObject.OBJECT_NODE, dlg.getObjectName(), defaultParentId);
-      cd.setCreationFlags(dlg.getCreationFlags());
-      cd.setPrimaryName(dlg.getHostName());
-      cd.setObjectAlias(dlg.getObjectAlias());
-      cd.setAgentPort(dlg.getAgentPort());
-      cd.setAgentProxyId(dlg.getAgentProxy());
-      cd.setSnmpPort(dlg.getSnmpPort());
-      cd.setSnmpProxyId(dlg.getSnmpProxy());
-      cd.setEtherNetIpPort(dlg.getEtherNetIpPort());
-      cd.setEtherNetIpProxyId(dlg.getEtherNetIpProxy());
-      cd.setModbusTcpPort(dlg.getModbusTcpPort());
-      cd.setBACnetPort(dlg.getBACnetPort());
-      cd.setModbusUnitId(dlg.getModbusUnitId());
-      cd.setModbusProxyId(dlg.getModbusProxy());
-      cd.setBACnetProxyId(dlg.getBACnetProxy());
-      cd.setIcmpProxyId(dlg.getIcmpProxy());
-      cd.setWebServiceProxyId(dlg.getWebServiceProxy());
-      cd.setSshPort(dlg.getSshPort());
-      cd.setSshProxyId(dlg.getSshProxy());
-      cd.setSshLogin(dlg.getSshLogin());
-      cd.setSshPassword(dlg.getSshPassword());
-      cd.setMqttProxyId(dlg.getMqttProxy());
-      cd.setZoneUIN(dlg.getZoneUIN());
+      final NXCObjectCreationData cd = dlg.getCreationData();
 
       final NXCSession session = Registry.getSession();
       new Job(i18n.tr("Creating node"), this) {

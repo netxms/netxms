@@ -15478,7 +15478,7 @@ msgstr "Primární hostitelské jméno"
 #: src/main/java/org/netxms/nxmc/modules/objects/propertypages/Communication.java:133
 #: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java:202
 msgid "Node without IP address"
-msgstr ""
+msgstr "Uzel bez IP adresy"
 
 #: src/main/java/org/netxms/nxmc/modules/objects/propertypages/Communication.java:166
 msgid "Communication through external gateway"
@@ -28622,6 +28622,34 @@ msgstr "Přejít na p&ort switche"
 #, java-printf-format
 msgid "Cannot show object %s in object browser"
 msgstr "Objekt %s nelze zobrazit v prohlížeči objektů"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Protocols"
+msgstr "Protokoly"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxies"
+msgstr "Proxy servery"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Agent shared secret"
+msgstr "Sdílený tajný klíč agenta"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "BACnet port"
+msgstr "Port BACnet"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Disable usage of &BACnet for all polls"
+msgstr "Zakázat použití &BACnet pro všechny vyčítání"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxy for BACnet"
+msgstr "Proxy pro BACnet"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
+msgstr "Zadejte primární název hostitele nebo IP adresu, nebo vyberte možnost \"Uzel bez IP adresy\""
 
 #~ msgid "Select..."
 #~ msgstr "Select..."

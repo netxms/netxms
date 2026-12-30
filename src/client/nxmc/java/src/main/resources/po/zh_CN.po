@@ -28303,6 +28303,34 @@ msgstr "移至交换机端口(&P)"
 msgid "Cannot show object %s in object browser"
 msgstr "无法在对象浏览器中显示对象 %s"
 
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Protocols"
+msgstr "协议"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxies"
+msgstr "代理"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Agent shared secret"
+msgstr "代理程序共享密钥"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "BACnet port"
+msgstr "BACnet 端口"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Disable usage of &BACnet for all polls"
+msgstr "所有轮询皆停用 BACnet(&B)"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxy for BACnet"
+msgstr "BACnet 的 Proxy"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
+msgstr "请输入主要主机名或 IP 地址，或选择“没有 IP 地址的节点”选项"
+
 #~ msgid "Testing"
 #~ msgstr "测试中"
 

@@ -28299,6 +28299,34 @@ msgstr "移至交換器連接埠(&P)"
 msgid "Cannot show object %s in object browser"
 msgstr "無法在物件瀏覽器中顯示物件 %s"
 
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Protocols"
+msgstr "通訊協定"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxies"
+msgstr "Proxy"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Agent shared secret"
+msgstr "代理程式共用密鑰"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "BACnet port"
+msgstr "BACnet 連接埠"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Disable usage of &BACnet for all polls"
+msgstr "所有輪詢皆停用 BACnet(&B)"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Proxy for BACnet"
+msgstr "BACnet 的 Proxy"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
+msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
+msgstr "請輸入主要主機名稱或 IP 位址，或選擇「沒有 IP 位址的節點」選項"
+
 #~ msgid "EED - Renewable energy (REN)"
 #~ msgstr "EED - 再生能源 (REN)"
 
