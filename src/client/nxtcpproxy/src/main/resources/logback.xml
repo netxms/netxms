@@ -1,5 +1,8 @@
 <configuration debug="true">
-   <if condition='isDefined("nxtcpproxy.logfile")'>
+   <condition class="ch.qos.logback.core.boolex.IsPropertyDefinedCondition">
+      <key>nxtcpproxy.logfile</key>
+   </condition>
+   <if>
       <then>
          <appender name="LOGFILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
             <file>${nxtcpproxy.logfile}</file>
@@ -22,7 +25,10 @@
                <pattern>%d{HH:mm:ss.SSS} [%t] %-5level %logger{36} - %msg%n</pattern>
             </encoder>
          </appender>
-         <if condition='isDefined("nxtcpproxy.debug")'>
+         <condition class="ch.qos.logback.core.boolex.IsPropertyDefinedCondition">
+            <key>nxtcpproxy.debug</key>
+         </condition>
+         <if>
             <then>
                <root level="debug">
                   <appender-ref ref="CONSOLE"/>

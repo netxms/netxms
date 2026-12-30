@@ -1,5 +1,8 @@
 <configuration>
-   <if condition='isDefined("nxreportd.logfile")'>
+   <condition class="ch.qos.logback.core.boolex.IsPropertyDefinedCondition">
+      <key>nxreportd.logfile</key>
+   </condition>
+   <if>
       <then>
          <appender name="LOGFILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
             <file>${nxreportd.logfile}</file>
