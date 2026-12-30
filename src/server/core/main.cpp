@@ -135,10 +135,8 @@ void ExecuteReport(const shared_ptr<ScheduledTaskParameters>& parameters);
 void ExpandCommentMacrosTask(const shared_ptr<ScheduledTaskParameters> &parameters);
 void ScheduledFileUpload(const shared_ptr<ScheduledTaskParameters>& parameters);
 void RegenerateAnomalyProfiles(const shared_ptr<ScheduledTaskParameters>& parameters);
-void HourlyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
 void KpiEngineCycleTask(const shared_ptr<ScheduledTaskParameters>& parameters);
 void KpiSnapshotFreezeTask(const shared_ptr<ScheduledTaskParameters>& parameters);
-void DailyDataAggregationRollup(const shared_ptr<ScheduledTaskParameters>& parameters);
 void SyncTrafficObserverConfig(const shared_ptr<ScheduledTaskParameters>& parameters);
 
 void InitCountryList();
