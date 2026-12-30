@@ -83,6 +83,7 @@ void TestKpiConsoleAttribution();
 void TestKpiConfigurationRequests();
 void TestObjectHierarchy();
 void TestOldValues();
+void TestPackageDeploymentLog();
 void TestRecommission();
 void TestFileDeliveryPolicy();
 void TestRetentionPolicies();
@@ -722,6 +723,7 @@ int main(int argc, char *argv[])
    TestNodeIPChange();
    TestObjectHierarchy();
    TestOldValues();
+   TestPackageDeploymentLog();
    TestRecommission();
    TestFileDeliveryPolicy();
    TestRetentionPolicies();

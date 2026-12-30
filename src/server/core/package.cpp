@@ -418,7 +418,7 @@ void PackageDeploymentJob::setCompletedStatus(PackageDeploymentStatus status, co
       DBBind(hStmt, 11, DB_SQLTYPE_VARCHAR, m_version, DB_BIND_STATIC);
       DBBind(hStmt, 12, DB_SQLTYPE_VARCHAR, m_platform, DB_BIND_STATIC);
       DBBind(hStmt, 13, DB_SQLTYPE_VARCHAR, m_packageFile, DB_BIND_STATIC, 255);
-      DBBind(hStmt, 14, DB_SQLTYPE_VARCHAR, m_command, DB_BIND_STATIC, 255);
+      DBBind(hStmt, 14, DB_SQLTYPE_VARCHAR, m_command, DB_BIND_STATIC, 4000);
       DBBind(hStmt, 15, DB_SQLTYPE_VARCHAR, m_description, DB_BIND_STATIC, 255);
       DBExecute(hStmt);
       DBFreeStatement(hStmt);

@@ -24,6 +24,16 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.60 to 71.61
+ */
+static bool H_UpgradeFromV60()
+{
+   CHK_EXEC(DBResizeColumn(g_dbHandle, L"package_deployment_log", L"command", 4000, true));
+   CHK_EXEC(SetMinorSchemaVersion(61));
+   return true;
+}
+
+/**
  * Upgrade from 71.59 to 71.60
  */
 static bool H_UpgradeFromV59()
@@ -1779,6 +1789,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 60, 71, 61, H_UpgradeFromV60 },
    { 59, 71, 60, H_UpgradeFromV59 },
    { 58, 71, 59, H_UpgradeFromV58 },
    { 57, 71, 58, H_UpgradeFromV57 },
