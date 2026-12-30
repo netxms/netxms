@@ -152,21 +152,35 @@ public:
 };
 
 /**
- * SSH channel proxy - forwards raw data between server and SSH PTY channel
+ * SSH channel proxy - forwards raw data between server and SSH PTY channel.
+ * libssh session is not thread-safe, so after start() all channel I/O is done by the I/O thread, with libssh session in
+ * non-blocking mode. Other threads only queue data and resize requests for it, and never wait for the network.
  */
 class SSHChannelProxy
 {
 private:
    uint32_t m_channelId;
    ssh_channel m_sshChannel;
-   Mutex m_sshLock;  // libssh session is not thread-safe; reads, writes and resizes come from different threads
    SSHSession *m_sshSession;
    shared_ptr<AbstractCommSession> m_commSession;
-   THREAD m_readerThread;
+   THREAD m_ioThread;
    bool m_running;
+   SOCKET m_controlSockets[2];   // used to wake up I/O thread waiting on SSH socket
+   BYTE *m_activeBlock;          // data being written to the channel, accessed only by I/O thread
+   size_t m_activeBlockSize;
+   size_t m_activeBlockOffset;
+   Mutex m_queueLock;            // protects all members below
+   ByteStream m_writeQueue;
+   bool m_writeQueueOverflow;
+   bool m_wakeupPending;
+   int m_requestedColumns;       // requested PTY size, 0 if there is no pending resize request
+   int m_requestedRows;
 
-   void readerThreadInternal();
-   static void readerThreadStarter(SSHChannelProxy *proxy);
+   void ioThread();
+   void wakeup();
+   void waitForEvents();
+   bool processResizeRequest();
+   bool writePendingData();
 
 public:
    SSHChannelProxy(uint32_t channelId, ssh_channel channel, SSHSession *sshSession, AbstractCommSession *session);
@@ -178,13 +192,14 @@ public:
    uint32_t getChannelId() const { return m_channelId; }
    AbstractCommSession *getCommSession() const { return m_commSession.get(); }
 
-   void writeToChannel(const BYTE *data, size_t size);
-   void resize(int columns, int rows);
+   void queueWrite(const BYTE *data, size_t size);
+   void queueResize(int columns, int rows);
 };
 
 /* Channel proxy management */
 void InitializeSSHChannelProxyManager();
 void ShutdownSSHChannelProxyManager();
+void DeleteSSHChannelProxies(AbstractCommSession *session);
 bool HandleSSHChannelCommand(uint32_t command, NXCPMessage *request, NXCPMessage *response, AbstractCommSession *session);
 
 /* Key functions */

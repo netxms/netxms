@@ -163,6 +163,7 @@ endif
 # not part of a normal build and are enabled by setting BUILD_TESTS in
 # config.mingw. Only tests for libraries that are built on Windows are listed
 # (the HA lease harness and the Linux CPU usage collector test are POSIX-only).
+# The SSH subagent test is not listed because it needs libssh with server support.
 # test-libnxdb is built but not run by the suite - it needs live database
 # servers. The agent unit tests compile the subagent sources directly, so they
 # are listed even though they do not link the built subagent.

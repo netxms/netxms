@@ -30,6 +30,13 @@
 static StructArray<SUBAGENT> s_subAgents(8, 8);
 
 /**
+ * Subagent unload indicator. Session threads can send notifications while agent is shutting down; lock is held for read
+ * while subagents are being notified, so that they are not unloaded until all handlers return.
+ */
+static bool s_unloading = false;
+static RWLock s_unloadLock;
+
+/**
  * Subagent aliases
  */
 static struct
@@ -247,6 +254,10 @@ bool LoadSubAgent(const TCHAR *moduleName)
  */
 void UnloadAllSubAgents()
 {
+   s_unloadLock.writeLock();
+   s_unloading = true;
+   s_unloadLock.unlock();
+
    for(int i = 0; i < s_subAgents.size(); i++)
    {
       SUBAGENT *s = s_subAgents.get(i);
@@ -362,6 +373,13 @@ bool ProcessBinaryMessageBySubAgent(NXCPMessage *msg, AbstractCommSession *sessi
  */
 void NotifySubAgents(uint32_t code, void *data)
 {
+   s_unloadLock.readLock();
+   if (s_unloading)
+   {
+      s_unloadLock.unlock();
+      return;
+   }
+
    nxlog_debug_tag(DEBUG_TAG, 5, _T("NotifySubAgents(): processing notification with code %u"), code);
    for(int i = 0; i < s_subAgents.size(); i++)
    {
@@ -371,4 +389,5 @@ void NotifySubAgents(uint32_t code, void *data)
          s->notify(code, data);
       }
    }
+   s_unloadLock.unlock();
 }

@@ -524,6 +524,9 @@ void CommSession::readThread()
    m_tcpProxyLock.unlock();
    ThreadJoin(m_tcpProxyReadThread);
 
+   // All commands are completed at this point, so subagents cannot attach new resources to this session after notification
+   NotifySubAgents(AGENT_NOTIFY_SESSION_CLOSED, static_cast<AbstractCommSession*>(this));
+
    debugPrintf(4, _T("Session with %s closed"), m_serverAddr.toString().cstr());
 
    // Persist traps that were sent to this server but not yet acknowledged, so they are sent again
