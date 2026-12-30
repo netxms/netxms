@@ -361,7 +361,7 @@ void ServerConsoleWebSocketSession::close()
    m_socketMutex.unlock();
 
    if (m_responseHandle != nullptr)
-      MHD_upgrade_action(m_responseHandle, MHD_UPGRADE_ACTION_CLOSE);
+      CloseWebsocketConnection(m_responseHandle);
 
    nxlog_debug_tag(DEBUG_TAG, 5, L"Server console WebSocket session for user %s [%u] closed", m_loginName, m_userId);
 }

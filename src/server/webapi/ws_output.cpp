@@ -299,7 +299,7 @@ void WebSocketOutputSession::readFrames()
    m_disconnected = true;
    m_socketLock.unlock();
 
-   MHD_upgrade_action(m_responseHandle, MHD_UPGRADE_ACTION_CLOSE);
+   CloseWebsocketConnection(m_responseHandle);
    nxlog_debug_tag(DEBUG_TAG, 5, L"Output session: WebSocket connection closed");
 }
 
