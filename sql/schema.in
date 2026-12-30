@@ -2531,7 +2531,7 @@ CREATE TABLE package_deployment_log
   version varchar(31) null,
   platform varchar(63) null,
   pkg_file varchar(255) null,
-  command varchar(255) null,
+  command varchar(4000) null,
   description varchar(255) null,
 #ifdef DB_TSDB
   PRIMARY KEY(job_id,execution_time)
