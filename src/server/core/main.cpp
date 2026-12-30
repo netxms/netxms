@@ -1881,7 +1881,7 @@ bool ActivateServer()
    // and thread pools already created
    s_statCollectorThread = ThreadCreateEx(ServerStatCollector);
 
-   g_flags |= AF_SERVER_INITIALIZED;
+   InterlockedOr64(&g_flags, AF_SERVER_INITIALIZED);
    s_initCompletedCondition.set();
    PostSystemEvent(EVENT_SERVER_STARTED, GetServerEventSourceId());
 

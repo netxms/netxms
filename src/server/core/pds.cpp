@@ -68,7 +68,7 @@ bool NXCORE_EXPORTABLE RegisterPerfDataStorageDriver(PerfDataStorageDriver *driv
 
    s_drivers[s_numDrivers] = driver;
    s_numDrivers++;
-   g_flags |= AF_PERFDATA_STORAGE_DRIVER_LOADED;
+   InterlockedOr64(&g_flags, AF_PERFDATA_STORAGE_DRIVER_LOADED);
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, L"Performance data storage driver %s registered", driver->getName());
    return true;
 }
@@ -278,7 +278,7 @@ void LoadPerfDataStorageDrivers()
       LoadDriver(curr);
    }
    if (s_numDrivers > 0)
-      g_flags |= AF_PERFDATA_STORAGE_DRIVER_LOADED;
+      InterlockedOr64(&g_flags, AF_PERFDATA_STORAGE_DRIVER_LOADED);
    nxlog_debug_tag(DEBUG_TAG, 1, L"%d performance data storage drivers active", s_numDrivers);
 }
 
