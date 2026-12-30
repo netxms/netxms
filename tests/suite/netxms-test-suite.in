@@ -32,6 +32,12 @@ if [ -x $BINDIR/test-libnxbacnet ]; then
 	$BINDIR/test-libnxbacnet || exit 1
 fi
 
+if [ -x $BINDIR/test-libnxjava ]; then
+	echo ""
+	echo "********** test-libnxjava **********"
+	$BINDIR/test-libnxjava || exit 1
+fi
+
 if [ -x $BINDIR/test-libnxnetconf ]; then
 	echo ""
 	echo "********** test-libnxnetconf **********"

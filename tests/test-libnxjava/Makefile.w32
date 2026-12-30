@@ -1,0 +1,11 @@
+#
+# Makefile.w32 - test-libnxjava (Java bridge library unit tests) for Windows/MinGW
+# Part of NetXMS project
+#
+
+TOOL = test-libnxjava
+SOURCES = test-libnxjava.cpp
+TOOL_CPPFLAGS = -I$(TOPDIR)/tests/include -I$(JNI_ROOT)/include -I$(JNI_ROOT)/include/win32
+TOOL_LIBS = -lnxjava -lnetxms
+
+include $(TOPDIR)/build/tool-common.mk
