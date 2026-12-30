@@ -345,7 +345,7 @@ void Chassis::updateFlags(uint32_t flags, uint32_t mask)
 bool Chassis::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = { _T("controller_id"), _T("rack_id"), _T("rack_image_front"), _T("rack_image_rear"), _T("rack_position"), _T("rack_height"), _T("rack_orientation"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("chassis"), _T("id"), m_id, columns);

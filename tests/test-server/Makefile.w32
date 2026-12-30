@@ -10,6 +10,6 @@ TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include -I$(MIC
 # TLSConnection has inline destructor calling OpenSSL directly
 TOOL_LIBS = -lnxcore -lnxsrv -lnxsnmp -lnxsl -lnxdb -lnxagent -lnetxms -lnxjansson $(SSL_LIBS) $(MICROHTTPD_LIBS)
 
-SOURCES += file_delivery_policy.cpp threshold_reload.cpp threshold_suspension.cpp
+SOURCES += file_delivery_policy.cpp object_save.cpp threshold_reload.cpp threshold_suspension.cpp
 
 include $(TOPDIR)/build/tool-common.mk

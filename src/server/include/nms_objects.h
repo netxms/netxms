@@ -1525,7 +1525,8 @@ protected:
    time_t m_maintenanceStartTime;
    uint32_t m_maintenanceInitiator;
    bool m_maintenanceScheduled;  // Object has pending scheduled maintenance task (calculated at runtime, not persisted)
-   VolatileCounter m_modified;
+   VolatileCounter m_modified;   // Modification flags (MODIFY_xxx) not yet saved to database
+   uint32_t m_saveFlags;         // Modification flags being processed by current save operation
    VolatileCounter m_notificationHold;  // Client notifications on changes of this object are held while non-zero (object move in progress)
    bool m_isDeleted;
    bool m_isDeleteInitiated;
@@ -1693,7 +1694,8 @@ public:
    void setHidden(bool hidden);
 
    void markAsModified(uint32_t flags) { setModified(flags); }  // external API to mark object as modified
-   void markAsSaved() { InterlockedAnd(&m_modified, 0); }
+   void beginSave() { m_saveFlags = static_cast<uint32_t>(InterlockedExchange(&m_modified, 0)); }  // must be called before saveToDatabase(); object changed after this call will be saved again
+   void cancelSave() { InterlockedOr(&m_modified, m_saveFlags); }  // must be called if changes were not committed to database
    uint32_t getModifyFlags() { return m_modified; }
 
    virtual bool saveToDatabase(DB_HANDLE hdb);

@@ -127,7 +127,7 @@ bool VPNConnector::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pr
 bool VPNConnector::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       // Determine owning node's ID
       shared_ptr<Node> pNode = getParentNode();

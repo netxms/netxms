@@ -400,7 +400,7 @@ bool Room::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedSt
 bool Room::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const wchar_t *columns[] = { L"room_type", L"outline", L"height", L"grid_origin_x", L"grid_origin_y", L"grid_tile_size",
          L"grid_labels", L"background_image", L"background_scale", L"background_x", L"background_y", nullptr };

@@ -163,7 +163,7 @@ bool Zone::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       DB_STATEMENT hStmt;
       if (IsDatabaseRecordExist(hdb, _T("zones"), _T("id"), m_id))

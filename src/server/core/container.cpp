@@ -91,7 +91,7 @@ void ContainerBase::loadFromDatabase(DB_HANDLE hdb, uint32_t id)
 bool ContainerBase::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = true;
-   if (m_this->m_modified & MODIFY_OTHER)
+   if (m_this->m_saveFlags & MODIFY_OTHER)
    {
       static const TCHAR *columns[] = { _T("object_class"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("object_containers"), _T("id"), m_this->m_id, columns);
@@ -108,7 +108,7 @@ bool ContainerBase::saveToDatabase(DB_HANDLE hdb)
       }
    }
 
-   if (success && (m_this->m_modified & MODIFY_RELATIONS))
+   if (success && (m_this->m_saveFlags & MODIFY_RELATIONS))
    {
       success = m_this->executeQueryOnObject(hdb, _T("DELETE FROM container_members WHERE container_id=?"));
       m_this->readLockChildList();
@@ -265,7 +265,7 @@ bool Container::saveToDatabase(DB_HANDLE hdb)
       }
    }
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
       success = AutoBindTarget::saveToDatabase(hdb);
 
    return success;

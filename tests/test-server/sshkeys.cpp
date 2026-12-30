@@ -425,10 +425,10 @@ static uint32_t SyncAndReadSshKeyId(Node *node)
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    if (node->isModified())
    {
+      node->beginSave();
       AssertTrue(DBBegin(hdb));
       AssertTrue(node->saveToDatabase(hdb));
       AssertTrue(DBCommit(hdb));
-      node->markAsSaved();
    }
 
    wchar_t query[256];

@@ -309,7 +309,7 @@ bool TrafficObserver::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_TRAFFIC_OBSERVER_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_TRAFFIC_OBSERVER_PROPERTIES))
    {
       static const wchar_t *columns[] = {
          L"connector_name", L"credentials", L"zone_uin", L"node_id", L"removal_policy", L"grace_period",

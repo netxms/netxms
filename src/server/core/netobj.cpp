@@ -74,6 +74,7 @@ NetObj::NetObj() : NObject(), m_mutexProperties(MutexType::FAST), m_dashboards(0
    m_comments = nullptr;
    m_commentsSource = nullptr;
    m_modified = 0;
+   m_saveFlags = 0;
    m_notificationHold = 0;
    m_isDeleted = false;
    m_isDeleteInitiated = false;
@@ -302,7 +303,7 @@ bool NetObj::saveToDatabase(DB_HANDLE hdb)
 {
    // Save custom attributes
    bool success = true;
-   if (m_modified & MODIFY_CUSTOM_ATTRIBUTES)
+   if (m_saveFlags & MODIFY_CUSTOM_ATTRIBUTES)
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM object_custom_attributes WHERE object_id=?"));
       if (success)
@@ -324,13 +325,13 @@ bool NetObj::saveToDatabase(DB_HANDLE hdb)
    if (success)
       success = saveACLToDB(hdb);
 
-   if (success && (m_modified & MODIFY_POLL_TIMES) && isPollable())
+   if (success && (m_saveFlags & MODIFY_POLL_TIMES) && isPollable())
    {
       success = getAsPollable()->saveToDatabase(hdb);
    }
 
    // Save responsible users
-   if (success && (m_modified & MODIFY_RESPONSIBLE_USERS))
+   if (success && (m_saveFlags & MODIFY_RESPONSIBLE_USERS))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM responsible_users WHERE object_id=?"));
       lockResponsibleUsersList();
@@ -358,7 +359,7 @@ bool NetObj::saveToDatabase(DB_HANDLE hdb)
    }
 
    // Save port stop list
-   if (success && (m_modified & MODIFY_PORT_STOP_LIST))
+   if (success && (m_saveFlags & MODIFY_PORT_STOP_LIST))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM port_stop_list WHERE object_id=?"));
       lockPortStopList();
@@ -389,7 +390,7 @@ bool NetObj::saveToDatabase(DB_HANDLE hdb)
       unlockPortStopList();
    }
 
-   if (success && (m_modified & MODIFY_COMMON_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_COMMON_PROPERTIES))
    {
       static const TCHAR *columns[] = {
          _T("name"), _T("status"), _T("is_deleted"), _T("inherit_access_rights"), _T("last_modified"), _T("status_calc_alg"),
@@ -473,7 +474,7 @@ bool NetObj::saveToDatabase(DB_HANDLE hdb)
    }
 
    // Save dashboard associations
-   if (success && (m_modified & MODIFY_DASHBOARD_LIST))
+   if (success && (m_saveFlags & MODIFY_DASHBOARD_LIST))
    {
       success = ExecuteQueryOnObject(hdb, m_id, _T("DELETE FROM dashboard_associations WHERE object_id=?"));
       if (success && !m_dashboards.isEmpty())
@@ -499,7 +500,7 @@ bool NetObj::saveToDatabase(DB_HANDLE hdb)
    }
 
    // Save URL associations
-   if (success && (m_modified & MODIFY_OBJECT_URLS))
+   if (success && (m_saveFlags & MODIFY_OBJECT_URLS))
    {
       success = ExecuteQueryOnObject(hdb, m_id, L"DELETE FROM object_urls WHERE object_id=?");
       if (success && !m_urls.isEmpty())
@@ -541,7 +542,7 @@ bool NetObj::saveToDatabase(DB_HANDLE hdb)
  */
 bool NetObj::saveModuleData(DB_HANDLE hdb)
 {
-   if (!(m_modified & MODIFY_MODULE_DATA))
+   if (!(m_saveFlags & MODIFY_MODULE_DATA))
       return true;
 
    bool success = true;
@@ -1757,7 +1758,7 @@ static void EnumerationHandler(uint32_t userId, uint64_t accessRights, std::pair
  */
 bool NetObj::saveACLToDB(DB_HANDLE hdb)
 {
-   if (!(m_modified & MODIFY_ACCESS_LIST))
+   if (!(m_saveFlags & MODIFY_ACCESS_LIST))
       return true;
 
    bool success = executeQueryOnObject(hdb, _T("DELETE FROM acl WHERE object_id=?"));

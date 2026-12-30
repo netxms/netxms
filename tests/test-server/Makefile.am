@@ -31,6 +31,6 @@ else
 test_server_LDADD += -ljansson
 endif
 
-test_server_SOURCES += file_delivery_policy.cpp threshold_reload.cpp threshold_suspension.cpp
+test_server_SOURCES += file_delivery_policy.cpp object_save.cpp threshold_reload.cpp threshold_suspension.cpp
 
 EXTRA_DIST = Makefile.w32 kpi_test_session.h

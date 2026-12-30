@@ -79,7 +79,7 @@ bool UniversalRoot::saveToDatabase(DB_HANDLE hdb)
    bool success = super::saveToDatabase(hdb);
 
    // Update members list
-   if (success && (m_modified & MODIFY_RELATIONS))
+   if (success && (m_saveFlags & MODIFY_RELATIONS))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM container_members WHERE container_id=?"));
       readLockChildList();

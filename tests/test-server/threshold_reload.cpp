@@ -36,6 +36,7 @@ static void SaveObject(const shared_ptr<Collector>& object)
    object->markAsModified(MODIFY_ALL);
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    AssertTrue(DBBegin(hdb));
+   object->beginSave();
    bool success = object->saveToDatabase(hdb);
    if (success)
       DBCommit(hdb);
@@ -43,7 +44,6 @@ static void SaveObject(const shared_ptr<Collector>& object)
       DBRollback(hdb);
    DBConnectionPoolReleaseConnection(hdb);
    AssertTrue(success);
-   object->markAsSaved();
 }
 
 /**

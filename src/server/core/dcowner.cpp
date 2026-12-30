@@ -98,7 +98,7 @@ bool DataCollectionOwner::saveToDatabase(DB_HANDLE hdb)
    bool success = super::saveToDatabase(hdb);
 
    // Save data collection items
-	if (success && (m_modified & MODIFY_DATA_COLLECTION))
+	if (success && (m_saveFlags & MODIFY_DATA_COLLECTION))
 	{
       readLockDciAccess();
       for(int i = 0; success && (i < m_dcObjects.size()); i++)

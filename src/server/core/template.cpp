@@ -106,7 +106,7 @@ void Template::calculateCompoundStatus(bool forcedRecalc)
 bool Template::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       if (IsDatabaseRecordExist(hdb, _T("templates"), _T("id"), m_id))
       {
@@ -132,7 +132,7 @@ bool Template::saveToDatabase(DB_HANDLE hdb)
       }
    }
 
-   if (success && (m_modified & MODIFY_RELATIONS))
+   if (success && (m_saveFlags & MODIFY_RELATIONS))
    {
       // Update members list
       success = executeQueryOnObject(hdb, _T("DELETE FROM dct_node_map WHERE template_id=?"));
@@ -158,12 +158,12 @@ bool Template::saveToDatabase(DB_HANDLE hdb)
       unlockChildList();
    }
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
       success = AutoBindTarget::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
       success = VersionableObject::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_POLICY))
+   if (success && (m_saveFlags & MODIFY_POLICY))
    {
       lockProperties();
 

@@ -80,7 +80,7 @@ bool NetworkService::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = {
          _T("node_id"), _T("service_type"), _T("ip_bind_addr"), _T("ip_proto"), _T("ip_port"), _T("check_request"),

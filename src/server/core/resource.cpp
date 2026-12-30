@@ -121,7 +121,7 @@ bool Resource::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_RESOURCE_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_RESOURCE_PROPERTIES))
    {
       static const TCHAR *columns[] = {
          L"parent_id", L"cloud_resource_id", L"resource_type", L"region",

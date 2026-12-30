@@ -102,7 +102,7 @@ bool BusinessServicePrototype::saveToDatabase(DB_HANDLE hdb)
       return false;
 
    bool success = true;
-   if (m_modified & MODIFY_BIZSVC_PROPERTIES)
+   if (m_saveFlags & MODIFY_BIZSVC_PROPERTIES)
    {
       static const TCHAR *columns[] = {
             _T("instance_method"), _T("instance_data"), _T("instance_filter"), _T("instance_source"), _T("object_status_threshold"), _T("dci_status_threshold"), nullptr

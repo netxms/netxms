@@ -245,7 +245,7 @@ bool PowerDomain::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pre
 bool PowerDomain::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = { _T("domain_type"), _T("feed_tag"), _T("rated_power"), _T("source_kind"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("power_domains"), _T("id"), m_id, columns);

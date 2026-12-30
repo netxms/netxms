@@ -134,7 +134,7 @@ bool Asset::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *preparedS
 bool Asset::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_ASSET_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_ASSET_PROPERTIES))
    {
       static const TCHAR *columns[] = { _T("linked_object_id"), _T("component_serial"), _T("last_update_timestamp"), _T("last_update_uid"), nullptr };
 

@@ -358,7 +358,7 @@ bool DataCollectionTarget::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_DC_TARGET))
+   if (success && (m_saveFlags & MODIFY_DC_TARGET))
    {
       static const TCHAR *columns[] = {_T("geolocation_ctrl_mode"), _T("geo_areas"), _T("web_service_proxy"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("dc_targets"), _T("id"), m_id, columns);
@@ -387,7 +387,7 @@ bool DataCollectionTarget::saveToDatabase(DB_HANDLE hdb)
       }
    }
 
-   if ((success) && (m_modified & MODIFY_DATA_COLLECTION))
+   if ((success) && (m_saveFlags & MODIFY_DATA_COLLECTION))
       success = saveDCIListForCleanup(hdb);
 
    return success;

@@ -134,7 +134,7 @@ bool ConditionObject::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT 
 bool ConditionObject::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = { _T("activation_event"), _T("deactivation_event"),
                _T("source_object"), _T("active_status"), _T("inactive_status"), _T("script"), nullptr };

@@ -81,6 +81,7 @@ void TestKpiCatalog();
 void TestKpiConsoleAttribution();
 void TestKpiConfigurationRequests();
 void TestObjectHierarchy();
+void TestObjectSave();
 void TestOldValues();
 void TestRecommission();
 void TestFileDeliveryPolicy();
@@ -208,7 +209,8 @@ static bool WriteConfigFile(const TCHAR *configFile)
 /**
  * Create and populate test database. Remaining network listeners are moved away from the
  * default ports so that the launcher can run next to a regular server; the SNMP trap
- * receiver is disabled because its default port is privileged.
+ * receiver is disabled because its default port is privileged. Long synchronization interval
+ * keeps object syncer from saving objects at the same time as tests that save them directly.
  */
 static bool PrepareDatabase(const TCHAR *configFile)
 {
@@ -217,6 +219,7 @@ static bool PrepareDatabase(const TCHAR *configFile)
       _T("set Client.ListenerPort 14701"),
       _T("set AgentTunnels.ListenPort 14703"),
       _T("set MobileDeviceListenerPort 14747"),
+      _T("set Objects.SyncInterval 3600"),
       _T("set SNMP.Traps.Enable 0"),
       nullptr
    };
@@ -746,6 +749,7 @@ int main(int argc, char *argv[])
    TestErrorThresholds();
    TestUserGroups();
    TestThresholdRegeneration();
+   TestObjectSave();
    TestKpiEngineShutdown();
 
    SetTestFailureHook(nullptr);

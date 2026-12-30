@@ -300,10 +300,10 @@ bool NetworkMap::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
       success = AutoBindTarget::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const wchar_t *columns[] = {
          L"map_type", L"layout", L"radius", L"background", L"bg_latitude", L"bg_longitude", L"bg_zoom",
@@ -351,7 +351,7 @@ bool NetworkMap::saveToDatabase(DB_HANDLE hdb)
    }
 
    // Save elements
-   if (success && (m_modified & MODIFY_MAP_CONTENT))
+   if (success && (m_saveFlags & MODIFY_MAP_CONTENT))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM network_map_elements WHERE map_id=?");
 
@@ -428,7 +428,7 @@ bool NetworkMap::saveToDatabase(DB_HANDLE hdb)
    }
 
 	// Save seed nodes
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM network_map_seed_nodes WHERE map_id=?");
 
@@ -455,7 +455,7 @@ bool NetworkMap::saveToDatabase(DB_HANDLE hdb)
    }
 
    // Save deleted nodes location
-   if (success && (m_modified & MODIFY_MAP_CONTENT))
+   if (success && (m_saveFlags & MODIFY_MAP_CONTENT))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM network_map_deleted_nodes WHERE map_id=?");
 

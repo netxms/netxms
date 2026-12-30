@@ -157,7 +157,7 @@ bool AccessPoint::saveToDatabase(DB_HANDLE hdb)
    bool success = super::saveToDatabase(hdb);
 
    // Lock object's access
-   if (success && (m_modified & MODIFY_AP_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_AP_PROPERTIES))
    {
       static const TCHAR *columns[] = { _T("mac_address"), _T("vendor"), _T("model"), _T("serial_number"), _T("domain_id"), _T("controller_id"), _T("ap_state"), _T("ap_index"),
                                         _T("grace_period_start"), _T("peer_node_id"), _T("peer_if_id"), _T("peer_proto"), _T("down_since"), _T("ip_address"), nullptr };
@@ -191,7 +191,7 @@ bool AccessPoint::saveToDatabase(DB_HANDLE hdb)
       }
    }
 
-   if (success && (m_modified & MODIFY_RADIO_INTERFACES))
+   if (success && (m_saveFlags & MODIFY_RADIO_INTERFACES))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM radios WHERE owner_id=?"));
       lockProperties();

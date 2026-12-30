@@ -222,7 +222,7 @@ bool Cluster::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const wchar_t *columns[] = { L"cluster_type", L"zone_guid", nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"clusters", L"id", m_id, columns);
@@ -240,7 +240,7 @@ bool Cluster::saveToDatabase(DB_HANDLE hdb)
       }
    }
 
-   if (success && (m_modified & MODIFY_RELATIONS))
+   if (success && (m_saveFlags & MODIFY_RELATIONS))
    {
 		// Save cluster members list
       success = executeQueryOnObject(hdb, L"DELETE FROM cluster_members WHERE cluster_id=?");
@@ -269,7 +269,7 @@ bool Cluster::saveToDatabase(DB_HANDLE hdb)
 		}
    }
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
 		// Save sync net list
       success = executeQueryOnObject(hdb, _T("DELETE FROM cluster_sync_subnets WHERE cluster_id=?"));
@@ -297,7 +297,7 @@ bool Cluster::saveToDatabase(DB_HANDLE hdb)
 		}
    }
 
-   if (success && (m_modified & MODIFY_CLUSTER_RESOURCES))
+   if (success && (m_saveFlags & MODIFY_CLUSTER_RESOURCES))
    {
 		// Save resource list
       success = executeQueryOnObject(hdb, _T("DELETE FROM cluster_resources WHERE cluster_id=?"));
@@ -326,7 +326,7 @@ bool Cluster::saveToDatabase(DB_HANDLE hdb)
 		}
    }
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
       success = AutoBindTarget::saveToDatabase(hdb);
 
    return success;

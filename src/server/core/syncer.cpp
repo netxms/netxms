@@ -95,20 +95,21 @@ void ShowSyncerStats(ServerConsole *console)
  * is appended after all class-specific writes so that its sequence number is
  * allocated right before commit: the standby applier treats a sequence number
  * that stays invisible for too long as a rolled back transaction.
+ * Modification flags are taken from the object before saving, so that changes
+ * made by other threads while save is in progress are picked up by the next run.
  */
 static void SaveObjectInTransaction(DB_HANDLE hdb, NetObj *object)
 {
+   object->beginSave();
    DBBegin(hdb);
-   if (object->saveToDatabase(hdb) &&
-       HAJournalAppend(hdb, HAJournalEntityType::OBJECT, HAJournalChangeType::CHANGE, object->getId(), object->getObjectClass()))
-   {
-      DBCommit(hdb);
-      object->markAsSaved();
-   }
+   bool success = object->saveToDatabase(hdb) &&
+      HAJournalAppend(hdb, HAJournalEntityType::OBJECT, HAJournalChangeType::CHANGE, object->getId(), object->getObjectClass());
+   if (success)
+      success = DBCommit(hdb);
    else
-   {
       DBRollback(hdb);
-   }
+   if (!success)
+      object->cancelSave();
 }
 
 /**

@@ -173,7 +173,7 @@ bool CoolingZone::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pre
 bool CoolingZone::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = { _T("zone_type"), _T("rated_capacity"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("cooling_zones"), _T("id"), m_id, columns);

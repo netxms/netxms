@@ -111,7 +111,7 @@ bool MobileDevice::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pr
 bool MobileDevice::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = {
          _T("device_id") ,_T("vendor"), _T("model"), _T("serial_number"), _T("os_name"), _T("os_version"), _T("user_id"), _T("battery_level"),

@@ -105,7 +105,7 @@ bool ObservationPoint::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OBSERVATION_POINT_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_OBSERVATION_POINT_PROPERTIES))
    {
       static const wchar_t *columns[] = {
          L"observer_id", L"external_id", L"point_type", L"in_scope", L"zone_uin",

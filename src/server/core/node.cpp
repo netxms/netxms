@@ -1459,7 +1459,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_NODE_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_NODE_PROPERTIES))
    {
       static const wchar_t *columns[] = {
          _T("primary_ip"), _T("primary_name"), _T("snmp_port"), _T("capabilities"), _T("snmp_version"), _T("community"),
@@ -1676,7 +1676,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       }
    }
 
-   if (success && (m_modified & MODIFY_COMPONENTS))
+   if (success && (m_saveFlags & MODIFY_COMPONENTS))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM node_components WHERE node_id=?");
       lockProperties();
@@ -1701,7 +1701,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_SOFTWARE_INVENTORY))
+   if (success && (m_saveFlags & MODIFY_SOFTWARE_INVENTORY))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM software_inventory WHERE node_id=?");
       lockProperties();
@@ -1725,7 +1725,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_HARDWARE_INVENTORY))
+   if (success && (m_saveFlags & MODIFY_HARDWARE_INVENTORY))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM hardware_inventory WHERE node_id=?"));
       lockProperties();
@@ -1745,7 +1745,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_FIRMWARE))
+   if (success && (m_saveFlags & MODIFY_FIRMWARE))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM object_firmware WHERE object_id=?");
       lockProperties();
@@ -1780,7 +1780,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_SNMP_AGENT_LIST))
+   if (success && (m_saveFlags & MODIFY_SNMP_AGENT_LIST))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM node_snmp_agents WHERE node_id=?");
       lockProperties();
@@ -1804,7 +1804,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_OSPF_AREAS))
+   if (success && (m_saveFlags & MODIFY_OSPF_AREAS))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM ospf_areas WHERE node_id=?"));
       lockProperties();
@@ -1830,7 +1830,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_OSPF_NEIGHBORS))
+   if (success && (m_saveFlags & MODIFY_OSPF_NEIGHBORS))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM ospf_neighbors WHERE node_id=?"));
       lockProperties();
@@ -1863,7 +1863,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_LINK_LAYER_NEIGHBORS))
+   if (success && (m_saveFlags & MODIFY_LINK_LAYER_NEIGHBORS))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM link_layer_observations WHERE node_id=?");
       if (success)
@@ -1877,7 +1877,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
    }
 
    // Save ICMP pollers
-   if (success && (m_modified & MODIFY_ICMP_POLL_SETTINGS))
+   if (success && (m_saveFlags & MODIFY_ICMP_POLL_SETTINGS))
    {
       lockProperties();
 
@@ -1916,7 +1916,7 @@ bool Node::saveToDatabase(DB_HANDLE hdb)
       unlockProperties();
    }
 
-   if (success && (m_modified & MODIFY_RADIO_INTERFACES))
+   if (success && (m_saveFlags & MODIFY_RADIO_INTERFACES))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM radios WHERE owner_id=?"));
       lockProperties();

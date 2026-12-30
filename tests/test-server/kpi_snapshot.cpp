@@ -617,6 +617,7 @@ void TestKpiSnapshots()
    designFacility->deleteObject();
    facility->deleteObject();
    facility.reset();
+   ProcessConsoleCommand(L"sync", &console);   // Deleted objects are removed from database by object syncer
    int records = -1;
    for(int i = 0; (i < 1200) && (records != 0); i++)
    {

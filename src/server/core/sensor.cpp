@@ -170,7 +170,7 @@ bool Sensor::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_SENSOR_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_SENSOR_PROPERTIES))
    {
       static const TCHAR *columns[] = {
          _T("mac_address"), _T("device_class"), _T("vendor"), _T("model"), _T("serial_number"), _T("device_address"), _T("modbus_unit_id"), _T("gateway_node"), _T("capabilities"), _T("bacnet_device_instance"), nullptr

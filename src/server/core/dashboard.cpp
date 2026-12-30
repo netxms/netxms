@@ -124,10 +124,10 @@ bool DashboardBase::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
       success = AutoBindTarget::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       success = executeQueryOnObject(hdb, L"DELETE FROM dashboard_elements WHERE dashboard_id=?");
       lockProperties();
@@ -678,7 +678,7 @@ bool Dashboard::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const wchar_t *columns[] = { L"num_columns", L"display_priority", L"forced_context_object_id", nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"dashboards", L"id", m_id, columns);
@@ -907,7 +907,7 @@ bool DashboardTemplate::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const wchar_t *columns[] = { L"num_columns", L"name_template", nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"dashboard_templates", L"id", m_id, columns);

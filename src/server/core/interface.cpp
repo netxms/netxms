@@ -421,7 +421,7 @@ bool Interface::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *prepa
 bool Interface::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_INTERFACE_PROPERTIES))
+   if (success && (m_saveFlags & MODIFY_INTERFACE_PROPERTIES))
    {
       uint32_t nodeId = getParentNodeId();
 

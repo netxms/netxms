@@ -106,7 +106,7 @@ bool WirelessDomain::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *
 bool WirelessDomain::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const wchar_t *columns[] = { L"zone_uin", nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, L"wireless_domains", L"id", m_id, columns);

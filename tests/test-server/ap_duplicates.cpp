@@ -93,6 +93,7 @@ static String SaveAndReadField(NetObj *object, const wchar_t *table, const wchar
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    AssertTrue(DBBegin(hdb));
+   object->beginSave();
    bool success = object->saveToDatabase(hdb);
    if (success)
       DBCommit(hdb);

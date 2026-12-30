@@ -112,7 +112,7 @@ bool Subnet::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = { _T("ip_addr"), _T("ip_netmask"), _T("zone_guid"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("subnets"), _T("id"), m_id, columns);
@@ -132,7 +132,7 @@ bool Subnet::saveToDatabase(DB_HANDLE hdb)
    }
 
    // Update node to subnet mapping
-   if (success && (m_modified & MODIFY_RELATIONS))
+   if (success && (m_saveFlags & MODIFY_RELATIONS))
    {
       success = executeQueryOnObject(hdb, _T("DELETE FROM nsmap WHERE subnet_id=?"));
       readLockChildList();

@@ -123,6 +123,7 @@ static void SaveObject(const shared_ptr<Node>& node)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    AssertTrue(DBBegin(hdb));
+   node->beginSave();
    bool success = node->saveToDatabase(hdb);
    if (success)
       DBCommit(hdb);

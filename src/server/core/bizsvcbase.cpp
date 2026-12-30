@@ -335,7 +335,7 @@ bool BaseBusinessService::saveToDatabase(DB_HANDLE hdb)
    if (success)
       success = AutoBindTarget::saveToDatabase(hdb);
 
-   if (success && (m_modified & MODIFY_BIZSVC_CHECKS))
+   if (success && (m_saveFlags & MODIFY_BIZSVC_CHECKS))
    {
       checksLock();
       for (int i = 0; (i < m_checks.size()) && success; i++)

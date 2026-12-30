@@ -135,7 +135,7 @@ bool Facility::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *prepar
 bool Facility::saveToDatabase(DB_HANDLE hdb)
 {
    bool success = super::saveToDatabase(hdb);
-   if (success && (m_modified & MODIFY_OTHER))
+   if (success && (m_saveFlags & MODIFY_OTHER))
    {
       static const TCHAR *columns[] = { _T("settlement_lag"), _T("provider_id"), nullptr };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("facilities"), _T("id"), m_id, columns);

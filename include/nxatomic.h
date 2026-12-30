@@ -130,6 +130,19 @@ static inline int32_t InterlockedCompareExchange(VolatileCounter *target, int32_
 }
 
 /**
+ * Atomically set 32-bit value and return previous one
+ */
+static inline int32_t InterlockedExchange(VolatileCounter *target, int32_t value)
+{
+#if HAVE_ATOMIC_BUILTINS
+   return __atomic_exchange_n(target, value, __ATOMIC_SEQ_CST);
+#else
+   __sync_synchronize();
+   return __sync_lock_test_and_set(target, value);
+#endif
+}
+
+/**
  * Atomically increment 64-bit value by 1
  */
 static inline int64_t InterlockedIncrement64(VolatileCounter64 *v)
