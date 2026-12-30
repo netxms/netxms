@@ -714,8 +714,10 @@ public class BaseFileViewer extends Composite
 
    /**
     * Set scroll behavior on append (compatibility layer for RAP)
+    *
+    * @param scrollOnAppend true to scroll to end of text when new text is appended
     */
-   protected void setScrollOnAppend(boolean scrollLock)
+   protected void setScrollOnAppend(boolean scrollOnAppend)
    {
    }
 }
