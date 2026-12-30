@@ -22,6 +22,8 @@
 
 #include "nxcore.h"
 
+#define DEBUG_TAG_STARTUP  L"startup"
+
 /**
  * External functions
  */
@@ -35,7 +37,7 @@ uint64_t GetNextWinEventId();
 uint64_t GetNextOtelLogId();
 uint64_t GetLastAssetChangeLogId();
 int64_t GetLastAITaskLogRecordId();
-void LoadLastEventId(DB_HANDLE hdb);
+bool LoadLastEventId(DB_HANDLE hdb);
 
 /**
  * Constants
@@ -122,456 +124,235 @@ static const wchar_t *s_groupNames[NUMBER_OF_GROUPS] =
 };
 
 /**
- * Initialize ID table
+ * Update first free ID in given group from maximum ID used in database. Provided query should return single value.
+ */
+static bool UpdateFirstFreeId(DB_HANDLE hdb, int group, const wchar_t *query)
+{
+   DB_RESULT hResult = DBSelect(hdb, query);
+   if (hResult == nullptr)
+   {
+      nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG_STARTUP, L"Cannot determine first available ID for group \"%s\" (database query failed)", s_groupNames[group]);
+      return false;
+   }
+
+   if (DBGetNumRows(hResult) > 0)
+      s_freeIdTable[group] = std::max(s_freeIdTable[group], DBGetFieldULong(hResult, 0, 0) + 1);
+   DBFreeResult(hResult);
+   return true;
+}
+
+/**
+ * Initialize ID table. All groups are processed even if some of them fail, so that all failures are logged at once.
+ * Returns false if first available ID cannot be determined for at least one group.
  */
 bool InitIdTable()
 {
-   DB_RESULT hResult;
-
+   bool success = true;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    // Get first available object ID
 	uint32_t id = ConfigReadULong(_T("FirstFreeObjectId"), s_freeIdTable[IDG_NETWORK_OBJECT]);
 	if (id > s_freeIdTable[IDG_NETWORK_OBJECT])
 		s_freeIdTable[IDG_NETWORK_OBJECT] = id;
-   hResult = DBSelect(hdb, _T("SELECT max(object_id) FROM object_properties"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_NETWORK_OBJECT] = std::max(s_freeIdTable[IDG_NETWORK_OBJECT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_NETWORK_OBJECT, L"SELECT max(object_id) FROM object_properties"))
+      success = false;
 
    // Get first available event code
-   hResult = DBSelect(hdb, _T("SELECT max(event_code) FROM event_cfg"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_EVENT] = std::max(s_freeIdTable[IDG_EVENT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_EVENT, L"SELECT max(event_code) FROM event_cfg"))
+      success = false;
 
    // Get first available data collection object id
    id = ConfigReadULong(_T("FirstFreeDCIId"), s_freeIdTable[IDG_ITEM]);
    if (id > s_freeIdTable[IDG_ITEM])
       s_freeIdTable[IDG_ITEM] = id;
-   hResult = DBSelect(hdb, _T("SELECT max(item_id) FROM items"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ITEM] = std::max(s_freeIdTable[IDG_ITEM], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
-   hResult = DBSelect(hdb, _T("SELECT max(item_id) FROM dc_tables"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ITEM] = std::max(s_freeIdTable[IDG_ITEM], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
-   hResult = DBSelect(hdb, _T("SELECT max(dci_id) FROM dci_delete_list"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ITEM] = std::max(s_freeIdTable[IDG_ITEM], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_ITEM, L"SELECT max(item_id) FROM items"))
+      success = false;
+   if (!UpdateFirstFreeId(hdb, IDG_ITEM, L"SELECT max(item_id) FROM dc_tables"))
+      success = false;
+   if (!UpdateFirstFreeId(hdb, IDG_ITEM, L"SELECT max(dci_id) FROM dci_delete_list"))
+      success = false;
 
    // Get first available SNMP trap configuration record id
-   hResult = DBSelect(hdb, _T("SELECT max(trap_id) FROM snmp_trap_cfg"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_SNMP_TRAP] = std::max(s_freeIdTable[IDG_SNMP_TRAP], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_SNMP_TRAP, L"SELECT max(trap_id) FROM snmp_trap_cfg"))
+      success = false;
 
    // Get first available action id
-   hResult = DBSelect(hdb, _T("SELECT max(action_id) FROM actions"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ACTION] = std::max(s_freeIdTable[IDG_ACTION], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_ACTION, L"SELECT max(action_id) FROM actions"))
+      success = false;
 
    // Get first available threshold id
-   hResult = DBSelect(hdb, _T("SELECT max(threshold_id) FROM thresholds"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_THRESHOLD] = std::max(s_freeIdTable[IDG_THRESHOLD], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM dct_thresholds"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_THRESHOLD] = std::max(s_freeIdTable[IDG_THRESHOLD], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_THRESHOLD, L"SELECT max(threshold_id) FROM thresholds"))
+      success = false;
+   if (!UpdateFirstFreeId(hdb, IDG_THRESHOLD, L"SELECT max(id) FROM dct_thresholds"))
+      success = false;
 
    // Get first available user id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM users"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_USER] = std::max(s_freeIdTable[IDG_USER], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_USER, L"SELECT max(id) FROM users"))
+      success = false;
 
    // Get first available user group id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM user_groups"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_USER_GROUP] = std::max(s_freeIdTable[IDG_USER_GROUP], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_USER_GROUP, L"SELECT max(id) FROM user_groups"))
+      success = false;
 
    // Get first available alarm id
    id = ConfigReadULong(_T("FirstFreeAlarmId"), s_freeIdTable[IDG_ALARM]);
    if (id > s_freeIdTable[IDG_ALARM])
       s_freeIdTable[IDG_ALARM] = id;
-   hResult = DBSelect(hdb, _T("SELECT max(alarm_id) FROM alarms"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ALARM] = std::max(s_freeIdTable[IDG_ALARM], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_ALARM, L"SELECT max(alarm_id) FROM alarms"))
+      success = false;
 
    // Get first available alarm note id
-   hResult = DBSelect(hdb, _T("SELECT max(note_id) FROM alarm_notes"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ALARM_NOTE] = std::max(s_freeIdTable[IDG_ALARM_NOTE], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_ALARM_NOTE, L"SELECT max(note_id) FROM alarm_notes"))
+      success = false;
 
    // Get first available package id
-   hResult = DBSelect(hdb, _T("SELECT max(pkg_id) FROM agent_pkg"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_PACKAGE] = std::max(s_freeIdTable[IDG_PACKAGE], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_PACKAGE, L"SELECT max(pkg_id) FROM agent_pkg"))
+      success = false;
 
    // Get first available object tool id
-   hResult = DBSelect(hdb, _T("SELECT max(tool_id) FROM object_tools"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_OBJECT_TOOL] = std::max(s_freeIdTable[IDG_OBJECT_TOOL], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_OBJECT_TOOL, L"SELECT max(tool_id) FROM object_tools"))
+      success = false;
 
    // Get first available script id
-   hResult = DBSelect(hdb, _T("SELECT max(script_id) FROM script_library"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_SCRIPT] = std::max(s_freeIdTable[IDG_SCRIPT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_SCRIPT, L"SELECT max(script_id) FROM script_library"))
+      success = false;
 
    // Get first available agent config id
-   hResult = DBSelect(hdb, _T("SELECT max(config_id) FROM agent_configs"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_AGENT_CONFIG] = std::max(s_freeIdTable[IDG_AGENT_CONFIG], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_AGENT_CONFIG, L"SELECT max(config_id) FROM agent_configs"))
+      success = false;
 
    // Get first available graph id
-   hResult = DBSelect(hdb, _T("SELECT max(graph_id) FROM graphs"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_GRAPH] = std::max(s_freeIdTable[IDG_GRAPH], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_GRAPH, L"SELECT max(graph_id) FROM graphs"))
+      success = false;
 
    // Get first available business service ticket id
-   hResult = DBSelect(hdb, _T("SELECT max(ticket_id) FROM business_service_tickets"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_BUSINESS_SERVICE_TICKET] = std::max(s_freeIdTable[IDG_BUSINESS_SERVICE_TICKET], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_BUSINESS_SERVICE_TICKET, L"SELECT max(ticket_id) FROM business_service_tickets"))
+      success = false;
 
    // Get first available mapping table id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM mapping_tables"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_MAPPING_TABLE] = std::max(s_freeIdTable[IDG_MAPPING_TABLE], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_MAPPING_TABLE, L"SELECT max(id) FROM mapping_tables"))
+      success = false;
 
    // Get first available DCI summary table id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM dci_summary_tables"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_DCI_SUMMARY_TABLE] = std::max(s_freeIdTable[IDG_DCI_SUMMARY_TABLE], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_DCI_SUMMARY_TABLE, L"SELECT max(id) FROM dci_summary_tables"))
+      success = false;
 
    // Get first available alarm category id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM alarm_categories"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ALARM_CATEGORY] = std::max(s_freeIdTable[IDG_ALARM_CATEGORY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_ALARM_CATEGORY, L"SELECT max(id) FROM alarm_categories"))
+      success = false;
 
    // Get first available user agent message id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM user_agent_notifications"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_UA_MESSAGE] = std::max(s_freeIdTable[IDG_UA_MESSAGE], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_UA_MESSAGE, L"SELECT max(id) FROM user_agent_notifications"))
+      success = false;
 
    // Get first available rack passive element id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM rack_passive_elements"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_RACK_ELEMENT] = std::max(s_freeIdTable[IDG_RACK_ELEMENT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_RACK_ELEMENT, L"SELECT max(id) FROM rack_passive_elements"))
+      success = false;
 
    // Get first available room passive element id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM room_passive_elements"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_ROOM_ELEMENT] = std::max(s_freeIdTable[IDG_ROOM_ELEMENT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_ROOM_ELEMENT, L"SELECT max(id) FROM room_passive_elements"))
+      success = false;
 
    // Get first available physical link id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM physical_links"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_PHYSICAL_LINK] = std::max(s_freeIdTable[IDG_PHYSICAL_LINK], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_PHYSICAL_LINK, L"SELECT max(id) FROM physical_links"))
+      success = false;
 
    // Get first available web service definition id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM websvc_definitions"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_WEBSVC_DEFINITION] = std::max(s_freeIdTable[IDG_WEBSVC_DEFINITION], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_WEBSVC_DEFINITION, L"SELECT max(id) FROM websvc_definitions"))
+      success = false;
 
    // Get first available NETCONF query definition id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM netconf_queries"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_NETCONF_QUERY] = std::max(s_freeIdTable[IDG_NETCONF_QUERY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_NETCONF_QUERY, L"SELECT max(id) FROM netconf_queries"))
+      success = false;
 
    // Get first available DCI retention policy id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM dci_retention_policies"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_RETENTION_POLICY] = std::max(s_freeIdTable[IDG_RETENTION_POLICY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_RETENTION_POLICY, L"SELECT max(id) FROM dci_retention_policies"))
+      success = false;
 
    // Get first available object category id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM object_categories"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_OBJECT_CATEGORY] = std::max(s_freeIdTable[IDG_OBJECT_CATEGORY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_OBJECT_CATEGORY, L"SELECT max(id) FROM object_categories"))
+      success = false;
 
    // Get first available geo area id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM geo_areas"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_GEO_AREA] = std::max(s_freeIdTable[IDG_GEO_AREA], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_GEO_AREA, L"SELECT max(id) FROM geo_areas"))
+      success = false;
 
    // Get first available SSH key id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM ssh_keys"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_SSH_KEY] = std::max(s_freeIdTable[IDG_SSH_KEY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_SSH_KEY, L"SELECT max(id) FROM ssh_keys"))
+      success = false;
 
    // Get first available object query id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM object_queries"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_OBJECT_QUERY] = std::max(s_freeIdTable[IDG_OBJECT_QUERY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_OBJECT_QUERY, L"SELECT max(id) FROM object_queries"))
+      success = false;
 
    // Get first available object in business service checks
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM business_service_checks"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_BUSINESS_SERVICE_CHECK] = std::max(s_freeIdTable[IDG_BUSINESS_SERVICE_CHECK], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_BUSINESS_SERVICE_CHECK, L"SELECT max(id) FROM business_service_checks"))
+      success = false;
 
    // Get first available object in business service downtime records
-   hResult = DBSelect(hdb, _T("SELECT max(record_id) FROM business_service_downtime"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_BUSINESS_SERVICE_RECORD] = std::max(s_freeIdTable[IDG_BUSINESS_SERVICE_RECORD], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_BUSINESS_SERVICE_RECORD, L"SELECT max(record_id) FROM business_service_downtime"))
+      success = false;
 
-    // Get first available object in maintenance journal entries
-   hResult = DBSelect(hdb, _T("SELECT max(record_id) FROM maintenance_journal"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_MAINTENANCE_JOURNAL] = std::max(s_freeIdTable[IDG_MAINTENANCE_JOURNAL], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   // Get first available object in maintenance journal entries
+   if (!UpdateFirstFreeId(hdb, IDG_MAINTENANCE_JOURNAL, L"SELECT max(record_id) FROM maintenance_journal"))
+      success = false;
 
    // Get first available authentication token id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM auth_tokens"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_AUTHTOKEN] = std::max(s_freeIdTable[IDG_AUTHTOKEN], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_AUTHTOKEN, L"SELECT max(id) FROM auth_tokens"))
+      success = false;
 
    // Get first available package deployment job id
    id = ConfigReadULong(_T("FirstFreeDeploymentJobId"), s_freeIdTable[IDG_PACKAGE_DEPLOYMENT_JOB]);
    if (id > s_freeIdTable[IDG_PACKAGE_DEPLOYMENT_JOB])
       s_freeIdTable[IDG_PACKAGE_DEPLOYMENT_JOB] = id;
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM package_deployment_jobs"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_PACKAGE_DEPLOYMENT_JOB] = std::max(s_freeIdTable[IDG_PACKAGE_DEPLOYMENT_JOB], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_PACKAGE_DEPLOYMENT_JOB, L"SELECT max(id) FROM package_deployment_jobs"))
+      success = false;
 
    // Get first available incident id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM incidents"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_INCIDENT] = std::max(s_freeIdTable[IDG_INCIDENT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_INCIDENT, L"SELECT max(id) FROM incidents"))
+      success = false;
 
    // Get first available incident comment id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM incident_comments"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_INCIDENT_COMMENT] = std::max(s_freeIdTable[IDG_INCIDENT_COMMENT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_INCIDENT_COMMENT, L"SELECT max(id) FROM incident_comments"))
+      success = false;
 
    // Get first available incident activity record id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM incident_activity_log"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_INCIDENT_ACTIVITY] = std::max(s_freeIdTable[IDG_INCIDENT_ACTIVITY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_INCIDENT_ACTIVITY, L"SELECT max(id) FROM incident_activity_log"))
+      success = false;
 
    // Get first available storage class migration task id
    if (g_dbSyntax == DB_SYNTAX_TSDB)
    {
-      hResult = DBSelect(hdb, _T("SELECT max(id) FROM dc_storage_class_migrations"));
-      if (hResult != nullptr)
-      {
-         if (DBGetNumRows(hResult) > 0)
-            s_freeIdTable[IDG_SC_MIGRATION_TASK] = std::max(s_freeIdTable[IDG_SC_MIGRATION_TASK], DBGetFieldULong(hResult, 0, 0) + 1);
-         DBFreeResult(hResult);
-      }
+      if (!UpdateFirstFreeId(hdb, IDG_SC_MIGRATION_TASK, L"SELECT max(id) FROM dc_storage_class_migrations"))
+         success = false;
    }
 
    // Get first available trusted device id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM trusted_devices"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_TRUSTED_DEVICE] = std::max(s_freeIdTable[IDG_TRUSTED_DEVICE], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_TRUSTED_DEVICE, L"SELECT max(id) FROM trusted_devices"))
+      success = false;
 
    // Get first available connection history record id
-   hResult = DBSelect(hdb, _T("SELECT max(record_id) FROM connection_history"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_CONNECTION_HISTORY] = std::max(s_freeIdTable[IDG_CONNECTION_HISTORY], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_CONNECTION_HISTORY, L"SELECT max(record_id) FROM connection_history"))
+      success = false;
 
    // Get first available AI saved prompt id
-   hResult = DBSelect(hdb, _T("SELECT max(id) FROM ai_saved_prompts"));
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_AI_SAVED_PROMPT] = std::max(s_freeIdTable[IDG_AI_SAVED_PROMPT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_AI_SAVED_PROMPT, L"SELECT max(id) FROM ai_saved_prompts"))
+      success = false;
 
    // Get first available AI chat id. IDs of chats that were not saved are not reused after normal restart (clients
    // may still hold them) and while they are recorded as origin of AI memory entries and AI messages.
    id = ConfigReadULong(L"FirstFreeAIChatId", s_freeIdTable[IDG_AI_CHAT]);
    if (id > s_freeIdTable[IDG_AI_CHAT])
       s_freeIdTable[IDG_AI_CHAT] = id;
-   hResult = DBSelect(hdb, L"SELECT max(id) FROM ai_chats");
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_AI_CHAT] = std::max(s_freeIdTable[IDG_AI_CHAT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
-   hResult = DBSelect(hdb, L"SELECT max(source_id) FROM ai_memory WHERE source_type='C'");
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_AI_CHAT] = std::max(s_freeIdTable[IDG_AI_CHAT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
-   hResult = DBSelect(hdb, L"SELECT max(origin_id) FROM ai_messages WHERE origin_type='C'");
-   if (hResult != nullptr)
-   {
-      if (DBGetNumRows(hResult) > 0)
-         s_freeIdTable[IDG_AI_CHAT] = std::max(s_freeIdTable[IDG_AI_CHAT], DBGetFieldULong(hResult, 0, 0) + 1);
-      DBFreeResult(hResult);
-   }
+   if (!UpdateFirstFreeId(hdb, IDG_AI_CHAT, L"SELECT max(id) FROM ai_chats"))
+      success = false;
+   if (!UpdateFirstFreeId(hdb, IDG_AI_CHAT, L"SELECT max(source_id) FROM ai_memory WHERE source_type='C'"))
+      success = false;
+   if (!UpdateFirstFreeId(hdb, IDG_AI_CHAT, L"SELECT max(origin_id) FROM ai_messages WHERE origin_type='C'"))
+      success = false;
 
-   LoadLastEventId(hdb);
+   if (!LoadLastEventId(hdb))
+      success = false;
 
    // ID groups for append-only log tables must start above records the
    // predecessor may still commit after this node has taken over the cluster
@@ -584,7 +365,7 @@ bool InitIdTable()
    s_freeIdTable[IDG_CONNECTION_HISTORY] += recordIdGap;
 
    DBConnectionPoolReleaseConnection(hdb);
-   return true;
+   return success;
 }
 
 /**

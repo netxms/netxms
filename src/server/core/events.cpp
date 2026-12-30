@@ -22,6 +22,8 @@
 
 #include "nxcore.h"
 
+#define DEBUG_TAG_STARTUP  L"startup"
+
 #ifdef _WIN32
 #pragma warning(disable : 4700)
 #endif
@@ -55,21 +57,25 @@ int64_t GetLastEventId()
 }
 
 /**
- * Load last event ID
+ * Load last event ID. Returns false if last used ID cannot be read from event log.
  */
-void LoadLastEventId(DB_HANDLE hdb)
+bool LoadLastEventId(DB_HANDLE hdb)
 {
    int64_t id = ConfigReadInt64(_T("LastEventId"), 0);
    if (id > s_eventId)
       s_eventId = id;
    DB_RESULT hResult = DBSelect(hdb, _T("SELECT max(event_id) FROM event_log"));
-   if (hResult != nullptr)
+   if (hResult == nullptr)
    {
-      if (DBGetNumRows(hResult) > 0)
-         s_eventId = std::max(static_cast<int64_t>(s_eventId), DBGetFieldInt64(hResult, 0, 0));
-      DBFreeResult(hResult);
+      nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG_STARTUP, L"Cannot determine last used event ID (database query failed)");
+      return false;
    }
+
+   if (DBGetNumRows(hResult) > 0)
+      s_eventId = std::max(static_cast<int64_t>(s_eventId), DBGetFieldInt64(hResult, 0, 0));
+   DBFreeResult(hResult);
    s_eventId += HAGetRecordIdGap();
+   return true;
 }
 
 EventProcessingPolicy NXCORE_EXPORTABLE *GetEventProcessingPolicy()
