@@ -1058,7 +1058,7 @@ AC_ARG_WITH(dist,
 [AS_HELP_STRING(--with-dist,for maintainers only)],
 	DB_DRIVERS="mysql mariadb pgsql odbc mssql sqlite oracle db2 informix"
 	MODULES="jansson libargon2 java-common libnetxms libnxjava install sqlite snmp bacnet ethernetip libnxsl libnxmb libnxlp libnxnetconf db client server agent nxscript nxcproxy mobile-agent"
-	TEST_MODULES="agent fuzz ha test-libethernetip test-libnxbacnet test-libnxagent test-libnxcore test-libnxsl test-libnxnetconf test-libnxsnmp test-libnxsrv test-assess test-kpidirect test-ncd-webhook test-nxshell test-otlp test-server"
+	TEST_MODULES="agent fuzz ha test-libethernetip test-libnxbacnet test-libnxagent test-libnxcore test-libnxjava test-libnxsl test-libnxnetconf test-libnxsnmp test-libnxsrv test-assess test-kpidirect test-ncd-webhook test-nxshell test-otlp test-server"
 	AGENT_UNIT_TESTS="entsoe extcheck notifications prometheus ssh weather fbdev linux-cpu-usage-collector"
 	TOOLS="nxlptest"
 	SUBAGENT_DIRS="linux ds18x20 fbdev freebsd openbsd mqtt mysql pgsql netbsd sunos aix informix oracle prometheus lmsensors darwin rpi java jmx opcua ubntlw db2 tuxedo mongodb netconf ssh vmgr xen asterisk redis lldpd"
@@ -1158,6 +1158,7 @@ fi
 check_substr "$COMPONENTS" "java"
 if test $? = 0; then
 	MODULES="$MODULES java-common libnxjava"
+	TEST_MODULES="$TEST_MODULES test-libnxjava"
 	if test "x$JAR_BUILD" = "xyes"; then
 		SUBAGENT_DIRS="$SUBAGENT_DIRS java jmx opcua ubntlw"
 	else
@@ -4851,6 +4852,7 @@ AC_CONFIG_FILES([
 	tests/test-libnxcore/Makefile
 	tests/test-libnxdb/Makefile
 	tests/test-libnxsl/Makefile
+	tests/test-libnxjava/Makefile
 	tests/test-libnxnetconf/Makefile
 	tests/test-libnxsnmp/Makefile
 	tests/test-libnxsrv/Makefile

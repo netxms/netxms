@@ -117,13 +117,12 @@ jstring LIBNXJAVA_EXPORTABLE JavaStringFromCStringW(JNIEnv *env, const WCHAR *st
 {
    if (str == nullptr)
       return nullptr;
-   jsize len = (jsize)wcslen(str);
 #if UNICODE_UCS4
-   jchar *tmp = (jchar *)UCS2StringFromUCS4String(str);
-   jstring js = env->NewString(tmp, len);
+   UCS2CHAR *tmp = UCS2StringFromUCS4String(str);
+   jstring js = env->NewString(reinterpret_cast<jchar*>(tmp), static_cast<jsize>(ucs2_strlen(tmp)));
    MemFree(tmp);
 #else
-   jstring js = env->NewString((jchar *)str, len);
+   jstring js = env->NewString((jchar *)str, static_cast<jsize>(wcslen(str)));
 #endif
    return js;
 }
@@ -135,9 +134,8 @@ jstring LIBNXJAVA_EXPORTABLE JavaStringFromCStringA(JNIEnv *env, const char *str
 {
    if (str == nullptr)
       return nullptr;
-   jsize len = (jsize)strlen(str);
-   jchar *tmp = (jchar *)UCS2StringFromMBString(str);
-   jstring js = env->NewString(tmp, len);
+   UCS2CHAR *tmp = UCS2StringFromMBString(str);
+   jstring js = env->NewString(reinterpret_cast<jchar*>(tmp), static_cast<jsize>(ucs2_strlen(tmp)));
    MemFree(tmp);
    return js;
 }

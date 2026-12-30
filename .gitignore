@@ -311,6 +311,7 @@ compile_commands.json
 /tests/test-libnxcore/test-libnxcore
 /tests/test-libnxdb/test-libnxdb
 /tests/test-libnxsl/test-libnxsl
+/tests/test-libnxjava/test-libnxjava
 /tests/test-libnxnetconf/test-libnxnetconf
 /tests/test-libnxagent/test-libnxagent
 /tests/test-libnxsnmp/test-libnxsnmp
