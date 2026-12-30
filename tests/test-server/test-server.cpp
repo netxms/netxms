@@ -96,6 +96,13 @@ void TestSubnetBinding();
 void TestThresholdReload();
 void TestThresholdSuspension();
 void TestUserGroups();
+void TestWebSocketConnect(uint16_t port);
+void CheckWebSocketShutdown();
+
+/**
+ * Port for web API listener
+ */
+#define WEBAPI_PORT  14708
 
 /**
  * Scratch work directory holding the configuration file, database, data directory and log
@@ -149,7 +156,7 @@ static bool RunDatabaseManager(const TCHAR *configFile, const TCHAR *arguments)
 
 /**
  * Write server configuration file. Listeners are bound to loopback only, the local
- * administration interface and the web API are disabled, and everything the server writes
+ * administration interface is disabled, the web API is moved away from the default port, and everything the server writes
  * stays inside the work directory.
  */
 static bool WriteConfigFile(const TCHAR *configFile)
@@ -196,7 +203,8 @@ static bool WriteConfigFile(const TCHAR *configFile)
    content.append(_T("Module = devbackup.nxm\n"));
    content.append(_T("Module = kpidirect.nxm\n"));
    content.append(_T("\n[WEBAPI]\n"));
-   content.append(_T("Enable = no\n"));
+   content.append(_T("Address = loopback\n"));
+   content.appendFormattedString(_T("Port = %d\n"), WEBAPI_PORT);
 
    char *utf8 = UTF8StringFromTString(content);
    SaveFileStatus status = SaveFile(configFile, utf8, strlen(utf8), false);
@@ -521,6 +529,7 @@ static void ExitHandler()
 {
    if (!s_serverStopping)
       return;
+   CheckWebSocketShutdown();
    EndTest();
    if (!s_keepWorkDir)
       DeleteDirectoryTree(s_workDir);
@@ -758,6 +767,7 @@ int main(int argc, char *argv[])
    TestThresholdRegeneration();
    TestObjectSave();
    TestKpiEngineShutdown();
+   TestWebSocketConnect(WEBAPI_PORT);   // Connection stays open to be closed by server shutdown
 
    SetTestFailureHook(nullptr);
 

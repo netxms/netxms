@@ -23,6 +23,7 @@
 #include "nxcore.h"
 #include <netxms-webapi.h>
 #include <netxms-version.h>
+#include <map>
 
 #define WS_GUID         "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 #define WS_GUID_LEN     36
@@ -321,12 +322,94 @@ void NXCORE_EXPORTABLE SendWebsocketCloseFrame(SOCKET socketHandle, uint16_t sta
 }
 
 /**
+ * Time to wait for WebSocket connections to be closed during shutdown (in milliseconds). Closing of a session can
+ * include requests to agent, each limited by agent command timeout.
+ */
+#define WS_SHUTDOWN_TIMEOUT   15000
+
+/**
+ * Open WebSocket connections. Socket and response handle of registered connection are valid while lock is held, because
+ * connection is closed and unregistered under same lock.
+ */
+static std::map<MHD_UpgradeResponseHandle*, MHD_socket> s_websocketConnections;
+static Mutex s_websocketConnectionsLock(MutexType::FAST);
+static bool s_websocketShutdown = false;
+static Condition s_websocketConnectionsClosed(true);  // Set when last connection is closed during shutdown
+
+/**
+ * Close WebSocket connection. Socket and response handle cannot be used after this call. Does nothing if connection was
+ * not closed in time during shutdown, because response handle is already destroyed or about to be destroyed in that case.
+ */
+void NXCORE_EXPORTABLE CloseWebsocketConnection(MHD_UpgradeResponseHandle *responseHandle)
+{
+   LockGuard lockGuard(s_websocketConnectionsLock);
+   if (s_websocketConnections.erase(responseHandle) == 0)
+      return;
+   MHD_upgrade_action(responseHandle, MHD_UPGRADE_ACTION_CLOSE);
+   if (s_websocketShutdown && s_websocketConnections.empty())
+      s_websocketConnectionsClosed.set();
+}
+
+/**
+ * Protocol upgrade handler for all endpoints: registers connection and passes it to the handler of requested endpoint.
+ * Connection is closed immediately if shutdown is already in progress.
+ */
+static void WebsocketUpgradeHandler(void *cls, MHD_Connection *connection, void *connectionContext, const char *extraData, size_t extraDataSize,
+   MHD_socket socketHandle, MHD_UpgradeResponseHandle *responseHandle)
+{
+   s_websocketConnectionsLock.lock();
+   bool shutdownInProgress = s_websocketShutdown;
+   if (!shutdownInProgress)
+      s_websocketConnections[responseHandle] = socketHandle;
+   s_websocketConnectionsLock.unlock();
+
+   if (shutdownInProgress)
+   {
+      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 5, L"WebSocket connection rejected because server is shutting down");
+      SendWebsocketCloseFrame(static_cast<SOCKET>(socketHandle), WS_CLOSE_GOING_AWAY);
+      MHD_upgrade_action(responseHandle, MHD_UPGRADE_ACTION_CLOSE);
+      return;
+   }
+
+   static_cast<Context*>(cls)->getProtocolUpgradeHandler()(cls, connection, connectionContext, extraData, extraDataSize, socketHandle, responseHandle);
+}
+
+/**
+ * Close all WebSocket connections and refuse new ones. Sockets are only shut down here, which wakes up threads blocked on
+ * them; each connection is then closed by its owner. Should be called before MHD_stop_daemon(), which destroys all
+ * connections that are still open.
+ */
+static void ShutdownWebsocketConnections()
+{
+   s_websocketConnectionsLock.lock();
+   s_websocketShutdown = true;
+   size_t count = s_websocketConnections.size();
+   for(const auto& c : s_websocketConnections)
+      shutdown(static_cast<SOCKET>(c.second), SHUT_RDWR);
+   s_websocketConnectionsLock.unlock();
+
+   if (count == 0)
+      return;
+
+   nxlog_debug_tag(DEBUG_TAG_WEBAPI, 2, L"Waiting for %u WebSocket connections to close", static_cast<uint32_t>(count));
+   if (s_websocketConnectionsClosed.wait(WS_SHUTDOWN_TIMEOUT))
+      return;
+
+   s_websocketConnectionsLock.lock();
+   count = s_websocketConnections.size();
+   s_websocketConnections.clear();  // Response handles will be destroyed by MHD_stop_daemon()
+   s_websocketConnectionsLock.unlock();
+   if (count > 0)
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_WEBAPI, L"%u WebSocket connections were not closed in time during shutdown", static_cast<uint32_t>(count));
+}
+
+/**
  * Reject WebSocket connection right after protocol upgrade: send close frame with given status code and close connection
  */
 void NXCORE_EXPORTABLE RejectWebsocketConnection(MHD_socket socketHandle, MHD_UpgradeResponseHandle *responseHandle, uint16_t statusCode)
 {
    SendWebsocketCloseFrame(static_cast<SOCKET>(socketHandle), statusCode);
-   MHD_upgrade_action(responseHandle, MHD_UPGRADE_ACTION_CLOSE);
+   CloseWebsocketConnection(responseHandle);
 }
 
 /**
@@ -341,7 +424,7 @@ static MHD_Result UpgradeToWebsocket(Context *context, MHD_Connection *connectio
       return SendResponse(connection, 400, context->getContentType(), context->getResponseHeaders(), context->getResponseData(), context->getResponseDataSize());
    }
 
-   MHD_Response *response = MHD_create_response_for_upgrade(context->getProtocolUpgradeHandler(), context);
+   MHD_Response *response = MHD_create_response_for_upgrade(WebsocketUpgradeHandler, context);
    if (!WSCalculateAcceptValue(connection, response))
    {
       nxlog_debug_tag(DEBUG_TAG_WEBAPI, 5, L"Upgrade to websocket failed for endpoint %hs (invalid websocket key format)", url);
@@ -655,6 +738,7 @@ void ShutdownWebAPI()
       return;
 
    nxlog_debug_tag(DEBUG_TAG_WEBAPI, 2, L"Waiting for web API server to stop");
+   ShutdownWebsocketConnections();
    MHD_stop_daemon(s_daemon);
    nxlog_write_tag(NXLOG_INFO, DEBUG_TAG_WEBAPI, L"Web API server stopped");
 }

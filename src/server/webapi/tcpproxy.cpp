@@ -426,7 +426,7 @@ void TcpProxyWebSocketSession::close()
 
    if (m_responseHandle != nullptr)
    {
-      MHD_upgrade_action(m_responseHandle, MHD_UPGRADE_ACTION_CLOSE);
+      CloseWebsocketConnection(m_responseHandle);
       m_responseHandle = nullptr;
    }
 

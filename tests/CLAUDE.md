@@ -134,8 +134,10 @@ Do not create a new standalone binary for server core code. There are two homes:
   `netxmsd.conf` into a scratch directory under `$TMPDIR`, creates a SQLite
   database with `nxdbmgr init` (found via `GetNetXMSDirectory(nxDirBin)`, so
   the tree must be installed), moves the client, tunnel, mobile and SNMP trap
-  listeners to ports 147xx and disables the local admin interface and web API,
-  then calls `LoadConfig()` / `Initialize()`, runs the test functions
+  listeners to ports 147xx, puts the web API on loopback port 14708 (without the
+  `webapi.nxm` module, so only core routes and routes registered by a test exist),
+  disables the local admin interface, then calls `LoadConfig()` / `Initialize()`,
+  runs the test functions
   inside the live server, and calls `Shutdown()`. Tests create the objects they
   need through the normal object API after initialization rather than through
   SQL. `-D <level>` sets the server debug level (log goes to the work
