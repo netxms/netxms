@@ -447,7 +447,15 @@ void EnqueueSNMPTrap(SNMP_PDU *pdu, const InetAddress& srcAddr, int32_t zoneUIN,
    {
       SNMP_PDU response(SNMP_RESPONSE, pdu->getRequestId(), pdu->getVersion());
       SNMP_SecurityContext& securityContext = snmpTransport->getSecurityContext();
-      if ((securityContext.getSecurityModel() != SNMP_SECURITY_MODEL_USM) && (securityContext.getCommunity()[0] == 0))
+      if ((pdu->getVersion() == SNMP_VERSION_3) && (securityContext.getSecurityModel() != SNMP_SECURITY_MODEL_USM))
+      {
+         // Transport without SNMPv3 credentials for this sender. Such request can only be accepted without
+         // authentication and encryption, so respond at the same security level with user name from request
+         SNMP_SecurityContext responseContext(pdu->getUser(), nullptr, SNMP_AUTH_NONE);
+         responseContext.setAuthoritativeEngine(securityContext.getAuthoritativeEngine());
+         snmpTransport->setSecurityContext(std::move(responseContext));
+      }
+      else if ((securityContext.getSecurityModel() != SNMP_SECURITY_MODEL_USM) && (securityContext.getCommunity()[0] == 0))
       {
          // Transport without credentials for this sender (default context) - respond with community from request
          snmpTransport->setSecurityContext(SNMP_SecurityContext(pdu->getCommunity()));
@@ -660,7 +668,13 @@ void SNMPTrapListener::processPDU(SNMP_Transport *transport, SNMP_PDU *pdu, cons
    if (credCheck != TrapCredentialCheckResult::OK)
    {
       sourceNode = FindNodeByIP((g_flags & AF_TRAP_SOURCES_IN_ALL_ZONES) ? ALL_ZONES : 0, sourceAddr);
-      if (ValidateTrapCredentialsForAdditionalAgents(pdu, sourceNode))
+      if (sourceNode == nullptr)
+      {
+         // Default security context is used for unknown source, so there are no configured credentials to validate against
+         nxlog_debug_tag(DEBUG_TAG, 6, L"SNMPTrapReceiver: no node found for trap source %s, SNMP credential validation skipped", sourceAddr.toString().cstr());
+         credCheck = TrapCredentialCheckResult::OK;
+      }
+      else if (ValidateTrapCredentialsForAdditionalAgents(pdu, sourceNode))
       {
          nxlog_debug_tag(DEBUG_TAG, 6, L"SNMPTrapReceiver: trap from %s matched credentials of additional SNMP agent", sourceAddr.toString().cstr());
          credCheck = TrapCredentialCheckResult::OK;
