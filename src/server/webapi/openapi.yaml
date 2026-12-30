@@ -26437,7 +26437,10 @@ components:
         # --- Node ---
         primaryName:
           type: string
-          description: (Node) Primary host name. If present it is resolved to the primary IP address.
+          description: >-
+            (Node) Primary host name. If present it is resolved to the primary IP address. A node
+            created with neither `primaryName` nor `ipAddress` is a node without IP address, and
+            gets `0.0.0.0` as its primary host name.
         ipAddress:
           type: string
           description: (Node/Interface/Subnet) IP address. For a node it is the primary IP address used when no primary name is given.

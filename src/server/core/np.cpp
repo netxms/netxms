@@ -135,7 +135,7 @@ NewNodeData::NewNodeData(const NXCPMessage& msg, const InetAddress& ipAddress) :
    zoneUIN = msg.getFieldAsUInt32(VID_ZONE_UIN);
    doConfPoll = false;
    origin = NODE_ORIGIN_MANUAL;
-   agentSecret[0] = 0;
+   msg.getFieldAsString(VID_SHARED_SECRET, agentSecret, MAX_SECRET_LENGTH);
    snmpSecurity = nullptr;
    snmpVersion = SNMP_VERSION_2C;
    webServiceProxyId = msg.getFieldAsUInt32(VID_WEB_SERVICE_PROXY);
@@ -155,6 +155,7 @@ NewNodeData::NewNodeData(json_t *json, const InetAddress& ipAddress) : ipAddr(ip
    json_t *agent = json_object_get(json, "agent");
    agentPort = static_cast<uint16_t>(json_object_get_uint32(agent, "port", AGENT_LISTEN_PORT));
    agentProxyId = json_object_get_uint32(agent, "proxy");
+   wcslcpy(agentSecret, json_object_get_string(agent, "sharedSecret", L"").cstr(), MAX_SECRET_LENGTH);
 
    json_t *snmp = json_object_get(json, "snmp");
    snmpPort = static_cast<uint16_t>(json_object_get_uint32(snmp, "port", SNMP_DEFAULT_PORT));
@@ -192,7 +193,6 @@ NewNodeData::NewNodeData(json_t *json, const InetAddress& ipAddress) : ipAddr(ip
    zoneUIN = json_object_get_int32(json, "zoneUIN");
    doConfPoll = false;
    origin = NODE_ORIGIN_MANUAL;
-   agentSecret[0] = 0;
    snmpSecurity = nullptr;
    snmpVersion = SNMP_VERSION_2C;
    webServiceProxyId = json_object_get_uint32(json, "webServiceProxy");

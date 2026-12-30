@@ -797,6 +797,8 @@ void ClientSession::createObject(const NXCPMessage& request)
 		else
 		{
          ipAddr = request.getFieldAsInetAddress(VID_IP_ADDRESS);
+         if (!ipAddr.isValid())
+            ipAddr = InetAddress::NONE;   // node without IP address
          ipAddr.toString(nodePrimaryName);
 		}
       if ((parent == nullptr) && ipAddr.isValidUnicast())

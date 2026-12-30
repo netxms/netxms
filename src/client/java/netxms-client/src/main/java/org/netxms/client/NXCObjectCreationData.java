@@ -110,6 +110,7 @@ public class NXCObjectCreationData
 	private int flags;
 	private long controllerId;
 	private long chassisId;
+   private String agentSecret;
 	private String sshLogin;
 	private String sshPassword;
    private String vncPassword;
@@ -205,6 +206,7 @@ public class NXCObjectCreationData
       lane = -1;
 		physicalPort = false;
 		createStatusDci = false;
+      agentSecret = "";
 		sshLogin = "";
 		sshPassword = "";
       vncPassword = "";
@@ -302,6 +304,8 @@ public class NXCObjectCreationData
          controllerId = data.getControllerId();
       if (data.getChassisId() != null)
          chassisId = data.getChassisId();
+      if (data.getAgentSecret() != null)
+         agentSecret = data.getAgentSecret();
       if (data.getSshLogin() != null)
          sshLogin = data.getSshLogin();
       if (data.getSshPassword() != null)
@@ -1051,6 +1055,22 @@ public class NXCObjectCreationData
    public void setChassisId(long chassisId)
    {
       this.chassisId = chassisId;
+   }
+
+   /**
+    * @return the agentSecret
+    */
+   public String getAgentSecret()
+   {
+      return agentSecret;
+   }
+
+   /**
+    * @param agentSecret the agentSecret to set
+    */
+   public void setAgentSecret(String agentSecret)
+   {
+      this.agentSecret = agentSecret;
    }
 
    /**

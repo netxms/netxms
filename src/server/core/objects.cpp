@@ -3399,15 +3399,19 @@ uint32_t CreateObjectFromJSON(json_t *json, GenericClientSession *session, share
    bool parentAlwaysValid = false;
    if (objectClass == OBJECT_NODE)
    {
-      if (json_object_get(json, "primaryName") != nullptr)
+      wcslcpy(nodePrimaryName, json_object_get_string(json, "primaryName", L"").cstr(), MAX_DNS_NAME);
+      if (nodePrimaryName[0] != 0)
       {
-         wcslcpy(nodePrimaryName, json_object_get_string(json, "primaryName", L"").cstr(), MAX_DNS_NAME);
          ipAddr = ResolveHostName(zoneUIN, nodePrimaryName);
       }
       else
       {
-         ipAddr = InetAddress::parse(json_object_get_string(json, "ipAddress", L"").cstr());
+         String addressText = json_object_get_string(json, "ipAddress", L"");
+         ipAddr = addressText.isEmpty() ? InetAddress::NONE : InetAddress::parse(addressText.cstr());
+         if (!ipAddr.isValid())
+            return RCC_INVALID_IP_ADDR;
          ipAddr.toString(nodePrimaryName);
+         json_object_del(json, "primaryName");   // could be empty string, which would be applied by modifyFromJSON() below
       }
       if ((parent == nullptr) && ipAddr.isValidUnicast())
       {
