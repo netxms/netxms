@@ -133,9 +133,9 @@ Do not create a new standalone binary for server core code. There are two homes:
 - **`test-server/`** is a launcher that replaces `netxmsd`: it writes a
   `netxmsd.conf` into a scratch directory under `$TMPDIR`, creates a SQLite
   database with `nxdbmgr init` (found via `GetNetXMSDirectory(nxDirBin)`, so
-  the tree must be installed), moves the client, tunnel and mobile listeners to
-  ports 147xx and disables the SNMP trap receiver, local admin interface and
-  web API, then calls `LoadConfig()` / `Initialize()`, runs the test functions
+  the tree must be installed), moves the client, tunnel, mobile and SNMP trap
+  listeners to ports 147xx and disables the local admin interface and web API,
+  then calls `LoadConfig()` / `Initialize()`, runs the test functions
   inside the live server, and calls `Shutdown()`. Tests create the objects they
   need through the normal object API after initialization rather than through
   SQL. `-D <level>` sets the server debug level (log goes to the work

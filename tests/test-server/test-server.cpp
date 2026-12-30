@@ -88,6 +88,7 @@ void TestRecommission();
 void TestFileDeliveryPolicy();
 void TestRetentionPolicies();
 void TestSampleAttributes();
+void TestSnmpTrapReceiver();
 void TestSshKeys();
 void TestBusinessServiceCheckFailureReason();
 void TestSubnetBinding();
@@ -209,8 +210,8 @@ static bool WriteConfigFile(const TCHAR *configFile)
 
 /**
  * Create and populate test database. Remaining network listeners are moved away from the
- * default ports so that the launcher can run next to a regular server; the SNMP trap
- * receiver is disabled because its default port is privileged.
+ * default ports so that the launcher can run next to a regular server. SNMP traps from
+ * unknown sources are logged so that tests can find them.
  */
 static bool PrepareDatabase(const TCHAR *configFile)
 {
@@ -219,7 +220,8 @@ static bool PrepareDatabase(const TCHAR *configFile)
       _T("set Client.ListenerPort 14701"),
       _T("set AgentTunnels.ListenPort 14703"),
       _T("set MobileDeviceListenerPort 14747"),
-      _T("set SNMP.Traps.Enable 0"),
+      _T("set SNMP.Traps.ListenerPort 14762"),
+      _T("set SNMP.Traps.LogAll 1"),
       nullptr
    };
 
@@ -740,6 +742,7 @@ int main(int argc, char *argv[])
    TestKpiCatalog();
    TestKpiConsoleAttribution();
    TestKpiConfigurationRequests();
+   TestSnmpTrapReceiver();
    TestSshKeys();
    TestThresholdDisable();
    TestBusinessServiceCheckFailureReason();
