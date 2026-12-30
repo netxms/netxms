@@ -1059,7 +1059,7 @@ AC_ARG_WITH(dist,
 	DB_DRIVERS="mysql mariadb pgsql odbc mssql sqlite oracle db2 informix"
 	MODULES="jansson libargon2 java-common libnetxms libnxjava install sqlite snmp bacnet ethernetip libnxsl libnxmb libnxlp libnxnetconf db client server agent nxscript nxcproxy mobile-agent"
 	TEST_MODULES="agent fuzz ha test-libethernetip test-libnxbacnet test-libnxagent test-libnxcore test-libnxsl test-libnxnetconf test-libnxsnmp test-libnxsrv test-assess test-kpidirect test-ncd-webhook test-nxshell test-otlp test-server"
-	AGENT_UNIT_TESTS="entsoe extcheck notifications prometheus weather fbdev linux-cpu-usage-collector"
+	AGENT_UNIT_TESTS="entsoe extcheck notifications prometheus ssh weather fbdev linux-cpu-usage-collector"
 	TOOLS="nxlptest"
 	SUBAGENT_DIRS="linux ds18x20 fbdev freebsd openbsd mqtt mysql pgsql netbsd sunos aix informix oracle prometheus lmsensors darwin rpi java jmx opcua ubntlw db2 tuxedo mongodb netconf ssh vmgr xen asterisk redis lldpd"
 	AGENT_DIRS="libnxtux nxsagent"
@@ -2281,6 +2281,8 @@ if test "x$DISABLE_SSH" != "xyes" -a "x$DIST_BUILD" != "xyes"; then
 
 	if test "x$HAVE_LIBSSH" = "xyes"; then
 		SUBAGENT_DIRS="$SUBAGENT_DIRS ssh"
+		# Unit test runs its own SSH server, and libssh can be built without server support
+		AC_CHECK_LIB(ssh, ssh_bind_new, [ AGENT_UNIT_TESTS="$AGENT_UNIT_TESTS ssh" ])
 		check_substr "$COMPONENTS" "netconf"
 		if test $? = 0; then
 			SUBAGENT_DIRS="$SUBAGENT_DIRS netconf"
@@ -4833,6 +4835,7 @@ AC_CONFIG_FILES([
 	tests/agent/unit/fbdev/Makefile
 	tests/agent/unit/notifications/Makefile
 	tests/agent/unit/prometheus/Makefile
+	tests/agent/unit/ssh/Makefile
 	tests/agent/unit/weather/Makefile
 	tests/agent/unit/linux-cpu-usage-collector/Makefile
 	tests/config/Makefile

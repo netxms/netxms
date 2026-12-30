@@ -164,6 +164,15 @@ static bool SubagentCommandHandler(uint32_t command, NXCPMessage *request, NXCPM
 }
 
 /**
+ * Agent notification handler
+ */
+static void OnAgentNotify(uint32_t code, void *data)
+{
+   if (code == AGENT_NOTIFY_SESSION_CLOSED)
+      DeleteSSHChannelProxies(static_cast<AbstractCommSession*>(data));
+}
+
+/**
  * Supported parameters
  */
 static NETXMS_SUBAGENT_PARAM m_parameters[] =
@@ -197,7 +206,7 @@ static NETXMS_SUBAGENT_INFO m_info =
 {
    NETXMS_SUBAGENT_INFO_MAGIC,
    _T("SSH"), NETXMS_VERSION_STRING,
-   SubagentInit, SubagentShutdown, SubagentCommandHandler, nullptr, nullptr,
+   SubagentInit, SubagentShutdown, SubagentCommandHandler, OnAgentNotify, nullptr,
    sizeof(m_parameters) / sizeof(NETXMS_SUBAGENT_PARAM),
    m_parameters,
    sizeof(m_lists) / sizeof(NETXMS_SUBAGENT_LIST),

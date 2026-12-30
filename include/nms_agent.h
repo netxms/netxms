@@ -287,8 +287,9 @@ static inline bool ValidateComponentToken(const AgentComponentToken *token, cons
 /**
  * Internal notification codes
  */
-#define AGENT_NOTIFY_POLICY_INSTALLED  1
-#define AGENT_NOTIFY_TOKEN_RECEIVED    2
+#define AGENT_NOTIFY_POLICY_INSTALLED  1  // data points to PolicyChangeNotification
+#define AGENT_NOTIFY_TOKEN_RECEIVED    2  // data points to AgentComponentToken
+#define AGENT_NOTIFY_SESSION_CLOSED    3  // data points to AbstractCommSession; no more commands from that session will follow
 
 /**
  * Descriptions for common parameters
