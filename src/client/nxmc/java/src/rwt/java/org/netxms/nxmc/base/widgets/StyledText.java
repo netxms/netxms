@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -47,6 +46,7 @@ import org.netxms.nxmc.base.widgets.helpers.LineStyleListener;
 import org.netxms.nxmc.base.widgets.helpers.LineStyler;
 import org.netxms.nxmc.base.widgets.helpers.StyleRange;
 import org.netxms.nxmc.resources.ResourceManager;
+import org.netxms.nxmc.tools.ColorCache;
 import org.netxms.nxmc.tools.RefreshTimer;
 import org.netxms.nxmc.tools.WidgetHelper;
 import org.slf4j.Logger;
@@ -105,7 +105,7 @@ public class StyledText extends Composite
    private final RefreshTimer refreshTimer;
    private StringBuilder content = new StringBuilder();
    private List<Integer> lineOffsets = new ArrayList<>();
-   private Map<Integer, StyleRange> styleRanges = new TreeMap<Integer, StyleRange>();
+   private TreeMap<Integer, StyleRange> styleRanges = new TreeMap<>();
    private int writePosition = 0;
    private int contentGeneration = 0;
    private int sendingLength = 0;
@@ -120,6 +120,7 @@ public class StyledText extends Composite
    private boolean scrollOnAppend = false;
    private boolean forceScroll = false;
    private LineStyler lineStyler = null;
+   private ColorCache lineStylerColors = new ColorCache();
 
    /**
     * @param parent
@@ -229,7 +230,23 @@ public class StyledText extends Composite
       checkWidget();
       int pos = content.length();
       content.append(text);
-      fireLineStyleListeners(pos);
+      int lineStart = lineOffsets.isEmpty() ? 0 : lineOffsets.get(lineOffsets.size() - 1);
+      if ((lineStyler != null) && (lineStart < pos))
+      {
+         // Line styler works on complete lines, so style last line again from its start
+         boolean restyled = hasRenderedStyles(lineStart);
+         styleRanges.tailMap(lineStart, true).clear();
+         fireLineStyleListeners(lineStart);
+         if (restyled || hasRenderedStyles(lineStart))
+         {
+            refreshContent = true;
+            contentGeneration++;
+         }
+      }
+      else
+      {
+         fireLineStyleListeners(pos);
+      }
       refreshTimer.execute();
       notifyModification(text);
    }
@@ -271,12 +288,24 @@ public class StyledText extends Composite
       if ((range.start < 0) || (range.start >= content.length()) || (range.length == 0))
          return;
       styleRanges.put(range.start, range);
-      if (range.start < (refreshInProgress ? sendingLength : writePosition))
+      if (hasRenderedStyles(range.start))
       {
          refreshContent = true;
          contentGeneration++;
       }
       refreshTimer.execute();
+   }
+
+   /**
+    * Check if there are style ranges at or after given position that start within text already sent to the page.
+    *
+    * @param startPos start position
+    * @return true if already sent text has to be rendered again to change these styles
+    */
+   private boolean hasRenderedStyles(int startPos)
+   {
+      Integer pos = styleRanges.ceilingKey(startPos);
+      return (pos != null) && (pos < (refreshInProgress ? sendingLength : writePosition));
    }
 
    /**
@@ -355,7 +384,7 @@ public class StyledText extends Composite
       }
       if (range.fontStyle == SWT.BOLD)
       {
-         sb.append("font:bold;");
+         sb.append("font-weight:bold;");
       }
       if (range.underline)
       {
@@ -605,7 +634,7 @@ public class StyledText extends Composite
       StyleRange[] styles;
       if (lineStyler != null)
       {
-         styles = lineStyler.styleLine(line);
+         styles = callLineStyler(line);
       }
       else
       {
@@ -622,6 +651,40 @@ public class StyledText extends Composite
             r.start += lineStartPos;
             styleRanges.put(r.start, r);
          }
+      }
+   }
+
+   /**
+    * Get styles for given line from line styler. Colors in returned styles do not belong to the styler, because styles can be
+    * used after styler disposal (when this widget's content was copied to another one).
+    *
+    * @param line text line
+    * @return styles for the line or null
+    */
+   private StyleRange[] callLineStyler(String line)
+   {
+      if (line.isEmpty())
+         return null;
+
+      try
+      {
+         StyleRange[] styles = lineStyler.styleLine(line);
+         if (styles != null)
+         {
+            for(StyleRange r : styles)
+            {
+               if (r.foreground != null)
+                  r.foreground = lineStylerColors.create(r.foreground.getRGB());
+               if (r.background != null)
+                  r.background = lineStylerColors.create(r.background.getRGB());
+            }
+         }
+         return styles;
+      }
+      catch(Exception e)
+      {
+         logger.error("Exception in line styler", e);
+         return null;
       }
    }
 
@@ -648,11 +711,13 @@ public class StyledText extends Composite
    }
 
    /**
-    * Call all registered line style listeners
+    * Style lines starting at given position in text using line styler or registered line style listeners
+    *
+    * @param startPos start position
     */
    protected void fireLineStyleListeners(int startPos)
    {
-      if (lineStyleListeners.isEmpty())
+      if ((lineStyler == null) && lineStyleListeners.isEmpty())
       {
          updateLineOffsets(startPos);
          return;
