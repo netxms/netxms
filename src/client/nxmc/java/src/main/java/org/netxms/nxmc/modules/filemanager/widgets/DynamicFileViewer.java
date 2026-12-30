@@ -59,8 +59,6 @@ public class DynamicFileViewer extends BaseFileViewer
    {
       super(parent, style, view);
 
-      setScrollOnAppend(!scrollLock);
-
       final SessionListener sessionListener = new SessionListener() {
          @Override
          public void notificationHandler(SessionNotification n)
@@ -113,6 +111,8 @@ public class DynamicFileViewer extends BaseFileViewer
       this.nodeId = nodeId;
       this.remoteFileName = remoteFileName;
 
+      // Viewer is also used for files opened without following changes, and those should stay at the beginning
+      setScrollOnAppend(!scrollLock);
       setTextTopIndex();
       if (monitorId != null)
       {

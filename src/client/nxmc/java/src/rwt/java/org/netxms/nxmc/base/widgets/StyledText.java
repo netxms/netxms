@@ -313,14 +313,6 @@ public class StyledText extends Composite
    }
 
    /**
-    * @return
-    */
-   public boolean isScrollOnAppend()
-   {
-      return scrollOnAppend;
-   }
-
-   /**
     * @param scrollOnAppend
     */
    public void setScrollOnAppend(boolean scrollOnAppend)

@@ -279,12 +279,9 @@ public class BaseFileViewer extends Composite
     */
    public void showContent(String content, boolean scrollToEnd)
    {
-      boolean scrollOnAppend = text.isScrollOnAppend();
-      if (scrollToEnd)
-         text.setScrollOnAppend(true);
       setContent(content);
-      if (scrollToEnd && !scrollOnAppend)
-         text.setScrollOnAppend(false);
+      if (scrollToEnd)
+         text.scrollToBottom();
    }
 
    /**
@@ -472,7 +469,7 @@ public class BaseFileViewer extends Composite
    {
       text.replaceContent(source.text);
       if (scrollToEnd)
-         setTextTopIndex();
+         text.scrollToBottom();
       repeatSearch();
    }
 
@@ -680,9 +677,11 @@ public class BaseFileViewer extends Composite
 
    /**
     * Set scroll behavior on append (compatibility layer for RAP)
+    *
+    * @param scrollOnAppend true to scroll to end of text when new text is appended
     */
-   protected void setScrollOnAppend(boolean scrollLock)
+   protected void setScrollOnAppend(boolean scrollOnAppend)
    {
-      text.setScrollOnAppend(!scrollLock);
+      text.setScrollOnAppend(scrollOnAppend);
    }
 }
