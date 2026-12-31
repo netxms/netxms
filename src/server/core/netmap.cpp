@@ -315,12 +315,17 @@ bool NetworkMap::saveToDatabase(DB_HANDLE hdb)
       {
          lockProperties();
 
+         // Coordinates are stored as text; any number with 12 significant digits fits the column
+         wchar_t latitude[21], longitude[21];
+         nx_swprintf(latitude, 21, L"%.12g", m_backgroundLatitude);
+         nx_swprintf(longitude, 21, L"%.12g", m_backgroundLongitude);
+
          DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, m_mapType);
          DBBind(hStmt, 2, DB_SQLTYPE_INTEGER, m_layout);
          DBBind(hStmt, 3, DB_SQLTYPE_INTEGER, m_discoveryRadius);
          DBBind(hStmt, 4, DB_SQLTYPE_VARCHAR, m_background);
-         DBBind(hStmt, 5, DB_SQLTYPE_DOUBLE, m_backgroundLatitude);
-         DBBind(hStmt, 6, DB_SQLTYPE_DOUBLE, m_backgroundLongitude);
+         DBBind(hStmt, 5, DB_SQLTYPE_VARCHAR, latitude, DB_BIND_STATIC);
+         DBBind(hStmt, 6, DB_SQLTYPE_VARCHAR, longitude, DB_BIND_STATIC);
          DBBind(hStmt, 7, DB_SQLTYPE_INTEGER, m_backgroundZoom);
          DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, m_defaultLinkColor);
          DBBind(hStmt, 9, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(m_defaultLinkColorSource));

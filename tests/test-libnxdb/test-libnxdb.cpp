@@ -3,6 +3,7 @@
 #include <nxdbapi.h>
 #include <testtools.h>
 #include <netxms-version.h>
+#include <math.h>
 
 NETXMS_EXECUTABLE_HEADER(test-libnxdb)
 
@@ -122,6 +123,31 @@ static void CommonTests(const TCHAR *prefix, const TCHAR *driver, const TCHAR *s
    DBFreeResult(hResult2);
    DBFreeStatement(hStmt);
    AssertEquals(count, 200);
+   EndTest();
+
+   /*** floating point parameters ***/
+   StartTest(prefix, _T("floating point parameters"));
+   if (DBIsTableExist(session, _T("nx_test_double")) == DBIsTableExist_Found)
+      DBQuery(session, _T("DROP TABLE nx_test_double"));
+   AssertTrueEx(DBQueryEx(session, _T("CREATE TABLE nx_test_double (id integer not null, value1 double precision not null, PRIMARY KEY(id))"), buffer), buffer);
+   static const double numbers[] = { 0, 0.1, 1.0 / 3, 3.2e-7, -1.23456789012345e-20, -1234567.891, 123456789012345.0, 1e60, -1e100 };
+   const int numberCount = static_cast<int>(sizeof(numbers) / sizeof(numbers[0]));
+   hStmt = DBPrepareEx(session, _T("INSERT INTO nx_test_double (id,value1) VALUES (?,?)"), true, buffer);
+   AssertNotNullEx(hStmt, buffer);
+   for(int i = 0; i < numberCount; i++)
+   {
+      DBBind(hStmt, 1, DB_SQLTYPE_INTEGER, static_cast<int32_t>(i));
+      DBBind(hStmt, 2, DB_SQLTYPE_DOUBLE, numbers[i]);
+      AssertTrueEx(DBExecuteEx(hStmt, buffer), buffer);
+   }
+   DBFreeStatement(hStmt);
+   hResult = DBSelectEx(session, _T("SELECT value1 FROM nx_test_double ORDER BY id"), buffer);
+   AssertNotNullEx(hResult, buffer);
+   AssertEquals(DBGetNumRows(hResult), numberCount);
+   for(int i = 0; i < numberCount; i++)
+      AssertTrue(fabs(DBGetFieldDouble(hResult, i, 0) - numbers[i]) <= fabs(numbers[i]) * 1e-14);   // Some databases return 15 significant digits
+   DBFreeResult(hResult);
+   AssertTrue(DBQuery(session, _T("DROP TABLE nx_test_double")));
    EndTest();
 
    /*** drop test table ***/
@@ -325,6 +351,7 @@ int main(int argc, char *argv[])
    bool skipMySQL = false;
    bool skipOracle = false;
    bool skipSQLite = false;
+   char **pgsql = nullptr;   // server, database name, login, password
 
    for(int i = 1; i < argc; i++)
    {
@@ -334,6 +361,11 @@ int main(int argc, char *argv[])
          skipOracle = true;
       else if (!strcmp(argv[i], "--skip-sqlite"))
          skipSQLite = true;
+      else if (!strcmp(argv[i], "--pgsql") && (i + 4 < argc))
+      {
+         pgsql = &argv[i + 1];
+         i += 4;
+      }
    }
 
    DBInit();
@@ -347,6 +379,16 @@ int main(int argc, char *argv[])
    {
       CommonTests(_T("Oracle"), _T("oracle.ddr"), ORA_SERVER, NULL, ORA_LOGIN, ORA_PASSWORD, _T("ORACLE"));
       TestOracleBatch(ORA_SERVER, ORA_LOGIN, ORA_PASSWORD);
+   }
+
+   if (pgsql != nullptr)
+   {
+      TCHAR server[256], dbName[256], login[256], password[256];
+      _sntprintf(server, 256, _T("%hs"), pgsql[0]);
+      _sntprintf(dbName, 256, _T("%hs"), pgsql[1]);
+      _sntprintf(login, 256, _T("%hs"), pgsql[2]);
+      _sntprintf(password, 256, _T("%hs"), pgsql[3]);
+      CommonTests(_T("PostgreSQL"), _T("pgsql.ddr"), server, dbName, login, password, _T("PGSQL"));
    }
 
    if (!skipSQLite)

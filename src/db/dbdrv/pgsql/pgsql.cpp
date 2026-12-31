@@ -383,6 +383,17 @@ static DBDRV_STATEMENT Prepare(DBDRV_CONNECTION connection, const WCHAR *query, 
 }
 
 /**
+ * Format floating point number as text that reads back as the same number (15 significant digits if that is enough,
+ * 17 otherwise). At most 24 characters are written.
+ */
+static inline void FormatDouble(double value, char *buffer, size_t size)
+{
+   snprintf(buffer, size, "%.15g", value);
+   if (strtod(buffer, nullptr) != value)
+      snprintf(buffer, size, "%.17g", value);
+}
+
+/**
  * Bind parameter to prepared statement
  */
 static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *buffer, int allocType)
@@ -438,7 +449,7 @@ static void Bind(DBDRV_STATEMENT hStmt, int pos, int sqlType, int cType, void *b
 			break;
 		case DB_CTYPE_DOUBLE:
          stmt->buffers[pos - 1].realloc(32);
-			sprintf(stmt->buffers[pos - 1], "%f", *static_cast<double*>(buffer));
+         FormatDouble(*static_cast<double*>(buffer), stmt->buffers[pos - 1], 32);
 			break;
 		default:
 			stmt->buffers[pos - 1].set("", 1);
