@@ -619,6 +619,112 @@ static void TestErrorThresholds()
 }
 
 /**
+ * Get parameters of single event with given code generated for given DCI. Waits for event to be written to the log.
+ */
+static json_t *GetDCIEventParameters(uint32_t eventCode, uint32_t dciId)
+{
+   for(int i = 0; (i < 100) && (GetDCIEventCount(eventCode, dciId) == 0); i++)
+      ThreadSleepMs(100);
+   AssertEquals(GetDCIEventCount(eventCode, dciId), 1);
+
+   wchar_t query[256];
+   nx_swprintf(query, 256, L"SELECT raw_data FROM event_log WHERE event_code=%u AND dci_id=%u", eventCode, dciId);
+   DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
+   DB_RESULT hResult = DBSelect(hdb, query);
+   AssertNotNull(hResult);
+   char *text = DBGetFieldUTF8(hResult, 0, 0, nullptr, 0);
+   DBFreeResult(hResult);
+   DBConnectionPoolReleaseConnection(hdb);
+
+   AssertNotNull(text);
+   json_t *event = json_loads(text, 0, nullptr);
+   MemFree(text);
+   AssertNotNull(event);
+   json_t *parameters = json_incref(json_object_get(event, "parameters"));
+   json_decref(event);
+   AssertTrue(json_is_array(parameters));
+   return parameters;
+}
+
+/**
+ * Check that threshold ID is passed at documented position in activation (15) or deactivation (14) event
+ */
+static void CheckThresholdIdParameter(json_t *parameters, uint32_t eventCode, uint32_t thresholdId)
+{
+   json_t *p = json_array_get(parameters, (eventCode == EVENT_THRESHOLD_REACHED) ? 14 : 13);
+   AssertNotNull(p);
+   AssertTrue(json_object_get_string(p, "name", L"").equals(L"thresholdId"));
+   AssertEquals(wcstoul(json_object_get_string(p, "value", L""), nullptr, 10), static_cast<unsigned long>(thresholdId));
+}
+
+/**
+ * Check that event generated for given DCI has threshold ID
+ */
+static void CheckEventThresholdId(uint32_t eventCode, uint32_t dciId, uint32_t thresholdId)
+{
+   json_t *parameters = GetDCIEventParameters(eventCode, dciId);
+   CheckThresholdIdParameter(parameters, eventCode, thresholdId);
+   json_decref(parameters);
+}
+
+/**
+ * Test parameters of threshold events generated on data collection errors and after maintenance
+ */
+static void TestThresholdEventParameters()
+{
+   shared_ptr<Collector> owner = make_shared<Collector>(L"threshold-event-parameters-test");
+   NetObjInsert(owner, true, false);
+
+   StartTest(L"Threshold event parameters - data collection error");
+   shared_ptr<DCItem> dci = CreateThresholdTestItem(owner, L"Test.Error");
+   Threshold *threshold = AddThreshold(dci.get(), "{\"function\":\"error\",\"sampleCount\":1,\"repeatInterval\":0}");
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertTrue(threshold->isReached());
+   CheckEventThresholdId(EVENT_THRESHOLD_REACHED, dci->getId(), threshold->getId());
+
+   UpdateThreshold(threshold, "{\"disabled\":true}");
+   dci->processNewError(DCE_COMM_ERROR, Timestamp::now());
+   AssertFalse(threshold->isReached());
+   CheckEventThresholdId(EVENT_THRESHOLD_REARMED, dci->getId(), threshold->getId());
+   EndTest();
+
+   StartTest(L"Threshold event parameters - after maintenance");
+   dci = CreateThresholdTestItem(owner, L"Test.Maintenance");
+   threshold = AddThreshold(dci.get(), "{\"function\":\"last\",\"condition\":\"greater\",\"value\":\"5\",\"sampleCount\":1,\"repeatInterval\":0}");
+   dci->saveStateBeforeMaintenance();
+   AssertTrue(CheckValue(threshold, L"10") == ThresholdCheckResult::ACTIVATED);
+   dci->generateEventsAfterMaintenance();
+   CheckEventThresholdId(EVENT_THRESHOLD_REACHED, dci->getId(), threshold->getId());
+
+   dci->saveStateBeforeMaintenance();
+   AssertTrue(CheckValue(threshold, L"0") == ThresholdCheckResult::DEACTIVATED);
+   dci->generateEventsAfterMaintenance();
+   CheckEventThresholdId(EVENT_THRESHOLD_REARMED, dci->getId(), threshold->getId());
+   EndTest();
+
+   StartTest(L"Threshold event parameters - anomaly after maintenance");
+   dci = CreateThresholdTestItem(owner, L"Test.Anomaly");
+   threshold = AddThreshold(dci.get(), "{\"function\":\"anomaly\",\"sampleCount\":1,\"repeatInterval\":0}");
+   AssertEquals(threshold->getFunction(), F_ANOMALY);
+   dci->saveStateBeforeMaintenance();
+   dci->feedValueFromPeer(Timestamp::now(), L"10", L"10", false, true);
+   ItemValue value(L"10", Timestamp::now(), false), checkValue, thresholdValue;
+   AssertTrue(threshold->check(value, nullptr, checkValue, thresholdValue, owner, dci.get()) == ThresholdCheckResult::ACTIVATED);
+   dci->generateEventsAfterMaintenance();
+
+   json_t *parameters = GetDCIEventParameters(EVENT_THRESHOLD_REACHED, dci->getId());
+   CheckThresholdIdParameter(parameters, EVENT_THRESHOLD_REACHED, threshold->getId());
+   static const wchar_t *anomalyParameters[] = { L"anomalyType", L"anomalyScore", L"anomalyExpectedLow", L"anomalyExpectedHigh", L"anomalySlot", L"anomalyDirection", L"anomalyMode" };
+   AssertEquals(static_cast<int>(json_array_size(parameters)), 22);
+   for(int i = 0; i < 7; i++)
+      AssertTrue(json_object_get_string(json_array_get(parameters, 15 + i), "name", L"").equals(anomalyParameters[i]));
+   json_decref(parameters);
+   EndTest();
+
+   owner->deleteObject();
+}
+
+/**
  * Entry point
  */
 int main(int argc, char *argv[])
@@ -771,6 +877,7 @@ int main(int argc, char *argv[])
    TestThresholdSuspension();
    TestTunnelSetup();
    TestErrorThresholds();
+   TestThresholdEventParameters();
    TestUserGroups();
    TestWellKnownPorts();
    TestThresholdRegeneration();
