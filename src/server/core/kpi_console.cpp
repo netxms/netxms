@@ -756,6 +756,199 @@ static void EndProxy(ServerConsole *console, const wchar_t *args)
 }
 
 /**
+ * Show sets of model parameters of facility: kpi parameters list <facility>
+ */
+static void ShowModelParameterSets(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   std::vector<ModelParameterSetRecord> sets;
+   if (!LoadModelParameterSets(facility->getId(), &sets))
+   {
+      ConsoleWrite(console, L"ERROR: Cannot read sets of model parameters from database\n\n");
+      return;
+   }
+
+   int32_t today = GetFacilityLocalDay(*facility, time(nullptr));
+   ConsolePrintf(console, L"Sets of model parameters of facility %s [%u] (facility-local day %d)\n\n", facility->getName(), facility->getId(), today);
+   if (sets.empty())
+   {
+      ConsoleWrite(console, L"No model parameters\n\n");
+      return;
+   }
+
+   for(const ModelParameterSetRecord& r : sets)
+   {
+      wchar_t state[32];
+      if (r.supersededBy != 0)
+      {
+         nx_swprintf(state, 32, L"superseded by %u", r.supersededBy);
+      }
+      else if (r.effectiveFrom > today)
+      {
+         wcscpy(state, L"not yet in force");
+      }
+      else
+      {
+         std::vector<const ModelParameterSetRecord*> inForce = GetModelParameterSetsInForce(sets, r.providerId, today);
+         wcscpy(state, (std::find(inForce.begin(), inForce.end(), &r) != inForce.end()) ? L"in force" : L"not in force");
+      }
+      ConsolePrintf(console, L"[%u] provider %s, %s, from %d, %s: %s\n", r.id, r.providerId, (r.objectId != 0) ? ObjectReference(r.objectId).cstr() : L"facility",
+         r.effectiveFrom, state, r.justification);
+      if (r.values.empty())
+         ConsoleWrite(console, L"   no values (ends previous set)\n");
+      for(const ModelParameterValue& v : r.values)
+         ConsolePrintf(console, L"   %s = %.15g\n", v.name, v.value);
+   }
+   ConsoleWrite(console, L"\n");
+}
+
+/**
+ * Parse common tail of model parameter commands: <from-day> [<name>=<value> ...] "<justification>"
+ * Reports error to console and returns false if arguments are not valid.
+ */
+static bool ParseModelParameterArguments(ServerConsole *console, const wchar_t *args, int32_t *effectiveFrom, std::vector<ModelParameterValue> *values, StringBuffer *justification)
+{
+   wchar_t buffer[256];
+   wchar_t *eptr;
+   args = ExtractWord(args, buffer);
+   *effectiveFrom = wcstol(buffer, &eptr, 10);
+   if ((buffer[0] == 0) || (*eptr != 0))
+   {
+      ConsoleWrite(console, L"ERROR: Invalid or missing effective day (expected YYYYMMDD)\n\n");
+      return false;
+   }
+
+   // Values are given until the quoted justification
+   while(true)
+   {
+      while(iswspace(*args))
+         args++;
+      if ((*args == 0) || (*args == L'"'))
+         break;
+      args = ExtractWord(args, buffer);
+      wchar_t *separator = wcschr(buffer, L'=');
+      if ((separator == nullptr) || (separator == buffer) || (separator - buffer >= MAX_MODEL_PARAMETER_NAME))
+      {
+         ConsolePrintf(console, L"ERROR: Invalid argument \"%s\" (expected <name>=<value> or justification in quotes)\n\n", buffer);
+         return false;
+      }
+      *separator = 0;
+      ModelParameterValue v;
+      wcslcpy(v.name, buffer, MAX_MODEL_PARAMETER_NAME);
+      v.value = wcstod(separator + 1, &eptr);
+      if ((separator[1] == 0) || (*eptr != 0))
+      {
+         ConsolePrintf(console, L"ERROR: Value of model parameter \"%s\" is not a number\n\n", v.name);
+         return false;
+      }
+      values->push_back(v);
+   }
+
+   justification->append(args);
+   justification->trim();
+   if ((justification->length() >= 2) && (justification->charAt(0) == L'"') && (justification->charAt(justification->length() - 1) == L'"'))
+   {
+      justification->shrink(1);
+      justification->removeRange(0, 1);
+   }
+   return true;
+}
+
+/**
+ * Check that number of values matches the command: ending a set takes no values, other commands need them
+ */
+static bool CheckModelParameterCount(ServerConsole *console, const std::vector<ModelParameterValue>& values, bool end)
+{
+   if (values.empty() == end)
+      return true;
+   ConsoleWrite(console, end ? L"ERROR: Values cannot be given when set of model parameters is ended\n\n" : L"ERROR: Values of model parameters are required\n\n");
+   return false;
+}
+
+/**
+ * Report result of model parameter command
+ */
+static void ReportModelParameterResult(ServerConsole *console, uint32_t rcc, uint32_t id, const StringBuffer& errorText)
+{
+   if (rcc == RCC_SUCCESS)
+      ConsolePrintf(console, L"Set of model parameters [%u] created\n\n", id);
+   else if (rcc == RCC_INVALID_ARGUMENT)
+      ConsolePrintf(console, L"ERROR: %s\n\n", errorText.cstr());
+   else
+      ConsolePrintf(console, L"ERROR: Cannot store set of model parameters (RCC %u)\n\n", rcc);
+}
+
+/**
+ * Add set of model parameters, or end the one in force by adding a set without values:
+ *    kpi parameters add <facility> <provider> facility|<power-domain-id> <from-day> <name>=<value> [...] "<justification>"
+ *    kpi parameters end <facility> <provider> facility|<power-domain-id> <from-day> "<justification>"
+ */
+static void AddModelParameters(ServerConsole *console, const wchar_t *args, bool end)
+{
+   wchar_t buffer[256], providerId[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   args = ExtractWord(args, providerId);
+   args = ExtractWord(args, buffer);
+   uint32_t objectId = 0;
+   if (wcsicmp(buffer, L"facility"))
+   {
+      wchar_t *eptr;
+      objectId = wcstoul(buffer, &eptr, 0);
+      if ((objectId == 0) || (*eptr != 0))
+      {
+         ConsoleWrite(console, L"ERROR: Provider ID and object (\"facility\" or ID of a power domain) are required\n\n");
+         return;
+      }
+   }
+
+   int32_t effectiveFrom;
+   std::vector<ModelParameterValue> values;
+   StringBuffer justification;
+   if (!ParseModelParameterArguments(console, args, &effectiveFrom, &values, &justification) || !CheckModelParameterCount(console, values, end))
+      return;
+
+   uint32_t id = 0;
+   StringBuffer errorText;
+   uint32_t rcc = AddModelParameterSet(*facility, providerId, objectId, effectiveFrom, values, justification, console->getClientSession(), &id, &errorText);
+   ReportModelParameterResult(console, rcc, id, errorText);
+}
+
+/**
+ * Supersede set of model parameters: kpi parameters supersede <facility> <id> <from-day> <name>=<value> [...] "<justification>"
+ */
+static void SupersedeModelParameters(ServerConsole *console, const wchar_t *args)
+{
+   wchar_t buffer[256];
+   args = ExtractWord(args, buffer);
+   shared_ptr<Facility> facility = FindFacility(console, buffer);
+   if (facility == nullptr)
+      return;
+
+   args = ExtractWord(args, buffer);
+   uint32_t id = wcstoul(buffer, nullptr, 0);
+
+   int32_t effectiveFrom;
+   std::vector<ModelParameterValue> values;
+   StringBuffer justification;
+   if (!ParseModelParameterArguments(console, args, &effectiveFrom, &values, &justification) || !CheckModelParameterCount(console, values, false))
+      return;
+
+   uint32_t newId = 0;
+   StringBuffer errorText;
+   uint32_t rcc = SupersedeModelParameterSet(*facility, id, effectiveFrom, values, justification, console->getClientSession(), &newId, &errorText);
+   ReportModelParameterResult(console, rcc, newId, errorText);
+}
+
+/**
  * Read facility and range of days from command arguments: <facility> <from-day> <to-day>. Reports errors to console.
  * Returns rest of arguments or nullptr on error.
  */
@@ -1777,6 +1970,21 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
       else
          ConsoleWrite(console, L"ERROR: Invalid proxy subcommand (expected list, add, supersede, or end)\n\n");
    }
+   else if (IsCommand(L"PARAMETERS", subcommand, 3))
+   {
+      wchar_t action[256];
+      const wchar_t *next = ExtractWord(args, action);
+      if (IsCommand(L"LIST", action, 1))
+         ShowModelParameterSets(console, next);
+      else if (IsCommand(L"ADD", action, 1))
+         AddModelParameters(console, next, false);
+      else if (IsCommand(L"SUPERSEDE", action, 1))
+         SupersedeModelParameters(console, next);
+      else if (IsCommand(L"END", action, 1))
+         AddModelParameters(console, next, true);
+      else
+         ConsoleWrite(console, L"ERROR: Invalid model parameters subcommand (expected list, add, supersede, or end)\n\n");
+   }
    else if (IsCommand(L"PROFILE", subcommand, 3))
    {
       wchar_t action[256];
@@ -1805,6 +2013,10 @@ void HandleKpiCommand(ServerConsole *console, const wchar_t *args)
          L"   ledger add <facility> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [zone=same] [ref=<reference>] \"<justification>\"\n"
          L"   ledger supersede <id> ppa|goo|os_adj renewable|nuclear <kWh> <from-day> <to-day> [asset=<day>] [production=<from-day>-<to-day>] [zone=same] [ref=<reference>] \"<justification>\"\n"
          L"   ledger qualify <facility> <year> [<set-id>]\n"
+         L"   parameters list <facility>\n"
+         L"   parameters add <facility> <provider> facility|<power-domain-id> <from-day> <name>=<value> [...] \"<justification>\"\n"
+         L"   parameters supersede <facility> <id> <from-day> <name>=<value> [...] \"<justification>\"\n"
+         L"   parameters end <facility> <provider> facility|<power-domain-id> <from-day> \"<justification>\"\n"
          L"   profile <facility>\n"
          L"   profile set <facility> <slot> metered|proxied|absent|not_applicable [expected=<n>] [level=<class>[:<domain-type>]] [\"<comment>\"]\n"
          L"   profile clear <facility> <slot>\n"

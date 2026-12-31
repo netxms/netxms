@@ -198,6 +198,7 @@ import org.netxms.client.kpi.KpiJson;
 import org.netxms.client.kpi.KpiLedgerEntry;
 import org.netxms.client.kpi.KpiLedgerQualification;
 import org.netxms.client.kpi.KpiMeteringProfileRecord;
+import org.netxms.client.kpi.KpiModelParameterSet;
 import org.netxms.client.kpi.KpiProxyDeclaration;
 import org.netxms.client.kpi.KpiRequestException;
 import org.netxms.client.kpi.KpiSnapshot;
@@ -12007,6 +12008,59 @@ public class NXCSession
    public long endKpiProxyDeclaration(long facilityId, long id, LocalDate lastDay) throws IOException, NXCException
    {
       return modifyKpiProxy(facilityId, "end", id, null, lastDay);
+   }
+
+   /**
+    * Modify model parameters of facility.
+    *
+    * @param facilityId facility object ID
+    * @param action action (add, supersede)
+    * @param id ID of superseded set or 0
+    * @param set new set
+    * @return ID of created set
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   private long modifyKpiModelParameters(long facilityId, String action, long id, KpiModelParameterSet set) throws IOException, NXCException
+   {
+      JsonObject parameters = KpiJson.getGson().toJsonTree(set).getAsJsonObject();
+      parameters.addProperty("action", action);
+      parameters.addProperty("id", id);
+      JsonObject response = executeKpiRequest(newKpiRequest(NXCPCodes.CMD_MODIFY_KPI_MODEL_PARAMETERS, facilityId, parameters), JsonObject.class);
+      return response.get("id").getAsLong();
+   }
+
+   /**
+    * Add set of model parameters to facility. Set must have all parameters declared by the provider for the object it belongs to;
+    * set without values ends the one in force. Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param set new set (ID and creation data are ignored)
+    * @return ID of new set
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected set)
+    */
+   public long addKpiModelParameterSet(long facilityId, KpiModelParameterSet set) throws IOException, NXCException
+   {
+      return modifyKpiModelParameters(facilityId, "add", 0, set);
+   }
+
+   /**
+    * Supersede current set of model parameters of facility with new effective day, values and justification (provider and object
+    * are kept). Requires KPI management right on the facility.
+    *
+    * @param facilityId facility object ID
+    * @param id ID of current set
+    * @param effectiveFrom first day in force
+    * @param values values by parameter name
+    * @param justification justification
+    * @return ID of new set
+    * @throws IOException  if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out (error message has the reason for rejected set)
+    */
+   public long supersedeKpiModelParameterSet(long facilityId, long id, LocalDate effectiveFrom, Map<String, Double> values, String justification) throws IOException, NXCException
+   {
+      return modifyKpiModelParameters(facilityId, "supersede", id, new KpiModelParameterSet(null, null, effectiveFrom, values, justification));
    }
 
    /**

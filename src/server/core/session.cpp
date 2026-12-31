@@ -1879,6 +1879,7 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_DELETE_KPI_PROFILE_RECORD:
       case CMD_SET_KPI_DECLARATION:
       case CMD_MODIFY_KPI_PROXY:
+      case CMD_MODIFY_KPI_MODEL_PARAMETERS:
       case CMD_COMPUTE_KPI_DAYS:
       case CMD_RECOMPUTE_KPI_DAYS:
       case CMD_RESYNC_KPI_DCIS:

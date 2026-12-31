@@ -31,6 +31,7 @@ public class KpiDiagnostic
    private Date from;
    private Date to;
    private Double detail;
+   private String inputName;
 
    /**
     * @return diagnostic code
@@ -78,5 +79,13 @@ public class KpiDiagnostic
    public Double getDetail()
    {
       return detail;
+   }
+
+   /**
+    * @return name of missing input (context slot or model parameter) or null
+    */
+   public String getInputName()
+   {
+      return inputName;
    }
 }

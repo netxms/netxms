@@ -201,7 +201,7 @@ static int KpiConfigurationElement(Context *context, const char *element)
       return httpCode;
 
    json_t *document = nullptr;
-   uint32_t rcc = GetKpiConfigurationDocument(*facility, &document);
+   uint32_t rcc = GetKpiConfigurationDocument(*facility, context->getUserId(), &document);
    if (rcc == RCC_SUCCESS)
    {
       json_t *part = json_incref(json_object_get(document, element));
@@ -307,9 +307,10 @@ int H_KpiProxies(Context *context)
 }
 
 /**
- * Common part of proxy declaration change handlers
+ * Common part of handlers that create append only records (proxy declarations and sets of model parameters). ID of
+ * superseded record is taken from given placeholder (0 if route does not have it).
  */
-static int ModifyKpiProxy(Context *context, uint32_t (*handler)(const Facility&, uint32_t, json_t*, const GenericClientSession*, uint32_t*, StringBuffer*))
+static int CreateKpiRecord(Context *context, const wchar_t *idPlaceholder, uint32_t (*handler)(const Facility&, uint32_t, json_t*, const GenericClientSession*, uint32_t*, StringBuffer*))
 {
    int httpCode;
    shared_ptr<Facility> facility = FindFacility(context, OBJECT_ACCESS_MANAGE_KPI, &httpCode);
@@ -325,7 +326,7 @@ static int ModifyKpiProxy(Context *context, uint32_t (*handler)(const Facility&,
 
    uint32_t id = 0;
    StringBuffer errorText;
-   uint32_t rcc = handler(*facility, context->getPlaceholderValueAsUInt32(L"proxy-id"), request, context, &id, &errorText);
+   uint32_t rcc = handler(*facility, context->getPlaceholderValueAsUInt32(idPlaceholder), request, context, &id, &errorText);
    return KpiResponse(context, rcc, (rcc == RCC_SUCCESS) ? json_pack("{s:I}", "id", static_cast<json_int_t>(id)) : nullptr, errorText, 201);
 }
 
@@ -334,7 +335,7 @@ static int ModifyKpiProxy(Context *context, uint32_t (*handler)(const Facility&,
  */
 int H_KpiProxyCreate(Context *context)
 {
-   return ModifyKpiProxy(context,
+   return CreateKpiRecord(context, L"proxy-id",
       [] (const Facility& facility, uint32_t id, json_t *request, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText) -> uint32_t
       {
          return AddKpiProxyFromJson(facility, request, session, newId, errorText);
@@ -346,7 +347,7 @@ int H_KpiProxyCreate(Context *context)
  */
 int H_KpiProxySupersede(Context *context)
 {
-   return ModifyKpiProxy(context, SupersedeKpiProxyFromJson);
+   return CreateKpiRecord(context, L"proxy-id", SupersedeKpiProxyFromJson);
 }
 
 /**
@@ -354,7 +355,35 @@ int H_KpiProxySupersede(Context *context)
  */
 int H_KpiProxyEnd(Context *context)
 {
-   return ModifyKpiProxy(context, EndKpiProxyFromJson);
+   return CreateKpiRecord(context, L"proxy-id", EndKpiProxyFromJson);
+}
+
+/**
+ * Handler for GET /v1/objects/:object-id/kpi/model-parameter-sets
+ */
+int H_KpiModelParameterSets(Context *context)
+{
+   return KpiConfigurationElement(context, "modelParameterSets");
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/model-parameter-sets
+ */
+int H_KpiModelParameterSetCreate(Context *context)
+{
+   return CreateKpiRecord(context, L"set-id",
+      [] (const Facility& facility, uint32_t id, json_t *request, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText) -> uint32_t
+      {
+         return AddKpiModelParameterSetFromJson(facility, request, session, newId, errorText);
+      });
+}
+
+/**
+ * Handler for POST /v1/objects/:object-id/kpi/model-parameter-sets/:set-id/supersede
+ */
+int H_KpiModelParameterSetSupersede(Context *context)
+{
+   return CreateKpiRecord(context, L"set-id", SupersedeKpiModelParameterSetFromJson);
 }
 
 /**

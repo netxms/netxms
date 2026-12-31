@@ -294,16 +294,17 @@ json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r)
 }
 
 /**
- * Create JSON document from set of model parameters. Object is null for set of the facility as a whole.
+ * Create JSON document from set of model parameters. Object is null for set of the facility as a whole. Object name is
+ * null if given user has no read access to the object.
  */
-json_t *ModelParameterSetToJson(const ModelParameterSetRecord& r)
+json_t *ModelParameterSetToJson(const ModelParameterSetRecord& r, uint32_t userId)
 {
    json_t *json = json_object();
    json_object_set_new(json, "id", json_integer(r.id));
    json_object_set_new(json, "providerId", json_string_w(r.providerId));
    if (r.objectId != 0)
    {
-      SetObjectReference(json, "objectId", "objectName", r.objectId, 0);
+      SetObjectReference(json, "objectId", "objectName", r.objectId, userId);
    }
    else
    {
@@ -738,6 +739,69 @@ uint32_t ProxyDeclarationFromJson(json_t *json, ProxyDeclarationRecord *r, Strin
    json_t *validTo = json_object_get(json, "validTo");
    if ((validTo != nullptr) && !json_is_null(validTo) && !KpiDayFromJson(json, "validTo", &r->validTo))
       return InvalidKpiRequest(errorText, L"Last day is not a valid day (YYYY-MM-DD)");
+
+   String justification = json_object_get_string(json, "justification", L"");
+   if (justification.length() > 1023)
+      return InvalidKpiRequest(errorText, L"Justification is too long (at most 1023 characters)");
+   wcslcpy(r->justification, justification, 1024);
+   return RCC_SUCCESS;
+}
+
+/**
+ * Create set of model parameters from JSON document of the same form as created by ModelParameterSetToJson (ID,
+ * object name, creation and supersede elements are ignored; provider and object are not required when set supersedes
+ * another one). Set without values has to be requested with empty object "values". Content is validated when the set is
+ * stored. Returns RCC_INVALID_ARGUMENT with reason in errorText if document cannot be parsed.
+ */
+uint32_t ModelParameterSetFromJson(json_t *json, ModelParameterSetRecord *r, StringBuffer *errorText)
+{
+   if (!json_is_object(json))
+      return InvalidKpiRequest(errorText, L"Request must be a JSON object");
+
+   String providerId = json_object_get_string(json, "providerId", L"");
+   if (providerId.length() > 63)
+      return InvalidKpiRequest(errorText, L"Computation provider ID is too long (at most 63 characters)");
+   wcslcpy(r->providerId, providerId, 64);
+
+   json_t *objectId = json_object_get(json, "objectId");
+   if ((objectId == nullptr) || json_is_null(objectId))
+   {
+      r->objectId = 0;
+   }
+   else
+   {
+      json_int_t id = json_is_integer(objectId) ? json_integer_value(objectId) : 0;
+      if ((id <= 0) || (id > static_cast<json_int_t>(UINT32_MAX)))
+         return InvalidKpiRequest(errorText, L"Object must be an ID of a power domain, or null for the facility as a whole");
+      r->objectId = static_cast<uint32_t>(id);
+   }
+
+   if (!KpiDayFromJson(json, "effectiveFrom", &r->effectiveFrom))
+      return InvalidKpiRequest(errorText, L"Effective day is missing or is not a valid day (YYYY-MM-DD)");
+
+   json_t *values = json_object_get(json, "values");
+   if (!json_is_object(values))
+      return InvalidKpiRequest(errorText, L"Values of model parameters are missing or are not a JSON object");
+   r->values.clear();
+   const char *name;
+   json_t *value;
+   json_object_foreach(values, name, value)
+   {
+      ModelParameterValue v;
+      size_t chars = utf8_to_wchar(name, -1, v.name, MAX_MODEL_PARAMETER_NAME - 1);
+      v.name[chars] = 0;
+      if (!json_is_number(value))
+      {
+         if (errorText != nullptr)
+         {
+            errorText->clear();
+            errorText->appendFormattedString(L"Value of model parameter \"%s\" is not a number", v.name);
+         }
+         return RCC_INVALID_ARGUMENT;
+      }
+      v.value = json_number_value(value);
+      r->values.push_back(v);
+   }
 
    String justification = json_object_get_string(json, "justification", L"");
    if (justification.length() > 1023)

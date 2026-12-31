@@ -29,6 +29,7 @@ import org.netxms.client.NXCException;
 import org.netxms.client.constants.PowerDomainType;
 import org.netxms.client.constants.UserAccessRights;
 import org.netxms.client.kpi.KpiComputationResult;
+import org.netxms.client.kpi.KpiDiagnostic;
 import org.netxms.client.kpi.KpiEitBasis;
 import org.netxms.client.kpi.KpiEmissionFactorPeriod;
 import org.netxms.client.kpi.KpiEngineStatus;
@@ -396,6 +397,33 @@ public final class KpiDisplay
          sb.append(String.format("%.1f%%", shares[i] * 100.0));
       }
       return sb.toString();
+   }
+
+   /**
+    * Format code-specific detail of diagnostic: name of missing input or number.
+    *
+    * @param diagnostic diagnostic
+    * @return formatted detail
+    */
+   public static String formatDiagnosticDetail(KpiDiagnostic diagnostic)
+   {
+      if (diagnostic.getInputName() != null)
+         return diagnostic.getInputName();
+      return (diagnostic.getDetail() != null) ? diagnostic.getDetail().toString() : "";
+   }
+
+   /**
+    * Format object set of model parameters belongs to.
+    *
+    * @param objectId power domain ID or null for the facility as a whole
+    * @param objectName power domain name (null if not accessible)
+    * @return formatted object name
+    */
+   public static String formatModelParameterObject(Long objectId, String objectName)
+   {
+      if (objectId == null)
+         return LocalizationHelper.getI18n(KpiDisplay.class).tr("Facility");
+      return (objectName != null) ? objectName : "[" + objectId + "]";
    }
 
    /**

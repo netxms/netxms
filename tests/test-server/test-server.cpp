@@ -81,6 +81,7 @@ void TestKpiLedgerStore();
 void TestKpiSnapshots();
 void TestKpiCatalog();
 void TestKpiConsoleAttribution();
+void TestKpiModelParameterConsole();
 void TestKpiConfigurationRequests();
 void TestObjectHierarchy();
 void TestObjectSave();
@@ -757,6 +758,7 @@ int main(int argc, char *argv[])
    TestKpiSnapshots();
    TestKpiCatalog();
    TestKpiConsoleAttribution();
+   TestKpiModelParameterConsole();
    TestKpiConfigurationRequests();
    TestSnmpTrapForwarderUptime();
    TestSnmpTrapReceiver();

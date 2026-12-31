@@ -114,7 +114,7 @@ public class KpiDailyRecordsView extends AbstractKpiView
       viewer.addSelectionChangedListener((e) -> showDiagnostics());
 
       final String[] diagnosticsNames = { i18n.tr("Code"), i18n.tr("Component"), i18n.tr("DCI ID"), i18n.tr("From"), i18n.tr("To"), i18n.tr("Detail") };
-      final int[] diagnosticsWidths = { 200, 110, 80, 160, 160, 120 };
+      final int[] diagnosticsWidths = { 200, 110, 80, 160, 160, 200 };
       diagnosticsViewer = new SortableTableViewer(sashForm, diagnosticsNames, diagnosticsWidths, 0, SWT.UP, SWT.FULL_SELECTION | SWT.MULTI);
       diagnosticsViewer.setContentProvider(new ArrayContentProvider());
       DiagnosticLabelProvider diagnosticLabelProvider = new DiagnosticLabelProvider();
@@ -305,7 +305,7 @@ public class KpiDailyRecordsView extends AbstractKpiView
             case 4:
                return KpiDisplay.formatTimestamp(d.getTo());
             case 5:
-               return (d.getDetail() != null) ? d.getDetail().toString() : "";
+               return KpiDisplay.formatDiagnosticDetail(d);
             default:
                return "";
          }

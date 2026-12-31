@@ -22,7 +22,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * KPI configuration of a facility: metering profile, declarations and proxy declarations with history
+ * KPI configuration of a facility: metering profile, declarations, proxy declarations and sets of model parameters with history
  */
 public class KpiConfiguration
 {
@@ -30,6 +30,7 @@ public class KpiConfiguration
    private List<KpiMeteringProfileRecord> profile;
    private List<KpiDeclaration> declarations;
    private List<KpiProxyDeclaration> proxies;
+   private List<KpiModelParameterSet> modelParameterSets;
    private boolean inDesign;
    private LocalDate clipDay;
 
@@ -63,6 +64,14 @@ public class KpiConfiguration
    public List<KpiProxyDeclaration> getProxies()
    {
       return proxies;
+   }
+
+   /**
+    * @return sets of model parameters for all computation providers with history ordered by ID
+    */
+   public List<KpiModelParameterSet> getModelParameterSets()
+   {
+      return modelParameterSets;
    }
 
    /**

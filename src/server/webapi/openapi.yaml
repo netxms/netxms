@@ -15698,6 +15698,135 @@ paths:
         - BearerAuth: []
       tags:
         - Energy KPI
+  /v1/objects/{object-id}/kpi/model-parameter-sets:
+    get:
+      operationId: getKpiModelParameterSets
+      summary: Get sets of model parameters of facility
+      description: >-
+        All sets of model parameters for computation providers with history (superseded sets have supersededBy set), ordered by ID.
+        Parameters declared by each provider are listed in the KPI catalog.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      responses:
+        '200':
+          description: Sets of model parameters
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KpiModelParameterSet'
+        '400':
+          description: Object is not a facility
+        '403':
+          description: Access denied (read access to the facility is required)
+        '404':
+          description: Object not found
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+    post:
+      operationId: addKpiModelParameterSet
+      summary: Add set of model parameters
+      description: >-
+        Add set of model parameters for a computation provider. The set is in force from its effective day until the effective day of
+        the next set of the same object. It must be complete - all parameters of scope POWER_DOMAIN for a power domain; all parameters
+        of scope FACILITY, and all or none of scope POWER_DOMAIN, for the facility. A set without values (empty object) ends the set
+        in force. Settled days are not computed again unless recomputation is requested.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KpiModelParameterSet'
+      responses:
+        '201':
+          description: Set created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
+  /v1/objects/{object-id}/kpi/model-parameter-sets/{set-id}/supersede:
+    post:
+      operationId: supersedeKpiModelParameterSet
+      summary: Supersede set of model parameters
+      description: >-
+        Supersede current set of model parameters with new effective day, values and justification. Provider and object are kept.
+      parameters:
+      - name: object-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Facility object ID
+      - name: set-id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: ID of current set of model parameters of the facility
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KpiModelParameterSet'
+      responses:
+        '201':
+          description: Superseding set created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '400':
+          description: Object is not a facility, or request is invalid (reason in response body)
+        '403':
+          description: Access denied (manageKpi right on the facility is required)
+        '404':
+          description: Object or record not found
+        '409':
+          description: Operation is not possible in current state of the facility (reason in response body)
+        '500':
+          description: Database failure
+      security:
+        - BearerAuth: []
+      tags:
+        - Energy KPI
   /v1/objects/{object-id}/kpi/proxies:
     get:
       operationId: getKpiProxies
@@ -25778,6 +25907,53 @@ components:
         frozen:
           type: boolean
           description: Record is in effect in a reporting year that has an annual snapshot and cannot be replaced
+    KpiModelParameterSet:
+      type: object
+      required: [effectiveFrom, values, justification]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        providerId:
+          type: string
+          maxLength: 63
+          description: Computation provider ID (mandatory for new set, ignored when superseding)
+        objectId:
+          type: integer
+          nullable: true
+          description: Power domain within the facility, or null for the facility as a whole (ignored when superseding)
+        objectName:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Null for the facility as a whole, and if object does not exist or is not accessible
+        effectiveFrom:
+          type: string
+          format: date
+          description: First facility-local day in force
+        values:
+          type: object
+          additionalProperties:
+            type: number
+          description: Values by parameter name; empty object ends the previous set of the object
+        justification:
+          type: string
+          maxLength: 1023
+        createdBy:
+          type: integer
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        supersededBy:
+          type: integer
+          nullable: true
+          readOnly: true
+        inForce:
+          type: boolean
+          readOnly: true
+          description: True if the set is in force on current facility-local day
     KpiProxyDeclaration:
       type: object
       properties:

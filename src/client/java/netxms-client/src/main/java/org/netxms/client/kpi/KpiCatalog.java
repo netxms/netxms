@@ -46,6 +46,20 @@ public class KpiCatalog
    }
 
    /**
+    * Find registered computation provider by ID.
+    *
+    * @param id provider ID
+    * @return provider or null if it is not registered
+    */
+   public Provider findProvider(String id)
+   {
+      for(Provider p : providers)
+         if (p.id.equals(id))
+            return p;
+      return null;
+   }
+
+   /**
     * @return slots in catalog order
     */
    public List<Slot> getSlots()
@@ -182,6 +196,8 @@ public class KpiCatalog
       private String displayName;
       private boolean commercial;
       private Double coverageLevel;
+      private List<String> contextSlots = new ArrayList<>();
+      private List<ModelParameter> modelParameters = new ArrayList<>();
 
       /**
        * @return provider (method) ID
@@ -221,6 +237,87 @@ public class KpiCatalog
       public Double getCoverageLevel()
       {
          return coverageLevel;
+      }
+
+      /**
+       * @return tags of context slots declared by the provider as additional input
+       */
+      public List<String> getContextSlots()
+      {
+         return contextSlots;
+      }
+
+      /**
+       * @return model parameters declared by the provider
+       */
+      public List<ModelParameter> getModelParameters()
+      {
+         return modelParameters;
+      }
+
+      /**
+       * Find declared model parameter by name.
+       *
+       * @param name parameter name
+       * @return parameter or null if provider does not declare it
+       */
+      public ModelParameter findModelParameter(String name)
+      {
+         for(ModelParameter p : modelParameters)
+            if (p.name.equals(name))
+               return p;
+         return null;
+      }
+   }
+
+   /**
+    * Model parameter declared by computation provider
+    */
+   public static class ModelParameter
+   {
+      private String name;
+      private String unit;
+      private String description;
+      private String scope;
+
+      /**
+       * @return parameter name
+       */
+      public String getName()
+      {
+         return name;
+      }
+
+      /**
+       * @return unit of the value or null if dimensionless
+       */
+      public String getUnit()
+      {
+         return unit;
+      }
+
+      /**
+       * @return description
+       */
+      public String getDescription()
+      {
+         return description;
+      }
+
+      /**
+       * @return object described by the parameter (FACILITY, POWER_DOMAIN)
+       */
+      public String getScope()
+      {
+         return scope;
+      }
+
+      /**
+       * @return true if parameter describes a power domain
+       */
+      public boolean isPowerDomainScope()
+      {
+         return "POWER_DOMAIN".equals(scope);
       }
    }
 

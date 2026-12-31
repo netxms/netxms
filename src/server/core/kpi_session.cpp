@@ -36,6 +36,7 @@ static bool IsKpiMutation(uint16_t code)
       case CMD_DELETE_KPI_PROFILE_RECORD:
       case CMD_SET_KPI_DECLARATION:
       case CMD_MODIFY_KPI_PROXY:
+      case CMD_MODIFY_KPI_MODEL_PARAMETERS:
       case CMD_COMPUTE_KPI_DAYS:
       case CMD_RECOMPUTE_KPI_DAYS:
       case CMD_RESYNC_KPI_DCIS:
@@ -76,7 +77,7 @@ static uint32_t ProcessFacilityKpiRequest(uint16_t code, const shared_ptr<Facili
             return rcc;
          return GetKpiGapMapDocument(*facility, dayFrom, dayTo, session->getUserId(), document);
       case CMD_GET_KPI_CONFIGURATION:
-         return GetKpiConfigurationDocument(*facility, document);
+         return GetKpiConfigurationDocument(*facility, session->getUserId(), document);
       case CMD_SET_KPI_PROFILE_RECORD:
          return SetKpiProfileRecordFromJson(*facility, json_object_get_string(parameters, "slot", L""), parameters, session, errorText);
       case CMD_DELETE_KPI_PROFILE_RECORD:
@@ -96,6 +97,22 @@ static uint32_t ProcessFacilityKpiRequest(uint16_t code, const shared_ptr<Facili
          else
          {
             SetKpiErrorText(errorText, L"Invalid action (expected add, supersede, or end)");
+            rcc = RCC_INVALID_ARGUMENT;
+         }
+         if (rcc == RCC_SUCCESS)
+            *document = json_pack("{s:I}", "id", static_cast<json_int_t>(id));
+         return rcc;
+      }
+      case CMD_MODIFY_KPI_MODEL_PARAMETERS:
+      {
+         const char *action = json_object_get_string_utf8(parameters, "action", "");
+         if (!strcmp(action, "add"))
+            rcc = AddKpiModelParameterSetFromJson(*facility, parameters, session, &id, errorText);
+         else if (!strcmp(action, "supersede"))
+            rcc = SupersedeKpiModelParameterSetFromJson(*facility, json_object_get_uint32(parameters, "id", 0), parameters, session, &id, errorText);
+         else
+         {
+            SetKpiErrorText(errorText, L"Invalid action (expected add or supersede)");
             rcc = RCC_INVALID_ARGUMENT;
          }
          if (rcc == RCC_SUCCESS)

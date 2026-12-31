@@ -175,7 +175,7 @@ AIToolResult F_GetKpiConfiguration(json_t *arguments, uint32_t userId)
    json_t *status, *configuration;
    if (GetKpiStatusDocument(*facility, &status) != RCC_SUCCESS)
       return AIToolResult::error("Cannot read KPI engine state (database failure)");
-   if (GetKpiConfigurationDocument(*facility, &configuration) != RCC_SUCCESS)
+   if (GetKpiConfigurationDocument(*facility, userId, &configuration) != RCC_SUCCESS)
    {
       json_decref(status);
       return AIToolResult::error("Cannot read KPI configuration (database failure)");
@@ -198,6 +198,7 @@ AIToolResult F_GetKpiConfiguration(json_t *arguments, uint32_t userId)
    json_object_set(output, "profile", json_object_get(configuration, "profile"));
    json_object_set(output, "declarations", json_object_get(configuration, "declarations"));
    json_object_set(output, "proxies", json_object_get(configuration, "proxies"));
+   json_object_set(output, "modelParameterSets", json_object_get(configuration, "modelParameterSets"));
    json_decref(configuration);
 
    // Only slots that are computed and slots for additional provider input are described; other catalog tags feed nothing

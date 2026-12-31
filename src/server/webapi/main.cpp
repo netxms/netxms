@@ -218,6 +218,9 @@ int H_KpiLedgerQualification(Context *context);
 int H_KpiMeteringProfile(Context *context);
 int H_KpiMeteringProfileRecordDelete(Context *context);
 int H_KpiMeteringProfileRecordUpdate(Context *context);
+int H_KpiModelParameterSetCreate(Context *context);
+int H_KpiModelParameterSets(Context *context);
+int H_KpiModelParameterSetSupersede(Context *context);
 int H_KpiProxies(Context *context);
 int H_KpiProxyCreate(Context *context);
 int H_KpiProxyEnd(Context *context);
@@ -1174,6 +1177,13 @@ static bool InitModule(Config *config)
    RouteBuilder("v1/objects/:object-id/kpi/metering-profile/:slot")
       .PUT(H_KpiMeteringProfileRecordUpdate)
       .DELETE(H_KpiMeteringProfileRecordDelete)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/model-parameter-sets")
+      .GET(H_KpiModelParameterSets)
+      .POST(H_KpiModelParameterSetCreate)
+      .build();
+   RouteBuilder("v1/objects/:object-id/kpi/model-parameter-sets/:set-id/supersede")
+      .POST(H_KpiModelParameterSetSupersede)
       .build();
    RouteBuilder("v1/objects/:object-id/kpi/proxies")
       .GET(H_KpiProxies)

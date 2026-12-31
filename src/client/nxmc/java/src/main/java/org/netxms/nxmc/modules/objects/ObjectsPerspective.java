@@ -116,6 +116,7 @@ import org.netxms.nxmc.modules.kpi.views.EnergyKpiView;
 import org.netxms.nxmc.modules.kpi.views.KpiDailyRecordsView;
 import org.netxms.nxmc.modules.kpi.views.KpiGapMapView;
 import org.netxms.nxmc.modules.kpi.views.KpiLedgerView;
+import org.netxms.nxmc.modules.kpi.views.KpiModelParametersView;
 import org.netxms.nxmc.modules.kpi.views.KpiProxiesView;
 import org.netxms.nxmc.modules.kpi.views.KpiSnapshotsView;
 import org.netxms.nxmc.modules.networkmaps.views.ContextPredefinedMapView;
@@ -298,6 +299,7 @@ public abstract class ObjectsPerspective extends Perspective implements ISelecti
       addMainView(new KpiDailyRecordsView());
       addMainView(new KpiGapMapView());
       addMainView(new KpiLedgerView());
+      addMainView(new KpiModelParametersView());
       addMainView(new KpiProxiesView());
       addMainView(new KpiSnapshotsView());
       addMainView(new LinkLayerNeighborsView());

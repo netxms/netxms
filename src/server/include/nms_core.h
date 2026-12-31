@@ -2353,7 +2353,7 @@ json_t NXCORE_EXPORTABLE *MeteringProfileRecordToJson(const MeteringProfileRecor
 json_t NXCORE_EXPORTABLE *MeteringProfileEntryToJson(const MeteringProfileEntry& e);
 json_t NXCORE_EXPORTABLE *FacilityDeclarationToJson(const FacilityDeclaration& d);
 json_t NXCORE_EXPORTABLE *ProxyDeclarationToJson(const ProxyDeclarationRecord& r);
-json_t NXCORE_EXPORTABLE *ModelParameterSetToJson(const ModelParameterSetRecord& r);
+json_t NXCORE_EXPORTABLE *ModelParameterSetToJson(const ModelParameterSetRecord& r, uint32_t userId = 0);
 json_t NXCORE_EXPORTABLE *LedgerEntryToJson(const LedgerEntry& e);
 json_t NXCORE_EXPORTABLE *LedgerContributionsToJson(const std::vector<LedgerContribution>& contributions);
 json_t NXCORE_EXPORTABLE *KpiWindowToJson(const KpiWindow& w);
@@ -2366,6 +2366,7 @@ json_t NXCORE_EXPORTABLE *KpiSnapshotInfoToJson(const KpiSnapshotInfo& s);
 json_t NXCORE_EXPORTABLE *GetKpiCatalog();
 uint32_t NXCORE_EXPORTABLE MeteringProfileRecordFromJson(json_t *json, const wchar_t *slotTag, MeteringProfileRecord *r, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE ProxyDeclarationFromJson(json_t *json, ProxyDeclarationRecord *r, StringBuffer *errorText);
+uint32_t NXCORE_EXPORTABLE ModelParameterSetFromJson(json_t *json, ModelParameterSetRecord *r, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE LedgerEntryFromJson(json_t *json, LedgerEntry *e, StringBuffer *errorText);
 
 /**
@@ -2378,7 +2379,7 @@ uint32_t NXCORE_EXPORTABLE GetKpiStatusDocument(const Facility& facility, json_t
 uint32_t NXCORE_EXPORTABLE GetKpiDailyRecordsDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, bool diagnostics, json_t **document);
 uint32_t NXCORE_EXPORTABLE DeriveKpiWindowDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, const wchar_t *setId, json_t **document);
 uint32_t NXCORE_EXPORTABLE GetKpiGapMapDocument(const Facility& facility, int32_t dayFrom, int32_t dayTo, uint32_t userId, json_t **document);
-uint32_t NXCORE_EXPORTABLE GetKpiConfigurationDocument(const Facility& facility, json_t **document);
+uint32_t NXCORE_EXPORTABLE GetKpiConfigurationDocument(const Facility& facility, uint32_t userId, json_t **document);
 uint32_t NXCORE_EXPORTABLE GetKpiMeterCandidatesDocument(const Facility& facility, json_t *request, uint32_t userId, json_t **document, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE BindKpiMetersFromJson(const Facility& facility, json_t *request, const GenericClientSession *session, json_t **document, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE GetKpiLedgerDocument(const Facility& facility, int32_t yearFrom, int32_t yearTo, json_t **document);
@@ -2393,6 +2394,9 @@ uint32_t NXCORE_EXPORTABLE SetKpiDeclarationFromJson(const Facility& facility, j
 uint32_t NXCORE_EXPORTABLE AddKpiProxyFromJson(const Facility& facility, json_t *request, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE SupersedeKpiProxyFromJson(const Facility& facility, uint32_t id, json_t *request, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE EndKpiProxyFromJson(const Facility& facility, uint32_t id, json_t *request, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText);
+uint32_t NXCORE_EXPORTABLE AddKpiModelParameterSetFromJson(const Facility& facility, json_t *request, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText);
+uint32_t NXCORE_EXPORTABLE SupersedeKpiModelParameterSetFromJson(const Facility& facility, uint32_t id, json_t *request, const GenericClientSession *session, uint32_t *newId,
+      StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE StartKpiComputation(const shared_ptr<Facility>& facility, int32_t dayFrom, int32_t dayTo, const GenericClientSession *session,
       json_t **document, StringBuffer *errorText);
 uint32_t NXCORE_EXPORTABLE StartKpiRecomputation(const shared_ptr<Facility>& facility, int32_t dayFrom, int32_t dayTo, const wchar_t *reason,

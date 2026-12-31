@@ -47,6 +47,7 @@ import org.netxms.client.kpi.KpiCatalog;
 import org.netxms.client.kpi.KpiConfiguration;
 import org.netxms.client.kpi.KpiLevel;
 import org.netxms.client.kpi.KpiMeteringProfileRecord;
+import org.netxms.client.kpi.KpiModelParameterSet;
 import org.netxms.client.kpi.KpiProxyDeclaration;
 import org.netxms.client.kpi.KpiComputationResult;
 import org.netxms.client.kpi.KpiSnapshot;
@@ -130,6 +131,7 @@ public class KpiTest extends AbstractSessionTest
          assertEquals(7, map.getDays().size());
          assertTrue(map.getSlots().stream().anyMatch(s -> s.getTag().equals("eed.eit") && s.getEffective().getState().equals("ABSENT")));
          assertFalse(map.getMissingDeclarations().isEmpty());
+         assertTrue(map.getModelParameters().isEmpty());   // no computation provider selected
 
          // Default window: January 1 of the year of yesterday to yesterday
          window = session.deriveKpiWindow(facilityId, null, null, null);
@@ -235,7 +237,17 @@ public class KpiTest extends AbstractSessionTest
          e = assertThrows(NXCException.class, () -> session.endKpiProxyDeclaration(facilityId, id, LocalDate.of(2026, 6, 30)));
          assertEquals(RCC.INVALID_ARGUMENT, e.getErrorCode());
 
+         // Sets of model parameters: providers of the server declare none, so only rejection can be tested
+         e = assertThrows(NXCException.class, () -> session.addKpiModelParameterSet(facilityId,
+               new KpiModelParameterSet("kpidirect", null, LocalDate.of(2026, 1, 1), Collections.singletonMap("no.such.parameter", 1.5), "test")));
+         assertEquals(RCC.INVALID_ARGUMENT, e.getErrorCode());
+         assertTrue(e.getMessage().contains("does not declare model parameter \"no.such.parameter\""), e.getMessage());
+         e = assertThrows(NXCException.class,
+               () -> session.supersedeKpiModelParameterSet(facilityId, 1, LocalDate.of(2026, 1, 1), Collections.singletonMap("no.such.parameter", 1.5), "test"));
+         assertTrue(e.getMessage().contains("no set of model parameters with given ID"), e.getMessage());
+
          KpiConfiguration configuration = session.getKpiConfiguration(facilityId);
+         assertTrue(configuration.getModelParameterSets().isEmpty());
          assertEquals(1, configuration.getProfile().size());
          KpiMeteringProfileRecord record = configuration.getProfile().get(0);
          assertEquals("eed.eit", record.getSlot());
@@ -377,7 +389,7 @@ public class KpiTest extends AbstractSessionTest
          KpiSnapshot snapshot = session.getKpiSnapshot(facilityId, id2);
          assertEquals(id2, snapshot.getInfo().getId());
          assertEquals("test re-freeze", snapshot.getInfo().getReason());
-         assertEquals(3, snapshot.getFormat());
+         assertEquals(4, snapshot.getFormat());
          KpiWindow window = snapshot.getWindow();
          assertEquals(LocalDate.of(year, 12, 1), window.getDayFrom());
          assertEquals(7440, window.getComponents().get("EDC_GROSS").getValue(), 1e-6);

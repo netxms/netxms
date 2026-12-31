@@ -2486,6 +2486,8 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
             _T("   kpi ledger list <facility> [<year>] - Show energy attribute ledger of facility (entries covering days of given year)\n")
             _T("   kpi ledger add|supersede ...      - Add or supersede energy attribute ledger entry\n")
             _T("   kpi ledger qualify <facility> <year> [<set-id>] - Show qualification of ledger entries for reporting year\n")
+            _T("   kpi parameters list <facility>    - Show model parameters of facility\n")
+            _T("   kpi parameters add|supersede|end ... - Add, supersede, or end set of model parameters\n")
             _T("   kpi profile <facility>            - Show metering profile of facility\n")
             _T("   kpi profile set|clear <facility> <slot> ... - Change metering profile of facility\n")
             _T("   kpi proxy list <facility>         - Show proxy declarations of facility\n")

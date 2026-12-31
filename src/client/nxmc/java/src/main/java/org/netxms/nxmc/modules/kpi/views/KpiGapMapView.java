@@ -71,6 +71,7 @@ public class KpiGapMapView extends AbstractKpiView
    private SortableTableViewer rejectedViewer;
    private SortableTableViewer proxyViewer;
    private SortableTableViewer dayViewer;
+   private SortableTableViewer modelParameterViewer;
    private SortableTableViewer diagnosticsViewer;
    private SortableTableViewer dataPointViewer;
    private SortableTableViewer snapshotViewer;
@@ -115,6 +116,7 @@ public class KpiGapMapView extends AbstractKpiView
 
       createSlotsTab(tabFolder);
       createDaysTab(tabFolder);
+      createModelParametersTab(tabFolder);
       createDefinitionSetTab(tabFolder);
 
       snapshotViewer = createTable(tabFolder,
@@ -159,7 +161,7 @@ public class KpiGapMapView extends AbstractKpiView
       slotViewer = createTable(sashForm,
             new String[] { i18n.tr("Slot"), i18n.tr("Unit"), i18n.tr("Stored state"), i18n.tr("Effective state"), i18n.tr("Summing level"), i18n.tr("Expected bindings"),
                   i18n.tr("Primary bindings"), i18n.tr("Flags"), i18n.tr("Issues") },
-            new int[] { 160, 60, 110, 110, 160, 110, 110, 100, 300 }, (element, column) -> {
+            new int[] { 160, 60, 110, 110, 160, 110, 110, 180, 300 }, (element, column) -> {
                KpiGapMap.Slot s = (KpiGapMap.Slot)element;
                switch(column)
                {
@@ -329,7 +331,7 @@ public class KpiGapMapView extends AbstractKpiView
 
       diagnosticsViewer = createTable(sashForm,
             new String[] { i18n.tr("Code"), i18n.tr("Component"), i18n.tr("DCI ID"), i18n.tr("From"), i18n.tr("To"), i18n.tr("Detail") },
-            new int[] { 200, 110, 80, 160, 160, 120 }, (element, column) -> {
+            new int[] { 200, 110, 80, 160, 160, 200 }, (element, column) -> {
                KpiDiagnostic d = (KpiDiagnostic)element;
                switch(column)
                {
@@ -344,7 +346,7 @@ public class KpiGapMapView extends AbstractKpiView
                   case 4:
                      return KpiDisplay.formatTimestamp(d.getTo());
                   case 5:
-                     return (d.getDetail() != null) ? d.getDetail().toString() : "";
+                     return KpiDisplay.formatDiagnosticDetail(d);
                   default:
                      return "";
                }
@@ -352,6 +354,42 @@ public class KpiGapMapView extends AbstractKpiView
 
       sashForm.setWeights(new int[] { 70, 30 });
       createTab(tabFolder, i18n.tr("Days"), sashForm);
+   }
+
+   /**
+    * Create tab with model parameters of computation provider.
+    *
+    * @param tabFolder tab folder
+    */
+   private void createModelParametersTab(CTabFolder tabFolder)
+   {
+      modelParameterViewer = createTable(tabFolder,
+            new String[] { i18n.tr("Parameter"), i18n.tr("Object"), i18n.tr("Value"), i18n.tr("Unit"), i18n.tr("Effective from"), i18n.tr("Set ID"), i18n.tr("Description") },
+            new int[] { 160, 200, 160, 80, 110, 80, 400 }, (element, column) -> {
+               ModelParameterRow r = (ModelParameterRow)element;
+               switch(column)
+               {
+                  case 0:
+                     return r.parameter.getName();
+                  case 1:
+                     return (r.value != null) ? KpiDisplay.formatModelParameterObject(r.value.getObjectId(), r.value.getObjectName()) : "";
+                  case 2:
+                     if (r.value != null)
+                        return Double.toString(r.value.getValue());
+                     return r.parameter.isMissing() ? i18n.tr("missing") : "";
+                  case 3:
+                     return r.parameter.getUnit();
+                  case 4:
+                     return (r.value != null) ? KpiDisplay.formatDay(r.value.getEffectiveFrom()) : "";
+                  case 5:
+                     return (r.value != null) ? Long.toString(r.value.getSetId()) : "";
+                  case 6:
+                     return r.parameter.getDescription();
+                  default:
+                     return "";
+               }
+            }, (element, column) -> ((ModelParameterRow)element).parameter.isMissing() ? ThemeEngine.getForegroundColor("List.Error") : null, null);
+      createTab(tabFolder, i18n.tr("Model parameters"), modelParameterViewer.getControl());
    }
 
    /**
@@ -484,6 +522,10 @@ public class KpiGapMapView extends AbstractKpiView
          flags.add(i18n.tr("retired"));
       if (s.isDeferred())
          flags.add(i18n.tr("deferred"));
+      if (s.isContext())
+         flags.add(i18n.tr("context"));
+      if (s.isRequiredByProvider())
+         flags.add(i18n.tr("required by provider"));
       return KpiDisplay.join(flags);
    }
 
@@ -569,6 +611,7 @@ public class KpiGapMapView extends AbstractKpiView
          definitionSetInfo.setText("");
          slotViewer.setInput(new Object[0]);
          dayViewer.setInput(new Object[0]);
+         modelParameterViewer.setInput(new Object[0]);
          dataPointViewer.setInput(new Object[0]);
          snapshotViewer.setInput(new Object[0]);
          missingDeclarationViewer.setInput(new Object[0]);
@@ -614,9 +657,55 @@ public class KpiGapMapView extends AbstractKpiView
       showSlotDetails();
       dayViewer.setInput((gapMap.getDays() != null) ? gapMap.getDays() : new ArrayList<Object>());
       diagnosticsViewer.setInput(new Object[0]);
+      modelParameterViewer.setInput(createModelParameterRows(gapMap));
       snapshotViewer.setInput((gapMap.getSnapshots() != null) ? gapMap.getSnapshots() : new ArrayList<Object>());
       missingDeclarationViewer.setInput((gapMap.getMissingDeclarations() != null) ? gapMap.getMissingDeclarations() : new ArrayList<Object>());
       statusLine.getParent().layout(true, true);
+   }
+
+   /**
+    * Create table rows for model parameters: one for each value in force, and one for parameter without values.
+    *
+    * @param gapMap gap map
+    * @return table rows
+    */
+   private static List<ModelParameterRow> createModelParameterRows(KpiGapMap gapMap)
+   {
+      List<ModelParameterRow> rows = new ArrayList<>();
+      if (gapMap.getModelParameters() == null)
+         return rows;
+      for(KpiGapMap.ModelParameter p : gapMap.getModelParameters())
+      {
+         if ((p.getValues() == null) || p.getValues().isEmpty())
+         {
+            rows.add(new ModelParameterRow(p, null));
+            continue;
+         }
+         for(KpiGapMap.ModelParameterValue v : p.getValues())
+            rows.add(new ModelParameterRow(p, v));
+      }
+      return rows;
+   }
+
+   /**
+    * Row of model parameter table
+    */
+   private static class ModelParameterRow
+   {
+      final KpiGapMap.ModelParameter parameter;
+      final KpiGapMap.ModelParameterValue value;
+
+      /**
+       * Create row.
+       *
+       * @param parameter model parameter
+       * @param value value in force or null
+       */
+      ModelParameterRow(KpiGapMap.ModelParameter parameter, KpiGapMap.ModelParameterValue value)
+      {
+         this.parameter = parameter;
+         this.value = value;
+      }
    }
 
    /**

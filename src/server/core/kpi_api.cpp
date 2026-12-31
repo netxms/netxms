@@ -22,6 +22,7 @@
 
 #include "nxcore.h"
 #include <nxtask.h>
+#include <algorithm>
 
 /**
  * Get window of facility-local days from request parameters ("YYYY-MM-DD", nullptr or empty string for default).
@@ -188,16 +189,21 @@ uint32_t GetKpiGapMapDocument(const Facility& facility, int32_t dayFrom, int32_t
 
 /**
  * Get KPI configuration document of facility: stored metering profile, facility declarations with history (with
- * flag of declarations in effect in a frozen reporting year), proxy declarations with history, and current clip day
+ * flag of declarations in effect in a frozen reporting year), proxy declarations with history, sets of model parameters
+ * for all computation providers with history (with flag of sets in force on current facility-local day), and current clip
+ * day. Names of objects that given user cannot read are not included.
  */
-uint32_t GetKpiConfigurationDocument(const Facility& facility, json_t **document)
+uint32_t GetKpiConfigurationDocument(const Facility& facility, uint32_t userId, json_t **document)
 {
    std::vector<MeteringProfileRecord> profile;
    std::vector<FacilityDeclaration> declarations;
    std::vector<ProxyDeclarationRecord> proxies;
+   std::vector<ModelParameterSetRecord> parameterSets;
+   int32_t today = GetFacilityLocalDay(facility, time(nullptr));
    int32_t clipDay;
    if (!LoadMeteringProfile(facility.getId(), &profile) || !LoadFacilityDeclarations(facility.getId(), &declarations) ||
-       !LoadProxyDeclarations(facility.getId(), &proxies) || !GetFacilityClipDay(facility, GetFacilityLocalDay(facility, time(nullptr)), &clipDay))
+       !LoadProxyDeclarations(facility.getId(), &proxies) || !LoadModelParameterSets(facility.getId(), &parameterSets) ||
+       !GetFacilityClipDay(facility, today, &clipDay))
       return RCC_DB_FAILURE;
 
    json_t *profileJson = json_array();
@@ -223,11 +229,21 @@ uint32_t GetKpiConfigurationDocument(const Facility& facility, json_t **document
    for(const ProxyDeclarationRecord& p : proxies)
       json_array_append_new(proxiesJson, ProxyDeclarationToJson(p));
 
+   json_t *parameterSetsJson = json_array();
+   for(const ModelParameterSetRecord& r : parameterSets)
+   {
+      std::vector<const ModelParameterSetRecord*> inForce = GetModelParameterSetsInForce(parameterSets, r.providerId, today);
+      json_t *json = ModelParameterSetToJson(r, userId);
+      json_object_set_new(json, "inForce", json_boolean(std::find(inForce.begin(), inForce.end(), &r) != inForce.end()));
+      json_array_append_new(parameterSetsJson, json);
+   }
+
    *document = json_object();
    json_object_set_new(*document, "facilityId", json_integer(facility.getId()));
    json_object_set_new(*document, "profile", profileJson);
    json_object_set_new(*document, "declarations", declarationsJson);
    json_object_set_new(*document, "proxies", proxiesJson);
+   json_object_set_new(*document, "modelParameterSets", parameterSetsJson);
    json_object_set_new(*document, "inDesign", json_boolean(clipDay == -1));
    json_object_set_new(*document, "clipDay", KpiDayToJson(clipDay));
    return RCC_SUCCESS;
@@ -415,6 +431,36 @@ uint32_t EndKpiProxyFromJson(const Facility& facility, uint32_t id, json_t *requ
       return RCC_INVALID_ARGUMENT;
    }
    return EndProxyDeclaration(facility, id, lastDay, session, newId, errorText);
+}
+
+/**
+ * Add set of model parameters from JSON request (see ModelParameterSetFromJson). Set without values ends the one in force.
+ */
+uint32_t AddKpiModelParameterSetFromJson(const Facility& facility, json_t *request, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText)
+{
+   ModelParameterSetRecord r;
+   uint32_t rcc = ModelParameterSetFromJson(request, &r, errorText);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+   if (r.providerId[0] == 0)
+   {
+      SetKpiErrorText(errorText, L"Computation provider ID is missing");
+      return RCC_INVALID_ARGUMENT;
+   }
+   return AddModelParameterSet(facility, r.providerId, r.objectId, r.effectiveFrom, r.values, r.justification, session, id, errorText);
+}
+
+/**
+ * Supersede set of model parameters with content from JSON request (see ModelParameterSetFromJson; provider and object
+ * are kept)
+ */
+uint32_t SupersedeKpiModelParameterSetFromJson(const Facility& facility, uint32_t id, json_t *request, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText)
+{
+   ModelParameterSetRecord r;
+   uint32_t rcc = ModelParameterSetFromJson(request, &r, errorText);
+   if (rcc != RCC_SUCCESS)
+      return rcc;
+   return SupersedeModelParameterSet(facility, id, r.effectiveFrom, r.values, r.justification, session, newId, errorText);
 }
 
 /**

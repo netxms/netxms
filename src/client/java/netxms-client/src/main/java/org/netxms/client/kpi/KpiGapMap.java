@@ -42,6 +42,7 @@ public class KpiGapMap
    private DefinitionSet definitionSet;
    private List<KpiSnapshotStatus> snapshots;
    private List<String> missingDeclarations;
+   private List<ModelParameter> modelParameters;
 
    /**
     * @return facility ID
@@ -156,6 +157,14 @@ public class KpiGapMap
    }
 
    /**
+    * @return model parameters declared by computation provider of the facility with values in force on the last day of the window
+    */
+   public List<ModelParameter> getModelParameters()
+   {
+      return modelParameters;
+   }
+
+   /**
     * Daily records of one day
     */
    public static class Day
@@ -207,6 +216,8 @@ public class KpiGapMap
       private String unit;
       private boolean retired;
       private boolean deferred;
+      private boolean context;
+      private boolean requiredByProvider;
       private KpiMeteringProfileRecord profile;
       private EffectiveProfile effective;
       private List<String> issues;
@@ -245,6 +256,22 @@ public class KpiGapMap
       public boolean isDeferred()
       {
          return deferred;
+      }
+
+      /**
+       * @return true for context slot (feeds no energy component, is used only as additional input of computation provider)
+       */
+      public boolean isContext()
+      {
+         return context;
+      }
+
+      /**
+       * @return true if computation provider of the facility declares the slot as additional input
+       */
+      public boolean isRequiredByProvider()
+      {
+         return requiredByProvider;
       }
 
       /**
@@ -669,6 +696,119 @@ public class KpiGapMap
       public String getJustification()
       {
          return justification;
+      }
+   }
+
+   /**
+    * Model parameter declared by computation provider of the facility
+    */
+   public static class ModelParameter
+   {
+      private String name;
+      private String unit;
+      private String description;
+      private String scope;
+      private boolean missing;
+      private List<ModelParameterValue> values;
+
+      /**
+       * @return parameter name
+       */
+      public String getName()
+      {
+         return name;
+      }
+
+      /**
+       * @return unit of the value or null if dimensionless
+       */
+      public String getUnit()
+      {
+         return unit;
+      }
+
+      /**
+       * @return description
+       */
+      public String getDescription()
+      {
+         return description;
+      }
+
+      /**
+       * @return object described by the parameter (FACILITY, POWER_DOMAIN)
+       */
+      public String getScope()
+      {
+         return scope;
+      }
+
+      /**
+       * @return true if there is no value in force
+       */
+      public boolean isMissing()
+      {
+         return missing;
+      }
+
+      /**
+       * @return values in force
+       */
+      public List<ModelParameterValue> getValues()
+      {
+         return values;
+      }
+   }
+
+   /**
+    * Value of model parameter in force
+    */
+   public static class ModelParameterValue
+   {
+      private long setId;
+      private Long objectId;
+      private String objectName;
+      private LocalDate effectiveFrom;
+      private double value;
+
+      /**
+       * @return ID of the set the value belongs to
+       */
+      public long getSetId()
+      {
+         return setId;
+      }
+
+      /**
+       * @return power domain ID or null for the facility as a whole
+       */
+      public Long getObjectId()
+      {
+         return objectId;
+      }
+
+      /**
+       * @return power domain name or null for the facility as a whole or if object is not accessible
+       */
+      public String getObjectName()
+      {
+         return objectName;
+      }
+
+      /**
+       * @return first day in force
+       */
+      public LocalDate getEffectiveFrom()
+      {
+         return effectiveFrom;
+      }
+
+      /**
+       * @return value
+       */
+      public double getValue()
+      {
+         return value;
       }
    }
 

@@ -659,6 +659,9 @@ writers. Like proxies, sets are append only and only `superseded_by` is updated.
   kept with at least 15 significant digits.
 - Superseding keeps provider and object; effective day and values can change.
 - Justification is mandatory and every change is audited.
+- Requests carry a set as the same document that is read back (§10.2); `values` is required, and only an
+  empty object there ends a set. The configuration document marks the sets in force on the current local day
+  with `inForce`; names of power domains the user cannot read are left out of it.
 
 The provider gets all sets in force, without fallback from a power domain to the facility. Values the
 provider does not declare (anymore), and sets of objects that are not power domains within the facility now,
@@ -1374,7 +1377,7 @@ of `CMD_GET_KPI_SNAPSHOT` as a file transfer, exactly as stored.
 | `CMD_GET_KPI_DAILY_RECORDS` | 0x0258 | daily records, with or without diagnostics |
 | `CMD_DERIVE_KPI_WINDOW` | 0x0259 | derived window |
 | `CMD_GET_KPI_GAP_MAP` | 0x025A | gap map |
-| `CMD_GET_KPI_CONFIGURATION` | 0x025B | profile, declarations and proxies with history, clip day |
+| `CMD_GET_KPI_CONFIGURATION` | 0x025B | profile, declarations, proxies and sets of model parameters with history, clip day |
 | `CMD_SET_KPI_PROFILE_RECORD`, `CMD_DELETE_KPI_PROFILE_RECORD` | 0x025C, 0x025D | metering profile |
 | `CMD_SET_KPI_DECLARATION` | 0x025E | facility declaration |
 | `CMD_MODIFY_KPI_PROXY` | 0x025F | add, supersede or end a proxy |
@@ -1383,6 +1386,7 @@ of `CMD_GET_KPI_SNAPSHOT` as a file transfer, exactly as stored.
 | `CMD_GET_KPI_LEDGER`, `CMD_ADD_KPI_LEDGER_ENTRY`, `CMD_SUPERSEDE_KPI_LEDGER_ENTRY`, `CMD_GET_KPI_LEDGER_QUALIFICATION` | 0x0263–0x0266 | ledger |
 | `CMD_GET_KPI_SNAPSHOTS`, `CMD_GET_KPI_SNAPSHOT`, `CMD_FREEZE_KPI_SNAPSHOT` | 0x0267–0x0269 | snapshots |
 | `CMD_GET_DCI_SAMPLE_ATTRIBUTES` | 0x026A | sample attributes of DCI history (§10.6) |
+| `CMD_MODIFY_KPI_MODEL_PARAMETERS` | 0x026B | add or supersede a set of model parameters |
 
 ### 10.4 WebAPI
 
@@ -1399,6 +1403,7 @@ tag "Energy KPI". Paths below are relative to `/v1/objects/{object-id}/kpi`.
 | `GET /metering-profile`, `PUT` and `DELETE /metering-profile/{slot}` | metering profile |
 | `GET` and `POST /declarations` | declarations with history; declare a value |
 | `GET` and `POST /proxies`, `POST /proxies/{id}/supersede`, `POST /proxies/{id}/end` | proxies |
+| `GET` and `POST /model-parameter-sets`, `POST /model-parameter-sets/{id}/supersede` | model parameters |
 | `POST /compute`, `POST /recompute`, `POST /resync` | computation on request, DCI resync |
 | `GET` and `POST /ledger`, `POST /ledger/{id}/supersede`, `GET /ledger/qualification` | ledger |
 | `GET` and `POST /snapshots`, `GET /snapshots/{id}` | snapshot list, freeze, content as stored |
@@ -1416,8 +1421,8 @@ attributes of the three object classes are the property groups `facility`, `powe
   in `org.netxms.client.kpi`. A rejected request is a `KpiRequestException` with the reason
   given by the server.
 - **Management console (nxmc)**, package `modules/kpi`: object views Energy KPIs, KPI Daily
-  Records, KPI Gap Map, Energy Attribute Ledger (with qualification), KPI Proxies and Annual
-  Snapshots (with comparison of a frozen window against current data); facility property pages
+  Records, KPI Gap Map, Energy Attribute Ledger (with qualification), KPI Proxies, KPI Model
+  Parameters and Annual Snapshots (with comparison of a frozen window against current data); facility property pages
   Metering Profile and Declarations, which send each change at once; context menu actions to
   compute missing days, recompute days and resync DCIs. The provider selector of a facility and
   the "interpretation" selector of a DCI take their lists from the catalog.
@@ -1433,13 +1438,14 @@ attributes of the three object classes are the property groups `facility`, `powe
   `set-kpi-metering-profile`, `set-kpi-declaration`, `add-kpi-proxy`, `supersede-kpi-proxy`,
   `end-kpi-proxy`, `set-kpi-computation-provider`, `compute-kpi-days`, `recompute-kpi-days`.
   Changes are recorded with the user of the chat and workstation "AI assistant". There are no
-  tools for the ledger or for snapshots. Candidate search and bulk binding are core functions
+  tools for the ledger or for snapshots, and none that changes model parameters (their sets are part
+  of `get-kpi-configuration`). Candidate search and bulk binding are core functions
   (`GetKpiMeterCandidatesDocument()`, `BindKpiMetersFromJson()`): every DCI is checked by the
   rules of §4.5 against the values it is about to get and is changed only if the resulting
   binding is valid; delta calculation and data type are never changed, and a system tag that is
   not a catalog tag is neither replaced nor removed.
 - **Server console**: `kpi status`, `cycle`, `bindings`, `gapmap`, `profile [set|clear]`,
-  `declare`, `declarations`, `proxy list|add|supersede|end`, `records`, `diagnostics`,
+  `declare`, `declarations`, `proxy list|add|supersede|end`, `parameters list|add|supersede|end`, `records`, `diagnostics`,
   `compute`, `recompute`, `derive`, `ledger list|add|supersede|qualify`,
   `snapshot list|show|freeze`, `resync-dci`. Days are written `YYYYMMDD` here. Changing commands
   do not check object rights (the gate is access to the server console) and record the user of
@@ -1557,8 +1563,7 @@ client against a running server).
 - **Estimation provider.** Only the provider interface exists in this tree. Quality classes
   `ESTIMATED` and `INTERPOLATED`, bounds, and coverage levels are carried everywhere but no
   shipped provider produces them.
-- **Access to model parameters** (#4375): core functions and storage exist, but there is no NXCP command,
-  WebAPI resource, console view or AI tool to add or supersede a set.
+- **AI tool for model parameters**: AI tools can read sets of model parameters but not add or supersede them.
 - **Coverage topology**: `kpi_coverage_edges` is not used, and bindings carry no feed lineage.
 - **Slots of cardinality `SINGLE`**: the catalog has none.
 - **Per-facility choice of definition set**, and freezing a snapshot under a non-default set.

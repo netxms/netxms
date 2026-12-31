@@ -77,6 +77,109 @@ static int CountAuditRecords(uint32_t objectId, uint32_t userId, const wchar_t *
 }
 
 /**
+ * Test provider that only declares model parameters
+ */
+class ParameterDeclaringProvider : public ComputationProvider
+{
+public:
+   const wchar_t *id() const override { return L"test-surface-parameters"; }
+   const wchar_t *version() const override { return L"1"; }
+   const wchar_t *displayName() const override { return L"Surface test provider"; }
+   bool isCommercial() const override { return false; }
+   std::vector<ModelParameterDefinition> modelParameters() const override
+   {
+      return {
+         { L"site.base", L"kW", L"Base load", ModelParameterScope::FACILITY },
+         { L"loss.a", L"kW", L"Constant loss", ModelParameterScope::POWER_DOMAIN },
+         { L"loss.b", L"", L"Linear loss", ModelParameterScope::POWER_DOMAIN }
+      };
+   }
+   bool compute(const ComputationInput& input, ComputationOutput *output) override { return true; }
+};
+
+/**
+ * Create power domain within given facility
+ */
+static shared_ptr<PowerDomain> CreateTestDomain(const shared_ptr<Facility>& facility, const wchar_t *name)
+{
+   json_t *attributes = json_pack("{s:s}", "domainType", "UPS");
+   shared_ptr<PowerDomain> domain = make_shared<PowerDomain>(name, attributes);
+   json_decref(attributes);
+   NetObjInsert(domain, true, false);
+   NetObj::linkObjects(facility, domain);
+   return domain;
+}
+
+/**
+ * Test console commands for model parameters
+ */
+void TestKpiModelParameterConsole()
+{
+   StartTest(L"KPI console - model parameters");
+
+   AssertTrue(RegisterComputationProvider(make_shared<ParameterDeclaringProvider>()));
+   shared_ptr<Facility> facility = make_shared<Facility>(L"kpi-console-parameters");
+   NetObjInsert(facility, true, false);
+   shared_ptr<PowerDomain> ups = CreateTestDomain(facility, L"kpi-console-ups");
+
+   KpiTestSession session(1, L"admin");
+   KpiTestConsole console(&session);
+   ExecuteKpiCommand(&console, L"kpi parameters add %u test-surface-parameters %u 20260101 loss.a=0.5 loss.b=2e-9 \"fit = 2026-01\"", facility->getId(), ups->getId());
+   ExecuteKpiCommand(&console, L"kpi parameters add %u test-surface-parameters facility 20260101 site.base=-3 \"base load\"", facility->getId());
+
+   std::vector<ModelParameterSetRecord> sets;
+   AssertTrue(LoadModelParameterSets(facility->getId(), &sets));
+   AssertEquals(static_cast<int>(sets.size()), 2);
+   AssertEquals(sets[0].objectId, ups->getId());
+   AssertEquals(sets[0].createdBy, 1u);
+   AssertEquals(sets[0].justification, L"fit = 2026-01");
+   AssertEquals(static_cast<int>(sets[0].values.size()), 2);
+   AssertTrue(sets[0].values[1].value == 2e-9);
+   AssertEquals(sets[1].objectId, 0u);
+   AssertTrue(sets[1].values[0].value == -3);
+
+   ExecuteKpiCommand(&console, L"kpi parameters supersede %u %u 20260102 loss.a=0.6 loss.b=0 \"corrected\"", facility->getId(), sets[0].id);
+   ExecuteKpiCommand(&console, L"kpi parameters end %u test-surface-parameters facility 20260201 \"not used\"", facility->getId());
+   AssertTrue(LoadModelParameterSets(facility->getId(), &sets));
+   AssertEquals(static_cast<int>(sets.size()), 4);
+   AssertEquals(sets[0].supersededBy, sets[2].id);
+   AssertEquals(sets[2].effectiveFrom, 20260102);
+   AssertTrue(sets[3].values.empty());
+
+   StringBufferConsole listConsole;
+   ExecuteKpiCommand(&listConsole, L"kpi parameters list %u", facility->getId());
+   AssertTrue(listConsole.getOutput().find(L"loss.b = 2e-09") != String::npos);
+   AssertTrue(listConsole.getOutput().find(L"no values (ends previous set)") != String::npos);
+   AssertTrue(listConsole.getOutput().find(L"kpi-console-ups") != String::npos);
+
+   // Rejected commands store nothing
+   static const wchar_t *invalidCommands[] =
+   {
+      L"kpi parameters add %u test-surface-parameters facility 20260301 \"no values\"",
+      L"kpi parameters add %u test-surface-parameters facility 20260301 site.base=x \"not a number\"",
+      L"kpi parameters add %u test-surface-parameters facility 20260301 site.base= \"no value\"",
+      L"kpi parameters add %u test-surface-parameters facility 20260301 site.base=1 unquoted",
+      L"kpi parameters add %u test-surface-parameters facility 20260301 site.base=1",
+      L"kpi parameters add %u test-surface-parameters 20260301 site.base=1 \"no object\"",
+      L"kpi parameters end %u test-surface-parameters facility 20260301 site.base=1 \"values given\"",
+      nullptr
+   };
+   for(int i = 0; invalidCommands[i] != nullptr; i++)
+   {
+      StringBufferConsole errorConsole;
+      StringBuffer command;
+      command.appendFormattedString(invalidCommands[i], facility->getId());
+      ProcessConsoleCommand(command, &errorConsole);
+      AssertEx(errorConsole.getOutput().find(L"ERROR") != String::npos, command.cstr());
+   }
+   AssertTrue(LoadModelParameterSets(facility->getId(), &sets));
+   AssertEquals(static_cast<int>(sets.size()), 4);
+
+   ups->deleteObject();
+   EndTest();
+}
+
+/**
  * Test that KPI console commands record the user of the session the console runs in
  */
 void TestKpiConsoleAttribution()
@@ -304,7 +407,7 @@ void TestKpiConfigurationRequests()
    json_decref(request);
 
    json_t *document = nullptr;
-   AssertEquals(GetKpiConfigurationDocument(*facility, &document), RCC_SUCCESS);
+   AssertEquals(GetKpiConfigurationDocument(*facility, 1, &document), RCC_SUCCESS);
    AssertEquals(json_array_size(json_object_get(document, "profile")), static_cast<size_t>(1));
    json_t *declarations = json_object_get(document, "declarations");
    AssertEquals(json_array_size(declarations), static_cast<size_t>(1));
@@ -318,6 +421,81 @@ void TestKpiConfigurationRequests()
    AssertEquals(json_string_value(json_object_get(json_array_get(proxies, 2), "validTo")), "2026-06-30");
    AssertTrue(json_is_null(json_object_get(json_array_get(proxies, 2), "supersededBy")));
    json_decref(document);
+   EndTest();
+
+   StartTest(L"KPI configuration requests - model parameters");
+   shared_ptr<PowerDomain> ups = CreateTestDomain(facility, L"kpi-config-ups");
+   char body[512];
+   snprintf(body, 512, "{\"providerId\":\"test-surface-parameters\",\"objectId\":%u,\"effectiveFrom\":\"2026-01-01\",\"values\":{\"loss.b\":3,\"loss.a\":0.125},\"justification\":\" fit \"}", ups->getId());
+   uint32_t setId;
+   request = Request(body);
+   AssertEquals(AddKpiModelParameterSetFromJson(*facility, request, &session, &setId, &errorText), RCC_SUCCESS);
+   AssertEquals(AddKpiModelParameterSetFromJson(*otherFacility, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Object is not a power domain within the facility");
+   json_decref(request);
+
+   static const struct
+   {
+      const char *request;
+      const wchar_t *error;
+   } invalidSets[] =
+   {
+      { "{\"effectiveFrom\":\"2026-01-01\",\"values\":{\"site.base\":1},\"justification\":\"x\"}", L"Computation provider ID is missing" },
+      { "{\"providerId\":\"test-surface-parameters\",\"objectId\":\"12\",\"effectiveFrom\":\"2026-01-01\",\"values\":{\"site.base\":1},\"justification\":\"x\"}",
+        L"Object must be an ID of a power domain, or null for the facility as a whole" },
+      { "{\"providerId\":\"test-surface-parameters\",\"values\":{\"site.base\":1},\"justification\":\"x\"}", L"Effective day is missing or is not a valid day (YYYY-MM-DD)" },
+      { "{\"providerId\":\"test-surface-parameters\",\"effectiveFrom\":\"2026-01-01\",\"justification\":\"x\"}", L"Values of model parameters are missing or are not a JSON object" },
+      { "{\"providerId\":\"test-surface-parameters\",\"effectiveFrom\":\"2026-01-01\",\"values\":{\"site.base\":\"1\"},\"justification\":\"x\"}",
+        L"Value of model parameter \"site.base\" is not a number" },
+      { nullptr, nullptr }
+   };
+   for(int i = 0; invalidSets[i].request != nullptr; i++)
+   {
+      request = Request(invalidSets[i].request);
+      AssertEquals(AddKpiModelParameterSetFromJson(*facility, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+      AssertEquals(errorText.cstr(), invalidSets[i].error);
+      json_decref(request);
+   }
+
+   // Provider and object are kept; set in the future is not in force yet
+   request = Request("{\"effectiveFrom\":\"2026-01-01\",\"values\":{\"loss.a\":0.25,\"loss.b\":4},\"justification\":\"corrected\"}");
+   AssertEquals(SupersedeKpiModelParameterSetFromJson(*otherFacility, setId, request, &session, &newId, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeKpiModelParameterSetFromJson(*facility, setId, request, &session, &newId, &errorText), RCC_SUCCESS);
+   json_decref(request);
+   snprintf(body, 512, "{\"providerId\":\"test-surface-parameters\",\"objectId\":%u,\"effectiveFrom\":\"2099-01-01\",\"values\":{},\"justification\":\"end\"}", ups->getId());
+   request = Request(body);
+   uint32_t endId;
+   AssertEquals(AddKpiModelParameterSetFromJson(*facility, request, &session, &endId, &errorText), RCC_SUCCESS);
+   json_decref(request);
+
+   document = nullptr;
+   AssertEquals(GetKpiConfigurationDocument(*facility, 0, &document), RCC_SUCCESS);
+   json_t *sets = json_object_get(document, "modelParameterSets");
+   AssertEquals(json_array_size(sets), static_cast<size_t>(3));
+   AssertTrue(json_is_false(json_object_get(json_array_get(sets, 0), "inForce")));
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(json_array_get(sets, 0), "supersededBy"))), newId);
+   json_t *current = json_array_get(sets, 1);
+   AssertTrue(json_is_true(json_object_get(current, "inForce")));
+   AssertEquals(json_string_value(json_object_get(current, "objectName")), "kpi-config-ups");
+   AssertTrue(json_real_value(json_object_get(json_object_get(current, "values"), "loss.a")) == 0.25);
+   AssertTrue(json_is_false(json_object_get(json_array_get(sets, 2), "inForce")));
+
+   // Serialized set is accepted back
+   ModelParameterSetRecord parsedSet;
+   AssertEquals(ModelParameterSetFromJson(current, &parsedSet, &errorText), RCC_SUCCESS);
+   AssertEquals(parsedSet.providerId, L"test-surface-parameters");
+   AssertEquals(parsedSet.objectId, ups->getId());
+   AssertEquals(static_cast<int>(parsedSet.values.size()), 2);
+   json_decref(document);
+
+   // Name of object is not given to user who cannot read it
+   document = nullptr;
+   AssertEquals(GetKpiConfigurationDocument(*facility, 999999, &document), RCC_SUCCESS);
+   current = json_array_get(json_object_get(document, "modelParameterSets"), 1);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(current, "objectId"))), ups->getId());
+   AssertTrue(json_is_null(json_object_get(current, "objectName")));
+   json_decref(document);
+   ups->deleteObject();
    EndTest();
 
    StartTest(L"KPI configuration requests - computation");
