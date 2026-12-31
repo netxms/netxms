@@ -102,6 +102,7 @@ void TestUserGroups();
 void TestWebApiCaching(uint16_t port);
 void TestWebSocketConnect(uint16_t port);
 void CheckWebSocketShutdown();
+void TestWellKnownPorts();
 
 /**
  * Port for web API listener
@@ -771,6 +772,7 @@ int main(int argc, char *argv[])
    TestTunnelSetup();
    TestErrorThresholds();
    TestUserGroups();
+   TestWellKnownPorts();
    TestThresholdRegeneration();
    TestObjectSave();
    TestKpiEngineShutdown();
