@@ -4679,7 +4679,7 @@ paths:
       tags:
         - Image Library
       summary: Get image data
-      description: Download the raw image binary data with correct Content-Type header. SVG images are served as image/svg+xml, raster images as their respective MIME type (image/png, image/jpeg, etc.).
+      description: Download the raw image binary data with correct Content-Type header. SVG images are served as image/svg+xml, raster images as their respective MIME type (image/png, image/jpeg, etc.). Response can be stored by client but has to be revalidated on every use by sending its entity tag in If-None-Match header.
       parameters:
         - name: guid
           in: path
@@ -4688,9 +4688,26 @@ paths:
             type: string
             format: uuid
             description: Image GUID.
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Entity tag from ETag header of previously received response (or comma separated list of entity tags). If it matches current image data, 304 is returned instead of the data.
       responses:
         '200':
           description: Image binary data.
+          headers:
+            ETag:
+              description: Entity tag of image data, equal to contentHash from image metadata in double quotes.
+              schema:
+                type: string
+                example: '"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"'
+            Cache-Control:
+              description: Allows client to store the response and requires revalidation on every use.
+              schema:
+                type: string
+                example: private, no-cache
           content:
             image/svg+xml:
               schema:
@@ -4704,6 +4721,19 @@ paths:
               schema:
                 type: string
                 format: binary
+        '304':
+          description: Image data matches entity tag provided in If-None-Match header. Response has no body.
+          headers:
+            ETag:
+              description: Entity tag of image data.
+              schema:
+                type: string
+                example: '"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"'
+            Cache-Control:
+              description: Same as in 200 response.
+              schema:
+                type: string
+                example: private, no-cache
         '400':
           description: Invalid GUID.
         '401':

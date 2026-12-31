@@ -367,6 +367,8 @@ public:
       return MHD_lookup_connection_value(m_connection, MHD_HEADER_KIND, name);
    }
 
+   bool isEntityTagMatched(const char *tag) const;
+
    json_t *getRequestDocument();
 
    const StringMap *getResponseHeaders() const

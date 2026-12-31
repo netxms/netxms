@@ -97,6 +97,7 @@ void TestSubnetBinding();
 void TestThresholdReload();
 void TestThresholdSuspension();
 void TestUserGroups();
+void TestWebApiCaching(uint16_t port);
 void TestWebSocketConnect(uint16_t port);
 void CheckWebSocketShutdown();
 
@@ -769,6 +770,7 @@ int main(int argc, char *argv[])
    TestThresholdRegeneration();
    TestObjectSave();
    TestKpiEngineShutdown();
+   TestWebApiCaching(WEBAPI_PORT);
    TestWebSocketConnect(WEBAPI_PORT);   // Connection stays open to be closed by server shutdown
 
    SetTestFailureHook(nullptr);

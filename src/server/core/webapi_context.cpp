@@ -42,6 +42,37 @@ json_t *Context::getRequestDocument()
 }
 
 /**
+ * Check if If-None-Match request header matches given entity tag (passed without quotes). Uses weak comparison, as
+ * required for this header by RFC 9110. Returns false if header is missing or malformed.
+ */
+bool Context::isEntityTagMatched(const char *tag) const
+{
+   const char *p = getRequestHeader(MHD_HTTP_HEADER_IF_NONE_MATCH);
+   if (p == nullptr)
+      return false;
+
+   size_t tagLen = strlen(tag);
+   while(true)
+   {
+      while((*p == ' ') || (*p == '\t') || (*p == ','))
+         p++;
+      if (*p == '*')
+         return true;
+      if ((p[0] == 'W') && (p[1] == '/'))
+         p += 2;
+      if (*p != '"')
+         return false;
+      p++;
+      const char *end = strchr(p, '"');
+      if (end == nullptr)
+         return false;
+      if ((static_cast<size_t>(end - p) == tagLen) && !memcmp(p, tag, tagLen))
+         return true;
+      p = end + 1;
+   }
+}
+
+/**
  * Get placeholder value as uint32. Allows decimal and hexadecimal forms.
  */
 const uint32_t Context::getPlaceholderValueAsUInt32(const TCHAR *name, uint32_t defaultValue) const

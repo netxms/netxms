@@ -155,8 +155,20 @@ int H_ImageLibraryDetails(Context *context)
 }
 
 /**
+ * Set response headers that allow client to store image data but require revalidation on every use
+ */
+static void SetImageCacheHeaders(Context *context, const char *contentHash)
+{
+   wchar_t entityTag[SHA256_DIGEST_SIZE * 2 + 3];
+   nx_swprintf(entityTag, SHA256_DIGEST_SIZE * 2 + 3, L"\"%hs\"", contentHash);
+   context->setResponseHeader(L"ETag", entityTag);
+   context->setResponseHeader(L"Cache-Control", L"private, no-cache");
+}
+
+/**
  * Handler for GET /v1/image-library/:guid/data
- * Returns the raw image binary data with correct Content-Type.
+ * Returns the raw image binary data with correct Content-Type, or 304 without reading image data
+ * if content hash matches entity tag provided by client in If-None-Match header.
  */
 int H_ImageLibraryData(Context *context)
 {
@@ -170,7 +182,41 @@ int H_ImageLibraryData(Context *context)
 
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT mimetype,image_data FROM images WHERE guid=?");
+   char mimeType[64], contentHash[SHA256_DIGEST_SIZE * 2 + 1];
+   if (context->getRequestHeader("If-None-Match") != nullptr)
+   {
+      DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT mimetype,content_hash FROM images WHERE guid=?");
+      if (hStmt == nullptr)
+      {
+         DBConnectionPoolReleaseConnection(hdb);
+         return 500;
+      }
+      DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, guid);
+
+      bool matched = false;
+      DB_RESULT result = DBSelectPrepared(hStmt);
+      if (result != nullptr)
+      {
+         if (DBGetNumRows(result) > 0)
+         {
+            DBGetFieldUTF8(result, 0, 0, mimeType, sizeof(mimeType));
+            DBGetFieldUTF8(result, 0, 1, contentHash, sizeof(contentHash));
+            matched = (contentHash[0] != 0) && context->isEntityTagMatched(contentHash);
+         }
+         DBFreeResult(result);
+      }
+      DBFreeStatement(hStmt);
+
+      if (matched)
+      {
+         DBConnectionPoolReleaseConnection(hdb);
+         SetImageCacheHeaders(context, contentHash);
+         context->setResponseData("", 0, mimeType);   // Same content type as in full response
+         return 304;
+      }
+   }
+
+   DB_STATEMENT hStmt = DBPrepare(hdb, L"SELECT mimetype,image_data,content_hash FROM images WHERE guid=?");
    if (hStmt == nullptr)
    {
       DBConnectionPoolReleaseConnection(hdb);
@@ -193,8 +239,8 @@ int H_ImageLibraryData(Context *context)
       return 404;
    }
 
-   wchar_t mimeType[64];
-   DBGetField(result, 0, 0, mimeType, 64);
+   DBGetFieldUTF8(result, 0, 0, mimeType, sizeof(mimeType));
+   DBGetFieldUTF8(result, 0, 2, contentHash, sizeof(contentHash));
    size_t dataSize = 0;
    BYTE *data = DBGetFieldBinary(result, 0, 1, &dataSize);
    DBFreeResult(result);
@@ -207,9 +253,9 @@ int H_ImageLibraryData(Context *context)
       return 404;
    }
 
-   char mimeTypeA[64];
-   tchar_to_utf8(mimeType, -1, mimeTypeA, 64);
-   context->setResponseData(data, dataSize, mimeTypeA);
+   if (contentHash[0] != 0)
+      SetImageCacheHeaders(context, contentHash);
+   context->setResponseData(data, dataSize, mimeType);
    MemFree(data);
    return 200;
 }

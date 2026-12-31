@@ -58,17 +58,24 @@ static bool s_webApiEnabled = true;
 static MHD_Daemon *s_daemon = nullptr;
 
 /**
- * Send response to the client
+ * Send response to the client. Caching is disabled unless request handler has set its own Cache-Control header.
  */
 static inline MHD_Result SendResponse(MHD_Connection *connection, int responseCode, const char *contentType, const StringMap *headers = nullptr, void *data = nullptr, size_t size  = 0)
 {
    nxlog_debug_tag(DEBUG_TAG_WEBAPI, 6, _T("Response code %d to web API call"), responseCode);
    MHD_Response *response = MHD_create_response_from_buffer(size, data, MHD_RESPMEM_PERSISTENT);
 
+#if MHD_VERSION >= 0x00097701
+   // Do not let library add "Content-Length: 0", which would not match length of full response
+   if (responseCode == MHD_HTTP_NOT_MODIFIED)
+      MHD_set_response_options(response, MHD_RF_HEAD_ONLY_RESPONSE, MHD_RO_END);
+#endif
+
    // Add security headers
    MHD_add_response_header(response, "X-Content-Type-Options", "nosniff");
    MHD_add_response_header(response, "X-Frame-Options", "DENY");
-   MHD_add_response_header(response, "Cache-Control", "no-store");
+   if ((headers == nullptr) || !headers->contains(L"Cache-Control"))
+      MHD_add_response_header(response, "Cache-Control", "no-store");
    MHD_add_response_header(response, "Content-Type", (contentType != nullptr) && (contentType[0] != 0) ? contentType : "application/json; charset=utf-8");
 
    if (headers != nullptr)
