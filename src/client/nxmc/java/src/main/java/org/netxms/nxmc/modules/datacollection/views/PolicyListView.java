@@ -160,12 +160,22 @@ public class PolicyListView extends ObjectView implements SessionListener
    }
 
    /**
+    * @see org.netxms.nxmc.modules.objects.views.ObjectView#contextChanged(java.lang.Object, java.lang.Object)
+    */
+   @Override
+   protected void contextChanged(Object oldContext, Object newContext)
+   {
+      if (oldContext != null)
+         applyPolicy(((AbstractObject)oldContext).getObjectId());
+      super.contextChanged(oldContext, newContext);
+   }
+
+   /**
     * @see org.netxms.nxmc.modules.objects.views.ObjectView#onObjectChange(org.netxms.client.objects.AbstractObject)
     */
    @Override
    protected void onObjectChange(AbstractObject object)
    {
-      applyPolicy();
       refresh();
    }
 
@@ -651,17 +661,16 @@ public class PolicyListView extends ObjectView implements SessionListener
 
    /**
     * Apply policy on view dispose or on selected object change
+    *
+    * @param templateId ID of the template that is no longer being edited in this view
     */
-   private void applyPolicy()
+   private void applyPolicy(long templateId)
    {
-      if (getObjectId() == 0)
-         return;
-
       Job job = new Job(i18n.tr("Update policy on editor close"), this) {
          @Override
          protected void run(IProgressMonitor monitor) throws Exception
          {
-            session.onPolicyEditorClose(getObjectId());
+            session.onPolicyEditorClose(templateId);
             runInUIThread(new Runnable() {
                @Override
                public void run()
@@ -689,7 +698,8 @@ public class PolicyListView extends ObjectView implements SessionListener
    public void dispose()
    {
       session.removeListener(this);
-      applyPolicy();
+      if (getObjectId() != 0)
+         applyPolicy(getObjectId());
       super.dispose();
    }
 
