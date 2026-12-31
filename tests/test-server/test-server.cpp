@@ -98,6 +98,7 @@ void TestThresholdSuspension();
 void TestUserGroups();
 void TestWebSocketConnect(uint16_t port);
 void CheckWebSocketShutdown();
+void TestWellKnownPorts();
 
 /**
  * Port for web API listener
@@ -763,6 +764,7 @@ int main(int argc, char *argv[])
    TestTunnelSetup();
    TestErrorThresholds();
    TestUserGroups();
+   TestWellKnownPorts();
    TestThresholdRegeneration();
    TestKpiEngineShutdown();
    TestWebSocketConnect(WEBAPI_PORT);   // Connection stays open to be closed by server shutdown

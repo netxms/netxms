@@ -342,7 +342,7 @@ static StructArray<WellKnownPort> s_wellKnownPorts;
 static Mutex s_wellKnownPortsLock(MutexType::FAST);
 
 /**
- * Get list of well-known ports for given zone and tag
+ * Get list of well-known ports for given zone and tag, including ports configured for all zones
  * @param tag if no ports found, tag based default values are returned: "snmp" - 161, "ssh" - 22
  */
 IntegerArray<uint16_t> GetWellKnownPorts(const TCHAR *tag, int32_t zoneUIN)
@@ -353,7 +353,7 @@ IntegerArray<uint16_t> GetWellKnownPorts(const TCHAR *tag, int32_t zoneUIN)
    for(int i = 0; i < s_wellKnownPorts.size(); i++)
    {
       WellKnownPort *p = s_wellKnownPorts.get(i);
-      if (((zoneUIN == -1) || (p->zoneUIN == zoneUIN)) && !_tcscmp(p->tag, tag))
+      if (((p->zoneUIN == ALL_ZONES) || (p->zoneUIN == zoneUIN)) && !_tcscmp(p->tag, tag))
       {
          ports.add(p->port);
       }
