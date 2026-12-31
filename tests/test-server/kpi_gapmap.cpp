@@ -235,16 +235,18 @@ void TestKpiGapMap()
    AssertTrue(json_real_value(json_object_get(json_array_get(proxies, 0), "dailyEffect")) == 24.0);
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(json_array_get(proxies, 0), "daysInForce"))), days);
 
-   // Slot without component and without profile record; latest value exceeds rated power
+   // Context slot is not part of metering profile; latest value exceeds rated power
    json_t *feed = FindSlot(map, "power.feed");
    AssertTrue(json_is_null(json_object_get(feed, "profile")));
-   AssertEquals(json_string_value(json_object_get(json_object_get(feed, "effective"), "state")), "ABSENT");
+   AssertTrue(json_is_null(json_object_get(feed, "effective")));
+   AssertTrue(json_is_true(json_object_get(feed, "context")));
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(feed, "primaryBindings"))), 1);
    binding = json_array_get(json_object_get(feed, "bindings"), 0);
    AssertEquals(json_string_value(json_object_get(binding, "kind")), "RATE");
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(binding, "ratedPower"))), 1000);
    AssertTrue(Contains(json_object_get(binding, "warnings"), "RATED_POWER_EXCEEDED"));
 
-   // Unbound first-class slot is listed, deferred slot is not, retired slot is listed because it is still in use
+   // Unbound first-class slot is listed, unbound context slot is not, retired slot is listed because it is still in use
    json_t *edc = FindSlot(map, "eed.edc");
    AssertNotNull(edc);
    AssertEquals(static_cast<int>(json_array_size(json_object_get(edc, "bindings"))), 0);

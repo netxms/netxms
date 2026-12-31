@@ -172,6 +172,7 @@ struct FacilityContext
    TimeZoneRule rule;
    int32_t clipDay;
    std::vector<ResolvedBinding> bindings;        // valid bindings of slots that feed a component
+   std::vector<ContextSeries> contextSeries;     // valid bindings of context slots declared by the provider, without samples
    std::vector<MeteringProfileEntry> profile;    // effective profile entries of slots that feed a component
    shared_ptr<DCItem> mirrors[ENERGY_COMPONENT_COUNT];
 };
@@ -253,6 +254,30 @@ static void EnsureMirrorItems(const shared_ptr<Facility>& facility, shared_ptr<D
 }
 
 /**
+ * Get valid bindings of context slots declared by given provider
+ */
+static void GetContextSeries(const ComputationProvider& provider, const BindingSet& bindings, std::vector<ContextSeries> *series)
+{
+   std::vector<const wchar_t*> slots = provider.contextSlots();
+   for(const ResolvedBinding& b : bindings.bindings)
+   {
+      if (std::none_of(slots.begin(), slots.end(), [&b] (const wchar_t *tag) { return !wcscmp(tag, b.slotTag); }))
+         continue;
+
+      series->emplace_back();
+      ContextSeries& s = series->back();
+      s.binding = b;
+      s.domainType = -1;
+      if (b.bindingObjectClass == OBJECT_POWERDOMAIN)
+      {
+         shared_ptr<NetObj> domain = FindObjectById(b.bindingObjectId, OBJECT_POWERDOMAIN);
+         if (domain != nullptr)
+            s.domainType = static_cast<const PowerDomain&>(*domain).getDomainType();
+      }
+   }
+}
+
+/**
  * Prepare computation context for given facility: provider, time zone, clip day, resolved bindings,
  * effective profile and mirrored DCIs. Returns reason for which days of the facility cannot be computed.
  */
@@ -275,6 +300,7 @@ static KpiSkipReason PrepareContext(const Facility& facility, time_t now, bool l
    for(const ResolvedBinding& b : bindings.bindings)
       if (static_cast<int>(b.component) >= 0)
          context->bindings.push_back(b);
+   GetContextSeries(*context->provider, bindings, &context->contextSeries);
    for(const MeteringProfileEntry& e : bindings.profile)
       if (static_cast<int>(e.component) >= 0)
          context->profile.push_back(e);
@@ -308,6 +334,17 @@ static KpiSkipReason PrepareContext(const Facility& facility, time_t now, bool l
 }
 
 /**
+ * Read samples of bound series for given day and margin around it. Series of DCI deleted after binding resolution has no
+ * samples. Returns false on database failure.
+ */
+static bool ReadSeriesSamples(const FacilityContext& context, const KpiDayPlan& plan, const ResolvedBinding& binding, std::vector<AttributedSample> *samples)
+{
+   shared_ptr<DCItem> dci = FindKpiBoundItem(binding.ownerId, binding.dciId);
+   return (dci == nullptr) ||
+      ReadAttributedSamples(*dci, Timestamp::fromTime(plan.start - context.marginSeconds), Timestamp::fromTime(plan.end + context.marginSeconds), *samples);
+}
+
+/**
  * Assemble provider input for one day. Returns false on database failure.
  */
 static bool AssembleInput(const FacilityContext& context, const KpiDayPlan& plan, uint32_t facilityId, ComputationInput *input)
@@ -324,13 +361,14 @@ static bool AssembleInput(const FacilityContext& context, const KpiDayPlan& plan
       input->series.emplace_back();
       ResolvedSeries& series = input->series.back();
       series.binding = b;
-
-      // Series of DCI deleted after binding resolution has no samples
-      shared_ptr<DCItem> dci = FindKpiBoundItem(b.ownerId, b.dciId);
-      if ((dci != nullptr) &&
-          !ReadAttributedSamples(*dci, Timestamp::fromTime(plan.start - context.marginSeconds), Timestamp::fromTime(plan.end + context.marginSeconds), series.samples))
+      if (!ReadSeriesSamples(context, plan, b, &series.samples))
          return false;
    }
+
+   input->contextSeries = context.contextSeries;
+   for(ContextSeries& series : input->contextSeries)
+      if (!ReadSeriesSamples(context, plan, series.binding, &series.samples))
+         return false;
 
    return GetProxyDeclarationsInForce(facilityId, plan.day, &input->proxies);
 }

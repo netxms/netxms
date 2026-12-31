@@ -1557,13 +1557,16 @@ enum class SlotCardinality : int16_t
 
 /**
  * Slot tier: FIRST_CLASS slots are resolved and computed, DEFERRED slots are recognized vocabulary that feeds nothing yet,
- * RETIRED slots are tags no longer in use (bindings are reported and ignored)
+ * RETIRED slots are tags no longer in use (bindings are reported and ignored), CONTEXT slots are resolved and supplied to
+ * computation providers that declare them. CONTEXT slots feed no component, are not part of metering profile, and have no
+ * summing level: all their bindings are PRIMARY.
  */
 enum class SlotTier : int16_t
 {
    FIRST_CLASS = 0,
    DEFERRED = 1,
-   RETIRED = 2
+   RETIRED = 2,
+   CONTEXT = 3
 };
 
 /**
@@ -1698,7 +1701,7 @@ struct BindingSet
 {
    std::vector<ResolvedBinding> bindings;
    std::vector<RejectedBinding> rejected;
-   std::vector<SlotLevel> levels;               // one entry per slot with valid bindings, in catalog order
+   std::vector<SlotLevel> levels;               // one entry per slot with valid bindings, except context slots, in catalog order
    std::vector<MeteringProfileEntry> profile;   // effective entry for each stored profile record, in catalog order
 };
 

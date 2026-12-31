@@ -116,7 +116,7 @@ public class KpiCatalog
       }
 
       /**
-       * @return tier (FIRST_CLASS, DEFERRED, RETIRED)
+       * @return tier (FIRST_CLASS, DEFERRED, RETIRED, CONTEXT)
        */
       public String getTier()
       {

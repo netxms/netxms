@@ -55,6 +55,12 @@ void TestSlotCatalog()
       {
          AssertTrue(slot->bindableClasses != 0);
       }
+      else if (slot->tier == SlotTier::CONTEXT)
+      {
+         AssertTrue(slot->bindableClasses != 0);
+         AssertEquals(static_cast<int>(slot->component), -1);
+         AssertTrue(slot->parentTag == nullptr);
+      }
       else
       {
          AssertEquals(slot->bindableClasses, static_cast<uint32_t>(0));
@@ -112,6 +118,7 @@ void TestSlotCatalog()
 
    slot = FindSlotDefinition(L"power.feed");
    AssertNotNull(slot);
+   AssertTrue(slot->tier == SlotTier::CONTEXT);
    AssertTrue(slot->kind == QuantityKind::POWER);
    AssertTrue(!wcscmp(slot->canonicalUnit, L"kW"));
    AssertEquals(static_cast<int>(slot->component), -1);

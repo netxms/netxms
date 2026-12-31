@@ -52,6 +52,7 @@ Choosing the binding object:
 - Total energy (`eed.edc`) at the Facility means "this meter sees every supply, generators included". A utility meter that does not see the generator is bound at a grid entry power domain, and the generator is metered at its own domain.
 - IT energy (`eed.eit`) at a Rack needs a feed qualifier equal to the feed tag of one of the power domains the rack is under (`feedTags` of the rack). Rack level gives measurement basis 3, which the regulation requires; PDU or busway level gives 2, acceptable only where rack metering is not possible; UPS level and facility level are not conformant.
 - A meter that feeds two slots (total and IT energy on a small site, total water and freshwater from one water meter) needs a second DCI reading the same register.
+- Context slots (`contextSlots` of the configuration, for example `power.out` or `env.temp.outdoor`) feed no KPI component. Bind them only when the selected computation provider lists them in its own `contextSlots`; they have no metering profile entry. Temperature must be in °C and humidity in %.
 
 ### 3. Questions only the user can answer
 

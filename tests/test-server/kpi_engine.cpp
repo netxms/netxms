@@ -303,9 +303,9 @@ static shared_ptr<DCItem> FindMirror(const Facility& facility, const wchar_t *sy
 /**
  * Create facility in UTC with one PDU and IT energy metered at PDU level. All other slots are not declared.
  */
-static shared_ptr<Facility> CreateOutageTestFacility(const wchar_t *name, shared_ptr<PowerDomain> *pdu)
+static shared_ptr<Facility> CreateOutageTestFacility(const wchar_t *name, shared_ptr<PowerDomain> *pdu, const char *providerId = "kpidirect")
 {
-   json_t *attributes = json_pack("{s:s}", "providerId", "kpidirect");
+   json_t *attributes = json_pack("{s:s}", "providerId", providerId);
    shared_ptr<Facility> facility = make_shared<Facility>(name, attributes);
    json_decref(attributes);
    NetObjInsert(facility, true, false);
@@ -466,6 +466,8 @@ void TestKpiProviderDeclarations()
 
    CheckRejectedProvider({ L"no.such.slot" }, noParameters);
    CheckRejectedProvider({ L"eed.eit" }, noParameters);   // feeds a component
+   CheckRejectedProvider({ L"cooling.energy" }, noParameters);   // part of metering profile
+   CheckRejectedProvider({ L"env.temp.ambient" }, noParameters);   // deferred
    CheckRejectedProvider({ L"eed.ren" }, noParameters);   // retired
    CheckRejectedProvider({ L"power.feed", L"power.feed" }, noParameters);
    CheckRejectedProvider(noSlots, { linear, linear });
@@ -497,6 +499,126 @@ void TestKpiProviderDeclarations()
    AssertEquals(json_array_size(json_object_get(provider, "contextSlots")), static_cast<size_t>(0));
    AssertEquals(json_array_size(json_object_get(provider, "modelParameters")), static_cast<size_t>(0));
    json_decref(catalog);
+
+   EndTest();
+}
+
+/**
+ * Test provider that uses context series and keeps last input
+ */
+class ContextProvider : public ComputationProvider
+{
+public:
+   ComputationInput lastInput;
+   int callCount = 0;
+
+   const wchar_t *id() const override { return L"test-context"; }
+   const wchar_t *version() const override { return L"1"; }
+   const wchar_t *displayName() const override { return L"Context provider"; }
+   bool isCommercial() const override { return false; }
+   std::vector<const wchar_t*> contextSlots() const override { return { L"power.feed", L"env.temp.outdoor" }; }
+
+   bool compute(const ComputationInput& input, ComputationOutput *output) override
+   {
+      lastInput = input;
+      callCount++;
+      return true;
+   }
+};
+
+/**
+ * Store one value of DCI for given moment
+ */
+static void StoreValue(const shared_ptr<DCItem>& dci, time_t timestamp, const wchar_t *value)
+{
+   bool updateStatus;
+   AssertEquals(static_cast<int>(dci->processNewValue(Timestamp::fromTime(timestamp), value, &updateStatus, true)), static_cast<int>(DCE_SUCCESS));
+}
+
+/**
+ * Test supply of context series to computation provider
+ */
+static void TestContextSeries()
+{
+   StartTest(L"KPI engine - context series");
+
+   shared_ptr<ContextProvider> provider = make_shared<ContextProvider>();
+   AssertTrue(RegisterComputationProvider(provider));
+
+   shared_ptr<PowerDomain> pdu;
+   shared_ptr<Facility> facility = CreateOutageTestFacility(L"kpi-context-facility", &pdu, "test-context");
+   uint32_t id = facility->getId();
+   shared_ptr<PowerDomain> ups = CreateDomain(facility, L"kpi-context-ups", "UPS");
+   shared_ptr<Collector> meter = make_shared<Collector>(L"kpi-context-meter");
+   NetObjInsert(meter, true, false);
+   AssertTrue(NetObj::linkObjects(facility, meter));
+   shared_ptr<DCItem> energy = CreateCounter(meter, L"eed.eit", pdu->getId());
+   shared_ptr<DCItem> feed = CreateCounter(meter, L"power.feed", ups->getId());
+   feed->setUnitName(L"W");
+   shared_ptr<DCItem> output = CreateCounter(meter, L"power.out", ups->getId());
+   output->setUnitName(L"kW");
+   shared_ptr<DCItem> temperature = CreateCounter(meter, L"env.temp.outdoor", id);
+   temperature->setUnitName(L"\x00B0" L"C");
+
+   // Facility with the same outdoor temperature and provider that does not declare it
+   shared_ptr<Facility> directFacility = CreateOutageTestFacility(L"kpi-context-direct-facility", &pdu);
+   shared_ptr<DCItem> directTemperature = CreateCounter(meter, L"env.temp.outdoor", directFacility->getId());
+   directTemperature->setUnitName(L"\x00B0" L"C");
+
+   // Last day computed by the cycle is 2026-04-11
+   time_t dayStart = START_20260410 + 86400, dayEnd = dayStart + 86400;
+   time_t now = dayEnd + 5400;
+   std::vector<AttributedSample> samples;
+   shared_ptr<DCItem> items[] = { energy, feed, output, temperature };
+   for(const shared_ptr<DCItem>& dci : items)
+      StoreCounterHistory(dci, dayStart - 7200, dayEnd + 7200, 0, 0, (dci == temperature) ? -12.5 : 5000);
+   for(const shared_ptr<DCItem>& dci : items)
+      WaitForSamples(*dci, dayStart - 7200, dayEnd + 7200, 113, samples);
+
+   RunKpiEngineCycle(now);
+   const ComputationInput& input = provider->lastInput;
+   AssertTrue(input.dayStart == dayStart);
+   AssertEquals(static_cast<int>(input.series.size()), 1);
+   AssertEquals(input.series[0].binding.dciId, energy->getId());
+   AssertEquals(static_cast<int>(input.profile.size()), 1);
+   AssertTrue(input.modelParameters.empty());
+
+   // Only declared slots, with samples of the day and one hour around it
+   AssertEquals(static_cast<int>(input.contextSeries.size()), 2);
+   const ContextSeries *s = &input.contextSeries[0];
+   AssertEquals(s->binding.dciId, feed->getId());
+   AssertEquals(static_cast<int>(s->binding.component), -1);
+   AssertTrue(s->binding.role == BindingRole::PRIMARY);
+   AssertTrue(s->binding.unitFactor == 0.001);
+   AssertEquals(s->binding.bindingObjectId, ups->getId());
+   AssertEquals(s->domainType, static_cast<int32_t>(POWER_DOMAIN_UPS));
+   AssertEquals(static_cast<int>(s->samples.size()), 105);
+   s = &input.contextSeries[1];
+   AssertEquals(s->binding.dciId, temperature->getId());
+   AssertEquals(s->binding.bindingObjectId, id);
+   AssertEquals(s->domainType, -1);
+   AssertEquals(static_cast<int>(s->samples.size()), 105);
+   AssertTrue(s->samples[0].value == -12.5);
+
+   // Unchanged input is not computed again; late sample of undeclared slot does not change the input
+   KpiDailyRecord record = ReadRecord(id, 20260411, EnergyComponent::EIT);
+   KpiDailyRecord directRecord = ReadRecord(directFacility->getId(), 20260411, EnergyComponent::EIT);
+   int callCount = provider->callCount;
+   StoreValue(output, dayStart + 43260, L"1");
+   WaitForSamples(*output, dayStart - 7200, dayEnd + 7200, 114, samples);
+   RunKpiEngineCycle(now);
+   AssertEquals(provider->callCount, callCount);
+
+   // Late sample of declared slot does; it is outside of the margin of other days, so only one day is computed
+   StoreValue(temperature, dayStart + 43260, L"-13");
+   StoreValue(directTemperature, dayStart + 43260, L"-13");
+   WaitForSamples(*temperature, dayStart - 7200, dayEnd + 7200, 114, samples);
+   WaitForSamples(*directTemperature, dayStart - 7200, dayEnd + 7200, 1, samples);
+   RunKpiEngineCycle(now);
+   AssertEquals(provider->callCount, callCount + 1);
+   AssertEquals(static_cast<int>(provider->lastInput.contextSeries[1].samples.size()), 106);
+   AssertTrue(strcmp(ReadRecord(id, 20260411, EnergyComponent::EIT).inputDigest, record.inputDigest) != 0);
+   AssertEquals(ReadRecord(directFacility->getId(), 20260411, EnergyComponent::EIT).inputDigest, directRecord.inputDigest);
 
    EndTest();
 }
@@ -1013,6 +1135,7 @@ void TestKpiEngine()
    EndTest();
 
    TestMeteringOutageEvents();
+   TestContextSeries();
 }
 
 /**

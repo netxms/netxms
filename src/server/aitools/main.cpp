@@ -1019,7 +1019,8 @@ static void CreateAISkillList()
             "Get KPI configuration of a facility and what is needed to change it: time zone (null if not available), selected computation provider and settlement lag, "
             "whether the user can manage KPI configuration and modify the facility, state of the KPI engine, stored metering profile, facility declarations with history, "
             "static proxy declarations, slots that are computed (tag, quantity, object classes, power domain types and generator source kinds a slot can be bound at, "
-            "classes at which feed qualifier is mandatory), catalog tags that feed nothing, registered computation providers, and declaration keys with value formats. "
+            "classes at which feed qualifier is mandatory), context slots (not part of metering profile, used only by computation providers that list them in contextSlots), "
+            "catalog tags that feed nothing, registered computation providers, and declaration keys with value formats. "
             "Call this first.",
             {
                { "object", "mandatory name or ID of a facility" }

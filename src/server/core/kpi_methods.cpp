@@ -130,7 +130,7 @@ static bool IsValidModelParameterName(const wchar_t *name)
 }
 
 /**
- * Check additional inputs declared by computation provider: context slots must be known slots that feed no component,
+ * Check additional inputs declared by computation provider: context slots must be of CONTEXT tier,
  * model parameters must have valid names, and nothing can be declared twice.
  */
 static bool ValidateProviderInputs(const ComputationProvider& provider)
@@ -139,7 +139,7 @@ static bool ValidateProviderInputs(const ComputationProvider& provider)
    for(size_t i = 0; i < slots.size(); i++)
    {
       const SlotDefinition *slot = FindSlotDefinition(slots[i]);
-      bool valid = (slot != nullptr) && (slot->tier != SlotTier::RETIRED) && (slot->component < 0);
+      bool valid = (slot != nullptr) && (slot->tier == SlotTier::CONTEXT);
       for(size_t j = 0; (j < i) && valid; j++)
          valid = (wcscmp(slots[i], slots[j]) != 0);
       if (!valid)

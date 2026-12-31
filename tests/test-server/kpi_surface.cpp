@@ -230,7 +230,7 @@ void TestKpiConfigurationRequests()
 
    request = Request("{\"state\":\"ABSENT\"}");
    AssertEquals(SetKpiProfileRecordFromJson(*facility, L"eed.nuc_os", request, &session, &errorText), RCC_INVALID_ARGUMENT);
-   AssertEquals(errorText.cstr(), L"Slot is not configurable (unknown, deferred or retired slot)");
+   AssertEquals(errorText.cstr(), L"Slot is not configurable (unknown, context, deferred or retired slot)");
    json_decref(request);
 
    request = Request("{\"slot\":\"ignored\",\"state\":\"metered\",\"expectedBindings\":2,\"summingLevel\":{\"class\":\"PowerDomain\",\"domainType\":\"PDU\"},\"comments\":\"two PDUs\"}");

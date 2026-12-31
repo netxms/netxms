@@ -200,9 +200,11 @@ AIToolResult F_GetKpiConfiguration(json_t *arguments, uint32_t userId)
    json_object_set(output, "proxies", json_object_get(configuration, "proxies"));
    json_decref(configuration);
 
-   // Only slots that are computed are described; other catalog tags feed nothing and are listed by tag
+   // Only slots that are computed and slots for additional provider input are described; other catalog tags feed nothing
+   // and are listed by tag
    json_t *catalog = GetKpiCatalog();
    json_t *slots = json_array();
+   json_t *contextSlots = json_array();
    json_t *ignoredTags = json_array();
    size_t index;
    json_t *slot;
@@ -213,12 +215,18 @@ AIToolResult F_GetKpiConfiguration(json_t *arguments, uint32_t userId)
          json_object_del(slot, "tier");
          json_array_append(slots, slot);
       }
+      else if (!strcmp(json_object_get_string_utf8(slot, "tier", ""), "CONTEXT"))
+      {
+         json_object_del(slot, "tier");
+         json_array_append(contextSlots, slot);
+      }
       else
       {
          json_array_append(ignoredTags, json_object_get(slot, "tag"));
       }
    }
    json_object_set_new(output, "slots", slots);
+   json_object_set_new(output, "contextSlots", contextSlots);
    json_object_set_new(output, "ignoredTags", ignoredTags);
    json_object_set(output, "providers", json_object_get(catalog, "providers"));
    json_object_set(output, "declarationKeys", json_object_get(catalog, "declarationKeys"));

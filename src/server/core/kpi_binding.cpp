@@ -158,6 +158,18 @@ BindingReason ClassifySeries(const SlotDefinition& slot, const wchar_t *unit, in
    if (length == 0)
       return BindingReason::NO_UNIT;
 
+   // Temperature and humidity are momentary values taken in canonical unit only
+   if ((slot.kind == QuantityKind::TEMPERATURE) || (slot.kind == QuantityKind::HUMIDITY))
+   {
+      if (!MatchUnitName(unit, length, slot.canonicalUnit))
+         return BindingReason::UNIT_SLOT_MISMATCH;
+      if (deltaCalculation != DCM_ORIGINAL_VALUE)
+         return BindingReason::RATE_WITH_DELTA;
+      *kind = SeriesKind::RATE;
+      *unitFactor = 1;
+      return BindingReason::NONE;
+   }
+
    for(size_t i = 0; i < sizeof(s_rejectedUnits) / sizeof(RejectedUnit); i++)
       if (MatchUnitName(unit, length, s_rejectedUnits[i].name))
          return s_rejectedUnits[i].reason;
@@ -409,8 +421,8 @@ static inline bool IsRegulatorySlot(const SlotDefinition& slot)
 
 /**
  * Evaluate DCI as candidate binding with given system tag, related object, and unit name (those of the DCI, or the ones
- * it is going to get). Returns false if the tag is not a tag of a slot that is resolved (first-class, retired, or
- * deferred regulatory slot). Otherwise fills the candidate and the reason for its rejection (NONE if binding is valid).
+ * it is going to get). Returns false if the tag is not a tag of a slot that is resolved (first-class, context, retired,
+ * or deferred regulatory slot). Otherwise fills the candidate and the reason for its rejection (NONE if binding is valid).
  */
 static bool EvaluateCandidate(const DCItem& dci, const DataCollectionOwner& owner, const wchar_t *systemTag, uint32_t relatedObject,
       const wchar_t *unitName, const HashSet<uint32_t>& subtree, Candidate *candidate, BindingReason *reason)
@@ -462,12 +474,13 @@ static uint32_t FindNuclearGenerator(const HashSet<uint32_t>& subtree)
 }
 
 /**
- * Resolve bindings of DCIs to slots for given facility. Candidates are DCIs with a first-class, retired, or deferred
- * regulatory (eed.) catalog tag that are owned by an object within the facility or bound to one; DCIs with other
+ * Resolve bindings of DCIs to slots for given facility. Candidates are DCIs with a first-class, context, retired, or
+ * deferred regulatory (eed.) catalog tag that are owned by an object within the facility or bound to one; DCIs with other
  * deferred tags are not candidates.
  * Roles are assigned from the summing level of the slot: bindings at that level are PRIMARY, all others AUXILIARY.
  * Summing level is the one declared in facility's metering profile; when it is not declared, it is the single
  * level at which valid bindings of the slot were found, and if they sit at several levels no binding is PRIMARY.
+ * Context slots are not summed, so they have no summing level and all their bindings are PRIMARY.
  * Energy of a nuclear generator is taken by no slot, so total energy consumption summed below facility level cannot be
  * complete when the facility has one: eed.edc is then absent in the effective profile.
  * Returns false if metering profile of the facility cannot be read from database; result is not valid then.
@@ -548,6 +561,14 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
       while((end < valid.size()) && (valid[end].slot == slot))
          end++;
 
+      if (slot->tier == SlotTier::CONTEXT)
+      {
+         for(size_t i = start; i < end; i++)
+            result->bindings.push_back(valid[i].binding);
+         start = end;
+         continue;
+      }
+
       SlotLevel level;
       memset(&level, 0, sizeof(level));
       level.slot = slot;
@@ -623,11 +644,13 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
       }
    }
 
-   // Effective profile entries, in catalog order
+   // Effective profile entries, in catalog order. Record can exist for a slot that was configurable in earlier version.
    size_t catalogSize;
    const SlotDefinition *catalog = GetSlotCatalog(&catalogSize);
    for(size_t i = 0; i < catalogSize; i++)
    {
+      if (catalog[i].tier != SlotTier::FIRST_CLASS)
+         continue;
       const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, catalog[i].tag);
       if (record == nullptr)
          continue;
@@ -1095,7 +1118,7 @@ static bool BindMeter(const Facility& facility, const HashSet<uint32_t>& subtree
       else
       {
          const SlotDefinition *slot = FindSlotDefinition(slotTag);
-         if ((slot == nullptr) || (slot->tier != SlotTier::FIRST_CLASS))
+         if ((slot == nullptr) || ((slot->tier != SlotTier::FIRST_CLASS) && (slot->tier != SlotTier::CONTEXT)))
          {
             SetMeterBindingFailure(result, (slot == nullptr) ? L"Unknown slot tag" : L"Slot is not supported by KPI computation (deferred or retired tag)");
             return false;

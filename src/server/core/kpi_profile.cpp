@@ -79,7 +79,7 @@ static bool ValidateMeteringProfileRecord(const MeteringProfileRecord& r, String
 {
    const SlotDefinition *slot = FindSlotDefinition(r.slotTag);
    if ((slot == nullptr) || (slot->tier != SlotTier::FIRST_CLASS))
-      return SetKpiErrorText(errorText, L"Slot is not configurable (unknown, deferred or retired slot)");
+      return SetKpiErrorText(errorText, L"Slot is not configurable (unknown, context, deferred or retired slot)");
 
    switch(r.state)
    {

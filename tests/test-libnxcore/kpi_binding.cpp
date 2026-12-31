@@ -162,6 +162,21 @@ void TestSeriesClassification(const char *vectorsFile)
    AssertTrue(Classify(L"eed.win", L"kW", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::UNIT_SLOT_MISMATCH);
    AssertTrue(Classify(L"eed.eit", L"MWh", DCM_AVERAGE_PER_MINUTE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::AVERAGE_DELTA_ON_QUANTITY);
 
+   // Temperature and humidity are taken in canonical unit only
+   AssertTrue(Classify(L"env.temp.outdoor", L" \x00B0" L"C", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::NONE);
+   AssertTrue(kind == SeriesKind::RATE);
+   AssertTrue(factor == 1);
+   AssertTrue(Classify(L"env.temp.outdoor", L"\x00B0" L"F", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::UNIT_SLOT_MISMATCH);
+   AssertTrue(Classify(L"env.temp.outdoor", L"%", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::UNIT_SLOT_MISMATCH);
+   AssertTrue(Classify(L"env.temp.outdoor", L"kW", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::UNIT_SLOT_MISMATCH);
+   AssertTrue(Classify(L"env.temp.outdoor", L"\x00B0" L"C", DCM_SIMPLE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::RATE_WITH_DELTA);
+   AssertTrue(Classify(L"env.temp.outdoor", L"", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::NO_UNIT);
+   AssertTrue(Classify(L"env.humidity.outdoor", L"%", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::NONE);
+   AssertTrue(kind == SeriesKind::RATE);
+   AssertTrue(Classify(L"env.humidity.outdoor", L"\x00B0" L"C", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::UNIT_SLOT_MISMATCH);
+   AssertTrue(Classify(L"eed.eit", L"\x00B0" L"C", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::UNKNOWN_UNIT);
+   AssertTrue(Classify(L"power.out", L"%", DCM_ORIGINAL_VALUE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::NOT_A_FLOW_QUANTITY);
+
    // First matching reason is reported
    AssertTrue(Classify(L"eed.eit", L"", DCM_SIMPLE, DS_COMPUTED, &kind, &factor) == BindingReason::COMPUTED_ORIGIN);
    AssertTrue(Classify(L"eed.win", L"kVA", DCM_SIMPLE, DS_SNMP_AGENT, &kind, &factor) == BindingReason::APPARENT_POWER);

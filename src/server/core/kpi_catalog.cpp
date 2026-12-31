@@ -40,6 +40,7 @@
 
 #define SUMMING      SlotCardinality::SUMMING
 #define FIRST_CLASS  SlotTier::FIRST_CLASS
+#define CONTEXT      SlotTier::CONTEXT
 #define DEFERRED(tag, quantity)  { tag, quantity, 0, 0, 0, 0, SUMMING, nullptr, SlotTier::DEFERRED, -1 }
 
 /**
@@ -57,25 +58,26 @@ static const SlotDefinition s_catalog[] =
    { L"eed.win_fre", VOLUME, FACILITY, 0, 0, 0, SUMMING, L"eed.win", FIRST_CLASS, COMPONENT(WIN_FRE) },
    { L"eed.reuse", ENERGY, FACILITY | ZONE, 0, 0, 0, SUMMING, nullptr, FIRST_CLASS, COMPONENT(REUSE) },
    { L"eed.reuse_upgrade", ENERGY, FACILITY | ZONE, 0, 0, 0, SUMMING, nullptr, FIRST_CLASS, COMPONENT(HU) },
-   { L"power.feed", POWER, DOMAIN | RACK, 0, 0, RACK, SUMMING, nullptr, FIRST_CLASS, -1 },
    { L"cooling.energy", ENERGY, FACILITY | ZONE, 0, 0, 0, SUMMING, nullptr, FIRST_CLASS, -1 },
+
+   { L"power.feed", POWER, DOMAIN | RACK, 0, 0, RACK, SUMMING, nullptr, CONTEXT, -1 },
+   { L"power.out", POWER, DOMAIN, 0, 0, 0, SUMMING, nullptr, CONTEXT, -1 },
+   { L"env.temp.outdoor", TEMPERATURE, FACILITY, 0, 0, 0, SUMMING, nullptr, CONTEXT, -1 },
+   { L"env.humidity.outdoor", HUMIDITY, FACILITY, 0, 0, 0, SUMMING, nullptr, CONTEXT, -1 },
 
    DEFERRED(L"eed.nuc_os", ENERGY),
    DEFERRED(L"power.in", POWER),
-   DEFERRED(L"power.out", POWER),
    DEFERRED(L"power.gen", POWER),
    DEFERRED(L"cooling.power", POWER),
    DEFERRED(L"cooling.load", POWER),
    DEFERRED(L"cooling.temp.supply", TEMPERATURE),
    DEFERRED(L"cooling.temp.return", TEMPERATURE),
    DEFERRED(L"cooling.flow", FLOW),
-   DEFERRED(L"env.temp.outdoor", TEMPERATURE),
    DEFERRED(L"env.temp.ambient", TEMPERATURE),
    DEFERRED(L"env.temp.supply", TEMPERATURE),
    DEFERRED(L"env.temp.return", TEMPERATURE),
    DEFERRED(L"env.temp.inlet", TEMPERATURE),
    DEFERRED(L"env.temp.outlet", TEMPERATURE),
-   DEFERRED(L"env.humidity.outdoor", HUMIDITY),
    DEFERRED(L"env.humidity.ambient", HUMIDITY),
    DEFERRED(L"water.flow", FLOW),
    DEFERRED(L"heat.export", POWER),
@@ -147,7 +149,7 @@ static json_t *SourceKindsToJson(uint32_t mask)
 json_t *GetKpiCatalog()
 {
    static const char *kinds[] = { "ENERGY", "POWER", "VOLUME", "FLOW", "TEMPERATURE", "HUMIDITY" };
-   static const char *tiers[] = { "FIRST_CLASS", "DEFERRED", "RETIRED" };
+   static const char *tiers[] = { "FIRST_CLASS", "DEFERRED", "RETIRED", "CONTEXT" };
 
    json_t *slots = json_array();
    for(const SlotDefinition& slot : s_catalog)

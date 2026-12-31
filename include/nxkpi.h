@@ -127,7 +127,7 @@ constexpr int ENERGY_COMPONENT_COUNT = 8;
  */
 enum class SeriesKind : int16_t
 {
-   RATE = 0,         // power or flow; integrated over time
+   RATE = 0,         // momentary value: power or flow, integrated over time; temperature or humidity
    COUNTER = 1,      // cumulative energy or volume register; differences are used
    INTERVAL = 2      // energy or volume since previous sample (delta calculation "simple")
 };

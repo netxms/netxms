@@ -24947,8 +24947,11 @@ components:
                 description: Canonical unit of values resolved for the slot.
               tier:
                 type: string
-                enum: [FIRST_CLASS, DEFERRED, RETIRED]
-                description: FIRST_CLASS slots are computed, DEFERRED slots feed nothing yet, RETIRED tags are no longer in use.
+                enum: [FIRST_CLASS, DEFERRED, RETIRED, CONTEXT]
+                description: >-
+                  FIRST_CLASS slots are computed, DEFERRED slots feed nothing yet, RETIRED tags are no longer in use.
+                  CONTEXT slots feed no component and are not part of metering profile; they are supplied to
+                  computation providers that declare them.
               component:
                 type: string
                 nullable: true
@@ -25001,7 +25004,7 @@ components:
                 type: array
                 items:
                   type: string
-                description: Tags of slots that feed no component and are declared by the provider as additional input.
+                description: Tags of CONTEXT slots declared by the provider as additional input.
               modelParameters:
                 type: array
                 description: Model parameters declared by the provider.
@@ -25512,6 +25515,11 @@ components:
                 type: boolean
               deferred:
                 type: boolean
+              context:
+                type: boolean
+                description: >-
+                  Slot feeds no component and is supplied to computation providers that declare it. It has no effective
+                  profile entry and is listed only when some DCI is tagged with it.
               profile:
                 $ref: '#/components/schemas/KpiMeteringProfileRecord'
               effective:

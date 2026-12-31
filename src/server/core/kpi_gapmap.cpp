@@ -498,8 +498,12 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
          json_array_append_new(rejected, RejectedBindingToJson(r, userId));
       }
 
-      // Retired and deferred slots are shown only when something is tagged with them
-      if ((slot.tier != SlotTier::FIRST_CLASS) && (json_array_size(rejected) == 0))
+      // Context, retired, and deferred slots are shown only when something is tagged with them
+      bool inUse = (json_array_size(rejected) > 0);
+      for(const ResolvedBinding& b : bindings.bindings)
+         if (!wcscmp(b.slotTag, slot.tag))
+            inUse = true;
+      if ((slot.tier != SlotTier::FIRST_CLASS) && !inUse)
       {
          json_decref(rejected);
          continue;
@@ -510,6 +514,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
       json_object_set_new(slotJson, "unit", json_string_w(slot.canonicalUnit));
       json_object_set_new(slotJson, "retired", json_boolean(slot.tier == SlotTier::RETIRED));
       json_object_set_new(slotJson, "deferred", json_boolean(slot.tier == SlotTier::DEFERRED));
+      json_object_set_new(slotJson, "context", json_boolean(slot.tier == SlotTier::CONTEXT));
 
       // Stored profile record
       const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, slot.tag);

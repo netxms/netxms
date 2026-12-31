@@ -207,7 +207,13 @@ void TestKpiBindingResolution()
    uint32_t winZone = CreateItem(zone, L"eed.win", L"m3");
    uint32_t reuseBadUnit = CreateItem(zone, L"eed.reuse", L"kwh");
    uint32_t retired = CreateItem(facility, L"eed.ren", L"kWh");
-   uint32_t deferred = CreateItem(facility, L"env.temp.outdoor", L"kWh");
+   uint32_t deferred = CreateItem(facility, L"env.temp.ambient", L"\x00B0" L"C");
+   uint32_t outdoorTemperature = CreateItem(outsideMeter, L"env.temp.outdoor", L"\x00B0" L"C", DCM_ORIGINAL_VALUE, facility->getId());
+   uint32_t outdoorTemperatureZone = CreateItem(zone, L"env.temp.outdoor", L"\x00B0" L"C");
+   uint32_t outdoorHumidity = CreateItem(facility, L"env.humidity.outdoor", L"%");
+   uint32_t outdoorHumidityBadUnit = CreateItem(facility, L"env.humidity.outdoor", L"kWh");
+   uint32_t upsOutput = CreateItem(ups, L"power.out", L"kW");
+   uint32_t feedRack = CreateItem(rack, L"power.feed/A", L"kW");
    uint32_t deferredRegulatory = CreateItem(facility, L"eed.nuc_os", L"kWh");
    uint32_t foreignTag = CreateItem(facility, L"iface.speed", L"kWh");
 
@@ -280,7 +286,18 @@ void TestKpiBindingResolution()
    AssertNotNull(b);
    AssertEquals(b->bindingObjectClass, OBJECT_FACILITY);
 
-   AssertEquals(static_cast<int>(set.bindings.size()), 10);
+   // Context slots
+   b = FindBinding(set, outdoorTemperature);
+   AssertNotNull(b);
+   AssertTrue(b->kind == SeriesKind::RATE);
+   AssertEquals(static_cast<int>(b->component), -1);
+   AssertEquals(b->bindingObjectId, facility->getId());
+   AssertNotNull(FindBinding(set, outdoorHumidity));
+   b = FindBinding(set, upsOutput);
+   AssertNotNull(b);
+   AssertEquals(b->bindingObjectId, ups->getId());
+
+   AssertEquals(static_cast<int>(set.bindings.size()), 14);
    for(size_t i = 1; i < set.bindings.size(); i++)
    {
       const SlotDefinition *s1 = FindSlotDefinition(set.bindings[i - 1].slotTag);
@@ -304,11 +321,10 @@ void TestKpiBindingResolution()
    AssertEquals(level->summingClass, OBJECT_RACK);
    AssertEquals(level->summingDomainType, -1);
 
-   level = FindLevel(set, L"power.feed");
-   AssertNotNull(level);
-   AssertFalse(level->ambiguous);
-   AssertEquals(level->summingClass, OBJECT_POWERDOMAIN);
-   AssertEquals(level->summingDomainType, static_cast<int32_t>(POWER_DOMAIN_PDU));
+   // Context slot has no summing level, all bindings are primary
+   AssertNull(FindLevel(set, L"power.feed"));
+   for(uint32_t id : { feedA, feedB, feedRack, upsOutput, outdoorTemperature, outdoorHumidity })
+      AssertTrue(FindBinding(set, id)->role == BindingRole::PRIMARY);
 
    level = FindLevel(set, L"cooling.energy");
    AssertNotNull(level);
@@ -321,7 +337,7 @@ void TestKpiBindingResolution()
    AssertTrue(b->role == BindingRole::AUXILIARY);
 
    AssertNull(FindLevel(set, L"eed.reuse"));
-   AssertEquals(static_cast<int>(set.levels.size()), 7);
+   AssertEquals(static_cast<int>(set.levels.size()), 6);
    for(const SlotLevel& l : set.levels)
       AssertTrue(!l.declared && !l.profileContradiction && !l.basisBelowMinimum);
    AssertTrue(set.profile.empty());
@@ -345,7 +361,9 @@ void TestKpiBindingResolution()
    AssertRejected(set, feedShared, AMBIGUOUS_FACILITY);
    AssertRejected(set, retired, SLOT_RETIRED);
    AssertRejected(set, deferredRegulatory, SLOT_DEFERRED);
-   AssertEquals(static_cast<int>(set.rejected.size()), 15);
+   AssertRejected(set, outdoorTemperatureZone, LEVEL_NOT_ALLOWED);
+   AssertRejected(set, outdoorHumidityBadUnit, UNIT_SLOT_MISMATCH);
+   AssertEquals(static_cast<int>(set.rejected.size()), 17);
 
    // Not candidates for this facility: deferred tags other than regulatory ones, non-catalog tags, DCIs unrelated to the facility
    for(uint32_t id : { deferred, foreignTag, eitUnboundOutside, feedOther })
@@ -451,6 +469,7 @@ void TestKpiBindingResolution()
    AssertEquals(SetProfile(*facility, L"eed.unknown", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);
    AssertEquals(SetProfile(*facility, L"eed.ren", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);   // retired
    AssertEquals(SetProfile(*facility, L"power.in", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);   // deferred
+   AssertEquals(SetProfile(*facility, L"power.feed", SlotState::METERED, 1), RCC_INVALID_ARGUMENT);   // context
    AssertEquals(SetProfile(*facility, L"eed.eit/A", SlotState::ABSENT, 0), RCC_INVALID_ARGUMENT);
    AssertEquals(SetProfile(*facility, L"eed.win", SlotState::METERED, 1, OBJECT_RACK), RCC_INVALID_ARGUMENT);   // slot cannot be bound at rack
    AssertEquals(SetProfile(*facility, L"eed.eit", SlotState::METERED, 1, OBJECT_NODE), RCC_INVALID_ARGUMENT);
@@ -667,7 +686,8 @@ void TestKpiBindingResolution()
       }
       else
       {
-         AssertTrue(strcmp(tag, "env.temp.outdoor") != 0);
+         AssertTrue(strcmp(tag, "env.temp.ambient") != 0);
+         AssertEquals(json_is_true(json_object_get(slot, "context")), !strncmp(tag, "env.", 4) || !strncmp(tag, "power.", 6));
       }
    }
    AssertTrue(issueReported);

@@ -300,18 +300,31 @@ Slots that are resolved (`FIRST_CLASS`), all with cardinality `SUMMING`:
 | `eed.win_fre` | volume, m³ | Facility | – | `eed.win` | `WIN_FRE` |
 | `eed.reuse` | energy, kWh | Facility; CoolingZone | – | – | `REUSE` |
 | `eed.reuse_upgrade` | energy, kWh | Facility; CoolingZone | – | – | `HU` |
-| `power.feed` | power, kW | PowerDomain; Rack | Rack | – | none |
 | `cooling.energy` | energy, kWh | Facility; CoolingZone | – | – | none |
 
-`power.feed` and `cooling.energy` are resolved and shown in the gap map but feed no component,
-so they do not reach a provider.
+`cooling.energy` is resolved and shown in the gap map but feeds no component, so it does not
+reach a provider.
+
+Slots of tier `CONTEXT` feed no component either. They are supplied, as context series (§5.1), only
+to a provider that declares them:
+
+| Tag | Quantity, unit | Bindable at | Qualifier required at |
+|---|---|---|---|
+| `power.feed` | power, kW | PowerDomain; Rack | Rack |
+| `power.out` | power, kW | PowerDomain | – |
+| `env.temp.outdoor` | temperature, °C | Facility | – |
+| `env.humidity.outdoor` | relative humidity, % | Facility | – |
+
+They are bound and checked like other slots, but are not summed: they have no summing level, every
+valid binding is `PRIMARY`, and they are not part of the metering profile. `power.feed` was
+configurable in the profile in version 7.1; a stored record for it is ignored and can be deleted.
 
 Other rows:
 
-- `DEFERRED` — recognized vocabulary that feeds nothing: `eed.nuc_os`, `power.in`, `power.out`,
-  `power.gen`, `cooling.power`, `cooling.load`, `cooling.temp.supply`, `cooling.temp.return`,
-  `cooling.flow`, `env.temp.outdoor`, `env.temp.ambient`, `env.temp.supply`, `env.temp.return`,
-  `env.temp.inlet`, `env.temp.outlet`, `env.humidity.outdoor`, `env.humidity.ambient`,
+- `DEFERRED` — recognized vocabulary that feeds nothing: `eed.nuc_os`, `power.in`, `power.gen`,
+  `cooling.power`, `cooling.load`, `cooling.temp.supply`, `cooling.temp.return`,
+  `cooling.flow`, `env.temp.ambient`, `env.temp.supply`, `env.temp.return`,
+  `env.temp.inlet`, `env.temp.outlet`, `env.humidity.ambient`,
   `water.flow`, `heat.export`. A DCI with a deferred `eed.` tag is a candidate and is rejected
   with `SLOT_DEFERRED`, because a meter tagged with a regulatory quantity is expected to count.
   DCIs with other deferred tags are not candidates.
@@ -409,7 +422,7 @@ below):
 | 2 | `NO_UNIT` | DCI has no unit name |
 | 3 | `APPARENT_POWER` | `VA`, `kVA`, `MVA`: never converted to W |
 | 4 | `REACTIVE_POWER` | `var`, `kvar` |
-| 5 | `NOT_A_FLOW_QUANTITY` | `A`, `%` |
+| 5 | `NOT_A_FLOW_QUANTITY` | `A`, `%` (except at a humidity slot) |
 | 6 | `UNKNOWN_UNIT` | any other unit not in the table below |
 | 7 | `UNIT_SLOT_MISMATCH` | known unit of a quantity the slot does not take |
 | 8 | `RATE_WITH_DELTA` | power or flow with any delta calculation |
@@ -430,7 +443,9 @@ setting of the DCI is a display setting and is ignored.
 | `m3/h`, `m³/h`, `L/h`, `l/h`, `L/min`, `l/min`, `L/s`, `l/s` | flow | 1, 1, 0.001, 0.001, 0.06, 0.06, 3.6, 3.6 → m³/h |
 
 A slot takes its own quantity; an energy slot also takes power and a volume slot also takes
-flow, integrated over time by the provider.
+flow, integrated over time by the provider. A temperature slot takes only `°C` and a humidity slot
+only `%`, both without delta calculation; any other unit is `UNIT_SLOT_MISMATCH`. Their
+`SeriesKind` is `RATE`, meaning a momentary value.
 
 | Quantity of the unit | Delta calculation | `SeriesKind` |
 |---|---|---|
@@ -667,7 +682,8 @@ Contract:
 **Additional inputs** are meant for estimation methods and are opt-in; `kpidirect` declares none.
 
 - *Context series* belong to slots that feed no component (UPS load, outdoor temperature). A
-  provider lists the slot tags in `contextSlots()`. They are separate from component series, so a
+  provider lists the slot tags in `contextSlots()` and gets every valid binding of these slots, with
+  samples over the same range as component series. They are separate from component series, so a
   provider cannot sum them by mistake. "Context" and not "auxiliary", because `AUXILIARY` is the
   role of a component meter outside the summing level (§4.6).
 - *Model parameters* are numbers. A provider declares name, unit, description and scope (facility
@@ -676,7 +692,7 @@ Contract:
   values apply to a domain without its own set. The name identifies the meaning: a parameter with
   another meaning or unit needs another name.
 
-The engine does not fill either of them yet (§13).
+The engine does not fill model parameters yet (§13).
 
 Diagnostics (`ComputationDiagnostic`: component or −1, DCI ID, code, affected interval, detail)
 use stable codes: 1–12 are series level (`DUPLICATE_TIMESTAMP`, `TOO_FEW_SAMPLES`,
@@ -698,7 +714,7 @@ shared_ptr<ComputationProvider> FindComputationProvider(const wchar_t *id, uint3
 A module calls `RegisterComputationProvider()` from its initialization. It records the method in
 `kpi_methods` (engine `"kpi"`, tier from `isCommercial()`, coverage level from `coverageLevel()`)
 and stores the provider under its ID; a second registration under the same ID is rejected. So is a
-provider with invalid declarations: a context slot that is unknown, retired or feeds a component, a
+provider with invalid declarations: a context slot that is not of tier `CONTEXT`, a
 parameter name that is empty, longer than 63 characters or has characters other than ASCII letters,
 digits, `_`, `-` and `.`, or anything declared twice. Declarations are part of the provider entry in
 the KPI catalog (`contextSlots`, `modelParameters`).
@@ -812,9 +828,9 @@ cycle is still running. For each facility:
 
 ### 6.3 Processing of one day
 
-1. Assemble the input: for every binding the samples over
-   `[dayStart − margin, dayEnd + margin]` read with attributes, the effective profile, and the
-   proxies in force.
+1. Assemble the input: for every binding, and for every binding of a context slot the provider
+   declares, the samples over `[dayStart − margin, dayEnd + margin]` read with attributes, the
+   effective profile, and the proxies in force.
 2. Calculate the **input digest**: SHA-256 over a canonical serialization of the input and the
    time zone rule text (`kpi_digest.cpp`). The serialization is versioned, uses fixed-width
    little-endian integers, IEEE 754 bit patterns with one canonical NaN, and length-prefixed
@@ -1239,6 +1255,7 @@ facility to report" in one JSON document:
 - for each first-class slot: stored profile record, effective entry, summing level and whether
   it is declared, issues (§4.6), valid bindings with sample presence, rejected candidates with
   reasons, and proxies in force with their effect;
+- for each context slot that some DCI is tagged with: valid bindings and rejected candidates;
 - achieved EIT measurement basis over the window, estimated from stored samples;
 - ledger entries covering days of the window in operation, with their qualification;
 - state of the annual snapshot of each reporting year the window touches;
@@ -1489,8 +1506,8 @@ client against a running server).
 - **Estimation provider.** Only the provider interface exists in this tree. Quality classes
   `ESTIMATED` and `INTERPOLATED`, bounds, and coverage levels are carried everywhere but no
   shipped provider produces them.
-- **Context series and model parameters** (#4375): providers can declare them and the digest covers
-  them, but the engine does not read context slots, and there is no storage for parameters.
+- **Model parameters** (#4375): providers can declare them and the digest covers them, but there is no
+  storage for them. A declared context slot without a valid binding is not reported yet.
 - **Coverage topology**: `kpi_coverage_edges` is not used, and bindings carry no feed lineage.
 - **Slots of cardinality `SINGLE`**: the catalog has none.
 - **Per-facility choice of definition set**, and freezing a snapshot under a non-default set.
