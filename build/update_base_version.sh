@@ -23,3 +23,6 @@ mvn -f src/client/nxmc/java/pom.xml versions:commit -DnewVersion=$VERSION-SNAPSH
 mvn -f tests/integration/pom.xml versions:commit -DnewVersion=$VERSION-SNAPSHOT
 
 sed -i -E "s,NETXMS_VERSION=[0-9.]+-SNAPSHOT,NETXMS_VERSION=$VERSION-SNAPSHOT,g" src/java-common/netxms-base/src/main/resources/netxms-version.properties
+
+# nxtcpproxy is not a module of src/pom.xml and takes its version from "revision" property
+sed -i -E "s,<revision>[0-9.]+-SNAPSHOT</revision>,<revision>$VERSION-SNAPSHOT</revision>,g" src/client/nxtcpproxy/pom.xml
