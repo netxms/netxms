@@ -6507,9 +6507,9 @@ paths:
       summary: Get node SNMP communication configuration
       description: |
         Return the node's SNMP communication settings (the same shape accepted by the
-        matching PATCH). Credential passwords (`authPassword`, `privPassword`, and their
-        `trap` counterparts) are included only when the caller has modify or read-credentials
-        access to the object.
+        matching PATCH). Credential passwords (`authPassword`, `privPassword`) and community
+        strings (`authName` for SNMP v1/v2c), as well as their `trap` and `agents` counterparts,
+        are included only when the caller has modify or read-credentials access to the object.
 
         This property group applies to Node objects only; requesting it for any other object
         class returns 400.
@@ -26043,7 +26043,7 @@ components:
         authName:
           type: string
           nullable: true
-          description: Community string for SNMP v1/v2c, or USM user name for SNMP v3.
+          description: Community string for SNMP v1/v2c (returned only with credential access), or USM user name for SNMP v3.
         authMethod:
           type: string
           enum: [NONE, MD5, SHA1, SHA224, SHA256, SHA384, SHA512]
@@ -26084,8 +26084,9 @@ components:
       required: [name, version]
       description: |
         Additional SNMP agent on a node - an alternative SNMP endpoint with its own port,
-        credentials, and optionally IP address. Credential passwords are returned only for
-        users holding modify or read-credentials access on the object.
+        credentials, and optionally IP address. Credential passwords and community strings are
+        returned only for users holding modify or read-credentials access on the object. Because
+        PATCH replaces the whole list, an agent sent without credentials is stored without them.
       properties:
         name:
           type: string
@@ -26105,7 +26106,7 @@ components:
         authName:
           type: string
           nullable: true
-          description: Community string for SNMP v1/v2c, or USM user name for SNMP v3.
+          description: Community string for SNMP v1/v2c (returned only with credential access), or USM user name for SNMP v3.
         authMethod:
           type: string
           enum: [NONE, MD5, SHA1, SHA224, SHA256, SHA384, SHA512]
@@ -26140,7 +26141,7 @@ components:
           description: SNMP version of the expected traps.
         authName:
           type: string
-          description: Trap community string (v1/v2c) or USM user name (v3).
+          description: Trap community string (v1/v2c, returned only with credential access) or USM user name (v3).
         authMethod:
           type: string
           enum: [NONE, MD5, SHA1, SHA224, SHA256, SHA384, SHA512]

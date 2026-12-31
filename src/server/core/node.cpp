@@ -319,7 +319,8 @@ bool AdditionalSnmpAgent::saveToDatabase(DB_STATEMENT hStmt) const
 }
 
 /**
- * Serialize additional SNMP agent configuration to JSON
+ * Serialize additional SNMP agent configuration to JSON. Credential passwords and community
+ * string (authName for SNMP v1/v2c) are included only when includeSensitiveData is set.
  */
 json_t *AdditionalSnmpAgent::toJson(bool includeSensitiveData) const
 {
@@ -336,7 +337,8 @@ json_t *AdditionalSnmpAgent::toJson(bool includeSensitiveData) const
    }
    json_object_set_new(json, "port", json_integer(m_port));
    json_object_set_new(json, "version", json_string(SnmpVersionToName(m_version)));
-   json_object_set_new(json, "authName", json_string_a(m_securityContext.getAuthName()));
+   if (includeSensitiveData || (m_securityContext.getSecurityModel() == SNMP_SECURITY_MODEL_USM))
+      json_object_set_new(json, "authName", json_string_a(m_securityContext.getAuthName()));
    json_object_set_new(json, "authMethod", json_string(SnmpAuthMethodToName(m_securityContext.getAuthMethod())));
    json_object_set_new(json, "privMethod", json_string(SnmpPrivMethodToName(m_securityContext.getPrivMethod())));
    json_object_set_new(json, "contextName", json_string(m_securityContext.getContextName()));
@@ -18750,8 +18752,9 @@ json_t *Node::pollingConfigToJson()
 /**
  * Serialize the node SNMP communication property group as a JSON object. This is the
  * shape returned by GET /v1/objects/:id/snmp, accepted by PATCH /v1/objects/:id/snmp,
- * and embedded as the "snmp" key by toJson(). Credential passwords are included only
- * when includeSensitiveData is set. Locks object properties internally.
+ * and embedded as the "snmp" key by toJson(). Credential passwords and community strings
+ * (authName for SNMP v1/v2c) are included only when includeSensitiveData is set.
+ * Locks object properties internally.
  */
 json_t *Node::snmpConfigToJson(bool includeSensitiveData)
 {
@@ -18762,7 +18765,8 @@ json_t *Node::snmpConfigToJson(bool includeSensitiveData)
    json_object_set_new(snmp, "proxy", json_integer(m_snmpProxy));
    json_object_set_new(snmp, "codepage", json_string_a(m_snmpCodepage));
    json_object_set_new(snmp, "settingsLocked", json_boolean((m_flags & NF_SNMP_SETTINGS_LOCKED) != 0));
-   json_object_set_new(snmp, "authName", json_string(m_snmpSecurity.getAuthName()));
+   if (includeSensitiveData || (m_snmpSecurity.getSecurityModel() == SNMP_SECURITY_MODEL_USM))
+      json_object_set_new(snmp, "authName", json_string(m_snmpSecurity.getAuthName()));
    json_object_set_new(snmp, "authMethod", json_string(SnmpAuthMethodToName(m_snmpSecurity.getAuthMethod())));
    json_object_set_new(snmp, "privMethod", json_string(SnmpPrivMethodToName(m_snmpSecurity.getPrivMethod())));
    json_object_set_new(snmp, "contextName", json_string(m_snmpSecurity.getContextName()));
@@ -18775,7 +18779,8 @@ json_t *Node::snmpConfigToJson(bool includeSensitiveData)
    {
       json_t *trap = json_object();
       json_object_set_new(trap, "version", json_string(SnmpVersionToName(m_snmpTrapVersion)));
-      json_object_set_new(trap, "authName", json_string_a(m_snmpTrapSecurity->getAuthName()));
+      if (includeSensitiveData || (m_snmpTrapSecurity->getSecurityModel() == SNMP_SECURITY_MODEL_USM))
+         json_object_set_new(trap, "authName", json_string_a(m_snmpTrapSecurity->getAuthName()));
       json_object_set_new(trap, "authMethod", json_string(SnmpAuthMethodToName(m_snmpTrapSecurity->getAuthMethod())));
       json_object_set_new(trap, "privMethod", json_string(SnmpPrivMethodToName(m_snmpTrapSecurity->getPrivMethod())));
       if (includeSensitiveData)
