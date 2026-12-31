@@ -1436,8 +1436,7 @@ DataCollectionError DCItem::processNewValue(Timestamp timestamp, const wchar_t *
       unlock();
       if (!ReplaceIDataRecord(timestamp, owner->getId(), m_id, originalValue, pValue->getString(), storageClass, attributes))
       {
-         nxlog_debug_tag(DEBUG_TAG_DC_COLLECTOR, 4, L"DCItem::processNewValue(%s [%u]): cannot write sample with timestamp " INT64_FMT L" to database",
-            m_name.cstr(), m_id, timestamp.asMilliseconds());
+         nxlog_debug_tag(DEBUG_TAG_DC_COLLECTOR, 4, L"DCItem::processNewValue: cannot write DCI [%u] sample with timestamp " INT64_FMT L" to database", m_id, timestamp.asMilliseconds());
          delete pValue;
          return DCE_COLLECTION_ERROR;
       }
