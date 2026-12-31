@@ -125,8 +125,8 @@ int H_ObjectPollingUpdate(Context *context)
 /**
  * Handler for GET /v1/objects/:object-id/snmp.
  * Returns the node SNMP communication property group (the same shape accepted by the
- * matching PATCH). Credential passwords are included only when the caller has modify
- * or read-credentials access.
+ * matching PATCH). Credential passwords and community strings are included only when
+ * the caller has modify or read-credentials access.
  */
 int H_ObjectSNMPGet(Context *context)
 {
