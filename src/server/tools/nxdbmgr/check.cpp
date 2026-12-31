@@ -2973,6 +2973,7 @@ static const OrphanRelation s_orphanRelations[] =
    { OrphanStage::DataCollection, L"related object references of table DCIs", L"dc_tables", L"related_object", L"object_properties", L"object_id", L"object", OrphanFix::ResetToZero, true, nullptr },
    { OrphanStage::DataCollection, L"retention policy references of DCIs", L"items", L"retention_policy_id", L"dci_retention_policies", L"id", L"retention policy", OrphanFix::ResetToOne, false, L"history retention may change" },
    { OrphanStage::DataCollection, L"retention policy references of table DCIs", L"dc_tables", L"retention_policy_id", L"dci_retention_policies", L"id", L"retention policy", OrphanFix::ResetToOne, false, L"history retention may change" },
+   { OrphanStage::DataCollection, L"model parameter values", L"kpi_model_parameter_values", L"set_id", L"kpi_model_parameter_sets", L"id", L"model parameter set", OrphanFix::DeleteRow, false, nullptr },
 
    // Report only: no repair is safe without knowing the operator's intent
    { OrphanStage::ReportOnly, L"zone assignments of nodes", L"nodes", L"zone_guid", L"zones", L"zone_guid", L"zone", OrphanFix::ReportOnly, true, nullptr },
@@ -2988,6 +2989,7 @@ static const OrphanRelation s_orphanRelations[] =
    // Insert-only records: kept after facility is deleted
    { OrphanStage::ReportOnly, L"facility declarations", L"kpi_facility_declarations", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
    { OrphanStage::ReportOnly, L"proxy declarations", L"kpi_proxy_declarations", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
+   { OrphanStage::ReportOnly, L"model parameter sets", L"kpi_model_parameter_sets", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
    { OrphanStage::ReportOnly, L"energy attribute ledger entries", L"kpi_ledger_entries", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
    { OrphanStage::ReportOnly, L"annual snapshots", L"kpi_annual_snapshots", L"facility_id", L"facilities", L"id", L"facility", OrphanFix::ReportOnly, false, nullptr },
 

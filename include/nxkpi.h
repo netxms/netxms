@@ -338,7 +338,9 @@ enum class ComputationDiagnosticCode : int16_t
    NO_VALID_PROXY = 108,
    DEDUCTION_WITHOUT_MEASUREMENT = 109,
    PROXY_IGNORED_STATE = 110,
-   PROXY_USED = 111
+   PROXY_USED = 111,
+   CONTEXT_INPUT_MISSING = 112,
+   MODEL_PARAMETER_MISSING = 113
 };
 
 /**
@@ -353,6 +355,7 @@ struct ComputationDiagnostic
    time_t from;                // affected interval or sample time; 0 if not applicable
    time_t to;
    double detail;              // code-specific (coverage, uncovered seconds, proxy ID, subset component, actual count); NaN if none
+   wchar_t inputName[MAX_MODEL_PARAMETER_NAME] = { 0 };   // tag of context slot or name of model parameter that is missing; empty if not applicable
 };
 
 /**

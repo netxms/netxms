@@ -1706,6 +1706,7 @@ struct BindingSet
 };
 
 bool NXCORE_EXPORTABLE ResolveFacilityBindings(const Facility& facility, BindingSet *result);
+void CollectKpiSubtree(const NetObj& root, HashSet<uint32_t> *subtree);
 
 const wchar_t NXCORE_EXPORTABLE *SlotStateName(SlotState state);
 bool NXCORE_EXPORTABLE LoadMeteringProfile(uint32_t facilityId, std::vector<MeteringProfileRecord> *profile);
@@ -1771,6 +1772,32 @@ uint32_t NXCORE_EXPORTABLE EndProxyDeclaration(const Facility& facility, uint32_
 bool NXCORE_EXPORTABLE FindProxyDeclaration(uint32_t id, ProxyDeclarationRecord *record, bool *found);
 bool NXCORE_EXPORTABLE LoadProxyDeclarations(uint32_t facilityId, std::vector<ProxyDeclarationRecord> *declarations);
 bool NXCORE_EXPORTABLE GetProxyDeclarationsInForce(uint32_t facilityId, int32_t day, std::vector<ProxyDeclaration> *declarations);
+
+/**
+ * Stored set of model parameters (kpi_model_parameter_sets and kpi_model_parameter_values)
+ */
+struct ModelParameterSetRecord
+{
+   uint32_t id;
+   uint32_t facilityId;
+   wchar_t providerId[64];
+   uint32_t objectId;         // power domain, or 0 for the facility as a whole
+   int32_t effectiveFrom;     // first facility-local day (YYYYMMDD)
+   std::vector<ModelParameterValue> values;   // ordered by name; empty if the set ends the previous one
+   wchar_t justification[1024];
+   uint32_t createdBy;
+   time_t createdAt;
+   uint32_t supersededBy;     // 0 = current
+};
+
+bool NXCORE_EXPORTABLE LoadModelParameterSets(uint32_t facilityId, std::vector<ModelParameterSetRecord> *sets);
+std::vector<const ModelParameterSetRecord*> NXCORE_EXPORTABLE GetModelParameterSetsInForce(const std::vector<ModelParameterSetRecord>& sets, const wchar_t *providerId, int32_t day);
+bool NXCORE_EXPORTABLE GetModelParameterInputs(const Facility& facility, const ComputationProvider& provider, std::vector<ModelParameterSetRecord> *sets);
+uint32_t NXCORE_EXPORTABLE AddModelParameterSet(const Facility& facility, const wchar_t *providerId, uint32_t objectId, int32_t effectiveFrom,
+      const std::vector<ModelParameterValue>& values, const wchar_t *justification, const GenericClientSession *session, uint32_t *id, StringBuffer *errorText = nullptr);
+uint32_t NXCORE_EXPORTABLE SupersedeModelParameterSet(const Facility& facility, uint32_t id, int32_t effectiveFrom, const std::vector<ModelParameterValue>& values,
+      const wchar_t *justification, const GenericClientSession *session, uint32_t *newId, StringBuffer *errorText = nullptr);
+
 int32_t NXCORE_EXPORTABLE ParseEntryIntoOperation(const wchar_t *value);
 bool NXCORE_EXPORTABLE ParseEmissionFactor(const wchar_t *value, double *factor);
 bool NXCORE_EXPORTABLE GetFacilityClipDay(const Facility& facility, int32_t day, int32_t *clipDay);
@@ -2326,6 +2353,7 @@ json_t NXCORE_EXPORTABLE *MeteringProfileRecordToJson(const MeteringProfileRecor
 json_t NXCORE_EXPORTABLE *MeteringProfileEntryToJson(const MeteringProfileEntry& e);
 json_t NXCORE_EXPORTABLE *FacilityDeclarationToJson(const FacilityDeclaration& d);
 json_t NXCORE_EXPORTABLE *ProxyDeclarationToJson(const ProxyDeclarationRecord& r);
+json_t NXCORE_EXPORTABLE *ModelParameterSetToJson(const ModelParameterSetRecord& r);
 json_t NXCORE_EXPORTABLE *LedgerEntryToJson(const LedgerEntry& e);
 json_t NXCORE_EXPORTABLE *LedgerContributionsToJson(const std::vector<LedgerContribution>& contributions);
 json_t NXCORE_EXPORTABLE *KpiWindowToJson(const KpiWindow& w);

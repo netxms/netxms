@@ -1718,6 +1718,35 @@ CREATE TABLE kpi_proxy_declarations
 ) TABLE_TYPE;
 
 /**
+ * Sets of model parameters for computation providers (append only; only superseded_by is updated).
+ * Set without values ends the previous one of the same object from its effective day.
+ */
+CREATE TABLE kpi_model_parameter_sets
+(
+   id integer not null,
+   facility_id integer not null,
+   provider_id varchar(63) not null,
+   object_id integer not null,  // power domain, 0 = facility as a whole
+   effective_from integer not null,  // first local day (YYYYMMDD)
+   justification varchar(1023) not null,
+   created_by integer not null,
+   created_at SQL_INT64 not null,
+   superseded_by integer not null,  // 0 = current
+   PRIMARY KEY(id)
+) TABLE_TYPE;
+
+/**
+ * Values of model parameters (insert only)
+ */
+CREATE TABLE kpi_model_parameter_values
+(
+   set_id integer not null,
+   param_name varchar(63) not null,
+   param_value SQL_DOUBLE not null,
+   PRIMARY KEY(set_id,param_name)
+) TABLE_TYPE;
+
+/**
  * Daily component records (eight rows per facility and facility-local day; raw components only)
  */
 CREATE TABLE kpi_daily_records
@@ -1753,6 +1782,7 @@ CREATE TABLE kpi_daily_diagnostics
    time_from SQL_INT64 not null,  // 0 if not applicable
    time_to SQL_INT64 not null,
    detail SQL_DOUBLE null,
+   input_name varchar(63) null,  // slot tag or name of model parameter
    PRIMARY KEY(facility_id,record_day,seq)
 ) TABLE_TYPE;
 

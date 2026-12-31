@@ -30,7 +30,7 @@
 /**
  * Format of snapshot content written by this server version
  */
-#define SNAPSHOT_FORMAT 3
+#define SNAPSHOT_FORMAT 4
 
 
 /**
@@ -326,10 +326,12 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
    std::vector<std::pair<int32_t, ComputationDiagnostic>> diagnostics;
    std::vector<FacilityDeclaration> declarations;
    std::vector<ProxyDeclarationRecord> proxies;
+   std::vector<ModelParameterSetRecord> parameterSets;
    if (!ReadKpiDailyRecords(facility.getId(), window.dayFrom, window.dayTo, &records) ||
        !ReadKpiDailyDiagnostics(facility.getId(), window.dayFrom, window.dayTo, &diagnostics) ||
        !LoadFacilityDeclarations(facility.getId(), &declarations) ||
-       !LoadProxyDeclarations(facility.getId(), &proxies))
+       !LoadProxyDeclarations(facility.getId(), &proxies) ||
+       !LoadModelParameterSets(facility.getId(), &parameterSets))
       return nullptr;
 
    std::set<uint32_t> methodIds;
@@ -409,6 +411,16 @@ static json_t *BuildSnapshotContent(const Facility& facility, int32_t year, time
       json_array_append_new(list, ProxyDeclarationToJson(p));
    }
    json_object_set_new(root, "proxyDeclarations", list);
+
+   // Sets of model parameters effective before the end of the window. Superseded and replaced ones are included, because
+   // a settled day may have been computed before the record that supersedes or replaces them was made
+   list = json_array();
+   for(const ModelParameterSetRecord& r : parameterSets)
+   {
+      if (r.effectiveFrom <= window.dayTo)
+         json_array_append_new(list, ModelParameterSetToJson(r));
+   }
+   json_object_set_new(root, "modelParameterSets", list);
    return root;
 }
 

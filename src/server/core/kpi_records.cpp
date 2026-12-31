@@ -131,7 +131,7 @@ bool ReadKpiDailyDiagnostics(uint32_t facilityId, int dayFrom, int dayTo, std::v
    bool success = false;
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
    DB_STATEMENT hStmt = DBPrepare(hdb,
-      L"SELECT record_day,component,dci_id,code,time_from,time_to,detail FROM kpi_daily_diagnostics "
+      L"SELECT record_day,component,dci_id,code,time_from,time_to,detail,input_name FROM kpi_daily_diagnostics "
       L"WHERE facility_id=? AND record_day BETWEEN ? AND ? ORDER BY record_day,seq");
    if (hStmt != nullptr)
    {
@@ -152,6 +152,7 @@ bool ReadKpiDailyDiagnostics(uint32_t facilityId, int dayFrom, int dayTo, std::v
             d.from = static_cast<time_t>(DBGetFieldInt64(hResult, i, 4));
             d.to = static_cast<time_t>(DBGetFieldInt64(hResult, i, 5));
             d.detail = IsEmptyField(hResult, i, 6) ? NAN : DBGetFieldDouble(hResult, i, 6);
+            DBGetField(hResult, i, 7, d.inputName, MAX_MODEL_PARAMETER_NAME);
             diagnostics->push_back(std::pair<int32_t, ComputationDiagnostic>(DBGetFieldLong(hResult, i, 0), d));
          }
          DBFreeResult(hResult);
@@ -247,8 +248,8 @@ static bool InsertRecord(DB_HANDLE hdb, const KpiDailyRecord& r)
 static bool InsertDiagnostic(DB_HANDLE hdb, uint32_t facilityId, int32_t day, int32_t seq, const ComputationDiagnostic& d)
 {
    DB_STATEMENT hStmt = DBPrepare(hdb, std::isnan(d.detail) ?
-      L"INSERT INTO kpi_daily_diagnostics (facility_id,record_day,seq,component,dci_id,code,time_from,time_to,detail) VALUES (?,?,?,?,?,?,?,?,NULL)" :
-      L"INSERT INTO kpi_daily_diagnostics (facility_id,record_day,seq,component,dci_id,code,time_from,time_to,detail) VALUES (?,?,?,?,?,?,?,?,?)");
+      L"INSERT INTO kpi_daily_diagnostics (facility_id,record_day,seq,component,dci_id,code,time_from,time_to,input_name,detail) VALUES (?,?,?,?,?,?,?,?,?,NULL)" :
+      L"INSERT INTO kpi_daily_diagnostics (facility_id,record_day,seq,component,dci_id,code,time_from,time_to,input_name,detail) VALUES (?,?,?,?,?,?,?,?,?,?)");
    if (hStmt == nullptr)
       return false;
 
@@ -260,8 +261,9 @@ static bool InsertDiagnostic(DB_HANDLE hdb, uint32_t facilityId, int32_t day, in
    DBBind(hStmt, 6, DB_SQLTYPE_INTEGER, static_cast<int32_t>(d.code));
    DBBind(hStmt, 7, DB_SQLTYPE_BIGINT, static_cast<int64_t>(d.from));
    DBBind(hStmt, 8, DB_SQLTYPE_BIGINT, static_cast<int64_t>(d.to));
+   DBBind(hStmt, 9, DB_SQLTYPE_VARCHAR, (d.inputName[0] != 0) ? d.inputName : nullptr, DB_BIND_STATIC);
    if (!std::isnan(d.detail))
-      DBBind(hStmt, 9, DB_SQLTYPE_DOUBLE, d.detail);
+      DBBind(hStmt, 10, DB_SQLTYPE_DOUBLE, d.detail);
    bool success = DBExecute(hStmt);
    DBFreeStatement(hStmt);
    return success;
@@ -455,6 +457,8 @@ const wchar_t *ComputationDiagnosticCodeName(ComputationDiagnosticCode code)
       case ComputationDiagnosticCode::DEDUCTION_WITHOUT_MEASUREMENT: return L"DEDUCTION_WITHOUT_MEASUREMENT";
       case ComputationDiagnosticCode::PROXY_IGNORED_STATE: return L"PROXY_IGNORED_STATE";
       case ComputationDiagnosticCode::PROXY_USED: return L"PROXY_USED";
+      case ComputationDiagnosticCode::CONTEXT_INPUT_MISSING: return L"CONTEXT_INPUT_MISSING";
+      case ComputationDiagnosticCode::MODEL_PARAMETER_MISSING: return L"MODEL_PARAMETER_MISSING";
    }
    return L"UNKNOWN";
 }

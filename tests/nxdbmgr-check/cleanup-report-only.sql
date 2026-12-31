@@ -52,3 +52,5 @@ DELETE FROM kpi_facility_declarations WHERE facility_id=999248;
 DELETE FROM kpi_proxy_declarations WHERE facility_id=999249;
 DELETE FROM kpi_ledger_entries WHERE facility_id=999250;
 DELETE FROM kpi_annual_snapshots WHERE facility_id=999251;
+DELETE FROM kpi_model_parameter_values WHERE set_id=999252;
+DELETE FROM kpi_model_parameter_sets WHERE id=999252;

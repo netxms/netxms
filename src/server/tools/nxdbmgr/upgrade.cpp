@@ -296,6 +296,7 @@ bool MajorSchemaUpgrade_V61();
 bool MajorSchemaUpgrade_V62();
 bool MajorSchemaUpgrade_V70();
 bool MajorSchemaUpgrade_V71();
+bool MajorSchemaUpgrade_V72();
 
 /**
  * Move to next major version of DB schema
@@ -421,6 +422,7 @@ static struct
    { 62, MajorSchemaUpgrade_V62 },
    { 70, MajorSchemaUpgrade_V70 },
    { 71, MajorSchemaUpgrade_V71 },
+   { 72, MajorSchemaUpgrade_V72 },
    { 0, nullptr }
 };
 

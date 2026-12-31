@@ -265,7 +265,8 @@ static void CreateAIToolList()
       "Get gap map of a data centre facility for a window of facility-local days: what energy KPI computation has and lacks. "
       "Includes engine state and per-day record quality with computation diagnostics, every slot of the metering profile with "
       "its stored and effective state and summing level, bound DCIs with sample presence and warnings, rejected DCI bindings with reasons, "
-      "static proxy declarations in force, achieved IT energy measurement basis, energy attribute ledger entries with qualification, "
+      "static proxy declarations in force, context slots and model parameters needed by the computation provider, "
+      "achieved IT energy measurement basis, energy attribute ledger entries with qualification, "
       "reportable data points of the definition set and whether each is satisfied, annual snapshot state and missing facility declarations. "
       "Bindings on objects the user cannot read are reduced to IDs.",
       {

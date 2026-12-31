@@ -7,7 +7,7 @@ ledger and immutable annual snapshots.
 **State described:** `master` at commit `7ae4a5957a` (2026-12-25), database schema 71.57. The
 engine exists on `master` only; it is not part of any release yet. Work that is not committed
 is not described (§13 names what is in progress). Metering outage events (§6.7, schema 71.59) and
-context series and model parameters in the provider interface (§5.1) were added later.
+context series and model parameters (§4.10, §5.1, schema 72.1) were added later.
 
 **Tracking:** epic #3624. Object classes #3625, #3628; time zone #3626, #3648; sample attributes
 and method registry #3627; computed data origin #3629; catalog, bindings, profile, declarations,
@@ -621,6 +621,50 @@ Only declarations in force on the computed day are passed to the provider, and t
 the input digest: adding or superseding one recomputes the provisional days in its range, while
 settled days change only through an explicit recomputation.
 
+### 4.10 Model parameters
+
+A computation provider can declare parameters it needs (§5.1), such as coefficients of a loss model
+of a UPS. Their values are stored in sets; one set is one complete fit of the model, so a day cannot be
+computed with a mix of old and new coefficients.
+
+```
+kpi_model_parameter_sets
+   id              integer        not null
+   facility_id     integer        not null
+   provider_id     varchar(63)    not null   -- not tied to the version of the provider
+   object_id       integer        not null   -- power domain within the facility; 0 = facility as a whole
+   effective_from  integer        not null   -- first local day
+   justification   varchar(1023)  not null
+   created_by      integer        not null
+   created_at      SQL_INT64      not null
+   superseded_by   integer        not null   -- 0 = current
+   PRIMARY KEY(id)
+
+kpi_model_parameter_values
+   set_id          integer        not null
+   param_name      varchar(63)    not null
+   param_value     SQL_DOUBLE     not null
+   PRIMARY KEY(set_id, param_name)
+```
+
+`AddModelParameterSet()` and `SupersedeModelParameterSet()` (`kpi_parameters.cpp`) are the only
+writers. Like proxies, sets are append only and only `superseded_by` is updated.
+
+- For each object, the current set with the latest effective day not after the computed day is in force.
+  Two current sets of one object cannot have the same effective day.
+- A set without values ends the previous one from its effective day. It needs neither the provider nor
+  the object to exist.
+- A set of a power domain has all parameters of scope power domain. A set of the facility has all
+  parameters of scope facility, and all or none of scope power domain. Values are finite numbers,
+  kept with at least 15 significant digits.
+- Superseding keeps provider and object; effective day and values can change.
+- Justification is mandatory and every change is audited.
+
+The provider gets all sets in force, without fallback from a power domain to the facility. Values the
+provider does not declare (anymore), and sets of objects that are not power domains within the facility now,
+are not passed. Parameters are part of the input digest, so a new set recomputes the provisional days it
+covers, while settled days change only through an explicit recomputation.
+
 ---
 
 ## 5. Computation providers
@@ -692,17 +736,18 @@ Contract:
   values apply to a domain without its own set. The name identifies the meaning: a parameter with
   another meaning or unit needs another name.
 
-The engine does not fill model parameters yet (§13).
+Storage and validity of sets is described in §4.10.
 
-Diagnostics (`ComputationDiagnostic`: component or −1, DCI ID, code, affected interval, detail)
-use stable codes: 1–12 are series level (`DUPLICATE_TIMESTAMP`, `TOO_FEW_SAMPLES`,
+Diagnostics (`ComputationDiagnostic`: component or −1, DCI ID, code, affected interval, detail, name of
+missing input) use stable codes: 1–12 are series level (`DUPLICATE_TIMESTAMP`, `TOO_FEW_SAMPLES`,
 `NON_MEASURED_SAMPLE`, `NEGATIVE_VALUE`, `GAP_NOT_BRIDGED`, `COUNTER_DECREASE`,
 `IMPLAUSIBLE_INCREMENT`, `UNRESOLVED_BOUNDARY`, `INTERVAL_WITHOUT_START`, `INTERVAL_AFTER_GAP`,
-`UNCOVERED_TIME`, `INSUFFICIENT_COVERAGE`), 101–111 are component level (`PROFILE_INVALID`,
+`UNCOVERED_TIME`, `INSUFFICIENT_COVERAGE`), 101–113 are component level (`PROFILE_INVALID`,
 `SLOT_ABSENT`, `SLOT_LEVEL_AMBIGUOUS`, `BINDING_COUNT_MISMATCH`, `INPUT_REFUSED`,
 `SUBSET_UNRESOLVED`, `NEGATIVE_RESULT`, `NO_VALID_PROXY`, `DEDUCTION_WITHOUT_MEASUREMENT`,
-`PROXY_IGNORED_STATE`, `PROXY_USED`). They are generic so that any provider can report through
-them.
+`PROXY_IGNORED_STATE`, `PROXY_USED`, `CONTEXT_INPUT_MISSING`, `MODEL_PARAMETER_MISSING`). They are
+generic so that any provider can report through them. The last two are for additional inputs and name the
+context slot or the parameter; `kpidirect` does not use them.
 
 ### 5.2 Registration and selection
 
@@ -830,7 +875,7 @@ cycle is still running. For each facility:
 
 1. Assemble the input: for every binding, and for every binding of a context slot the provider
    declares, the samples over `[dayStart − margin, dayEnd + margin]` read with attributes, the
-   effective profile, and the proxies in force.
+   effective profile, and the proxies and sets of model parameters in force.
 2. Calculate the **input digest**: SHA-256 over a canonical serialization of the input and the
    time zone rule text (`kpi_digest.cpp`). The serialization is versioned, uses fixed-width
    little-endian integers, IEEE 754 bit patterns with one canonical NaN, and length-prefixed
@@ -1206,7 +1251,7 @@ update or delete for the table, and snapshots are kept after the facility is del
 year that already has a snapshot stores the next version, which supersedes the latest one and
 needs a reason.
 
-`content` (`"format": 3`, compact JSON with sorted keys) can be read without any other record:
+`content` (`"format": 4`, compact JSON with sorted keys) can be read without any other record:
 
 | Key | Content |
 |---|---|
@@ -1220,10 +1265,11 @@ needs a reason.
 | `bindings` | valid bindings, rejected candidates and summing levels |
 | `declarations` | every declaration record in effect on any day of the year |
 | `proxyDeclarations` | proxy declarations valid on any day of the year, superseded ones included with `supersededBy` and `createdAt` |
+| `modelParameterSets` | sets of model parameters (§4.10) effective before the end of the year, for all providers, superseded and replaced ones included |
 
 Time zone, provider, profile and bindings have no history, so those at the moment of freeze are
 recorded; the digest of each day covers what the day was actually computed from. Superseded
-proxies are included because settled days are not computed again and may have been computed with
+proxies and sets of model parameters are included because settled days are not computed again and may have been computed with
 a record that was superseded later. Daily values are included because daily records are deleted
 with the facility and the snapshot is what remains.
 
@@ -1255,7 +1301,10 @@ facility to report" in one JSON document:
 - for each first-class slot: stored profile record, effective entry, summing level and whether
   it is declared, issues (§4.6), valid bindings with sample presence, rejected candidates with
   reasons, and proxies in force with their effect;
-- for each context slot that some DCI is tagged with: valid bindings and rejected candidates;
+- for each context slot that some DCI is tagged with or that the provider of the facility declares
+  (`requiredByProvider`): valid bindings and rejected candidates;
+- model parameters declared by the provider of the facility, with values in force on the last day of the
+  window for each object; `missing` if there are none;
 - achieved EIT measurement basis over the window, estimated from stored samples;
 - ledger entries covering days of the window in operation, with their qualification;
 - state of the annual snapshot of each reporting year the window touches;
@@ -1424,15 +1473,16 @@ quality and bounds of such samples on line charts.
 | `kpi_daily_records`, `kpi_daily_diagnostics` | daily records | deleted |
 | `kpi_facility_declarations` | declarations (insert only) | kept |
 | `kpi_proxy_declarations` | proxies (append only) | kept |
+| `kpi_model_parameter_sets`, `kpi_model_parameter_values` | model parameters (append only) | kept |
 | `kpi_ledger_entries` | ledger (append only) | kept |
 | `kpi_annual_snapshots` | snapshots (insert only) | kept |
 
-IDs of proxies, ledger entries and snapshots are allocated as `max(id) + 1` under a lock; there
+IDs of proxies, sets of model parameters, ledger entries and snapshots are allocated as `max(id) + 1` under a lock; there
 is no ID generator for them. Small enumerations in `char(1)` columns are stored as digits.
 
 nxdbmgr `check` deletes metering profile, coverage edge, daily record and diagnostic rows of
-deleted facilities; for the four kept tables it only reports rows of deleted facilities and
-never removes them.
+deleted facilities, and values of model parameters without a set; for the kept tables it only reports
+rows of deleted facilities and never removes them.
 
 **Events**
 
@@ -1468,6 +1518,7 @@ version or a definition set version.
 | `core/kpi_binding.cpp` | series classification, binding resolution, meter candidates and bulk binding |
 | `core/kpi_profile.cpp` | metering profile |
 | `core/kpi_declarations.cpp` | facility declarations, clip day, proxy declarations |
+| `core/kpi_parameters.cpp` | sets of model parameters |
 | `core/kpi_methods.cpp` | method registry and provider registration |
 | `core/kpi_engine.cpp` | cycle, day processing, settlement, compute and recompute, mirrored DCIs, status |
 | `core/kpi_digest.cpp` | input digest |
@@ -1506,8 +1557,8 @@ client against a running server).
 - **Estimation provider.** Only the provider interface exists in this tree. Quality classes
   `ESTIMATED` and `INTERPOLATED`, bounds, and coverage levels are carried everywhere but no
   shipped provider produces them.
-- **Model parameters** (#4375): providers can declare them and the digest covers them, but there is no
-  storage for them. A declared context slot without a valid binding is not reported yet.
+- **Access to model parameters** (#4375): core functions and storage exist, but there is no NXCP command,
+  WebAPI resource, console view or AI tool to add or supersede a set.
 - **Coverage topology**: `kpi_coverage_edges` is not used, and bindings carry no feed lineage.
 - **Slots of cardinality `SINGLE`**: the catalog has none.
 - **Per-facility choice of definition set**, and freezing a snapshot under a non-default set.

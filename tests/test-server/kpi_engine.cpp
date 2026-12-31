@@ -624,6 +624,297 @@ static void TestContextSeries()
 }
 
 /**
+ * Test provider that reports first model parameter as IT energy and keeps last input
+ */
+class ParameterProvider : public ComputationProvider
+{
+public:
+   ComputationInput lastInput;
+   int callCount = 0;
+
+   const wchar_t *id() const override { return L"test-parameters"; }
+   const wchar_t *version() const override { return L"1"; }
+   const wchar_t *displayName() const override { return L"Parameter provider"; }
+   bool isCommercial() const override { return false; }
+   std::vector<const wchar_t*> contextSlots() const override { return { L"power.out" }; }
+   std::vector<ModelParameterDefinition> modelParameters() const override
+   {
+      return {
+         { L"site.base", L"kW", L"Base load", ModelParameterScope::FACILITY },
+         { L"loss.b", L"", L"Linear loss", ModelParameterScope::POWER_DOMAIN },
+         { L"loss.a", L"kW", L"Constant loss", ModelParameterScope::POWER_DOMAIN }
+      };
+   }
+
+   bool compute(const ComputationInput& input, ComputationOutput *output) override
+   {
+      lastInput = input;
+      callCount++;
+      ComponentValue& eit = output->components[static_cast<int>(EnergyComponent::EIT)];
+      if (!input.modelParameters.empty())
+      {
+         eit.value = input.modelParameters[0].values[0].value;
+         eit.attributes.quality = SampleQuality::ESTIMATED;
+         eit.attributes.completeness = 1;
+         output->eitBasis.lowest = 0;
+         output->eitBasis.share[0] = 1;
+         return true;
+      }
+
+      ComputationDiagnostic d;
+      d.component = static_cast<int16_t>(EnergyComponent::EIT);
+      d.dciId = 0;
+      d.code = ComputationDiagnosticCode::MODEL_PARAMETER_MISSING;
+      d.from = 0;
+      d.to = 0;
+      d.detail = NAN;
+      wcscpy(d.inputName, L"loss.a");
+      output->diagnostics.push_back(d);
+      d.component = static_cast<int16_t>(EnergyComponent::EDC_GROSS);
+      d.code = ComputationDiagnosticCode::CONTEXT_INPUT_MISSING;
+      wcscpy(d.inputName, L"power.out");
+      output->diagnostics.push_back(d);
+      return true;
+   }
+};
+
+/**
+ * Add set of model parameters for test provider
+ */
+static uint32_t AddParameters(const Facility& facility, uint32_t objectId, int32_t effectiveFrom, const std::vector<ModelParameterValue>& values, uint32_t *id)
+{
+   StringBuffer errorText;
+   uint32_t rcc = AddModelParameterSet(facility, L"test-parameters", objectId, effectiveFrom, values, L" fit ", nullptr, id, &errorText);
+   AssertTrue(errorText.isEmpty() == (rcc == RCC_SUCCESS));
+   return rcc;
+}
+
+/**
+ * Describe sets of model parameters in force on given day as "object:set ID" list
+ */
+static StringBuffer ParametersInForce(uint32_t facilityId, int32_t day)
+{
+   std::vector<ModelParameterSetRecord> sets;
+   AssertTrue(LoadModelParameterSets(facilityId, &sets));
+   StringBuffer text;
+   for(const ModelParameterSetRecord *r : GetModelParameterSetsInForce(sets, L"test-parameters", day))
+      text.append(r->objectId).append(L':').append(r->id).append(L' ');
+   return text;
+}
+
+/**
+ * Test storage of model parameters and their supply to computation provider
+ */
+static void TestModelParameters()
+{
+   StartTest(L"KPI model parameters - validation");
+
+   shared_ptr<ParameterProvider> provider = make_shared<ParameterProvider>();
+   AssertTrue(RegisterComputationProvider(provider));
+   shared_ptr<PowerDomain> pdu, otherPdu;
+   shared_ptr<Facility> facility = CreateOutageTestFacility(L"kpi-parameter-facility", &pdu, "test-parameters");
+   shared_ptr<Facility> otherFacility = CreateOutageTestFacility(L"kpi-parameter-other-facility", &otherPdu);
+   shared_ptr<PowerDomain> ups = CreateDomain(facility, L"kpi-parameter-ups", "UPS");
+   uint32_t id = facility->getId(), upsId = ups->getId(), setId = 0;
+
+   const std::vector<ModelParameterValue> none;
+   const std::vector<ModelParameterValue> domainValues = { { L"loss.b", 0.1000000000001 }, { L"loss.a", 5e-9 } };   // not in order of names
+   const std::vector<ModelParameterValue> siteValues = { { L"site.base", 12 } };
+
+   AssertEquals(AddParameters(*facility, upsId, 20260230, domainValues, &setId), RCC_INVALID_ARGUMENT);
+   AssertEquals(AddParameters(*facility, upsId, 0, domainValues, &setId), RCC_INVALID_ARGUMENT);
+   AssertEquals(AddParameters(*facility, upsId, 20260411, { { L"loss.a", 1 } }, &setId), RCC_INVALID_ARGUMENT);   // incomplete
+   AssertEquals(AddParameters(*facility, upsId, 20260411, { { L"loss.a", 1 }, { L"loss.a", 1 }, { L"loss.b", 1 } }, &setId), RCC_INVALID_ARGUMENT);
+   AssertEquals(AddParameters(*facility, upsId, 20260411, { { L"loss.a", NAN }, { L"loss.b", 1 } }, &setId), RCC_INVALID_ARGUMENT);
+   AssertEquals(AddParameters(*facility, upsId, 20260411, { { L"loss.a", INFINITY }, { L"loss.b", 1 } }, &setId), RCC_INVALID_ARGUMENT);
+   AssertEquals(AddParameters(*facility, upsId, 20260411, { { L"loss.a", 1 }, { L"loss.b", 1 }, { L"loss.c", 1 } }, &setId), RCC_INVALID_ARGUMENT);   // unknown
+   AssertEquals(AddParameters(*facility, upsId, 20260411, { { L"loss.a", 1 }, { L"loss.b", 1 }, { L"site.base", 1 } }, &setId), RCC_INVALID_ARGUMENT);   // facility scope
+   AssertEquals(AddParameters(*facility, 0, 20260411, domainValues, &setId), RCC_INVALID_ARGUMENT);   // no value of facility parameter
+   AssertEquals(AddParameters(*facility, 0, 20260411, { { L"loss.a", 1 }, { L"site.base", 1 } }, &setId), RCC_INVALID_ARGUMENT);   // part of domain parameters
+   AssertEquals(AddParameters(*facility, otherPdu->getId(), 20260411, domainValues, &setId), RCC_INVALID_ARGUMENT);   // other facility
+   AssertEquals(AddParameters(*facility, id, 20260411, domainValues, &setId), RCC_INVALID_ARGUMENT);   // not a power domain
+   AssertEquals(AddParameters(*facility, upsId, 20260411, none, &setId), RCC_INVALID_ARGUMENT);   // nothing to end
+   AssertEquals(AddModelParameterSet(*facility, L"no-such-provider", upsId, 20260411, domainValues, L"fit", nullptr, &setId), RCC_INVALID_ARGUMENT);
+   AssertEquals(AddModelParameterSet(*facility, L"kpidirect", upsId, 20260411, domainValues, L"fit", nullptr, &setId), RCC_INVALID_ARGUMENT);   // declares none
+   AssertEquals(AddModelParameterSet(*facility, L"test-parameters", upsId, 20260411, domainValues, L"  ", nullptr, &setId), RCC_INVALID_ARGUMENT);
+   StringBuffer longText;
+   for(int i = 0; i < 1024; i++)
+      longText.append(L'x');
+   AssertEquals(AddModelParameterSet(*facility, L"test-parameters", upsId, 20260411, domainValues, longText, nullptr, &setId), RCC_INVALID_ARGUMENT);
+   std::vector<ModelParameterSetRecord> sets;
+   AssertTrue(LoadModelParameterSets(id, &sets));
+   AssertTrue(sets.empty());
+
+   EndTest();
+
+   StartTest(L"KPI model parameters - storage");
+
+   uint32_t first, second, site, end, corrected, other;
+   AssertEquals(AddParameters(*facility, upsId, 20260411, domainValues, &first), RCC_SUCCESS);
+   AssertEquals(AddParameters(*facility, upsId, 20260411, domainValues, &setId), RCC_INVALID_ARGUMENT);   // same effective day
+   AssertEquals(AddParameters(*facility, upsId, 20260601, { { L"loss.a", 1 }, { L"loss.b", 2 } }, &second), RCC_SUCCESS);
+   AssertEquals(AddParameters(*facility, 0, 20260501, siteValues, &site), RCC_SUCCESS);
+   AssertEquals(AddParameters(*facility, upsId, 20260701, none, &end), RCC_SUCCESS);
+   AssertEquals(AddParameters(*facility, upsId, 20260702, none, &setId), RCC_INVALID_ARGUMENT);   // already ended
+
+   AssertTrue(LoadModelParameterSets(id, &sets));
+   AssertEquals(static_cast<int>(sets.size()), 4);
+   AssertEquals(sets[0].id, first);
+   AssertEquals(sets[0].facilityId, id);
+   AssertEquals(sets[0].providerId, L"test-parameters");
+   AssertEquals(sets[0].objectId, upsId);
+   AssertEquals(sets[0].effectiveFrom, 20260411);
+   AssertEquals(sets[0].justification, L"fit");   // trimmed
+   AssertEquals(sets[0].supersededBy, static_cast<uint32_t>(0));
+   AssertTrue(sets[0].createdAt > 0);
+   AssertEquals(static_cast<int>(sets[0].values.size()), 2);
+   AssertEquals(sets[0].values[0].name, L"loss.a");   // ordered by name, values are not rounded
+   AssertTrue(sets[0].values[0].value == 5e-9);
+   AssertTrue(sets[0].values[1].value == 0.1000000000001);
+   AssertTrue(sets[3].values.empty());
+
+   StringBuffer expected;
+   AssertTrue(ParametersInForce(id, 20260410).isEmpty());
+   expected.append(upsId).append(L':').append(first).append(L' ');
+   AssertEquals(ParametersInForce(id, 20260411), expected);
+   expected.append(L"0:").append(site).append(L' ');
+   AssertEquals(ParametersInForce(id, 20260531), expected);
+   expected.clear();
+   expected.append(upsId).append(L':').append(second).append(L" 0:").append(site).append(L' ');
+   AssertEquals(ParametersInForce(id, 20260630), expected);
+   expected.clear();
+   expected.append(L"0:").append(site).append(L' ');
+   AssertEquals(ParametersInForce(id, 20260701), expected);
+
+   // Correction: provider and object stay the same, superseded set is kept with its values
+   StringBuffer errorText;
+   AssertEquals(SupersedeModelParameterSet(*facility, 0, 20260601, domainValues, L"x", nullptr, &corrected, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeModelParameterSet(*otherFacility, second, 20260601, domainValues, L"x", nullptr, &corrected, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeModelParameterSet(*facility, second, 20260411, domainValues, L"x", nullptr, &corrected, &errorText), RCC_INVALID_ARGUMENT);   // day of the first set
+   AssertEquals(SupersedeModelParameterSet(*facility, second, 20260601, siteValues, L"x", nullptr, &corrected, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(SupersedeModelParameterSet(*facility, second, 20260615, domainValues, L"typo", nullptr, &corrected, &errorText), RCC_SUCCESS);
+   AssertEquals(SupersedeModelParameterSet(*facility, second, 20260616, domainValues, L"typo", nullptr, &setId, &errorText), RCC_INVALID_ARGUMENT);   // already superseded
+   AssertTrue(LoadModelParameterSets(id, &sets));
+   AssertEquals(static_cast<int>(sets.size()), 5);
+   AssertEquals(sets[1].supersededBy, corrected);
+   AssertEquals(static_cast<int>(sets[1].values.size()), 2);
+   AssertEquals(sets[4].objectId, upsId);
+   AssertEquals(sets[4].providerId, L"test-parameters");
+   expected.clear();
+   expected.append(upsId).append(L':').append(first).append(L" 0:").append(site).append(L' ');
+   AssertEquals(ParametersInForce(id, 20260614), expected);
+
+   // Sets of other facility and other provider are separate
+   AssertTrue(LoadModelParameterSets(otherFacility->getId(), &sets));
+   AssertTrue(sets.empty());
+   AssertEquals(AddParameters(*otherFacility, otherPdu->getId(), 20260411, domainValues, &other), RCC_SUCCESS);
+   AssertTrue(LoadModelParameterSets(otherFacility->getId(), &sets));
+   AssertTrue(GetModelParameterSetsInForce(sets, L"kpidirect", 20260601).empty());
+
+   EndTest();
+
+   StartTest(L"KPI model parameters - provider input");
+
+   // Parameters of the first UPS set are in force from 2026-04-11, last day computed by this cycle
+   time_t now = START_20260410 + 2 * 86400 + 5400;
+   RunKpiEngineCycle(now);
+   const ComputationInput& input = provider->lastInput;
+   AssertTrue(input.dayStart == START_20260410 + 86400);
+   AssertEquals(static_cast<int>(input.modelParameters.size()), 1);
+   AssertEquals(input.modelParameters[0].objectId, upsId);
+   AssertEquals(static_cast<int>(input.modelParameters[0].values.size()), 2);
+   AssertEquals(input.modelParameters[0].values[0].name, L"loss.a");
+   AssertTrue(input.modelParameters[0].values[0].value == 5e-9);
+   AssertRecord(id, 20260411, EnergyComponent::EIT, 5e-9, SampleQuality::ESTIMATED, KpiDayState::PROVISIONAL);
+
+   // Day before that has diagnostics with names of missing inputs
+   AssertRecord(id, 20260410, EnergyComponent::EIT, 0, SampleQuality::MISSING, KpiDayState::PROVISIONAL);
+   std::vector<ComputationDiagnostic> diagnostics;
+   AssertTrue(ReadKpiDailyDiagnostics(id, 20260410, &diagnostics));
+   AssertEquals(static_cast<int>(diagnostics.size()), 2);
+   AssertTrue(diagnostics[0].code == ComputationDiagnosticCode::MODEL_PARAMETER_MISSING);
+   AssertEquals(diagnostics[0].inputName, L"loss.a");
+   AssertTrue(std::isnan(diagnostics[0].detail));
+   AssertTrue(diagnostics[1].code == ComputationDiagnosticCode::CONTEXT_INPUT_MISSING);
+   AssertEquals(diagnostics[1].inputName, L"power.out");
+   AssertEquals(WaitForEvents(id, EVENT_KPI_COMPONENT_MISSING, L"No value of component EIT for day 20260406: model parameter loss.a is not declared for the day%", 1), 1);
+
+   // Unchanged parameters: no computation. Correction of the set in force: only the day it covers is computed again
+   int callCount = provider->callCount;
+   RunKpiEngineCycle(now);
+   AssertEquals(provider->callCount, callCount);
+   AssertEquals(SupersedeModelParameterSet(*facility, first, 20260411, { { L"loss.a", 7 }, { L"loss.b", 0 } }, L"new fit", nullptr, &setId, &errorText), RCC_SUCCESS);
+   RunKpiEngineCycle(now);
+   AssertEquals(provider->callCount, callCount + 1);
+   AssertRecord(id, 20260411, EnergyComponent::EIT, 7, SampleQuality::ESTIMATED, KpiDayState::PROVISIONAL);
+
+   // Set of an object that left the facility is not used
+   NetObj::unlinkObjects(facility.get(), ups.get());
+   RunKpiEngineCycle(now);
+   AssertEquals(provider->callCount, callCount + 2);
+   AssertRecord(id, 20260411, EnergyComponent::EIT, 0, SampleQuality::MISSING, KpiDayState::PROVISIONAL);
+   AssertTrue(NetObj::linkObjects(facility, ups));
+
+   // Days are not computed when parameters cannot be read
+   RenameTable(L"kpi_model_parameter_values", L"kpi_model_parameter_values_x");
+   callCount = provider->callCount;
+   RunKpiEngineCycle(now);
+   AssertEquals(provider->callCount, callCount);
+   RenameTable(L"kpi_model_parameter_values_x", L"kpi_model_parameter_values");
+   RunKpiEngineCycle(now);
+   AssertRecord(id, 20260411, EnergyComponent::EIT, 7, SampleQuality::ESTIMATED, KpiDayState::PROVISIONAL);
+
+   EndTest();
+
+   StartTest(L"KPI model parameters - gap map");
+
+   time_t from = START_20260410 + 86400;
+   json_t *map = BuildGapMap(*facility, from, from + 86400, 0);
+   AssertNotNull(map);
+   json_t *parameters = json_object_get(map, "modelParameters");
+   AssertEquals(static_cast<int>(json_array_size(parameters)), 3);
+   json_t *parameter = json_array_get(parameters, 0);
+   AssertEquals(json_string_value(json_object_get(parameter, "name")), "site.base");
+   AssertEquals(json_string_value(json_object_get(parameter, "scope")), "FACILITY");
+   AssertTrue(json_is_true(json_object_get(parameter, "missing")));
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(parameter, "values"))), 0);
+   parameter = json_array_get(parameters, 2);
+   AssertEquals(json_string_value(json_object_get(parameter, "name")), "loss.a");
+   AssertTrue(json_is_false(json_object_get(parameter, "missing")));
+   json_t *value = json_array_get(json_object_get(parameter, "values"), 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(value, "objectId"))), upsId);
+   AssertEquals(json_string_value(json_object_get(value, "objectName")), "kpi-parameter-ups");
+   AssertTrue(json_real_value(json_object_get(value, "value")) == 7);
+
+   // Declared context slot is listed without bindings, other context slots are not
+   bool slotFound = false;
+   size_t i;
+   json_t *slot;
+   json_array_foreach(json_object_get(map, "slots"), i, slot)
+   {
+      const char *tag = json_string_value(json_object_get(slot, "tag"));
+      AssertTrue(strcmp(tag, "power.feed") != 0);
+      bool required = !strcmp(tag, "power.out");
+      AssertTrue(json_is_true(json_object_get(slot, "requiredByProvider")) == required);
+      if (required)
+      {
+         slotFound = true;
+         AssertEquals(static_cast<int>(json_integer_value(json_object_get(slot, "primaryBindings"))), 0);
+      }
+   }
+   AssertTrue(slotFound);
+   json_decref(map);
+
+   // Provider that declares nothing
+   map = BuildGapMap(*otherFacility, from, from + 86400, 0);
+   AssertNotNull(map);
+   AssertEquals(static_cast<int>(json_array_size(json_object_get(map, "modelParameters"))), 0);
+   json_decref(map);
+
+   EndTest();
+}
+
+/**
  * Test KPI engine
  */
 void TestKpiEngine()
@@ -1136,6 +1427,7 @@ void TestKpiEngine()
 
    TestMeteringOutageEvents();
    TestContextSeries();
+   TestModelParameters();
 }
 
 /**

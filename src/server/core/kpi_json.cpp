@@ -228,6 +228,7 @@ json_t *ComputationDiagnosticToJson(const ComputationDiagnostic& d)
    json_object_set_new(json, "from", json_time_string(d.from));
    json_object_set_new(json, "to", json_time_string(d.to));
    json_object_set_new(json, "detail", std::isnan(d.detail) ? json_null() : json_real(d.detail));
+   json_object_set_new(json, "inputName", (d.inputName[0] != 0) ? json_string_w(d.inputName) : json_null());
    return json;
 }
 
@@ -285,6 +286,35 @@ json_t *ProxyDeclarationToJson(const ProxyDeclarationRecord& r)
    json_object_set_new(json, "dailyQuantity", json_real(r.dailyQuantity));
    json_object_set_new(json, "validFrom", KpiDayToJson(r.validFrom));
    json_object_set_new(json, "validTo", KpiDayToJson(r.validTo));
+   json_object_set_new(json, "justification", json_string_w(r.justification));
+   json_object_set_new(json, "createdBy", json_integer(r.createdBy));
+   json_object_set_new(json, "createdAt", json_time_string(r.createdAt));
+   json_object_set_new(json, "supersededBy", (r.supersededBy != 0) ? json_integer(r.supersededBy) : json_null());
+   return json;
+}
+
+/**
+ * Create JSON document from set of model parameters. Object is null for set of the facility as a whole.
+ */
+json_t *ModelParameterSetToJson(const ModelParameterSetRecord& r)
+{
+   json_t *json = json_object();
+   json_object_set_new(json, "id", json_integer(r.id));
+   json_object_set_new(json, "providerId", json_string_w(r.providerId));
+   if (r.objectId != 0)
+   {
+      SetObjectReference(json, "objectId", "objectName", r.objectId, 0);
+   }
+   else
+   {
+      json_object_set_new(json, "objectId", json_null());
+      json_object_set_new(json, "objectName", json_null());
+   }
+   json_object_set_new(json, "effectiveFrom", KpiDayToJson(r.effectiveFrom));
+   json_t *values = json_object();
+   for(const ModelParameterValue& v : r.values)
+      SetNamedElement(values, v.name, json_real(v.value));
+   json_object_set_new(json, "values", values);
    json_object_set_new(json, "justification", json_string_w(r.justification));
    json_object_set_new(json, "createdBy", json_integer(r.createdBy));
    json_object_set_new(json, "createdAt", json_time_string(r.createdAt));

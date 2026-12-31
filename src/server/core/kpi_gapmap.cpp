@@ -406,14 +406,60 @@ static json_t *DataPointsToJson(const RegulatoryDefinitionSet *set, const Bindin
 }
 
 /**
- * Build gap map of facility for the window [from, to) (UNIX time; end of window in the future is cut at current time):
- * state of the engine and daily records of each day with their diagnostics; reportable data points of the
- * definition set; for each first-class slot the stored profile record, the effective profile entry, summing level, valid bindings
- * with sample presence, rejected bindings with reasons, and proxy declarations in force; achieved IT energy
- * measurement basis; energy attribute ledger entries covering days of the window in operation with their qualification; state of annual
- * snapshot of each reporting year the window touches; facility declarations missing on the last day of the window.
- * Bindings on objects that given user cannot read are reduced to IDs: names, sample presence and warnings are null
- * (user 0 sees everything). Returns nullptr if window is empty or data cannot be read from database.
+ * Describe model parameters declared by given computation provider: sets of values in force on given facility-local day and
+ * whether at least one of them has the parameter. Returns nullptr on database failure.
+ */
+static json_t *ModelParametersToJson(const Facility& facility, const ComputationProvider& provider, int32_t day, uint32_t userId)
+{
+   std::vector<ModelParameterSetRecord> sets;
+   if (!GetModelParameterInputs(facility, provider, &sets))
+      return nullptr;
+
+   std::vector<const ModelParameterSetRecord*> setsInForce = GetModelParameterSetsInForce(sets, provider.id(), day);
+   json_t *array = json_array();
+   for(const ModelParameterDefinition& p : provider.modelParameters())
+   {
+      json_t *values = json_array();
+      for(const ModelParameterSetRecord *r : setsInForce)
+      {
+         for(const ModelParameterValue& v : r->values)
+         {
+            if (wcscmp(v.name, p.name))
+               continue;
+            json_t *json = json_object();
+            json_object_set_new(json, "setId", json_integer(r->id));
+            json_object_set_new(json, "objectId", (r->objectId != 0) ? json_integer(r->objectId) : json_null());
+            bool accessible = (r->objectId != 0) && IsKpiObjectAccessible(r->objectId, userId);
+            json_object_set_new(json, "objectName", accessible ? json_string_w(GetObjectName(r->objectId, L"")) : json_null());
+            json_object_set_new(json, "effectiveFrom", KpiDayToJson(r->effectiveFrom));
+            json_object_set_new(json, "value", json_real(v.value));
+            json_array_append_new(values, json);
+         }
+      }
+
+      json_t *json = json_object();
+      json_object_set_new(json, "name", json_string_w(p.name));
+      json_object_set_new(json, "unit", (*p.unit != 0) ? json_string_w(p.unit) : json_null());
+      json_object_set_new(json, "description", json_string_w(p.description));
+      json_object_set_new(json, "scope", json_string((p.scope == ModelParameterScope::POWER_DOMAIN) ? "POWER_DOMAIN" : "FACILITY"));
+      json_object_set_new(json, "missing", json_boolean(json_array_size(values) == 0));
+      json_object_set_new(json, "values", values);
+      json_array_append_new(array, json);
+   }
+   return array;
+}
+
+/**
+ * Build gap map of facility for the window [from, to) (UNIX time; end of window in the future is cut at current
+ * time): state of the engine and daily records of each day with their diagnostics; reportable data points of the
+ * definition set; for each first-class slot the stored profile record, the effective profile entry, summing level,
+ * valid bindings with sample presence, rejected bindings with reasons, and proxy declarations in force; context
+ * slots and model parameters declared by computation provider of the facility; achieved IT energy measurement
+ * basis; energy attribute ledger entries covering days of the window in operation with their qualification; state
+ * of annual snapshot of each reporting year the window touches; facility declarations missing on the last day of
+ * the window. Bindings on objects that given user cannot read are reduced to IDs: names, sample presence and
+ * warnings are null (user 0 sees everything). Returns nullptr if window is empty or data cannot be read from
+ * database.
  */
 json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t userId)
 {
@@ -479,6 +525,26 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
    json_object_set_new(root, "engine", KpiEngineStatusToJson(engineStatus));
    json_object_set_new(root, "days", dayRecords);
 
+   // Additional inputs declared by selected computation provider
+   shared_ptr<ComputationProvider> provider = FindComputationProvider(facility.getProviderId());
+   std::vector<const wchar_t*> requiredSlots;
+   json_t *modelParameters;
+   if (provider != nullptr)
+   {
+      requiredSlots = provider->contextSlots();
+      modelParameters = ModelParametersToJson(facility, *provider, lastDay, userId);
+      if (modelParameters == nullptr)
+      {
+         json_decref(root);
+         return nullptr;
+      }
+   }
+   else
+   {
+      modelParameters = json_array();
+   }
+   json_object_set_new(root, "modelParameters", modelParameters);
+
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
 
    json_t *slots = json_array();
@@ -498,8 +564,10 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
          json_array_append_new(rejected, RejectedBindingToJson(r, userId));
       }
 
-      // Context, retired, and deferred slots are shown only when something is tagged with them
-      bool inUse = (json_array_size(rejected) > 0);
+      // Retired and deferred slots are shown only when something is tagged with them, context slots also when they
+      // are declared by the provider
+      bool required = std::any_of(requiredSlots.begin(), requiredSlots.end(), [&slot] (const wchar_t *tag) { return !wcscmp(tag, slot.tag); });
+      bool inUse = required || (json_array_size(rejected) > 0);
       for(const ResolvedBinding& b : bindings.bindings)
          if (!wcscmp(b.slotTag, slot.tag))
             inUse = true;
@@ -515,6 +583,7 @@ json_t *BuildGapMap(const Facility& facility, time_t from, time_t to, uint32_t u
       json_object_set_new(slotJson, "retired", json_boolean(slot.tier == SlotTier::RETIRED));
       json_object_set_new(slotJson, "deferred", json_boolean(slot.tier == SlotTier::DEFERRED));
       json_object_set_new(slotJson, "context", json_boolean(slot.tier == SlotTier::CONTEXT));
+      json_object_set_new(slotJson, "requiredByProvider", json_boolean(required));
 
       // Stored profile record
       const MeteringProfileRecord *record = FindMeteringProfileRecord(profile, slot.tag);

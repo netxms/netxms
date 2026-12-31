@@ -174,6 +174,7 @@ struct FacilityContext
    std::vector<ResolvedBinding> bindings;        // valid bindings of slots that feed a component
    std::vector<ContextSeries> contextSeries;     // valid bindings of context slots declared by the provider, without samples
    std::vector<MeteringProfileEntry> profile;    // effective profile entries of slots that feed a component
+   std::vector<ModelParameterSetRecord> modelParameters;    // usable sets of model parameters declared by the provider
    shared_ptr<DCItem> mirrors[ENERGY_COMPONENT_COUNT];
 };
 
@@ -279,7 +280,7 @@ static void GetContextSeries(const ComputationProvider& provider, const BindingS
 
 /**
  * Prepare computation context for given facility: provider, time zone, clip day, resolved bindings,
- * effective profile and mirrored DCIs. Returns reason for which days of the facility cannot be computed.
+ * effective profile, model parameters and mirrored DCIs. Returns reason for which days of the facility cannot be computed.
  */
 static KpiSkipReason PrepareContext(const Facility& facility, time_t now, bool logWarnings, FacilityContext *context)
 {
@@ -295,6 +296,12 @@ static KpiSkipReason PrepareContext(const Facility& facility, time_t now, bool l
    {
       if (logWarnings)
          nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u] skipped: bindings cannot be resolved", facility.getName(), facility.getId());
+      return KpiSkipReason::DATABASE_FAILURE;
+   }
+   if (!GetModelParameterInputs(facility, *context->provider, &context->modelParameters))
+   {
+      if (logWarnings)
+         nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u] skipped: model parameters cannot be read", facility.getName(), facility.getId());
       return KpiSkipReason::DATABASE_FAILURE;
    }
    for(const ResolvedBinding& b : bindings.bindings)
@@ -369,6 +376,14 @@ static bool AssembleInput(const FacilityContext& context, const KpiDayPlan& plan
    for(ContextSeries& series : input->contextSeries)
       if (!ReadSeriesSamples(context, plan, series.binding, &series.samples))
          return false;
+
+   for(const ModelParameterSetRecord *r : GetModelParameterSetsInForce(context.modelParameters, context.provider->id(), plan.day))
+   {
+      input->modelParameters.emplace_back();
+      ModelParameterSet& set = input->modelParameters.back();
+      set.objectId = r->objectId;
+      set.values = r->values;
+   }
 
    return GetProxyDeclarationsInForce(facilityId, plan.day, &input->proxies);
 }
@@ -815,11 +830,17 @@ static void PostComponentMissingEvent(const FacilityContext& context, const Faci
             if (!std::isnan(diagnostic->detail))
                text.append(L" (").append(static_cast<int32_t>(diagnostic->detail)).append(L" bound)");
             break;
+         case ComputationDiagnosticCode::CONTEXT_INPUT_MISSING:
+            text.append(L"computation provider has no usable data from slot ").append(diagnostic->inputName);
+            break;
          case ComputationDiagnosticCode::DEDUCTION_WITHOUT_MEASUREMENT:
             text.append(L"deduction is declared for a slot without meters");
             break;
          case ComputationDiagnosticCode::INPUT_REFUSED:
             text.append(L"meter data is not usable");
+            break;
+         case ComputationDiagnosticCode::MODEL_PARAMETER_MISSING:
+            text.append(L"model parameter ").append(diagnostic->inputName).append(L" is not declared for the day");
             break;
          case ComputationDiagnosticCode::NEGATIVE_RESULT:
             text.append(L"declared deductions exceed measured value");

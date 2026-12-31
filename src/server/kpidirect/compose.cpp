@@ -58,6 +58,8 @@ const wchar_t *DiagnosticCodeName(ComputationDiagnosticCode code)
       case ComputationDiagnosticCode::DEDUCTION_WITHOUT_MEASUREMENT: return L"DEDUCTION_WITHOUT_MEASUREMENT";
       case ComputationDiagnosticCode::PROXY_IGNORED_STATE: return L"PROXY_IGNORED_STATE";
       case ComputationDiagnosticCode::PROXY_USED: return L"PROXY_USED";
+      case ComputationDiagnosticCode::CONTEXT_INPUT_MISSING: return L"CONTEXT_INPUT_MISSING";
+      case ComputationDiagnosticCode::MODEL_PARAMETER_MISSING: return L"MODEL_PARAMETER_MISSING";
    }
    return L"UNKNOWN";
 }

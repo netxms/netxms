@@ -324,6 +324,10 @@ INSERT INTO kpi_facility_declarations (facility_id,decl_key,effective_from,decl_
 INSERT INTO kpi_proxy_declarations (id,facility_id,slot_tag,kind,daily_quantity,valid_from,valid_to,justification,created_by,created_at,superseded_by) VALUES (999249,999249,'eed.eit','0',1,20260101,0,'x',1,1700000000,0);
 INSERT INTO kpi_ledger_entries (id,facility_id,kind,energy_type,quantity,period_from,period_to,asset_commissioned,production_from,production_to,same_zone,external_ref,justification,created_by,created_at,superseded_by) VALUES (999250,999250,'0','0',1,20260101,20261231,0,0,0,'0',NULL,'x',1,1700000000,0);
 INSERT INTO kpi_annual_snapshots (id,facility_id,reporting_year,version,supersedes,set_id,set_version,frozen_at,frozen_by,reason,content) VALUES (999251,999251,2026,1,0,'EED-2026','1',1700000000,0,NULL,'{}');
+/* model parameter set of facility that does not exist (values of the set are valid), and value without a set */
+INSERT INTO kpi_model_parameter_sets (id,facility_id,provider_id,object_id,effective_from,justification,created_by,created_at,superseded_by) VALUES (999252,999253,'x',0,20260101,'x',1,1700000000,0);
+INSERT INTO kpi_model_parameter_values (set_id,param_name,param_value) VALUES (999252,'a',1);
+INSERT INTO kpi_model_parameter_values (set_id,param_name,param_value) VALUES (999254,'a',1);
 /* Retention policy references to non-existing policies, reset to the built-in policy 1 */
 UPDATE items SET retention_policy_id=999310 WHERE item_id=990010;
 UPDATE dc_tables SET retention_policy_id=999311 WHERE item_id=990011;

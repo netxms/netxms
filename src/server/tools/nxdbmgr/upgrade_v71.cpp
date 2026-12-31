@@ -24,6 +24,15 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.61 to 72.0
+ */
+static bool H_UpgradeFromV61()
+{
+   CHK_EXEC(SetMajorSchemaVersion(72, 0));
+   return true;
+}
+
+/**
  * Upgrade from 71.60 to 71.61
  */
 static bool H_UpgradeFromV60()
@@ -1789,6 +1798,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 61, 72, 0,  H_UpgradeFromV61 },
    { 60, 71, 61, H_UpgradeFromV60 },
    { 59, 71, 60, H_UpgradeFromV59 },
    { 58, 71, 59, H_UpgradeFromV58 },
@@ -1862,7 +1872,7 @@ bool MajorSchemaUpgrade_V71()
    if (!DBGetSchemaVersion(g_dbHandle, &major, &minor))
       return false;
 
-   while ((major == 71) && (minor < DB_SCHEMA_VERSION_V71_MINOR))
+   while (major == 71)
    {
       // Find upgrade procedure
       int i;

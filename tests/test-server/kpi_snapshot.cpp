@@ -244,6 +244,14 @@ void TestKpiSnapshots()
    AssertEquals(SupersedeProxyDeclaration(*facility, proxyId, 6, 20241201, 20241231, L"corrected estimate", nullptr, &newProxyId), RCC_SUCCESS);
    AssertEquals(AddProxyDeclaration(*facility, L"eed.eit", ProxyKind::ADD, 5, 20230101, 20231231, L"old", nullptr, &otherProxyId), RCC_SUCCESS);
 
+   // Set of model parameters superseded after days were settled, one from before the year, and one effective after it
+   const std::vector<ModelParameterValue> values = { { L"base_load", 1.5 } };
+   uint32_t oldSetId = 0, setId = 0, newSetId = 0, lateSetId = 0;
+   AssertEquals(AddModelParameterSet(*facility, L"test-declaring", 0, 20230101, values, L"old fit", nullptr, &oldSetId), RCC_SUCCESS);
+   AssertEquals(AddModelParameterSet(*facility, L"test-declaring", 0, 20241231, values, L"fit", nullptr, &setId), RCC_SUCCESS);
+   AssertEquals(SupersedeModelParameterSet(*facility, setId, 20241231, { { L"base_load", 2.5 } }, L"corrected fit", nullptr, &newSetId), RCC_SUCCESS);
+   AssertEquals(AddModelParameterSet(*facility, L"test-declaring", 0, 20250101, values, L"late fit", nullptr, &lateSetId), RCC_SUCCESS);
+
    AssertTrue(SettleKpiDay(facilityId, 20241215));
    AssertTrue(GetKpiSnapshotStatus(*facility, 2024, &status));
    AssertTrue(status.state == KpiSnapshotState::NONE);
@@ -285,7 +293,7 @@ void TestKpiSnapshots()
    AssertEquals(info.version, 1);
    json_t *json = json_loads(content1, 0, nullptr);
    AssertNotNull(json);
-   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "format"))), 3);
+   AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "format"))), 4);
    AssertEquals(static_cast<int>(json_integer_value(json_object_get(json, "reportingYear"))), 2024);
    json_t *facilityJson = json_object_get(json, "facility");
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(facilityJson, "id"))), facilityId);
@@ -358,6 +366,18 @@ void TestKpiSnapshots()
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "id"))), newProxyId);
    AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(proxy, "supersededBy"))), static_cast<uint32_t>(0));
    AssertTrue(json_real_value(json_object_get(proxy, "dailyQuantity")) == 6);
+   json_t *parameterSets = json_object_get(json, "modelParameterSets");
+   AssertEquals(static_cast<int>(json_array_size(parameterSets)), 3);
+   json_t *parameterSet = json_array_get(parameterSets, 0);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(parameterSet, "id"))), oldSetId);
+   AssertTrue(json_is_null(json_object_get(parameterSet, "objectId")));
+   parameterSet = json_array_get(parameterSets, 1);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(parameterSet, "id"))), setId);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(parameterSet, "supersededBy"))), newSetId);
+   AssertEquals(json_string_value(json_object_get(parameterSet, "providerId")), "test-declaring");
+   AssertTrue(json_real_value(json_object_get(json_object_get(parameterSet, "values"), "base_load")) == 1.5);
+   parameterSet = json_array_get(parameterSets, 2);
+   AssertEquals(static_cast<uint32_t>(json_integer_value(json_object_get(parameterSet, "id"))), newSetId);
    AssertEquals(static_cast<int64_t>(json_object_get_time(json, "profileAsOf")), static_cast<int64_t>(info.frozenAt));
    AssertEquals(static_cast<int>(json_array_size(json_object_get(json, "declarations"))), 2);
 

@@ -123,6 +123,8 @@ Start from `get-kpi-gap-map`; use `find-kpi-meter-candidates` with `binding` `NO
 | Fewer primary bindings than expected | Find the missing meter; change `expectedBindings` only when the user confirms the real number of meters |
 | Day missing: coverage, gap not bridged | Collection gaps; the day stays missing until data exists |
 | Day missing: counter decrease | Meter was reset or replaced; that day stays missing, later days compute normally |
+| `CONTEXT_INPUT_MISSING`, or slot with `requiredByProvider` and no bindings | Computation provider needs data of the context slot named in `inputName`. Bind a DCI to it |
+| `MODEL_PARAMETER_MISSING`, or entry of `modelParameters` with `missing` | Computation provider needs model parameters that are not declared for the day. Tell the user; this skill cannot set them |
 | Data point `E_DC` not satisfied although total energy is metered | `eed.reuse_upgrade` is still `ABSENT` |
 
 After a fix, days inside the settlement lag are recomputed automatically at the next hourly cycle. Settled days need `recompute-kpi-days`.

@@ -965,11 +965,13 @@ static void ShowDiagnostics(ServerConsole *console, const wchar_t *args)
    ConsoleWrite(console, L"Code                           Component  DCI        From                 To                   Detail\n");
    for(const ComputationDiagnostic& d : diagnostics)
    {
-      wchar_t dci[16] = L"-", detail[32] = L"-";
+      wchar_t dci[16] = L"-", detail[MAX_MODEL_PARAMETER_NAME] = L"-";
       if (d.dciId != 0)
          nx_swprintf(dci, 16, L"%u", d.dciId);
       if (!std::isnan(d.detail))
          FormatNumber(d.detail, detail);
+      else if (d.inputName[0] != 0)
+         wcslcpy(detail, d.inputName, MAX_MODEL_PARAMETER_NAME);
       ConsolePrintf(console, L"%-30s %-10s %-10s %-20s %-20s %s\n", ComputationDiagnosticCodeName(d.code),
          (d.component >= 0) ? EnergyComponentName(static_cast<EnergyComponent>(d.component)) : L"-", dci,
          (d.from != 0) ? FormatTimestamp(d.from).cstr() : L"-", (d.to != 0) ? FormatTimestamp(d.to).cstr() : L"-", detail);

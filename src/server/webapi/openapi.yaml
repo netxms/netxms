@@ -25144,6 +25144,12 @@ components:
         detail:
           type: number
           nullable: true
+        inputName:
+          type: string
+          nullable: true
+          description: >-
+            Tag of the context slot (code CONTEXT_INPUT_MISSING) or name of the model parameter (code
+            MODEL_PARAMETER_MISSING) the computation provider has no data for
     KpiEitBasis:
       type: object
       properties:
@@ -25519,7 +25525,11 @@ components:
                 type: boolean
                 description: >-
                   Slot feeds no component and is supplied to computation providers that declare it. It has no effective
-                  profile entry and is listed only when some DCI is tagged with it.
+                  profile entry and is listed only when some DCI is tagged with it or when computation provider of the
+                  facility declares it.
+              requiredByProvider:
+                type: boolean
+                description: Context slot is declared by computation provider of the facility
               profile:
                 $ref: '#/components/schemas/KpiMeteringProfileRecord'
               effective:
@@ -25700,6 +25710,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/KpiSnapshotStatus'
+        modelParameters:
+          type: array
+          description: >-
+            Model parameters declared by computation provider of the facility, with values in force on the last day of
+            the window. Empty if the provider declares none or is not registered.
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              unit:
+                type: string
+                nullable: true
+              description:
+                type: string
+              scope:
+                type: string
+                enum: [FACILITY, POWER_DOMAIN]
+              missing:
+                type: boolean
+                description: Parameter has no value in force for any object
+              values:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    setId:
+                      type: integer
+                    objectId:
+                      type: integer
+                      nullable: true
+                      description: Power domain the value belongs to, null for the facility as a whole
+                    objectName:
+                      type: string
+                      nullable: true
+                    effectiveFrom:
+                      type: string
+                      format: date
+                    value:
+                      type: number
         missingDeclarations:
           type: array
           description: >-

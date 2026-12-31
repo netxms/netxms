@@ -1,0 +1,110 @@
+/*
+** nxdbmgr - NetXMS database manager
+** Copyright (C) 2026 Raden Solutions
+**
+** This program is free software; you can redistribute it and/or modify
+** it under the terms of the GNU General Public License as published by
+** the Free Software Foundation; either version 2 of the License, or
+** (at your option) any later version.
+**
+** This program is distributed in the hope that it will be useful,
+** but WITHOUT ANY WARRANTY; without even the implied warranty of
+** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+** GNU General Public License for more details.
+**
+** You should have received a copy of the GNU General Public License
+** along with this program; if not, write to the Free Software
+** Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+**
+** File: upgrade_v72.cpp
+**
+**/
+
+#include "nxdbmgr.h"
+
+/**
+ * Upgrade from 72.0 to 72.1
+ */
+static bool H_UpgradeFromV0()
+{
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_model_parameter_sets ("
+      L"   id integer not null,"
+      L"   facility_id integer not null,"
+      L"   provider_id varchar(63) not null,"
+      L"   object_id integer not null,"
+      L"   effective_from integer not null,"
+      L"   justification varchar(1023) not null,"
+      L"   created_by integer not null,"
+      L"   created_at $SQL:INT64 not null,"
+      L"   superseded_by integer not null,"
+      L"   PRIMARY KEY(id))"));
+
+   CHK_EXEC(CreateTable(
+      L"CREATE TABLE kpi_model_parameter_values ("
+      L"   set_id integer not null,"
+      L"   param_name varchar(63) not null,"
+      L"   param_value $SQL:DOUBLE not null,"
+      L"   PRIMARY KEY(set_id,param_name))"));
+
+   CHK_EXEC(SQLQuery(L"ALTER TABLE kpi_daily_diagnostics ADD input_name varchar(63)"));
+
+   // Slot is not part of metering profile anymore
+   CHK_EXEC(SQLQuery(L"DELETE FROM kpi_metering_profiles WHERE slot_tag='power.feed'"));
+
+   CHK_EXEC(SetMinorSchemaVersion(1));
+   return true;
+}
+
+/**
+ * Upgrade map
+ */
+static struct
+{
+   int version;
+   int nextMajor;
+   int nextMinor;
+   bool (*upgradeProc)();
+} s_dbUpgradeMap[] = {
+   { 0,  72, 1,  H_UpgradeFromV0  },
+   { 0,  0,  0,  nullptr }
+};
+
+/**
+ * Upgrade database to new version
+ */
+bool MajorSchemaUpgrade_V72()
+{
+   int32_t major, minor;
+   if (!DBGetSchemaVersion(g_dbHandle, &major, &minor))
+      return false;
+
+   while ((major == 72) && (minor < DB_SCHEMA_VERSION_V72_MINOR))
+   {
+      // Find upgrade procedure
+      int i;
+      for (i = 0; s_dbUpgradeMap[i].upgradeProc != nullptr; i++)
+         if (s_dbUpgradeMap[i].version == minor)
+            break;
+      if (s_dbUpgradeMap[i].upgradeProc == nullptr)
+      {
+         WriteToTerminalEx(L"Unable to find upgrade procedure for version 72.%d\n", minor);
+         return false;
+      }
+      WriteToTerminalEx(L"Upgrading from version 72.%d to %d.%d\n", minor, s_dbUpgradeMap[i].nextMajor, s_dbUpgradeMap[i].nextMinor);
+      DBBegin(g_dbHandle);
+      if (s_dbUpgradeMap[i].upgradeProc())
+      {
+         DBCommit(g_dbHandle);
+         if (!DBGetSchemaVersion(g_dbHandle, &major, &minor))
+            return false;
+      }
+      else
+      {
+         WriteToTerminal(L"Rolling back last stage due to upgrade errors...\n");
+         DBRollback(g_dbHandle);
+         return false;
+      }
+   }
+   return true;
+}

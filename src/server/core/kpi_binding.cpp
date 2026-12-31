@@ -210,7 +210,7 @@ BindingReason ClassifySeries(const SlotDefinition& slot, const wchar_t *unit, in
 /**
  * Collect IDs of given object and all objects below it. Object hierarchy is a DAG, so each object is expanded once.
  */
-static void CollectSubtree(const NetObj& root, HashSet<uint32_t> *subtree)
+void CollectKpiSubtree(const NetObj& root, HashSet<uint32_t> *subtree)
 {
    subtree->put(root.getId());
    std::vector<shared_ptr<NetObj>> queue;
@@ -501,7 +501,7 @@ bool ResolveFacilityBindings(const Facility& facility, BindingSet *result)
    }
 
    HashSet<uint32_t> subtree;
-   CollectSubtree(facility, &subtree);
+   CollectKpiSubtree(facility, &subtree);
 
    std::vector<Candidate> valid;
    unique_ptr<SharedObjectArray<NetObj>> targets = g_idxObjectById.getObjects([] (NetObj *object) { return object->isDataCollectionTarget(); });
@@ -899,7 +899,7 @@ uint32_t GetKpiMeterCandidatesDocument(const Facility& facility, json_t *request
    }
 
    HashSet<uint32_t> subtree, scopeSubtree;
-   CollectSubtree(facility, &subtree);
+   CollectKpiSubtree(facility, &subtree);
    const HashSet<uint32_t> *scope = &subtree;
    uint32_t scopeObjectId = json_object_get_uint32(request, "scope", 0);
    if (scopeObjectId != 0)
@@ -910,7 +910,7 @@ uint32_t GetKpiMeterCandidatesDocument(const Facility& facility, json_t *request
          SetKpiErrorText(errorText, L"Scope object is not within the facility");
          return RCC_INVALID_ARGUMENT;
       }
-      CollectSubtree(*scopeObject, &scopeSubtree);
+      CollectKpiSubtree(*scopeObject, &scopeSubtree);
       scope = &scopeSubtree;
    }
 
@@ -1291,7 +1291,7 @@ uint32_t BindKpiMetersFromJson(const Facility& facility, json_t *request, const 
    bool validateOnly = json_object_get_boolean(request, "validateOnly", false);
 
    HashSet<uint32_t> subtree;
-   CollectSubtree(facility, &subtree);
+   CollectKpiSubtree(facility, &subtree);
 
    bool changed = false;
    json_t *results = json_array();

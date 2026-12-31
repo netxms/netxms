@@ -117,6 +117,7 @@ void TestKpiDailyRecords()
    d.component = static_cast<int16_t>(EnergyComponent::HU);
    d.dciId = 0;
    d.code = ComputationDiagnosticCode::SLOT_ABSENT;
+   wcscpy(d.inputName, L"eed.reuse");
    d.from = 0;
    d.to = 0;
    d.detail = NAN;
@@ -174,6 +175,8 @@ void TestKpiDailyRecords()
    AssertEquals(static_cast<int>(storedDiagnostics[1].component), static_cast<int>(EnergyComponent::HU));
    AssertTrue(storedDiagnostics[1].code == ComputationDiagnosticCode::SLOT_ABSENT);
    AssertTrue(std::isnan(storedDiagnostics[1].detail));
+   AssertEquals(storedDiagnostics[0].inputName, L"");
+   AssertEquals(storedDiagnostics[1].inputName, L"eed.reuse");
    AssertTrue(ReadKpiDailyDiagnostics(id, 20260302, &storedDiagnostics));
    AssertTrue(storedDiagnostics.empty());
 
