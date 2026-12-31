@@ -1742,6 +1742,7 @@ void DCItem::processNewError(DataCollectionError error, Timestamp timestamp)
                   .param(_T("thresholdDefinition"), t->getTextualDefinition())
                   .param(_T("instanceValue"), m_instanceDiscoveryData)
                   .param(_T("instanceName"), m_instanceName)
+                  .param(_T("thresholdId"), thresholdId)
                   .post([sharedThis, thresholdId] (Event *e) { static_cast<DCItem&>(*sharedThis).markLastThresholdEvent(thresholdId, e->getSeverity(), e->getMessage()); });
 
                // Schedule repeat event if interval is configured
@@ -1777,6 +1778,7 @@ void DCItem::processNewError(DataCollectionError error, Timestamp timestamp)
                   .param(_T("thresholdDefinition"), t->getTextualDefinition())
                   .param(_T("instanceValue"), m_instanceDiscoveryData)
                   .param(_T("instanceName"), m_instanceName)
+                  .param(_T("thresholdId"), thresholdId)
                   .post([sharedThis, thresholdId] (Event *e) { static_cast<DCItem&>(*sharedThis).markLastThresholdEvent(thresholdId, SEVERITY_NORMAL, nullptr); });
             }
             NotifyClientsOnThresholdChange(m_ownerId, m_id, thresholdId, nullptr, result);
@@ -1842,7 +1844,8 @@ void DCItem::generateEventsAfterMaintenance()
          shared_ptr<DCObject> sharedThis(shared_from_this());
          if (t->isReached())
          {
-            EventBuilder(t->getEventCode(), ownerId)
+            EventBuilder builder(t->getEventCode(), ownerId);
+            builder
                .dci(m_id)
                .param(_T("dciName"), m_name)
                .param(_T("dciDescription"), m_description)
@@ -1858,7 +1861,9 @@ void DCItem::generateEventsAfterMaintenance()
                .param(_T("thresholdDefinition"), t->getTextualDefinition())
                .param(_T("instanceValue"), m_instanceDiscoveryData)
                .param(_T("instanceName"), m_instanceName)
-               .post([sharedThis, thresholdId] (Event *e) { static_cast<DCItem&>(*sharedThis).markLastThresholdEvent(thresholdId, e->getSeverity(), e->getMessage()); });
+               .param(_T("thresholdId"), thresholdId);
+            addAnomalyEventParameters(&builder, *t);
+            builder.post([sharedThis, thresholdId] (Event *e) { static_cast<DCItem&>(*sharedThis).markLastThresholdEvent(thresholdId, e->getSeverity(), e->getMessage()); });
          }
          else
          {
@@ -1877,6 +1882,7 @@ void DCItem::generateEventsAfterMaintenance()
                .param(_T("thresholdDefinition"), t->getTextualDefinition())
                .param(_T("instanceValue"), m_instanceDiscoveryData)
                .param(_T("instanceName"), m_instanceName)
+               .param(_T("thresholdId"), thresholdId)
                .post([sharedThis, thresholdId] (Event *e) { static_cast<DCItem&>(*sharedThis).markLastThresholdEvent(thresholdId, SEVERITY_NORMAL, nullptr); });
          }
       }
