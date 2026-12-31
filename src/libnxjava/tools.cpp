@@ -147,14 +147,14 @@ jstring LIBNXJAVA_EXPORTABLE JavaStringFromCStringSysLocale(JNIEnv *env, const c
 {
    if (str == nullptr)
       return nullptr;
-   jsize len = (jsize)strlen(str);
 #if UNICODE_UCS4
    WCHAR *wtmp = WideStringFromMBStringSysLocale(str);
-   jchar *tmp = (jchar *)UCS2StringFromUCS4String(wtmp);
+   UCS2CHAR *tmp = UCS2StringFromUCS4String(wtmp);
+   MemFree(wtmp);
 #else
-   jchar *tmp = (jchar *)WideStringFromMBStringSysLocale(str);
+   UCS2CHAR *tmp = WideStringFromMBStringSysLocale(str);
 #endif
-   jstring js = env->NewString(tmp, len);
+   jstring js = env->NewString(reinterpret_cast<jchar*>(tmp), static_cast<jsize>(ucs2_strlen(tmp)));
    MemFree(tmp);
    return js;
 }
