@@ -76,12 +76,12 @@ static int GetAttributeRecordCount(uint32_t dciId)
 }
 
 /**
- * Execute SQL query that should succeed
+ * Rename database table
  */
-static void ExecuteQuery(const wchar_t *query)
+static void RenameTable(const wchar_t *oldName, const wchar_t *newName)
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   bool success = DBQuery(hdb, query);
+   bool success = DBRenameTable(hdb, oldName, newName);
    DBConnectionPoolReleaseConnection(hdb);
    AssertTrue(success);
 }
@@ -245,11 +245,11 @@ void TestSampleAttributes()
    AssertFalse(lastValue.isEmpty());
 
    // Without attribute table every direct write of a sample fails
-   ExecuteQuery(L"ALTER TABLE dci_sample_attributes RENAME TO dci_sample_attributes_hidden");
+   RenameTable(L"dci_sample_attributes", L"dci_sample_attributes_hidden");
    bool newAccepted = failItem->processNewValue(t2, 200.0, estimated);
    bool replacementAccepted = failItem->processNewValue(t1, 300.0, estimated);
    bool missingAccepted = failItem->processNewValue(t2, 0, missing);
-   ExecuteQuery(L"ALTER TABLE dci_sample_attributes_hidden RENAME TO dci_sample_attributes");
+   RenameTable(L"dci_sample_attributes_hidden", L"dci_sample_attributes");
 
    AssertFalse(newAccepted);
    AssertFalse(replacementAccepted);
