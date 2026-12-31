@@ -9,6 +9,7 @@
 #include <xml_to_json.h>
 #include <testtools.h>
 #include <netxms-version.h>
+#include "hpe.h"
 
 NETXMS_EXECUTABLE_HEADER(test-libnxsrv)
 
@@ -1979,6 +1980,65 @@ static void TestDriverVlans()
 }
 
 /**
+ * Test VLAN retrieval by Aruba CX driver (IEEE8021-Q-BRIDGE-MIB)
+ */
+static void TestArubaCXDriverVlans()
+{
+   StartTest(_T("ArubaCXDriver - getVlans from IEEE8021-Q-BRIDGE-MIB"));
+   MockSnmpTransport transport;
+   // ieee8021QBridgeVlanStaticName (indexed by component ID + VLAN ID)
+   transport.setString(_T(".1.3.111.2.802.1.1.4.1.4.3.1.3.1.1"), _T("DEFAULT_VLAN_1"));
+   transport.setString(_T(".1.3.111.2.802.1.1.4.1.4.3.1.3.1.100"), _T("mgmt"));
+   transport.setString(_T(".1.3.111.2.802.1.1.4.1.4.3.1.3.1.200"), _T("unused"));
+   transport.setString(_T(".1.3.111.2.802.1.1.4.1.4.3.1.3.2.100"), _T("mgmt"));   // same VLAN in another component
+   // ieee8021QBridgeVlanStaticEgressPorts
+   static const BYTE egress1[18] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0x01 };
+   transport.setBytes(_T(".1.3.111.2.802.1.1.4.1.4.3.1.4.1.1"), egress1, sizeof(egress1));
+   static const BYTE egress100[1] = { 0x20 };
+   transport.setBytes(_T(".1.3.111.2.802.1.1.4.1.4.3.1.4.1.100"), egress100, 1);
+   static const BYTE egress200[1] = { 0 };
+   transport.setBytes(_T(".1.3.111.2.802.1.1.4.1.4.3.1.4.1.200"), egress200, 1);
+
+   ArubaCXDriver driver;
+   SnmpDeviceContext context(&transport);
+   auto node = make_shared<TestObject>(502, _T("node"));
+
+   VlanList *vlans = driver.getVlans(&context, node.get(), nullptr);
+   AssertNotNull(vlans);
+   AssertEquals(vlans->size(), 3);
+
+   VlanInfo *vlan = vlans->findById(1);
+   AssertNotNull(vlan);
+   AssertEquals(vlan->getName(), _T("DEFAULT_VLAN_1"));
+   AssertEquals(vlan->getPortReferenceMode(), VLAN_PRM_IFINDEX);
+   AssertEquals(vlan->getNumPorts(), 3);
+   AssertEquals(vlan->getPort(0)->portId, 129u);
+   AssertEquals(vlan->getPort(1)->portId, 130u);
+   AssertEquals(vlan->getPort(2)->portId, 144u);
+
+   vlan = vlans->findById(100);
+   AssertNotNull(vlan);
+   AssertEquals(vlan->getName(), _T("mgmt"));
+   AssertEquals(vlan->getNumPorts(), 1);
+   AssertEquals(vlan->getPort(0)->portId, 3u);
+
+   vlan = vlans->findById(200);
+   AssertNotNull(vlan);
+   AssertEquals(vlan->getNumPorts(), 0);
+   delete vlans;
+   EndTest();
+
+   StartTest(_T("ArubaCXDriver - getVlans prefers Q-BRIDGE-MIB"));
+   transport.setString(_T(".1.3.6.1.2.1.17.7.1.4.3.1.1.5"), _T("standard"));
+   vlans = driver.getVlans(&context, node.get(), nullptr);
+   AssertNotNull(vlans);
+   AssertEquals(vlans->size(), 1);
+   AssertNotNull(vlans->findById(5));
+   delete vlans;
+   EndTest();
+}
+
+/**
  * Test default NetworkDeviceDriver ARP cache retrieval
  */
 static void TestDriverArpCache()
@@ -2713,6 +2773,7 @@ int main(int argc, char *argv[])
    TestDriverLinkAggregation();
    TestDriverInterfaceState();
    TestDriverVlans();
+   TestArubaCXDriverVlans();
    TestDriverArpCache();
    TestDriverDefaults();
    TestDriverFirmware();

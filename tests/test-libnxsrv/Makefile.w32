@@ -3,9 +3,14 @@
 # Part of NetXMS project
 #
 
+# aoscx.cpp is compiled into the test binary rather than linked from the built
+# driver module. It is located through vpath so its object lands in this test's
+# own object directory instead of the driver's.
+vpath %.cpp $(TOPDIR)/src/server/drivers/hpe
+
 TOOL = test-libnxsrv
-SOURCES = test-libnxsrv.cpp apinfo.cpp bundle.cpp ed25519.cpp firmware.cpp
-TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include
-TOOL_LIBS = -lnxsrv -lnxsnmp -lnxsl -lnxdb -lnxagent -lnetxms -lnxjansson
+SOURCES = test-libnxsrv.cpp apinfo.cpp bundle.cpp ed25519.cpp firmware.cpp aoscx.cpp
+TOOL_CPPFLAGS = -I$(TOPDIR)/src/server/include -I$(TOPDIR)/tests/include -I$(TOPDIR)/src/server/drivers/hpe
+TOOL_LIBS = -lnxsrv -lnxsnmp -lnxsl -lnxdb -lnxagent -lnetxms -lnxjansson $(PCRE_LIBS)
 
 include $(TOPDIR)/build/tool-common.mk

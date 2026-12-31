@@ -150,6 +150,69 @@ InterfaceList *ArubaCXDriver::getInterfaces(DeviceContext *context, NObject *nod
 }
 
 /**
+ * Get list of VLANs on given node. AOS-CX does not implement VLAN tables from Q-BRIDGE-MIB, and provides
+ * the same information in ieee8021QBridgeVlanStaticTable from IEEE8021-Q-BRIDGE-MIB. Table is indexed by
+ * component ID and VLAN ID. Port numbers in port lists are interface indexes.
+ *
+ * @param context device context
+ * @param node Node
+ * @param driverData driver data
+ * @return VLAN list or NULL
+ */
+VlanList *ArubaCXDriver::getVlans(DeviceContext *context, NObject *node, DriverData *driverData)
+{
+   VlanList *vlanList = NetworkDeviceDriver::getVlans(context, node, driverData);
+   if ((vlanList == nullptr) || (vlanList->size() > 0))
+      return vlanList;
+
+   nxlog_debug_tag(DEBUG_TAG_AOSCX, 5, L"ArubaCXDriver::getVlans(%s [%u]): no VLANs in Q-BRIDGE-MIB, reading IEEE8021-Q-BRIDGE-MIB", node->getName(), node->getId());
+   SNMP_Transport *snmp = context->getSNMPTransport();
+
+   // ieee8021QBridgeVlanStaticName
+   uint32_t rc = SnmpWalk(snmp, { 1, 3, 111, 2, 802, 1, 1, 4, 1, 4, 3, 1, 3 },
+      [vlanList] (SNMP_Variable *var) -> uint32_t
+      {
+         uint32_t vlanId = var->getName().getLastElement();
+         if (vlanList->findById(vlanId) == nullptr)   // Same VLAN can be present in more than one component
+         {
+            wchar_t name[256];
+            vlanList->add(new VlanInfo(vlanId, VLAN_PRM_IFINDEX, var->getValueAsString(name, 256)));
+         }
+         return SNMP_ERR_SUCCESS;
+      });
+
+   // ieee8021QBridgeVlanStaticEgressPorts
+   if (rc == SNMP_ERR_SUCCESS)
+   {
+      rc = SnmpWalk(snmp, { 1, 3, 111, 2, 802, 1, 1, 4, 1, 4, 3, 1, 4 },
+         [vlanList] (SNMP_Variable *var) -> uint32_t
+         {
+            VlanInfo *vlan = vlanList->findById(var->getName().getLastElement());
+            if (vlan == nullptr)
+               return SNMP_ERR_SUCCESS;
+
+            // Most significant bit of the first octet represents port 1
+            BYTE ports[4096];
+            size_t size = var->getRawValue(ports, sizeof(ports));
+            for(size_t i = 0; i < size * 8; i++)
+            {
+               if (ports[i / 8] & (0x80 >> (i % 8)))
+                  vlan->add(static_cast<uint32_t>(i + 1), false);
+            }
+            return SNMP_ERR_SUCCESS;
+         });
+   }
+
+   if (rc != SNMP_ERR_SUCCESS)
+   {
+      nxlog_debug_tag(DEBUG_TAG_AOSCX, 5, L"ArubaCXDriver::getVlans(%s [%u]): cannot read ieee8021QBridgeVlanStaticTable (%s)", node->getName(), node->getId(), SnmpGetErrorText(rc));
+      delete vlanList;
+      return nullptr;
+   }
+   return vlanList;
+}
+
+/**
  * Get SSH driver hints for interactive CLI sessions
  */
 void ArubaCXDriver::getSSHDriverHints(SSHDriverHints *hints) const
