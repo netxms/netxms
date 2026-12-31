@@ -1485,7 +1485,7 @@ void LIBNXDB_EXPORTABLE DBBind(DB_STATEMENT hStmt, int pos, int sqlType, int cTy
                IntegerToString(*static_cast<const uint64_t*>(buffer), text);
 					break;
 				case DB_CTYPE_DOUBLE:
-					_sntprintf(text, 64, _T("%f"), *static_cast<const double*>(buffer));
+					_sntprintf(text, 64, _T("%.17g"), *static_cast<const double*>(buffer));
 					break;
 			}
 			nxlog_debug_tag(DEBUG_TAG_QUERY, 9, _T("{%p} bind at pos %d: \"%s\""), hStmt, pos, text);

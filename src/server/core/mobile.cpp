@@ -122,6 +122,10 @@ bool MobileDevice::saveToDatabase(DB_HANDLE hdb)
       {
          lockProperties();
 
+         // Speed is stored as text; 9 significant digits are enough for single precision number
+         wchar_t speed[21];
+         nx_swprintf(speed, 21, L"%.9g", m_speed);
+
          DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, m_deviceId, DB_BIND_STATIC);
          DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, m_vendor, DB_BIND_STATIC);
          DBBind(hStmt, 3, DB_SQLTYPE_VARCHAR, m_model, DB_BIND_STATIC);
@@ -131,7 +135,7 @@ bool MobileDevice::saveToDatabase(DB_HANDLE hdb)
          DBBind(hStmt, 7, DB_SQLTYPE_VARCHAR, m_userId, DB_BIND_STATIC);
          DBBind(hStmt, 8, DB_SQLTYPE_INTEGER, m_batteryLevel);
          DBBind(hStmt, 9, DB_SQLTYPE_VARCHAR, m_commProtocol, DB_BIND_STATIC);
-         DBBind(hStmt, 10, DB_SQLTYPE_DOUBLE, m_speed);
+         DBBind(hStmt, 10, DB_SQLTYPE_VARCHAR, speed, DB_BIND_STATIC);
          DBBind(hStmt, 11, DB_SQLTYPE_INTEGER, m_direction);
          DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, m_altitude);
          DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, m_id);

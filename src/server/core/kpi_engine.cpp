@@ -459,7 +459,8 @@ static void CheckSubsets(const Facility& facility, const KpiDayPlan& plan, const
 }
 
 /**
- * Compare numbers as they read back from database (stored with six decimal places by some database drivers)
+ * Compare numbers as they read back from database (records written by older versions to
+ * PostgreSQL have six decimal places, and some databases return numbers with 15 significant digits)
  */
 static inline bool IsSameNumber(double n1, double n2)
 {
