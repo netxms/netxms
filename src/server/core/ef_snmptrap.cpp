@@ -134,7 +134,8 @@ bool SnmpTrapEventForwarderDriver::forward(const Event& event, const TCHAR *reci
       return false;
    }
 
-   SNMP_PDU pdu(m_useInformRequest ? SNMP_INFORM_REQUEST : SNMP_TRAP, m_version, m_trapId, static_cast<uint32_t>(time(nullptr) - m_startTime), InterlockedIncrement(&s_requestId));
+   uint32_t uptime = static_cast<uint32_t>(time(nullptr) - m_startTime) * 100;   // TimeTicks are hundredths of a second
+   SNMP_PDU pdu(m_useInformRequest ? SNMP_INFORM_REQUEST : SNMP_TRAP, m_version, m_trapId, uptime, InterlockedIncrement(&s_requestId));
 
    // Use configured codepage for encoding text fields; if not set, fall back to server default SNMP codepage
    const char *codepage = (m_codepage[0] != 0) ? m_codepage : ((g_snmpCodepage[0] != 0) ? g_snmpCodepage : nullptr);
