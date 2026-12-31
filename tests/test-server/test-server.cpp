@@ -89,6 +89,7 @@ void TestRecommission();
 void TestFileDeliveryPolicy();
 void TestRetentionPolicies();
 void TestSampleAttributes();
+void TestSnmpTrapForwarderUptime();
 void TestSnmpTrapReceiver();
 void TestSshKeys();
 void TestBusinessServiceCheckFailureReason();
@@ -754,6 +755,7 @@ int main(int argc, char *argv[])
    TestKpiCatalog();
    TestKpiConsoleAttribution();
    TestKpiConfigurationRequests();
+   TestSnmpTrapForwarderUptime();
    TestSnmpTrapReceiver();
    TestSshKeys();
    TestThresholdDisable();

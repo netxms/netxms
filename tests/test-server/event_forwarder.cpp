@@ -18,7 +18,7 @@
 **
 ** File: event_forwarder.cpp
 **
-** Tests for reporting of forward event action failures
+** Tests for reporting of forward event action failures and for SNMP trap forwarder driver
 **
 **/
 
@@ -26,6 +26,7 @@
 #include <nms_util.h>
 #include <nms_core.h>
 #include <efdrv.h>
+#include <nxsnmp.h>
 #include <testtools.h>
 
 #define FORWARDER_NAME  L"EF Test Forwarder"
@@ -188,6 +189,80 @@ void TestForwardEventAction()
       ThreadSleepMs(100);
    AssertFalse(IsEventForwarderExists(FORWARDER_NAME));
    AssertEquals(DeleteAction(actionId), RCC_SUCCESS);
+   node->deleteObject();
+
+   EndTest();
+}
+
+/**
+ * Forward event to SNMP trap forwarder and return value of sysUpTime.0 from received trap
+ */
+static uint32_t ForwardAndGetUptime(const Event& event, const shared_ptr<Node>& node, SNMP_UDPTransport *receiver)
+{
+   AssertTrue(ForwardEventToForwarder(FORWARDER_NAME, event, L"", node));
+
+   SNMP_PDU *pdu = nullptr;
+   AssertTrue(receiver->readMessage(&pdu, 10000) > 0);
+   AssertNotNull(pdu);
+   AssertEquals(pdu->getCommand(), SNMP_TRAP);
+   SNMP_Variable *v = pdu->getVariable(0);
+   AssertTrue(v->getName().equals({ 1, 3, 6, 1, 2, 1, 1, 3, 0 }));
+   AssertEquals(v->getType(), static_cast<uint32_t>(ASN_TIMETICKS));
+   uint32_t uptime = v->getValueAsUInt();
+   delete pdu;
+   return uptime;
+}
+
+/**
+ * Test that SNMP trap forwarder reports uptime in TimeTicks (hundredths of a second)
+ */
+void TestSnmpTrapForwarderUptime()
+{
+   StartTest(L"SNMP trap event forwarder - sysUpTime units");
+
+   SOCKET s = CreateSocket(AF_INET, SOCK_DGRAM, 0);
+   AssertTrue(s != INVALID_SOCKET);
+   struct sockaddr_in addr;
+   memset(&addr, 0, sizeof(addr));
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   AssertEquals(bind(s, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)), 0);
+   socklen_t addrLen = sizeof(addr);
+   AssertEquals(getsockname(s, reinterpret_cast<struct sockaddr*>(&addr), &addrLen), 0);
+   SNMP_UDPTransport receiver(s);   // Closes socket on destruction
+
+   NewNodeData data((InetAddress()));
+   shared_ptr<Node> node = make_shared<Node>(&data, 0);
+   node->setName(L"EF Test Trap Node");
+   node->unpublish();   // Keep poll manager away from this node
+   NetObjInsert(node, true, false);
+
+   ObjectQueue<Event> queue(16, Ownership::False);
+   AssertTrue(EventBuilder(EVENT_NODE_UP, *node).post(&queue));
+   Event *event = queue.get();
+   AssertNotNull(event);
+   event->expandMessageText();   // Done by event processor in normal event flow
+
+   json_t *config = json_object();
+   json_object_set_new(config, "hostname", json_string("127.0.0.1"));
+   json_object_set_new(config, "port", json_integer(ntohs(addr.sin_port)));
+   json_object_set_new(config, "version", json_string("2c"));
+   CreateEventForwarder(FORWARDER_NAME, L"", L"snmptrap", config);
+
+   // Uptime has one second resolution, so allow one second of rounding error on each side
+   int64_t startTime = GetMonotonicClockTime();
+   uint32_t uptime1 = ForwardAndGetUptime(*event, node, &receiver);
+   ThreadSleepMs(3000);
+   uint32_t uptime2 = ForwardAndGetUptime(*event, node, &receiver);
+   uint32_t elapsed = static_cast<uint32_t>((GetMonotonicClockTime() - startTime) / 10);
+   AssertTrue(uptime2 - uptime1 >= 200);
+   AssertTrue(uptime2 - uptime1 <= elapsed + 100);
+
+   delete event;
+   AssertTrue(DeleteEventForwarder(FORWARDER_NAME));
+   for(int i = 0; (i < 100) && IsEventForwarderExists(FORWARDER_NAME); i++)
+      ThreadSleepMs(100);
+   AssertFalse(IsEventForwarderExists(FORWARDER_NAME));
    node->deleteObject();
 
    EndTest();
