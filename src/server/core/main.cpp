@@ -2095,6 +2095,8 @@ void NXCORE_EXPORTABLE FastShutdown(ShutdownReason reason)
    InterlockedOr64(&g_flags, AF_SHUTDOWN);     // Set shutdown flag
 	InitiateProcessShutdown();
 
+   WakeupSyncerThread();
+
    NXSL_VM::stopAll();
 
    // A cluster node that never activated holds no state worth saving (and
@@ -2107,6 +2109,10 @@ void NXCORE_EXPORTABLE FastShutdown(ShutdownReason reason)
       nxlog_close();
       return;
    }
+
+   // Syncer thread must be stopped before objects are saved below: only one save
+   // of an object can be in progress at any given time
+   ThreadJoin(s_syncerThread);
 
    StopLDAPSynchronization();   // Synchronization in progress must complete before user database is saved
 
