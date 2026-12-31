@@ -26,9 +26,11 @@
 #include <cmath>
 
 /**
- * Version of canonical serialization (leading byte of serialized input)
+ * Version of canonical serialization (leading byte of serialized input). Extended format has context series and model
+ * parameters after all elements of the base format, and is used only for input that has any of them.
  */
-#define DIGEST_FORMAT_VERSION 0x01
+#define DIGEST_FORMAT_BASE       0x01
+#define DIGEST_FORMAT_EXTENDED   0x02
 
 /**
  * Writer of canonical serialization: integers are little-endian at fixed width, floating point numbers are written
@@ -116,14 +118,115 @@ static bool CompareSamples(const AttributedSample *s1, const AttributedSample *s
 }
 
 /**
+ * Write binding
+ */
+static void WriteBinding(DigestWriter *writer, const ResolvedBinding& b)
+{
+   writer->write(b.slotTag);
+   writer->write(b.qualifier);
+   writer->write(static_cast<int16_t>(b.component));
+   writer->write(static_cast<int16_t>(b.role));
+   writer->write(static_cast<int16_t>(b.kind));
+   writer->write(b.unitFactor);
+   writer->write(b.nominalInterval);
+   writer->write(b.ratedPower);
+   writer->write(b.measurementBasis);
+   writer->write(b.dciId);
+   writer->write(b.ownerId);
+   writer->write(b.bindingObjectId);
+   writer->write(b.bindingObjectClass);
+}
+
+/**
+ * Write samples of one series
+ */
+static void WriteSamples(DigestWriter *writer, const std::vector<AttributedSample>& samples)
+{
+   std::vector<const AttributedSample*> ordered;
+   ordered.reserve(samples.size());
+   for(const AttributedSample& sample : samples)
+      ordered.push_back(&sample);
+   std::sort(ordered.begin(), ordered.end(), CompareSamples);
+
+   writer->write(static_cast<uint32_t>(ordered.size()));
+   for(const AttributedSample *sample : ordered)
+   {
+      writer->write(sample->timestamp.asMilliseconds());
+      writer->write(sample->value);
+      writer->write(static_cast<int16_t>(sample->attributes.quality));
+      writer->write(static_cast<uint8_t>(sample->attributes.bounded ? 1 : 0));
+      writer->write(sample->attributes.bounded ? sample->attributes.lower : 0.0);
+      writer->write(sample->attributes.bounded ? sample->attributes.upper : 0.0);
+      writer->write(sample->attributes.completeness);
+      writer->write(sample->attributes.methodId);
+   }
+}
+
+/**
+ * Write context series
+ */
+static void WriteContextSeries(DigestWriter *writer, const std::vector<ContextSeries>& series)
+{
+   std::vector<const ContextSeries*> ordered;
+   ordered.reserve(series.size());
+   for(const ContextSeries& s : series)
+      ordered.push_back(&s);
+   std::sort(ordered.begin(), ordered.end(),
+      [] (const ContextSeries *s1, const ContextSeries *s2) { return s1->binding.dciId < s2->binding.dciId; });
+
+   writer->write(static_cast<uint32_t>(ordered.size()));
+   for(const ContextSeries *s : ordered)
+   {
+      WriteBinding(writer, s->binding);
+      writer->write(s->domainType);
+      WriteSamples(writer, s->samples);
+   }
+}
+
+/**
+ * Write model parameters
+ */
+static void WriteModelParameters(DigestWriter *writer, const std::vector<ModelParameterSet>& sets)
+{
+   std::vector<const ModelParameterSet*> ordered;
+   ordered.reserve(sets.size());
+   for(const ModelParameterSet& s : sets)
+      ordered.push_back(&s);
+   std::sort(ordered.begin(), ordered.end(),
+      [] (const ModelParameterSet *s1, const ModelParameterSet *s2) { return s1->objectId < s2->objectId; });
+
+   writer->write(static_cast<uint32_t>(ordered.size()));
+   std::vector<const ModelParameterValue*> values;
+   for(const ModelParameterSet *s : ordered)
+   {
+      values.clear();
+      values.reserve(s->values.size());
+      for(const ModelParameterValue& v : s->values)
+         values.push_back(&v);
+      std::sort(values.begin(), values.end(),
+         [] (const ModelParameterValue *v1, const ModelParameterValue *v2) { return wcscmp(v1->name, v2->name) < 0; });
+
+      writer->write(s->objectId);
+      writer->write(static_cast<uint32_t>(values.size()));
+      for(const ModelParameterValue *v : values)
+      {
+         writer->write(v->name);
+         writer->write(v->value);
+      }
+   }
+}
+
+/**
  * Calculate digest of computation input: SHA-256 over canonical serialization of the input and time zone rule of the
  * facility, as lowercase hexadecimal string (buffer of 65 characters). Digest does not depend on the order of series,
- * samples, profile entries and proxies within the input. Bounds of samples that have none are not part of the digest.
+ * samples, profile entries, proxies and model parameters within the input. Bounds of samples that have none are not part
+ * of the digest. Digests are stored with daily records, so digest of given input must stay the same in all server versions.
  */
 void CalculateKpiInputDigest(const ComputationInput& input, const char *timeZoneRule, char *digest)
 {
    DigestWriter writer;
-   writer.write(static_cast<uint8_t>(DIGEST_FORMAT_VERSION));
+   bool extended = !input.contextSeries.empty() || !input.modelParameters.empty();
+   writer.write(static_cast<uint8_t>(extended ? DIGEST_FORMAT_EXTENDED : DIGEST_FORMAT_BASE));
 
    writer.write(input.facilityId);
    writer.write(static_cast<int64_t>(input.dayStart));
@@ -139,42 +242,10 @@ void CalculateKpiInputDigest(const ComputationInput& input, const char *timeZone
       [] (const ResolvedSeries *s1, const ResolvedSeries *s2) { return s1->binding.dciId < s2->binding.dciId; });
 
    writer.write(static_cast<uint32_t>(series.size()));
-   std::vector<const AttributedSample*> samples;
    for(const ResolvedSeries *s : series)
    {
-      const ResolvedBinding& b = s->binding;
-      writer.write(b.slotTag);
-      writer.write(b.qualifier);
-      writer.write(static_cast<int16_t>(b.component));
-      writer.write(static_cast<int16_t>(b.role));
-      writer.write(static_cast<int16_t>(b.kind));
-      writer.write(b.unitFactor);
-      writer.write(b.nominalInterval);
-      writer.write(b.ratedPower);
-      writer.write(b.measurementBasis);
-      writer.write(b.dciId);
-      writer.write(b.ownerId);
-      writer.write(b.bindingObjectId);
-      writer.write(b.bindingObjectClass);
-
-      samples.clear();
-      samples.reserve(s->samples.size());
-      for(const AttributedSample& sample : s->samples)
-         samples.push_back(&sample);
-      std::sort(samples.begin(), samples.end(), CompareSamples);
-
-      writer.write(static_cast<uint32_t>(samples.size()));
-      for(const AttributedSample *sample : samples)
-      {
-         writer.write(sample->timestamp.asMilliseconds());
-         writer.write(sample->value);
-         writer.write(static_cast<int16_t>(sample->attributes.quality));
-         writer.write(static_cast<uint8_t>(sample->attributes.bounded ? 1 : 0));
-         writer.write(sample->attributes.bounded ? sample->attributes.lower : 0.0);
-         writer.write(sample->attributes.bounded ? sample->attributes.upper : 0.0);
-         writer.write(sample->attributes.completeness);
-         writer.write(sample->attributes.methodId);
-      }
+      WriteBinding(&writer, s->binding);
+      WriteSamples(&writer, s->samples);
    }
 
    std::vector<const MeteringProfileEntry*> profile;
@@ -211,6 +282,12 @@ void CalculateKpiInputDigest(const ComputationInput& input, const char *timeZone
       writer.write(static_cast<int16_t>(p->component));
       writer.write(static_cast<uint8_t>(p->kind));
       writer.write(p->dailyQuantity);
+   }
+
+   if (extended)
+   {
+      WriteContextSeries(&writer, input.contextSeries);
+      WriteModelParameters(&writer, input.modelParameters);
    }
 
    writer.finish(digest);

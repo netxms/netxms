@@ -75,6 +75,7 @@ void TestKpiProxyDeclarations();
 void TestKpiGapMap();
 void TestKpiDailyRecords();
 void TestKpiEngine();
+void TestKpiProviderDeclarations();
 void TestKpiEngineShutdown();
 void TestKpiLedgerStore();
 void TestKpiSnapshots();
@@ -750,6 +751,7 @@ int main(int argc, char *argv[])
    TestKpiProxyDeclarations();
    TestKpiGapMap();
    TestKpiDailyRecords();
+   TestKpiProviderDeclarations();
    TestKpiEngine();
    TestKpiLedgerStore();
    TestKpiSnapshots();

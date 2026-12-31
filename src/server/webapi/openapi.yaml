@@ -24997,6 +24997,29 @@ components:
                 type: number
                 nullable: true
                 description: Coverage level of produced bounds; null if the provider produces no bounds.
+              contextSlots:
+                type: array
+                items:
+                  type: string
+                description: Tags of slots that feed no component and are declared by the provider as additional input.
+              modelParameters:
+                type: array
+                description: Model parameters declared by the provider.
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    unit:
+                      type: string
+                      nullable: true
+                      description: Unit of the value; null if dimensionless.
+                    description:
+                      type: string
+                    scope:
+                      type: string
+                      enum: [FACILITY, POWER_DOMAIN]
+                      description: Object described by the parameter.
         definitionSets:
           type: array
           items:

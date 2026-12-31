@@ -6,14 +6,14 @@ ledger and immutable annual snapshots.
 
 **State described:** `master` at commit `7ae4a5957a` (2026-12-25), database schema 71.57. The
 engine exists on `master` only; it is not part of any release yet. Work that is not committed
-is not described (§13 names what is in progress). Metering outage events (§6.7, schema 71.59)
-were added later.
+is not described (§13 names what is in progress). Metering outage events (§6.7, schema 71.59) and
+context series and model parameters in the provider interface (§5.1) were added later.
 
 **Tracking:** epic #3624. Object classes #3625, #3628; time zone #3626, #3648; sample attributes
 and method registry #3627; computed data origin #3629; catalog, bindings, profile, declarations,
 proxies and gap map #3835; engine cycle, records and derivation #3902; ledger and snapshots
 #4235; client, WebAPI and scripting access #4320; AI assistant skill #4334; metering outage events
-#4360.
+#4360; additional provider inputs #4375.
 
 **Related documents in the tree:**
 
@@ -625,6 +625,8 @@ struct ComputationInput
    std::vector<ResolvedSeries> series;          // binding + samples over [dayStart - margin, dayEnd + margin]
    std::vector<MeteringProfileEntry> profile;   // effective profile, slots that feed a component
    std::vector<ProxyDeclaration> proxies;       // declarations in force on this day
+   std::vector<ContextSeries> contextSeries;          // binding + power domain type + samples
+   std::vector<ModelParameterSet> modelParameters;    // object ID (0 = facility) + values by name
 };
 
 struct ComputationOutput
@@ -643,6 +645,8 @@ public:
    virtual bool isCommercial() const = 0;
    virtual double coverageLevel() const { return 0.95; }    // 0 if no bounds are produced
    virtual int32_t inputMarginSeconds() const { return 3600; }
+   virtual std::vector<const wchar_t*> contextSlots() const;                // empty by default
+   virtual std::vector<ModelParameterDefinition> modelParameters() const;   // empty by default
    virtual bool compute(const ComputationInput& input, ComputationOutput *output) = 0;
 };
 ```
@@ -659,6 +663,20 @@ Contract:
   exceptions, so a provider cannot report failure by throwing.
 - `compute()` must be deterministic: identical input and version give identical output. The
   result must not depend on the order of series, samples, profile entries or proxies.
+
+**Additional inputs** are meant for estimation methods and are opt-in; `kpidirect` declares none.
+
+- *Context series* belong to slots that feed no component (UPS load, outdoor temperature). A
+  provider lists the slot tags in `contextSlots()`. They are separate from component series, so a
+  provider cannot sum them by mistake. "Context" and not "auxiliary", because `AUXILIARY` is the
+  role of a component meter outside the summing level (§4.6).
+- *Model parameters* are numbers. A provider declares name, unit, description and scope (facility
+  or power domain) of each in `modelParameters()`. A set holds the values of one object that are in
+  force on the day, all from one record. The provider gets all sets and decides itself how facility
+  values apply to a domain without its own set. The name identifies the meaning: a parameter with
+  another meaning or unit needs another name.
+
+The engine does not fill either of them yet (§13).
 
 Diagnostics (`ComputationDiagnostic`: component or −1, DCI ID, code, affected interval, detail)
 use stable codes: 1–12 are series level (`DUPLICATE_TIMESTAMP`, `TOO_FEW_SAMPLES`,
@@ -679,7 +697,11 @@ shared_ptr<ComputationProvider> FindComputationProvider(const wchar_t *id, uint3
 
 A module calls `RegisterComputationProvider()` from its initialization. It records the method in
 `kpi_methods` (engine `"kpi"`, tier from `isCommercial()`, coverage level from `coverageLevel()`)
-and stores the provider under its ID; a second registration under the same ID is rejected.
+and stores the provider under its ID; a second registration under the same ID is rejected. So is a
+provider with invalid declarations: a context slot that is unknown, retired or feeds a component, a
+parameter name that is empty, longer than 63 characters or has characters other than ASCII letters,
+digits, `_`, `-` and `.`, or anything declared twice. Declarations are part of the provider entry in
+the KPI catalog (`contextSlots`, `modelParameters`).
 
 A facility selects its provider by ID. An empty ID disables the engine for the facility. A
 provider that is not registered makes the facility skipped (`PROVIDER_NOT_REGISTERED`); there is
@@ -800,6 +822,10 @@ cycle is still running. For each facility:
    so the digest does not depend on input order. It covers all binding fields, all samples with
    their attributes, all profile fields and all proxies. A change of binding, unit, summing
    level, profile state, proxy, time zone or any sample therefore changes the digest.
+   The first byte is the format: `0x01`, or `0x02` for input with context series or model
+   parameters, which follow the elements of format `0x01`. Input without them keeps format `0x01`,
+   so digests stored earlier stay valid. Digests of both formats are pinned by a unit test
+   (`test-libnxcore`): they must not change between server versions.
 3. If the stored records of the day have the same digest and method registry ID, the day is up
    to date: the provider is not called, and the day is settled if its settlement point is
    reached.
@@ -1463,6 +1489,8 @@ client against a running server).
 - **Estimation provider.** Only the provider interface exists in this tree. Quality classes
   `ESTIMATED` and `INTERPOLATED`, bounds, and coverage levels are carried everywhere but no
   shipped provider produces them.
+- **Context series and model parameters** (#4375): providers can declare them and the digest covers
+  them, but the engine does not read context slots, and there is no storage for parameters.
 - **Coverage topology**: `kpi_coverage_edges` is not used, and bindings carry no feed lineage.
 - **Slots of cardinality `SINGLE`**: the catalog has none.
 - **Per-facility choice of definition set**, and freezing a snapshot under a non-default set.

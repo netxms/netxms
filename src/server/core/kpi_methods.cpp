@@ -120,13 +120,62 @@ uint32_t NXCORE_EXPORTABLE RegisterComputationMethod(const MethodDescriptor& met
 }
 
 /**
+ * Check if given name can be used as name of model parameter
+ */
+static bool IsValidModelParameterName(const wchar_t *name)
+{
+   size_t length = wcslen(name);
+   return (length > 0) && (length < MAX_MODEL_PARAMETER_NAME) &&
+      (wcsspn(name, L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.") == length);
+}
+
+/**
+ * Check additional inputs declared by computation provider: context slots must be known slots that feed no component,
+ * model parameters must have valid names, and nothing can be declared twice.
+ */
+static bool ValidateProviderInputs(const ComputationProvider& provider)
+{
+   std::vector<const wchar_t*> slots = provider.contextSlots();
+   for(size_t i = 0; i < slots.size(); i++)
+   {
+      const SlotDefinition *slot = FindSlotDefinition(slots[i]);
+      bool valid = (slot != nullptr) && (slot->tier != SlotTier::RETIRED) && (slot->component < 0);
+      for(size_t j = 0; (j < i) && valid; j++)
+         valid = (wcscmp(slots[i], slots[j]) != 0);
+      if (!valid)
+      {
+         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, L"Computation provider %s cannot be registered (invalid or duplicate context slot \"%s\")", provider.id(), slots[i]);
+         return false;
+      }
+   }
+
+   std::vector<ModelParameterDefinition> parameters = provider.modelParameters();
+   for(size_t i = 0; i < parameters.size(); i++)
+   {
+      bool valid = IsValidModelParameterName(parameters[i].name);
+      for(size_t j = 0; (j < i) && valid; j++)
+         valid = (wcscmp(parameters[i].name, parameters[j].name) != 0);
+      if (!valid)
+      {
+         nxlog_write_tag(NXLOG_ERROR, DEBUG_TAG, L"Computation provider %s cannot be registered (invalid or duplicate model parameter \"%s\")", provider.id(), parameters[i].name);
+         return false;
+      }
+   }
+   return true;
+}
+
+/**
  * Register computation provider. Registers provider's method in method registry and makes provider available
- * for selection by Facility.provider_id. Second registration under same ID is rejected.
+ * for selection by Facility.provider_id. Second registration under same ID and registration of provider with invalid
+ * declaration of additional inputs are rejected.
  *
  * @return true on success
  */
 bool NXCORE_EXPORTABLE RegisterComputationProvider(const shared_ptr<ComputationProvider>& provider)
 {
+   if (!ValidateProviderInputs(*provider))
+      return false;
+
    MethodDescriptor method;
    method.methodId = provider->id();
    method.version = provider->version();
@@ -171,6 +220,24 @@ shared_ptr<ComputationProvider> NXCORE_EXPORTABLE FindComputationProvider(const 
 }
 
 /**
+ * Create JSON array describing model parameters declared by given computation provider
+ */
+static json_t *ModelParametersToJson(const ComputationProvider& provider)
+{
+   json_t *array = json_array();
+   for(const ModelParameterDefinition& p : provider.modelParameters())
+   {
+      json_t *json = json_object();
+      json_object_set_new(json, "name", json_string_w(p.name));
+      json_object_set_new(json, "unit", (*p.unit != 0) ? json_string_w(p.unit) : json_null());
+      json_object_set_new(json, "description", json_string_w(p.description));
+      json_object_set_new(json, "scope", json_string((p.scope == ModelParameterScope::POWER_DOMAIN) ? "POWER_DOMAIN" : "FACILITY"));
+      json_array_append_new(array, json);
+   }
+   return array;
+}
+
+/**
  * Create JSON array describing registered computation providers, ordered by ID
  */
 json_t *ComputationProvidersToJson()
@@ -188,6 +255,11 @@ json_t *ComputationProvidersToJson()
       json_object_set_new(json, "displayName", json_string_w(p->displayName()));
       json_object_set_new(json, "commercial", json_boolean(p->isCommercial()));
       json_object_set_new(json, "coverageLevel", (p->coverageLevel() > 0) ? json_real(p->coverageLevel()) : json_null());
+      json_t *contextSlots = json_array();
+      for(const wchar_t *tag : p->contextSlots())
+         json_array_append_new(contextSlots, json_string_w(tag));
+      json_object_set_new(json, "contextSlots", contextSlots);
+      json_object_set_new(json, "modelParameters", ModelParametersToJson(*p));
       json_array_append_new(array, json);
    }
    return array;

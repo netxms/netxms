@@ -140,6 +140,9 @@ void TestKpiInputDigest()
    AssertTrue(reference.find_first_not_of("0123456789abcdef") == std::string::npos);
    AssertTrue(reference == DigestOf([] (ComputationInput *input) { }));
 
+   // Digests are stored with daily records, so digest of input without context series and model parameters must never change
+   AssertEquals(reference.c_str(), "ac9af37847dcd58494039b5c2e404ad5c032032c81f6f7903257a3877ff95e30");
+
    AssertTrue(reference == DigestOf([] (ComputationInput *input) {
       std::reverse(input->series.begin(), input->series.end());
       for(ResolvedSeries& s : input->series)
@@ -222,6 +225,100 @@ void TestKpiInputDigest()
       digests.push_back(digest);
    }
    AssertTrue(std::find(digests.begin(), digests.end(), DigestOf([] (ComputationInput *input) { }, "UTC0")) == digests.end());
+
+   EndTest();
+}
+
+/**
+ * Add context series and model parameters to input for digest test
+ */
+static void AddProviderInputs(ComputationInput *input)
+{
+   for(uint32_t i = 0; i < 2; i++)
+   {
+      ResolvedSeries s = MakeSeries(21 + i, L"power.feed", static_cast<EnergyComponent>(-1));
+      ContextSeries c;
+      c.binding = s.binding;
+      c.domainType = 2;
+      c.samples = s.samples;
+      input->contextSeries.push_back(c);
+   }
+
+   static const uint32_t objects[] = { 0, 200 };
+   for(uint32_t objectId : objects)
+   {
+      ModelParameterSet set;
+      set.objectId = objectId;
+      static const wchar_t *names[] = { L"loss.constant", L"loss.linear", L"loss.quadratic" };
+      for(int i = 0; i < 3; i++)
+      {
+         ModelParameterValue v;
+         wcscpy(v.name, names[i]);
+         v.value = 3.2e-7 * (i + 1);
+         set.values.push_back(v);
+      }
+      input->modelParameters.push_back(set);
+   }
+}
+
+/**
+ * Calculate digest of input with context series and model parameters changed by given function
+ */
+static std::string ExtendedDigestOf(const std::function<void (ComputationInput*)>& change)
+{
+   return DigestOf([&change] (ComputationInput *input) { AddProviderInputs(input); change(input); });
+}
+
+/**
+ * Test digest of computation input with context series and model parameters
+ */
+void TestKpiExtendedInputDigest()
+{
+   StartTest(_T("KPI input digest - context series and model parameters"));
+
+   std::string reference = ExtendedDigestOf([] (ComputationInput *input) { });
+   AssertEquals(reference.c_str(), "a871a8f6e1d29b0b0d1d8d0f1da1a2e769704b7544bcc151d7589e1405023f18");
+
+   AssertTrue(reference == ExtendedDigestOf([] (ComputationInput *input) {
+      std::reverse(input->contextSeries.begin(), input->contextSeries.end());
+      for(ContextSeries& s : input->contextSeries)
+         std::reverse(s.samples.begin(), s.samples.end());
+      std::reverse(input->modelParameters.begin(), input->modelParameters.end());
+      for(ModelParameterSet& s : input->modelParameters)
+         std::reverse(s.values.begin(), s.values.end());
+   }));
+
+   static const std::function<void (ComputationInput*)> changes[] =
+   {
+      [] (ComputationInput *input) { },
+      [] (ComputationInput *input) { input->contextSeries.clear(); },
+      [] (ComputationInput *input) { input->modelParameters.clear(); },
+      [] (ComputationInput *input) { input->contextSeries.clear(); input->modelParameters.clear(); },
+      [] (ComputationInput *input) { input->contextSeries.pop_back(); },
+      [] (ComputationInput *input) { input->contextSeries[1].binding.slotTag[0] = L'x'; },
+      [] (ComputationInput *input) { input->contextSeries[1].binding.unitFactor = 1; },
+      [] (ComputationInput *input) { input->contextSeries[1].binding.bindingObjectId++; },
+      [] (ComputationInput *input) { input->contextSeries[1].domainType = -1; },
+      [] (ComputationInput *input) { input->contextSeries[1].samples.pop_back(); },
+      [] (ComputationInput *input) { input->contextSeries[1].samples[1].value += 0.001; },
+      [] (ComputationInput *input) { input->modelParameters.pop_back(); },
+      [] (ComputationInput *input) { input->modelParameters[1].objectId++; },
+      [] (ComputationInput *input) { input->modelParameters[1].values.clear(); },
+      [] (ComputationInput *input) { input->modelParameters[1].values.pop_back(); },
+      [] (ComputationInput *input) { input->modelParameters[1].values[1].name[0] = L'x'; },
+      [] (ComputationInput *input) { input->modelParameters[1].values[1].value += 1e-12; },
+      [] (ComputationInput *input) { input->modelParameters[0].values.pop_back(); }
+   };
+   std::vector<std::string> digests;
+   for(const std::function<void (ComputationInput*)>& change : changes)
+   {
+      std::string digest = ExtendedDigestOf(change);
+      AssertTrue(std::find(digests.begin(), digests.end(), digest) == digests.end());
+      digests.push_back(digest);
+   }
+
+   // Input without additional elements has digest of the base format
+   AssertTrue(digests[3] == DigestOf([] (ComputationInput *input) { }));
 
    EndTest();
 }

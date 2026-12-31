@@ -42,6 +42,7 @@ void TestObjectIndex();
 void TestSeriesClassification(const char *vectorsFile);
 void TestSlotCatalog();
 void TestKpiInputDigest();
+void TestKpiExtendedInputDigest();
 void TestKpiDerivation();
 void TestKpiEngineDays();
 void TestKpiLedger();
@@ -121,6 +122,7 @@ int main(int argc, char *argv[])
    TestSlotCatalog();
    TestSeriesClassification((argc > 1) ? argv[1] : nullptr);
    TestKpiInputDigest();
+   TestKpiExtendedInputDigest();
    TestKpiDerivation();
    TestKpiEngineDays();
    TestKpiLedger();

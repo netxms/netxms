@@ -220,6 +220,62 @@ struct ProxyDeclaration
 };
 
 /**
+ * Series bound to a slot that feeds no component (e.g. UPS load or outdoor temperature), supplied to providers that
+ * declare the slot in contextSlots(). Component of the binding is -1 and its role is always PRIMARY.
+ * Samples cover the same time range as samples of component series.
+ */
+struct ContextSeries
+{
+   ResolvedBinding binding;
+   int32_t domainType;         // PowerDomainType if bound to power domain; -1 otherwise
+   std::vector<AttributedSample> samples;
+};
+
+/**
+ * Maximum length of model parameter name
+ */
+#define MAX_MODEL_PARAMETER_NAME    64
+
+/**
+ * Object a model parameter describes. Numeric values must not change.
+ */
+enum class ModelParameterScope : int16_t
+{
+   FACILITY = 0,
+   POWER_DOMAIN = 1
+};
+
+/**
+ * Model parameter declared by a provider. Name is part of stored parameter records: parameter with another meaning
+ * or unit needs another name.
+ */
+struct ModelParameterDefinition
+{
+   const wchar_t *name;        // ASCII letters, digits, '_', '-' and '.'; at most MAX_MODEL_PARAMETER_NAME - 1 characters
+   const wchar_t *unit;        // empty string if dimensionless
+   const wchar_t *description;
+   ModelParameterScope scope;
+};
+
+/**
+ * Value of one model parameter
+ */
+struct ModelParameterValue
+{
+   wchar_t name[MAX_MODEL_PARAMETER_NAME];
+   double value;
+};
+
+/**
+ * Model parameters of one object in force on the computed day. All values come from one record (one fit of the model).
+ */
+struct ModelParameterSet
+{
+   uint32_t objectId;          // power domain, or 0 for the facility as a whole
+   std::vector<ModelParameterValue> values;
+};
+
+/**
  * Fully materialized provider input for one facility and one local day
  */
 struct ComputationInput
@@ -231,6 +287,8 @@ struct ComputationInput
    std::vector<ResolvedSeries> series;
    std::vector<MeteringProfileEntry> profile;
    std::vector<ProxyDeclaration> proxies;   // declarations in force on this day only
+   std::vector<ContextSeries> contextSeries;          // only for slots declared by the provider
+   std::vector<ModelParameterSet> modelParameters;    // at most one set per object; only for provider that declares parameters
 };
 
 /**
@@ -338,6 +396,8 @@ public:
    virtual bool isCommercial() const = 0;
    virtual double coverageLevel() const { return 0.95; }    // coverage level of bounds produced; 0 if no bounds are produced
    virtual int32_t inputMarginSeconds() const { return 3600; }
+   virtual std::vector<const wchar_t*> contextSlots() const { return std::vector<const wchar_t*>(); }    // tags of slots that feed no component
+   virtual std::vector<ModelParameterDefinition> modelParameters() const { return std::vector<ModelParameterDefinition>(); }
    virtual bool compute(const ComputationInput& input, ComputationOutput *output) = 0;
 };
 

@@ -406,6 +406,102 @@ static void TestMeteringOutageEvents()
 }
 
 /**
+ * Test provider that declares context slots and model parameters
+ */
+class DeclaringProvider : public ComputationProvider
+{
+private:
+   const wchar_t *m_id;
+   std::vector<const wchar_t*> m_slots;
+   std::vector<ModelParameterDefinition> m_parameters;
+
+public:
+   DeclaringProvider(const wchar_t *id, const std::vector<const wchar_t*>& slots, const std::vector<ModelParameterDefinition>& parameters) :
+      m_id(id), m_slots(slots), m_parameters(parameters) { }
+
+   const wchar_t *id() const override { return m_id; }
+   const wchar_t *version() const override { return L"1"; }
+   const wchar_t *displayName() const override { return L"Declaring provider"; }
+   bool isCommercial() const override { return false; }
+   std::vector<const wchar_t*> contextSlots() const override { return m_slots; }
+   std::vector<ModelParameterDefinition> modelParameters() const override { return m_parameters; }
+   bool compute(const ComputationInput& input, ComputationOutput *output) override { return true; }
+};
+
+/**
+ * Check that provider with given declarations is rejected
+ */
+static void CheckRejectedProvider(const std::vector<const wchar_t*>& slots, const std::vector<ModelParameterDefinition>& parameters)
+{
+   AssertFalse(RegisterComputationProvider(make_shared<DeclaringProvider>(L"test-rejected", slots, parameters)));
+   AssertNull(FindComputationProvider(L"test-rejected").get());
+}
+
+/**
+ * Find provider in KPI catalog
+ */
+static json_t *FindCatalogProvider(json_t *catalog, const char *id)
+{
+   size_t i;
+   json_t *provider;
+   json_array_foreach(json_object_get(catalog, "providers"), i, provider)
+   {
+      if (!strcmp(json_object_get_string_utf8(provider, "id", ""), id))
+         return provider;
+   }
+   return nullptr;
+}
+
+/**
+ * Test declaration of context slots and model parameters by computation providers
+ */
+void TestKpiProviderDeclarations()
+{
+   StartTest(_T("KPI provider - declaration of additional inputs"));
+
+   const ModelParameterDefinition linear = { L"loss.linear", L"", L"Linear loss coefficient", ModelParameterScope::POWER_DOMAIN };
+   const ModelParameterDefinition base = { L"base_load", L"kW", L"Base load", ModelParameterScope::FACILITY };
+   const std::vector<const wchar_t*> noSlots;
+   const std::vector<ModelParameterDefinition> noParameters;
+
+   CheckRejectedProvider({ L"no.such.slot" }, noParameters);
+   CheckRejectedProvider({ L"eed.eit" }, noParameters);   // feeds a component
+   CheckRejectedProvider({ L"eed.ren" }, noParameters);   // retired
+   CheckRejectedProvider({ L"power.feed", L"power.feed" }, noParameters);
+   CheckRejectedProvider(noSlots, { linear, linear });
+   CheckRejectedProvider(noSlots, { { L"", L"", L"", ModelParameterScope::FACILITY } });
+   CheckRejectedProvider(noSlots, { { L"loss linear", L"", L"", ModelParameterScope::FACILITY } });
+   CheckRejectedProvider(noSlots, { { L"a123456789b123456789c123456789d123456789e123456789f123456789g123", L"", L"", ModelParameterScope::FACILITY } });
+
+   AssertTrue(RegisterComputationProvider(make_shared<DeclaringProvider>(L"test-declaring",
+      std::vector<const wchar_t*>({ L"power.feed", L"env.temp.outdoor" }), std::vector<ModelParameterDefinition>({ linear, base }))));
+
+   json_t *catalog = GetKpiCatalog();
+   json_t *provider = FindCatalogProvider(catalog, "test-declaring");
+   AssertNotNull(provider);
+   json_t *slots = json_object_get(provider, "contextSlots");
+   AssertEquals(json_array_size(slots), static_cast<size_t>(2));
+   AssertEquals(json_string_value(json_array_get(slots, 1)), "env.temp.outdoor");
+   json_t *parameters = json_object_get(provider, "modelParameters");
+   AssertEquals(json_array_size(parameters), static_cast<size_t>(2));
+   json_t *parameter = json_array_get(parameters, 0);
+   AssertEquals(json_string_value(json_object_get(parameter, "name")), "loss.linear");
+   AssertTrue(json_is_null(json_object_get(parameter, "unit")));
+   AssertEquals(json_string_value(json_object_get(parameter, "scope")), "POWER_DOMAIN");
+   parameter = json_array_get(parameters, 1);
+   AssertEquals(json_string_value(json_object_get(parameter, "unit")), "kW");
+   AssertEquals(json_string_value(json_object_get(parameter, "scope")), "FACILITY");
+
+   provider = FindCatalogProvider(catalog, "kpidirect");
+   AssertNotNull(provider);
+   AssertEquals(json_array_size(json_object_get(provider, "contextSlots")), static_cast<size_t>(0));
+   AssertEquals(json_array_size(json_object_get(provider, "modelParameters")), static_cast<size_t>(0));
+   json_decref(catalog);
+
+   EndTest();
+}
+
+/**
  * Test KPI engine
  */
 void TestKpiEngine()
