@@ -3143,6 +3143,7 @@ public:
    DataCollectionError getListFromWebService(const TCHAR *param, StringList **list);
 
    virtual uint32_t getEffectiveSourceNode(DCObject *dco);
+   shared_ptr<DataCollectionTarget> resolveDataSource(DCObject *dco);
 
    uint32_t getEffectiveWebServiceProxy();
 
@@ -3720,6 +3721,7 @@ public:
 
    SensorDeviceClass getDeviceClass() const { return m_deviceClass; }
    uint32_t getGatewayNodeId() const { return m_gatewayNodeId; }
+   uint32_t getSourceNodeForOrigin(int origin) const;
    uint32_t getCapabilities() const { return m_capabilities; }
    const MacAddress getMacAddress() const { return GetAttributeWithLock(m_macAddress, m_mutexProperties); }
    SharedString getDeviceAddress() const { return GetAttributeWithLock(m_deviceAddress, m_mutexProperties); }

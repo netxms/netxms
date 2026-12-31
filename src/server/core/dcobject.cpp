@@ -502,7 +502,9 @@ DCObject::DCObject(json_t *json, const shared_ptr<DataCollectionOwner>& owner, I
       m_sourceNode = ResolveImportedObjectReference(
             json_object_get_uuid(sourceNodeObj, "guid"),
             json_object_get_boolean(sourceNodeObj, "localManagement", false),
-            sourceNodeName.cstr(), OBJECT_NODE, context, L"Source node", m_name);
+            sourceNodeName.cstr(),
+            (json_object_get_int32(sourceNodeObj, "class", OBJECT_NODE) == OBJECT_SENSOR) ? OBJECT_SENSOR : OBJECT_NODE,
+            context, L"Source node", m_name);
    }
    m_perfTabSettings = json_object_get_string(json, "perfTabSettings", _T(""));
    m_snmpPort = static_cast<uint16_t>(json_object_get_int32(json, "snmpPort"));
@@ -1688,7 +1690,7 @@ static EnumerationCallbackResult FilterCallback(const TCHAR *key, const TCHAR *v
    instanceFilter->setGlobalVariable("$targetObject", dco->getOwner()->createNXSLObject(instanceFilter));
    if (dco->getSourceNode() != 0)
    {
-      shared_ptr<NetObj> sourceNode = FindObjectById(dco->getSourceNode(), OBJECT_NODE);
+      shared_ptr<NetObj> sourceNode = FindObjectById(dco->getSourceNode());
       if (sourceNode != nullptr)
          instanceFilter->setGlobalVariable("$sourceNode", sourceNode->createNXSLObject(instanceFilter));
    }
@@ -2703,7 +2705,9 @@ void DCObject::updateFromImport(json_t *json, ImportContext *context)
       m_sourceNode = ResolveImportedObjectReference(
             json_object_get_uuid(sourceNodeObj, "guid"),
             json_object_get_boolean(sourceNodeObj, "localManagement", false),
-            sourceNodeName.cstr(), OBJECT_NODE, context, L"Source node", m_name);
+            sourceNodeName.cstr(),
+            (json_object_get_int32(sourceNodeObj, "class", OBJECT_NODE) == OBJECT_SENSOR) ? OBJECT_SENSOR : OBJECT_NODE,
+            context, L"Source node", m_name);
    }
    else
    {
@@ -2715,7 +2719,7 @@ void DCObject::updateFromImport(json_t *json, ImportContext *context)
 
 /**
  * Check if user is allowed to use given node as source of collected data for another object
- * (DCI source node or chassis controller). Data is read through the node's agent, SNMP or
+ * (chassis controller or DCI source node, see also CheckDataSourceAccess). Data is read through the node's agent, SNMP or
  * other connection and stored on the other object, so read access to the node is required.
  * Returns RCC_SUCCESS, RCC_INVALID_OBJECT_ID, or RCC_ACCESS_DENIED.
  */
@@ -2730,6 +2734,34 @@ uint32_t NXCORE_EXPORTABLE CheckSourceNodeAccess(uint32_t nodeId, uint32_t userI
    if (!node->checkAccessRights(userId, OBJECT_ACCESS_READ))
    {
       nxlog_debug_tag(DEBUG_TAG_DC_CONFIG, 4, L"CheckSourceNodeAccess: user [%u] has no read access to node %s [%u]", userId, node->getName(), nodeId);
+      return RCC_ACCESS_DENIED;
+   }
+   return RCC_SUCCESS;
+}
+
+/**
+ * Check if user is allowed to use given object (node or sensor) as DCI source. Sensor's data is read through its
+ * gateway node, and metric name can refer to anything accessible through that node, so read access to the gateway
+ * node is required in addition to read access to the sensor.
+ * Returns RCC_SUCCESS, RCC_INVALID_OBJECT_ID, or RCC_ACCESS_DENIED.
+ */
+uint32_t NXCORE_EXPORTABLE CheckDataSourceAccess(uint32_t objectId, uint32_t userId)
+{
+   shared_ptr<NetObj> sensor = FindObjectById(objectId, OBJECT_SENSOR);
+   if (sensor == nullptr)
+      return CheckSourceNodeAccess(objectId, userId);
+
+   if (!sensor->checkAccessRights(userId, OBJECT_ACCESS_READ))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_CONFIG, 4, L"CheckDataSourceAccess: user [%u] has no read access to sensor %s [%u]", userId, sensor->getName(), objectId);
+      return RCC_ACCESS_DENIED;
+   }
+
+   shared_ptr<NetObj> gateway = FindObjectById(static_cast<Sensor&>(*sensor).getGatewayNodeId(), OBJECT_NODE);
+   if ((gateway != nullptr) && !gateway->checkAccessRights(userId, OBJECT_ACCESS_READ))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_CONFIG, 4, L"CheckDataSourceAccess: user [%u] has no read access to gateway node %s [%u] of sensor %s [%u]",
+            userId, gateway->getName(), gateway->getId(), sensor->getName(), objectId);
       return RCC_ACCESS_DENIED;
    }
    return RCC_SUCCESS;

@@ -1061,22 +1061,12 @@ json_t *AccessPoint::toJson(uint32_t flags)
  */
 StringMap *AccessPoint::getInstanceList(DCObject *dco)
 {
-   shared_ptr<Node> sourceNode;
-   uint32_t sourceNodeId = getEffectiveSourceNode(dco);
-   if (sourceNodeId != 0)
+   shared_ptr<DataCollectionTarget> sourceNode;
+   if (getEffectiveSourceNode(dco) != 0)
    {
-      sourceNode = static_pointer_cast<Node>(FindObjectById(sourceNodeId, OBJECT_NODE));
+      sourceNode = resolveDataSource(dco);
       if (sourceNode == nullptr)
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, _T("AccessPoint::getInstanceList(%s [%u]): source node [%u] not found"), dco->getName().cstr(), dco->getId(), sourceNodeId);
          return nullptr;
-      }
-      if (!sourceNode->isTrustedObject(m_id))
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, L"AccessPoint::getInstanceList(%s [%u]): access point \"%s\" [%u] is not trusted by node \"%s\" [%u]",
-               dco->getName().cstr(), dco->getId(), m_name, m_id, sourceNode->getName(), sourceNode->getId());
-         return nullptr;
-      }
    }
 
    StringList *instances = nullptr;

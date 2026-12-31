@@ -104,12 +104,12 @@ static int CheckSourceNodeChange(Context *context, json_t *request, const DataCo
    }
    if ((sourceNodeId == 0) || (static_cast<uint32_t>(sourceNodeId) == currentSourceNodeId))
       return 0;
-   uint32_t rcc = CheckSourceNodeAccess(static_cast<uint32_t>(sourceNodeId), context->getUserId());
+   uint32_t rcc = CheckDataSourceAccess(static_cast<uint32_t>(sourceNodeId), context->getUserId());
    if (rcc == RCC_SUCCESS)
       return 0;
    if (rcc == RCC_ACCESS_DENIED)
    {
-      context->writeAuditLog(AUDIT_OBJECTS, false, owner.getId(), L"Access denied on setting node [%u] as source node for data collection configuration item on object %s", static_cast<uint32_t>(sourceNodeId), owner.getName());
+      context->writeAuditLog(AUDIT_OBJECTS, false, owner.getId(), L"Access denied on setting object [%u] as source node for data collection configuration item on object %s", static_cast<uint32_t>(sourceNodeId), owner.getName());
       return 403;
    }
    context->setErrorResponse("Source node not found");

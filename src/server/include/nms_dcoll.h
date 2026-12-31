@@ -408,7 +408,7 @@ protected:
    uint32_t m_errorCount;        // Consequtive collection error count
    BYTE m_lastCollectionError;   // Reason code of the last collection error (DCE_SUCCESS if last poll was successful)
    uint32_t m_resourceId;	   	// Associated cluster resource ID
-   uint32_t m_sourceNode;        // Source node ID or 0 to disable
+   uint32_t m_sourceNode;        // Source object (node or sensor) ID or 0 to disable
 	uint16_t m_snmpPort;          // Custom SNMP port or 0 for node default
 	SNMP_Version m_snmpVersion;   // Custom SNMP version or SNMP_VERSION_DEFAULT for node default
 	SharedString m_snmpContext;   // Custom SNMP context or empty for node default
@@ -1413,6 +1413,7 @@ uint32_t NXCORE_EXPORTABLE FindRetentionPolicyByName(const wchar_t *name);
 bool ImportRetentionPolicy(json_t *config, bool overwrite, ImportContext *context);
 
 uint32_t NXCORE_EXPORTABLE CheckSourceNodeAccess(uint32_t nodeId, uint32_t userId);
+uint32_t NXCORE_EXPORTABLE CheckDataSourceAccess(uint32_t objectId, uint32_t userId);
 
 /**
  * DCI data aggregation

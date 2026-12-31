@@ -1354,11 +1354,38 @@ void DataCollectionTarget::queueItemsForPolling()
              (object->getDataSource() == DS_NETCONF))
          {
             uint32_t sourceNodeId = getEffectiveSourceNode(object);
+
+            // Sensor collects Modbus and BACnet data itself, but through its gateway node. Data with other origins
+            // is provided by the gateway node.
+            Sensor *sensor = nullptr;
+            shared_ptr<NetObj> sourceSensor;
+            if (sourceNodeId != 0)
+            {
+               sourceSensor = FindObjectById(sourceNodeId, OBJECT_SENSOR);
+               if (sourceSensor != nullptr)
+               {
+                  uint32_t gatewayId = static_cast<Sensor&>(*sourceSensor).getSourceNodeForOrigin(object->getDataSource());
+                  if (gatewayId != 0)
+                     sourceNodeId = gatewayId;
+                  else
+                     sensor = static_cast<Sensor*>(sourceSensor.get());
+               }
+            }
+            else if (getObjectClass() == OBJECT_SENSOR)
+            {
+               sensor = static_cast<Sensor*>(this);
+            }
+
             if (requireConnectivity)
             {
                Node *target;
                shared_ptr<NetObj> sourceNode;
-               if (sourceNodeId != 0)
+               if (sensor != nullptr)
+               {
+                  sourceNode = FindObjectById(sensor->getGatewayNodeId(), OBJECT_NODE);
+                  target = static_cast<Node*>(sourceNode.get());
+               }
+               else if (sourceNodeId != 0)
                {
                   sourceNode = FindObjectById(sourceNodeId, OBJECT_NODE);
                   target = static_cast<Node*>(sourceNode.get());
@@ -1366,12 +1393,6 @@ void DataCollectionTarget::queueItemsForPolling()
                else if (getObjectClass() == OBJECT_NODE)
                {
                   target = static_cast<Node*>(this);
-               }
-               else if (getObjectClass() == OBJECT_SENSOR)
-               {
-                  // Sensor collects Modbus and BACnet data itself, but through its gateway node
-                  sourceNode = FindObjectById(static_cast<Sensor*>(this)->getGatewayNodeId(), OBJECT_NODE);
-                  target = static_cast<Node*>(sourceNode.get());
                }
                else
                {
@@ -1431,8 +1452,8 @@ void DataCollectionTarget::queueItemsForPolling()
                   }
                   // For sensor its own BACnet device is checked instead of gateway's (gateway can be BACnet router without device of its own)
                   if ((object->getDataSource() == DS_BACNET) &&
-                      (((getObjectClass() == OBJECT_SENSOR) && (sourceNodeId == 0)) ?
-                         (!static_cast<Sensor*>(this)->isBACnetSupported() || (m_state & SSF_BACNET_UNREACHABLE)) :
+                      ((sensor != nullptr) ?
+                         (!sensor->isBACnetSupported() || (sensor->getState() & SSF_BACNET_UNREACHABLE)) :
                          (!target->isBACnetSupported() || (target->getState() & NSF_BACNET_UNREACHABLE))))
                   {
                      nxlog_debug_tag(_T("obj.dc.queue"), 8, _T("DataCollectionTarget(%s)->QueueItemsForPolling(): item %d \"%s\" skipped because BACnet is unreachable"),
@@ -1456,14 +1477,9 @@ void DataCollectionTarget::queueItemsForPolling()
 
             // Requests are serialized per polled device. Sensor collects Modbus data itself, but through its gateway node,
             // so gateway node ID is used to avoid concurrent connections to the gateway.
-            uint32_t serializationId = sourceNodeId;
+            uint32_t serializationId = ((sensor != nullptr) && (object->getDataSource() == DS_MODBUS)) ? sensor->getGatewayNodeId() : 0;
             if (serializationId == 0)
-            {
-               if ((getObjectClass() == OBJECT_SENSOR) && (object->getDataSource() == DS_MODBUS))
-                  serializationId = static_cast<Sensor*>(this)->getGatewayNodeId();
-               if (serializationId == 0)
-                  serializationId = m_id;
-            }
+               serializationId = (sourceNodeId != 0) ? sourceNodeId : m_id;
 
             wchar_t key[32];
             _sntprintf(key, 32, L"%08X/%s", serializationId, object->getDataProviderName());
@@ -2730,6 +2746,52 @@ uint32_t DataCollectionTarget::getEffectiveSourceNode(DCObject *dco)
 }
 
 /**
+ * Resolve object that provides data for given data collection object: this object, source node, or source sensor.
+ * With sensor as a source data is collected in the same way as for sensor's own DCIs, so for origins served by
+ * sensor's gateway node the gateway node is returned. Returns nullptr if source does not exist or cannot be used by
+ * this object.
+ */
+shared_ptr<DataCollectionTarget> DataCollectionTarget::resolveDataSource(DCObject *dco)
+{
+   uint32_t sourceId = getEffectiveSourceNode(dco);
+   if (sourceId == 0)
+      return self();
+
+   shared_ptr<NetObj> source = FindObjectById(sourceId);
+   if ((source == nullptr) || ((source->getObjectClass() != OBJECT_NODE) && (source->getObjectClass() != OBJECT_SENSOR)))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_COLLECTOR, 6, L"DataCollectionTarget::resolveDataSource(%s [%u]): source node or sensor [%u] not found",
+            dco->getName().cstr(), dco->getId(), sourceId);
+      return shared_ptr<DataCollectionTarget>();
+   }
+
+   bool isController = (getObjectClass() == OBJECT_CHASSIS) && (static_cast<Chassis*>(this)->getControllerId() == sourceId);
+   if (!isController && !source->isTrustedObject(m_id))
+   {
+      nxlog_debug_tag(DEBUG_TAG_DC_COLLECTOR, 6, L"DataCollectionTarget::resolveDataSource(%s [%u]): object \"%s\" [%u] is not trusted by \"%s\" [%u]",
+            dco->getName().cstr(), dco->getId(), m_name, m_id, source->getName(), sourceId);
+      return shared_ptr<DataCollectionTarget>();
+   }
+
+   if (source->getObjectClass() == OBJECT_SENSOR)
+   {
+      uint32_t gatewayId = static_cast<Sensor&>(*source).getSourceNodeForOrigin(dco->getDataSource());
+      if (gatewayId != 0)
+      {
+         shared_ptr<NetObj> gateway = FindObjectById(gatewayId, OBJECT_NODE);
+         if ((gateway == nullptr) || !gateway->isTrustedObject(sourceId))
+         {
+            nxlog_debug_tag(DEBUG_TAG_DC_COLLECTOR, 6, L"DataCollectionTarget::resolveDataSource(%s [%u]): gateway node [%u] of source sensor \"%s\" [%u] does not exist or does not trust the sensor",
+                  dco->getName().cstr(), dco->getId(), gatewayId, source->getName(), sourceId);
+            return shared_ptr<DataCollectionTarget>();
+         }
+         source = gateway;
+      }
+   }
+   return static_pointer_cast<DataCollectionTarget>(source);
+}
+
+/**
  * Remove template from this data collection target. Intended to be called only by template automatic removal code.
  */
 void DataCollectionTarget::removeTemplate(Template *templateObject, NetObj *pollTarget)
@@ -3038,29 +3100,21 @@ StringMap *DataCollectionTarget::getInstanceList(DCObject *dco)
 }
 
 /**
- * Get list of instances for given data collection object. Instances are read from the DCI's source node
+ * Get list of instances for given data collection object. Instances are read from the DCI's source node or sensor
  * if one is configured, and from this object itself otherwise. Intended for data collection targets that
  * have no communication capabilities of their own (collectors, circuits, racks).
  */
 StringMap *DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(DCObject *dco)
 {
-   shared_ptr<Node> sourceNode;
-   uint32_t sourceNodeId = getEffectiveSourceNode(dco);
-   if (sourceNodeId != 0)
+   shared_ptr<DataCollectionTarget> source;
+   shared_ptr<Node> sourceNode;  // Set only if source is a node
+   if (getEffectiveSourceNode(dco) != 0)
    {
-      sourceNode = static_pointer_cast<Node>(FindObjectById(sourceNodeId, OBJECT_NODE));
-      if (sourceNode == nullptr)
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, L"DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(%s [%u]): source node [%u] not found",
-               dco->getName().cstr(), dco->getId(), sourceNodeId);
+      source = resolveDataSource(dco);
+      if (source == nullptr)
          return nullptr;
-      }
-      if (!sourceNode->isTrustedObject(m_id))
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, L"DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(%s [%u]): object \"%s\" [%u] is not trusted by node \"%s\" [%u]",
-               dco->getName().cstr(), dco->getId(), m_name, m_id, sourceNode->getName(), sourceNode->getId());
-         return nullptr;
-      }
+      if (source->getObjectClass() == OBJECT_NODE)
+         sourceNode = static_pointer_cast<Node>(source);
    }
 
    StringList *instances = nullptr;
@@ -3082,9 +3136,9 @@ StringMap *DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(DCObject *d
          break;
       case IDM_INTERNAL_TABLE:
          parseInstanceDiscoveryTableName(dco->getInstanceDiscoveryData(), tableName, nameColumn);
-         if (sourceNode != nullptr)
+         if (source != nullptr)
          {
-            sourceNode->getInternalTable(tableName, &instanceTable);
+            source->getInternalTable(tableName, &instanceTable);
          }
          else
          {
@@ -3092,9 +3146,9 @@ StringMap *DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(DCObject *d
          }
          break;
       case IDM_SCRIPT:
-         if (sourceNode != nullptr)
+         if (source != nullptr)
          {
-            sourceNode->getStringMapFromScript(dco->getInstanceDiscoveryData(), &instanceMap, this);
+            source->getStringMapFromScript(dco->getInstanceDiscoveryData(), &instanceMap, this);
          }
          else
          {
@@ -3102,9 +3156,9 @@ StringMap *DataCollectionTarget::getInstanceListFromSourceNodeOrSelf(DCObject *d
          }
          break;
       case IDM_WEB_SERVICE:
-         if (sourceNode != nullptr)
+         if (source != nullptr)
          {
-            sourceNode->getListFromWebService(dco->getInstanceDiscoveryData(), &instances);
+            source->getListFromWebService(dco->getInstanceDiscoveryData(), &instances);
          }
          break;
       default:

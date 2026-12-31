@@ -3417,14 +3417,16 @@ json_t *DCItem::createExportRecord() const
 
    if (m_sourceNode != 0)
    {
-      shared_ptr<NetObj> node = FindObjectById(m_sourceNode, OBJECT_NODE);
-      if (node != nullptr)
+      shared_ptr<NetObj> source = FindObjectById(m_sourceNode);
+      if (source != nullptr)
       {
          json_t *sourceNode = json_object();
-         json_object_set_new(sourceNode, "id", json_integer(node->getId()));
-         json_object_set_new(sourceNode, "guid", node->getGuid().toJson());
-         json_object_set_new(sourceNode, "name", json_string_w(node->getName()));
-         json_object_set_new(sourceNode, "localManagement", json_boolean(static_cast<Node&>(*node).isLocalManagement()));
+         json_object_set_new(sourceNode, "id", json_integer(source->getId()));
+         json_object_set_new(sourceNode, "guid", source->getGuid().toJson());
+         json_object_set_new(sourceNode, "name", json_string_w(source->getName()));
+         json_object_set_new(sourceNode, "class", json_integer(source->getObjectClass()));
+         if (source->getObjectClass() == OBJECT_NODE)
+            json_object_set_new(sourceNode, "localManagement", json_boolean(static_cast<Node&>(*source).isLocalManagement()));
          json_object_set_new(root, "sourceNode", sourceNode);
       }
    }

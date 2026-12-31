@@ -188,7 +188,7 @@ void ClientSession::modifyNodeDCI(const NXCPMessage& request)
                   }
                   itemId = request.getFieldAsUInt32(VID_DCI_ID);
 
-                  // User should have read access to new source node
+                  // User should have read access to new source object
                   if (request.isFieldExist(VID_AGENT_PROXY))
                   {
                      uint32_t sourceNodeId = request.getFieldAsUInt32(VID_AGENT_PROXY);
@@ -201,12 +201,12 @@ void ClientSession::modifyNodeDCI(const NXCPMessage& request)
                      }
                      if ((sourceNodeId != 0) && (sourceNodeId != currentSourceNodeId))
                      {
-                        uint32_t rcc = CheckSourceNodeAccess(sourceNodeId, m_userId);
+                        uint32_t rcc = CheckDataSourceAccess(sourceNodeId, m_userId);
                         if (rcc != RCC_SUCCESS)
                         {
                            response.setField(VID_RCC, rcc);
                            if (rcc == RCC_ACCESS_DENIED)
-                              writeAuditLog(AUDIT_OBJECTS, false, dwObjectId, L"Access denied on setting node [%u] as source node for data collection configuration item [%u] on object %s", sourceNodeId, itemId, object->getName());
+                              writeAuditLog(AUDIT_OBJECTS, false, dwObjectId, L"Access denied on setting object [%u] as source node for data collection configuration item [%u] on object %s", sourceNodeId, itemId, object->getName());
                            break;
                         }
                      }

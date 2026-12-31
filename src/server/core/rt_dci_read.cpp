@@ -76,24 +76,7 @@ void RealTimeDciFeed::poll(const shared_ptr<RealTimeDciFeed>& feed)
       shared_ptr<DCObject> liveDci = owner->getDCObjectById(feed->m_dciId, 0);
       if ((liveDci != nullptr) && (liveDci->getType() == DCO_TYPE_ITEM))
       {
-         // Resolve effective target the same way as data collector does
-         shared_ptr<DataCollectionTarget> target = owner;
-         uint32_t sourceNodeId = owner->getEffectiveSourceNode(feed->m_dci);
-         if (sourceNodeId != 0)
-         {
-            shared_ptr<Node> sourceNode = static_pointer_cast<Node>(FindObjectById(sourceNodeId, OBJECT_NODE));
-            if ((sourceNode != nullptr) &&
-                (((owner->getObjectClass() == OBJECT_CHASSIS) && (static_cast<Chassis&>(*owner).getControllerId() == sourceNodeId)) ||
-                 sourceNode->isTrustedObject(owner->getId())))
-            {
-               target = sourceNode;
-            }
-            else
-            {
-               target.reset();
-            }
-         }
-
+         shared_ptr<DataCollectionTarget> target = owner->resolveDataSource(feed->m_dci);
          if (target != nullptr)
          {
             Timestamp timestamp = Timestamp::now();
@@ -130,7 +113,7 @@ void RealTimeDciFeed::poll(const shared_ptr<RealTimeDciFeed>& feed)
          }
          else
          {
-            msg.setField(VID_RCC, RCC_DCI_NOT_SUPPORTED);  // Source node does not exist or does not trust DCI owner
+            msg.setField(VID_RCC, RCC_DCI_NOT_SUPPORTED);  // Source object does not exist or does not trust DCI owner
          }
       }
       else

@@ -29698,8 +29698,9 @@ components:
         sourceNode:
           type: integer
           description: >-
-            Source (proxy) node ID, or 0 to disable. Setting a new source node requires
-            read access to that node; the request is rejected with `403` otherwise.
+            Source object (proxy node or sensor) ID, or 0 to disable. With a sensor as source, data is
+            collected in the same way as for DCIs of that sensor. Setting a new source requires read access
+            to that object (for a sensor, also to its gateway node); the request is rejected with `403` otherwise.
         relatedObject:
           type: integer
           description: ID of the object this DCI is related to (for example the interface for interface traffic metrics), or 0 if none

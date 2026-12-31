@@ -56,6 +56,7 @@ void TestAccessPointDuplicates();
 void TestNodeFirmware();
 void TestCustomAttributes();
 void TestDCIAggregation();
+void TestDCISource();
 void TestDCIStatus();
 void TestDCIThresholds();
 void TestDelegateObjects();
@@ -833,6 +834,7 @@ int main(int argc, char *argv[])
    TestNetworkLossCorrelation();
    TestCustomAttributes();
    TestDCIAggregation();
+   TestDCISource();
    TestDCIStatus();
    TestDCIThresholds();
    TestDelegateObjects();

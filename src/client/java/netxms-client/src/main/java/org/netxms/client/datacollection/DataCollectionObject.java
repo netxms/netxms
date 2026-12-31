@@ -376,7 +376,7 @@ public abstract class DataCollectionObject
 	}
 
 	/**
-	 * Get source node (node where actual data collection took place) ID
+	 * Get source node (node or sensor where actual data collection took place) ID
 	 * 
 	 * @return source node ID (0 if not set)
 	 */
@@ -386,9 +386,9 @@ public abstract class DataCollectionObject
 	}
 
 	/**
-	 * Set source node (node where actual data collection took place) ID. Set to 0 to use DCI's owning node.
+	 * Set source node (node or sensor where actual data collection took place) ID. Set to 0 to use DCI's owning node.
 	 * 
-	 * @param sourceNode source node ID
+	 * @param sourceNode source node or sensor ID
 	 */
 	public void setSourceNode(long sourceNode)
 	{

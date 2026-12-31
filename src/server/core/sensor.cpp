@@ -354,18 +354,23 @@ void Sensor::calculateCompoundStatus(bool forcedRecalc)
 }
 
 /**
- * Get effective source node for given data collection object. Modbus and BACnet DCOs are collected by the sensor
- * itself (through its gateway node, with the sensor's unit ID or device instance), all other external sources by
- * the gateway node.
+ * Get ID of the node that provides sensor's data of given origin, or 0 if data is provided by the sensor itself.
+ * Modbus and BACnet data is collected by the sensor itself (through its gateway node, with the sensor's unit ID or
+ * device instance), data from all other external sources by the gateway node.
+ */
+uint32_t Sensor::getSourceNodeForOrigin(int origin) const
+{
+   if ((origin != DS_INTERNAL) && (origin != DS_PUSH_AGENT) && (origin != DS_OTLP) && (origin != DS_COMPUTED) && (origin != DS_SCRIPT) && (origin != DS_MODBUS) && (origin != DS_BACNET))
+      return m_gatewayNodeId;
+   return 0;
+}
+
+/**
+ * Get effective source node for given data collection object
  */
 uint32_t Sensor::getEffectiveSourceNode(DCObject *dco)
 {
-   if (dco->getSourceNode() != 0)
-      return dco->getSourceNode();
-   int source = dco->getDataSource();
-   if ((source != DS_INTERNAL) && (source != DS_PUSH_AGENT) && (source != DS_OTLP) && (source != DS_COMPUTED) && (source != DS_SCRIPT) && (source != DS_MODBUS) && (source != DS_BACNET))
-      return m_gatewayNodeId;
-   return 0;
+   return (dco->getSourceNode() != 0) ? dco->getSourceNode() : getSourceNodeForOrigin(dco->getDataSource());
 }
 
 /**
@@ -375,18 +380,22 @@ StringMap *Sensor::getInstanceList(DCObject *dco)
 {
    shared_ptr<Node> sourceNode;
    uint32_t sourceNodeId = getEffectiveSourceNode(dco);
-   if (sourceNodeId != 0)
+   if ((sourceNodeId != 0) && (sourceNodeId != m_gatewayNodeId))
    {
+      shared_ptr<DataCollectionTarget> source = resolveDataSource(dco);
+      if (source == nullptr)
+         return nullptr;
+      if (source->getObjectClass() != OBJECT_NODE)
+         return getInstanceListFromSourceNodeOrSelf(dco);
+      sourceNode = static_pointer_cast<Node>(source);
+   }
+   else if (sourceNodeId != 0)
+   {
+      // Gateway node does not have to trust the sensor
       sourceNode = static_pointer_cast<Node>(FindObjectById(sourceNodeId, OBJECT_NODE));
       if (sourceNode == nullptr)
       {
          nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, _T("Sensor::getInstanceList(%s [%u]): source node [%u] not found"), dco->getName().cstr(), dco->getId(), sourceNodeId);
-         return nullptr;
-      }
-      if ((sourceNodeId != m_gatewayNodeId) && !sourceNode->isTrustedObject(m_id))
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, _T("Sensor::getInstanceList(%s [%u]): sensor \"%s\" [%u] is not trusted by node \"%s\" [%u]"),
-                  dco->getName().cstr(), dco->getId(), m_name, m_id, sourceNode->getName(), sourceNode->getId());
          return nullptr;
       }
    }

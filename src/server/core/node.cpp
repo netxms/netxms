@@ -9815,26 +9815,12 @@ bool Node::updateInterfaceConfiguration()
  */
 StringMap *Node::getInstanceList(DCObject *dco)
 {
-   shared_ptr<Node> node;
-   if (dco->getSourceNode() != 0)
-   {
-      node = static_pointer_cast<Node>(FindObjectById(dco->getSourceNode(), OBJECT_NODE));
-      if (node == nullptr)
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, _T("Node::getInstanceList(%s [%u]): source node [%u] not found"), dco->getName().cstr(), dco->getId(), dco->getSourceNode());
-         return nullptr;
-      }
-      if (!node->isTrustedObject(m_id))
-      {
-         nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 6, _T("Node::getInstanceList(%s [%u]): this node (%s [%u]) is not trusted by source node %s [%d]"),
-                  dco->getName().cstr(), dco->getId(), m_name, m_id, node->getName(), node->getId());
-         return nullptr;
-      }
-   }
-   else
-   {
-      node = self();
-   }
+   shared_ptr<DataCollectionTarget> source = resolveDataSource(dco);
+   if (source == nullptr)
+      return nullptr;
+   if (source->getObjectClass() != OBJECT_NODE)
+      return getInstanceListFromSourceNodeOrSelf(dco);
+   shared_ptr<Node> node = static_pointer_cast<Node>(source);
 
    StringList *instances = nullptr;
    StringMap *instanceMap = nullptr;

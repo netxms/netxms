@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.window.Window;
@@ -49,6 +50,7 @@ import org.netxms.client.datacollection.DataCollectionTable;
 import org.netxms.client.datacollection.RetentionPolicy;
 import org.netxms.client.mt.MappingTableDescriptor;
 import org.netxms.client.objects.Node;
+import org.netxms.client.objects.Sensor;
 import org.netxms.client.snmp.SnmpObjectId;
 import org.netxms.client.snmp.SnmpObjectIdFormatException;
 import org.netxms.nxmc.Registry;
@@ -213,7 +215,7 @@ public class General extends AbstractDCIPropertyPage
 
       sourceNode = new ObjectSelector(groupMetricConfig, SWT.NONE, true);
       sourceNode.setLabel(i18n.tr("Source node override"));
-      sourceNode.setObjectClass(Node.class);
+      sourceNode.setObjectClass(Set.of(Node.class, Sensor.class));
       sourceNode.setObjectId(dco.getSourceNode());
       sourceNode.setEnabled(dco.getOrigin() != DataOrigin.PUSH && dco.getOrigin() != DataOrigin.OTLP && dco.getOrigin() != DataOrigin.COMPUTED);
       sourceNode.addModifyListener((e) -> editor.setSourceNode(sourceNode.getObjectId()));
