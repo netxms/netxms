@@ -331,3 +331,8 @@ INSERT INTO kpi_model_parameter_values (set_id,param_name,param_value) VALUES (9
 /* Retention policy references to non-existing policies, reset to the built-in policy 1 */
 UPDATE items SET retention_policy_id=999310 WHERE item_id=990010;
 UPDATE dc_tables SET retention_policy_id=999311 WHERE item_id=990011;
+/* DCI sources: missing object is reset, sensor 990099 is a valid source */
+UPDATE items SET proxy_node=999312 WHERE item_id=990010;
+UPDATE dc_tables SET proxy_node=999313 WHERE item_id=990011;
+UPDATE items SET proxy_node=990099 WHERE item_id=990005;
+UPDATE dc_tables SET proxy_node=990099 WHERE item_id=990100;

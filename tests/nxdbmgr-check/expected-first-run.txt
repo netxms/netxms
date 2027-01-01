@@ -209,3 +209,5 @@ Missing container object 999982 properties. Create?
 1 annual snapshots refer to non-existing facility [999251] (kpi_annual_snapshots.facility_id)
 1 model parameter sets refer to non-existing facility [999253] (kpi_model_parameter_sets.facility_id)
 1 model parameter values refer to non-existing model parameter set [999254] (kpi_model_parameter_values.set_id). Delete them?
+DCI [990010] on node [990002] refers to non-existing source node or sensor [999312]. Reset source to none?
+Table DCI [990011] on node [990002] refers to non-existing source node or sensor [999313]. Reset source to none?

@@ -2057,7 +2057,7 @@ static void CheckDataCollectionItems()
 }
 
 /**
- * Check DCI source nodes (proxy_node field)
+ * Check DCI source nodes (proxy_node field, can refer to node or sensor)
  */
 static void CheckDCISourceNodes()
 {
@@ -2072,12 +2072,13 @@ static void CheckDCISourceNodes()
       for(int i = 0; i < count; i++)
       {
          uint32_t proxyNodeId = DBGetFieldULong(hResult, i, 2);
-         if (!IsDatabaseRecordExist(g_dbHandle, _T("nodes"), _T("id"), proxyNodeId))
+         if (!IsDatabaseRecordExist(g_dbHandle, _T("nodes"), _T("id"), proxyNodeId) &&
+             !IsDatabaseRecordExist(g_dbHandle, _T("sensors"), _T("id"), proxyNodeId))
          {
             g_dbCheckErrors++;
             uint32_t dciId = DBGetFieldULong(hResult, i, 0);
             uint32_t nodeId = DBGetFieldULong(hResult, i, 1);
-            if (GetYesNoEx(_T("DCI [%u] on node [%u] refers to non-existing source node [%u]. Reset source node to none?"),
+            if (GetYesNoEx(_T("DCI [%u] on node [%u] refers to non-existing source node or sensor [%u]. Reset source to none?"),
                            dciId, nodeId, proxyNodeId))
             {
                TCHAR query[256];
@@ -2100,12 +2101,13 @@ static void CheckDCISourceNodes()
       for(int i = 0; i < count; i++)
       {
          uint32_t proxyNodeId = DBGetFieldULong(hResult, i, 2);
-         if (!IsDatabaseRecordExist(g_dbHandle, _T("nodes"), _T("id"), proxyNodeId))
+         if (!IsDatabaseRecordExist(g_dbHandle, _T("nodes"), _T("id"), proxyNodeId) &&
+             !IsDatabaseRecordExist(g_dbHandle, _T("sensors"), _T("id"), proxyNodeId))
          {
             g_dbCheckErrors++;
             uint32_t dciId = DBGetFieldULong(hResult, i, 0);
             uint32_t nodeId = DBGetFieldULong(hResult, i, 1);
-            if (GetYesNoEx(_T("Table DCI [%u] on node [%u] refers to non-existing source node [%u]. Reset source node to none?"),
+            if (GetYesNoEx(_T("Table DCI [%u] on node [%u] refers to non-existing source node or sensor [%u]. Reset source to none?"),
                            dciId, nodeId, proxyNodeId))
             {
                TCHAR query[256];

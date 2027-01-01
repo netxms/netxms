@@ -73,3 +73,5 @@ non-existing object [999970]
 non-existing object [999972]
 Object properties [999970]
 Object properties [999972]
+# Sensor is a valid DCI source
+[990099]
