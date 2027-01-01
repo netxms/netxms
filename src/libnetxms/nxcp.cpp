@@ -678,7 +678,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_RS_DEPLOY_REPORT_PACKAGE")
    };
 
-   if ((code >= CMD_LOGIN) && (code <= CMD_GET_DCI_SAMPLE_ATTRIBUTES))
+   if ((code >= CMD_LOGIN) && (code < CMD_LOGIN + sizeof(messageNames) / sizeof(messageNames[0])))
    {
       _tcscpy(buffer, messageNames[code - CMD_LOGIN]);
    }
