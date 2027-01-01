@@ -2831,7 +2831,7 @@ void FullWellKnownPortListToMessage(const TCHAR *tag, uint32_t userId, NXCPMessa
 void ZoneWellKnownPortListToMessage(const TCHAR *tag, int32_t zoneUIN, NXCPMessage *msg);
 uint32_t NXCORE_EXPORTABLE UpdateWellKnownPortList(const NXCPMessage& request, const TCHAR *tag, int32_t zoneUIN);
 IntegerArray<uint16_t> NXCORE_EXPORTABLE GetWellKnownPorts(const TCHAR *tag, int32_t zoneUIN);
-void LoadWellKnownPortList();
+void NXCORE_EXPORTABLE LoadWellKnownPortList();
 
 void InitializeWindowsEventParser();
 void OnWindowsEventsConfigurationChange(const TCHAR *name, const TCHAR *value);

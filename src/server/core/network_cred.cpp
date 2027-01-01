@@ -329,7 +329,7 @@ uint32_t UpdateUsmCredentialsList(const NXCPMessage& request, int32_t zoneUIN)
 }
 
 /**
- * In-memory cache of well-known ports
+ * In-memory cache of well-known ports. Ports configured for all zones are always placed after ports configured for specific zones.
  */
 struct WellKnownPort
 {
@@ -342,7 +342,8 @@ static StructArray<WellKnownPort> s_wellKnownPorts;
 static Mutex s_wellKnownPortsLock(MutexType::FAST);
 
 /**
- * Get list of well-known ports for given zone and tag, including ports configured for all zones
+ * Get list of well-known ports for given zone and tag, including ports configured for all zones. Ports configured
+ * for given zone are placed before ports configured for all zones, and each port is included only once.
  * @param tag if no ports found, tag based default values are returned: "snmp" - 161, "ssh" - 22
  */
 IntegerArray<uint16_t> GetWellKnownPorts(const TCHAR *tag, int32_t zoneUIN)
@@ -353,7 +354,7 @@ IntegerArray<uint16_t> GetWellKnownPorts(const TCHAR *tag, int32_t zoneUIN)
    for(int i = 0; i < s_wellKnownPorts.size(); i++)
    {
       WellKnownPort *p = s_wellKnownPorts.get(i);
-      if (((p->zoneUIN == ALL_ZONES) || (p->zoneUIN == zoneUIN)) && !_tcscmp(p->tag, tag))
+      if (((p->zoneUIN == ALL_ZONES) || (p->zoneUIN == zoneUIN)) && !_tcscmp(p->tag, tag) && !ports.contains(p->port))
       {
          ports.add(p->port);
       }
@@ -543,7 +544,15 @@ uint32_t UpdateWellKnownPortList(const NXCPMessage& request, const TCHAR *tag, i
             i--;
          }
       }
-      s_wellKnownPorts.addAll(newPorts);
+      if (zoneUIN == ALL_ZONES)
+      {
+         s_wellKnownPorts.addAll(newPorts);
+      }
+      else
+      {
+         for(int i = 0; i < newPorts.size(); i++)
+            s_wellKnownPorts.insert(i, newPorts.get(i));
+      }
       s_wellKnownPortsLock.unlock();
 
       NotifyClientSessions(NX_NOTIFY_PORTS_CONFIG_CHANGED, zoneUIN);
@@ -564,7 +573,7 @@ uint32_t UpdateWellKnownPortList(const NXCPMessage& request, const TCHAR *tag, i
 void LoadWellKnownPortList()
 {
    DB_HANDLE hdb = DBConnectionPoolAcquireConnection();
-   DB_RESULT hResult = DBSelect(hdb, _T("SELECT tag,zone,id,port FROM well_known_ports ORDER BY zone,id"));
+   DB_RESULT hResult = DBSelect(hdb, _T("SELECT tag,zone,id,port FROM well_known_ports ORDER BY zone DESC,id"));
    if (hResult != nullptr)
    {
       LockGuard lockGuard(s_wellKnownPortsLock);

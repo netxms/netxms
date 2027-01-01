@@ -47,14 +47,15 @@ static void SetPorts(const wchar_t *tag, int32_t zoneUIN, std::initializer_list<
 }
 
 /**
- * Check port list returned for given zone (order of ports is not checked)
+ * Check port list returned for given zone
  */
 static void CheckPorts(const wchar_t *tag, int32_t zoneUIN, std::initializer_list<uint16_t> expected)
 {
    IntegerArray<uint16_t> ports = GetWellKnownPorts(tag, zoneUIN);
    AssertEquals(ports.size(), static_cast<int>(expected.size()));
+   int index = 0;
    for(uint16_t p : expected)
-      AssertTrue(ports.contains(p));
+      AssertEquals(ports.get(index++), p);
 }
 
 /**
@@ -81,6 +82,25 @@ void TestWellKnownPorts()
    SetPorts(L"snmp", OTHER_ZONE, { 3161 });
    CheckPorts(L"snmp", TEST_ZONE, { 2161, 1161, 161 });
    CheckPorts(L"snmp", OTHER_ZONE, { 3161, 1161, 161 });
+   EndTest();
+
+   StartTest(L"Well-known ports: list for all zones changed after zone list");
+   SetPorts(L"snmp", ALL_ZONES, { 161, 1161 });
+   CheckPorts(L"snmp", TEST_ZONE, { 2161, 161, 1161 });
+   CheckPorts(L"snmp", OTHER_ZONE, { 3161, 161, 1161 });
+   EndTest();
+
+   StartTest(L"Well-known ports: same port in zone list and in list for all zones");
+   SetPorts(L"snmp", TEST_ZONE, { 1161, 2161, 161 });
+   CheckPorts(L"snmp", TEST_ZONE, { 1161, 2161, 161 });
+   CheckPorts(L"snmp", OTHER_ZONE, { 3161, 161, 1161 });
+   EndTest();
+
+   StartTest(L"Well-known ports: order of ports after reload from database");
+   LoadWellKnownPortList();
+   CheckPorts(L"snmp", TEST_ZONE, { 1161, 2161, 161 });
+   CheckPorts(L"snmp", OTHER_ZONE, { 3161, 161, 1161 });
+   SetPorts(L"snmp", TEST_ZONE, { 2161 });
    EndTest();
 
    StartTest(L"Well-known ports: list for all zones removed");
