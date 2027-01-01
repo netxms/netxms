@@ -635,9 +635,7 @@ char LIBNXDB_EXPORTABLE *DBGetFieldA(DB_RESULT hResult, int row, int column, cha
          WCHAR *value = hResult->m_driver->m_callTable.GetField(hResult->m_data, row, column, wbuffer, nLen);
          if (value != nullptr)
          {
-            nLen = (int)wcslen(value) + 1;
-            result = MemAllocStringA(nLen);
-            wchar_to_mb(value, -1, result, nLen);
+            result = MBStringFromWideString(value);
          }
          else
          {
@@ -1077,9 +1075,7 @@ TCHAR LIBNXDB_EXPORTABLE *DBGetField(DB_UNBUFFERED_RESULT hResult, int iColumn, 
 			pwszData = hResult->m_driver->m_callTable.GetFieldUnbuffered(hResult->m_data, iColumn, pwszBuffer, nLen);
          if (pwszData != nullptr)
          {
-            nLen = (int)wcslen(pwszData) + 1;
-            pszRet = MemAllocStringA(nLen);
-            wchar_to_mb(pwszData, -1, pszRet, nLen);
+            pszRet = MBStringFromWideString(pwszData);
          }
          else
          {

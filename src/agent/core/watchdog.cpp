@@ -327,7 +327,7 @@ static bool ReadProcessCommandLine(DWORD pid, TCHAR *cmdLine, size_t len)
 #ifdef UNICODE
                wcslcpy(cmdLine, buffer, len);
 #else
-               WideCharToMultiByte(CP_ACP, WC_COMPOSITECHECK | WC_DEFAULTCHAR, buffer, -1, cmdLine, static_cast<int>(len), nullptr, nullptr);
+               wchar_to_mb(buffer, -1, cmdLine, len);
                cmdLine[len - 1] = 0;
 #endif
                success = true;

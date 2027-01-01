@@ -67,10 +67,10 @@ LONG H_RemoteShareStatus(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, Abstr
 	ui.ui2_username = login;
 	ui.ui2_password = password;
 #else
-	MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, share, -1, wshare, MAX_PATH);
-	MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, domain, -1, wdomain, 64);
-	MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, login, -1, wlogin, 64);
-	MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, password, -1, wpassword, 256);
+	mb_to_wchar(share, -1, wshare, MAX_PATH);
+	mb_to_wchar(domain, -1, wdomain, 64);
+	mb_to_wchar(login, -1, wlogin, 64);
+	mb_to_wchar(password, -1, wpassword, 256);
 	ui.ui2_remote = wshare;
 	ui.ui2_domainname = wdomain;
 	ui.ui2_username = wlogin;
@@ -149,10 +149,10 @@ static DWORD AdapterNameToIndex(const TCHAR *name)
    {
 #ifdef UNICODE
       char mbname[256];
-      WideCharToMultiByte(CP_ACP, WC_DEFAULTCHAR | WC_COMPOSITECHECK, name, -1, mbname, 256, NULL, NULL);
+      wchar_to_mb(name, -1, mbname, 256);
 #else
       WCHAR wname[256];
-      MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, name, -1, wname, 256);
+      mb_to_wchar(name, -1, wname, 256);
 #endif
       for(IP_ADAPTER_ADDRESSES *iface = buffer; iface != NULL; iface = iface->Next)
       {
@@ -750,7 +750,7 @@ LONG H_NetInterfaceStats(const TCHAR *cmd, const TCHAR *arg, TCHAR *value, Abstr
 							break;
 						case NETINFO_IF_DESCR:
 	#ifdef UNICODE
-							MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, (char *)info.bDescr, -1, value, MAX_RESULT_LENGTH);
+							mb_to_wchar((char *)info.bDescr, -1, value, MAX_RESULT_LENGTH);
 							value[MAX_RESULT_LENGTH - 1] = 0;
 	#else
 							ret_string(value, (char *)info.bDescr);

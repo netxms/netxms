@@ -29,7 +29,7 @@ size_t LIBNETXMS_EXPORTABLE mb_to_ucs4(const char *src, ssize_t srcLen, UCS4CHAR
 {
    size_t len = (srcLen < 0) ? strlen(src) + 1 : srcLen;
    WCHAR *buffer = (len <= 32768) ? (WCHAR *)alloca(len * sizeof(WCHAR)) : (WCHAR *)MemAlloc(len * sizeof(WCHAR));
-   int wcLen = MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, src, (int)srcLen, buffer, (int)len);
+   size_t wcLen = mb_to_wchar(src, srcLen, buffer, len);
    size_t ret = ucs2_to_ucs4(buffer, wcLen, dst, dstLen);
    if (len > 32768)
       MemFree(buffer);
@@ -155,8 +155,8 @@ size_t LIBNETXMS_EXPORTABLE mb_to_utf8(const char *src, ssize_t srcLen, char *ds
 {
    size_t len = (srcLen < 0) ? strlen(src) + 1 : srcLen;
    WCHAR *buffer = (len <= 32768) ? (WCHAR *)alloca(len * sizeof(WCHAR)) : (WCHAR *)MemAlloc(len * sizeof(WCHAR));
-   int wcLen = MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, src, (int)srcLen, buffer, (int)len);
-   size_t ret = WideCharToMultiByte(CP_UTF8, 0, buffer, wcLen, dst, (int)dstLen, NULL, NULL);
+   size_t wcLen = mb_to_wchar(src, srcLen, buffer, len);
+   size_t ret = wchar_to_utf8(buffer, wcLen, dst, dstLen);
    if (len > 32768)
       MemFree(buffer);
    return ret;

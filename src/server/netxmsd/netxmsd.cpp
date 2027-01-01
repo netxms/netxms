@@ -269,7 +269,7 @@ static bool ParseCommandLine(int argc, char *argv[])
             break;
 #ifdef _WIN32
 			case 'L':
-				MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, optarg, -1, login, 256);
+				mb_to_wchar(optarg, -1, login, 256);
 				login[255] = 0;
 				useLogin = true;
 				break;
@@ -286,7 +286,7 @@ static bool ParseCommandLine(int argc, char *argv[])
             manualStart = true;
             break;
          case 'P':
-				MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, optarg, -1, password, 256);
+				mb_to_wchar(optarg, -1, password, 256);
 				password[255] = 0;
 				break;
 			case 'I':	// Install service
@@ -305,7 +305,7 @@ static bool ParseCommandLine(int argc, char *argv[])
 				CheckServiceConfig();
 				return false;
          case '@':
-            MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, optarg, -1, g_szDumpDir, MAX_PATH);
+            mb_to_wchar(optarg, -1, g_szDumpDir, MAX_PATH);
             if (g_szDumpDir[_tcslen(g_szDumpDir) - 1] == _T('\\'))
             {
                g_szDumpDir[_tcslen(g_szDumpDir) - 1] = 0;
@@ -356,9 +356,9 @@ static bool ParseCommandLine(int argc, char *argv[])
          strcpy(ptr, "libnxsrv.dll");
       }
       WCHAR wexePath[MAX_PATH], wdllPath[MAX_PATH];
-      MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, exePath, -1, wexePath, MAX_PATH);
+      mb_to_wchar(exePath, -1, wexePath, MAX_PATH);
       wexePath[MAX_PATH - 1] = 0;
-      MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, dllPath, -1, wdllPath, MAX_PATH);
+      mb_to_wchar(dllPath, -1, wdllPath, MAX_PATH);
       wdllPath[MAX_PATH - 1] = 0;
       InstallService(wexePath, wdllPath, useLogin ? login : NULL, useLogin ? password : NULL, manualStart);
       return false;

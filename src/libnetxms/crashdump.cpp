@@ -163,7 +163,7 @@ bool LIBNETXMS_EXPORTABLE StartCrashHandler(const TCHAR *processName, const TCHA
 #ifdef UNICODE
    wcslcpy(s_request->processName, processName, 64);
 #else
-   MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, processName, -1, s_request->processName, 64);
+   mb_to_wchar(processName, -1, s_request->processName, 64);
 #endif
 
    // Create synchronization events (manual reset)

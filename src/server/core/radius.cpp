@@ -1004,7 +1004,8 @@ static int DoRadiusAuth(const char *login, const char *passwd, bool useSecondary
    GetNetXMSDirectory(nxDirShare, dictionaryFile);
    _tcscat(dictionaryFile, SFILE_RADDICT);
    char dictionaryFileUTF8[MAX_PATH];
-   WideCharToMultiByte(CP_UTF8, 0, dictionaryFile, -1, dictionaryFileUTF8, MAX_PATH, NULL, NULL);
+   size_t bytes = wchar_to_utf8(dictionaryFile, -1, dictionaryFileUTF8, MAX_PATH - 1);
+   dictionaryFileUTF8[bytes] = 0;
    if (rc_read_dictionary(rh, dictionaryFileUTF8) != 0)
       return ERROR_RC;  // rc_read_dictionary will destroy rh on failure
 

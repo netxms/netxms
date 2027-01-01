@@ -170,8 +170,8 @@ size_t LIBNETXMS_EXPORTABLE utf8_to_mb(const char *src, ssize_t srcLen, char *ds
 {
    size_t len = (srcLen == -1) ? strlen(src) + 1 : srcLen;
    WCHAR *buffer = (len <= 32768) ? (WCHAR *)alloca(len * sizeof(WCHAR)) : (WCHAR *)MemAlloc(len * sizeof(WCHAR));
-   int ret = MultiByteToWideChar(CP_UTF8, 0, src, (int)srcLen, buffer, (int)len);
-   ret = WideCharToMultiByte(CP_ACP, WC_DEFAULTCHAR | WC_COMPOSITECHECK, buffer, (srcLen == -1) ? -1 : ret, dst, (int)dstLen, NULL, NULL);
+   size_t ret = utf8_to_wchar(src, srcLen, buffer, len);
+   ret = wchar_to_mb(buffer, (srcLen == -1) ? -1 : static_cast<ssize_t>(ret), dst, dstLen);
    if (len > 32768)
       MemFree(buffer);
    return ret;

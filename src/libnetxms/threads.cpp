@@ -130,7 +130,7 @@ void LIBNETXMS_EXPORTABLE ThreadSetName(THREAD thread, const char *name)
    if (imp_SetThreadDescription != nullptr)
    {
       WCHAR wname[256];
-      MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, name, -1, wname, 256);
+      mb_to_wchar(name, -1, wname, 256);
       imp_SetThreadDescription((thread != INVALID_THREAD_HANDLE) ? thread->handle : GetCurrentThread(), wname);
    }
 #ifdef _MSC_VER

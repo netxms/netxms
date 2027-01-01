@@ -47,6 +47,7 @@ void TestNamedPipeRejectedConnections();
 #endif
 void TestStringConversion();
 void TestStringConversionSmallBuffers();
+void TestMultiByteStringAllocation();
 void TestSubProcess(const char *procname, bool debug);
 void TestGeoLocation();
 void TestRSA();
@@ -4211,6 +4212,7 @@ int main(int argc, char *argv[])
    TestString();
    TestStringConversion();
    TestStringConversionSmallBuffers();
+   TestMultiByteStringAllocation();
    TestStringList();
    TestIsSameDirectory();
    TestStringMap();

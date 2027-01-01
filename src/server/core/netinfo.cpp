@@ -216,7 +216,7 @@ static InterfaceList *SysGetLocalIfList()
             WCHAR wGUID[256], wName[256];
 
             // Resolve GUID to network connection name
-            MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, pInfo->AdapterName, -1, wGUID, 256);
+            mb_to_wchar(pInfo->AdapterName, -1, wGUID, 256);
             wGUID[255] = 0;
             dwSize = 256;
             if (imp_HrLanConnectionNameFromGuidOrPath(NULL, wGUID, wName, &dwSize) == 0)
@@ -225,14 +225,14 @@ static InterfaceList *SysGetLocalIfList()
             }
             else
             {
-					MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, pInfo->AdapterName, -1, szAdapterName, MAX_OBJECT_NAME);
+					mb_to_wchar(pInfo->AdapterName, -1, szAdapterName, MAX_OBJECT_NAME);
                szAdapterName[MAX_OBJECT_NAME - 1] = 0;
             }
          }
          else
          {
             // We don't have a GUID resolving function, use GUID as name
-				MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, pInfo->AdapterName, -1, szAdapterName, MAX_OBJECT_NAME);
+				mb_to_wchar(pInfo->AdapterName, -1, szAdapterName, MAX_OBJECT_NAME);
             szAdapterName[MAX_OBJECT_NAME - 1] = 0;
          }
 

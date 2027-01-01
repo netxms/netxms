@@ -490,7 +490,7 @@ DWORD WINAPI EventLogReader::subscribeCallback(EVT_SUBSCRIBE_NOTIFY_ACTION actio
 #ifdef UNICODE
       wcslcpy(publisherName, values[0].StringVal, MAX_PATH);
 #else
-      WideCharToMultiByte(CP_ACP, WC_COMPOSITECHECK | WC_DEFAULTCHAR, values[0].StringVal, -1, publisherName, MAX_PATH, NULL, NULL);
+      wchar_to_mb(values[0].StringVal, -1, publisherName, MAX_PATH);
 #endif
       nxlog_debug_tag(DEBUG_TAG, 7, _T("Publisher name is %s"), publisherName);
    }

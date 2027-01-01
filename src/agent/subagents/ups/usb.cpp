@@ -37,8 +37,7 @@ static BOOL GetDeviceSerialNumber(HANDLE hDev, TCHAR *pszSerial)
 
    if (HidD_GetSerialNumberString(hDev, wszSerial, 256 * sizeof(WCHAR)))
    {
-      WideCharToMultiByte(CP_ACP, WC_COMPOSITECHECK | WC_DEFAULTCHAR,
-                          wszSerial, -1, pszSerial, 256, NULL, NULL);
+      wchar_to_mb(wszSerial, -1, pszSerial, 256);
       pszSerial[255] = 0;
       bRet = TRUE;
    }
@@ -287,8 +286,7 @@ LONG USBInterface::readIndexedString(USAGE uPage, USAGE uUsage, char *pszBuffer,
 
       if (HidD_GetIndexedString(m_hDev, nIndex, wszTemp, 512))
       {
-         WideCharToMultiByte(CP_ACP, WC_COMPOSITECHECK | WC_DEFAULTCHAR,
-                             wszTemp, -1, pszBuffer, nBufLen, NULL, NULL);
+         wchar_to_mb(wszTemp, -1, pszBuffer, nBufLen);
          pszBuffer[nBufLen - 1] = 0;
       }
       else
