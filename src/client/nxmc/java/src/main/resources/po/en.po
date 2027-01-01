@@ -28201,3 +28201,67 @@ msgstr ""
 #: src/main/java/org/netxms/nxmc/modules/objects/dialogs/CreateNodeDialog.java
 msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
 msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue agent token..."
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue Agent Token"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Agent token issued for mobile device \"%s\" on %s will become invalid, and the agent will not be able to report until it is configured with the new token. Continue?"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issuing agent token"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Cannot issue agent token for mobile device \"%s\""
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke agent token"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke Agent Token"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Agent on mobile device \"%s\" will not be able to report until a new token is issued and configured on the device. Continue?"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoking agent token"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Cannot revoke agent token of mobile device \"%s\""
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent Token"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent token for mobile device \"%s\""
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Copy the token now and set it in the configuration of the agent on the device. The server does not keep the token and it cannot be shown again."
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Agent token"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Issued on %s"
+msgstr ""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Not issued"
+msgstr ""

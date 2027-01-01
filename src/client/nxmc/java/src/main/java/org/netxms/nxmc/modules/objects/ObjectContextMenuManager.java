@@ -110,7 +110,9 @@ import org.netxms.nxmc.modules.objects.actions.CloneNetworkMap;
 import org.netxms.nxmc.modules.objects.actions.CreateInterfaceDciAction;
 import org.netxms.nxmc.modules.objects.actions.EnableObjectPublicAccess;
 import org.netxms.nxmc.modules.objects.actions.ForcedPolicyDeploymentAction;
+import org.netxms.nxmc.modules.objects.actions.IssueMobileDeviceTokenAction;
 import org.netxms.nxmc.modules.objects.actions.ObjectAction;
+import org.netxms.nxmc.modules.objects.actions.RevokeMobileDeviceTokenAction;
 import org.netxms.nxmc.modules.objects.actions.SetInterfacePeerInformation;
 import org.netxms.nxmc.modules.objects.dialogs.DecommissionNodeDialog;
 import org.netxms.nxmc.modules.objects.dialogs.EffectiveRightsDialog;
@@ -208,6 +210,8 @@ public class ObjectContextMenuManager extends MenuManager
    private ObjectAction<?> actionAssignDashboard;
    private ObjectAction<?> actionCloneNetworkMap;
    private ObjectAction<?> actionPublicAccess;
+   private ObjectAction<?> actionIssueMobileDeviceToken;
+   private ObjectAction<?> actionRevokeMobileDeviceToken;
    private ObjectAction<?> actionChangeInterfaceExpectedState;
    private ObjectAction<?> actionChangeMacAddress;
    private ObjectAction<?> actionUploadFileToAgent;
@@ -654,6 +658,8 @@ public class ObjectContextMenuManager extends MenuManager
       actionAssignDashboard = new AssignDashboardAction(viewPlacement, selectionProvider);
       actionCloneNetworkMap = new CloneNetworkMap(viewPlacement, selectionProvider);
       actionPublicAccess = new EnableObjectPublicAccess(viewPlacement, selectionProvider);
+      actionIssueMobileDeviceToken = new IssueMobileDeviceTokenAction(viewPlacement, selectionProvider);
+      actionRevokeMobileDeviceToken = new RevokeMobileDeviceTokenAction(viewPlacement, selectionProvider);
       actionChangeInterfaceExpectedState = new ChangeInterfaceExpectedStateAction(viewPlacement, selectionProvider);
       actionChangeMacAddress = new ChangeMacAddressAction(viewPlacement, selectionProvider);
       actionSetInterfacePeer = new SetInterfacePeerInformation(viewPlacement, selectionProvider);
@@ -913,6 +919,14 @@ public class ObjectContextMenuManager extends MenuManager
       if (actionPublicAccess.isValidForSelection(selection))
       {
          add(actionPublicAccess);
+      }
+      if (actionIssueMobileDeviceToken.isValidForSelection(selection))
+      {
+         add(actionIssueMobileDeviceToken);
+      }
+      if (actionRevokeMobileDeviceToken.isValidForSelection(selection))
+      {
+         add(actionRevokeMobileDeviceToken);
       }
 
       if (actionChangeInterfaceExpectedState.isValidForSelection(selection))

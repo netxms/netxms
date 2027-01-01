@@ -28650,6 +28650,70 @@ msgstr "Proxy pour BACnet"
 msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
 msgstr "Veuillez saisir le nom d'hôte principal ou l'adresse IP, ou sélectionner l'option \"Nœud sans adresse IP\""
 
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue agent token..."
+msgstr "Émettre un jeton d'agent..."
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue Agent Token"
+msgstr "Émettre un jeton d'agent"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Agent token issued for mobile device \"%s\" on %s will become invalid, and the agent will not be able to report until it is configured with the new token. Continue?"
+msgstr "Le jeton d'agent émis pour le périphérique mobile \"%s\" le %s ne sera plus valide, et l'agent ne pourra plus envoyer de rapports tant qu'il ne sera pas configuré avec le nouveau jeton. Continuer ?"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issuing agent token"
+msgstr "Émission du jeton d'agent"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Cannot issue agent token for mobile device \"%s\""
+msgstr "Impossible d'émettre le jeton d'agent pour le périphérique mobile \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke agent token"
+msgstr "Révoquer le jeton d'agent"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke Agent Token"
+msgstr "Révoquer le jeton d'agent"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Agent on mobile device \"%s\" will not be able to report until a new token is issued and configured on the device. Continue?"
+msgstr "L'agent du périphérique mobile \"%s\" ne pourra plus envoyer de rapports tant qu'un nouveau jeton ne sera pas émis et configuré sur le périphérique. Continuer ?"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoking agent token"
+msgstr "Révocation du jeton d'agent"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Cannot revoke agent token of mobile device \"%s\""
+msgstr "Impossible de révoquer le jeton d'agent du périphérique mobile \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent Token"
+msgstr "Jeton d'agent"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent token for mobile device \"%s\""
+msgstr "Jeton d'agent pour le périphérique mobile \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Copy the token now and set it in the configuration of the agent on the device. The server does not keep the token and it cannot be shown again."
+msgstr "Copiez le jeton maintenant et saisissez-le dans la configuration de l'agent sur le périphérique. Le serveur ne conserve pas le jeton et il ne pourra plus être affiché."
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Agent token"
+msgstr "Jeton d'agent"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Issued on %s"
+msgstr "Émis le %s"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Not issued"
+msgstr "Non émis"
+
 #~ msgid "Select..."
 #~ msgstr "Selectionner..."
 

@@ -28327,6 +28327,70 @@ msgstr "BACnet 的 Proxy"
 msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
 msgstr "請輸入主要主機名稱或 IP 位址，或選擇「沒有 IP 位址的節點」選項"
 
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue agent token..."
+msgstr "核發代理程式權杖..."
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue Agent Token"
+msgstr "核發代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Agent token issued for mobile device \"%s\" on %s will become invalid, and the agent will not be able to report until it is configured with the new token. Continue?"
+msgstr "為行動裝置 \"%s\" 於 %s 核發的代理程式權杖將會失效，代理程式在設定新權杖之前將無法回報。是否繼續？"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issuing agent token"
+msgstr "正在核發代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Cannot issue agent token for mobile device \"%s\""
+msgstr "無法為行動裝置 \"%s\" 核發代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke agent token"
+msgstr "撤銷代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke Agent Token"
+msgstr "撤銷代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Agent on mobile device \"%s\" will not be able to report until a new token is issued and configured on the device. Continue?"
+msgstr "在核發新權杖並於裝置上完成設定之前，行動裝置 \"%s\" 上的代理程式將無法回報。是否繼續？"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoking agent token"
+msgstr "正在撤銷代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Cannot revoke agent token of mobile device \"%s\""
+msgstr "無法撤銷行動裝置 \"%s\" 的代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent Token"
+msgstr "代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent token for mobile device \"%s\""
+msgstr "行動裝置 \"%s\" 的代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Copy the token now and set it in the configuration of the agent on the device. The server does not keep the token and it cannot be shown again."
+msgstr "請立即複製權杖，並將其填入裝置上代理程式的設定中。伺服器不會保存權杖，之後無法再次顯示。"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Agent token"
+msgstr "代理程式權杖"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Issued on %s"
+msgstr "核發於 %s"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Not issued"
+msgstr "未核發"
+
 #~ msgid "EED - Renewable energy (REN)"
 #~ msgstr "EED - 再生能源 (REN)"
 

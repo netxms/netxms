@@ -28313,6 +28313,70 @@ msgstr "Proxy para BACnet"
 msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
 msgstr "Introduzca el nombre de host principal o la dirección IP, o seleccione la opción \"Nodo sin dirección IP\""
 
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue agent token..."
+msgstr "Emitir token del agente..."
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue Agent Token"
+msgstr "Emitir token del agente"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Agent token issued for mobile device \"%s\" on %s will become invalid, and the agent will not be able to report until it is configured with the new token. Continue?"
+msgstr "El token del agente emitido para el dispositivo móvil \"%s\" el %s dejará de ser válido, y el agente no podrá enviar informes hasta que se configure con el nuevo token. ¿Desea continuar?"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issuing agent token"
+msgstr "Emitiendo token del agente"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Cannot issue agent token for mobile device \"%s\""
+msgstr "No es posible emitir el token del agente para el dispositivo móvil \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke agent token"
+msgstr "Revocar token del agente"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke Agent Token"
+msgstr "Revocar token del agente"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Agent on mobile device \"%s\" will not be able to report until a new token is issued and configured on the device. Continue?"
+msgstr "El agente del dispositivo móvil \"%s\" no podrá enviar informes hasta que se emita un nuevo token y se configure en el dispositivo. ¿Desea continuar?"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoking agent token"
+msgstr "Revocando token del agente"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Cannot revoke agent token of mobile device \"%s\""
+msgstr "No es posible revocar el token del agente del dispositivo móvil \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent Token"
+msgstr "Token del agente"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent token for mobile device \"%s\""
+msgstr "Token del agente para el dispositivo móvil \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Copy the token now and set it in the configuration of the agent on the device. The server does not keep the token and it cannot be shown again."
+msgstr "Copie el token ahora y establézcalo en la configuración del agente en el dispositivo. El servidor no conserva el token y no se puede volver a mostrar."
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Agent token"
+msgstr "Token del agente"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Issued on %s"
+msgstr "Emitido el %s"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Not issued"
+msgstr "No emitido"
+
 #~ msgid "Use ICMP ping on primary IP address to determine node status"
 #~ msgstr "Use ICMP ping en primary IP dirección a determine estado del nodo"
 

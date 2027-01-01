@@ -28265,6 +28265,70 @@ msgstr "פרוקסי עבור BACnet"
 msgid "Please enter primary host name or IP address, or select option \"Node without IP address\""
 msgstr "הזן שם מארח ראשי או כתובת IP, או בחר באפשרות \"צומת ללא כתובת IP\""
 
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue agent token..."
+msgstr "הנפק אסימון סוכן..."
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issue Agent Token"
+msgstr "הנפקת אסימון סוכן"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Agent token issued for mobile device \"%s\" on %s will become invalid, and the agent will not be able to report until it is configured with the new token. Continue?"
+msgstr "אסימון הסוכן שהונפק עבור המכשיר הנייד \"%s\" בתאריך %s יפסיק להיות תקף, והסוכן לא יוכל לדווח עד שיוגדר עם האסימון החדש. להמשיך?"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Issuing agent token"
+msgstr "מנפיק אסימון סוכן"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/IssueMobileDeviceTokenAction.java
+msgid "Cannot issue agent token for mobile device \"%s\""
+msgstr "לא ניתן להנפיק אסימון סוכן עבור המכשיר הנייד \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke agent token"
+msgstr "בטל אסימון סוכן"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoke Agent Token"
+msgstr "ביטול אסימון סוכן"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Agent on mobile device \"%s\" will not be able to report until a new token is issued and configured on the device. Continue?"
+msgstr "הסוכן במכשיר הנייד \"%s\" לא יוכל לדווח עד שיונפק אסימון חדש ויוגדר במכשיר. להמשיך?"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Revoking agent token"
+msgstr "מבטל אסימון סוכן"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/actions/RevokeMobileDeviceTokenAction.java
+msgid "Cannot revoke agent token of mobile device \"%s\""
+msgstr "לא ניתן לבטל את אסימון הסוכן של המכשיר הנייד \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent Token"
+msgstr "אסימון סוכן"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Agent token for mobile device \"%s\""
+msgstr "אסימון סוכן עבור המכשיר הנייד \"%s\""
+
+#: src/main/java/org/netxms/nxmc/modules/objects/dialogs/MobileDeviceTokenDialog.java
+msgid "Copy the token now and set it in the configuration of the agent on the device. The server does not keep the token and it cannot be shown again."
+msgstr "העתק את האסימון כעת והגדר אותו בתצורת הסוכן במכשיר. השרת אינו שומר את האסימון ולא ניתן להציגו שוב."
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Agent token"
+msgstr "אסימון סוכן"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Issued on %s"
+msgstr "הונפק בתאריך %s"
+
+#: src/main/java/org/netxms/nxmc/modules/objects/views/elements/ObjectState.java
+msgid "Not issued"
+msgstr "לא הונפק"
+
 #, fuzzy, java-printf-format
 #~ msgid "%s - Connecting"
 #~ msgstr "מתחבר..."

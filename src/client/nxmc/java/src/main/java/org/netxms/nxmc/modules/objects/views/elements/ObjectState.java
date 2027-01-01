@@ -191,6 +191,8 @@ public class ObjectState extends TableElement
                addPair(i18n.tr("Last report"), DateFormatFactory.getDateTimeFormat().format(md.getLastReportTime()));
 				if (md.getBatteryLevel() >= 0)
                addPair(i18n.tr("Battery level"), Integer.toString(md.getBatteryLevel()) + "%"); //$NON-NLS-1$
+            addPair(i18n.tr("Agent token"), (md.getTokenIssueTime() != null) ?
+                  String.format(i18n.tr("Issued on %s"), DateFormatFactory.getDateTimeFormat().format(md.getTokenIssueTime())) : i18n.tr("Not issued"));
 				break;
 			default:
 				break;
