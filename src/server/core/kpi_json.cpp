@@ -98,7 +98,7 @@ static inline json_t *NumberToJson(double value)
  */
 static void SetNamedElement(json_t *object, const wchar_t *name, json_t *value)
 {
-   char key[64];
+   char key[256];
    size_t bytes = wchar_to_utf8(name, -1, key, sizeof(key) - 1);
    key[bytes] = 0;
    json_object_set_new(object, key, value);
@@ -787,9 +787,10 @@ uint32_t ModelParameterSetFromJson(json_t *json, ModelParameterSetRecord *r, Str
    json_t *value;
    json_object_foreach(values, name, value)
    {
+      if (utf8_wcharlen(name, -1) > MAX_MODEL_PARAMETER_NAME)   // length includes terminator
+         return InvalidKpiRequest(errorText, L"Name of model parameter is too long (at most 63 characters)");
       ModelParameterValue v;
-      size_t chars = utf8_to_wchar(name, -1, v.name, MAX_MODEL_PARAMETER_NAME - 1);
-      v.name[chars] = 0;
+      utf8_to_wchar(name, -1, v.name, MAX_MODEL_PARAMETER_NAME);
       if (!json_is_number(value))
       {
          if (errorText != nullptr)

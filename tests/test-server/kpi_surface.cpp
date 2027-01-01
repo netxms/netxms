@@ -488,6 +488,30 @@ void TestKpiConfigurationRequests()
    AssertEquals(static_cast<int>(parsedSet.values.size()), 2);
    json_decref(document);
 
+   // Name of maximum length is kept in both directions, longer name is rejected instead of being cut
+   char longName[MAX_MODEL_PARAMETER_NAME + 1];
+   memset(longName, 'a', MAX_MODEL_PARAMETER_NAME);
+   longName[MAX_MODEL_PARAMETER_NAME - 2] = 'z';
+   longName[MAX_MODEL_PARAMETER_NAME - 1] = 0;
+   snprintf(body, 512, "{\"providerId\":\"test-surface-parameters\",\"effectiveFrom\":\"2026-01-01\",\"values\":{\"%s\":1.5},\"justification\":\"x\"}", longName);
+   request = Request(body);
+   AssertEquals(ModelParameterSetFromJson(request, &parsedSet, &errorText), RCC_SUCCESS);
+   json_decref(request);
+   AssertEquals(static_cast<int>(parsedSet.values.size()), 1);
+   AssertEquals(wcslen(parsedSet.values[0].name), static_cast<size_t>(MAX_MODEL_PARAMETER_NAME - 1));
+   AssertTrue(parsedSet.values[0].name[MAX_MODEL_PARAMETER_NAME - 2] == L'z');
+   json_t *serializedSet = ModelParameterSetToJson(parsedSet);
+   AssertTrue(json_real_value(json_object_get(json_object_get(serializedSet, "values"), longName)) == 1.5);
+   json_decref(serializedSet);
+
+   longName[MAX_MODEL_PARAMETER_NAME - 1] = 'a';
+   longName[MAX_MODEL_PARAMETER_NAME] = 0;
+   snprintf(body, 512, "{\"providerId\":\"test-surface-parameters\",\"effectiveFrom\":\"2026-01-01\",\"values\":{\"%s\":1.5},\"justification\":\"x\"}", longName);
+   request = Request(body);
+   AssertEquals(ModelParameterSetFromJson(request, &parsedSet, &errorText), RCC_INVALID_ARGUMENT);
+   AssertEquals(errorText.cstr(), L"Name of model parameter is too long (at most 63 characters)");
+   json_decref(request);
+
    // Name of object is not given to user who cannot read it
    document = nullptr;
    AssertEquals(GetKpiConfigurationDocument(*facility, 999999, &document), RCC_SUCCESS);
