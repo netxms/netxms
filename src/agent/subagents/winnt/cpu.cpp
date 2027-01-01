@@ -345,3 +345,54 @@ LONG H_CpuCount(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
    ret_uint(value, GetTotalProcessorCount());
    return SYSINFO_RC_SUCCESS;
 }
+
+/**
+ * Handler for System.CPU.Model(*) and System.CPU.Frequency(*) parameters
+ */
+LONG H_CpuInfo(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractCommSession *session)
+{
+   TCHAR buffer[256];
+   if (!AgentGetParameterArg(param, 1, buffer, 64))
+      return SYSINFO_RC_UNSUPPORTED;
+
+   TCHAR *eptr;
+   long cpu = _tcstol(buffer, &eptr, 0);
+   if ((buffer[0] == 0) || (*eptr != 0))
+      return SYSINFO_RC_UNSUPPORTED;
+   if ((cpu < 0) || (cpu >= static_cast<long>(s_cpuCount)))
+      return SYSINFO_RC_NO_SUCH_INSTANCE;
+
+   TCHAR keyName[128];
+   _sntprintf(keyName, 128, _T("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\%d"), static_cast<int>(cpu));
+   HKEY hKey;
+   if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, keyName, 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+      return SYSINFO_RC_ERROR;
+
+   LONG rc = SYSINFO_RC_ERROR;
+   DWORD type;
+   if (*arg == _T('F'))
+   {
+      // Nominal frequency in MHz
+      DWORD freq;
+      DWORD size = sizeof(freq);
+      if ((RegQueryValueEx(hKey, _T("~MHz"), nullptr, &type, reinterpret_cast<BYTE*>(&freq), &size) == ERROR_SUCCESS) && (type == REG_DWORD))
+      {
+         _sntprintf(value, MAX_RESULT_LENGTH, _T("%u.000"), static_cast<uint32_t>(freq));
+         rc = SYSINFO_RC_SUCCESS;
+      }
+   }
+   else
+   {
+      // Registry strings are not guaranteed to be null terminated
+      DWORD size = sizeof(buffer) - sizeof(TCHAR);
+      if ((RegQueryValueEx(hKey, _T("ProcessorNameString"), nullptr, &type, reinterpret_cast<BYTE*>(buffer), &size) == ERROR_SUCCESS) && (type == REG_SZ))
+      {
+         buffer[size / sizeof(TCHAR)] = 0;
+         Trim(buffer);   // Some processors pad brand string with spaces
+         ret_string(value, buffer);
+         rc = SYSINFO_RC_SUCCESS;
+      }
+   }
+   RegCloseKey(hKey);
+   return rc;
+}
