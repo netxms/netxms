@@ -10794,34 +10794,32 @@ DataCollectionError Node::getMetricFromSmclp(const wchar_t *metric, wchar_t *buf
    if (wcsspn(metric, SMCLP_ALLOWED_SYMBOLS) != wcslen(metric))
       return DCE_NOT_SUPPORTED;
 
-   wchar_t path[MAX_PARAM_NAME];
-   wcslcpy(path, metric, MAX_PARAM_NAME);
-   wchar_t *property = wcsrchr(path, L'/');
-   if (property == nullptr)
+   const wchar_t *separator = wcsrchr(metric, L'/');
+   if (separator == nullptr)
       return DCE_NOT_SUPPORTED;
-
-   *property = L' ';
-   property++;
+   const wchar_t *property = separator + 1;
 
    StringBuffer output;
    StringBuffer command(L"show ");
-   command.append(path);
+   command.append(metric, separator - metric);
+   command.append(L" ");
+   command.append(property);
    if (getDataFromSmclp(command, &output))
    {
-      wcscat(property, L"=");
+      StringBuffer prefix(property);
+      prefix.append(L"=");
 
-      ssize_t propertyIndex = output.find(property);
-      if (propertyIndex == -1)
-         return DCE_COLLECTION_ERROR;
-
-      size_t valueStart = static_cast<size_t>(propertyIndex) + wcslen(property);
-      ssize_t eol = output.find(L"\n", valueStart);
-      size_t valueEnd = (eol != -1) ? static_cast<size_t>(eol) : output.length();
-      if (valueEnd < valueStart)
-         return DCE_COLLECTION_ERROR;
-
-      wcslcpy(buffer, output.cstr() + valueStart, std::min(size, valueEnd - valueStart + 1));
-      result = DCE_SUCCESS;
+      StringList lines = output.split(L"\n", true);
+      for (int i = 0; i < lines.size(); i++)
+      {
+         const wchar_t *line = lines.get(i);
+         if (!wcsncmp(line, prefix, prefix.length()))
+         {
+            wcslcpy(buffer, line + prefix.length(), size);
+            result = DCE_SUCCESS;
+            break;
+         }
+      }
    }
 
    nxlog_debug_tag(_T("dc.smclp"), 7, _T("Node(%s)->getMetricFromSmclp(%s): result=%d"), m_name, metric, result);

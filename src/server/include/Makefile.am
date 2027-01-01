@@ -53,7 +53,6 @@ serverinclude_HEADERS = \
 	nxcore_netconf.h \
 	nxcore_ps.h \
 	nxcore_schedule.h \
-	nxcore_smclp.h \
 	nxcore_syslog.h \
 	nxcore_timeline.h \
 	nxcore_websvc.h \
