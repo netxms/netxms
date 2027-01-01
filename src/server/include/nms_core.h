@@ -1390,7 +1390,6 @@ void NXCORE_EXPORTABLE QueueOtelLog(OtelLogRecord *record);
  */
 enum WatchdogState
 {
-   WATCHDOG_UNKNOWN = -1,
    WATCHDOG_RUNNING = 0,
    WATCHDOG_SLEEPING = 1,
    WATCHDOG_NOT_RESPONDING = 2
@@ -2869,8 +2868,6 @@ uint32_t WatchdogAddThread(const TCHAR *name, time_t notifyInterval);
 void WatchdogNotify(uint32_t id);
 void WatchdogStartSleep(uint32_t id);
 void WatchdogPrintStatus(CONSOLE_CTX console);
-WatchdogState WatchdogGetState(const TCHAR *name);
-void WatchdogGetThreads(StringList *out);
 
 /**
  * Address range scan functions
@@ -2942,31 +2939,6 @@ struct DowntimeInfo
  */
 StructArray<DowntimeInfo> CalculateDowntime(uint32_t objectId, time_t periodStart, time_t periodEnd, const TCHAR *tag);
 
-
-/**********************
- * Distance calculation
- **********************/
-
-/**
- * Class stores object and distance to it from provided node
- */
-struct ObjectsDistance
-{
-   shared_ptr<NetObj> object;
-   int distance;
-
-   ObjectsDistance(const shared_ptr<NetObj>& _object, int _distance) : object(_object)
-   {
-      distance = _distance;
-   }
-};
-
-/**
- * Calculate nearest objects from current one
- * Object ref count will be automatically decreased on array delete
- */
-ObjectArray<ObjectsDistance> *FindNearestObjects(uint32_t currObjectId, int maxDistance,
-         bool (* filter)(NetObj *object, void *context), void *context, int (* calculateRealDistance)(GeoLocation &loc1, GeoLocation &loc2));
 
 /**
  * Global variables

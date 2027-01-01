@@ -469,52 +469,6 @@ json_t *ObjectUrl::toJson() const
 }
 
 /**
- * Calculate nearest objects from current one
- * Object ref count will be automatically decreased on array delete
- */
-ObjectArray<ObjectsDistance> *FindNearestObjects(uint32_t currObjectId, int maxDistance,
-         bool (* filter)(NetObj *object, void *context), void *context, int (* calculateRealDistance)(GeoLocation &loc1, GeoLocation &loc2))
-{
-   shared_ptr<NetObj> currObj = FindObjectById(currObjectId);
-   GeoLocation currLocation = currObj->getGeoLocation();
-   if (currLocation.getType() == GL_UNSET)
-      return nullptr;
-
-   unique_ptr<SharedObjectArray<NetObj>> objects = g_idxObjectById.getObjects(filter, context);
-   auto result = new ObjectArray<ObjectsDistance>(16, 16, Ownership::True);
-	for(int i = 0; i < objects->size(); i++)
-	{
-	   NetObj *object = objects->get(i);
-      if (object->getId() == currObjectId)
-         continue;
-
-      GeoLocation location = object->getGeoLocation();
-      if (currLocation.getType() == GL_UNSET)
-         continue;
-
-      // leave object only in given distance
-      int distance = currLocation.calculateDistance(location);
-      if (distance > maxDistance)
-         continue;
-
-      // Filter objects by real path calculation
-      if (calculateRealDistance != nullptr)
-      {
-         distance = calculateRealDistance(location, currLocation);
-         if (distance > maxDistance)
-            continue;
-      }
-
-      result->add(new ObjectsDistance(objects->getShared(i), distance));
-   }
-
-   // Sort filtered objects
-   result->sort([] (const ObjectsDistance **d1, const ObjectsDistance **d2) -> int { return (*d1)->distance - (*d2)->distance; });
-
-   return result;
-}
-
-/**
  * Prepare MERGE statement if possible, otherwise INSERT or UPDATE depending on record existence
  * Identification column appended to provided column list
  */

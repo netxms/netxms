@@ -1152,24 +1152,6 @@ shared_ptr<Node> NXCORE_EXPORTABLE FindNodeByAgentId(const uuid& agentId)
 }
 
 /**
- * Hardware ID comparator
- */
-static bool HardwareIdComparator(NetObj *object, const NodeHardwareId *hardwareId)
-{
-   return static_cast<Node*>(object)->getHardwareId().equals(*hardwareId);
-}
-
-/**
- * Find node by hardware ID
- */
-shared_ptr<Node> NXCORE_EXPORTABLE FindNodeByHardwareId(const NodeHardwareId& hardwareId)
-{
-   if (hardwareId.isNull())
-      return shared_ptr<Node>();
-   return static_pointer_cast<Node>(g_idxNodeById.find(HardwareIdComparator, &hardwareId));
-}
-
-/**
  * Find subnet by IP address
  */
 shared_ptr<Subnet> NXCORE_EXPORTABLE FindSubnetByIP(int32_t zoneUIN, const InetAddress& ipAddr)

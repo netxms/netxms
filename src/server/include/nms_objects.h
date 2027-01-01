@@ -5025,7 +5025,6 @@ public:
    void setSnmpTrapCommunity(const char *community);
    void setSnmpTrapUSMCredentials(const char *userName, const char *authPassword, const char *privPassword, SNMP_AuthMethod authMethod, SNMP_EncryptionMethod privMethod);
    void clearSnmpTrapCredentials();
-   void setSshCredentials(const TCHAR *login, const TCHAR *password);
    void setVncPassword(const TCHAR *password);
    void changeIPAddress(const InetAddress& ipAddr);
    void changeZone(UINT32 newZone);
@@ -5148,9 +5147,6 @@ public:
 
    double getMetricFromAgentAsDouble(const TCHAR *name, double defaultValue = 0);
    int32_t getMetricFromAgentAsInt32(const TCHAR *name, int32_t defaultValue = 0);
-   uint32_t getMetricFromAgentAsUInt32(const TCHAR *name, uint32_t defaultValue = 0);
-   int64_t getMetricFromAgentAsInt64(const TCHAR *name, int64_t defaultValue = 0);
-   uint64_t getMetricFromAgentAsUInt64(const TCHAR *name, uint64_t defaultValue = 0);
 
    virtual NXSL_Value *getParentsForNXSL(NXSL_VM *vm) override;
    NXSL_Value *getInterfacesForNXSL(NXSL_VM *vm);
@@ -7368,7 +7364,6 @@ shared_ptr<Node> NXCORE_EXPORTABLE FindNodeByBridgeId(const BYTE *bridgeId);
 shared_ptr<Node> NXCORE_EXPORTABLE FindNodeByLLDPId(const TCHAR *lldpId);
 shared_ptr<Node> NXCORE_EXPORTABLE FindNodeBySysName(const TCHAR *sysName);
 shared_ptr<Node> NXCORE_EXPORTABLE FindNodeByAgentId(const uuid& agentId);
-shared_ptr<Node> NXCORE_EXPORTABLE FindNodeByHardwareId(const NodeHardwareId& hardwareId);
 unique_ptr<SharedObjectArray<NetObj>> NXCORE_EXPORTABLE FindNodesByHostname(int32_t zoneUIN, const TCHAR *hostname);
 shared_ptr<Interface> NXCORE_EXPORTABLE FindInterfaceByIP(int32_t zoneUIN, const InetAddress& ipAddr);
 shared_ptr<Interface> NXCORE_EXPORTABLE FindInterfaceByMAC(const BYTE *macAddr);

@@ -10569,48 +10569,6 @@ int32_t Node::getMetricFromAgentAsInt32(const TCHAR *name, int32_t defaultValue)
 }
 
 /**
- * Helper function to get metric from agent as UINT32
- */
-uint32_t Node::getMetricFromAgentAsUInt32(const TCHAR *name, uint32_t defaultValue)
-{
-   TCHAR buffer[MAX_RESULT_LENGTH];
-   if (getMetricFromAgent(name, buffer, MAX_RESULT_LENGTH) != DCE_SUCCESS)
-      return defaultValue;
-
-   TCHAR *eptr;
-   uint32_t v = _tcstoul(buffer, &eptr, 0);
-   return (*eptr == 0) ? v : defaultValue;
-}
-
-/**
- * Helper function to get metric from agent as INT64
- */
-int64_t Node::getMetricFromAgentAsInt64(const TCHAR *name, int64_t defaultValue)
-{
-   TCHAR buffer[MAX_RESULT_LENGTH];
-   if (getMetricFromAgent(name, buffer, MAX_RESULT_LENGTH) != DCE_SUCCESS)
-      return defaultValue;
-
-   TCHAR *eptr;
-   int64_t v = _tcstoll(buffer, &eptr, 0);
-   return (*eptr == 0) ? v : defaultValue;
-}
-
-/**
- * Helper function to get metric from agent as UINT64
- */
-uint64_t Node::getMetricFromAgentAsUInt64(const TCHAR *name, uint64_t defaultValue)
-{
-   TCHAR buffer[MAX_RESULT_LENGTH];
-   if (getMetricFromAgent(name, buffer, MAX_RESULT_LENGTH) != DCE_SUCCESS)
-      return defaultValue;
-
-   TCHAR *eptr;
-   uint64_t v = _tcstoull(buffer, &eptr, 0);
-   return (*eptr == 0) ? v : defaultValue;
-}
-
-/**
  * Get table from agent
  */
 DataCollectionError Node::getTableFromAgent(const TCHAR *name, shared_ptr<Table> *table)
@@ -18292,18 +18250,6 @@ const TCHAR *Node::typeName(NodeType type)
 {
    static const TCHAR *names[] = { _T("Unknown"), _T("Physical"), _T("Virtual"), _T("Controller"), _T("Container") };
    return (((int)type >= 0) && ((int)type < sizeof(names) / sizeof(const TCHAR *))) ? names[type] : names[0];
-}
-
-/**
- * Set SSH credentials for node
- */
-void Node::setSshCredentials(const TCHAR *login, const TCHAR *password)
-{
-   lockProperties();
-   m_sshLogin = login;
-   m_sshPassword = password;
-   setModified(MODIFY_NODE_PROPERTIES);
-   unlockProperties();
 }
 
 /**

@@ -128,35 +128,6 @@ void WatchdogPrintStatus(CONSOLE_CTX console)
 }
 
 /**
- * Get state of given thread
- */
-WatchdogState WatchdogGetState(const TCHAR *name)
-{
-   WatchdogState state = WATCHDOG_UNKNOWN;
-
-   s_watchdogMutex.lock();
-   for(uint32_t i = 0; i < s_numThreads; i++)
-      if (!_tcsicmp(s_threadInfo[i].name, name))
-      {
-         state = s_threadInfo[i].state;
-         break;
-      }
-   s_watchdogMutex.unlock();
-   return state;
-}
-
-/**
- * Get all watchdog monitored threads
- */
-void WatchdogGetThreads(StringList *out)
-{
-   s_watchdogMutex.lock();
-   for(UINT32 i = 0; i < s_numThreads; i++)
-      out->add(s_threadInfo[i].name);
-   s_watchdogMutex.unlock();
-}
-
-/**
  * Watchdog thread
  */
 static void WatchdogThread()
