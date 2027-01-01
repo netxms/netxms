@@ -23,6 +23,21 @@
 #include "nxdbmgr.h"
 
 /**
+ * Upgrade from 72.2 to 72.3
+ */
+static bool H_UpgradeFromV2()
+{
+   CHK_EXEC(SQLBatch(
+      L"ALTER TABLE mobile_devices ADD token_hash varchar(64)\n"
+      L"ALTER TABLE mobile_devices ADD token_issue_time integer\n"
+      L"UPDATE mobile_devices SET token_issue_time=0\n"
+      L"<END>"));
+   CHK_EXEC(DBSetNotNullConstraint(g_dbHandle, L"mobile_devices", L"token_issue_time"));
+   CHK_EXEC(SetMinorSchemaVersion(3));
+   return true;
+}
+
+/**
  * Upgrade from 72.1 to 72.2
  */
 static bool H_UpgradeFromV1()
@@ -80,6 +95,7 @@ static struct
    int nextMinor;
    bool (*upgradeProc)();
 } s_dbUpgradeMap[] = {
+   { 2,  72, 3,  H_UpgradeFromV2  },
    { 1,  72, 2,  H_UpgradeFromV1  },
    { 0,  72, 1,  H_UpgradeFromV0  },
    { 0,  0,  0,  nullptr }

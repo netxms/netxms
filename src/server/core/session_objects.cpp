@@ -2094,6 +2094,36 @@ void ClientSession::getLocationHistory(const NXCPMessage& request)
 }
 
 /**
+ * Issue agent token for mobile device
+ */
+void ClientSession::issueMobileDeviceToken(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+
+   UserAuthenticationToken token;
+   time_t issueTime;
+   uint32_t rcc = IssueMobileDeviceToken(request.getFieldAsUInt32(VID_OBJECT_ID), this, &token, &issueTime);
+   if (rcc == RCC_SUCCESS)
+   {
+      response.setField(VID_AUTH_TOKEN, token.toString());
+      response.setFieldFromTime(VID_TOKEN_ISSUE_TIME, issueTime);
+   }
+   response.setField(VID_RCC, rcc);
+
+   sendMessage(response);
+}
+
+/**
+ * Revoke agent token of mobile device
+ */
+void ClientSession::revokeMobileDeviceToken(const NXCPMessage& request)
+{
+   NXCPMessage response(CMD_REQUEST_COMPLETED, request.getId());
+   response.setField(VID_RCC, RevokeMobileDeviceToken(request.getFieldAsUInt32(VID_OBJECT_ID), this));
+   sendMessage(response);
+}
+
+/**
  * Get business service check list
  * Expected input parameters:
  * VID_OBJECT_ID                     ID of business service

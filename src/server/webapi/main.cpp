@@ -262,6 +262,8 @@ int H_GrafanaGetSummaryTable(Context *context);
 int H_GrafanaObjectList(Context *context);
 int H_GrafanaGetObjectQuery(Context *context);
 int H_GrafanaGetObjectsStatus(Context *context);
+int H_MobileDeviceTokenIssue(Context *context);
+int H_MobileDeviceTokenRevoke(Context *context);
 int H_ObjectChangeZone(Context *context);
 int H_ObjectChanges(Context *context);
 int H_ObjectChangeStreamCreate(Context *context);
@@ -1008,6 +1010,10 @@ static bool InitModule(Config *config)
    RouteBuilder("v1/objects/:object-id/children/:child-id")
       .PUT(H_ObjectBindChild)
       .DELETE(H_ObjectUnbindChild)
+      .build();
+   RouteBuilder("v1/objects/:object-id/mobile-device-token")
+      .POST(H_MobileDeviceTokenIssue)
+      .DELETE(H_MobileDeviceTokenRevoke)
       .build();
    RouteBuilder("v1/objects/:object-id/move")
       .POST(H_ObjectMove)

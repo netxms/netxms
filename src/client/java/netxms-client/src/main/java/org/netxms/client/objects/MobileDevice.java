@@ -42,7 +42,8 @@ public class MobileDevice extends DataCollectionTarget
 	private short direction;
 	private int altitude;
 	private Date lastReportTime;
-	
+   private Date tokenIssueTime;
+
 	/**
     * Create from NXCP message.
     *
@@ -65,6 +66,8 @@ public class MobileDevice extends DataCollectionTarget
       direction = msg.getFieldAsInt16(NXCPCodes.VID_DIRECTION);
       altitude = msg.getFieldAsInt32(NXCPCodes.VID_ALTITUDE);
 		lastReportTime = msg.getFieldAsDate(NXCPCodes.VID_LAST_CHANGE_TIME);
+      long issueTime = msg.getFieldAsInt64(NXCPCodes.VID_TOKEN_ISSUE_TIME);
+      tokenIssueTime = (issueTime != 0) ? new Date(issueTime * 1000) : null;
 	}
 
    /**
@@ -203,6 +206,16 @@ public class MobileDevice extends DataCollectionTarget
 	{
 		return lastReportTime;
 	}
+
+   /**
+    * Get issue time of agent token of this device.
+    *
+    * @return issue time of agent token or null if device has no agent token
+    */
+   public Date getTokenIssueTime()
+   {
+      return tokenIssueTime;
+   }
 
    /**
     * @see org.netxms.client.objects.AbstractObject#getStrings()

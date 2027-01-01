@@ -34,6 +34,8 @@ MobileDevice::MobileDevice() : super(Pollable::NONE)
 	m_speed = -1;
 	m_direction = -1;
 	m_altitude = 0;
+   memset(m_tokenHash, 0, sizeof(m_tokenHash));
+   m_tokenIssueTime = 0;
 }
 
 /**
@@ -47,6 +49,8 @@ MobileDevice::MobileDevice(const TCHAR *name, const TCHAR *deviceId) : super(nam
    m_speed = -1;
    m_direction = -1;
    m_altitude = 0;
+   memset(m_tokenHash, 0, sizeof(m_tokenHash));
+   m_tokenIssueTime = 0;
 }
 
 /**
@@ -66,7 +70,7 @@ bool MobileDevice::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pr
    if (!loadCommonProperties(hdb, preparedStatements) || !super::loadFromDatabase(hdb, id, preparedStatements))
       return false;
 
-   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT device_id,vendor,model,serial_number,os_name,os_version,user_id,battery_level,comm_protocol,speed,direction,altitude FROM mobile_devices WHERE id=?"));
+   DB_STATEMENT hStmt = DBPrepare(hdb, _T("SELECT device_id,vendor,model,serial_number,os_name,os_version,user_id,battery_level,comm_protocol,speed,direction,altitude,token_hash,token_issue_time FROM mobile_devices WHERE id=?"));
    if (hStmt == nullptr)
       return false;
 
@@ -90,6 +94,13 @@ bool MobileDevice::loadFromDatabase(DB_HANDLE hdb, uint32_t id, DB_STATEMENT *pr
    m_speed = static_cast<float>(DBGetFieldDouble(hResult, 0, 9));
    m_direction = static_cast<int16_t>(DBGetFieldLong(hResult, 0, 10));
    m_altitude = DBGetFieldLong(hResult, 0, 11);
+
+   // Token is accepted only if stored hash is complete
+   wchar_t tokenHash[SHA256_DIGEST_SIZE * 2 + 1];
+   DBGetField(hResult, 0, 12, tokenHash, SHA256_DIGEST_SIZE * 2 + 1);
+   time_t tokenIssueTime = static_cast<time_t>(DBGetFieldULong(hResult, 0, 13));
+   if ((tokenIssueTime != 0) && (StrToBin(tokenHash, m_tokenHash, SHA256_DIGEST_SIZE) == SHA256_DIGEST_SIZE))
+      m_tokenIssueTime = tokenIssueTime;
 
 	DBFreeResult(hResult);
    DBFreeStatement(hStmt);
@@ -115,7 +126,7 @@ bool MobileDevice::saveToDatabase(DB_HANDLE hdb)
    {
       static const TCHAR *columns[] = {
          _T("device_id") ,_T("vendor"), _T("model"), _T("serial_number"), _T("os_name"), _T("os_version"), _T("user_id"), _T("battery_level"),
-         _T("comm_protocol"), _T("speed"), _T("direction"), _T("altitude"), nullptr
+         _T("comm_protocol"), _T("speed"), _T("direction"), _T("altitude"), _T("token_hash"), _T("token_issue_time"), nullptr
       };
       DB_STATEMENT hStmt = DBPrepareMerge(hdb, _T("mobile_devices"), _T("id"), m_id, columns);
       if (hStmt != nullptr)
@@ -125,6 +136,10 @@ bool MobileDevice::saveToDatabase(DB_HANDLE hdb)
          // Speed is stored as text; 9 significant digits are enough for single precision number
          wchar_t speed[21];
          nx_swprintf(speed, 21, L"%.9g", m_speed);
+
+         wchar_t tokenHash[SHA256_DIGEST_SIZE * 2 + 1] = L"";
+         if (m_tokenIssueTime != 0)
+            BinToStr(m_tokenHash, SHA256_DIGEST_SIZE, tokenHash);
 
          DBBind(hStmt, 1, DB_SQLTYPE_VARCHAR, m_deviceId, DB_BIND_STATIC);
          DBBind(hStmt, 2, DB_SQLTYPE_VARCHAR, m_vendor, DB_BIND_STATIC);
@@ -138,7 +153,9 @@ bool MobileDevice::saveToDatabase(DB_HANDLE hdb)
          DBBind(hStmt, 10, DB_SQLTYPE_VARCHAR, speed, DB_BIND_STATIC);
          DBBind(hStmt, 11, DB_SQLTYPE_INTEGER, m_direction);
          DBBind(hStmt, 12, DB_SQLTYPE_INTEGER, m_altitude);
-         DBBind(hStmt, 13, DB_SQLTYPE_INTEGER, m_id);
+         DBBind(hStmt, 13, DB_SQLTYPE_VARCHAR, tokenHash, DB_BIND_STATIC);
+         DBBind(hStmt, 14, DB_SQLTYPE_INTEGER, static_cast<uint32_t>(m_tokenIssueTime));
+         DBBind(hStmt, 15, DB_SQLTYPE_INTEGER, m_id);
 
          success = DBExecute(hStmt);
 
@@ -185,6 +202,7 @@ void MobileDevice::fillMessageLocked(NXCPMessage *msg, uint32_t userId)
    msg->setField(VID_SPEED, m_speed);
    msg->setField(VID_DIRECTION, m_direction);
    msg->setField(VID_ALTITUDE, m_altitude);
+   msg->setFieldFromTime(VID_TOKEN_ISSUE_TIME, m_tokenIssueTime);
 }
 
 /**
@@ -253,6 +271,118 @@ void MobileDevice::updateStatus(const MobileDeviceStatus& status)
 
 	setModified(MODIFY_OTHER);
 	unlockProperties();
+}
+
+/**
+ * Issue new agent token for this device. Token issued before becomes invalid. Clear text value of the token is
+ * returned to the caller and is not kept by the server, only its hash is.
+ */
+UserAuthenticationToken MobileDevice::issueToken(time_t *issueTime)
+{
+   BYTE bytes[USER_AUTHENTICATION_TOKEN_LENGTH];
+   GenerateRandomBytes(bytes, USER_AUTHENTICATION_TOKEN_LENGTH);
+
+   lockProperties();
+   CalculateSHA256Hash(bytes, USER_AUTHENTICATION_TOKEN_LENGTH, m_tokenHash);
+   m_tokenIssueTime = time(nullptr);
+   *issueTime = m_tokenIssueTime;
+   setModified(MODIFY_OTHER);
+   unlockProperties();
+
+   nxlog_debug_tag(DEBUG_TAG_MOBILE, 4, L"New agent token issued for mobile device %s [%u]", m_name, m_id);
+   return UserAuthenticationToken(bytes);
+}
+
+/**
+ * Revoke agent token of this device. Returns false if token was not set.
+ */
+bool MobileDevice::revokeToken()
+{
+   lockProperties();
+   bool revoked = (m_tokenIssueTime != 0);
+   if (revoked)
+   {
+      memset(m_tokenHash, 0, sizeof(m_tokenHash));
+      m_tokenIssueTime = 0;
+      setModified(MODIFY_OTHER);
+   }
+   unlockProperties();
+
+   if (revoked)
+      nxlog_debug_tag(DEBUG_TAG_MOBILE, 4, L"Agent token revoked for mobile device %s [%u]", m_name, m_id);
+   return revoked;
+}
+
+/**
+ * Check if given hash is the hash of agent token of this device. Device without token does not match any hash.
+ */
+bool MobileDevice::isTokenHashEqual(const BYTE *hash) const
+{
+   lockProperties();
+   bool equal = (m_tokenIssueTime != 0) && !memcmp(m_tokenHash, hash, SHA256_DIGEST_SIZE);
+   unlockProperties();
+   return equal;
+}
+
+/**
+ * Find mobile device object for agent token management on behalf of client session. The session user must have modify
+ * access to the object. On failure request completion code is stored in *rcc and denied access is written to audit log.
+ */
+static shared_ptr<MobileDevice> FindMobileDeviceForTokenManagement(uint32_t objectId, GenericClientSession *session, uint32_t *rcc)
+{
+   shared_ptr<NetObj> object = FindObjectById(objectId);
+   if ((object == nullptr) || object->isUnpublished() || object->isDeleted())
+   {
+      *rcc = RCC_INVALID_OBJECT_ID;
+      return shared_ptr<MobileDevice>();
+   }
+
+   if (!object->checkAccessRights(session->getUserId(), OBJECT_ACCESS_MODIFY))
+   {
+      session->writeAuditLog(AUDIT_OBJECTS, false, objectId, L"Access denied on agent token management for object %s [%u]", object->getName(), objectId);
+      *rcc = RCC_ACCESS_DENIED;
+      return shared_ptr<MobileDevice>();
+   }
+
+   if (object->getObjectClass() != OBJECT_MOBILEDEVICE)
+   {
+      *rcc = RCC_INCOMPATIBLE_OPERATION;
+      return shared_ptr<MobileDevice>();
+   }
+
+   *rcc = RCC_SUCCESS;
+   return static_pointer_cast<MobileDevice>(object);
+}
+
+/**
+ * Issue agent token for mobile device on behalf of client session. Clear text value of the token and its issue time
+ * are stored in *token and *issueTime on success.
+ */
+uint32_t NXCORE_EXPORTABLE IssueMobileDeviceToken(uint32_t objectId, GenericClientSession *session, UserAuthenticationToken *token, time_t *issueTime)
+{
+   uint32_t rcc;
+   shared_ptr<MobileDevice> device = FindMobileDeviceForTokenManagement(objectId, session, &rcc);
+   if (device == nullptr)
+      return rcc;
+
+   *token = device->issueToken(issueTime);
+   session->writeAuditLog(AUDIT_OBJECTS, true, objectId, L"Agent token issued for mobile device %s [%u]", device->getName(), objectId);
+   return RCC_SUCCESS;
+}
+
+/**
+ * Revoke agent token of mobile device on behalf of client session. Revoking a token that is not set is a successful no-op.
+ */
+uint32_t NXCORE_EXPORTABLE RevokeMobileDeviceToken(uint32_t objectId, GenericClientSession *session)
+{
+   uint32_t rcc;
+   shared_ptr<MobileDevice> device = FindMobileDeviceForTokenManagement(objectId, session, &rcc);
+   if (device == nullptr)
+      return rcc;
+
+   if (device->revokeToken())
+      session->writeAuditLog(AUDIT_OBJECTS, true, objectId, L"Agent token revoked for mobile device %s [%u]", device->getName(), objectId);
+   return RCC_SUCCESS;
 }
 
 /**
@@ -373,6 +503,7 @@ json_t *MobileDevice::toJson(uint32_t flags)
    json_object_set_new(root, "osName", json_string_t(m_osName));
    json_object_set_new(root, "osVersion", json_string_t(m_osVersion));
    json_object_set_new(root, "serialNumber", json_string_t(m_serialNumber));
+   json_object_set_new(root, "tokenIssueTime", json_time_string(m_tokenIssueTime));
    json_object_set_new(root, "userId", json_string_t(m_userId));
    json_object_set_new(root, "vendor", json_string_t(m_vendor));
    unlockProperties();

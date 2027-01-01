@@ -1509,6 +1509,12 @@ void ClientSession::processRequest(NXCPMessage *request)
       case CMD_GET_LOC_HISTORY:
          getLocationHistory(*request);
          break;
+      case CMD_ISSUE_MOBILE_DEVICE_TOKEN:
+         issueMobileDeviceToken(*request);
+         break;
+      case CMD_REVOKE_MOBILE_DEVICE_TOKEN:
+         revokeMobileDeviceToken(*request);
+         break;
       case CMD_TAKE_SCREENSHOT:
          getScreenshot(*request);
          break;

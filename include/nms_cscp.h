@@ -825,6 +825,8 @@ __PACK_END__
 #define CMD_FREEZE_KPI_SNAPSHOT           0x0269
 #define CMD_GET_DCI_SAMPLE_ATTRIBUTES     0x026A
 #define CMD_MODIFY_KPI_MODEL_PARAMETERS   0x026B
+#define CMD_ISSUE_MOBILE_DEVICE_TOKEN     0x026C
+#define CMD_REVOKE_MOBILE_DEVICE_TOKEN    0x026D
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101
@@ -1958,6 +1960,7 @@ __PACK_END__
 #define VID_BACNET_DEVICE_INSTANCE  ((uint32_t)1118)
 #define VID_BACNET_PROXY            ((uint32_t)1119)
 #define VID_JSON_DOCUMENT           ((uint32_t)1120)
+#define VID_TOKEN_ISSUE_TIME        ((uint32_t)1121)
 
 // Base value for firmware list (10 fields per entry)
 #define VID_FIRMWARE_LIST_BASE      ((uint32_t)0x36000000)

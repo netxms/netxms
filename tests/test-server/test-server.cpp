@@ -92,6 +92,7 @@ void TestRecommission();
 void TestFileDeliveryPolicy();
 void TestRetentionPolicies();
 void TestSampleAttributes();
+void TestMobileDeviceTokens();
 void TestSnmpTrapForwarderUptime();
 void TestSnmpTrapReceiver();
 void TestSshKeys();
@@ -869,6 +870,7 @@ int main(int argc, char *argv[])
    TestKpiConsoleAttribution();
    TestKpiModelParameterConsole();
    TestKpiConfigurationRequests();
+   TestMobileDeviceTokens();
    TestSnmpTrapForwarderUptime();
    TestSnmpTrapReceiver();
    TestSshKeys();

@@ -972,6 +972,8 @@ private:
    void getRoutingTable(const NXCPMessage& request);
    void getArpCache(const NXCPMessage& request);
    void getLocationHistory(const NXCPMessage& request);
+   void issueMobileDeviceToken(const NXCPMessage& request);
+   void revokeMobileDeviceToken(const NXCPMessage& request);
    void getScreenshot(const NXCPMessage& request);
    void compileScript(const NXCPMessage& request);
 	void executeScript(const NXCPMessage& request);

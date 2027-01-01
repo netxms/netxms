@@ -8281,6 +8281,75 @@ paths:
         - BearerAuth: []
       tags:
         - Objects
+  /v1/objects/{object-id}/mobile-device-token:
+    post:
+      operationId: issueMobileDeviceToken
+      summary: Issue agent token for mobile device
+      description: >-
+        Issue the token that the agent running on the mobile device uses to authenticate itself to the server. A
+        mobile device has at most one token: the token issued before becomes invalid. The token does not expire and
+        is valid until it is revoked, replaced, or the object is deleted. The server keeps only a hash of the token,
+        so the value returned by this call cannot be read again. Requires modify access to the object.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    description: Token value. Returned only by this call.
+                  issueTime:
+                    type: string
+                    format: date-time
+                    description: Time when the token was issued
+        '400':
+          description: Invalid object ID, or object is not a mobile device
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have modify access to given object
+        '404':
+          description: Object with given ID does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
+    delete:
+      operationId: revokeMobileDeviceToken
+      summary: Revoke agent token of mobile device
+      description: >-
+        Revoke the agent token of the mobile device. The request succeeds also when the device has no token.
+        Requires modify access to the object.
+      parameters:
+        - name: object-id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Token revoked
+        '400':
+          description: Invalid object ID, or object is not a mobile device
+        '401':
+          description: Unauthorized
+        '403':
+          description: User does not have modify access to given object
+        '404':
+          description: Object with given ID does not exist
+      security:
+        - BearerAuth: []
+      tags:
+        - Objects
   /v1/objects/{object-id}/move:
     post:
       operationId: moveObject
@@ -27839,6 +27908,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/RackRoomPlacement'
           description: (Rack) Placement of the rack on the floor plan of its room.
+        tokenIssueTime:
+          type: string
+          format: date-time
+          nullable: true
+          description: (MobileDevice) Time when the agent token of the device was issued; null when the device has no token.
     TrafficObserverCapabilities:
       type: object
       description: Features supported by the traffic analyzer of a traffic observer. Every key is always present.

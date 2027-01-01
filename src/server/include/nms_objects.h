@@ -3253,6 +3253,8 @@ protected:
    int32_t m_altitude;
    float m_speed;
    int16_t m_direction;
+   UserAuthenticationTokenHash m_tokenHash;  // Hash of agent token, valid only if token issue time is not 0
+   time_t m_tokenIssueTime;                  // Issue time of agent token, 0 if token is not set
 
    virtual void fillMessageLocked(NXCPMessage *msg, uint32_t userId) override;
    virtual uint32_t modifyFromMessageInternal(const NXCPMessage& msg, ClientSession *session) override;
@@ -3279,6 +3281,11 @@ public:
 
    void updateSystemInfo(const MobileDeviceInfo& deviceInfo);
    void updateStatus(const MobileDeviceStatus& status);
+
+   UserAuthenticationToken issueToken(time_t *issueTime);
+   bool revokeToken();
+   bool isTokenHashEqual(const BYTE *hash) const;
+   time_t getTokenIssueTime() const { return GetAttributeWithLock(m_tokenIssueTime, m_mutexProperties); }
 
    const wchar_t *getCommProtocol() const { return m_commProtocol; }
    time_t getLastReportTime() const { return GetAttributeWithLock(m_lastReportTime, m_mutexProperties); }
@@ -7372,6 +7379,9 @@ shared_ptr<Subnet> NXCORE_EXPORTABLE FindSubnetByIP(int32_t zoneUIN, const InetA
 shared_ptr<Subnet> NXCORE_EXPORTABLE FindSubnetForNode(int32_t zoneUIN, const InetAddress& nodeAddr);
 bool AdjustSubnetBaseAddress(InetAddress& baseAddr, int32_t zoneUIN);
 shared_ptr<MobileDevice> NXCORE_EXPORTABLE FindMobileDeviceByDeviceID(const TCHAR *deviceId);
+shared_ptr<MobileDevice> NXCORE_EXPORTABLE FindMobileDeviceByToken(const UserAuthenticationToken& token);
+uint32_t NXCORE_EXPORTABLE IssueMobileDeviceToken(uint32_t objectId, GenericClientSession *session, UserAuthenticationToken *token, time_t *issueTime);
+uint32_t NXCORE_EXPORTABLE RevokeMobileDeviceToken(uint32_t objectId, GenericClientSession *session);
 shared_ptr<AccessPoint> NXCORE_EXPORTABLE FindAccessPointByMAC(const MacAddress& macAddr);
 shared_ptr<AccessPoint> NXCORE_EXPORTABLE FindAccessPointByIP(int32_t zoneUIN, const InetAddress& ipAddr);
 void UpdateAccessPointIndex(const InetAddress& oldIpAddr, const InetAddress& newIpAddr, const shared_ptr<AccessPoint>& ap);

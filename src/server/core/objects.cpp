@@ -847,6 +847,28 @@ shared_ptr<MobileDevice> NXCORE_EXPORTABLE FindMobileDeviceByDeviceID(const TCHA
 }
 
 /**
+ * Mobile device agent token comparator
+ */
+static bool DeviceTokenComparator(NetObj *object, void *hash)
+{
+   return (object->getObjectClass() == OBJECT_MOBILEDEVICE) && !object->isDeleted() &&
+          static_cast<MobileDevice*>(object)->isTokenHashEqual(static_cast<const BYTE*>(hash));
+}
+
+/**
+ * Find mobile device by agent token
+ */
+shared_ptr<MobileDevice> NXCORE_EXPORTABLE FindMobileDeviceByToken(const UserAuthenticationToken& token)
+{
+   if (token.isNull())
+      return shared_ptr<MobileDevice>();
+
+   UserAuthenticationTokenHash hash;
+   CalculateSHA256Hash(token.value(), USER_AUTHENTICATION_TOKEN_LENGTH, hash);
+   return static_pointer_cast<MobileDevice>(g_idxMobileDeviceById.find(DeviceTokenComparator, hash));
+}
+
+/**
  * Find node by IP address - internal implementation
  */
 static shared_ptr<Node> FindNodeByIPInternal(int32_t zoneUIN, const InetAddress& ipAddr)

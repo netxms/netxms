@@ -301,6 +301,8 @@ CREATE TABLE mobile_devices
   speed varchar(20) not null,
   direction integer not null,
   altitude integer not null,
+  token_hash varchar(64) null,
+  token_issue_time integer not null,
   PRIMARY KEY(id)
 ) TABLE_TYPE;
 

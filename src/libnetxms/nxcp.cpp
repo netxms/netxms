@@ -662,7 +662,9 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
       _T("CMD_GET_KPI_SNAPSHOT"),
       _T("CMD_FREEZE_KPI_SNAPSHOT"),
       _T("CMD_GET_DCI_SAMPLE_ATTRIBUTES"),
-      _T("CMD_MODIFY_KPI_MODEL_PARAMETERS")
+      _T("CMD_MODIFY_KPI_MODEL_PARAMETERS"),
+      _T("CMD_ISSUE_MOBILE_DEVICE_TOKEN"),
+      _T("CMD_REVOKE_MOBILE_DEVICE_TOKEN")
    };
    static const TCHAR *reportingMessageNames[] =
    {

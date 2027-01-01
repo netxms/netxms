@@ -635,6 +635,8 @@ public class NXCPCodes
    public static final int CMD_FREEZE_KPI_SNAPSHOT = 0x0269;
    public static final int CMD_GET_DCI_SAMPLE_ATTRIBUTES = 0x026A;
    public static final int CMD_MODIFY_KPI_MODEL_PARAMETERS = 0x026B;
+   public static final int CMD_ISSUE_MOBILE_DEVICE_TOKEN = 0x026C;
+   public static final int CMD_REVOKE_MOBILE_DEVICE_TOKEN = 0x026D;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;
@@ -1760,6 +1762,7 @@ public class NXCPCodes
    public static final long VID_BACNET_DEVICE_INSTANCE = 1118;
    public static final long VID_BACNET_PROXY = 1119;
    public static final long VID_JSON_DOCUMENT = 1120;
+   public static final long VID_TOKEN_ISSUE_TIME = 1121;
 
    public static final long VID_CHAIN_LIST_BASE = 0x48000000L;
    public static final long VID_CHAIN_ACL_LIST_BASE = 0x47000000L;

@@ -16111,6 +16111,38 @@ public class NXCSession
    }
 
    /**
+    * Issue agent token for mobile device. Token issued before becomes invalid. Value of the token cannot be retrieved
+    * from the server again.
+    *
+    * @param objectId mobile device object ID
+    * @return issued token
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public String issueMobileDeviceToken(long objectId) throws NXCException, IOException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_ISSUE_MOBILE_DEVICE_TOKEN);
+      msg.setFieldInt32(NXCPCodes.VID_OBJECT_ID, (int)objectId);
+      sendMessage(msg);
+      return waitForRCC(msg.getMessageId()).getFieldAsString(NXCPCodes.VID_AUTH_TOKEN);
+   }
+
+   /**
+    * Revoke agent token of mobile device.
+    *
+    * @param objectId mobile device object ID
+    * @throws IOException if socket I/O error occurs
+    * @throws NXCException if NetXMS server returns an error or operation was timed out
+    */
+   public void revokeMobileDeviceToken(long objectId) throws NXCException, IOException
+   {
+      final NXCPMessage msg = newMessage(NXCPCodes.CMD_REVOKE_MOBILE_DEVICE_TOKEN);
+      msg.setFieldInt32(NXCPCodes.VID_OBJECT_ID, (int)objectId);
+      sendMessage(msg);
+      waitForRCC(msg.getMessageId());
+   }
+
+   /**
     * Get location history for given object.
     *
     * @param objectId The object ID
