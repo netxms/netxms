@@ -28,7 +28,6 @@ serverinclude_HEADERS = \
 	nddrv.h \
 	netxms_maps.h \
 	netxms_mt.h \
-	netxms-editline.h \
 	netxms-webapi.h \
 	nms_actions.h \
 	nms_alarm.h \

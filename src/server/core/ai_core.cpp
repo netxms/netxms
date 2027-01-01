@@ -1645,13 +1645,9 @@ void Chat::initializeTools()
             {
                if (json_is_string(value))
                {
-   #ifdef UNICODE
-                  WCHAR *woption = WideStringFromUTF8String(json_string_value(value));
+                  wchar_t *woption = WideStringFromUTF8String(json_string_value(value));
                   options.add(woption);
                   MemFree(woption);
-   #else
-                  options.add(json_string_value(value));
-   #endif
                }
             }
 

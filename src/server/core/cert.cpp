@@ -1129,12 +1129,8 @@ static bool GenerateSelfSignedCertificate(X509 **cert, EVP_PKEY **key, bool isCA
    X509_NAME *name = X509_NAME_new();
    TCHAR hostname[256];
    GetLocalHostName(hostname, 256, false);
-#ifdef UNICODE
    char hostnameA[256];
    wchar_to_utf8(hostname, -1, hostnameA, 256);
-#else
-   const char *hostnameA = hostname;
-#endif
    X509_NAME_add_entry_by_txt(name, "O", MBSTRING_UTF8, (const BYTE *)"NetXMS", -1, -1, 0);
    if (isCA)
       X509_NAME_add_entry_by_txt(name, "OU", MBSTRING_UTF8, (const BYTE *)"Auto-generated CA", -1, -1, 0);

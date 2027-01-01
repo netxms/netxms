@@ -744,11 +744,7 @@ TelegramDriver *TelegramDriver::createInstance(Config *config, NCDriverStorageMa
 	            for (int i = 0; i < proxies.size(); i++)
 	               driver->m_proxies.add(*proxies.get(i));
 	            driver->m_ipVersion = IPVersionFromOptions(options);
-#ifdef UNICODE
 	            driver->m_botName = WideStringFromUTF8String(json_string_value(name));
-#else
-               driver->m_botName = MBStringFromUTF8String(json_string_value(name));
-#endif
                nxlog_write_tag(NXLOG_INFO, DEBUG_TAG, _T("Telegram driver instantiated for bot %s"), driver->m_botName);
 
                // Restore chats first, then topics (topic entries reference chat objects).

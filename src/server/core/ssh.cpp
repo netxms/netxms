@@ -124,13 +124,9 @@ bool SSHCheckCommandChannel(const shared_ptr<Node>& proxyNode, const InetAddress
    // Add test command (use driver hints or default)
    if (testCommand != nullptr && testCommand[0] != '\0')
    {
-#ifdef UNICODE
-      WCHAR wbuf[256];
+      wchar_t wbuf[256];
       mb_to_wchar(testCommand, -1, wbuf, 256);
       request.append(EscapeStringForAgent(wbuf).cstr());
-#else
-      request.append(EscapeStringForAgent(testCommand).cstr());
-#endif
    }
    else
    {
@@ -142,13 +138,9 @@ bool SSHCheckCommandChannel(const shared_ptr<Node>& proxyNode, const InetAddress
    // Add test pattern (use driver hints or default)
    if (testPattern != nullptr && testPattern[0] != '\0')
    {
-#ifdef UNICODE
-      WCHAR wbuf[256];
+      wchar_t wbuf[256];
       mb_to_wchar(testPattern, -1, wbuf, 256);
       request.append(EscapeStringForAgent(wbuf).cstr());
-#else
-      request.append(EscapeStringForAgent(testPattern).cstr());
-#endif
    }
    else
    {
@@ -199,13 +191,9 @@ bool SSHCheckInteractiveChannel(const shared_ptr<Node>& proxyNode, const InetAdd
    // Add prompt pattern
    if (promptPattern != nullptr && promptPattern[0] != '\0')
    {
-#ifdef UNICODE
-      WCHAR wbuf[256];
+      wchar_t wbuf[256];
       mb_to_wchar(promptPattern, -1, wbuf, 256);
       request.append(EscapeStringForAgent(wbuf).cstr());
-#else
-      request.append(EscapeStringForAgent(promptPattern).cstr());
-#endif
    }
    else
    {
@@ -217,13 +205,9 @@ bool SSHCheckInteractiveChannel(const shared_ptr<Node>& proxyNode, const InetAdd
    // Add terminal type
    if (terminalType != nullptr && terminalType[0] != '\0')
    {
-#ifdef UNICODE
-      WCHAR wbuf[32];
+      wchar_t wbuf[32];
       mb_to_wchar(terminalType, -1, wbuf, 32);
       request.append(EscapeStringForAgent(wbuf).cstr());
-#else
-      request.append(EscapeStringForAgent(terminalType).cstr());
-#endif
    }
    else
    {

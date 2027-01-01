@@ -114,11 +114,7 @@ static bool ReadToOK(Serial *serial, char *data = nullptr)
          if (!strncmp(mark, "OK", 2))
             return true;
  
-#ifdef UNICODE
       	nxlog_debug_tag(DEBUG_TAG, 5, _T("Non-OK response (%hs)"), mark);
-#else
-      	nxlog_debug_tag(DEBUG_TAG, 5, _T("Non-OK response (%s)"), mark);
-#endif
          return false;
       }
    }

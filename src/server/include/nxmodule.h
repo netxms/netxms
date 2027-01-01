@@ -171,19 +171,13 @@ typedef struct
    NXMODULE_METADATA *metadata;
 } NXMODULE;
 
-#ifdef UNICODE
-#define METADATA_UNICODE   1
-#else
-#define METADATA_UNICODE   0
-#endif
-
 /**
  * Define module metadata
  */
 #define DEFINE_MODULE_METADATA(name,vendor,version,tag) \
 extern "C" __EXPORT NXMODULE_METADATA NXM_metadata; \
 __EXPORT NXMODULE_METADATA NXM_metadata = \
-{ sizeof(struct NXMODULE_METADATA), METADATA_UNICODE, \
+{ sizeof(struct NXMODULE_METADATA), 1, \
    "$$$NXMINFO>$$$", \
    name, vendor, \
    NETXMS_VERSION_STRING_A, NETXMS_BUILD_TAG_A, \

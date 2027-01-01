@@ -48,12 +48,7 @@ public:
  */
 void OutputLoggingExecutor::onOutput(const char *text, size_t length)
 {
-   TCHAR *buffer;
-#ifdef UNICODE
-   buffer = WideStringFromMBStringSysLocale(text);
-#else
-   buffer = MemCopyStringA(text);
-#endif
+   wchar_t *buffer = WideStringFromMBStringSysLocale(text);
    StringList outputLines = String::split(buffer, _tcslen(buffer), _T("\n"));
    MemFree(buffer);
    for (int i = 0; i < outputLines.size(); i++)

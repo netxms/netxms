@@ -12434,11 +12434,7 @@ NXSL_METHOD_DEFINITION(SSHSession, execute)
    uint32_t timeout = (argc > 1) ? argv[1]->getValueAsUInt32() : 0;
 
    char command[4096];
-#ifdef UNICODE
    wchar_to_utf8(argv[0]->getValueAsCString(), -1, command, sizeof(command));
-#else
-   strlcpy(command, argv[0]->getValueAsCString(), sizeof(command));
-#endif
 
    StringList *output = session->channel->executeCommand(command, timeout);
    vm->writeAuditLog(AUDIT_OBJECTS, output != nullptr, session->nodeId, L"Executed SSH command \"%s\" on node %s by script (interactive session)",

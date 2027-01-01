@@ -565,13 +565,9 @@ EPRule::EPRule(json_t *json, ImportContext *context) : m_chainCalls(0, 4, Owners
             const char *keyStr = json_string_value(timerKey);
             if (keyStr != nullptr && *keyStr != 0)
             {
-#ifdef UNICODE
-               WCHAR *key = WideStringFromUTF8String(keyStr);
+               wchar_t *key = WideStringFromUTF8String(keyStr);
                m_timerCancellations.add(key);
                MemFree(key);
-#else
-               m_timerCancellations.add(keyStr);
-#endif
             }
          }
       }
@@ -602,11 +598,7 @@ EPRule::EPRule(json_t *json, ImportContext *context) : m_chainCalls(0, 4, Owners
    m_alarmImpact = MemCopyString(json_object_get_string(json, "alarmImpact", _T("")));
 
    const char *rcaScript = json_object_get_string_utf8(json, "rootCauseAnalysisScript", "");
-#ifdef UNICODE
    m_rcaScriptName = WideStringFromUTF8String(rcaScript);
-#else
-   m_rcaScriptName = MemCopyStringA(rcaScript);
-#endif
 
    m_alarmCategoryScriptName = MemCopyString(json_object_get_string(json, "alarmCategoryScript", _T("")));
 
@@ -651,13 +643,9 @@ EPRule::EPRule(json_t *json, ImportContext *context) : m_chainCalls(0, 4, Owners
             const char *keyStr = json_string_value(deleteKey);
             if (keyStr != nullptr && *keyStr != 0)
             {
-#ifdef UNICODE
-               WCHAR *key = WideStringFromUTF8String(keyStr);
+               wchar_t *key = WideStringFromUTF8String(keyStr);
                m_pstorageDeleteActions.add(key);
                MemFree(key);
-#else
-               m_pstorageDeleteActions.add(keyStr);
-#endif
             }
          }
       }
@@ -682,13 +670,9 @@ EPRule::EPRule(json_t *json, ImportContext *context) : m_chainCalls(0, 4, Owners
             const char *keyStr = json_string_value(deleteKey);
             if (keyStr != nullptr && *keyStr != 0)
             {
-#ifdef UNICODE
-               WCHAR *key = WideStringFromUTF8String(keyStr);
+               wchar_t *key = WideStringFromUTF8String(keyStr);
                m_customAttributeDeleteActions.add(key);
                MemFree(key);
-#else
-               m_customAttributeDeleteActions.add(keyStr);
-#endif
             }
          }
       }

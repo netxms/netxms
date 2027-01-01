@@ -633,13 +633,9 @@ uint32_t NXCORE_EXPORTABLE ApproveAIMessage(uint32_t messageId, uint32_t userId,
    if (spawnData != nullptr && spawnData[0] != 0)
    {
       // Parse spawn data JSON (stored as UTF-8 in database)
-#ifdef UNICODE
       char *spawnDataUtf8 = UTF8StringFromWideString(spawnData);
       json_t *json = json_loads(spawnDataUtf8, 0, nullptr);
       MemFree(spawnDataUtf8);
-#else
-      json_t *json = json_loads(spawnData, 0, nullptr);
-#endif
       if (json != nullptr)
       {
          const char *userPrompt = json_object_get_string_utf8(json, "userPrompt", nullptr);
