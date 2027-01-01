@@ -1038,7 +1038,7 @@ enum SessionState
 #define SYSTEM_ACCESS_MANAGE_AGENT_CFG        MASK_BIT64(15)
 #define SYSTEM_ACCESS_PERSISTENT_STORAGE      MASK_BIT64(16)
 #define SYSTEM_ACCESS_SEND_NOTIFICATION       MASK_BIT64(17)
-#define SYSTEM_ACCESS_MOBILE_DEVICE_LOGIN     MASK_BIT64(18)
+//#define SYSTEM_ACCESS_MOBILE_DEVICE_LOGIN     MASK_BIT64(18)  // no longer used, cleared from all users and groups by DB upgrade 72.4; bit can be reused
 #define SYSTEM_ACCESS_MANAGE_AGENT_TUNNELS    MASK_BIT64(19)
 #define SYSTEM_ACCESS_READ_SERVER_FILES       MASK_BIT64(20)
 #define SYSTEM_ACCESS_SERVER_CONSOLE          MASK_BIT64(21)
@@ -1084,7 +1084,7 @@ enum SessionState
 #define SYSTEM_ACCESS_NXSL_FILE_IO            MASK_BIT64(61)
 #define SYSTEM_ACCESS_MANAGE_COMPLIANCE_POLICIES MASK_BIT64(62)
 
-#define SYSTEM_ACCESS_FULL                    _ULL(0x7FFFFFFFFFFFFEFF)  // all defined bits; bit 8 is currently unassigned
+#define SYSTEM_ACCESS_FULL                    _ULL(0x7FFFFFFFFFFBFEFF)  // all defined bits; bits 8 and 18 are currently unassigned
 
 #endif	/* NETXMS_CUSTOM_USER_RIGHTS */
 

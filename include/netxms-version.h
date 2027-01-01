@@ -67,9 +67,4 @@
 #define CPV_INDEX_TCPPROXY  6
 #define CPV_INDEX_SCHEDULER 7
 
-/**
- * Current mobile device protocol version
- */
-#define MOBILE_DEVICE_PROTOCOL_VERSION    1
-
 #endif

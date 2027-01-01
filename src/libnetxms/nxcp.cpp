@@ -45,7 +45,7 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
    static const TCHAR *messageNames[] =
    {
       _T("CMD_LOGIN"),
-      _T("CMD_LOGIN_RESPONSE"),
+      _T("CMD_0x0002"),
       _T("CMD_KEEPALIVE"),
       _T("CMD_OPEN_HELPDESK_ISSUE"),
       _T("CMD_GET_OBJECTS"),
@@ -308,8 +308,8 @@ TCHAR LIBNETXMS_EXPORTABLE *NXCPMessageCodeName(uint16_t code, TCHAR *buffer)
 		_T("CMD_GET_THRESHOLD_SUMMARY"),
 		_T("CMD_RESOLVE_ALARM"),
 		_T("CMD_FIND_IP_LOCATION"),
-		_T("CMD_REPORT_DEVICE_STATUS"),
-		_T("CMD_REPORT_DEVICE_INFO"),
+		_T("CMD_0x0109"),
+		_T("CMD_0x010A"),
 		_T("CMD_GET_ALARM_EVENTS"),
 		_T("CMD_GET_ENUM_LIST"),
 		_T("CMD_GET_TABLE_LIST"),

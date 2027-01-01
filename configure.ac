@@ -1057,7 +1057,7 @@ AC_ARG_ENABLE(64bit,
 AC_ARG_WITH(dist,
 [AS_HELP_STRING(--with-dist,for maintainers only)],
 	DB_DRIVERS="mysql mariadb pgsql odbc mssql sqlite oracle db2 informix"
-	MODULES="jansson libargon2 java-common libnetxms libnxjava install sqlite snmp bacnet ethernetip libnxsl libnxmb libnxlp libnxnetconf db client server agent nxscript nxcproxy mobile-agent"
+	MODULES="jansson libargon2 java-common libnetxms libnxjava install sqlite snmp bacnet ethernetip libnxsl libnxmb libnxlp libnxnetconf db client server agent nxscript nxcproxy"
 	TEST_MODULES="agent fuzz ha test-libethernetip test-libnxbacnet test-libnxagent test-libnxcore test-libnxjava test-libnxsl test-libnxnetconf test-libnxsnmp test-libnxsrv test-assess test-kpidirect test-ncd-webhook test-nxshell test-otlp test-server"
 	AGENT_UNIT_TESTS="entsoe extcheck notifications prometheus ssh weather fbdev linux-cpu-usage-collector"
 	TOOLS="nxlptest"
@@ -4695,8 +4695,6 @@ AC_CONFIG_FILES([
 	src/libnxmb/Makefile
 	src/libnxnetconf/Makefile
 	src/libnxsl/Makefile
-	src/mobile-agent/Makefile
-	src/mobile-agent/java/Makefile
 	src/server/ncdrivers/Makefile
 	src/server/ncdrivers/anysms/Makefile
 	src/server/ncdrivers/dbtable/Makefile

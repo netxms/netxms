@@ -87,7 +87,6 @@ extern uint32_t g_clientFirstPacketTimeout;
 extern uint32_t g_clientLoginTimeout;
 
 void InitClientListeners();
-void InitMobileDeviceListeners();
 void InitCertificates();
 bool LoadServerCertificate(RSA_KEY *serverKey);
 bool LoadInternalCACertificate();
@@ -181,7 +180,6 @@ void Syncer();
 void DiscoveredAddressPoller();
 void PollManager(Condition *startCondition);
 void ClientListenerThread();
-void MobileDeviceListenerThread();
 void ISCListener();
 void LocalAdminListenerThread();
 void BeaconPoller();
@@ -256,7 +254,6 @@ char g_snmpCodepage[16] = "";
 static THREAD s_pollManagerThread = INVALID_THREAD_HANDLE;
 static THREAD s_syncerThread = INVALID_THREAD_HANDLE;
 static THREAD s_clientListenerThread = INVALID_THREAD_HANDLE;
-static THREAD s_mobileDeviceListenerThread = INVALID_THREAD_HANDLE;
 static THREAD s_tunnelListenerThread = INVALID_THREAD_HANDLE;
 static THREAD s_eventProcessorThread = INVALID_THREAD_HANDLE;
 static THREAD s_statCollectorThread = INVALID_THREAD_HANDLE;
@@ -1858,8 +1855,6 @@ bool ActivateServer()
    s_tunnelListenerThread = ThreadCreateEx(TunnelListenerThread);
    if (s_clientListenerThread == INVALID_THREAD_HANDLE)
       s_clientListenerThread = ThreadCreateEx(ClientListenerThread);
-   InitMobileDeviceListeners();
-   s_mobileDeviceListenerThread = ThreadCreateEx(MobileDeviceListenerThread);
 
    // Start web server
    StartWebAPI();
@@ -1998,7 +1993,6 @@ void NXCORE_EXPORTABLE Shutdown()
    nxlog_debug_tag(DEBUG_TAG_SHUTDOWN, 2, _T("Waiting for listener threads to stop"));
    ThreadJoin(s_tunnelListenerThread);
    ThreadJoin(s_clientListenerThread);
-   ThreadJoin(s_mobileDeviceListenerThread);
 
    CloseAgentTunnels();
    StopSyslogServer();

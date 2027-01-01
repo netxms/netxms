@@ -77,9 +77,7 @@ java -jar src/client/nxmc/java/target/netxms-nxmc-standalone-*.jar
 # Run web client in dev mode
 mvn -f src/client/nxmc/java/pom.xml jetty:run -Pweb -Dnetxms.build.disablePlatformProfile=true
 
-# Run integration tests against a running server (tests/integration also depends on
-# netxms-mobile-agent, so build it in addition to base and client libraries)
-mvn -f src/mobile-agent/java/pom.xml install
+# Run integration tests against a running server
 mvn -f tests/integration/pom.xml test -Dtest=ScriptTest#testNXSLDataCollectionFunctions
 ```
 

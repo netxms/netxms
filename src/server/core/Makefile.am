@@ -23,7 +23,7 @@ libnxcore_la_SOURCES = 2fa.cpp abind_target.cpp accesspoint.cpp acl.cpp actions.
 			icmpstat.cpp id.cpp import.cpp import_legacy.cpp incident.cpp inaddr_index.cpp \
 			index.cpp interface.cpp isc.cpp kpi_api.cpp kpi_binding.cpp kpi_catalog.cpp kpi_compose.cpp kpi_console.cpp kpi_declarations.cpp kpi_defsets.cpp kpi_derive.cpp kpi_digest.cpp kpi_engine.cpp kpi_gapmap.cpp kpi_json.cpp kpi_ledger.cpp kpi_methods.cpp kpi_parameters.cpp kpi_profile.cpp kpi_qualify.cpp kpi_records.cpp kpi_session.cpp kpi_snapshot.cpp layer2.cpp ldap.cpp lln.cpp \
 			lldp.cpp localization.cpp logfilter.cpp loghandle.cpp logs.cpp macdb.cpp main.cpp \
-			maint.cpp market.cpp mdconn.cpp mdsession.cpp mj.cpp mobile.cpp \
+			maint.cpp market.cpp mj.cpp mobile.cpp \
 			modules.cpp mt.cpp ndd.cpp ndp.cpp netconf.cpp netinfo.cpp netmap.cpp netmap_content.cpp \
 			netmap_element.cpp netmap_link.cpp netmap_objlist.cpp netobj.cpp \
 			netsrv.cpp network_cred.cpp node.cpp notification_channel.cpp \

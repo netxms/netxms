@@ -970,6 +970,6 @@ bool NTCBDeviceSession::readTelemetryRecord(bool archived)
 
    TCHAR key[64];
    _sntprintf(key, 64, _T("MD-Telemetry-%u"), m_device->getId());
-   ThreadPoolExecuteSerialized(g_mobileThreadPool, key, record, &TelemetryRecord::updateDevice);
+   ThreadPoolExecuteSerialized(g_mainThreadPool, key, record, &TelemetryRecord::updateDevice);
    return true;
 }

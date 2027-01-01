@@ -2050,8 +2050,6 @@ int NXCORE_EXPORTABLE ProcessConsoleCommand(const wchar_t *command, ServerConsol
       {
          ConsoleWrite(console, L"\n\x1b[1mCLIENT SESSIONS\x1b[0m\n");
          DumpClientSessions(console);
-         ConsoleWrite(console, L"\n\x1b[1mMOBILE DEVICE SESSIONS\x1b[0m\n");
-         DumpMobileDeviceSessions(console);
       }
       else if (IsCommand(_T("SIZEOF"), szBuffer, 4))
       {

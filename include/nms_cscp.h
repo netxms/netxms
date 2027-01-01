@@ -36,7 +36,6 @@
 #define NXCP_CAP_TLS_TUNNEL            0x00000001
 
 #define SERVER_LISTEN_PORT_FOR_CLIENTS 4701
-#define SERVER_LISTEN_PORT_FOR_MOBILES 4747
 #define MAX_DCI_STRING_VALUE           256
 #define CLIENT_CHALLENGE_SIZE				256
 #define NXCP_HEADER_SIZE               16
@@ -207,7 +206,7 @@ __PACK_END__
  * Message (command) codes
  */
 #define CMD_LOGIN                         0x0001
-#define CMD_LOGIN_RESPONSE                0x0002   /* Only used by mobile agent since 4.0 */
+//#define CMD_LOGIN_RESPONSE                0x0002  /* unused */
 #define CMD_KEEPALIVE                     0x0003
 #define CMD_OPEN_HELPDESK_ISSUE           0x0004
 #define CMD_GET_OBJECTS                   0x0005
@@ -470,8 +469,8 @@ __PACK_END__
 #define CMD_GET_THRESHOLD_SUMMARY         0x0106
 #define CMD_RESOLVE_ALARM                 0x0107
 #define CMD_FIND_IP_LOCATION              0x0108
-#define CMD_REPORT_DEVICE_STATUS          0x0109
-#define CMD_REPORT_DEVICE_INFO            0x010A
+//#define CMD_REPORT_DEVICE_STATUS          0x0109  /* unused */
+//#define CMD_REPORT_DEVICE_INFO            0x010A  /* unused */
 #define CMD_GET_ALARM_EVENTS              0x010B
 #define CMD_GET_ENUM_LIST                 0x010C
 #define CMD_GET_TABLE_LIST                0x010D

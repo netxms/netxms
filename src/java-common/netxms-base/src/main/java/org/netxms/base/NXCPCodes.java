@@ -25,7 +25,6 @@ public class NXCPCodes
 {
    // NXCP command codes
    public static final int CMD_LOGIN = 0x0001;
-   public static final int CMD_LOGIN_RESPONSE = 0x0002;
    public static final int CMD_KEEPALIVE = 0x0003;
    public static final int CMD_OPEN_HELPDESK_ISSUE = 0x0004;
    public static final int CMD_GET_OBJECTS = 0x0005;
@@ -282,8 +281,6 @@ public class NXCPCodes
 	public static final int CMD_GET_THRESHOLD_SUMMARY = 0x0106;
 	public static final int CMD_RESOLVE_ALARM = 0x0107;
 	public static final int CMD_FIND_IP_LOCATION = 0x0108;
-	public static final int CMD_REPORT_DEVICE_STATUS = 0x0109;
-	public static final int CMD_REPORT_DEVICE_INFO = 0x010A;
 	public static final int CMD_GET_ALARM_EVENTS = 0x010B;
    public static final int CMD_GET_ENUM_LIST = 0x010C;
    public static final int CMD_GET_TABLE_LIST = 0x010D;

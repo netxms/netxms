@@ -62,7 +62,7 @@ public:
 /**
  * Read messages until receiver reports anything but success and dump each one from raw receive buffer,
  * the way server and agent sessions do at debug level 8. Decryption failure does not stop reading
- * when requested (agent and mobile device sessions continue after it).
+ * when requested (agent sessions continue after it).
  */
 static inline void ReadMessages(AbstractMessageReceiver *receiver, bool continueAfterDecryptionFailure)
 {

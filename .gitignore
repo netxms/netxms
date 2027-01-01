@@ -225,9 +225,6 @@ compile_commands.json
 /src/libnxsl/parser.output
 /src/libnxsl/parser.tab.cpp
 /src/libnxsl/parser.tab.hpp
-/src/mobile-agent/java/.classpath
-/src/mobile-agent/java/.project
-/src/mobile-agent/java/.settings
 /src/nxcproxy/messages.c
 /src/nxcproxy/messages.h
 /src/nxcproxy/MSG00001.bin

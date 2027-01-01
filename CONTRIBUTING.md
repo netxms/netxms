@@ -116,13 +116,12 @@ Server-client protocol changes must stay compatible with released clients. Datab
 * `tests/suite/netxms-test-suite` runs unit tests for the C++ libraries and server components; it runs in CI on every
   push and pull request
 * `tests/integration` contains Java integration tests that run against a live server. They need the Java libraries
-  above plus `src/mobile-agent/java` installed, and a server with a node representing the management server itself.
+  above, and a server with a node representing the management server itself.
   The server defaults to `127.0.0.1` with `admin`/`netxms`; override with `-DConfigFile=<file>` containing
   `server.address`, `server.login` and `server.password`. The tests set that node's agent port to `agent.port`
   (default 5019), so pass `-Dagent.port=4700` when testing against an agent on the standard port:
 
   ```bash
-  mvn -f src/mobile-agent/java/pom.xml install
   mvn -f tests/integration/pom.xml test -Dtest=ScriptTest -Dagent.port=4700
   ```
 * Add tests for new library code where practical

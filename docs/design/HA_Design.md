@@ -729,8 +729,6 @@ passive bring-up, each with a per-request role gate (`cluster mode && !(g_flags
   *is* the redirect mechanism. Tunnel setup also hard-depends on loaded
   objects (certificate-to-node mapping), so a standby cannot serve it
   anyway.
-- **Mobile device listener**: activation-only (same reasoning, negligible
-  reconnect cost).
 
 ### 5.6 Role-change hooks (virtual IP)
 
@@ -892,7 +890,7 @@ processor threads are `StartEventProcessor`), `LoadAlarmCategories`,
 `LoadAssetManagementSchema`, `LoadObjectQueries`,
 `LoadTopologyExcludedSubnets`, `LoadTrapMappings`, `InitWebAPI` (config/route
 build only), `InitClientListeners` (pool + session manager; socket opens
-separately), `InitMobileDeviceListeners` (pool only), `ValidateScripts`.
+separately), `ValidateScripts`.
 Caveats: `InitAuditLog` is passive except an optional external-syslog
 announce (`AuditLog.External.Server`); `LoadNetXMSModules` calls module
 init code that may itself misbehave — the

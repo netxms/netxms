@@ -188,10 +188,6 @@ public class AclReport extends AbstractAclReport
       cell.setCellStyle(headerStyle);
 
       cell = headerRow.createCell(columnIndex++);
-      cell.setCellValue("Mobile Device Login");
-      cell.setCellStyle(headerStyle);
-
-      cell = headerRow.createCell(columnIndex++);
       cell.setCellValue("Object Categories");
       cell.setCellStyle(headerStyle);
 
@@ -355,7 +351,6 @@ public class AclReport extends AbstractAclReport
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MANAGE_TOOLS, user);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MANAGE_2FA_METHODS, user);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MANAGE_USERS, user);
-         createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MOBILE_DEVICE_LOGIN, user);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_OBJECT_CATEGORIES, user);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_OWN_SCHEDULED_TASKS, user);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_PERSISTENT_STORAGE, user);
@@ -504,10 +499,6 @@ public class AclReport extends AbstractAclReport
 
       cell = headerRow.createCell(columnIndex++);
       cell.setCellValue("Manage Users");
-      cell.setCellStyle(headerStyle);
-
-      cell = headerRow.createCell(columnIndex++);
-      cell.setCellValue("Mobile Device Login");
       cell.setCellStyle(headerStyle);
 
       cell = headerRow.createCell(columnIndex++);
@@ -681,7 +672,6 @@ public class AclReport extends AbstractAclReport
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MANAGE_TOOLS, group);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MANAGE_2FA_METHODS, group);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MANAGE_USERS, group);
-         createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_MOBILE_DEVICE_LOGIN, group);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_OBJECT_CATEGORIES, group);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_OWN_SCHEDULED_TASKS, group);
          createPermissionCell(row, aclColumnIndex++, UserAccessRights.SYSTEM_ACCESS_PERSISTENT_STORAGE, group);

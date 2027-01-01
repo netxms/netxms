@@ -236,7 +236,6 @@ static bool PrepareDatabase(const TCHAR *configFile)
    {
       _T("set Client.ListenerPort 14701"),
       _T("set AgentTunnels.ListenPort 14703"),
-      _T("set MobileDeviceListenerPort 14747"),
       _T("set Objects.SyncInterval 3600"),
       _T("set SNMP.Traps.ListenerPort 14762"),
       _T("set SNMP.Traps.LogAll 1"),

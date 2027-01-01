@@ -51,7 +51,6 @@ struct NXMODULE_METADATA
  */
 class ClientSession;
 class GenericClientSession;
-class MobileDeviceSession;
 class DataCollectionTarget;
 class Node;
 class Event;
@@ -125,7 +124,6 @@ typedef struct
 	void (*pfLoadObjects)();
 	void (*pfLinkObjects)();
    int (*pfClientCommandHandler)(uint32_t command, NXCPMessage *request, ClientSession *session);
-   int (*pfMobileDeviceCommandHandler)(uint32_t dwCommand, const NXCPMessage& request, MobileDeviceSession *pSession);
    bool (*pfTrapHandler)(SNMP_PDU *pdu, const shared_ptr<Node>& node);
    void (*pfEventHandler)(Event *event);
    void (*pfAlarmChangeHook)(uint32_t changeCode, const Alarm *alarm);

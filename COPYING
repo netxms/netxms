@@ -73,7 +73,6 @@ Clients and tools
   nxmc (desktop and web console)       GPL
   netxms-client (Java library)         GPL
   netxms-base (Java library)           GPL
-  netxms-mobile-agent (Java)           GPL
   nxshell, nxalarm, nxevent,           GPL
   nxnotify, nxpush, nxapisrv,
   nxweblauncher, nxtcpproxy

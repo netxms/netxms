@@ -212,7 +212,6 @@ INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_rest
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('LDAP.UserUniqueId','','',1,0,'S','Unique identifier for LDAP user object. If not set, LDAP users are identified by DN.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('LongRunningQueryThreshold','0','0',1,1,'I','Threshold in milliseconds to report long running SQL queries (0 to disable)','milliseconds');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('MaintenanceJournal.RetentionTime','1826','1826',1,0,'I','Retention time in days for maintenance journal entries. All records older than specified will be deleted by housekeeping process.','days');
-INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('MobileDeviceListenerPort','0','0',1,1,'I','Listener port for connections from mobile agent. Set to 0 to disable the listener.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('NetworkDeviceDrivers.BlackList','','',1,1,'S','Comma separated list of blacklisted network device drivers.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('NetworkDiscovery.ActiveDiscovery.BlockSize','1024','1024',1,0,'I','Block size for active discovery.','addresses');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('NetworkDiscovery.ActiveDiscovery.EnableBACnetProbing','0','0',1,0,'B','Enable/disable BACnet probing during active network discovery. If enabled, server will send BACnet Who-Is requests to detect BACnet devices that are not responding to ICMP pings.','');
@@ -447,8 +446,6 @@ INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_rest
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.Global.WaitTimeLowWatermark','50','50',1,1,'I','Average task wait time in thread pool queue below which pool size can be decreased.','milliseconds');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.Main.BaseSize','8','8',1,1,'I','Base size for main server thread pool','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.Main.MaxSize','256','256',1,1,'I','Maximum size for main server thread pool','');
-INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.MobileDevices.BaseSize','4','4',1,1,'I','Base size for mobile device connector thread pool.','');
-INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.MobileDevices.MaxSize','256','256',1,1,'I','Maximum size for mobile device connector thread pool.','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.Poller.BaseSize','10','10',1,1,'I','Base size for poller thread pool','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.Poller.MaxSize','250','250',1,1,'I','Maximum size for poller thread pool','');
 INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_restart,data_type,description,units) VALUES ('ThreadPool.Scheduler.BaseSize','1','1',1,1,'I','Base size for scheduler thread pool','');
@@ -475,7 +472,6 @@ INSERT INTO config (var_name,var_value,default_value,is_visible,need_server_rest
 */
 INSERT INTO config_values (var_name,var_value) VALUES ('Client.ListenerPort','65535');
 INSERT INTO config_values (var_name,var_value) VALUES ('AuditLog.External.Port','65535');
-INSERT INTO config_values (var_name,var_value) VALUES ('MobileDeviceListenerPort','65535');
 INSERT INTO config_values (var_name,var_value) VALUES ('RADIUS.Port','65535');
 INSERT INTO config_values (var_name,var_value) VALUES ('RADIUS.SecondaryPort','65535');
 INSERT INTO config_values (var_name,var_value) VALUES ('ReportingServer.Port','65535');
@@ -611,7 +607,7 @@ INSERT INTO users (id,name,password,system_access,flags,full_name,
                    disabled_until,last_login,created,tfa_grace_logins)
    VALUES (0,'system',
            '3A445C0072CD69D9030CC6644020E5C4576051B1', /* Default password: netxms */
-           35184372088575,12,'','Built-in system account',5,0,  /* Flags: change password + disabled */
+           35184371826431,12,'','Built-in system account',5,0,  /* Flags: change password + disabled */
            '00000000-0000-0000-0000-000000000000',0,'',0,0,0,0,0,0,5
           );
 
@@ -669,7 +665,7 @@ INSERT INTO user_groups (id,name,system_access,ui_access_rules,flags,description
  * Default "Admins" group
  */
 INSERT INTO user_groups (id,name,system_access,ui_access_rules,flags,description,guid,created)
-   VALUES (1073741825, 'Admins', 9223372036854775551, '*', 0, 'Default administrative group',
+   VALUES (1073741825, 'Admins', 9223372036854513407, '*', 0, 'Default administrative group',
            '00000000-0000-0000-0000-000000000000',0
           );
 

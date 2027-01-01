@@ -23,6 +23,35 @@
 #include "nxdbmgr.h"
 
 /**
+ * Upgrade from 72.3 to 72.4
+ */
+static bool H_UpgradeFromV3()
+{
+   // Mobile device connector is removed together with its configuration
+   CHK_EXEC(SQLQuery(L"DELETE FROM config WHERE var_name IN ('MobileDeviceListenerPort','ThreadPool.MobileDevices.BaseSize','ThreadPool.MobileDevices.MaxSize')"));
+   CHK_EXEC(SQLQuery(L"DELETE FROM config_values WHERE var_name='MobileDeviceListenerPort'"));
+
+   // Clear no longer used access right bit 18 (former SYSTEM_ACCESS_MOBILE_DEVICE_LOGIN = 0x40000 = 262144) from all users and groups
+   if ((g_dbSyntax == DB_SYNTAX_DB2) || (g_dbSyntax == DB_SYNTAX_ORACLE))
+   {
+      CHK_EXEC(SQLQuery(L"UPDATE users SET system_access=system_access-262144 WHERE BITAND(system_access, 262144)<>0"));
+      CHK_EXEC(SQLQuery(L"UPDATE user_groups SET system_access=system_access-262144 WHERE BITAND(system_access, 262144)<>0"));
+   }
+   else if (g_dbSyntax == DB_SYNTAX_MSSQL)
+   {
+      CHK_EXEC(SQLQuery(L"UPDATE users SET system_access=system_access-262144 WHERE (CAST(system_access AS bigint) & CAST(262144 AS bigint))<>0"));
+      CHK_EXEC(SQLQuery(L"UPDATE user_groups SET system_access=system_access-262144 WHERE (CAST(system_access AS bigint) & CAST(262144 AS bigint))<>0"));
+   }
+   else
+   {
+      CHK_EXEC(SQLQuery(L"UPDATE users SET system_access=system_access-262144 WHERE (system_access & 262144)<>0"));
+      CHK_EXEC(SQLQuery(L"UPDATE user_groups SET system_access=system_access-262144 WHERE (system_access & 262144)<>0"));
+   }
+   CHK_EXEC(SetMinorSchemaVersion(4));
+   return true;
+}
+
+/**
  * Upgrade from 72.2 to 72.3
  */
 static bool H_UpgradeFromV2()
@@ -95,6 +124,7 @@ static struct
    int nextMinor;
    bool (*upgradeProc)();
 } s_dbUpgradeMap[] = {
+   { 3,  72, 4,  H_UpgradeFromV3  },
    { 2,  72, 3,  H_UpgradeFromV2  },
    { 1,  72, 2,  H_UpgradeFromV1  },
    { 0,  72, 1,  H_UpgradeFromV0  },

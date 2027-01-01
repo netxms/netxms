@@ -305,7 +305,7 @@ public:
 };
 
 /**
- * State of encryption setup in client and mobile device sessions. Setup can be done only once per session.
+ * State of encryption setup in client session. Setup can be done only once per session.
  */
 enum class EncryptionSetupState
 {
@@ -313,70 +313,6 @@ enum class EncryptionSetupState
    WAITING_FOR_KEY,  // Session key requested from client
    KEY_RECEIVED,     // Session key received and being processed
    COMPLETED         // Setup completed (successfully or not)
-};
-
-/**
- * Mobile device session
- */
-class NXCORE_EXPORTABLE MobileDeviceSession
-{
-private:
-   SOCKET m_socket;
-   session_id_t m_id;
-   uint32_t m_userId;
-   uint32_t m_deviceObjectId;
-   shared_ptr<NXCPEncryptionContext> m_encryptionContext;
-	BYTE m_challenge[CLIENT_CHALLENGE_SIZE];
-	Mutex m_mutexSocketWrite;
-	InetAddress m_clientAddr;
-	TCHAR m_hostName[256]; // IP address of name of conneced host in textual form
-   TCHAR m_userName[MAX_SESSION_NAME];   // String in form login_name@host
-   TCHAR m_clientInfo[96];  // Client app info string
-   Mutex m_encryptionLock;  // Protects encryption context and encryption setup state
-   EncryptionSetupState m_encryptionSetupState;
-   uint32_t m_encryptionRqId;
-   uint32_t m_encryptionResult;
-   Condition m_condEncryptionSetup;
-   VolatileCounter m_refCount;
-	bool m_authenticated;
-
-   void incRefCount() { InterlockedIncrement(&m_refCount); }
-   void decRefCount() { InterlockedDecrement(&m_refCount); }
-
-   void readThread();
-
-   void processRequest(NXCPMessage *request);
-   void setupEncryption(NXCPMessage *request);
-   void respondToKeepalive(uint32_t requestId);
-   void debugPrintf(int level, const TCHAR *format, ...);
-   void sendServerInfo(uint32_t requestId);
-   void login(const NXCPMessage& request);
-   void updateDeviceInfo(NXCPMessage *request);
-   void updateDeviceStatus(NXCPMessage *request);
-   void pushData(NXCPMessage *request);
-
-   shared_ptr<NXCPEncryptionContext> getEncryptionContext() const { return GetAttributeWithLock(m_encryptionContext, m_encryptionLock); }
-
-public:
-   MobileDeviceSession(SOCKET hSocket, const InetAddress& addr);
-   ~MobileDeviceSession();
-
-   void run();
-
-   void sendMessage(const NXCPMessage& msg);
-
-	session_id_t getId() const { return m_id; }
-   void setId(session_id_t id) { if (m_id == -1) m_id = id; }
-   const TCHAR *getUserName() const { return m_userName; }
-   const TCHAR *getClientInfo() const { return m_clientInfo; }
-	const TCHAR *getHostName() const { return m_hostName; }
-   uint32_t getUserId() const { return m_userId; }
-   bool isAuthenticated() const { return m_authenticated; }
-   int getCipher() const
-   {
-      shared_ptr<NXCPEncryptionContext> ctx = getEncryptionContext();
-      return (ctx == nullptr) ? -1 : ctx->getCipher();
-   }
 };
 
 /**
@@ -2889,7 +2825,6 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL SignalHandler(void *);
 json_t NXCORE_EXPORTABLE *GetServerStats();
 
 void DumpClientSessions(ServerConsole *console);
-void DumpMobileDeviceSessions(CONSOLE_CTX console);
 void ShowServerStats(CONSOLE_CTX console);
 void ShowQueueStats(ServerConsole *console, const Queue *queue, const TCHAR *name);
 void ShowQueueStats(ServerConsole *console, int64_t size, const TCHAR *name);
@@ -3089,7 +3024,6 @@ extern ObjectQueue<DELAYED_SQL_REQUEST> g_dbWriterQueue;
 
 extern NXCORE_EXPORTABLE ThreadPool *g_mainThreadPool;
 extern NXCORE_EXPORTABLE ThreadPool *g_clientThreadPool;
-extern NXCORE_EXPORTABLE ThreadPool *g_mobileThreadPool;
 extern NXCORE_EXPORTABLE ThreadPool *g_pollerThreadPool;
 
 class BACnetClient;
