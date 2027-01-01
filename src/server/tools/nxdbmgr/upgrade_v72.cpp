@@ -23,6 +23,20 @@
 #include "nxdbmgr.h"
 
 /**
+ * Upgrade from 72.1 to 72.2
+ */
+static bool H_UpgradeFromV1()
+{
+   if (GetSchemaLevelForMajorVersion(71) < 62)
+   {
+      CHK_EXEC(SQLQuery(L"UPDATE config SET var_value='0',default_value='0',description='Listener port for connections from mobile agent. Set to 0 to disable the listener.' WHERE var_name='MobileDeviceListenerPort'"));
+      CHK_EXEC(SetSchemaLevelForMajorVersion(71, 62));
+   }
+   CHK_EXEC(SetMinorSchemaVersion(2));
+   return true;
+}
+
+/**
  * Upgrade from 72.0 to 72.1
  */
 static bool H_UpgradeFromV0()
@@ -66,6 +80,7 @@ static struct
    int nextMinor;
    bool (*upgradeProc)();
 } s_dbUpgradeMap[] = {
+   { 1,  72, 2,  H_UpgradeFromV1  },
    { 0,  72, 1,  H_UpgradeFromV0  },
    { 0,  0,  0,  nullptr }
 };
