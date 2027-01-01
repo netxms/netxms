@@ -1,6 +1,6 @@
 /*
 ** NetXMS database manager library
-** Copyright (C) 2004-2025 Victor Kirhenshtein
+** Copyright (C) 2004-2027 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -344,21 +344,6 @@ bool LIBNXDBMGR_EXPORTABLE CreateEventTemplate(int code, const TCHAR *name, int 
                  (const TCHAR *)DBPrepareString(g_dbHandle, description));
 	}
 	return SQLQuery(query);
-}
-
-/**
- * Check if an event pair is handled by any EPP rules
- */
-bool LIBNXDBMGR_EXPORTABLE IsEventPairInUse(UINT32 code1, UINT32 code2)
-{
-   TCHAR query[256];
-   _sntprintf(query, 256, _T("SELECT count(*) FROM policy_event_list WHERE event_code=%d OR event_code=%d"), code1, code2);
-   DB_RESULT hResult = SQLSelect(query);
-   if (hResult == NULL)
-      return false;
-   bool inUse = (DBGetFieldLong(hResult, 0, 0) > 0);
-   DBFreeResult(hResult);
-   return inUse;
 }
 
 /**
