@@ -198,11 +198,25 @@ static void Query(const TCHAR *query)
 }
 
 /**
+ * Number of failed SELECT statements on local database
+ */
+static VolatileCounter s_failedSelects = 0;
+
+/**
+ * Database event handler
+ */
+static void DatabaseEventHandler(uint32_t event, const WCHAR *query, const WCHAR *errorText, bool connectionLost, void *context)
+{
+   if ((event == DBEVENT_QUERY_FAILED) && (query != nullptr) && !wcsncmp(query, L"SELECT", 6))
+      InterlockedIncrement(&s_failedSelects);
+}
+
+/**
  * Open empty local database in memory
  */
 static void OpenDatabase()
 {
-   DB_DRIVER driver = DBLoadDriver(_T("sqlite.ddr"), _T(""), nullptr, nullptr);
+   DB_DRIVER driver = DBLoadDriver(_T("sqlite.ddr"), _T(""), DatabaseEventHandler, nullptr);
    AssertNotNull(driver);
    TCHAR errorText[DBDRV_MAX_ERROR_TEXT];
    s_db = DBConnect(driver, nullptr, _T(":memory:"), nullptr, nullptr, nullptr, errorText);
@@ -340,9 +354,13 @@ static void TestSelectFailure()
    PostEvents(1, 2);
    AssertStored(2);
 
+   // Table is restored after first failed attempt to read it
    BreakTable();
+   int32_t failedSelects = s_failedSelects;
    shared_ptr<CommSession> session = ConnectServer();
-   ThreadSleepMs(50);
+   for(int i = 0; (i < 500) && (s_failedSelects == failedSelects); i++)
+      ThreadSleepMs(10);
+   AssertTrue(s_failedSelects != failedSelects);
    RestoreTable();
    AssertAccepted(2);
    AssertStored(0);

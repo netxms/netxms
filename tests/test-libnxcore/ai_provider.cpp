@@ -30,10 +30,16 @@
 #include <string>
 
 /**
- * Accept one HTTP request on given listening socket, store its body, and send chat completion response
+ * Accept one HTTP request on given listening socket, store its body, and send chat completion response.
+ * Returns without request if there is no connection within 10 seconds (provider can fail before connecting).
  */
 static void ServeChatRequest(SOCKET listener, std::string *requestBody)
 {
+   SocketPoller sp;
+   sp.add(listener);
+   if (sp.poll(10000) <= 0)
+      return;
+
    SOCKET s = accept(listener, nullptr, nullptr);
    if (s == INVALID_SOCKET)
       return;
