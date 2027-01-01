@@ -123,6 +123,12 @@ void MobileDeviceListenerThread()
 {
    ThreadSetName("MDevListener");
    uint16_t listenPort = static_cast<uint16_t>(ConfigReadInt(_T("MobileDeviceListenerPort"), SERVER_LISTEN_PORT_FOR_MOBILES));
+   if (listenPort == 0)
+   {
+      nxlog_write(NXLOG_INFO, L"Mobile device listener is disabled (MobileDeviceListenerPort is set to 0)");
+      return;
+   }
+
    MobileDeviceListener listener(listenPort);
    listener.setListenAddress(g_szListenAddress);
    if (!listener.initialize())
