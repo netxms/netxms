@@ -344,8 +344,11 @@ private:
    uint32_t m_encryptionRqId;
    uint32_t m_encryptionResult;
    Condition m_condEncryptionSetup;
-   uint32_t m_refCount;
+   VolatileCounter m_refCount;
 	bool m_authenticated;
+
+   void incRefCount() { InterlockedIncrement(&m_refCount); }
+   void decRefCount() { InterlockedDecrement(&m_refCount); }
 
    void readThread();
 
