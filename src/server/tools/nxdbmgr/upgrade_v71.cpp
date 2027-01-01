@@ -24,6 +24,16 @@
 #include <nxevent.h>
 
 /**
+ * Upgrade from 71.61 to 71.62
+ */
+static bool H_UpgradeFromV61()
+{
+   CHK_EXEC(SQLQuery(L"UPDATE config SET var_value='0',default_value='0',description='Listener port for connections from mobile agent. Set to 0 to disable the listener.' WHERE var_name='MobileDeviceListenerPort'"));
+   CHK_EXEC(SetMinorSchemaVersion(62));
+   return true;
+}
+
+/**
  * Upgrade from 71.60 to 71.61
  */
 static bool H_UpgradeFromV60()
@@ -1789,6 +1799,7 @@ static struct
    bool (*upgradeProc)();
    bool ownTransactions;   // true if upgrade procedure manages transactions itself
 } s_dbUpgradeMap[] = {
+   { 61, 71, 62, H_UpgradeFromV61 },
    { 60, 71, 61, H_UpgradeFromV60 },
    { 59, 71, 60, H_UpgradeFromV59 },
    { 58, 71, 59, H_UpgradeFromV58 },
