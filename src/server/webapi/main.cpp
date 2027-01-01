@@ -262,6 +262,7 @@ int H_GrafanaGetSummaryTable(Context *context);
 int H_GrafanaObjectList(Context *context);
 int H_GrafanaGetObjectQuery(Context *context);
 int H_GrafanaGetObjectsStatus(Context *context);
+int H_MobileAgentReport(Context *context);
 int H_MobileDeviceTokenIssue(Context *context);
 int H_MobileDeviceTokenRevoke(Context *context);
 int H_ObjectChangeZone(Context *context);
@@ -901,6 +902,10 @@ static bool InitModule(Config *config)
       .GET(H_MappingTableDetails)
       .PUT(H_MappingTableUpdate)
       .DELETE(H_MappingTableDelete)
+      .build();
+   RouteBuilder("v1/mobile-agent/report")
+      .POST(H_MobileAgentReport)
+      .noauth()  // Authenticated by agent token of mobile device, not by user token
       .build();
    RouteBuilder("v1/persistent-storage")
       .GET(H_PersistentStorage)

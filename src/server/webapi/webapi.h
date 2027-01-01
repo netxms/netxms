@@ -49,6 +49,45 @@ void AddEffectiveRights(json_t *json, uint64_t rights);
 void AddEffectiveRights(json_t *json, const NetObj& object, uint32_t userId);
 
 /**
+ * Element of data push request
+ */
+struct PushDataElement
+{
+   shared_ptr<DataCollectionTarget> target;
+   shared_ptr<DCObject> dci;
+   wchar_t *value;
+   Timestamp timestamp;
+
+   PushDataElement(const shared_ptr<DataCollectionTarget>& _target, const shared_ptr<DCObject>& _dci, wchar_t *_value, const Timestamp& _timestamp) :
+            target(_target), dci(_dci), timestamp(_timestamp)
+   {
+      value = _value;
+   }
+
+   ~PushDataElement()
+   {
+      MemFree(value);
+   }
+};
+
+/**
+ * Check element of data push request (DCI identified by "dciId" or "dciName", "value", optional "timestamp") for given
+ * target and add it to the list of values to be pushed. DCI is accessed on behalf of given user. Returns 0 on success;
+ * on failure sets error response that includes element index and returns HTTP status code to be sent to the client.
+ */
+int AddPushDataElement(Context *context, size_t index, json_t *element, const shared_ptr<DataCollectionTarget>& target, uint32_t userId, ObjectArray<PushDataElement> *values);
+
+/**
+ * Set error response for given element of data push request and return HTTP status code to be sent to the client
+ */
+int PushDataError(Context *context, size_t index, int httpCode, const char *reason);
+
+/**
+ * Push checked values to their DCIs
+ */
+void PushData(const ObjectArray<PushDataElement>& values);
+
+/**
  * Validity period in seconds for WebSocket output connection token
  */
 #define WS_OUTPUT_TOKEN_VALIDITY 30

@@ -1111,32 +1111,10 @@ int H_QueryTable(Context *context)
 }
 
 /**
- * Element of data push request
- */
-struct PushDataElement
-{
-   shared_ptr<DataCollectionTarget> target;
-   shared_ptr<DCObject> dci;
-   wchar_t *value;
-   Timestamp timestamp;
-
-   PushDataElement(const shared_ptr<DataCollectionTarget>& _target, const shared_ptr<DCObject>& _dci, wchar_t *_value, const Timestamp& _timestamp) :
-            target(_target), dci(_dci), timestamp(_timestamp)
-   {
-      value = _value;
-   }
-
-   ~PushDataElement()
-   {
-      MemFree(value);
-   }
-};
-
-/**
  * Set error response for given element of data push request and return HTTP status code to be
  * returned by handler. Element index allows client to identify offending element in a batch.
  */
-static int PushDataError(Context *context, size_t index, int httpCode, const char *reason)
+int PushDataError(Context *context, size_t index, int httpCode, const char *reason)
 {
    json_t *response = json_object();
    json_object_set_new(response, "reason", json_string(reason));
@@ -1203,6 +1181,87 @@ static bool GetPushDataTimestamp(json_t *element, Timestamp *timestamp)
 }
 
 /**
+ * Check element of data push request (DCI identified by "dciId" or "dciName", "value", optional "timestamp") for given
+ * target and add it to the list of values to be pushed. DCI is accessed on behalf of given user. Returns 0 on success;
+ * on failure sets error response that includes element index and returns HTTP status code to be sent to the client.
+ * DCI created through instance discovery for element addressed by name is not removed if a later check fails.
+ */
+int AddPushDataElement(Context *context, size_t index, json_t *element, const shared_ptr<DataCollectionTarget>& target, uint32_t userId, ObjectArray<PushDataElement> *values)
+{
+   // Find DCI either by ID or by name
+   shared_ptr<DCObject> dci;
+   json_t *dciId = json_object_get(element, "dciId");
+   if (json_is_integer(dciId))
+   {
+      json_int_t id = json_integer_value(dciId);
+      if ((id <= 0) || (id > UINT32_MAX))
+         return PushDataError(context, index, 400, "Invalid DCI identifier");
+      dci = target->getDCObjectById(static_cast<uint32_t>(id), userId);
+   }
+   else if (json_object_get(element, "dciName") != nullptr)
+   {
+      wchar_t name[MAX_ITEM_NAME] = L"";
+      if (!json_object_update_string(element, "dciName", name, MAX_ITEM_NAME) || (name[0] == 0))
+         return PushDataError(context, index, 400, "Invalid DCI name");
+      dci = target->getDCObjectByName(name, userId);
+      if (dci == nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG_WEBAPI, 5, L"AddPushDataElement: DCI \"%s\" not found on object %s [%u], trying to create one using instance discovery",
+            name, target->getName(), target->getId());
+         dci = target->createPushDciInstance(name);
+      }
+   }
+   else
+   {
+      return PushDataError(context, index, 400, "Integer dciId or string dciName must be provided");
+   }
+
+   if (dci == nullptr)
+      return PushDataError(context, index, 404, "DCI not found");
+   if (dci->getType() != DCO_TYPE_ITEM)
+      return PushDataError(context, index, 400, "Data can be pushed only to single value DCIs");
+   if (dci->getDataSource() != DS_PUSH_AGENT)
+      return PushDataError(context, index, 400, "DCI is not configured for data push");
+
+   Timestamp timestamp = Timestamp::fromTime(0);
+   if (!GetPushDataTimestamp(element, &timestamp))
+      return PushDataError(context, index, 400, "Invalid timestamp");
+
+   wchar_t *value = GetPushDataValue(element);
+   if (value == nullptr)
+      return PushDataError(context, index, 400, "Value must be a string or a number");
+
+   values->add(new PushDataElement(target, dci, value, timestamp));
+   return 0;
+}
+
+/**
+ * Push checked values to their DCIs
+ */
+void PushData(const ObjectArray<PushDataElement>& values)
+{
+   shared_ptr<Table> tableValue;   // Empty pointer to pass to processNewDCValue()
+   for(int i = 0; i < values.size(); i++)
+   {
+      PushDataElement *e = values.get(i);
+      Timestamp t = e->timestamp;
+      if (t.isNull())
+      {
+         t = Timestamp::now();
+         if (e->dci->getLastValueTimestamp() == t)
+         {
+            // Prevent multiple values with the same timestamp
+            ThreadSleepMs(1);
+            t = Timestamp::now();
+         }
+      }
+      e->target->processNewDCValue(e->dci, t, e->value, tableValue, true);
+      if (t > e->dci->getLastPollTime())
+         e->dci->setLastPollTime(t);
+   }
+}
+
+/**
  * Handler for POST /v1/push-data
  * Request body is a JSON array of elements, each identifying target object by "objectId" or
  * "objectName", DCI by "dciId" or "dciName", and carrying "value" and optional "timestamp".
@@ -1260,73 +1319,11 @@ int H_PushData(Context *context)
       if (!object->checkAccessRights(context->getUserId(), OBJECT_ACCESS_PUSH_DATA))
          return PushDataError(context, index, 403, "Access denied");
 
-      DataCollectionTarget& target = *object;
-
-      // Find DCI either by ID or by name
-      shared_ptr<DCObject> dci;
-      json_t *dciId = json_object_get(element, "dciId");
-      if (json_is_integer(dciId))
-      {
-         json_int_t id = json_integer_value(dciId);
-         if ((id <= 0) || (id > UINT32_MAX))
-            return PushDataError(context, index, 400, "Invalid DCI identifier");
-         dci = target.getDCObjectById(static_cast<uint32_t>(id), context->getUserId());
-      }
-      else if (json_object_get(element, "dciName") != nullptr)
-      {
-         wchar_t name[MAX_ITEM_NAME] = L"";
-         if (!json_object_update_string(element, "dciName", name, MAX_ITEM_NAME) || (name[0] == 0))
-            return PushDataError(context, index, 400, "Invalid DCI name");
-         dci = target.getDCObjectByName(name, context->getUserId());
-         if (dci == nullptr)
-         {
-            nxlog_debug_tag(DEBUG_TAG_WEBAPI, 5, L"H_PushData: DCI \"%s\" not found on object %s [%u], trying to create one using instance discovery",
-               name, object->getName(), object->getId());
-            dci = target.createPushDciInstance(name);
-         }
-      }
-      else
-      {
-         return PushDataError(context, index, 400, "Integer dciId or string dciName must be provided");
-      }
-
-      if (dci == nullptr)
-         return PushDataError(context, index, 404, "DCI not found");
-      if (dci->getType() != DCO_TYPE_ITEM)
-         return PushDataError(context, index, 400, "Data can be pushed only to single value DCIs");
-      if (dci->getDataSource() != DS_PUSH_AGENT)
-         return PushDataError(context, index, 400, "DCI is not configured for data push");
-
-      Timestamp timestamp = Timestamp::fromTime(0);
-      if (!GetPushDataTimestamp(element, &timestamp))
-         return PushDataError(context, index, 400, "Invalid timestamp");
-
-      wchar_t *value = GetPushDataValue(element);
-      if (value == nullptr)
-         return PushDataError(context, index, 400, "Value must be a string or a number");
-
-      values.add(new PushDataElement(object, dci, value, timestamp));
+      int httpCode = AddPushDataElement(context, index, element, object, context->getUserId(), &values);
+      if (httpCode != 0)
+         return httpCode;
    }
 
-   shared_ptr<Table> tableValue;   // Empty pointer to pass to processNewDCValue()
-   for(int i = 0; i < values.size(); i++)
-   {
-      PushDataElement *e = values.get(i);
-      Timestamp t = e->timestamp;
-      if (t.isNull())
-      {
-         t = Timestamp::now();
-         if (e->dci->getLastValueTimestamp() == t)
-         {
-            // Prevent multiple values with the same timestamp
-            ThreadSleepMs(1);
-            t = Timestamp::now();
-         }
-      }
-      e->target->processNewDCValue(e->dci, t, e->value, tableValue, true);
-      if (t > e->dci->getLastPollTime())
-         e->dci->setLastPollTime(t);
-   }
-
+   PushData(values);
    return 204;
 }

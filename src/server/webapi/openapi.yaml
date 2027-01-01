@@ -9969,6 +9969,90 @@ paths:
         '426':
           description: Upgrade required - request did not ask for a protocol upgrade to WebSocket.
       security: []
+  /v1/mobile-agent/report:
+    post:
+      operationId: mobileAgentReport
+      summary: Report from agent running on mobile device
+      description: |
+        Report device information, device status and data collection values from the agent running on a
+        mobile device. The request is authenticated by the agent token of the device (issued with
+        `POST /v1/objects/{object-id}/mobile-device-token`), not by a user token, and always applies to the
+        device that owns the token.
+
+        The request body has three optional sections; at least one must be present:
+
+        - `info`: device information. The section replaces the stored information as a whole: a property
+          that is not present is stored as empty.
+        - `status`: device status. The section replaces the stored status as a whole: a property that is
+          not present is stored as not known. Location is changed only when `geoLocation` is present and
+          is newer than the last known location.
+        - `values`: values for data collection items of the device with origin "push", with the same
+          rules as `/v1/push-data` except that the target object cannot be selected. When a DCI is
+          addressed by name and does not exist yet, the server attempts to create it through instance
+          discovery.
+
+        The whole request is validated before anything is applied. If an element of `values` is not valid,
+        the response body identifies it by its position in the array. DCIs created through instance
+        discovery during validation are not removed if the request fails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MobileAgentReport'
+            examples:
+              fullReport:
+                summary: Information, status and values in one request
+                value:
+                  info:
+                    vendor: Sunmi
+                    model: P2 Pro
+                    serialNumber: PB0419AL40123
+                    osName: Android
+                    osVersion: '11'
+                    userId: store-17
+                  status:
+                    batteryLevel: 87
+                    ipAddress: 10.20.30.41
+                    geoLocation:
+                      latitude: 56.9496
+                      longitude: 24.1052
+                      accuracy: 12
+                      type: GPS
+                  values:
+                    - dciName: POS.Transactions.Count
+                      value: 412
+                    - dciName: POS.Printer.Status
+                      value: OK
+                      timestamp: '2027-01-02T10:15:00Z'
+              statusOnly:
+                summary: Status only
+                value:
+                  status:
+                    batteryLevel: 54
+      responses:
+        '204':
+          description: Report accepted
+        '400':
+          description: >-
+            Malformed request, no section present, or invalid property. For an invalid element of `values` the
+            response has the index of the element.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushDataError'
+        '401':
+          description: Agent token is missing, malformed, or does not belong to any mobile device
+        '404':
+          description: DCI addressed by an element of `values` not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushDataError'
+      security:
+        - MobileAgentToken: []
+      tags:
+        - Data Collection
   /v1/push-data:
     post:
       operationId: pushData
@@ -29645,6 +29729,113 @@ components:
         - 6
         - 7
         - 8
+    MobileAgentReport:
+      type: object
+      description: Report from agent running on mobile device. At least one section must be present.
+      properties:
+        info:
+          type: object
+          description: Device information. Values longer than the given limits are cut.
+          properties:
+            vendor:
+              type: string
+              maxLength: 64
+            model:
+              type: string
+              maxLength: 128
+            serialNumber:
+              type: string
+              maxLength: 64
+            osName:
+              type: string
+              maxLength: 32
+            osVersion:
+              type: string
+              maxLength: 64
+            userId:
+              type: string
+              maxLength: 64
+              description: Identifier of the user of the device
+        status:
+          type: object
+          description: Device status
+          properties:
+            timestamp:
+              oneOf:
+                - type: integer
+                - type: string
+              description: >-
+                Time of the status report as UNIX timestamp or as string in any format accepted by the server
+                (ISO 8601, relative offset, `now`). Server time is used when not present.
+            batteryLevel:
+              type: integer
+              minimum: -1
+              maximum: 100
+              description: Battery level in percent, -1 if not known
+            ipAddress:
+              type: string
+              description: Current IP address of the device
+            geoLocation:
+              type: object
+              required:
+                - latitude
+                - longitude
+              properties:
+                latitude:
+                  type: number
+                  minimum: -90
+                  maximum: 90
+                longitude:
+                  type: number
+                  minimum: -180
+                  maximum: 180
+                accuracy:
+                  type: integer
+                  minimum: 0
+                  description: Location accuracy in meters
+                type:
+                  type: string
+                  enum: [GPS, NETWORK, MANUAL]
+                  description: Location provider; GPS when not present
+                timestamp:
+                  oneOf:
+                    - type: integer
+                    - type: string
+                  description: Time when location was taken; time of the status report when not present
+            speed:
+              type: number
+              description: Speed in km/h, -1 if not known
+            altitude:
+              type: integer
+              description: Altitude in meters; stored only together with `geoLocation`
+            direction:
+              type: integer
+              minimum: -1
+              maximum: 359
+              description: Direction of movement in degrees, -1 if not known
+        values:
+          type: array
+          description: Values for push DCIs of the device
+          items:
+            type: object
+            required:
+              - value
+            properties:
+              dciId:
+                type: integer
+                description: DCI ID; either `dciId` or `dciName` must be provided
+              dciName:
+                type: string
+                description: DCI name (metric); either `dciId` or `dciName` must be provided
+              value:
+                oneOf:
+                  - type: string
+                  - type: number
+              timestamp:
+                oneOf:
+                  - type: integer
+                  - type: string
+                description: Time of the value; server time is used when not present
     PushDataElement:
       type: object
       description: |
@@ -30630,3 +30821,9 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
+    MobileAgentToken:
+      type: http
+      scheme: bearer
+      description: >-
+        Agent token of a mobile device object, issued with `POST /v1/objects/{object-id}/mobile-device-token`.
+        Accepted only by `/v1/mobile-agent/report`.
