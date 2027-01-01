@@ -213,7 +213,7 @@ static bool GetProcessCommandLine(DWORD pid, TCHAR *pszCmdLine, DWORD dwLen)
 #ifdef UNICODE
 					wcslcpy(pszCmdLine, buffer, dwLen);
 #else
-					WideCharToMultiByte(CP_ACP, WC_COMPOSITECHECK | WC_DEFAULTCHAR, buffer, pp.CommandLine.Length, pszCmdLine, dwLen, NULL, NULL);
+					wchar_to_mb(buffer, -1, pszCmdLine, dwLen);
 					pszCmdLine[dwLen - 1] = 0;
 #endif
 					success = true;

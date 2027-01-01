@@ -228,7 +228,7 @@ static DWORD WINAPI SubscribeCallback(EVT_SUBSCRIBE_NOTIFY_ACTION action, PVOID 
 #ifdef UNICODE
 		wcslcpy(publisherName, values[0].StringVal, MAX_PATH);
 #else
-		WideCharToMultiByte(CP_ACP, WC_COMPOSITECHECK | WC_DEFAULTCHAR, values[0].StringVal, -1, publisherName, MAX_PATH, NULL, NULL);
+		wchar_to_mb(values[0].StringVal, -1, publisherName, MAX_PATH);
 #endif
       parser->trace(7, _T("Publisher name is %s"), publisherName);
    }
@@ -419,7 +419,7 @@ bool LogParser::monitorEventLog(const TCHAR *markerPrefix)
 	EVT_HANDLE handle = EvtSubscribe(NULL, NULL, &m_fileName[1], NULL, NULL, this, SubscribeCallback, EvtSubscribeToFutureEvents);
 #else
 	WCHAR channel[MAX_PATH];
-	MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, &m_fileName[1], -1, channel, MAX_PATH);
+	mb_to_wchar(&m_fileName[1], -1, channel, MAX_PATH);
 	channel[MAX_PATH - 1] = 0;
 	EVT_HANDLE handle = EvtSubscribe(NULL, NULL, channel, NULL, NULL, this, SubscribeCallback, EvtSubscribeToFutureEvents);
 #endif

@@ -567,3 +567,66 @@ void TestStringConversionSmallBuffers()
    }
    EndTest();
 }
+
+/**
+ * Test conversion of wide strings that need more than one byte per character in multibyte encoding
+ */
+void TestMultiByteStringAllocation()
+{
+#ifdef _WIN32
+   StartTest(_T("String conversion using active code page into small buffers"));
+   static const char utf8Text[] = "ab\xD1\x84\xE2\x82\xAC\xF0\x9F\x98\x80";
+   static const WCHAR wideText[] = L"ab\x0444\x20AC\xD83D\xDE00";
+   char mbFull[64];
+   WCHAR wcFull[64];
+   AssertTrue(wchar_to_mb(wideText, -1, mbFull, 64) > 0);
+   AssertTrue(mb_to_wchar(utf8Text, -1, wcFull, 64) > 0);
+   for(size_t dstLen = 1; dstLen <= 12; dstLen++)
+   {
+      char mb[64];
+      memset(mb, 0x7F, sizeof(mb));
+      wchar_to_mb(wideText, -1, mb, dstLen);
+      size_t len = strnlen(mb, dstLen);
+      AssertTrue(len < dstLen);
+      AssertTrue(!memcmp(mb, mbFull, len));
+      AssertTrue(mb[dstLen] == 0x7F);
+
+      WCHAR wc[64];
+      memset(wc, 0x7F, sizeof(wc));
+      mb_to_wchar(utf8Text, -1, wc, dstLen);
+      len = wcsnlen(wc, dstLen);
+      AssertTrue(len < dstLen);
+      AssertTrue(!memcmp(wc, wcFull, len * sizeof(WCHAR)));
+      AssertTrue(wc[dstLen] == 0x7F7F);
+   }
+   EndTest();
+
+   if (GetACP() != CP_UTF8)
+      return;  // Cannot change active code page of running process
+#else
+   AssertTrue(SetDefaultCodepage("UTF-8"));
+#endif
+
+   StartTest(_T("MBStringFromWideString - multibyte characters"));
+   char *mbText = MBStringFromWideString(L"\x65E5\x672C\x8A9E\x20AC");
+   AssertTrue(!strcmp(mbText, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE2\x82\xAC"));
+   WCHAR *wcText = WideStringFromMBString(mbText);
+   AssertTrue(!wcscmp(wcText, L"\x65E5\x672C\x8A9E\x20AC"));
+   MemFree(wcText);
+   MemFree(mbText);
+   EndTest();
+
+   StartTest(_T("MBStringFromUCS2String - multibyte characters"));
+   static const UCS2CHAR ucs2Text[] = { 0x65E5, 0xD83D, 0xDE00, 0 };
+   mbText = MBStringFromUCS2String(ucs2Text);
+   AssertTrue(!strcmp(mbText, "\xE6\x97\xA5\xF0\x9F\x98\x80"));
+   MemFree(mbText);
+   EndTest();
+
+   StartTest(_T("MBStringFromUCS4String - multibyte characters"));
+   static const UCS4CHAR ucs4Text[] = { 0x65E5, 0x20AC, 0 };
+   mbText = MBStringFromUCS4String(ucs4Text);
+   AssertTrue(!strcmp(mbText, "\xE6\x97\xA5\xE2\x82\xAC"));
+   MemFree(mbText);
+   EndTest();
+}

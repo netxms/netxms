@@ -157,7 +157,7 @@ TCHAR *VariantToString(VARIANT *v, TCHAR *buffer, size_t size)
 #ifdef UNICODE
             _tcslcpy(b, v->bstrVal, size);
 #else
-            WideCharToMultiByte(CP_ACP, WC_DEFAULTCHAR | WC_COMPOSITECHECK, v->bstrVal, -1, b, size, NULL, NULL);
+            wchar_to_mb(v->bstrVal, -1, b, size);
 #endif
          }
 			break;

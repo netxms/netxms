@@ -358,6 +358,79 @@ size_t LIBNETXMS_EXPORTABLE mb_to_wchar(const char *src, ssize_t srcLen, wchar_t
 #endif
 }
 
+#else   /* _WIN32 */
+
+/**
+ * Convert wide character string to multibyte string using given Windows code page.
+ * If source string is null terminated (srcLen is -1), output is always null terminated, even if conversion fails.
+ */
+static size_t WideCharToCodePage(UINT codepage, const wchar_t *src, ssize_t srcLen, char *dst, size_t dstLen)
+{
+   // WideCharToMultiByte documentation requires flags to be 0 for these code pages
+   UINT effectiveCodePage = (codepage == CP_ACP) ? GetACP() : codepage;
+   DWORD flags = ((effectiveCodePage == CP_UTF8) || (effectiveCodePage == CP_UTF7) || (effectiveCodePage == 54936)) ? 0 : (WC_COMPOSITECHECK | WC_DEFAULTCHAR);
+
+   int bytes = WideCharToMultiByte(codepage, flags, src, static_cast<int>(srcLen), dst, static_cast<int>(dstLen), nullptr, nullptr);
+   if ((bytes == 0) && (srcLen == -1) && (dstLen > 0))
+   {
+      if (GetLastError() == ERROR_INSUFFICIENT_BUFFER)
+      {
+         // Keep as many complete characters as possible. Character takes up to 4 bytes, so if last one
+         // does not fit, up to 3 bytes before terminator are left unchanged by conversion.
+         size_t tail = std::min(dstLen, static_cast<size_t>(4));
+         memset(&dst[dstLen - tail], 0, tail);
+         if (dstLen > 1)
+            WideCharToMultiByte(codepage, flags, src, -1, dst, static_cast<int>(dstLen - 1), nullptr, nullptr);
+      }
+      else
+      {
+         *dst = 0;
+      }
+   }
+   return bytes;
+}
+
+/**
+ * Convert multibyte string to wide character string using given Windows code page.
+ * If source string is null terminated (srcLen is -1), output is always null terminated, even if conversion fails.
+ */
+static size_t CodePageToWideChar(UINT codepage, const char *src, ssize_t srcLen, wchar_t *dst, size_t dstLen)
+{
+   int chars = MultiByteToWideChar(codepage, 0, src, static_cast<int>(srcLen), dst, static_cast<int>(dstLen));
+   if ((chars == 0) && (srcLen == -1) && (dstLen > 0))
+   {
+      if (GetLastError() == ERROR_INSUFFICIENT_BUFFER)
+      {
+         // Keep as many complete characters as possible (surrogate pair takes two elements)
+         size_t tail = std::min(dstLen, static_cast<size_t>(2));
+         memset(&dst[dstLen - tail], 0, tail * sizeof(wchar_t));
+         if (dstLen > 1)
+            MultiByteToWideChar(codepage, 0, src, -1, dst, static_cast<int>(dstLen - 1));
+      }
+      else
+      {
+         *dst = 0;
+      }
+   }
+   return chars;
+}
+
+/**
+ * Convert wide character string to multibyte string using active code page
+ */
+size_t LIBNETXMS_EXPORTABLE wchar_to_mb(const wchar_t *src, ssize_t srcLen, char *dst, size_t dstLen)
+{
+   return WideCharToCodePage(CP_ACP, src, srcLen, dst, dstLen);
+}
+
+/**
+ * Convert multibyte string to wide character string using active code page
+ */
+size_t LIBNETXMS_EXPORTABLE mb_to_wchar(const char *src, ssize_t srcLen, wchar_t *dst, size_t dstLen)
+{
+   return CodePageToWideChar(CP_ACP, src, srcLen, dst, dstLen);
+}
+
 #endif   /* _WIN32 */
 
 /**
@@ -414,7 +487,7 @@ char LIBNETXMS_EXPORTABLE *MBStringFromWideString(const WCHAR *src)
 {
    if (src == nullptr)
       return nullptr;
-   size_t len = wcslen(src) + 1;
+   size_t len = wcslen(src) * 4 + 1;   // assume worst case - 4 bytes per character
    char *out = MemAllocStringA(len);
    wchar_to_mb(src, -1, out, len);
    return out;
@@ -431,9 +504,10 @@ char LIBNETXMS_EXPORTABLE *MBStringFromWideStringSysLocale(const WCHAR *src)
 #else
    if (src == nullptr)
       return nullptr;
-   size_t len = wcslen(src) * 3 + 1;  // add extra bytes in case of UTF-8 as target encoding
+   size_t len = wcslen(src) * 4 + 1;   // assume worst case - 4 bytes per character
    char *out = MemAllocStringA(len);
-   wcstombs(out, src, len);
+   if (wcstombs(out, src, len) == (size_t)-1)
+      *out = 0;
    return out;
 #endif
 }
@@ -552,7 +626,7 @@ char LIBNETXMS_EXPORTABLE *MBStringFromUCS2String(const UCS2CHAR *src)
 {
    if (src == nullptr)
       return nullptr;
-   size_t len = ucs2_strlen(src) + 1;
+   size_t len = ucs2_strlen(src) * 4 + 1;   // assume worst case - 4 bytes per character
    char *out = MemAllocStringA(len);
    ucs2_to_mb(src, -1, out, len);
    return out;
@@ -582,7 +656,7 @@ char LIBNETXMS_EXPORTABLE *MBStringFromUCS4String(const UCS4CHAR *src)
 {
    if (src == nullptr)
       return nullptr;
-   size_t len = ucs4_strlen(src) + 1;
+   size_t len = ucs4_strlen(src) * 4 + 1;   // assume worst case - 4 bytes per character
    char *out = MemAllocStringA(len);
    ucs4_to_mb(src, -1, out, len);
    return out;
@@ -823,7 +897,7 @@ size_t LIBNETXMS_EXPORTABLE wchar_to_mbcp(const wchar_t *src, ssize_t srcLen, ch
    }
 
 #if defined(_WIN32)
-   return (size_t)WideCharToMultiByte(GetCodePageNumber(codepage), WC_COMPOSITECHECK | WC_DEFAULTCHAR, src, (int)srcLen, dst, (int)dstLen, nullptr, nullptr);
+   return WideCharToCodePage(GetCodePageNumber(codepage), src, srcLen, dst, dstLen);
 #elif !defined(__DISABLE_ICONV)
    return WideCharToMultiByteIconv(codepage, src, srcLen, dst, dstLen);
 #elif UNICODE_UCS4
@@ -869,7 +943,7 @@ size_t LIBNETXMS_EXPORTABLE mbcp_to_wchar(const char *src, ssize_t srcLen, wchar
    }
 
 #if defined(_WIN32)
-   return (size_t)MultiByteToWideChar(GetCodePageNumber(codepage), MB_PRECOMPOSED, src, (int)srcLen, dst, (int)dstLen);
+   return CodePageToWideChar(GetCodePageNumber(codepage), src, srcLen, dst, dstLen);
 #elif !defined(__DISABLE_ICONV)
    return MultiByteToWideCharIconv(codepage, src, srcLen, dst, dstLen);
 #elif UNICODE_UCS4
@@ -909,8 +983,8 @@ size_t LIBNETXMS_EXPORTABLE utf8_to_mbcp(const char *src, ssize_t srcLen, char *
 
 #if defined(_WIN32)
    WCHAR *buffer = (srcLen <= 32768) ? (WCHAR *)alloca(srcLen * sizeof(WCHAR)) : (WCHAR *)MemAlloc(srcLen * sizeof(WCHAR));
-   int ret = MultiByteToWideChar(CP_UTF8, 0, src, (int)srcLen, buffer, (int)srcLen);
-   ret = WideCharToMultiByte(GetCodePageNumber(codepage), WC_DEFAULTCHAR | WC_COMPOSITECHECK, buffer, ret, dst, (int)dstLen, NULL, NULL);
+   size_t ret = utf8_to_wchar(src, srcLen, buffer, srcLen);
+   ret = WideCharToCodePage(GetCodePageNumber(codepage), buffer, ret, dst, dstLen);
    if (srcLen > 32768)
       MemFree(buffer);
    return ret;
@@ -956,8 +1030,8 @@ size_t LIBNETXMS_EXPORTABLE mbcp_to_utf8(const char *src, ssize_t srcLen, char *
 
 #if defined(_WIN32)
    WCHAR *buffer = (srcLen <= 32768) ? (WCHAR *)alloca(srcLen * sizeof(WCHAR)) : (WCHAR *)MemAlloc(srcLen * sizeof(WCHAR));
-   int ret = MultiByteToWideChar(GetCodePageNumber(codepage), 0, src, (int)srcLen, buffer, (int)srcLen);
-   ret = WideCharToMultiByte(CP_UTF8, WC_DEFAULTCHAR | WC_COMPOSITECHECK, buffer, ret, dst, (int)dstLen, NULL, NULL);
+   size_t ret = CodePageToWideChar(GetCodePageNumber(codepage), src, srcLen, buffer, srcLen);
+   ret = wchar_to_utf8(buffer, ret, dst, dstLen);
    if (srcLen > 32768)
       MemFree(buffer);
    return ret;
