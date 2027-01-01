@@ -870,7 +870,6 @@ public:
    uint32_t scheduleThresholdRepeatEvents();
    void addThreshold(Threshold *pThreshold);
    bool deleteThresholdById(uint32_t thresholdId);
-   void deleteAllThresholds();
 
 	void setUnitName(const SharedString &unitName) { SetAttributeWithLock(m_unitName, unitName, m_mutex); }
 	void setAllThresholdsFlag(BOOL bFlag) { if (bFlag) m_flags |= DCF_ALL_THRESHOLDS; else m_flags &= ~DCF_ALL_THRESHOLDS; }

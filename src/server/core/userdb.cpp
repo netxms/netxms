@@ -2331,32 +2331,6 @@ void NXCORE_EXPORTABLE Reset2FAGraceLogins(uint32_t userId)
 }
 
 /**
- * Get custom attribute's value
- */
-const TCHAR NXCORE_EXPORTABLE *GetUserDbObjectAttr(uint32_t id, const TCHAR *name)
-{
-	const TCHAR *value = nullptr;
-
-   s_userDatabaseLock.readLock();
-
-   UserDatabaseObject *object = s_userDatabase.get(id);
-   if (object != nullptr)
-      value = object->getAttribute(name);
-
-   s_userDatabaseLock.unlock();
-	return value;
-}
-
-/**
- * Get custom attribute's value as unsigned integer
- */
-uint32_t NXCORE_EXPORTABLE GetUserDbObjectAttrAsULong(uint32_t id, const TCHAR *name)
-{
-	const TCHAR *value = GetUserDbObjectAttr(id, name);
-	return (value != nullptr) ? _tcstoul(value, nullptr, 0) : 0;
-}
-
-/**
  * Enumerate all custom attributes for given user database object
  */
 void NXCORE_EXPORTABLE EnumerateUserDbObjectAttributes(uint32_t id, EnumerationCallbackResult (*callback)(const TCHAR*, const TCHAR*, void*), void *context)
@@ -2367,20 +2341,6 @@ void NXCORE_EXPORTABLE EnumerateUserDbObjectAttributes(uint32_t id, EnumerationC
    if (object != nullptr)
       object->enumerateCustomAttributes(callback, context);
 
-   s_userDatabaseLock.unlock();
-}
-
-/**
- * Set custom attribute's value
- */
-void NXCORE_EXPORTABLE SetUserDbObjectAttr(uint32_t id, const TCHAR *name, const TCHAR *value)
-{
-   s_userDatabaseLock.writeLock();
-   UserDatabaseObject *object = s_userDatabase.get(id);
-   if (object != nullptr)
-   {
-      object->setAttribute(name, value);
-   }
    s_userDatabaseLock.unlock();
 }
 

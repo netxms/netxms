@@ -1078,23 +1078,6 @@ unique_ptr<SharedObjectArray<NetObj>> NXCORE_EXPORTABLE FindNodesByHostname(int3
 }
 
 /**
- * Interface description comparator
- */
-static bool DescriptionComparator(NetObj *object, void *description)
-{
-	return ((object->getObjectClass() == OBJECT_INTERFACE) && !object->isDeleted() &&
-	        !_tcscmp((const TCHAR *)description, ((Interface *)object)->getDescription()));
-}
-
-/**
- * Find interface by description
- */
-shared_ptr<Interface> NXCORE_EXPORTABLE FindInterfaceByDescription(const TCHAR *description, bool updateRefCount)
-{
-	return static_pointer_cast<Interface>(g_idxObjectById.find(DescriptionComparator, (void *)description));
-}
-
-/**
  * LLDP ID comparator
  */
 static bool LldpIdComparator(NetObj *object, const TCHAR *lldpId)
@@ -1477,18 +1460,6 @@ shared_ptr<NetObj> NXCORE_EXPORTABLE FindObjectByGUID(const uuid& guid, int obje
 {
    shared_ptr<NetObj> object = g_idxObjectByGUID.get(guid);
    return ((object == nullptr) || (objectClassHint == -1)) ? object : ((object->getObjectClass() == objectClassHint) ? object : shared_ptr<NetObj>());
-}
-
-/**
- * Find template object by name
- */
-shared_ptr<Template> NXCORE_EXPORTABLE FindTemplateByName(const TCHAR *name)
-{
-	return static_pointer_cast<Template>(g_idxObjectById.find(
-	   [name] (NetObj *object) -> bool
-	   {
-	      return (object->getObjectClass() == OBJECT_TEMPLATE) && !object->isDeleted() && !_tcsicmp(object->getName(), name);
-	   }));
 }
 
 /**

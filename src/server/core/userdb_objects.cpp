@@ -460,15 +460,6 @@ bool UserDatabaseObject::saveCustomAttributes(DB_HANDLE hdb)
 }
 
 /**
- * Get custom attribute as 32 bit unsigned integer
- */
-uint32_t UserDatabaseObject::getAttributeAsUInt32(const TCHAR *name) const
-{
-	const TCHAR *value = getAttribute(name);
-	return (value != nullptr) ? _tcstoul(value, nullptr, 0) : 0;
-}
-
-/**
  * Set description
  */
 bool UserDatabaseObject::setDescription(const TCHAR *description)

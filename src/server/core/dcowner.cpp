@@ -1017,17 +1017,6 @@ bool DataCollectionOwner::enumDCObjects(bool (*callback)(const shared_ptr<DCObje
 }
 
 /**
- * (Re)associate all DCIs
- */
-void DataCollectionOwner::associateItems()
-{
-	readLockDciAccess();
-	for(int i = 0; i < m_dcObjects.size(); i++)
-		m_dcObjects.get(i)->changeBinding(0, self(), false);
-	unlockDciAccess();
-}
-
-/**
  * Prepare data collection owner for deletion
  */
 void DataCollectionOwner::prepareForDeletion()

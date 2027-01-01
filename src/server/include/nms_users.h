@@ -282,16 +282,9 @@ public:
    void setFlags(uint32_t flags) { m_flags = flags; }
    bool removeSyncException();
 
-   const TCHAR *getAttribute(const TCHAR *name) const { return m_attributes.get(name); }
-   uint32_t getAttributeAsUInt32(const TCHAR *name) const;
    void enumerateCustomAttributes(EnumerationCallbackResult (*callback)(const TCHAR*, const TCHAR*, void*), void *context) const
    {
       m_attributes.forEach(callback, context);
-   }
-   void setAttribute(const TCHAR *name, const TCHAR *value)
-   {
-      m_attributes.set(name, value);
-      m_flags |= UF_MODIFIED;
    }
 
    bool setName(const TCHAR *name);
@@ -597,10 +590,7 @@ void MarkUserDatabaseObjectAsModified(uint32_t id);
 uint32_t NXCORE_EXPORTABLE DetachLDAPUser(uint32_t id);
 Iterator<UserDatabaseObject> NXCORE_EXPORTABLE OpenUserDatabase();
 void NXCORE_EXPORTABLE CloseUserDatabase();
-const TCHAR NXCORE_EXPORTABLE *GetUserDbObjectAttr(uint32_t id, const TCHAR *name);
-uint32_t NXCORE_EXPORTABLE GetUserDbObjectAttrAsULong(uint32_t id, const TCHAR *name);
 void NXCORE_EXPORTABLE EnumerateUserDbObjectAttributes(uint32_t id, EnumerationCallbackResult (*callback)(const TCHAR*, const TCHAR*, void*), void *context);
-void NXCORE_EXPORTABLE SetUserDbObjectAttr(uint32_t id, const TCHAR *name, const TCHAR *value);
 uint32_t NXCORE_EXPORTABLE GetUserVariable(uint32_t userId, const wchar_t *name, wchar_t **value);
 uint32_t NXCORE_EXPORTABLE SetUserVariable(uint32_t userId, const wchar_t *name, const wchar_t *value);
 uint32_t NXCORE_EXPORTABLE DeleteUserVariable(uint32_t userId, const wchar_t *name);

@@ -2527,7 +2527,6 @@ bool NXCORE_EXPORTABLE IsSecretConfigVariable(const wchar_t *variable);
  * When received as new value of such variable it means "keep current value".
  */
 #define CONFIG_SECRET_PLACEHOLDER   L"********"
-bool NXCORE_EXPORTABLE ConfigWriteByteArray(const TCHAR *variable, int *value, size_t size, bool create, bool isVisible = true, bool needRestart = false);
 TCHAR NXCORE_EXPORTABLE *ConfigReadCLOB(const TCHAR *varariable, const TCHAR *defaultValue);
 char NXCORE_EXPORTABLE *ConfigReadCLOBUTF8(const TCHAR *variable, const char *defaultValue);
 bool NXCORE_EXPORTABLE ConfigWriteCLOB(const wchar_t *variable, const wchar_t *value, bool create);

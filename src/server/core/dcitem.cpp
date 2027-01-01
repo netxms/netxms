@@ -570,16 +570,6 @@ DCItem::~DCItem()
 }
 
 /**
- * Delete all thresholds
- */
-void DCItem::deleteAllThresholds()
-{
-	lock();
-   delete_and_null(m_thresholds);
-	unlock();
-}
-
-/**
  * Delete threshold by ID
  */
 bool DCItem::deleteThresholdById(uint32_t thresholdId)

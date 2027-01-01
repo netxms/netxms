@@ -1813,17 +1813,6 @@ bool NXCORE_EXPORTABLE ConfigWriteUInt64(const TCHAR *variable, uint64_t value, 
 }
 
 /**
- * Write integer array to configuration table
- */
-bool NXCORE_EXPORTABLE ConfigWriteByteArray(const TCHAR *variable, int *pnArray, size_t size, bool create, bool isVisible, bool needRestart)
-{
-   wchar_t szBuffer[256];
-   for(size_t i = 0, j = 0; (i < size) && (i < 127); i++, j += 2)
-      _sntprintf(&szBuffer[j], 256 - j, L"%02X", (char)((pnArray[i] > 127) ? 127 : ((pnArray[i] < -127) ? -127 : pnArray[i])));
-   return ConfigWriteStr(variable, szBuffer, create, isVisible, needRestart);
-}
-
-/**
  * Delete configuratrion variable
  */
 bool NXCORE_EXPORTABLE ConfigDelete(const wchar_t *variable)
