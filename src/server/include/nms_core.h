@@ -161,13 +161,6 @@ bool SaveFirstFreeDCIId(DB_HANDLE hdb);
 #define CMD_EXIT_SHUTDOWN        2
 
 /**
- * Network discovery mode
- */
-#define DISCOVERY_DISABLED       0
-#define DISCOVERY_PASSIVE_ONLY   1
-#define DISCOVERY_ACTIVE         2
-
-/**
  * Client session flags
  */
 #define CSF_TERMINATED           ((uint32_t)0x00000001)

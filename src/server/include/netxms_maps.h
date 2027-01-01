@@ -29,17 +29,6 @@
  * Constants
  */
 #define MAX_CONNECTOR_NAME		128
-#define MAX_LINK_NAME         64
-#define MAX_PORT_COUNT			16
-#define MAX_BEND_POINTS       16
-
-/**
- * User access rights
- */
-#define MAP_ACCESS_READ       0x0001
-#define MAP_ACCESS_WRITE      0x0002
-#define MAP_ACCESS_ACL        0x0004
-#define MAP_ACCESS_DELETE     0x0008
 
 /**
  * Object link types

@@ -25,15 +25,4 @@
 
 #define LOCAL_ADMIN_PORT      21784
 
-#define LA_RESP_SUCCESS       0x7777
-#define LA_RESP_ERROR         0xFFFF
-
-#define LA_CMD_LIST_CONFIG    1
-#define LA_CMD_GET_CONFIG     2
-#define LA_CMD_SET_CONFIG     3
-#define LA_CMD_STOP           4
-#define LA_CMD_GET_FLAGS      5
-#define LA_CMD_SET_FLAGS      6
-
-
 #endif   /* _local_admin_h_ */

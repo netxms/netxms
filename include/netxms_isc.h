@@ -32,8 +32,6 @@
  * Well-known ISC services
  */
 #define ISC_SERVICE_EVENT_FORWARDER    ((UINT32)1)
-#define ISC_SERVICE_OBJECT_SYNC        ((UINT32)2)
-#define ISC_SERVICE_LICENSE_SERVER     ((UINT32)3)
 
 #define ISC_SERVICE_CUSTOM_1           ((UINT32)100000)
 

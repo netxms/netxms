@@ -355,12 +355,6 @@ enum class IcmpStatCollectionMode
 };
 
 /**
- * Zone types
- */
-#define ZONE_TYPE_PASSIVE     0
-#define ZONE_TYPE_ACTIVE      1
-
-/**
  * Template update types
  */
 #define APPLY_TEMPLATE        0

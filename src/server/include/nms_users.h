@@ -185,11 +185,6 @@ public:
 #define MAX_GRACE_LOGINS      5
 
 /**
- * Maximum length of XMPP ID
- */
-#define MAX_XMPP_ID_LEN          128
-
-/**
  * Authentication methods
  */
 enum class UserAuthenticationMethod
