@@ -168,9 +168,13 @@ void MobileDeviceSession::readThread()
 		}
 		else
       {
+         incRefCount();
 		   ThreadPoolExecute(g_mobileThreadPool, this, &MobileDeviceSession::processRequest, msg);
       }
    }
+
+   // Session key cannot be received anymore, wake up pending encryption setup
+   m_condEncryptionSetup.set();
 
    // Waiting while reference count becomes 0
    if (m_refCount > 0)
@@ -198,6 +202,7 @@ void MobileDeviceSession::processRequest(NXCPMessage *request)
        (command != CMD_REQUEST_ENCRYPTION))
    {
       delete request;
+      decRefCount();
       return;
    }
 
@@ -245,6 +250,7 @@ void MobileDeviceSession::processRequest(NXCPMessage *request)
          break;
    }
    delete request;
+   decRefCount();
 }
 
 /**
@@ -292,11 +298,9 @@ void MobileDeviceSession::sendMessage(const NXCPMessage& msg)
    }
    MemFree(rawMsg);
 
+   // Socket can be in use by reading thread, so it is only shut down here and closed by destructor
    if (!success)
-   {
-      closesocket(m_socket);
-      m_socket = INVALID_SOCKET;
-   }
+      shutdown(m_socket, SHUT_RDWR);
 }
 
 /**
