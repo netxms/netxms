@@ -270,7 +270,7 @@ LONG H_CpuUsage(const TCHAR *param, const TCHAR *arg, TCHAR *value, AbstractComm
    for(int p = s_bpos - step, i = 0; i < count; i++, p -= step)
    {
       if (p < 0)
-         p = s_cpuCount * 900 - step;
+         p = step * 900 - step;
       usage += data[p + cpuIndex];
    }
    UnlockMutex(&s_lock);
