@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2025 Raden Solutions
+** Copyright (C) 2003-2027 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -21,25 +21,6 @@
 **/
 
 #include "nxcore.h"
-
-/**
- * Update class filter from configuration
- */
-void UpdateBusinessServiceClassFilter(const TCHAR *filter)
-{
-   HashSet<int> classFilter;
-   int count;
-   TCHAR **classes = SplitString(filter, _T(','), &count);
-   for(int i = 0; i < count; i++)
-   {
-      Trim(classes[i]);
-      int c = NetObj::getObjectClassByName(classes[i]);
-      if (c != OBJECT_GENERIC)
-         classFilter.put(c);
-      MemFree(classes[i]);
-   }
-   MemFree(classes);
-}
 
 /**
  * Constructor for new service object
