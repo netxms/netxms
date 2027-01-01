@@ -29,11 +29,31 @@
 NXSL_GeoLocationClass LIBNXSL_EXPORTABLE g_nxslGeoLocationClass;
 
 /**
- * Implementation of "Table" class: constructor
+ * GeoLocation method calculateDistance(location)
+ * Returns distance in meters or null if any of the two locations is not set or not valid
+ */
+NXSL_METHOD_DEFINITION(GeoLocation, calculateDistance)
+{
+   if (!argv[0]->isObject(_T("GeoLocation")))
+      return NXSL_ERR_NOT_OBJECT;
+
+   const GeoLocation *from = static_cast<GeoLocation*>(object->getData());
+   const GeoLocation *to = static_cast<GeoLocation*>(argv[0]->getValueAsObject()->getData());
+   if ((from->getType() != GL_UNSET) && from->isValid() && (to->getType() != GL_UNSET) && to->isValid())
+      *result = vm->createValue(from->calculateDistance(*to));
+   else
+      *result = vm->createValue();
+   return NXSL_ERR_SUCCESS;
+}
+
+/**
+ * Implementation of "GeoLocation" class: constructor
  */
 NXSL_GeoLocationClass::NXSL_GeoLocationClass() : NXSL_Class()
 {
    setName(_T("GeoLocation"));
+
+   NXSL_REGISTER_METHOD(GeoLocation, calculateDistance, 1);
 }
 
 /**

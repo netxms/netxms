@@ -405,7 +405,10 @@ GeoLocation GeoLocation::parseAgentData(const TCHAR *data)
    return GeoLocation(GL_GPS, lat, lon, acc, timestamp);
 }
 
-int GeoLocation::calculateDistance(GeoLocation &location) const
+/**
+ * Calculate distance to given location in meters
+ */
+int GeoLocation::calculateDistance(const GeoLocation &location) const
 {
    const double R = 6371000; // Earth radius in meters
 
@@ -415,7 +418,7 @@ int GeoLocation::calculateDistance(GeoLocation &location) const
    double dl = DegreesToRadians(m_lon - location.m_lon);
 
    double a = pow(sin(df / 2), 2) + cos(f1) * cos(f2) * pow(sin(dl / 2), 2);
-   double c = 2 * atan2(sqrt(a), sqrt(1 - a));
+   double c = 2 * atan2(sqrt(a), sqrt(std::max(1 - a, 0.0)));   // a can be slightly above 1 for antipodal points because of rounding
 
    double distance = R * c;
    return (int)(distance+0.5);

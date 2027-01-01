@@ -86,7 +86,7 @@ public:
 
 	bool equals(const GeoLocation &location) const;
 	bool sameLocation(double lat, double lon, int oldAccuracy) const;
-	int calculateDistance(GeoLocation &location) const;
+	int calculateDistance(const GeoLocation &location) const;
 	bool isWithinArea(const ObjectArray<GeoLocation> &area) const;
 
 	void fillMessage(NXCPMessage &msg) const;

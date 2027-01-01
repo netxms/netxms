@@ -1792,6 +1792,7 @@ int main(int argc, char *argv[])
    RunTestScript(_T("conditions.nxsl"));
    RunTestScript(_T("control.nxsl"));
    RunTestScript(_T("do-first.nxsl"));
+   RunTestScript(_T("geolocation.nxsl"));
    RunTestScript(_T("gethost.nxsl"));
    RunTestScript(_T("globals.nxsl"));
    RunTestScript(_T("hashmap.nxsl"));

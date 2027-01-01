@@ -109,6 +109,29 @@ static void TestGeoLocationRange()
 }
 
 /**
+ * Test distance calculation
+ */
+static void TestGeoLocationDistance()
+{
+   StartTest(_T("Distance calculation"));
+
+   GeoLocation origin(GL_MANUAL, 0.0, 0.0);
+   AssertEquals(origin.calculateDistance(origin), 0);
+   AssertEquals(origin.calculateDistance(GeoLocation(GL_MANUAL, 0.0, 1.0)), 111195);
+   AssertEquals(origin.calculateDistance(GeoLocation(GL_MANUAL, -1.0, 0.0)), 111195);
+   AssertEquals(GeoLocation(GL_MANUAL, 0.0, 179.5).calculateDistance(GeoLocation(GL_MANUAL, 0.0, -179.5)), 111195);
+
+   // Distance between antipodal points is half of the circumference at any latitude
+   for(int lat = -90; lat <= 90; lat++)
+   {
+      int distance = GeoLocation(GL_MANUAL, lat, -60.0).calculateDistance(GeoLocation(GL_MANUAL, -lat, 120.0));
+      AssertTrue((distance >= 20015086) && (distance <= 20015088));
+   }
+
+   EndTest();
+}
+
+/**
  * Test for function that checks if point on map in within of 
  */
 void TestGeoLocation()
@@ -116,4 +139,5 @@ void TestGeoLocation()
    TestGeoLocationTriangle();
    TestGeoLocationPolygon();
    TestGeoLocationRange();
+   TestGeoLocationDistance();
 }

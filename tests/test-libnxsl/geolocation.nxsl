@@ -1,0 +1,31 @@
+a = new GeoLocation(0, 0);
+b = new GeoLocation(0, 1);
+assert(a.isValid);
+assert(a.calculateDistance(a) == 0);
+assert(a.calculateDistance(b) == 111195);
+assert(b.calculateDistance(a) == 111195);
+
+// Location is not set
+unset = new GeoLocation(0, 1, 0);
+assert(a.calculateDistance(unset) == null);
+assert(unset.calculateDistance(a) == null);
+
+// Latitude is out of range
+invalid = new GeoLocation(95, 1);
+assert(not invalid.isValid);
+assert(a.calculateDistance(invalid) == null);
+assert(invalid.calculateDistance(a) == null);
+
+// Argument is not a GeoLocation object
+failed = false;
+try
+{
+   a.calculateDistance("0 1");
+}
+catch
+{
+   failed = true;
+}
+assert(failed);
+
+return 0;

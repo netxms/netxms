@@ -23,6 +23,7 @@ nxsltest_DATA = \
 	conditions.nxsl \
 	control.nxsl \
 	do-first.nxsl \
+	geolocation.nxsl \
 	gethost.nxsl \
 	globals.nxsl \
 	hashmap.nxsl \
