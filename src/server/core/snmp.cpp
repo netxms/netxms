@@ -542,7 +542,7 @@ SNMP_Transport *SnmpCheckCommSettings(uint32_t snmpProxy, const InetAddress& ipA
           (initialDiscovery && ((g_flags & (AF_DISABLE_SNMP_V2_PROBE | AF_DISABLE_SNMP_V1_PROBE)) == (AF_DISABLE_SNMP_V2_PROBE | AF_DISABLE_SNMP_V1_PROBE))))
       {
          delete pTransport;
-         goto fail;
+         continue;   // Only SNMPv3 is allowed, try next port
       }
 
       pTransport->setSnmpVersion(((initialDiscovery && (g_flags & AF_DISABLE_SNMP_V2_PROBE)) && (minVersion <= SNMP_VERSION_1)) ? SNMP_VERSION_1 : SNMP_VERSION_2C);
