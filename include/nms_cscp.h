@@ -261,8 +261,8 @@ __PACK_END__
 #define CMD_TEST_DCI_TRANSFORMATION       0x0035
 #define CMD_QUERY_IP_TOPOLOGY             0x0036
 #define CMD_CREATE_OBJECT                 0x0037
-#define CMD_GET_EVENT_NAMES               0x0038
-#define CMD_EVENT_NAME_LIST               0x0039
+//#define CMD_GET_EVENT_NAMES               0x0038  /* unused */
+//#define CMD_EVENT_NAME_LIST               0x0039  /* unused */
 #define CMD_BIND_OBJECT                   0x003A
 #define CMD_UNBIND_OBJECT                 0x003B
 #define CMD_UNINSTALL_AGENT_POLICY        0x003C
@@ -412,7 +412,7 @@ __PACK_END__
 #define CMD_WINDOWS_EVENT                 0x00CC
 #define CMD_QUERY_L2_TOPOLOGY             0x00CD
 #define CMD_AUDIT_RECORD                  0x00CE
-#define CMD_GET_AUDIT_LOG                 0x00CF
+//#define CMD_GET_AUDIT_LOG                 0x00CF  /* unused */
 #define CMD_SEND_NOTIFICATION             0x00D0
 #define CMD_GET_COMMUNITY_LIST            0x00D1
 #define CMD_UPDATE_COMMUNITY_LIST         0x00D2
@@ -423,7 +423,7 @@ __PACK_END__
 #define CMD_BIND_AGENT_TUNNEL             0x00D7
 #define CMD_REQUEST_CERTIFICATE           0x00D8
 #define CMD_NEW_CERTIFICATE               0x00D9
-#define CMD_CREATE_MAP                    0x00DA
+//#define CMD_CREATE_MAP                    0x00DA  /* unused */
 #define CMD_UPLOAD_FILE                   0x00DB
 #define CMD_DELETE_FILE                   0x00DC
 #define CMD_RENAME_FILE                   0x00DD
@@ -432,11 +432,11 @@ __PACK_END__
 #define CMD_FIND_VENDOR_BY_MAC            0x00E0
 #define CMD_CONFIG_SET_CLOB               0x00E1
 #define CMD_CONFIG_GET_CLOB               0x00E2
-#define CMD_RENAME_MAP                    0x00E3
+//#define CMD_RENAME_MAP                    0x00E3  /* unused */
 #define CMD_CLEAR_DCI_DATA                0x00E4
-#define CMD_GET_LICENSE                   0x00E5
-#define CMD_CHECK_LICENSE                 0x00E6
-#define CMD_RELEASE_LICENSE               0x00E7
+//#define CMD_GET_LICENSE                   0x00E5  /* unused */
+//#define CMD_CHECK_LICENSE                 0x00E6  /* unused */
+//#define CMD_RELEASE_LICENSE               0x00E7  /* unused */
 #define CMD_ISC_CONNECT_TO_SERVICE        0x00E8
 #define CMD_REGISTER_AGENT                0x00E9
 #define CMD_GET_SERVER_FILE               0x00EA
@@ -532,8 +532,8 @@ __PACK_END__
 #define CMD_REMOVE_SCHEDULE               0x0144
 #define CMD_ENTER_MAINT_MODE              0x0145
 #define CMD_LEAVE_MAINT_MODE              0x0146
-#define CMD_JOIN_CLUSTER                  0x0147
-#define CMD_CLUSTER_NOTIFY                0x0148
+//#define CMD_JOIN_CLUSTER                  0x0147  /* unused */
+//#define CMD_CLUSTER_NOTIFY                0x0148  /* unused */
 #define CMD_GET_OBJECT_QUERIES            0x0149
 #define CMD_MODIFY_OBJECT_QUERY           0x014A
 #define CMD_DELETE_OBJECT_QUERY           0x014B
@@ -560,10 +560,10 @@ __PACK_END__
 #define CMD_CREATE_OBJECT_ACCESS_SNAPSHOT 0x0160
 #define CMD_UNBIND_AGENT_TUNNEL           0x0161
 #define CMD_RESTART                       0x0162
-#define CMD_REGISTER_LORAWAN_SENSOR       0x0163
-#define CMD_UNREGISTER_LORAWAN_SENSOR     0x0164
+//#define CMD_REGISTER_LORAWAN_SENSOR       0x0163  /* unused */
+//#define CMD_UNREGISTER_LORAWAN_SENSOR     0x0164  /* unused */
 #define CMD_EXPAND_MACROS                 0x0165
-#define CMD_EXECUTE_ACTION_WITH_EXPANSION 0x0166
+//#define CMD_EXECUTE_ACTION_WITH_EXPANSION 0x0166  /* unused */
 #define CMD_GET_HOSTNAME_BY_IPADDR        0x0167
 #define CMD_CANCEL_FILE_DOWNLOAD          0x0168
 #define CMD_FILEMGR_COPY_FILE             0x0169
