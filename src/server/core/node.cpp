@@ -9743,9 +9743,7 @@ bool Node::updateInterfaceConfiguration()
                deleteObsoleteInterface(iface);
                if (m_ipAddress.isValidUnicast())
                {
-                  shared_ptr<Subnet> pSubnet = FindSubnetForNode(m_zoneUIN, m_ipAddress);
-                  if (pSubnet != nullptr)
-                     macAddr = pSubnet->findMacAddress(m_ipAddress);
+                  macAddr = FindMacAddressByIP(m_zoneUIN, m_ipAddress);
                   TCHAR szMac[32];
                   macAddr.toString(szMac);
                   nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("Node::updateInterfaceConfiguration(%s [%u]): got MAC for unknown interface: %s"), m_name, m_id, szMac);
@@ -9757,13 +9755,7 @@ bool Node::updateInterfaceConfiguration()
             else
             {
                // check MAC address
-               shared_ptr<Subnet> pSubnet = FindSubnetForNode(m_zoneUIN, m_ipAddress);
-               if (pSubnet != nullptr)
-               {
-                  nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("Node::updateInterfaceConfiguration(%s [%u]): found subnet %s [%u]"),
-                            m_name, m_id, pSubnet->getName(), pSubnet->getId());
-                  macAddr = pSubnet->findMacAddress(m_ipAddress);
-               }
+               macAddr = FindMacAddressByIP(m_zoneUIN, m_ipAddress);
                if (macAddr.isValid() && !macAddr.equals(iface->getMacAddress()))
                {
                   TCHAR oldMAC[32], newMAC[32];
@@ -9787,13 +9779,7 @@ bool Node::updateInterfaceConfiguration()
          // No interfaces at all, create pseudo-interface
          if (m_ipAddress.isValidUnicast())
          {
-            shared_ptr<Subnet> pSubnet = FindSubnetForNode(m_zoneUIN, m_ipAddress);
-            if (pSubnet != nullptr)
-            {
-               nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("Node::updateInterfaceConfiguration(%s [%u]): found subnet %s [%u]"),
-                         m_name, m_id, pSubnet->getName(), pSubnet->getId());
-               macAddr = pSubnet->findMacAddress(m_ipAddress);
-            }
+            macAddr = FindMacAddressByIP(m_zoneUIN, m_ipAddress);
             TCHAR szMac[32];
             macAddr.toString(szMac);
             nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, _T("Node::updateInterfaceConfiguration(%s [%u]): got MAC for unknown interface: %s"), m_name, m_id, szMac);
@@ -14543,6 +14529,9 @@ void Node::changeZone(UINT32 newZoneUIN)
    m_runtimeFlags |= ODF_FORCE_CONFIGURATION_POLL | NDF_RECHECK_CAPABILITIES;
    unlockProperties();
 
+   // Snapshot is bound to old zone, next topology poll will create new one
+   RemoveDhcpLeaseSnapshot(m_id);
+
    // Remove from subnets
    readLockParentList();
    NetObj **subnets = MemAllocArray<NetObj*>(getParentList().size());
@@ -14969,6 +14958,7 @@ void Node::prepareForDeletion()
 
    UnbindAgentTunnel(m_id, 0);
    DropNodeObservationRecords(m_id);
+   RemoveDhcpLeaseSnapshot(m_id);
 
    // Clear possible references to self and other nodes
    m_lastKnownNetworkPath.reset();
@@ -15798,6 +15788,29 @@ bool Node::resolveName(bool useOnlyDNS, wchar_t *name, const wchar_t **facility)
             resolved = acceptName(L"SNMP");
          }
       }
+
+      // Use host name provided by DHCP client as last resort
+      if (!(resolved || useOnlyDNS) && ConfigReadBoolean(L"Objects.Nodes.ResolveNames.UseDHCPLeases", false))
+      {
+         nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 4, L"Resolving name for node %s [%u] via DHCP leases", m_name, m_id);
+         DhcpLeaseRecord lease;
+         if (FindDhcpLeaseByIP(m_zoneUIN, m_ipAddress, &lease) && !lease.hostname.empty())
+         {
+            // Leased address could be used by other device
+            shared_ptr<Interface> iface = findInterfaceByIP(m_ipAddress);
+            if ((iface == nullptr) || !iface->getMacAddress().isValid() || iface->getMacAddress().equals(lease.macAddress))
+            {
+               size_t chars = utf8_to_wchar(lease.hostname.c_str(), -1, name, MAX_OBJECT_NAME - 1);
+               name[chars] = 0;
+               Trim(name);
+               resolved = acceptName(L"DHCP lease");
+            }
+            else
+            {
+               nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"Host name from DHCP lease ignored for node %s [%u] because lease was given to other MAC address", m_name, m_id);
+            }
+         }
+      }
    }
 
    if (resolved)
@@ -15977,6 +15990,12 @@ void Node::topologyPoll(PollerInfo *poller, PollOutputWriter *output)
          unlockProperties();
       }
    }
+
+   POLL_CANCELLATION_CHECKPOINT();
+
+   // Leases are read before FDB because they are used to resolve IP addresses for connection history
+   poller->setStatus(L"reading DHCP leases");
+   updateDhcpLeaseSnapshot();
 
    POLL_CANCELLATION_CHECKPOINT();
 

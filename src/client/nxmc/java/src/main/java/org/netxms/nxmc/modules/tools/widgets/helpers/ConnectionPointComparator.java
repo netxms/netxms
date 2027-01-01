@@ -68,6 +68,7 @@ public class ConnectionPointComparator extends ViewerComparator
 			case SearchResult.COLUMN_NODE:
 			case SearchResult.COLUMN_INTERFACE:
          case SearchResult.COLUMN_NIC_VENDOR:
+         case SearchResult.COLUMN_HOSTNAME:
 			case SearchResult.COLUMN_SWITCH:
 			case SearchResult.COLUMN_SWITCH_IP:
 			case SearchResult.COLUMN_PORT:

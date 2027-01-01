@@ -54,6 +54,7 @@ public class FDBFilter extends ViewerFilter implements AbstractViewerFilter
       return filter.matches(e.getAddress().toString(), Integer.toString(e.getPort()), e.getInterfaceName(), Integer.toString(e.getVlanId()),
             (e.getNodeId() != 0) ? session.getObjectName(e.getNodeId()) : null,
             getTypeText(e),
+            (e.getIpAddress() != null) ? e.getIpAddress().getHostAddress() : null, e.getHostname(),
             session.getVendorByMac(e.getAddress(), null));
    }
 

@@ -35,6 +35,7 @@ void TestAICheckLogic();
 void TestAIMemoryPromptBlock();
 void TestOpenAIReasoningEffort();
 void TestAnomalyDetection();
+void TestDhcpLeaseSnapshot();
 void TestForwardingDatabaseVlans();
 void TestLinkLayerNeighborRecords();
 void TestLogParserRuleIsolation();
@@ -114,6 +115,7 @@ int main(int argc, char *argv[])
    TestAIMemoryPromptBlock();
    TestOpenAIReasoningEffort();
    TestAnomalyDetection();
+   TestDhcpLeaseSnapshot();
    TestForwardingDatabaseVlans();
    TestLinkLayerNeighborRecords();
    TestLogParserRuleIsolation();

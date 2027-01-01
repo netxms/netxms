@@ -33,7 +33,8 @@ enum DiscoveredAddressSourceType
    DA_SRC_AGENT_REGISTRATION = 2,
    DA_SRC_SNMP_TRAP = 3,
    DA_SRC_SYSLOG = 4,
-   DA_SRC_ACTIVE_DISCOVERY = 5
+   DA_SRC_ACTIVE_DISCOVERY = 5,
+   DA_SRC_DHCP_LEASE = 6
 };
 
 /**
@@ -149,7 +150,7 @@ public:
 extern NXSL_DiscoveredNodeClass g_nxslDiscoveredNodeClass;
 extern NXSL_DiscoveredInterfaceClass g_nxslDiscoveredInterfaceClass;
 
-void CheckPotentialNode(const InetAddress& ipAddr, int32_t zoneUIN, DiscoveredAddressSourceType sourceType, uint32_t sourceNodeId);
+void CheckPotentialNode(const InetAddress& ipAddr, const MacAddress& macAddr, int32_t zoneUIN, DiscoveredAddressSourceType sourceType, uint32_t sourceNodeId);
 void EnqueueDiscoveredAddress(DiscoveredAddress *address);
 
 int64_t GetDiscoveryPollerQueueSize();

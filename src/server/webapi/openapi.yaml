@@ -4082,6 +4082,86 @@ paths:
           description: User does not have SEARCH_NETWORK access
       security:
         - BearerAuth: []
+  /v1/find/ip-address:
+    get:
+      operationId: findIpAddress
+      summary: Find IP address
+      description: >-
+        Find owner, MAC address, and connection point (switch port or wireless access point interface) for given IP
+        address. If address does not belong to known interface, MAC address is taken from active DHCP lease or ARP caches
+        of nodes in the same subnet. Returns array with single element, or empty array if address is not known or
+        belongs to object that user cannot read. Connection type is UNKNOWN when connection point is not found.
+      parameters:
+        - name: ipAddress
+          in: query
+          required: true
+          schema:
+            type: string
+            description: IP address to search for.
+        - name: zoneUIN
+          in: query
+          required: false
+          schema:
+            type: integer
+            description: Optional. UIN of the zone to search in, default is 0.
+        - name: includeObjects
+          in: query
+          required: false
+          schema:
+            type: boolean
+            description: Optional. If provided, object information is included in response.
+      responses:
+        '200':
+          description: Successful search of IP address.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    localMacAddress:
+                      type: string
+                      nullable: true
+                      description: MAC address, null if unknown
+                    vendor:
+                      type: string
+                      nullable: true
+                      description: NIC vendor resolved from OUI database, null if unknown
+                    localNodeId:
+                      type: integer
+                      description: Local node id
+                    localInterfaceId:
+                      type: integer
+                      description: Local interface ID
+                    localIpAddress:
+                      $ref: '#/components/schemas/InetAddress'
+                    localHostname:
+                      type: string
+                      nullable: true
+                      description: Host name from active DHCP lease, null if unknown
+                    type:
+                      type: string
+                      description: Connection type
+                    nodeId:
+                      type: integer
+                      description: Node or access point ID
+                    interfaceId:
+                      type: integer
+                      description: Interface ID
+                    interfaceIndex:
+                      type: integer
+                      description: Interface index
+        '400':
+          description: Missing or invalid IP address
+        '401':
+          description: Unauthorized.
+        '403':
+          description: User does not have SEARCH_NETWORK access
+      security:
+        - BearerAuth: []
+      tags:
+        - Find
   /v1/find/mac-address:
     get:
       operationId: findMacAddress
@@ -4129,7 +4209,16 @@ paths:
                       type: integer
                       description: Local interface ID
                     localIpAddress:
-                      $ref: '#/components/schemas/InetAddress'
+                      nullable: true
+                      description: >-
+                        IP address of the owning interface or access point, or address from active DHCP lease if the
+                        owner is not known. Null if unknown.
+                      allOf:
+                        - $ref: '#/components/schemas/InetAddress'
+                    localHostname:
+                      type: string
+                      nullable: true
+                      description: Host name from active DHCP lease, null if unknown
                     type:
                       type: string
                       description: Connection type
@@ -4144,6 +4233,8 @@ paths:
                       description: Interface index
         '401':
           description: Unauthorized.
+        '403':
+          description: User does not have SEARCH_NETWORK access
       security:
         - BearerAuth: []
       tags:
@@ -29345,6 +29436,16 @@ components:
           type: string
           nullable: true
           description: Name of the node owning this MAC address. Null when nodeId is 0.
+        ipAddress:
+          type: string
+          nullable: true
+          description: >-
+            IP address of the interface with this MAC address, or address from active DHCP lease if there is no such
+            interface or the caller has no read access to it. Null when unknown.
+        hostname:
+          type: string
+          nullable: true
+          description: Host name from active DHCP lease for this MAC address. Null when unknown.
         type:
           type: integer
           description: "Entry type, dot1dTpFdbStatus (3=dynamic, 5=static, 6=secure)"

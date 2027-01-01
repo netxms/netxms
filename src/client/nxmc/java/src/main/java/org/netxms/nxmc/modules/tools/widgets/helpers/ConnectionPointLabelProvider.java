@@ -168,6 +168,8 @@ public class ConnectionPointLabelProvider extends LabelProvider implements ITabl
 				   return ""; //$NON-NLS-1$
 				InetAddress a = iface.getFirstUnicastAddress();
 				return (a != null) ? a.getHostAddress() : ""; //$NON-NLS-1$
+         case SearchResult.COLUMN_HOSTNAME:
+            return cp.getLocalHostname();
 			case SearchResult.COLUMN_SWITCH:
             return (cp.getNodeId() != 0) ? getObjectName(cp.getNodeId()) : "n/a";
          case SearchResult.COLUMN_SWITCH_IP:

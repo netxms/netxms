@@ -323,7 +323,7 @@ String ForwardingDatabase::interfaceIndexToName(const shared_ptr<NetObj>& node, 
 /**
  * Fill NXCP message with FDB data
  */
-void ForwardingDatabase::fillMessage(NXCPMessage *msg)
+void ForwardingDatabase::fillMessage(NXCPMessage *msg, uint32_t userId)
 {
    shared_ptr<NetObj> node = FindObjectById(m_nodeId, OBJECT_NODE);
    msg->setField(VID_NUM_ELEMENTS, static_cast<uint32_t>(m_fdb.size()));
@@ -338,7 +338,10 @@ void ForwardingDatabase::fillMessage(NXCPMessage *msg)
       msg->setField(fieldId++, e->vlanId);
       msg->setField(fieldId++, e->type);
       msg->setField(fieldId++, interfaceIndexToName(node, e->ifIndex));
-      fieldId += 3;
+      EndpointInfo endpoint = GetEndpointInfo(e->macAddr, userId);
+      msg->setField(fieldId++, endpoint.ipAddress);
+      msg->setFieldFromUtf8String(fieldId++, endpoint.hostname.c_str());
+      fieldId++;
    }
 }
 

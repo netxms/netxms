@@ -381,101 +381,34 @@ void ClientSession::findIpAddress(const NXCPMessage& request)
       return;
    }
 
-   TCHAR ipAddrText[64];
-	response.setField(VID_RCC, RCC_SUCCESS);
+   response.setField(VID_RCC, RCC_SUCCESS);
 
-	MacAddress macAddr;
-	bool found = false;
-	int32_t zoneUIN = request.getFieldAsUInt32(VID_ZONE_UIN);
-	InetAddress ipAddr = request.getFieldAsInetAddress(VID_IP_ADDRESS);
-	shared_ptr<Interface> iface = FindInterfaceByIP(zoneUIN, ipAddr);
-	if ((iface != nullptr) && iface->getMacAddress().isValid())
-	{
-		macAddr = iface->getMacAddress();
-		found = true;
-		debugPrintf(5, _T("findIpAddress(%s): endpoint iface=%s"), ipAddr.toString(ipAddrText), iface->getName());
-	}
-	else
-	{
-		// no interface object with this IP or MAC address not known, try to find it in ARP caches
-		debugPrintf(5, _T("findIpAddress(%s): interface not found, looking in ARP cache"), ipAddr.toString(ipAddrText));
-		shared_ptr<Subnet> subnet = FindSubnetForNode(zoneUIN, ipAddr);
-		if (subnet != nullptr)
-		{
-			debugPrintf(5, _T("findIpAddress(%s): found subnet %s"), ipAddrText, subnet->getName());
-			macAddr = subnet->findMacAddress(ipAddr);
-			found = macAddr.isValid();
-		}
-		else
-		{
-			debugPrintf(5, _T("findIpAddress(%s): subnet not found"), ipAddrText);
-		}
-	}
-
-	// Find switch port
-	if (found)
-	{
-		int type;
-		shared_ptr<NetObj> cp = FindInterfaceConnectionPoint(macAddr, &type);
-		if (cp != nullptr)
-		{
-			uint32_t localNodeId, localIfId;
-			shared_ptr<Interface> localIf = (iface != nullptr) ? iface : FindInterfaceByMAC(macAddr);
-			if (localIf != nullptr)
-			{
-				localIfId = localIf->getId();
-				localNodeId = localIf->getParentNodeId();
-			}
-			else
-			{
-				localIfId = 0;
-				localNodeId = 0;
-			}
-
-         shared_ptr<Node> node;
-         if (cp->getObjectClass() == OBJECT_INTERFACE)
-            node = static_cast<Interface&>(*cp).getParentNode();
-         if (node != nullptr)
-         {
-		      response.setField(VID_OBJECT_ID, node->getId());
-			   response.setField(VID_INTERFACE_ID, cp->getId());
-            response.setField(VID_IF_INDEX, (cp->getObjectClass() == OBJECT_INTERFACE) ? static_cast<Interface&>(*cp).getIfIndex() : (UINT32)0);
-			   response.setField(VID_LOCAL_NODE_ID, localNodeId);
-			   response.setField(VID_LOCAL_INTERFACE_ID, localIfId);
-			   response.setField(VID_MAC_ADDR, macAddr);
-			   response.setField(VID_IP_ADDRESS, ipAddr);
-			   response.setField(VID_CONNECTION_TYPE, (UINT16)type);
-            if (cp->getObjectClass() == OBJECT_INTERFACE)
-            {
-               debugPrintf(5, _T("findIpAddress(%s): nodeId=%u ifId=%u ifName=%s ifIndex=%u"), ipAddr.toString(ipAddrText),
-                        node->getId(), cp->getId(), cp->getName(), static_cast<Interface&>(*cp).getIfIndex());
-            }
-            else
-            {
-               debugPrintf(5, _T("findIpAddress(%s): nodeId=%u apId=%u apName=%s"), ipAddr.toString(ipAddrText), node->getId(), cp->getId(), cp->getName());
-            }
-         }
-		}
-		else if (iface != nullptr)
-		{
-		   // Connection not found but node with given IP address registered in the system
-         response.setField(VID_CONNECTION_TYPE, (UINT16)CP_TYPE_UNKNOWN);
-         response.setField(VID_MAC_ADDR, macAddr);
-         response.setField(VID_IP_ADDRESS, ipAddr);
-         response.setField(VID_LOCAL_NODE_ID, iface->getParentNodeId());
-         response.setField(VID_LOCAL_INTERFACE_ID, iface->getId());
-		}
-	}
-   else if (iface != nullptr)
+   unique_ptr<MacAddressInfo> info = FindIpAddress(request.getFieldAsInt32(VID_ZONE_UIN), request.getFieldAsInetAddress(VID_IP_ADDRESS));
+   if (info != nullptr)
    {
-      // Connection not found but node with given IP address registered in the system
-      response.setField(VID_CONNECTION_TYPE, (UINT16)CP_TYPE_UNKNOWN);
-      response.setField(VID_IP_ADDRESS, ipAddr);
-      response.setField(VID_LOCAL_NODE_ID, iface->getParentNodeId());
-      response.setField(VID_LOCAL_INTERFACE_ID, iface->getId());
+      shared_ptr<NetObj> cp = info->getConnectionPoint();
+      if (cp != nullptr)
+      {
+         response.setField(VID_OBJECT_ID, static_cast<Interface&>(*cp).getParentNodeId());
+         response.setField(VID_INTERFACE_ID, cp->getId());
+         response.setField(VID_IF_INDEX, static_cast<Interface&>(*cp).getIfIndex());
+      }
+
+      shared_ptr<NetObj> owner = info->getOwner();
+      if (owner != nullptr)
+      {
+         response.setField(VID_LOCAL_NODE_ID, static_cast<Interface&>(*owner).getParentNodeId());
+         response.setField(VID_LOCAL_INTERFACE_ID, owner->getId());
+      }
+
+      response.setField(VID_CONNECTION_TYPE, static_cast<uint16_t>(info->getType()));
+      if (info->getMacAddress().isValid())
+         response.setField(VID_MAC_ADDR, info->getMacAddress());
+      response.setField(VID_IP_ADDRESS, info->getIpAddress());
+      response.setFieldFromUtf8String(VID_HOSTNAME, info->getHostname().c_str());
    }
 
-	sendMessage(response);
+   sendMessage(response);
 }
 
 /**
@@ -854,7 +787,7 @@ void ClientSession::getSwitchForwardingDatabase(const NXCPMessage& request)
          if (fdb != nullptr)
          {
             response.setField(VID_RCC, RCC_SUCCESS);
-            fdb->fillMessage(&response);
+            fdb->fillMessage(&response, m_userId);
          }
          else
          {

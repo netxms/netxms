@@ -4719,6 +4719,7 @@ protected:
    bool confPollNetconf(uint32_t *transports);
    bool confPollDeviceDriver(NodeDeviceContext *deviceContext);
    bool confPollDhcpServer(NodeDeviceContext *deviceContext);
+   void updateDhcpLeaseSnapshot();
    bool confPollSmclp();
    bool confPollVnc();
    bool confPollEthernetIP(StructArray<FirmwareInfo> *firmware);

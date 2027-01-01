@@ -44,6 +44,7 @@ public class NetworkDiscoveryConfig
    private boolean enableTCPProbing;
 	private boolean useSnmpTraps;
 	private boolean useSyslog;
+   private boolean useDhcpLeases;
 	private int filterFlags;
    private int passiveDiscoveryPollInterval;
    private int activeDiscoveryPollInterval;
@@ -80,6 +81,7 @@ public class NetworkDiscoveryConfig
       config.enableTCPProbing = getBoolean(variables, "NetworkDiscovery.ActiveDiscovery.EnableTCPProbing", false);
       config.useSnmpTraps = getBoolean(variables, "NetworkDiscovery.UseSNMPTraps", false);
       config.useSyslog = getBoolean(variables, "NetworkDiscovery.UseSyslog", false);
+      config.useDhcpLeases = getBoolean(variables, "NetworkDiscovery.UseDHCPLeases", false);
       config.filterFlags = getInteger(variables, "NetworkDiscovery.Filter.Flags", 0);
       config.passiveDiscoveryPollInterval = getInteger(variables, "NetworkDiscovery.PassiveDiscovery.Interval", 900);
       config.activeDiscoveryPollInterval = getInteger(variables, "NetworkDiscovery.ActiveDiscovery.Interval", DEFAULT_ACTIVE_INTERVAL);
@@ -168,6 +170,7 @@ public class NetworkDiscoveryConfig
       session.setServerVariable("NetworkDiscovery.ActiveDiscovery.EnableTCPProbing", enableTCPProbing ? "1" : "0");
       session.setServerVariable("NetworkDiscovery.UseSNMPTraps", useSnmpTraps ? "1" : "0");
       session.setServerVariable("NetworkDiscovery.UseSyslog", useSyslog ? "1" : "0");
+      session.setServerVariable("NetworkDiscovery.UseDHCPLeases", useDhcpLeases ? "1" : "0");
       session.setServerVariable("NetworkDiscovery.Filter.Flags", Integer.toString(filterFlags));
       session.setServerVariable("NetworkDiscovery.PassiveDiscovery.Interval", Integer.toString(passiveDiscoveryPollInterval));
       session.setServerVariable("NetworkDiscovery.ActiveDiscovery.Interval", Integer.toString(activeDiscoveryPollInterval));
@@ -306,6 +309,22 @@ public class NetworkDiscoveryConfig
    public void setUseSyslog(boolean useSyslog)
    {
       this.useSyslog = useSyslog;
+   }
+
+   /**
+    * @return the useDhcpLeases
+    */
+   public boolean isUseDhcpLeases()
+   {
+      return useDhcpLeases;
+   }
+
+   /**
+    * @param useDhcpLeases the useDhcpLeases to set
+    */
+   public void setUseDhcpLeases(boolean useDhcpLeases)
+   {
+      this.useDhcpLeases = useDhcpLeases;
    }
 
    /**

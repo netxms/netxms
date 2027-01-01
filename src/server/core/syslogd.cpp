@@ -868,7 +868,7 @@ static void ProcessSyslogMessage(SyslogMessage *msg)
 	   {
 	      nxlog_debug_tag(DEBUG_TAG, 4, _T("ProcessSyslogMessage: source not matched to node, adding new IP address %s for discovery"),
 	               msg->getSourceAddress().toString(ipAddr));
-	      CheckPotentialNode(msg->getSourceAddress(), msg->getZoneUIN(), DA_SRC_SYSLOG, 0);
+	      CheckPotentialNode(msg->getSourceAddress(), MacAddress::NONE, msg->getZoneUIN(), DA_SRC_SYSLOG, 0);
 	   }
 
 	   if (writeToDatabase && s_enableStorage)

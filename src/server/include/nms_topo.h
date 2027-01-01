@@ -23,6 +23,9 @@
 #ifndef _nms_topo_h_
 #define _nms_topo_h_
 
+#include <string>
+#include <vector>
+
 class NetObj;
 class Node;
 class Interface;
@@ -157,7 +160,7 @@ public:
    shared_ptr<Table> getAsTable();
 
    void print(ServerConsole *console, const Node& owner);
-   void fillMessage(NXCPMessage *msg);
+   void fillMessage(NXCPMessage *msg, uint32_t userId);
 };
 
 /**
@@ -530,6 +533,53 @@ struct OSPFInterface
 };
 
 /**
+ * DHCP lease in lease snapshot
+ */
+struct DhcpLeaseRecord
+{
+   InetAddress ipAddress;
+   MacAddress macAddress;
+   std::string hostname;   // Host name provided by DHCP client (UTF-8)
+   time_t lastTransaction; // 0 if unknown
+   time_t expiration;      // 0 if lease does not expire or expiration time is unknown
+};
+
+/**
+ * Active leases read from one DHCP server. Immutable after creation - topology poll of DHCP server node replaces whole snapshot.
+ * Only leases usable for address resolution are kept (active lease of a single address to a client with known MAC address).
+ */
+class NXCORE_EXPORTABLE DhcpLeaseSnapshot
+{
+private:
+   int32_t m_zoneUIN;
+   time_t m_timestamp;
+   std::vector<DhcpLeaseRecord> m_leases;  // Ordered by IP address
+   std::vector<uint32_t> m_macIndex;       // Indexes of elements in m_leases, ordered by MAC address
+
+public:
+   DhcpLeaseSnapshot(int32_t zoneUIN, const ObjectArray<DhcpLeaseInfo>& leases, time_t timestamp);
+
+   int32_t getZoneUIN() const { return m_zoneUIN; }
+   time_t getTimestamp() const { return m_timestamp; }
+   size_t size() const { return m_leases.size(); }
+   const std::vector<DhcpLeaseRecord>& getLeases() const { return m_leases; }
+
+   bool isActive(const DhcpLeaseRecord& lease, time_t now) const;
+   const DhcpLeaseRecord *findByIP(const InetAddress& ipAddr, time_t now) const;
+   const DhcpLeaseRecord *findByMAC(const MacAddress& macAddr, time_t now) const;
+   void findMacAddressByPattern(const BYTE *macPattern, size_t macPatternSize, HashSet<MacAddress> *hs, int limit, time_t now) const;
+};
+
+/**
+ * Information about network endpoint that can be found by MAC address
+ */
+struct EndpointInfo
+{
+   InetAddress ipAddress;  // Address of matching interface object, or leased address if there is no such interface
+   std::string hostname;   // Host name from DHCP lease (UTF-8), empty if unknown
+};
+
+/**
  * MAC address information
  */
 class NXCORE_EXPORTABLE MacAddressInfo
@@ -539,13 +589,20 @@ private:
    shared_ptr<NetObj> m_owner;
    shared_ptr<NetObj> m_connectionPoint;
    int m_type;
+   InetAddress m_ipAddress;
+   std::string m_hostname;    // Host name from DHCP lease (UTF-8), empty if unknown
 
 public:
-   MacAddressInfo(const MacAddress& macAddr, const shared_ptr<NetObj>& owner, const shared_ptr<NetObj>& connectionPoint, int type)
-      : m_macAddr(macAddr), m_owner(owner), m_connectionPoint(connectionPoint)
+   MacAddressInfo(const MacAddress& macAddr, const shared_ptr<NetObj>& owner, const shared_ptr<NetObj>& connectionPoint, int type,
+         const InetAddress& ipAddress, const std::string& hostname) :
+         m_macAddr(macAddr), m_owner(owner), m_connectionPoint(connectionPoint), m_ipAddress(ipAddress), m_hostname(hostname)
    {
       m_type = type;
    }
+
+   const MacAddress& getMacAddress() const { return m_macAddr; }
+   const InetAddress& getIpAddress() const { return m_ipAddress; }
+   const std::string& getHostname() const { return m_hostname; }
 
    shared_ptr<NetObj> getOwner() const { return m_owner; }
    shared_ptr<NetObj> getConnectionPoint() const { return m_connectionPoint; }
@@ -579,6 +636,16 @@ bool IsBridgeMibSupported(SNMP_Transport *snmp, MacAddress *baseBridgeAddress);
 void NXCORE_EXPORTABLE ResolveFdbVlans(StructArray<ForwardingDatabaseEntry> *entries, const StructArray<VlanFdbId> *vlanFdbIds, VlanList *vlans);
 
 void NXCORE_EXPORTABLE FindMacAddresses(const BYTE* macPattern, size_t macPatternSize, ObjectArray<MacAddressInfo>* out, int searchLimit);
+unique_ptr<MacAddressInfo> NXCORE_EXPORTABLE FindIpAddress(int32_t zoneUIN, const InetAddress& ipAddr);
+MacAddress NXCORE_EXPORTABLE FindMacAddressByIP(int32_t zoneUIN, const InetAddress& ipAddr);
+EndpointInfo NXCORE_EXPORTABLE GetEndpointInfo(const MacAddress& macAddr, uint32_t userId);
+
+void NXCORE_EXPORTABLE SetDhcpLeaseSnapshot(uint32_t nodeId, const shared_ptr<DhcpLeaseSnapshot>& snapshot);
+void NXCORE_EXPORTABLE RemoveDhcpLeaseSnapshot(uint32_t nodeId);
+shared_ptr<DhcpLeaseSnapshot> NXCORE_EXPORTABLE GetDhcpLeaseSnapshot(uint32_t nodeId);
+bool NXCORE_EXPORTABLE FindDhcpLeaseByIP(int32_t zoneUIN, const InetAddress& ipAddr, DhcpLeaseRecord *lease);
+bool NXCORE_EXPORTABLE FindDhcpLeaseByMAC(const MacAddress& macAddr, DhcpLeaseRecord *lease);
+void FindDhcpLeaseMacAddressByPattern(const BYTE *macPattern, size_t macPatternSize, HashSet<MacAddress> *hs, int limit);
 
 void UpdateConnectionHistory(uint32_t switchId, const shared_ptr<ForwardingDatabase>& newFdb, const shared_ptr<ForwardingDatabase>& prevFdb);
 void GetConnectionHistory(const NXCPMessage& request, NXCPMessage *response);

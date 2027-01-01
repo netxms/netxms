@@ -218,7 +218,14 @@ static void ReconcileChangesWithHistory(ObjectArray<ConnectionHistoryChange> *ch
 static InetAddress ResolveIPForMAC(const MacAddress& mac)
 {
    shared_ptr<Interface> iface = FindInterfaceByMAC(mac);
-   return (iface != nullptr) ? iface->getFirstIpAddress() : InetAddress();
+   InetAddress addr = (iface != nullptr) ? iface->getFirstIpAddress() : InetAddress();
+   if (!addr.isValid() || addr.isAnyLocal())
+   {
+      DhcpLeaseRecord lease;
+      if (FindDhcpLeaseByMAC(mac, &lease))
+         addr = lease.ipAddress;
+   }
+   return addr;
 }
 
 /**

@@ -26,6 +26,7 @@ import org.netxms.client.topology.FdbEntry;
 import org.netxms.nxmc.Registry;
 import org.netxms.nxmc.base.widgets.SortableTableViewer;
 import org.netxms.nxmc.modules.objects.views.SwitchForwardingDatabaseView;
+import org.netxms.nxmc.tools.ComparatorHelper;
 
 /**
  * Comparator for FDB records
@@ -46,6 +47,12 @@ public class FDBComparator extends ViewerComparator
       int result;
       switch((Integer)((SortableTableViewer)viewer).getTable().getSortColumn().getData("ID")) //$NON-NLS-1$
       {
+         case SwitchForwardingDatabaseView.COLUMN_HOSTNAME:
+            result = fdb1.getHostname().compareToIgnoreCase(fdb2.getHostname());
+            break;
+         case SwitchForwardingDatabaseView.COLUMN_IP_ADDRESS:
+            result = ComparatorHelper.compareInetAddresses(fdb1.getIpAddress(), fdb2.getIpAddress());
+            break;
          case SwitchForwardingDatabaseView.COLUMN_INTERFACE:
             result = fdb1.getInterfaceName().compareToIgnoreCase(fdb2.getInterfaceName());
             break;

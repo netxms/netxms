@@ -18,6 +18,7 @@
  */
 package org.netxms.client.topology;
 
+import java.net.InetAddress;
 import org.netxms.base.MacAddress;
 import org.netxms.base.NXCPMessage;
 
@@ -33,6 +34,8 @@ public class FdbEntry
    private long nodeId;
    private int vlanId;
    private int type;
+   private InetAddress ipAddress;
+   private String hostname;
    
    /**
     * Create FDB entry from NXCP message.
@@ -49,6 +52,8 @@ public class FdbEntry
       vlanId = msg.getFieldAsInt32(baseId + 4);
       type = msg.getFieldAsInt32(baseId + 5);
       interfaceName = msg.getFieldAsString(baseId + 6);
+      ipAddress = msg.getFieldAsInetAddress(baseId + 7);
+      hostname = msg.getFieldAsString(baseId + 8);
    }
 
    /**
@@ -106,7 +111,7 @@ public class FdbEntry
    public String toString()
    {
       return "FdbEntry [address=" + address + ", interfaceIndex=" + interfaceIndex + ", port=" + port + ", nodeId=" + nodeId
-            + ", vlanId=" + vlanId + ", type=" + type + "]";
+            + ", vlanId=" + vlanId + ", type=" + type + ", ipAddress=" + ipAddress + ", hostname=" + hostname + "]";
    }
 
    /**
@@ -115,5 +120,26 @@ public class FdbEntry
    public String getInterfaceName()
    {
       return interfaceName;
+   }
+
+   /**
+    * Get IP address of this endpoint. This is address of interface object with matching MAC address, or address from active DHCP
+    * lease if there is no such interface.
+    *
+    * @return IP address or null if unknown
+    */
+   public InetAddress getIpAddress()
+   {
+      return ipAddress;
+   }
+
+   /**
+    * Get host name from active DHCP lease.
+    *
+    * @return host name or empty string if unknown
+    */
+   public String getHostname()
+   {
+      return (hostname != null) ? hostname : "";
    }
 }

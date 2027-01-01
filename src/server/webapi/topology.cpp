@@ -528,6 +528,9 @@ int H_SwitchForwardingDatabase(Context *context)
       json_object_set_new(entry, "interfaceName", InterfaceNameToJson(*node, e->ifIndex, true));
       json_object_set_new(entry, "vlanId", json_integer(e->vlanId));
       SetNodeReference(entry, static_pointer_cast<Node>(FindObjectById(e->nodeObject, OBJECT_NODE)), context->getUserId());
+      EndpointInfo endpoint = GetEndpointInfo(e->macAddr, context->getUserId());
+      json_object_set_new(entry, "ipAddress", endpoint.ipAddress.isValid() ? json_string_t(endpoint.ipAddress.toString()) : json_null());
+      json_object_set_new(entry, "hostname", endpoint.hostname.empty() ? json_null() : json_string(endpoint.hostname.c_str()));
       json_object_set_new(entry, "type", json_integer(e->type));
       json_object_set_new(entry, "typeText", json_string(FdbEntryTypeToText(e->type)));
       json_array_append_new(entries, entry);

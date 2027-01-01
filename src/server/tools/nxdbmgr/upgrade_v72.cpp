@@ -23,6 +23,21 @@
 #include "nxdbmgr.h"
 
 /**
+ * Upgrade from 72.4 to 72.5
+ */
+static bool H_UpgradeFromV4()
+{
+   CHK_EXEC(CreateConfigParam(L"NetworkDiscovery.UseDHCPLeases", L"0",
+      L"Use active DHCP leases for new node discovery. Leases are taken from nodes that are DHCP servers and have network discovery polls enabled.",
+      nullptr, 'B', true, false, false, false));
+   CHK_EXEC(CreateConfigParam(L"Objects.Nodes.ResolveNames.UseDHCPLeases", L"0",
+      L"Use host name from active DHCP lease as node name if node name is an IP address that cannot be resolved by other means (see Objects.Nodes.ResolveNames). Host names in DHCP leases are chosen by DHCP clients and may not be unique.",
+      nullptr, 'B', true, false, false, false));
+   CHK_EXEC(SetMinorSchemaVersion(5));
+   return true;
+}
+
+/**
  * Upgrade from 72.3 to 72.4
  */
 static bool H_UpgradeFromV3()
@@ -124,6 +139,7 @@ static struct
    int nextMinor;
    bool (*upgradeProc)();
 } s_dbUpgradeMap[] = {
+   { 4,  72, 5,  H_UpgradeFromV4  },
    { 3,  72, 4,  H_UpgradeFromV3  },
    { 2,  72, 3,  H_UpgradeFromV2  },
    { 1,  72, 2,  H_UpgradeFromV1  },

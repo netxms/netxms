@@ -256,6 +256,7 @@ int H_LogDetails(Context *context);
 int H_LogQuery(Context *context);
 int H_LogQuerySql(Context *context);
 int H_LogRecord(Context *context);
+int H_FindIpAddress(Context *context);
 int H_FindMacAddress(Context *context);
 int H_GrafanaGetAlarms(Context *context);
 int H_GrafanaGetSummaryTable(Context *context);
@@ -781,6 +782,9 @@ static bool InitModule(Config *config)
       .build();
    RouteBuilder("v1/connection-history")
       .GET(H_GetConnectionHistory)
+      .build();
+   RouteBuilder("v1/find/ip-address")
+      .GET(H_FindIpAddress)
       .build();
    RouteBuilder("v1/find/mac-address")
       .GET(H_FindMacAddress)

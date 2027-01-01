@@ -33,6 +33,7 @@ public class ConnectionPoint
 	private long localInterfaceId;
 	private MacAddress localMacAddress;
 	private InetAddress localIpAddress;
+	private String localHostname;
 	private long nodeId;
 	private long interfaceId;
 	private int interfaceIndex;
@@ -54,6 +55,7 @@ public class ConnectionPoint
 		localInterfaceId = msg.getFieldAsInt64(NXCPCodes.VID_LOCAL_INTERFACE_ID);
 		localMacAddress = new MacAddress(msg.getFieldAsBinary(NXCPCodes.VID_MAC_ADDR));
 		localIpAddress = msg.getFieldAsInetAddress(NXCPCodes.VID_IP_ADDRESS);
+		localHostname = msg.getFieldAsString(NXCPCodes.VID_HOSTNAME);
 		type = ConnectionPointType.getByValue(msg.getFieldAsInt32(NXCPCodes.VID_CONNECTION_TYPE));
 	}
 
@@ -73,7 +75,7 @@ public class ConnectionPoint
 		localNodeId = msg.getFieldAsInt64(base + 5);
 		localInterfaceId = msg.getFieldAsInt64(base + 6);
 		localIpAddress = msg.getFieldAsInetAddress(base + 7);
-
+		localHostname = msg.getFieldAsString(base + 8);
 	}
 	
    /**
@@ -203,6 +205,16 @@ public class ConnectionPoint
 	}
 
    /**
+    * Get host name of connected endpoint from active DHCP lease.
+    *
+    * @return host name or empty string if unknown
+    */
+   public String getLocalHostname()
+   {
+      return (localHostname != null) ? localHostname : "";
+   }
+
+   /**
     * @return the type
     */
    public ConnectionPointType getType()
@@ -233,7 +245,7 @@ public class ConnectionPoint
    public String toString()
    {
       return "ConnectionPoint [localNodeId=" + localNodeId + ", localInterfaceId=" + localInterfaceId + ", localMacAddress="
-            + localMacAddress + ", localIpAddress=" + localIpAddress + ", nodeId=" + nodeId + ", interfaceId=" + interfaceId
+            + localMacAddress + ", localIpAddress=" + localIpAddress + ", localHostname=" + localHostname + ", nodeId=" + nodeId + ", interfaceId=" + interfaceId
             + ", interfaceIndex=" + interfaceIndex + ", type=" + type + ", data=" + data + "]";
    }
 }

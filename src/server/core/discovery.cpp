@@ -58,6 +58,7 @@ static const wchar_t *s_discoveredAddrSourceTypeAsText[] = {
    L"SNMP Trap",
    L"Syslog",
    L"Active Discovery",
+   L"DHCP Lease",
 };
 
 /**
@@ -431,40 +432,32 @@ static bool AcceptNewNodeStage1(DiscoveredAddress *address)
    TCHAR ipAddrText[MAX_IP_ADDR_TEXT_LEN];
    address->ipAddr.toString(ipAddrText);
 
-   // If MAC address is not known try to find it in ARP cache
+   // If MAC address is not known try to find it in DHCP leases and ARP caches
    if (!address->macAddr.isValid())
    {
-      nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("AcceptNewNodeStage1(%s): MAC address is not known, will lookup in ARP caches"), ipAddrText);
-      shared_ptr<Subnet> subnet = FindSubnetForNode(address->zoneUIN, address->ipAddr);
-      if (subnet != nullptr)
+      nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"AcceptNewNodeStage1(%s): MAC address is not known, will lookup in DHCP leases and ARP caches", ipAddrText);
+      MacAddress macAddr = FindMacAddressByIP(address->zoneUIN, address->ipAddr);
+      if (macAddr.isValid())
       {
-         MacAddress macAddr = subnet->findMacAddress(address->ipAddr);
-         if (macAddr.isValid())
+         if (macAddr.isBroadcast())
          {
-            if (macAddr.isBroadcast())
-            {
-               nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, _T("AcceptNewNodeStage1(%s): broadcast MAC address"), ipAddrText);
-               return false;  // Broadcast MAC
-            }
-            nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("AcceptNewNodeStage1(%s): found MAC address %s"), ipAddrText, macAddr.toString().cstr());
-            address->macAddr = macAddr;
-
-            shared_ptr<AccessPoint> ap = FindAccessPointByMAC(macAddr);
-            if (ap != nullptr)
-            {
-               nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"AcceptNewNodeStage1(%s): MAC address %s belongs to access point %s [%u]",
-                  ipAddrText, macAddr.toString().cstr(), ap->getName(), ap->getId());
-               return false;
-            }
+            nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"AcceptNewNodeStage1(%s): broadcast MAC address", ipAddrText);
+            return false;  // Broadcast MAC
          }
-         else
+         nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"AcceptNewNodeStage1(%s): found MAC address %s", ipAddrText, macAddr.toString().cstr());
+         address->macAddr = macAddr;
+
+         shared_ptr<AccessPoint> ap = FindAccessPointByMAC(macAddr);
+         if (ap != nullptr)
          {
-            nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("AcceptNewNodeStage1(%s): MAC address not found"), ipAddrText);
+            nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 4, L"AcceptNewNodeStage1(%s): MAC address %s belongs to access point %s [%u]",
+               ipAddrText, macAddr.toString().cstr(), ap->getName(), ap->getId());
+            return false;
          }
       }
       else
       {
-         nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("AcceptNewNodeStage1(%s): cannot find matching subnet"), ipAddrText);
+         nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"AcceptNewNodeStage1(%s): MAC address not found", ipAddrText);
       }
    }
 
@@ -997,9 +990,9 @@ void EnqueueDiscoveredAddress(DiscoveredAddress *address)
 }
 
 /**
- * Check potential new node from syslog, SNMP trap, or address range scan
+ * Check potential new node from syslog, SNMP trap, address range scan, or DHCP lease
  */
-void CheckPotentialNode(const InetAddress& ipAddr, int32_t zoneUIN, DiscoveredAddressSourceType sourceType, uint32_t sourceNodeId)
+void CheckPotentialNode(const InetAddress& ipAddr, const MacAddress& macAddr, int32_t zoneUIN, DiscoveredAddressSourceType sourceType, uint32_t sourceNodeId)
 {
    TCHAR buffer[MAX_IP_ADDR_TEXT_LEN];
    nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, _T("Checking address %s in zone %d (source: %s)"),
@@ -1019,9 +1012,11 @@ void CheckPotentialNode(const InetAddress& ipAddr, int32_t zoneUIN, DiscoveredAd
    }
 
    shared_ptr<AccessPoint> ap = FindAccessPointByIP(zoneUIN, ipAddr);
+   if (ap == nullptr)
+      ap = FindAccessPointByMAC(macAddr);
    if (ap != nullptr)
    {
-      nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"Potential node %s in zone %d rejected (IP address belongs to access point %s [%u])",
+      nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"Potential node %s in zone %d rejected (address belongs to access point %s [%u])",
                ipAddr.toString(buffer), zoneUIN, ap->getName(), ap->getId());
       return;
    }
@@ -1048,6 +1043,7 @@ void CheckPotentialNode(const InetAddress& ipAddr, int32_t zoneUIN, DiscoveredAd
       {
          DiscoveredAddress *addressInfo = new DiscoveredAddress(ipAddr, zoneUIN, sourceNodeId, sourceType);
          addressInfo->ipAddr.setMaskBits(subnet->getIpAddress().getMaskBits());
+         addressInfo->macAddr = macAddr;
          nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 5, _T("New node queued: %s/%d"), addressInfo->ipAddr.toString(buffer), addressInfo->ipAddr.getMaskBits());
          EnqueueDiscoveredAddress(addressInfo);
       }
@@ -1059,6 +1055,7 @@ void CheckPotentialNode(const InetAddress& ipAddr, int32_t zoneUIN, DiscoveredAd
    else
    {
       DiscoveredAddress *addressInfo = new DiscoveredAddress(ipAddr, zoneUIN, sourceNodeId, sourceType);
+      addressInfo->macAddr = macAddr;
       nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 5, _T("New node queued: %s/%d"), addressInfo->ipAddr.toString(buffer), addressInfo->ipAddr.getMaskBits());
       EnqueueDiscoveredAddress(addressInfo);
    }
@@ -1250,6 +1247,33 @@ void Node::discoveryPoll(PollerInfo *poller, PollOutputWriter *output)
       sendPollerMsg(L"Failed to read ARP cache");
    }
 
+   // Analyze active DHCP leases if node is a DHCP server
+   if (isDHCPServer() && ConfigReadBoolean(L"NetworkDiscovery.UseDHCPLeases", false))
+   {
+      // Topology poll keeps lease snapshot up to date, so version collected by it is good enough
+      shared_ptr<DhcpLeaseSnapshot> snapshot = GetDhcpLeaseSnapshot(m_id);
+      if (snapshot != nullptr)
+      {
+         nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 5, L"Discovery poll of node %s (%s) - checking %d DHCP leases", m_name, m_ipAddress.toString().cstr(), static_cast<int>(snapshot->size()));
+         sendPollerMsg(L"Checking %d DHCP leases", static_cast<int>(snapshot->size()));
+         time_t now = time(nullptr);
+         for(const DhcpLeaseRecord& lease : snapshot->getLeases())
+         {
+            if (IsShutdownInProgress())
+               break;
+            if (!snapshot->isActive(lease, now))
+               continue;
+            sendPollerMsg(L"   Checking DHCP lease: IP=%s MAC=%s", lease.ipAddress.toString().cstr(), lease.macAddress.toString().cstr());
+            CheckPotentialNode(lease.ipAddress, lease.macAddress, snapshot->getZoneUIN(), DA_SRC_DHCP_LEASE, m_id);
+         }
+      }
+      else
+      {
+         nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 5, L"Discovery poll of node %s (%s) - DHCP leases are not available", m_name, m_ipAddress.toString().cstr());
+         sendPollerMsg(L"DHCP leases are not available");
+      }
+   }
+
    if (isDeleteInitiated() || IsShutdownInProgress())
    {
       nxlog_debug_tag(DEBUG_TAG_DISCOVERY, 6, L"Discovery poll of node %s (%s) in zone %d aborted", m_name, m_ipAddress.toString().cstr(), m_zoneUIN);
@@ -1307,12 +1331,12 @@ void RangeScanCallback(const InetAddress& addr, int32_t zoneUIN, const Node *pro
    {
       ConsoleDebugPrintf(console, DEBUG_TAG_DISCOVERY, 5, _T("Active discovery - node %s responded to %s probe via proxy %s [%u]"),
             addr.toString(ipAddrText), proto, proxy->getName(), proxy->getId());
-      CheckPotentialNode(addr, zoneUIN, DA_SRC_ACTIVE_DISCOVERY, proxy->getId());
+      CheckPotentialNode(addr, MacAddress::NONE, zoneUIN, DA_SRC_ACTIVE_DISCOVERY, proxy->getId());
    }
    else
    {
       ConsoleDebugPrintf(console, DEBUG_TAG_DISCOVERY, 5, _T("Active discovery - node %s responded to %s probe"), addr.toString(ipAddrText), proto);
-      CheckPotentialNode(addr, zoneUIN, DA_SRC_ACTIVE_DISCOVERY, 0);
+      CheckPotentialNode(addr, MacAddress::NONE, zoneUIN, DA_SRC_ACTIVE_DISCOVERY, 0);
    }
 }
 

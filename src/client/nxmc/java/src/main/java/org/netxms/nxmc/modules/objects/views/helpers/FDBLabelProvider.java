@@ -65,8 +65,12 @@ public class FDBLabelProvider extends LabelProvider implements ITableLabelProvid
       FdbEntry e = (FdbEntry)element;
       switch(columnIndex)
       {
+         case SwitchForwardingDatabaseView.COLUMN_HOSTNAME:
+            return e.getHostname();
          case SwitchForwardingDatabaseView.COLUMN_INTERFACE:
             return e.getInterfaceName();
+         case SwitchForwardingDatabaseView.COLUMN_IP_ADDRESS:
+            return (e.getIpAddress() != null) ? e.getIpAddress().getHostAddress() : "";
          case SwitchForwardingDatabaseView.COLUMN_MAC_ADDRESS:
             return e.getAddress().toString();
          case SwitchForwardingDatabaseView.COLUMN_VENDOR:

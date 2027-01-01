@@ -334,10 +334,28 @@ static MacAddressInfo* CollectMacAddressInfo(const MacAddress& macAddr)
    shared_ptr<NetObj> object = MacDbFind(macAddr);
    shared_ptr<NetObj> cp = FindInterfaceConnectionPoint(macAddr, &type);
 
-   if (cp == nullptr && object == nullptr)
-      return nullptr;
+   DhcpLeaseRecord lease;
+   bool leaseFound = FindDhcpLeaseByMAC(macAddr, &lease);
 
-   return new MacAddressInfo(macAddr, object, cp, type);
+   if (cp == nullptr && object == nullptr)
+   {
+      if (!leaseFound)
+         return nullptr;
+      type = CP_TYPE_UNKNOWN;
+   }
+
+   InetAddress ipAddr;
+   if (object != nullptr)
+   {
+      if (object->getObjectClass() == OBJECT_INTERFACE)
+         ipAddr = static_cast<Interface&>(*object).getFirstUnicastAddress();
+      else if (object->getObjectClass() == OBJECT_ACCESSPOINT)
+         ipAddr = static_cast<AccessPoint&>(*object).getPrimaryIpAddress();
+   }
+   if (!ipAddr.isValidUnicast() && leaseFound)
+      ipAddr = lease.ipAddress;
+
+   return new MacAddressInfo(macAddr, object, cp, type, ipAddr, leaseFound ? lease.hostname : std::string());
 }
 
 /**
@@ -393,6 +411,8 @@ static void FindMACsByPattern(const BYTE* macPattern, size_t macPatternSize, Has
          }
       }
    }
+
+   FindDhcpLeaseMacAddressByPattern(macPattern, macPatternSize, matchedMacs, searchLimit);
 }
 
 /**
@@ -420,6 +440,86 @@ void NXCORE_EXPORTABLE FindMacAddresses(const BYTE* macPattern, size_t macPatter
             nxlog_debug_tag(DEBUG_TAG, 6, _T("FindMacAddresses(%s): found, but failed to get info"), mac->toString().cstr());
       }
    }
+}
+
+/**
+ * Find MAC address for given IP address that does not belong to known interface. Active DHCP lease is used if there is one,
+ * otherwise address is searched in ARP caches of nodes in the same subnet (this can take a long time).
+ */
+MacAddress NXCORE_EXPORTABLE FindMacAddressByIP(int32_t zoneUIN, const InetAddress& ipAddr)
+{
+   wchar_t ipAddrText[64], macAddrText[64];
+
+   DhcpLeaseRecord lease;
+   if (FindDhcpLeaseByIP(zoneUIN, ipAddr, &lease))
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"FindMacAddressByIP(%s, zone %d): found MAC address %s in DHCP lease", ipAddr.toString(ipAddrText), zoneUIN, lease.macAddress.toString(macAddrText));
+      return lease.macAddress;
+   }
+
+   shared_ptr<Subnet> subnet = FindSubnetForNode(zoneUIN, ipAddr);
+   if (subnet == nullptr)
+   {
+      nxlog_debug_tag(DEBUG_TAG, 5, L"FindMacAddressByIP(%s, zone %d): no DHCP lease and subnet not found", ipAddr.toString(ipAddrText), zoneUIN);
+      return MacAddress::NONE;
+   }
+
+   MacAddress macAddr = subnet->findMacAddress(ipAddr);
+   nxlog_debug_tag(DEBUG_TAG, 5, L"FindMacAddressByIP(%s, zone %d): MAC address %s ARP caches in subnet %s", ipAddr.toString(ipAddrText), zoneUIN,
+      macAddr.isValid() ? L"found in" : L"not found in", subnet->getName());
+   return macAddr;
+}
+
+/**
+ * Find owner, MAC address, and connection point for given IP address. Returns nullptr if address is completely unknown.
+ */
+unique_ptr<MacAddressInfo> NXCORE_EXPORTABLE FindIpAddress(int32_t zoneUIN, const InetAddress& ipAddr)
+{
+   shared_ptr<Interface> iface = FindInterfaceByIP(zoneUIN, ipAddr);
+   MacAddress macAddr = (iface != nullptr) ? iface->getMacAddress() : MacAddress::NONE;
+   if (!macAddr.isValid())
+      macAddr = FindMacAddressByIP(zoneUIN, ipAddr);
+   if ((iface == nullptr) && !macAddr.isValid())
+      return unique_ptr<MacAddressInfo>();
+
+   int type = CP_TYPE_UNKNOWN;
+   shared_ptr<NetObj> cp = FindInterfaceConnectionPoint(macAddr, &type);
+   if (cp == nullptr)
+      type = CP_TYPE_UNKNOWN;
+
+   if (iface == nullptr)
+      iface = FindInterfaceByMAC(macAddr);
+
+   DhcpLeaseRecord lease;
+   bool leaseFound = FindDhcpLeaseByIP(zoneUIN, ipAddr, &lease) && lease.macAddress.equals(macAddr);
+
+   wchar_t ipAddrText[64], macAddrText[64];
+   nxlog_debug_tag(DEBUG_TAG, 5, L"FindIpAddress(%s, zone %d): MAC address %s, owner %s [%u], connection point %s [%u]",
+      ipAddr.toString(ipAddrText), zoneUIN, macAddr.toString(macAddrText),
+      (iface != nullptr) ? iface->getName() : L"(none)", (iface != nullptr) ? iface->getId() : 0,
+      (cp != nullptr) ? cp->getName() : L"(none)", (cp != nullptr) ? cp->getId() : 0);
+   return make_unique<MacAddressInfo>(macAddr, iface, cp, type, ipAddr, leaseFound ? lease.hostname : std::string());
+}
+
+/**
+ * Get information about endpoint with given MAC address. Address of interface object is provided only if given user has read access to
+ * that interface (user ID 0 can be used for getting information on behalf of the server).
+ */
+EndpointInfo NXCORE_EXPORTABLE GetEndpointInfo(const MacAddress& macAddr, uint32_t userId)
+{
+   EndpointInfo info;
+   shared_ptr<Interface> iface = FindInterfaceByMAC(macAddr);
+   if ((iface != nullptr) && iface->checkAccessRights(userId, OBJECT_ACCESS_READ))
+      info.ipAddress = iface->getFirstUnicastAddress();
+
+   DhcpLeaseRecord lease;
+   if (FindDhcpLeaseByMAC(macAddr, &lease))
+   {
+      if (!info.ipAddress.isValidUnicast())
+         info.ipAddress = lease.ipAddress;
+      info.hostname = std::move(lease.hostname);
+   }
+   return info;
 }
 
 /**
@@ -454,29 +554,18 @@ void MacAddressInfo::fillMessage(NXCPMessage* msg, uint32_t base) const
    }
 
    // MAC owner
-   if (m_owner != nullptr)
+   if ((m_owner != nullptr) && (m_owner->getObjectClass() == OBJECT_INTERFACE))
    {
-      if (m_owner->getObjectClass() == OBJECT_INTERFACE)
-      {
-         Interface *iface = static_cast<Interface*>(m_owner.get());
-         msg->setField(base + 5, iface->getParentNodeId());
-         msg->setField(base + 6, iface->getId());
-         msg->setField(base + 7, iface->getFirstUnicastAddress());
-      }
-      else if (m_owner->getObjectClass() == OBJECT_ACCESSPOINT)
-      {
-         AccessPoint *accessPoint = static_cast<AccessPoint*>(m_owner.get());
-         msg->setField(base + 5, accessPoint->getId());
-         msg->setField(base + 6, 0);
-         msg->setField(base + 7, accessPoint->getPrimaryIpAddress());
-      }
+      msg->setField(base + 5, static_cast<Interface&>(*m_owner).getParentNodeId());
+      msg->setField(base + 6, m_owner->getId());
    }
    else
    {
-      msg->setField(base + 5, 0);
+      msg->setField(base + 5, (m_owner != nullptr) ? m_owner->getId() : 0);   // Access point or unknown
       msg->setField(base + 6, 0);
-      msg->setField(base + 7, InetAddress::INVALID);
    }
+   msg->setField(base + 7, m_ipAddress);
+   msg->setFieldFromUtf8String(base + 8, m_hostname.c_str());
 }
 
 /**
@@ -485,7 +574,7 @@ void MacAddressInfo::fillMessage(NXCPMessage* msg, uint32_t base) const
 void MacAddressInfo::fillJson(json_t *json, uint32_t userId, bool includeObject, std::function<json_t* (const NetObj& object)> createObjectSummary) const
 {
    // Always present
-   json_object_set_new(json, "localMacAddress", json_string_t(m_macAddr.toString(MacAddressNotation::COLON_SEPARATED)));
+   json_object_set_new(json, "localMacAddress", m_macAddr.isValid() ? m_macAddr.toJson() : json_null());
    const wchar_t *vendor = FindVendorByMac(m_macAddr);
    json_object_set_new(json, "vendor", (vendor != nullptr) ? json_string_t(vendor) : json_null());
    switch(m_type)
@@ -546,7 +635,6 @@ void MacAddressInfo::fillJson(json_t *json, uint32_t userId, bool includeObject,
          Interface *iface = static_cast<Interface*>(m_owner.get());
          json_object_set_new(json, "localNodeId", json_integer(iface->getParentNodeId()));
          json_object_set_new(json, "localInterfaceId", json_integer(iface->getId()));
-         json_object_set_new(json, "localIpAddress", iface->getFirstUnicastAddress().toJson());
          if (includeObject && iface->checkAccessRights(userId, OBJECT_ACCESS_READ))
             json_object_set_new(json, "localInterface", createObjectSummary(*iface));
          shared_ptr<NetObj> node = FindObjectById(iface->getParentNodeId());
@@ -558,7 +646,6 @@ void MacAddressInfo::fillJson(json_t *json, uint32_t userId, bool includeObject,
          AccessPoint *accessPoint = static_cast<AccessPoint*>(m_owner.get());
          json_object_set_new(json, "localNodeId", json_integer(accessPoint->getId()));
          json_object_set_new(json, "localInterfaceId", json_integer(0));
-         json_object_set_new(json, "localIpAddress", accessPoint->getPrimaryIpAddress().toJson());
          if (includeObject && accessPoint->checkAccessRights(userId, OBJECT_ACCESS_READ))
             json_object_set_new(json, "localNode", createObjectSummary(*accessPoint));
       }
@@ -567,6 +654,7 @@ void MacAddressInfo::fillJson(json_t *json, uint32_t userId, bool includeObject,
    {
       json_object_set_new(json, "localNodeId", json_integer(0));
       json_object_set_new(json, "localInterfaceId", json_integer(0));
-      json_object_set_new(json, "localIpAddress", json_null());
    }
+   json_object_set_new(json, "localIpAddress", m_ipAddress.isValid() ? m_ipAddress.toJson() : json_null());
+   json_object_set_new(json, "localHostname", m_hostname.empty() ? json_null() : json_string(m_hostname.c_str()));
 }

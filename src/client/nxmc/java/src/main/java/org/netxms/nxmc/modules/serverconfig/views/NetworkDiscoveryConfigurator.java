@@ -96,6 +96,7 @@ public class NetworkDiscoveryConfigurator extends ConfigurationView
    private Button checkEnableTCPProbing;
    private Button checkUseSnmpTraps;
    private Button checkUseSyslog;
+   private Button checkUseDhcpLeases;
    private LabeledDurationInput passiveDiscoveryInterval;
    private Label activeDiscoveryScheduleLabel;
    private Button radioActiveDiscoveryInterval;
@@ -389,6 +390,18 @@ public class NetworkDiscoveryConfigurator extends ConfigurationView
          public void widgetSelected(SelectionEvent e)
          {
             config.setUseSyslog(checkUseSyslog.getSelection());
+            setModified();
+         }
+      });
+
+      checkUseDhcpLeases = new Button(clientArea, SWT.CHECK);
+      checkUseDhcpLeases.setText(i18n.tr("Use active DHCP leases for discovery"));
+      checkUseDhcpLeases.setBackground(clientArea.getBackground());
+      checkUseDhcpLeases.addSelectionListener(new SelectionAdapter() {
+         @Override
+         public void widgetSelected(SelectionEvent e)
+         {
+            config.setUseDhcpLeases(checkUseDhcpLeases.getSelection());
             setModified();
          }
       });
@@ -1058,6 +1071,7 @@ public class NetworkDiscoveryConfigurator extends ConfigurationView
       checkEnableTCPProbing.setSelection(config.isEnableTCPProbing());
       checkUseSnmpTraps.setSelection(config.isUseSnmpTraps());
       checkUseSyslog.setSelection(config.isUseSyslog());
+      checkUseDhcpLeases.setSelection(config.isUseDhcpLeases());
 
       passiveDiscoveryInterval.setValue(config.getPassiveDiscoveryPollInterval());
       if(config.getActiveDiscoveryPollInterval() != 0)

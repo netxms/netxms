@@ -59,6 +59,8 @@ public class SwitchForwardingDatabaseView extends ObjectView
    public static final int COLUMN_VLAN = 4;
 	public static final int COLUMN_NODE = 5;
    public static final int COLUMN_TYPE = 6;
+   public static final int COLUMN_IP_ADDRESS = 7;
+   public static final int COLUMN_HOSTNAME = 8;
 
 	private SortableTableViewer viewer;
    private boolean refreshPending = true;
@@ -100,9 +102,9 @@ public class SwitchForwardingDatabaseView extends ObjectView
    protected void createContent(Composite parent)
 	{
 		final String[] names = {
-            i18n.tr("MAC"), i18n.tr("NIC Vendor"), i18n.tr("Port"), i18n.tr("Interface"), i18n.tr("VLAN"), i18n.tr("Node"), i18n.tr("Type")
+            i18n.tr("MAC"), i18n.tr("NIC Vendor"), i18n.tr("Port"), i18n.tr("Interface"), i18n.tr("VLAN"), i18n.tr("Node"), i18n.tr("Type"), i18n.tr("IP address"), i18n.tr("Hostname")
 		   };
-		final int[] widths = { 180, 200, 100, 200, 100, 250, 110 };
+		final int[] widths = { 180, 200, 100, 200, 100, 250, 110, 160, 200 };
 		viewer = new SortableTableViewer(parent, names, widths, COLUMN_MAC_ADDRESS, SWT.DOWN, SWT.FULL_SELECTION | SWT.MULTI, "SwitchForwardingDatabase");
 		viewer.setContentProvider(new ArrayContentProvider());
 		viewer.setLabelProvider(new FDBLabelProvider(viewer));

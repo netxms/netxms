@@ -21,6 +21,8 @@
 **/
 
 #include "nxcore.h"
+#include <algorithm>
+#include <map>
 
 #define DEBUG_TAG L"dhcp"
 
@@ -461,4 +463,272 @@ bool Node::confPollDhcpServer(NodeDeviceContext *deviceContext)
       nxlog_debug_tag(DEBUG_TAG_CONF_POLL, 5, L"ConfPoll(%s): cannot check if node is a DHCP server, capability unchanged", m_name);
    }
    return hasChanges;
+}
+
+/**
+ * Maximum age of lease snapshot (in seconds) for using leases without expiration time. Such leases cannot expire by
+ * themselves, so they would be used forever if DHCP server is not accessible anymore.
+ */
+#define MAX_AGE_FOR_LEASES_WITHOUT_EXPIRATION   86400
+
+/**
+ * Order of MAC addresses in lease snapshot (all addresses there are 6 bytes long)
+ */
+static inline int CompareMacAddresses(const MacAddress& a1, const MacAddress& a2)
+{
+   return memcmp(a1.value(), a2.value(), MAC_ADDR_LENGTH);
+}
+
+/**
+ * Get copy of IP address with mask set to full address length, so that only address itself is compared by InetAddress::compareTo()
+ */
+static inline InetAddress HostAddress(const InetAddress& a)
+{
+   InetAddress h(a);
+   h.setMaskBits((a.getFamily() == AF_INET) ? 32 : 128);
+   return h;
+}
+
+/**
+ * Check if first lease is a better match than second one for the same IP or MAC address. IPv4 leases are preferred because client
+ * can have leases for both protocols. Then more recently renewed lease is preferred. Not all DHCP servers provide time of last
+ * transaction, in that case one that expires later is selected.
+ */
+static bool IsBetterMatch(const DhcpLeaseRecord& l1, const DhcpLeaseRecord& l2)
+{
+   if (l1.ipAddress.getFamily() != l2.ipAddress.getFamily())
+      return l1.ipAddress.getFamily() == AF_INET;
+   if ((l1.lastTransaction != 0) && (l2.lastTransaction != 0))
+      return l1.lastTransaction > l2.lastTransaction;
+   return l1.expiration > l2.expiration;
+}
+
+/**
+ * Create snapshot from list of leases reported by DHCP server
+ */
+DhcpLeaseSnapshot::DhcpLeaseSnapshot(int32_t zoneUIN, const ObjectArray<DhcpLeaseInfo>& leases, time_t timestamp)
+{
+   m_zoneUIN = zoneUIN;
+   m_timestamp = timestamp;
+
+   m_leases.reserve(leases.size());
+   for(int i = 0; i < leases.size(); i++)
+   {
+      const DhcpLeaseInfo *lease = leases.get(i);
+      if ((lease->state != DHCP_LEASE_STATE_ACTIVE) || !lease->ipAddress.isValidUnicast())
+         continue;
+      if ((lease->ipAddress.getFamily() == AF_INET6) && (lease->ipAddress.getHostBits() > 0))
+         continue;   // Delegated prefix
+      if (!lease->macAddress.isValid() || (lease->macAddress.length() != MAC_ADDR_LENGTH) || lease->macAddress.isBroadcast() || lease->macAddress.isMulticast())
+         continue;
+
+      DhcpLeaseRecord r;
+      r.ipAddress = HostAddress(lease->ipAddress);
+      r.macAddress = lease->macAddress;
+      if (!lease->hostname.isEmpty())
+      {
+         char *hostname = UTF8StringFromWideString(lease->hostname);
+         r.hostname = hostname;
+         MemFree(hostname);
+      }
+      r.lastTransaction = lease->lastTransaction;
+      r.expiration = lease->expiration;
+      m_leases.push_back(std::move(r));
+   }
+   m_leases.shrink_to_fit();
+
+   std::sort(m_leases.begin(), m_leases.end(),
+      [] (const DhcpLeaseRecord& l1, const DhcpLeaseRecord& l2) { return l1.ipAddress.compareTo(l2.ipAddress) < 0; });
+
+   m_macIndex.resize(m_leases.size());
+   for(size_t i = 0; i < m_macIndex.size(); i++)
+      m_macIndex[i] = static_cast<uint32_t>(i);
+   std::sort(m_macIndex.begin(), m_macIndex.end(),
+      [this] (uint32_t i1, uint32_t i2) { return CompareMacAddresses(m_leases[i1].macAddress, m_leases[i2].macAddress) < 0; });
+}
+
+/**
+ * Check if lease is still active at given time
+ */
+bool DhcpLeaseSnapshot::isActive(const DhcpLeaseRecord& lease, time_t now) const
+{
+   return (lease.expiration != 0) ? (lease.expiration > now) : (now - m_timestamp < MAX_AGE_FOR_LEASES_WITHOUT_EXPIRATION);
+}
+
+/**
+ * Find active lease by IP address. Returned pointer is valid while snapshot exists.
+ */
+const DhcpLeaseRecord *DhcpLeaseSnapshot::findByIP(const InetAddress& ipAddr, time_t now) const
+{
+   InetAddress key = HostAddress(ipAddr);
+   auto it = std::lower_bound(m_leases.begin(), m_leases.end(), key,
+      [] (const DhcpLeaseRecord& l, const InetAddress& a) { return l.ipAddress.compareTo(a) < 0; });
+   const DhcpLeaseRecord *match = nullptr;
+   for(; (it != m_leases.end()) && it->ipAddress.equals(key); ++it)
+   {
+      if (isActive(*it, now) && ((match == nullptr) || IsBetterMatch(*it, *match)))
+         match = &(*it);
+   }
+   return match;
+}
+
+/**
+ * Find active lease by MAC address. Returned pointer is valid while snapshot exists.
+ */
+const DhcpLeaseRecord *DhcpLeaseSnapshot::findByMAC(const MacAddress& macAddr, time_t now) const
+{
+   if (macAddr.length() != MAC_ADDR_LENGTH)
+      return nullptr;
+
+   auto it = std::lower_bound(m_macIndex.begin(), m_macIndex.end(), macAddr,
+      [this] (uint32_t i, const MacAddress& a) { return CompareMacAddresses(m_leases[i].macAddress, a) < 0; });
+   const DhcpLeaseRecord *match = nullptr;
+   for(; (it != m_macIndex.end()) && m_leases[*it].macAddress.equals(macAddr); ++it)
+   {
+      const DhcpLeaseRecord& lease = m_leases[*it];
+      if (isActive(lease, now) && ((match == nullptr) || IsBetterMatch(lease, *match)))
+         match = &lease;
+   }
+   return match;
+}
+
+/**
+ * Find MAC addresses with active leases that contain given pattern. Search stops when result set reaches given size.
+ */
+void DhcpLeaseSnapshot::findMacAddressByPattern(const BYTE *macPattern, size_t macPatternSize, HashSet<MacAddress> *hs, int limit, time_t now) const
+{
+   for(const DhcpLeaseRecord& lease : m_leases)
+   {
+      if (hs->size() >= limit)
+         break;
+      if (isActive(lease, now) && (memmem(lease.macAddress.value(), MAC_ADDR_LENGTH, macPattern, macPatternSize) != nullptr))
+         hs->put(lease.macAddress);
+   }
+}
+
+/**
+ * Lease snapshots for all DHCP servers (key is node object ID)
+ */
+static std::map<uint32_t, shared_ptr<DhcpLeaseSnapshot>> s_leaseSnapshots;
+static RWLock s_leaseSnapshotLock;
+
+/**
+ * Set current lease snapshot for given DHCP server node
+ */
+void NXCORE_EXPORTABLE SetDhcpLeaseSnapshot(uint32_t nodeId, const shared_ptr<DhcpLeaseSnapshot>& snapshot)
+{
+   WriteLockGuard lockGuard(s_leaseSnapshotLock);
+   s_leaseSnapshots[nodeId] = snapshot;
+}
+
+/**
+ * Remove lease snapshot of given node
+ */
+void NXCORE_EXPORTABLE RemoveDhcpLeaseSnapshot(uint32_t nodeId)
+{
+   WriteLockGuard lockGuard(s_leaseSnapshotLock);
+   s_leaseSnapshots.erase(nodeId);
+}
+
+/**
+ * Get current lease snapshot of given node. Returns nullptr if leases were not read yet or node is not a DHCP server.
+ */
+shared_ptr<DhcpLeaseSnapshot> NXCORE_EXPORTABLE GetDhcpLeaseSnapshot(uint32_t nodeId)
+{
+   ReadLockGuard lockGuard(s_leaseSnapshotLock);
+   auto it = s_leaseSnapshots.find(nodeId);
+   return (it != s_leaseSnapshots.end()) ? it->second : shared_ptr<DhcpLeaseSnapshot>();
+}
+
+/**
+ * Find active DHCP lease for given IP address on any DHCP server in given zone
+ */
+bool NXCORE_EXPORTABLE FindDhcpLeaseByIP(int32_t zoneUIN, const InetAddress& ipAddr, DhcpLeaseRecord *lease)
+{
+   if (!ipAddr.isValidUnicast())
+      return false;
+
+   time_t now = time(nullptr);
+   ReadLockGuard lockGuard(s_leaseSnapshotLock);
+   const DhcpLeaseRecord *match = nullptr;
+   for(const auto& s : s_leaseSnapshots)
+   {
+      if (s.second->getZoneUIN() != zoneUIN)
+         continue;
+      const DhcpLeaseRecord *r = s.second->findByIP(ipAddr, now);
+      if ((r != nullptr) && ((match == nullptr) || IsBetterMatch(*r, *match)))
+         match = r;
+   }
+   if (match == nullptr)
+      return false;
+   *lease = *match;
+   return true;
+}
+
+/**
+ * Find active DHCP lease for given MAC address on any DHCP server
+ */
+bool NXCORE_EXPORTABLE FindDhcpLeaseByMAC(const MacAddress& macAddr, DhcpLeaseRecord *lease)
+{
+   if (!macAddr.isValid())
+      return false;
+
+   time_t now = time(nullptr);
+   ReadLockGuard lockGuard(s_leaseSnapshotLock);
+   const DhcpLeaseRecord *match = nullptr;
+   for(const auto& s : s_leaseSnapshots)
+   {
+      const DhcpLeaseRecord *r = s.second->findByMAC(macAddr, now);
+      if ((r != nullptr) && ((match == nullptr) || IsBetterMatch(*r, *match)))
+         match = r;
+   }
+   if (match == nullptr)
+      return false;
+   *lease = *match;
+   return true;
+}
+
+/**
+ * Find MAC addresses with active leases on any DHCP server that contain given pattern
+ */
+void FindDhcpLeaseMacAddressByPattern(const BYTE *macPattern, size_t macPatternSize, HashSet<MacAddress> *hs, int limit)
+{
+   time_t now = time(nullptr);
+   ReadLockGuard lockGuard(s_leaseSnapshotLock);
+   for(const auto& s : s_leaseSnapshots)
+      s.second->findMacAddressByPattern(macPattern, macPatternSize, hs, limit, now);
+}
+
+/**
+ * Update snapshot of DHCP leases used for address resolution (topology poll). Previous snapshot is kept if leases cannot be read,
+ * because expiration of each lease is checked when it is used.
+ */
+void Node::updateDhcpLeaseSnapshot()
+{
+   if (!isDHCPServer())
+   {
+      RemoveDhcpLeaseSnapshot(m_id);
+      return;
+   }
+
+   ObjectArray<DhcpLeaseInfo> leases(0, 1024, Ownership::True);
+   DataCollectionError rc = getDhcpLeases(nullptr, &leases);
+   if (rc == DCE_SUCCESS)
+   {
+      auto snapshot = make_shared<DhcpLeaseSnapshot>(m_zoneUIN, leases, time(nullptr));
+      SetDhcpLeaseSnapshot(m_id, snapshot);
+      sendPollerMsg(PollOutputLevel::INFO, L"DHCP leases retrieved (%d active leases)", static_cast<int>(snapshot->size()));
+      nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 5, L"DHCP leases retrieved from node %s [%u] (%d records, %d active leases with known MAC address)",
+         m_name, m_id, leases.size(), static_cast<int>(snapshot->size()));
+   }
+   else if (rc == DCE_NOT_SUPPORTED)
+   {
+      RemoveDhcpLeaseSnapshot(m_id);
+      nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 5, L"DHCP server on node %s [%u] does not provide lease information", m_name, m_id);
+   }
+   else
+   {
+      sendPollerMsg(PollOutputLevel::WARNING, L"Cannot read DHCP leases");
+      nxlog_debug_tag(DEBUG_TAG_TOPOLOGY_POLL, 5, L"Cannot read DHCP leases from node %s [%u] (%hs)", m_name, m_id, DataCollectionErrorName(rc));
+   }
 }
