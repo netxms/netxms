@@ -261,8 +261,8 @@ __PACK_END__
 #define CMD_TEST_DCI_TRANSFORMATION       0x0035
 #define CMD_QUERY_IP_TOPOLOGY             0x0036
 #define CMD_CREATE_OBJECT                 0x0037
-//#define CMD_GET_EVENT_NAMES               0x0038  /* unused */
-//#define CMD_EVENT_NAME_LIST               0x0039  /* unused */
+#define CMD_ISSUE_MOBILE_DEVICE_TOKEN     0x0038
+#define CMD_REVOKE_MOBILE_DEVICE_TOKEN    0x0039
 #define CMD_BIND_OBJECT                   0x003A
 #define CMD_UNBIND_OBJECT                 0x003B
 #define CMD_UNINSTALL_AGENT_POLICY        0x003C
@@ -825,8 +825,6 @@ __PACK_END__
 #define CMD_FREEZE_KPI_SNAPSHOT           0x0269
 #define CMD_GET_DCI_SAMPLE_ATTRIBUTES     0x026A
 #define CMD_MODIFY_KPI_MODEL_PARAMETERS   0x026B
-#define CMD_ISSUE_MOBILE_DEVICE_TOKEN     0x026C
-#define CMD_REVOKE_MOBILE_DEVICE_TOKEN    0x026D
 
 #define CMD_RS_LIST_REPORTS               0x1100
 #define CMD_RS_GET_REPORT_DEFINITION      0x1101

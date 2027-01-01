@@ -79,6 +79,8 @@ public class NXCPCodes
 	public static final int CMD_TEST_DCI_TRANSFORMATION = 0x0035;
    public static final int CMD_QUERY_IP_TOPOLOGY = 0x0036;
 	public static final int CMD_CREATE_OBJECT = 0x0037;
+	public static final int CMD_ISSUE_MOBILE_DEVICE_TOKEN = 0x0038;
+	public static final int CMD_REVOKE_MOBILE_DEVICE_TOKEN = 0x0039;
 	public static final int CMD_BIND_OBJECT = 0x003A;
 	public static final int CMD_UNBIND_OBJECT = 0x003B;
 	public static final int CMD_UNINSTALL_AGENT_POLICY = 0x003C;
@@ -624,8 +626,6 @@ public class NXCPCodes
    public static final int CMD_FREEZE_KPI_SNAPSHOT = 0x0269;
    public static final int CMD_GET_DCI_SAMPLE_ATTRIBUTES = 0x026A;
    public static final int CMD_MODIFY_KPI_MODEL_PARAMETERS = 0x026B;
-   public static final int CMD_ISSUE_MOBILE_DEVICE_TOKEN = 0x026C;
-   public static final int CMD_REVOKE_MOBILE_DEVICE_TOKEN = 0x026D;
 
    // CMD_RS_ - Reporting Server related codes
    public static final int CMD_RS_LIST_REPORTS = 0x1100;
