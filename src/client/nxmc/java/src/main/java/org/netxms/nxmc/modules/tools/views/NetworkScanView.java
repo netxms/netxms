@@ -405,7 +405,13 @@ public class NetworkScanView extends View
          return;
       }
 
+      // Selector is empty if initial zone is not accessible by current user
       final int zoneUIN = (zoningEnabled && (zoneSelector != null)) ? zoneSelector.getZoneUIN() : 0;
+      if (zoneUIN == -1)
+      {
+         MessageDialogHelper.openWarning(getWindow().getShell(), i18n.tr("Warning"), i18n.tr("Please select zone object"));
+         return;
+      }
       scanZoneUIN = zoneUIN;
       final int[] tcpPorts = parseTcpPorts();
 
