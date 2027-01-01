@@ -842,11 +842,7 @@ bool SSHInteractiveChannel::escalatePrivilege(const TCHAR *enablePassword)
 
                // Send password
                char pwdBuffer[256];
-#ifdef UNICODE
                wchar_to_utf8(enablePassword, -1, pwdBuffer, sizeof(pwdBuffer) - 2);
-#else
-               strlcpy(pwdBuffer, enablePassword, sizeof(pwdBuffer) - 2);
-#endif
                strlcat(pwdBuffer, "\n", sizeof(pwdBuffer));
 
                m_buffer.clear();

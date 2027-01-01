@@ -31,11 +31,7 @@ static void ActionOutputCallback(ActionCallbackEvent e, const void *text, void *
    if (e == ACE_DATA)
    {
       StringBuffer *output = static_cast<StringBuffer*>(arg);
-#ifdef UNICODE
       output->appendUtf8String(static_cast<const char*>(text));
-#else
-      output->append(static_cast<const char*>(text));
-#endif
    }
 }
 

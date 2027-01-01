@@ -35,10 +35,13 @@
 #include <nms_users.h>
 #include <nxnet.h>
 #include <nxstat.h>
-#include <netxms-editline.h>
 #include <nms_incident.h>
 #include <nxlibcurl.h>
 #include <nxbacnet.h>
+
+#if HAVE_LIBEDIT
+#include <histedit.h>
+#endif
 
 #ifdef _WIN32
 #include <errno.h>
@@ -2251,18 +2254,18 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL Main(void *pArg)
       if (!(g_flags & AF_DEBUG_CONSOLE_DISABLED))
 	   {
 #if HAVE_LIBEDIT
-         HistoryT *h = history_tinit();
+         HistoryW *h = history_winit();
 
-         HistEventT ev;
-         history_t(h, &ev, H_SETSIZE, 100);  // Remember 100 events
-         history_t(h, &ev, H_LOAD, ".netxmsd_history");
+         HistEventW ev;
+         history_w(h, &ev, H_SETSIZE, 100);  // Remember 100 events
+         history_w(h, &ev, H_LOAD, ".netxmsd_history");
 
          EditLine *el = el_init("netxmsd", stdin, stdout, stderr);
-         el_tset(el, EL_PROMPT, Prompt);
-         el_tset(el, EL_EDITOR, "emacs");
-         el_tset(el, EL_HIST, history_t, h);
-         el_tset(el, EL_BIND, _T("^K"), _T("ed-kill-line"), nullptr);
-         el_tset(el, EL_BIND, _T("^L"), _T("ed-clear-screen"), nullptr);
+         el_wset(el, EL_PROMPT, Prompt);
+         el_wset(el, EL_EDITOR, "emacs");
+         el_wset(el, EL_HIST, history_w, h);
+         el_wset(el, EL_BIND, L"^K", L"ed-kill-line", nullptr);
+         el_wset(el, EL_BIND, L"^L", L"ed-clear-screen", nullptr);
          el_source(el, nullptr);
 #endif
 
@@ -2276,7 +2279,7 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL Main(void *pArg)
 		   {
 #if HAVE_LIBEDIT
             int numchars;
-            const wchar_t *line = el_tgets(el, &numchars);
+            const wchar_t *line = el_wgets(el, &numchars);
             if ((line == nullptr) || (numchars == 0))
                break;
 
@@ -2292,11 +2295,11 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL Main(void *pArg)
             if (command[0] == '!')
             {
 #if HAVE_LIBEDIT
-               HistEventT p;
+               HistEventW p;
                int rc;
                if (command[1] == '!')
                {
-                  rc = history_t(h, &p, H_CURR);
+                  rc = history_w(h, &p, H_CURR);
                }
                else
                {
@@ -2306,23 +2309,23 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL Main(void *pArg)
                      n = -n;
                      while(n-- > 0)
                      {
-                        rc = history_t(h, &p, H_NEXT);
+                        rc = history_w(h, &p, H_NEXT);
                      }
                   }
                   else if (n > 0)
                   {
-                     rc = history_t(h, &p, H_LAST);
+                     rc = history_w(h, &p, H_LAST);
                      while((--n > 0) && (rc >= 0))
                      {
-                        rc = history_t(h, &p, H_PREV);
+                        rc = history_w(h, &p, H_PREV);
                      }
                   }
                   else
                   {
                      rc = -1;
                   }
-                  HistEventT tmp;
-                  history_t(h, &tmp, H_FIRST);
+                  HistEventW tmp;
+                  history_w(h, &tmp, H_FIRST);
                }
                if (rc >= 0)
                {
@@ -2342,7 +2345,7 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL Main(void *pArg)
 			   if (command[0] != 0)
 			   {
 #if HAVE_LIBEDIT
-               history_t(h, &ev, H_ENTER, line);
+               history_w(h, &ev, H_ENTER, line);
 #endif
                if (ProcessConsoleCommand(command, &ctx) == CMD_EXIT_SHUTDOWN)
                   break;
@@ -2358,8 +2361,8 @@ THREAD_RESULT NXCORE_EXPORTABLE THREAD_CALL Main(void *pArg)
 #if HAVE_LIBEDIT
 		   el_reset(el);
          el_end(el);
-         history_t(h, &ev, H_SAVE, ".netxmsd_history");
-         history_tend(h);
+         history_w(h, &ev, H_SAVE, ".netxmsd_history");
+         history_wend(h);
 #endif
 
    		if (!(g_flags & AF_SHUTDOWN))

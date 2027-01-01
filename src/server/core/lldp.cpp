@@ -995,7 +995,6 @@ static size_t LldpTextToBytes(const TCHAR *text, BYTE *buffer, size_t bufferSize
 {
    if ((text == nullptr) || (text[0] == 0))
       return 0;
-#ifdef UNICODE
    char utf8[512];
    size_t n = wchar_to_utf8(text, -1, utf8, sizeof(utf8) - 1);
    if (n > 0)
@@ -1004,13 +1003,6 @@ static size_t LldpTextToBytes(const TCHAR *text, BYTE *buffer, size_t bufferSize
       n = bufferSize;
    memcpy(buffer, utf8, n);
    return n;
-#else
-   size_t n = strlen(text);
-   if (n > bufferSize)
-      n = bufferSize;
-   memcpy(buffer, text, n);
-   return n;
-#endif
 }
 
 /**

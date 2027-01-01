@@ -806,11 +806,7 @@ void ClientSession::exportConfiguration(const NXCPMessage& request)
 
             wchar_t osVersion[256];
             GetOSVersionString(osVersion, 256);
-#ifdef UNICODE
             json_object_set_new(server, "operatingSystem", json_string_t(osVersion));
-#else
-            json_object_set_new(server, "operatingSystem", json_string(osVersion));
-#endif
             json_object_set_new(root, "server", server);
 
             // Description
