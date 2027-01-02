@@ -337,9 +337,9 @@ static MacAddressInfo* CollectMacAddressInfo(const MacAddress& macAddr)
    DhcpLeaseRecord lease;
    bool leaseFound = FindDhcpLeaseByMAC(macAddr, &lease);
 
-   if (cp == nullptr && object == nullptr)
+   if (cp == nullptr)
    {
-      if (!leaseFound)
+      if ((object == nullptr) && !leaseFound)
          return nullptr;
       type = CP_TYPE_UNKNOWN;
    }

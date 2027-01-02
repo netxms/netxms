@@ -517,6 +517,13 @@ public class SearchResult extends Composite
                   String.format("Found node %s but it's connection point is unknown", host.getObjectName()));
             addResult(cp);
          }
+         else if ((cp.getLocalMacAddress() != null) && (cp.getLocalIpAddress() != null) && (cp.getType() == ConnectionPointType.UNKNOWN))
+         {
+            view.addMessage(MessageArea.WARNING,
+                  String.format(i18n.tr("Found device with IP address %1$s and MAC address %2$s but its connection point is unknown"),
+                        cp.getLocalIpAddress().getHostAddress(), cp.getLocalMacAddress()));
+            addResult(cp);
+         }
          else
          {
             view.addMessage(MessageArea.WARNING, i18n.tr("Connection point information cannot be found"));
