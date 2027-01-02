@@ -76,7 +76,13 @@ static time_t s_lastResolverCacheSweep = 0;
 #define MAX_RESOLVER_CACHE_SIZE  16384
 
 /**
- * Parse timestamp field
+ * Maximum allowed difference (in seconds) between timestamp without year and current time when timestamp is in the future
+ */
+#define MAX_FUTURE_TIMESTAMP_OFFSET (7 * 86400)
+
+/**
+ * Parse timestamp field. Timestamp does not include year, so most recent year that does not
+ * place it too far into the future is used.
  */
 static bool ParseTimeStamp(char **start, size_t msgSize, size_t *currPos, time_t *output)
 {
@@ -98,6 +104,7 @@ static bool ParseTimeStamp(char **start, size_t msgSize, size_t *currPos, time_t
 #else
    memcpy(&timestamp, localtime(&t), sizeof(struct tm));
 #endif
+   int currentMonth = timestamp.tm_mon;
 
    // Month
    for(i = 0; i < 12; i++)
@@ -159,10 +166,26 @@ static bool ParseTimeStamp(char **start, size_t msgSize, size_t *currPos, time_t
       return false;  // Space should follow timestamp
    curr++;
 
-   // Convert to system time
-   *output = mktime(&timestamp);
+   // Convert to system time (mktime can change provided structure, so each attempt needs its own copy)
+   struct tm candidate = timestamp;
+   *output = mktime(&candidate);
    if (*output == ((time_t)-1))
       return false;
+
+   int yearOffset = 0;
+   if (*output > t + MAX_FUTURE_TIMESTAMP_OFFSET)
+      yearOffset = -1;  // Message from previous year
+   else if ((currentMonth == 11) && (timestamp.tm_mon == 0))
+      yearOffset = 1;   // Possible message from source that already switched to next year
+   if (yearOffset != 0)
+   {
+      candidate = timestamp;
+      candidate.tm_year += yearOffset;
+      candidate.tm_isdst = -1;
+      time_t adjusted = mktime(&candidate);
+      if ((adjusted != ((time_t)-1)) && (adjusted <= t + MAX_FUTURE_TIMESTAMP_OFFSET))
+         *output = adjusted;
+   }
 
    // Adjust current position
    *currPos += static_cast<size_t>(curr - *start);
