@@ -340,6 +340,10 @@ InterfaceList *MikrotikDriver::getInterfaces(DeviceContext *context, NObject *no
     if (ifList == nullptr)
         return nullptr;
 
+   // Use interface index as bridge port number only if device does not provide dot1dBasePortTable. Otherwise server core
+   // sets port numbers from that table, and interfaces not listed there are not bridge ports.
+   bool useIfIndexAsBridgePort = isFdbUsingIfIndex(node, driverData);
+
    bool hasBondings = false;
    for(int i = 0; i < ifList->size(); i++)
    {
@@ -347,7 +351,8 @@ InterfaceList *MikrotikDriver::getInterfaces(DeviceContext *context, NObject *no
       if (iface->type == IFTYPE_ETHERNET_CSMACD)
       {
          iface->setPhysicalLocation(0, 1, 0, iface->index);
-         iface->bridgePort = iface->index;
+         if (useIfIndexAsBridgePort)
+            iface->bridgePort = iface->index;
       }
       else if (iface->type == IFTYPE_IEEE8023ADLAG)
       {
