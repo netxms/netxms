@@ -67,7 +67,7 @@ static bool H_UpgradeFromV58()
             L"Generated when daily value of KPI component cannot be computed for the last completed day of a facility, although slot of the component is declared in the metering profile, and the component was not missing before. Not generated again while the component stays without a value. Source of the event is the facility.\r\n"
             L"Parameters:\r\n"
             L"   1) facility - Facility name\r\n"
-            L"   2) day - First facility-local day without a value (YYYYMMDD)\r\n"
+            L"   2) day - Day on which the component was found missing (YYYYMMDD, facility-local): first day without a value when found by engine cycle, last recorded day when found by computation on request\r\n"
             L"   3) component - Component name (EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE)\r\n"
             L"   4) reason - Code of diagnostic reported by computation provider for the component (INPUT_REFUSED, BINDING_COUNT_MISMATCH, etc.), or UNSPECIFIED\r\n"
             L"   5) dciCount - Number of DCIs with unusable data\r\n"

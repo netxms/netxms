@@ -558,10 +558,23 @@ enum class DayResult
 };
 
 /**
- * Process one day of facility: assemble the input, digest it, compute if needed, write and settle.
- * Audit data (arrays of old and new values) is collected in recompute mode only.
+ * Result of the last recorded day of a facility, as stored or as just written. Component is in outage if it has no value
+ * on that day.
  */
-static DayResult ProcessDay(const FacilityContext& context, const Facility& facility, const KpiDayPlan& plan, DayMode mode, json_t *auditOld, json_t *auditNew)
+struct LastDayResult
+{
+   int32_t day = 0;   // 0 if facility has no records
+   std::vector<KpiDailyRecord> records;
+   std::vector<ComputationDiagnostic> diagnostics;
+};
+
+/**
+ * Process one day of facility: assemble the input, digest it, compute if needed, write and settle.
+ * Audit data (arrays of old and new values) is collected in recompute mode only. Written records and diagnostics
+ * are returned in "written", which is left as is when nothing is written.
+ */
+static DayResult ProcessDay(const FacilityContext& context, const Facility& facility, const KpiDayPlan& plan, DayMode mode, json_t *auditOld, json_t *auditNew,
+   LastDayResult *written)
 {
    std::vector<KpiDailyRecord> stored;
    if (!ReadKpiDailyRecords(facility.getId(), plan.day, plan.day, &stored))
@@ -657,6 +670,10 @@ static DayResult ProcessDay(const FacilityContext& context, const Facility& faci
 
    nxlog_debug_tag(DEBUG_TAG, 5, L"Facility %s [%u], day %d: computed (%s, %d diagnostics)", facility.getName(), facility.getId(), plan.day,
       (state == KpiDayState::SETTLED) ? L"settled" : L"provisional", static_cast<int>(output.diagnostics.size()));
+
+   written->day = plan.day;
+   written->records.assign(records, records + ENERGY_COMPONENT_COUNT);
+   written->diagnostics = std::move(output.diagnostics);
    return DayResult::WRITTEN;
 }
 
@@ -664,16 +681,6 @@ static DayResult ProcessDay(const FacilityContext& context, const Facility& faci
  * Maximum number of DCIs listed in details of metering outage event
  */
 #define MAX_LISTED_ITEMS   5
-
-/**
- * Stored result of the last recorded day of a facility. Component is in outage if it has no value on that day.
- */
-struct LastDayResult
-{
-   int32_t day;   // 0 if facility has no records
-   std::vector<KpiDailyRecord> records;
-   std::vector<ComputationDiagnostic> diagnostics;
-};
 
 /**
  * Read stored result of the last recorded day of given facility. Returns false on database failure.
@@ -855,18 +862,12 @@ static void PostComponentRestoredEvent(const Facility& facility, int32_t outageD
 }
 
 /**
- * Compare result of the last recorded day with given previous one, post events for components that lost their value or got
- * it back, and replace previous result with the new one. If new result cannot be read, previous one is kept.
+ * Compare result just written for the last recorded day with given previous one, post events for components that lost their
+ * value or got it back, and replace previous result with the new one. Written result is passed by the caller and is not
+ * read back from the database.
  */
-static void CheckOutages(const FacilityContext& context, const Facility& facility, LastDayResult *previous)
+static void CheckOutages(const FacilityContext& context, const Facility& facility, LastDayResult *previous, LastDayResult&& current)
 {
-   LastDayResult current;
-   if (!ReadLastDayResult(facility.getId(), &current))
-   {
-      nxlog_debug_tag(DEBUG_TAG, 3, L"Facility %s [%u]: metering outages cannot be checked", facility.getName(), facility.getId());
-      return;
-   }
-
    for(int i = 0; i < ENERGY_COMPONENT_COUNT; i++)
    {
       EnergyComponent component = static_cast<EnergyComponent>(i);
@@ -900,7 +901,7 @@ static void ProcessFacility(const Facility& facility, time_t now)
    if (PrepareContext(facility, now, true, &context) != KpiSkipReason::NONE)
       return;
 
-   LastDayResult lastDayResult;
+   LastDayResult lastDayResult, written;
    std::vector<std::pair<int32_t, KpiDayState>> existingDays;
    if (!ReadKpiDayStates(facility.getId(), &existingDays) || !ReadLastDayResult(facility.getId(), &lastDayResult))
    {
@@ -916,7 +917,7 @@ static void ProcessFacility(const Facility& facility, time_t now)
    {
       if (IsShutdownInProgress())
          break;
-      DayResult result = ProcessDay(context, facility, p, DayMode::CYCLE, nullptr, nullptr);
+      DayResult result = ProcessDay(context, facility, p, DayMode::CYCLE, nullptr, nullptr, &written);
       if ((result == DayResult::FAILED) || (result == DayResult::PROVIDER_FAILED))
       {
          // Days are computed oldest first, the rest is left for the next cycle
@@ -927,7 +928,7 @@ static void ProcessFacility(const Facility& facility, time_t now)
       {
          computed++;
          if (p.day >= lastDayResult.day)
-            CheckOutages(context, facility, &lastDayResult);
+            CheckOutages(context, facility, &lastDayResult, std::move(written));
       }
    }
    nxlog_debug_tag(DEBUG_TAG, 5, L"Facility %s [%u]: %d of %d candidate days computed", facility.getName(), facility.getId(), computed, static_cast<int>(plan.size()));
@@ -968,7 +969,8 @@ void KpiEngineCycleTask(const shared_ptr<ScheduledTaskParameters>& parameters)
  * are left out. Processing stops at the first day that fails and on server shutdown. Returns RCC (RCC_INTERNAL_ERROR if
  * the provider could not compute a day, RCC_OPERATION_IN_PROGRESS if another computation for the facility is running,
  * RCC_OPERATION_CANCELLED on server shutdown); number of days with written records is returned in writtenDays.
- * Metering outages are checked once for the whole range, so computation of history does not report outages that are over.
+ * Metering outages are checked once for the whole range, so computation of history does not report outages that are over;
+ * they are not checked if the last recorded day is not written.
  */
 static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32_t dayTo, DayMode mode, json_t *auditOld, json_t *auditNew, int32_t *writtenDays)
 {
@@ -991,7 +993,8 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
    if (AddDaysToKpiDay(firstDay, KPI_MAX_DAYS_PER_REQUEST) <= lastDay)
       return RCC_INVALID_ARGUMENT;
 
-   LastDayResult lastDayResult;
+   // Days are written oldest first, so the last written one is the latest
+   LastDayResult lastDayResult, lastWritten;
    if (!ReadLastDayResult(facility.getId(), &lastDayResult))
       return RCC_DB_FAILURE;
 
@@ -1008,7 +1011,7 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
 
       KpiDayPlan plan;
       GetKpiDayPlan(context.rule, day, now, facility.getSettlementLag(), &plan);
-      DayResult result = ProcessDay(context, facility, plan, mode, auditOld, auditNew);
+      DayResult result = ProcessDay(context, facility, plan, mode, auditOld, auditNew, &lastWritten);
       if ((result == DayResult::FAILED) || (result == DayResult::PROVIDER_FAILED))
       {
          rcc = (result == DayResult::FAILED) ? RCC_DB_FAILURE : RCC_INTERNAL_ERROR;
@@ -1018,8 +1021,8 @@ static uint32_t ProcessDayRange(const Facility& facility, int32_t dayFrom, int32
          (*writtenDays)++;
    }
 
-   if (*writtenDays > 0)
-      CheckOutages(context, facility, &lastDayResult);
+   if ((*writtenDays > 0) && (lastWritten.day >= lastDayResult.day))
+      CheckOutages(context, facility, &lastDayResult, std::move(lastWritten));
    return rcc;
 }
 
