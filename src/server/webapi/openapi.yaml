@@ -157,6 +157,29 @@ paths:
       security: []
       tags:
         - Server
+  /v1/openapi.yaml:
+    get:
+      operationId: getOpenApiSpecification
+      summary: Get OpenAPI specification
+      description: >-
+        Retrieve this OpenAPI specification in the version that matches the running server. URL in the
+        `servers` element is set from the request: scheme and host from the `X-Forwarded-Proto` and
+        `X-Forwarded-Host` headers when they are present (set by the TLS listener and by reverse
+        proxies), otherwise `http` and the `Host` header. Available without authentication, also on a
+        cluster node in standby role. The specification covers all server modules; endpoints of a module
+        that is not loaded are included, but requests to them are answered with 404.
+      responses:
+        '200':
+          description: OpenAPI specification
+          content:
+            application/yaml:
+              schema:
+                type: string
+        '404':
+          description: Specification file is missing from the server installation or is invalid
+      security: []
+      tags:
+        - Server
   /v1/server-info:
     get:
       operationId: getServerInfo

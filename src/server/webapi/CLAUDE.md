@@ -9,6 +9,8 @@ The WebAPI module (`webapi.nxm`) is a server module that provides REST API endpo
 3. Add a new source file to `webapi_la_SOURCES` in `Makefile.am` (alphabetical).
 4. Update `openapi.yaml` for every added, modified or removed endpoint — it is the authoritative API reference for external consumers.
 
+`openapi.yaml` is installed into the share directory and served by the server core at `GET /v1/openapi.yaml`. The core replaces the top-level `servers` element as text, so keep it in block style, starting with `servers:` at the beginning of a line.
+
 ## Reading `openapi.yaml`
 
 The spec is too large to read whole. List the operations and filter with `grep`, then extract the path or schema you need:

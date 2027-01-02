@@ -612,6 +612,97 @@ static int H_HaStatus(Context *context)
 }
 
 /**
+ * OpenAPI specification installed with the server, split around top level "servers" element, which is generated for each request.
+ * Loaded once at startup, so that it always matches running server version even if files were already replaced by an upgrade.
+ */
+static std::string s_openApiHeader;
+static std::string s_openApiBody;
+
+/**
+ * Load OpenAPI specification from share directory
+ */
+static void LoadOpenApiSpecification()
+{
+   wchar_t path[MAX_PATH];
+   GetNetXMSDirectory(nxDirShare, path);
+   wcslcat(path, SFILE_OPENAPI_SPEC, MAX_PATH);
+
+   char *spec = LoadFileAsUTF8String(path);
+   if (spec == nullptr)
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_WEBAPI, L"Cannot load OpenAPI specification from file \"%s\"", path);
+      return;
+   }
+
+   const char *servers = strstr(spec, "\nservers:");
+   if (servers != nullptr)
+   {
+      servers++;
+      // Element ends at next line that is not empty and not indented
+      const char *end = strchr(servers, '\n');
+      while((end != nullptr) && (strchr(" \r\n", end[1]) != nullptr) && (end[1] != 0))
+         end = strchr(end + 1, '\n');
+      s_openApiHeader.assign(spec, servers - spec);
+      s_openApiBody.assign((end != nullptr) ? end + 1 : "");
+      nxlog_debug_tag(DEBUG_TAG_WEBAPI, 2, L"OpenAPI specification loaded from file \"%s\"", path);
+   }
+   else
+   {
+      nxlog_write_tag(NXLOG_WARNING, DEBUG_TAG_WEBAPI, L"OpenAPI specification file \"%s\" is invalid (missing \"servers\" element)", path);
+   }
+   MemFree(spec);
+}
+
+/**
+ * Get first element of comma-separated request header value. Returns empty string if header is not set.
+ */
+static std::string GetFirstHeaderElement(Context *context, const char *name)
+{
+   const char *value = context->getRequestHeader(name);
+   if (value == nullptr)
+      return std::string();
+   value += strspn(value, " \t");
+   return std::string(value, strcspn(value, ", \t"));
+}
+
+/**
+ * Get base URL of this server as seen by the client. TLS listener (reproxy) and other reverse proxies pass original scheme and host
+ * in X-Forwarded-Proto and X-Forwarded-Host. X-Forwarded-Port is not used because reproxy always sets it to 443, and original port is
+ * already present in X-Forwarded-Host. Returns relative URL if host name is missing or contains unexpected characters.
+ */
+static std::string GetExternalBaseURL(Context *context)
+{
+   std::string host = GetFirstHeaderElement(context, "X-Forwarded-Host");
+   if (host.empty())
+      host = GetFirstHeaderElement(context, MHD_HTTP_HEADER_HOST);
+   if (host.empty() || (host.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_:[]") != std::string::npos))
+      return std::string("/");
+
+   bool tls = !stricmp(GetFirstHeaderElement(context, "X-Forwarded-Proto").c_str(), "https");
+   return std::string(tls ? "https://" : "http://").append(host);
+}
+
+/**
+ * Handler for /v1/openapi.yaml
+ */
+static int H_OpenApiSpecification(Context *context)
+{
+   if (s_openApiHeader.empty())
+   {
+      context->setErrorResponse("OpenAPI specification is not available");
+      return 404;
+   }
+
+   std::string spec;
+   spec.reserve(s_openApiHeader.length() + s_openApiBody.length() + 512);
+   spec.append(s_openApiHeader);
+   spec.append("servers:\n  - url: \"").append(GetExternalBaseURL(context)).append("\"\n");
+   spec.append(s_openApiBody);
+   context->setResponseData(spec.data(), spec.length(), "application/yaml");
+   return 200;
+}
+
+/**
  * Initialize web API
  */
 bool InitWebAPI()
@@ -657,6 +748,11 @@ bool InitWebAPI()
       .noauth()
       .availableOnStandby()
       .build();
+   RouteBuilder("v1/openapi.yaml")
+      .GET(H_OpenApiSpecification)
+      .noauth()
+      .availableOnStandby()
+      .build();
    RouteBuilder("v1/login")
       .POST(H_Login)
       .noauth()
@@ -664,6 +760,8 @@ bool InitWebAPI()
    RouteBuilder("v1/logout")
       .POST(H_Logout)
       .build();
+
+   LoadOpenApiSpecification();
 
    if (!ReadTLSConfiguration())
       return false;

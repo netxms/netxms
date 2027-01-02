@@ -43,7 +43,10 @@ The Windows (MinGW) build has its own wiring, parallel to the autotools one:
   [BUILD_WINDOWS.md](../BUILD_WINDOWS.md) for details.
 - There is no install step on Windows: the runner sets `NETXMS_HOME` to
   `out\<arch>\<type>`, and the server build stages the SQL scripts that
-  `test-server` needs for `nxdbmgr init` into `out\<arch>\<type>\share\sql`.
+  `test-server` needs for `nxdbmgr init` into `out\<arch>\<type>\share\sql` and
+  the OpenAPI specification (`openapi.yaml`) served by the web API into
+  `out\<arch>\<type>\share`. Any other share directory file that a test needs
+  has to be staged by the `Makefile.w32` of its component in the same way.
 
 Test binaries that resolve or parse IP addresses must call `WSAStartup()` after
 `InitNetXMSProcess()` under `#ifdef _WIN32` — `InetAddress::parse()` uses

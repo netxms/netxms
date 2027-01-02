@@ -232,6 +232,8 @@ Source: "..\..\..\sql\dbschema_tsdb.sql"; DestDir: "{app}\share\sql"; Flags: ign
 Source: "..\..\server\aitools\prompts\*.md"; DestDir: "{app}\share\prompts"; Flags: ignoreversion; Components: server
 Source: "..\..\server\aitools\skills\*.md"; DestDir: "{app}\share\skills"; Flags: ignoreversion; Components: server
 Source: "..\..\server\assess\device-assessment.md"; DestDir: "{app}\share\skills"; Flags: ignoreversion; Components: server
+; Web API specification
+Source: "..\..\server\webapi\openapi.yaml"; DestDir: "{app}\share"; Flags: ignoreversion; Components: server
 ; Misc files
 Source: "..\..\..\contrib\mibs\*.mib"; DestDir: "{app}\share\mibs"; Flags: ignoreversion; Components: server
 Source: "..\..\..\contrib\oui\*.csv"; DestDir: "{app}\share\oui"; Flags: ignoreversion; Components: server

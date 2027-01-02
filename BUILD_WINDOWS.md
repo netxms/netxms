@@ -241,7 +241,8 @@ The runner sets `NETXMS_HOME` to `out\<arch>\<type>`, so tests resolve NetXMS
 directories in the build output rather than in a NetXMS installation registered
 on the machine. `test-server` initializes its database with `nxdbmgr` from
 `out\<arch>\<type>\bin` and the SQL scripts that the server build stages into
-`out\<arch>\<type>\share\sql`.
+`out\<arch>\<type>\share\sql`, and reads the OpenAPI specification staged into
+`out\<arch>\<type>\share`.
 
 To run the suite without make, put those SDK `bin\<arch>` directories on `PATH`
 (or set `NETXMS_TEST_DLL_PATH` yourself) and call the runner from the top of the

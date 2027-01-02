@@ -80,6 +80,7 @@
 
 #define SDIR_SCRIPTS          _T("\\scripts")
 #define SDIR_TEMPLATES        _T("\\templates")
+#define SFILE_OPENAPI_SPEC    _T("\\openapi.yaml")
 #define SFILE_RADDICT         _T("\\radius.dict")
 
 #else    /* _WIN32 */
@@ -124,6 +125,7 @@
 
 #define SDIR_SCRIPTS          _T("/scripts")
 #define SDIR_TEMPLATES        _T("/templates")
+#define SFILE_OPENAPI_SPEC    _T("/openapi.yaml")
 #define SFILE_RADDICT         _T("/radius.dict")
 
 #endif   /* _WIN32 */

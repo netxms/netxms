@@ -4,9 +4,35 @@
 #
 # The Windows source set equals *.cpp in this directory (verified vs webapi.vcxproj).
 #
+# OpenAPI specification is staged into $(BUILD_DIR)/share so that server core run
+# from the build tree (e.g. by the test-server launcher) finds it.
+#
 
 MODULE = webapi
 SOURCES = $(wildcard *.cpp)
 MOD_LIBS = -lnxbacnet -lnxsl -lnxsnmp -lnxdb -lnxjansson $(MICROHTTPD_LIBS)
 
 include $(TOPDIR)/src/server/module-common.mk
+
+SHARE_DIR = $(BUILD_DIR)/share
+STAGED_SPEC = $(SHARE_DIR)/openapi.yaml
+
+.PHONY: clean-spec install-spec
+
+all: $(STAGED_SPEC)
+
+$(STAGED_SPEC): openapi.yaml
+	@mkdir -p $(SHARE_DIR)
+	$(Q)cp $< $@
+
+clean: clean-spec
+
+clean-spec:
+	rm -f $(STAGED_SPEC)
+
+install: install-spec
+
+install-spec: openapi.yaml
+	@echo "  INSTALL openapi.yaml"
+	mkdir -p "$(PREFIX)/share"
+	cp openapi.yaml "$(PREFIX)/share/"
