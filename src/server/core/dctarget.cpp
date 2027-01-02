@@ -3500,27 +3500,35 @@ shared_ptr<DCObject> DataCollectionTarget::createPushDciInstance(const wchar_t *
             if (rc >= 2)
             {
                int len = ovector[3] - ovector[2];
-               wchar_t instanceName[MAX_DB_STRING];
-               wcsncpy(instanceName, &name[ovector[2]], len);
-               instanceName[len] = 0;
-
-               StringMap instances;
-               instances.set(instanceName, instanceName);
-               StringObjectMap<InstanceDiscoveryData> *filteredInstances = object->filterInstanceList(&instances);
-               if ((filteredInstances != nullptr) && !filteredInstances->isEmpty())
+               if (len < MAX_DB_STRING)
                {
-                  nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::createPushDciInstance(%s [%u]): creating new DCO \"%s\" (instance=\"%s\")"), m_name, m_id, name, instanceName);
-                  CreateInstanceDCOData data(object.get(), self());
-                  filteredInstances->forEach(CreateInstanceDCI, &data);
-                  created = true;
-                  ScheduleClusterInstanceDiscovery(*object);
+                  wchar_t instanceName[MAX_DB_STRING];
+                  wcsncpy(instanceName, &name[ovector[2]], len);
+                  instanceName[len] = 0;
+
+                  StringMap instances;
+                  instances.set(instanceName, instanceName);
+                  StringObjectMap<InstanceDiscoveryData> *filteredInstances = object->filterInstanceList(&instances);
+                  if ((filteredInstances != nullptr) && !filteredInstances->isEmpty())
+                  {
+                     nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::createPushDciInstance(%s [%u]): creating new DCO \"%s\" (instance=\"%s\")"), m_name, m_id, name, instanceName);
+                     CreateInstanceDCOData data(object.get(), self());
+                     filteredInstances->forEach(CreateInstanceDCI, &data);
+                     created = true;
+                     ScheduleClusterInstanceDiscovery(*object);
+                  }
+                  else
+                  {
+                     nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::createPushDciInstance(%s [%u]): instance \"%s\" filtered out for IDM_PUSH DCO \"%s\""),
+                               m_name, m_id, instanceName, object->getName().cstr());
+                  }
+                  delete filteredInstances;
                }
                else
                {
-                  nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::createPushDciInstance(%s [%u]): instance \"%s\" filtered out for IDM_PUSH DCO \"%s\""),
-                            m_name, m_id, instanceName, object->getName().cstr());
+                  nxlog_debug_tag(DEBUG_TAG_INSTANCE_POLL, 5, _T("DataCollectionTarget::createPushDciInstance(%s [%u]): instance name matched by IDM_PUSH DCO \"%s\" is too long (%d characters)"),
+                            m_name, m_id, object->getName().cstr(), len);
                }
-               delete filteredInstances;
             }
             _pcre_free_t(preg);
          }
