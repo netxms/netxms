@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2026 Raden Solutions
+** Copyright (C) 2003-2027 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -1348,16 +1348,6 @@ json_t *Threshold::toJson() const
    json_object_set_new(root, "lastEventMessage", json_string_t(m_lastEventMessage));
    json_object_set_new(root, "regenerateOnValueChange", json_boolean(m_regenerateOnValueChange));
    return root;
-}
-
-/**
- * Make an association with DCI (used by management pack parser)
- */
-void Threshold::associate(DCItem *pItem)
-{
-   m_itemId = pItem->getId();
-   m_targetId = pItem->getOwnerId();
-   m_dataType = pItem->getTransformedDataType();
 }
 
 /**

@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2026 Victor Kirhenshtein
+** Copyright (C) 2003-2027 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -2251,7 +2251,6 @@ protected:
    virtual void onInstanceDiscoveryChange() { }
 
    void loadItemsFromDB(DB_HANDLE hdb, DB_STATEMENT *preparedStatements);
-   void destroyItems();
    void updateInstanceDiscoveryItems(DCObject *dci);
 
    void readLockDciAccess() const { m_dciAccessLock.readLock(); }
@@ -2318,8 +2317,6 @@ public:
 
    void queueUpdate();
    void queueRemoveFromTarget(uint32_t targetId, bool removeDCI);
-
-   bool enumDCObjects(bool (*callback)(const shared_ptr<DCObject>&, uint32_t, void *), void *context) const;
 };
 
 #define EXPAND_MACRO 1

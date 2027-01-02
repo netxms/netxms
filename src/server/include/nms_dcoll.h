@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2025 Victor Kirhenshtein
+** Copyright (C) 2003-2027 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -268,10 +268,9 @@ public:
    json_t *createExportRecord() const;
    json_t *toJson() const;
 
-	void associate(DCItem *pItem);
-	void setDataType(BYTE type) { m_dataType = type; }
+   void setDataType(BYTE type) { m_dataType = type; }
 
-	void reconcile(const Threshold& src);
+   void reconcile(const Threshold& src);
 
    bool isUsingEvent(uint32_t eventCode) const { return (eventCode == m_eventCode || eventCode == m_rearmEventCode); }
 };

@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2026 Victor Kirhenshtein
+** Copyright (C) 2003-2027 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -54,14 +54,6 @@ DataCollectionOwner::DataCollectionOwner(const TCHAR *name, const uuid& guid) : 
  */
 DataCollectionOwner::~DataCollectionOwner()
 {
-}
-
-/**
- * Destroy all related data collection items.
- */
-void DataCollectionOwner::destroyItems()
-{
-	m_dcObjects.clear();
 }
 
 /**
@@ -994,26 +986,6 @@ unique_ptr<StringSet> DataCollectionOwner::getDCIScriptList() const
    }
    unlockDciAccess();
    return unique_ptr<StringSet>(scripts);
-}
-
-/**
- * Enumerate all DCIs
- */
-bool DataCollectionOwner::enumDCObjects(bool (*callback)(const shared_ptr<DCObject>&, uint32_t, void *), void *context) const
-{
-	bool success = true;
-
-	readLockDciAccess();
-	for(int i = 0; i < m_dcObjects.size(); i++)
-	{
-		if (!callback(m_dcObjects.getShared(i), i, context))
-		{
-			success = false;
-			break;
-		}
-	}
-	unlockDciAccess();
-	return success;
 }
 
 /**
