@@ -1082,7 +1082,8 @@ void OutboundTunnel::processHandshakeError(int sslErr, bool certificateLoaded)
 }
 
 /**
- * Register TLS handshake failure. After too many failures with agent certificate next connection attempt will be made without it.
+ * Register TLS handshake failure (including connection closed by server before tunnel setup is completed).
+ * After too many failures with agent certificate next connection attempt will be made without it.
  */
 void OutboundTunnel::registerHandshakeFailure(bool certificateLoaded)
 {
@@ -1209,8 +1210,8 @@ bool OutboundTunnel::connectToServer()
       }
    }
 
+   // Failure counter is not reset here because alert from server may still be on its way
    debugPrintf(6, _T("TLS handshake completed"));
-   m_tlsHandshakeFailures = 0;
 
    // Check server certificate
    X509 *cert = SSL_get_peer_certificate(m_ssl);
@@ -1287,8 +1288,12 @@ bool OutboundTunnel::connectToServer()
    NXCPMessage *response = waitForMessage(CMD_REQUEST_COMPLETED, msg.getId());
    if (response == nullptr)
    {
-      debugPrintf(4, _T("Cannot configure tunnel (request timeout)"));
+      // Receiver thread sets reset flag when connection is closed. Check it before calling disconnect(), which also causes receiver thread to stop.
+      bool connectionClosed = m_reset;
+      debugPrintf(4, _T("Cannot configure tunnel (%s)"), connectionClosed ? _T("connection closed") : _T("request timeout"));
       disconnect();
+      if (connectionClosed)
+         registerHandshakeFailure(certificateLoaded);  // Most likely agent certificate was rejected by server
       return false;
    }
 
@@ -1300,6 +1305,8 @@ bool OutboundTunnel::connectToServer()
       disconnect();
       return false;
    }
+
+   m_tlsHandshakeFailures = 0;
 
    // Force master/control server DNS names resolve after new tunnel is established
    // This will fix the following situation:
