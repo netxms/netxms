@@ -297,6 +297,7 @@ compile_commands.json
 /tests/agent/unit/prometheus/test-unit-prometheus
 /tests/agent/unit/prometheus/generated/
 /tests/agent/unit/ssh/test-unit-ssh
+/tests/agent/unit/tunnel/test-unit-tunnel
 /tests/agent/unit/weather/test-unit-weather
 /tests/config/netxmsd.conf
 /tests/config/nxagentd.conf
