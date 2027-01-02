@@ -2572,7 +2572,7 @@ INSERT INTO event_cfg (event_code,event_name,guid,severity,flags,message,descrip
 		'Generated when daily value of KPI component cannot be computed for the last completed day of a facility, although slot of the component is declared in the metering profile, and the component was not missing before. Not generated again while the component stays without a value. Source of the event is the facility.' CONCAT CRLF CONCAT
 		'Parameters:' CONCAT CRLF CONCAT
 		'   1) facility - Facility name' CONCAT CRLF CONCAT
-		'   2) day - First facility-local day without a value (YYYYMMDD)' CONCAT CRLF CONCAT
+		'   2) day - Day on which the component was found missing (YYYYMMDD, facility-local): first day without a value when found by engine cycle, last recorded day when found by computation on request' CONCAT CRLF CONCAT
 		'   3) component - Component name (EIT, EDC_GROSS, EDC_BG, RES_OS, HU, WIN, WIN_FRE, REUSE)' CONCAT CRLF CONCAT
 		'   4) reason - Code of diagnostic reported by computation provider for the component (INPUT_REFUSED, BINDING_COUNT_MISMATCH, etc.), or UNSPECIFIED' CONCAT CRLF CONCAT
 		'   5) dciCount - Number of DCIs with unusable data' CONCAT CRLF CONCAT
