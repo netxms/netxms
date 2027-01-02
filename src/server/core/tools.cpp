@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2025 Victor Kirhenshtein
+** Copyright (C) 2003-2027 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -244,19 +244,6 @@ bool NXCORE_EXPORTABLE SendMagicPacket(const InetAddress& ipAddr, const MacAddre
    // Cleanup
    closesocket(hSocket);
    return success;
-}
-
-/**
- * Escape string
- */
-void EscapeString(StringBuffer &str)
-{
-   str.escapeCharacter(_T('\\'), _T('\\'));
-   str.escapeCharacter(_T('"'), _T('\\'));
-   str.replace(_T("\b"), _T("\\b"));
-   str.replace(_T("\r"), _T("\\r"));
-   str.replace(_T("\n"), _T("\\n"));
-   str.replace(_T("\t"), _T("\\t"));
 }
 
 /**

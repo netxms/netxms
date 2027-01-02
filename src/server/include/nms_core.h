@@ -1,6 +1,6 @@
 /*
 ** NetXMS - Network Management System
-** Copyright (C) 2003-2026 Victor Kirhenshtein
+** Copyright (C) 2003-2027 Victor Kirhenshtein
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU General Public License as published by
@@ -2771,8 +2771,6 @@ void OnOtelLogsConfigurationChange(const TCHAR *name, const TCHAR *value);
 void OnAIConfigurationChange(const TCHAR *name, const TCHAR *value);
 void UpdateAgentReverseTunnelMode();
 void LoadNXSLHttpRequestsConfiguration();
-
-void EscapeString(StringBuffer &str);
 
 void InitAuditLog();
 void NXCORE_EXPORTABLE WriteAuditLog(const TCHAR *subsys, bool isSuccess, uint32_t userId, const TCHAR *workstation,
