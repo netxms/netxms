@@ -543,7 +543,7 @@ public class GeoLocation
       Double a = Math.sin(latDistance / 2) * Math.sin(latDistance / 2)
               + Math.cos(Math.toRadians(latitude)) * Math.cos(Math.toRadians(location.latitude))
               * Math.sin(lonDistance / 2) * Math.sin(lonDistance / 2);
-      Double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      Double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(1 - a, 0.0))); // a can be slightly above 1 for antipodal points because of rounding
 
       return (int)Math.round(R * c * 1000); // convert to meters
    }
