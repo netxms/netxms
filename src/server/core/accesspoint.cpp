@@ -389,24 +389,6 @@ void AccessPoint::getRadioName(uint32_t rfIndex, TCHAR *buffer, size_t bufSize) 
 }
 
 /**
- * Get name of controller node object
- */
-String AccessPoint::getControllerName() const
-{
-   shared_ptr<NetObj> node = FindObjectById(m_controllerId, OBJECT_NODE);
-   return (node != nullptr) ? String(node->getName()) : String(_T("<none>"));
-}
-
-/**
- * Get name of wireless domain object
- */
-String AccessPoint::getWirelessDomainName() const
-{
-   shared_ptr<NetObj> domain = FindObjectById(m_domainId, OBJECT_WIRELESSDOMAIN);
-   return (domain != nullptr) ? String(domain->getName()) : String(_T("<none>"));
-}
-
-/**
  * Update access point information
  */
 void AccessPoint::updateInfo(const TCHAR *vendor, const TCHAR *model, const TCHAR *serialNumber)

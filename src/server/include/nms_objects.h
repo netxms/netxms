@@ -3376,10 +3376,8 @@ public:
    AccessPointState getApState() const { return m_apState; }
    uint32_t getWirelessDomainId() const { return m_domainId; }
    shared_ptr<WirelessDomain> getWirelessDomain() const { return static_pointer_cast<WirelessDomain>(FindObjectById(m_domainId, OBJECT_WIRELESSDOMAIN)); }
-   String getWirelessDomainName() const;
    uint32_t getControllerId() const { return m_controllerId; }
    shared_ptr<Node> getController() const { return static_pointer_cast<Node>(FindObjectById(m_controllerId, OBJECT_NODE)); }
-   String getControllerName() const;
    bool isIncludedInIcmpPoll() const { return (m_flags & APF_INCLUDE_IN_ICMP_POLL) ? true : false; }
    SharedString getVendor() const { return GetAttributeWithLock(m_vendor, m_mutexProperties); }
    SharedString getModel() const { return GetAttributeWithLock(m_model, m_mutexProperties); }
