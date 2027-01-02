@@ -10,9 +10,12 @@
 
 bin_PROGRAMS = test-libnxsrv
 test_libnxsrv_SOURCES = test-libnxsrv.cpp apinfo.cpp bundle.cpp ed25519.cpp firmware.cpp \
-	../../src/server/drivers/hpe/aoscx.cpp
+	../../src/server/drivers/hpe/aoscx.cpp \
+	../../src/server/drivers/mikrotik/data.cpp \
+	../../src/server/drivers/mikrotik/dhcp.cpp \
+	../../src/server/drivers/mikrotik/mikrotik.cpp
 test_libnxsrv_CPPFLAGS = -I@top_srcdir@/include -I@top_srcdir@/src/server/include -I../include -I@top_srcdir@/build \
-	-I@top_srcdir@/src/server/drivers/hpe
+	-I@top_srcdir@/src/server/drivers/hpe -I@top_srcdir@/src/server/drivers/mikrotik
 test_libnxsrv_LDFLAGS = @EXEC_LDFLAGS@
 test_libnxsrv_LDADD = \
 	@top_srcdir@/src/server/libnxsrv/libnxsrv.la \

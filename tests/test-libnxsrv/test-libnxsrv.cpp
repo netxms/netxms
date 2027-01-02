@@ -10,6 +10,7 @@
 #include <testtools.h>
 #include <netxms-version.h>
 #include "hpe.h"
+#include "mikrotik.h"
 
 NETXMS_EXECUTABLE_HEADER(test-libnxsrv)
 
@@ -2039,6 +2040,60 @@ static void TestArubaCXDriverVlans()
 }
 
 /**
+ * Test bridge port numbers set by MikroTik driver
+ */
+static void TestMikrotikDriverBridgePorts()
+{
+   MikrotikDriver driver;
+   SNMP_ObjectId deviceOid({ 1, 3, 6, 1, 4, 1, 14988, 1 });
+
+   StartTest(_T("MikrotikDriver - bridge port numbers with dot1dBasePortTable"));
+   MockSnmpTransport transport;
+   AddMockInterface(&transport, 2, _T("ether2"), IFTYPE_ETHERNET_CSMACD);
+   AddMockInterface(&transport, 4, _T("ether4"), IFTYPE_ETHERNET_CSMACD);
+   AddMockInterface(&transport, 5, _T("ether5"), IFTYPE_ETHERNET_CSMACD);
+   transport.setInteger(_T(".1.3.6.1.2.1.17.1.4.1.2.1"), 5);
+   transport.setInteger(_T(".1.3.6.1.2.1.17.1.4.1.2.2"), 4);
+
+   SnmpDeviceContext context(&transport);
+   auto node = make_shared<TestObject>(503, _T("node"));
+   DriverData *driverData = nullptr;
+   driver.analyzeDevice(&context, deviceOid, node.get(), &driverData);
+
+   // Server core sets port numbers from dot1dBasePortTable, driver should not set any
+   InterfaceList *ifList = driver.getInterfaces(&context, node.get(), driverData, true);
+   AssertNotNull(ifList);
+   AssertEquals(ifList->size(), 3);
+   for(int i = 0; i < ifList->size(); i++)
+   {
+      AssertEquals(ifList->get(i)->bridgePort, 0u);
+      AssertEquals(ifList->get(i)->location.port, ifList->get(i)->index);
+   }
+   delete ifList;
+   delete driverData;
+   EndTest();
+
+   StartTest(_T("MikrotikDriver - bridge port numbers without dot1dBasePortTable"));
+   MockSnmpTransport noTableTransport;
+   AddMockInterface(&noTableTransport, 2, _T("ether2"), IFTYPE_ETHERNET_CSMACD);
+   AddMockInterface(&noTableTransport, 7, _T("bridge"), IFTYPE_BRIDGE);
+
+   SnmpDeviceContext noTableContext(&noTableTransport);
+   node = make_shared<TestObject>(504, _T("node"));
+   driverData = nullptr;
+   driver.analyzeDevice(&noTableContext, deviceOid, node.get(), &driverData);
+
+   ifList = driver.getInterfaces(&noTableContext, node.get(), driverData, true);
+   AssertNotNull(ifList);
+   AssertEquals(ifList->size(), 2);
+   AssertEquals(ifList->findByIfIndex(2)->bridgePort, 2u);
+   AssertEquals(ifList->findByIfIndex(7)->bridgePort, 0u);
+   delete ifList;
+   delete driverData;
+   EndTest();
+}
+
+/**
  * Test default NetworkDeviceDriver ARP cache retrieval
  */
 static void TestDriverArpCache()
@@ -2774,6 +2829,7 @@ int main(int argc, char *argv[])
    TestDriverInterfaceState();
    TestDriverVlans();
    TestArubaCXDriverVlans();
+   TestMikrotikDriverBridgePorts();
    TestDriverArpCache();
    TestDriverDefaults();
    TestDriverFirmware();
