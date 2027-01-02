@@ -92,6 +92,7 @@ void TestRecommission();
 void TestFileDeliveryPolicy();
 void TestRetentionPolicies();
 void TestSampleAttributes();
+void TestLogFilterMacAddress();
 void TestMobileDeviceTokens();
 void TestSnmpTrapForwarderUptime();
 void TestSnmpTrapReceiver();
@@ -869,6 +870,7 @@ int main(int argc, char *argv[])
    TestKpiConsoleAttribution();
    TestKpiModelParameterConsole();
    TestKpiConfigurationRequests();
+   TestLogFilterMacAddress();
    TestMobileDeviceTokens();
    TestSnmpTrapForwarderUptime();
    TestSnmpTrapReceiver();

@@ -294,6 +294,22 @@ ColumnFilter::~ColumnFilter()
 }
 
 /**
+ * Convert LIKE pattern for MAC address column to the form used in database (uppercase hexadecimal digits without
+ * separators). Wildcards are kept.
+ */
+static StringBuffer NormalizeMacAddressPattern(const wchar_t *pattern)
+{
+	StringBuffer result;
+	for(const wchar_t *p = pattern; *p != 0; p++)
+	{
+		if ((*p != L':') && (*p != L'.') && (*p != L'-'))
+			result.append(*p);
+	}
+	result.toUppercase();
+	return result;
+}
+
+/**
  * Generate SQL for column filter
  */
 StringBuffer ColumnFilter::generateSql()
@@ -464,7 +480,10 @@ StringBuffer ColumnFilter::generateSql()
 					sql.append(_T("NOT "));
 				sql.append(m_column);
             sql.append(_T(" LIKE "));
-            sql.append(DBPrepareString(g_dbDriver, m_value.like));
+				if (m_columnType == LC_MAC_ADDRESS)
+					sql.append(DBPrepareString(g_dbDriver, NormalizeMacAddressPattern(m_value.like)));
+				else
+					sql.append(DBPrepareString(g_dbDriver, m_value.like));
 			}
 			break;
 		case FILTER_SET:

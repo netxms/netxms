@@ -22029,7 +22029,8 @@ components:
             except `equals` on `aiTaskStatus` and `aiOperatorExecutionStatus` columns, which
             takes the letter code as a string;
             `like` performs an SQL LIKE match (use `%` and `_` as wildcards, empty string
-            matches empty and NULL values); `childOf` matches objects below the given object;
+            matches empty and NULL values; on `macAddress` columns letter case and separators
+            `:`, `.`, and `-` in the pattern are ignored); `childOf` matches objects below the given object;
             `relative` matches a timestamp column within the last N units; `currentPeriod`
             matches a timestamp column within a calendar period in the client's time zone;
             `set` combines nested filters on the same column.
