@@ -1,7 +1,7 @@
 /*
 ** NetXMS - Network Management System
 ** Database manager library
-** Copyright (C) 2003-2027 RAden Solutions
+** Copyright (C) 2003-2027 Raden Solutions
 **
 ** This program is free software; you can redistribute it and/or modify
 ** it under the terms of the GNU Lesser General Public License as published by
