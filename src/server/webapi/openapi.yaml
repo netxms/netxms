@@ -4209,6 +4209,7 @@ paths:
                       type: integer
                       description: Local interface ID
                     localIpAddress:
+                      type: object
                       nullable: true
                       description: >-
                         IP address of the owning interface or access point, or address from active DHCP lease if the
