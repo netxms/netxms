@@ -84,6 +84,7 @@ void TestKpiCatalog();
 void TestKpiConsoleAttribution();
 void TestKpiModelParameterConsole();
 void TestKpiConfigurationRequests();
+void TestLldpManagementAddress();
 void TestObjectHierarchy();
 void TestObjectSave();
 void TestOldValues();
@@ -886,6 +887,7 @@ int main(int argc, char *argv[])
    TestNXSLHttp();
    TestNXSLParents();
    TestNodeIPChange();
+   TestLldpManagementAddress();
    TestObjectHierarchy();
    TestOldValues();
    TestPackageDeploymentLog();

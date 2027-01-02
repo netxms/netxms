@@ -227,6 +227,7 @@ struct NXCORE_EXPORTABLE LinkLayerObservation
    MutableString remoteSystemDescription; // System description (LLDP), platform (CDP)
    InetAddress remoteIpAddress;           // Address (CDP, NDP, driver)
    MacAddress remoteMacAddress;           // MAC address (FDB, driver), MAC address part of designated bridge ID (STP)
+   InetAddressList remoteManagementAddresses;   // Management addresses (LLDP); used only for resolution to objects, not saved to database
 
    uint32_t localIfIndex;                 // Resolved local interface index (0 if not resolved)
    uint32_t remoteObjectId;               // Resolved remote node or access point (0 if not resolved)
@@ -652,7 +653,7 @@ void GetConnectionHistory(const NXCPMessage& request, NXCPMessage *response);
 
 ObjectArray<LLDP_LOCAL_PORT_INFO> *GetLLDPLocalPortInfo(const Node& node, SNMP_Transport *snmp);
 
-shared_ptr<LinkLayerNeighbors> BuildLinkLayerNeighborList(Node *node);
+shared_ptr<LinkLayerNeighbors> NXCORE_EXPORTABLE BuildLinkLayerNeighborList(Node *node);
 void AddLLDPNeighbors(Node *node, LinkLayerNeighbors *nbs);
 void AddLLDPNeighborsFromAgent(Node *node, LinkLayerNeighbors *nbs);
 void AddNDPNeighbors(Node *node, LinkLayerNeighbors *nbs);

@@ -640,6 +640,20 @@ InetAddressList::InetAddressList(const InetAddressList& src) : m_list(0, 8, Owne
 }
 
 /**
+ * Assignment operator
+ */
+InetAddressList& InetAddressList::operator =(const InetAddressList& src)
+{
+   if (&src != this)
+   {
+      m_list.clear();
+      for(int i = 0; i < src.m_list.size(); i++)
+         m_list.add(new InetAddress(*src.m_list.get(i)));
+   }
+   return *this;
+}
+
+/**
  * Add address to list
  */
 void InetAddressList::add(const InetAddress &addr)

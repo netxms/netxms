@@ -173,7 +173,7 @@ static void ResolveFDBNeighbor(Node *node, LinkLayerObservation *observation)
  * Gather link layer connectivity information from node. Neighbor records are collected from all sources first,
  * then resolved to objects, and then neighbor list is built from resolved records.
  */
-shared_ptr<LinkLayerNeighbors> BuildLinkLayerNeighborList(Node *node)
+shared_ptr<LinkLayerNeighbors> NXCORE_EXPORTABLE BuildLinkLayerNeighborList(Node *node)
 {
    nxlog_debug_tag(DEBUG_TAG_TOPO_LINK, 5, _T("BuildLinkLayerNeighborList(%s [%u]): building link level topology"), node->getName(), node->getId());
 
@@ -325,7 +325,7 @@ template<typename T> static inline bool IsSameOptionalValue(const T& a, const T&
 }
 
 /**
- * Compare two observations
+ * Compare two observations. Management addresses are not compared because they are not saved to database.
  */
 bool LinkLayerObservation::equals(const LinkLayerObservation& other) const
 {

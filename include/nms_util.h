@@ -4887,6 +4887,8 @@ public:
    InetAddressList() : m_list(0, 8, Ownership::True) { }
    InetAddressList(const InetAddressList& src);
 
+   InetAddressList& operator =(const InetAddressList& src);
+
    void add(const InetAddress& addr);
    void add(const InetAddressList& addrList);
    void replace(const InetAddress& addr);

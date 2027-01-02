@@ -46,6 +46,33 @@ static inline void SetUTF8Cell(Table *table, int column, const char *value)
 }
 
 /**
+ * Set table cell to comma separated list of management addresses of given chassis.
+ * No-op when chassis does not advertise any address.
+ */
+static void SetManagementAddressesCell(Table *table, int column, lldpctl_atom_t *chassis)
+{
+   lldpctl_atom_t *addresses = lldpctl_atom_get(chassis, lldpctl_k_chassis_mgmt);
+   if (addresses == nullptr)
+      return;
+
+   StringBuffer list;
+   lldpctl_atom_t *address;
+   lldpctl_atom_foreach(addresses, address)
+   {
+      const char *ip = lldpctl_atom_get_str(address, lldpctl_k_mgmt_ip);
+      if ((ip == nullptr) || (*ip == 0))
+         continue;
+      if (!list.isEmpty())
+         list.append(_T(','));
+      list.appendUtf8String(ip);
+   }
+   lldpctl_atom_dec_ref(addresses);
+
+   if (!list.isEmpty())
+      table->set(column, list);
+}
+
+/**
  * Handler for LLDP.Neighbors table
  */
 static LONG H_LldpNeighbors(const TCHAR *cmd, const TCHAR *arg, Table *table, AbstractCommSession *session)
@@ -83,6 +110,7 @@ static LONG H_LldpNeighbors(const TCHAR *cmd, const TCHAR *arg, Table *table, Ab
    table->addColumn(_T("PORT_ID_SUBTYPE"), DCI_DT_UINT, _T("Port ID Subtype"));
    table->addColumn(_T("PORT_ID"), DCI_DT_STRING, _T("Port ID"));
    table->addColumn(_T("PORT_DESCRIPTION"), DCI_DT_STRING, _T("Port Description"));
+   table->addColumn(_T("MANAGEMENT_ADDRESSES"), DCI_DT_STRING, _T("Management Addresses"));
 
    lldpctl_atom_t *iface;
    lldpctl_atom_foreach(interfaces, iface)
@@ -113,6 +141,7 @@ static LONG H_LldpNeighbors(const TCHAR *cmd, const TCHAR *arg, Table *table, Ab
                SetUTF8Cell(table, 4, lldpctl_atom_get_str(chassis, lldpctl_k_chassis_id));
                SetUTF8Cell(table, 5, lldpctl_atom_get_str(chassis, lldpctl_k_chassis_name));
                SetUTF8Cell(table, 6, lldpctl_atom_get_str(chassis, lldpctl_k_chassis_descr));
+               SetManagementAddressesCell(table, 10, chassis);
                lldpctl_atom_dec_ref(chassis);
             }
 
