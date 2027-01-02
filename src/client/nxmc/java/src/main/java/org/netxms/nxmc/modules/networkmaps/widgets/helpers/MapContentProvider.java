@@ -128,26 +128,6 @@ public class MapContentProvider implements IGraphEntityRelationshipContentProvid
                                  viewer.refresh(o);
                            }
                         }
-                        if (page != null && page.getLinks() != null)
-                        {
-                           Set<NetworkMapLink> linksToRefresh = new HashSet<NetworkMapLink>();
-                           for(NetworkMapLink e : page.getLinks())
-                           {
-                              if (e.hasDciData())
-                                 linksToRefresh.add(displayedLink(e));
-                           }
-                           for(NetworkMapLink e : linksToRefresh)
-                              viewer.refresh(e);
-                        }
-                        if (page != null && page.getElements() != null)
-                        {
-                           for(NetworkMapElement e : page.getElements())
-                           {
-                              if ((!(e instanceof NetworkMapDCIContainer) || !((NetworkMapDCIContainer)e).hasDciData()) && !(e instanceof NetworkMapDCIImage))
-                                 continue;
-                              viewer.updateDecorationFigure(e);
-                           }
-                        }
                      }
                   }
                });
@@ -156,6 +136,22 @@ public class MapContentProvider implements IGraphEntityRelationshipContentProvid
             {
                logger.error("Exception in map data synchronization task", e);
             }
+         }
+         try
+         {
+            display.asyncExec(new Runnable() {
+               @Override
+               public void run()
+               {
+                  if (viewer.getControl().isDisposed())
+                     return;
+                  refreshLinksAndDecorations();
+               }
+            });
+         }
+         catch(Exception e)
+         {
+            logger.error("Exception in map link and decoration refresh task", e);
          }
 			try
 			{
@@ -166,6 +162,33 @@ public class MapContentProvider implements IGraphEntityRelationshipContentProvid
 				break;
 			}
 		}
+	}
+
+	/**
+	 * Repaint links and DCI decorations that display DCI values. Must be called in UI thread.
+	 */
+	private void refreshLinksAndDecorations()
+	{
+      if (page != null && page.getLinks() != null)
+      {
+         Set<NetworkMapLink> linksToRefresh = new HashSet<NetworkMapLink>();
+         for(NetworkMapLink e : page.getLinks())
+         {
+            if (e.hasDciData())
+               linksToRefresh.add(displayedLink(e));
+         }
+         for(NetworkMapLink e : linksToRefresh)
+            viewer.refresh(e);
+      }
+      if (page != null && page.getElements() != null)
+      {
+         for(NetworkMapElement e : page.getElements())
+         {
+            if ((!(e instanceof NetworkMapDCIContainer) || !((NetworkMapDCIContainer)e).hasDciData()) && !(e instanceof NetworkMapDCIImage))
+               continue;
+            viewer.updateDecorationFigure(e);
+         }
+      }
 	}
 
 	/**
