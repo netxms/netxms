@@ -171,102 +171,61 @@ static bool ParseTimeStamp(char **start, size_t msgSize, size_t *currPos, time_t
 }
 
 /**
- * Parse RFC5424 timestamp (ISO 8601 format)
- * Returns parsed time_t or -1 on error. Advances curr and currPos past the field and trailing space.
+ * Parse RFC5424 timestamp (ISO 8601 format). Timestamp without time zone is interpreted as server local time.
+ * Returns parsed time_t or -1 if field does not contain valid timestamp.
  */
-static time_t ParseRFC5424Timestamp(char **curr, size_t *currPos, size_t rawDataLen)
+static time_t ParseRFC5424Timestamp(const char *field, size_t fieldLen)
 {
-   char *p = *curr;
-
-   // NILVALUE
-   if (*p == '-')
-   {
-      p++;
-      (*currPos)++;
-      if (*p != ' ')
-         return static_cast<time_t>(-1);
-      p++;
-      (*currPos)++;
-      *curr = p;
-      return time(nullptr);
-   }
-
-   // Full timestamp: YYYY-MM-DDTHH:MM:SS[.frac]Z or YYYY-MM-DDTHH:MM:SS[.frac]+HH:MM
-   if (rawDataLen - *currPos < 20) // Minimum: "YYYY-MM-DDTHH:MM:SSZ"
+   // YYYY-MM-DDTHH:MM:SS[.frac][Z|+HH:MM|-HH:MM]
+   if ((fieldLen < 19) || (field[10] != 'T'))
       return static_cast<time_t>(-1);
 
    struct tm timestamp;
    memset(&timestamp, 0, sizeof(struct tm));
-
-   // YYYY-MM-DD
-   if (sscanf(p, "%04d-%02d-%02d", &timestamp.tm_year, &timestamp.tm_mon, &timestamp.tm_mday) != 3)
+   if (sscanf(field, "%04d-%02d-%02dT%02d:%02d:%02d", &timestamp.tm_year, &timestamp.tm_mon, &timestamp.tm_mday,
+         &timestamp.tm_hour, &timestamp.tm_min, &timestamp.tm_sec) != 6)
       return static_cast<time_t>(-1);
    timestamp.tm_year -= 1900;
    timestamp.tm_mon -= 1;
-   p += 10;
-   *currPos += 10;
 
-   // 'T' separator
-   if (*p != 'T')
-      return static_cast<time_t>(-1);
-   p++;
-   (*currPos)++;
-
-   // HH:MM:SS
-   if (sscanf(p, "%02d:%02d:%02d", &timestamp.tm_hour, &timestamp.tm_min, &timestamp.tm_sec) != 3)
-      return static_cast<time_t>(-1);
-   p += 8;
-   *currPos += 8;
+   const char *p = field + 19;
+   const char *end = field + fieldLen;
 
    // Optional fractional seconds
    if (*p == '.')
    {
       p++;
-      (*currPos)++;
       while (isdigit(*p))
-      {
          p++;
-         (*currPos)++;
-      }
    }
 
-   // Timezone
+   if (p == end)
+   {
+      // Time zone is required by RFC5424, but some devices do not send it
+      timestamp.tm_isdst = -1;
+      return mktime(&timestamp);
+   }
+
    int tzOffset = 0;
    if (*p == 'Z')
    {
       p++;
-      (*currPos)++;
    }
    else if (*p == '+' || *p == '-')
    {
       int sign = (*p == '+') ? 1 : -1;
       p++;
-      (*currPos)++;
       int tzHour, tzMin;
-      if (sscanf(p, "%02d:%02d", &tzHour, &tzMin) != 2)
+      if ((end - p != 5) || (sscanf(p, "%02d:%02d", &tzHour, &tzMin) != 2))
          return static_cast<time_t>(-1);
       tzOffset = sign * (tzHour * 3600 + tzMin * 60);
       p += 5;
-      *currPos += 5;
    }
-   else
-   {
+   if (p != end)
       return static_cast<time_t>(-1);
-   }
-
-   // Expect space after timestamp
-   if (*p != ' ')
-      return static_cast<time_t>(-1);
-   p++;
-   (*currPos)++;
 
    time_t t = timegm(&timestamp);
-   if (t == static_cast<time_t>(-1))
-      return static_cast<time_t>(-1);
-
-   t -= tzOffset;
-   *curr = p;
-   return t;
+   return (t != static_cast<time_t>(-1)) ? t - tzOffset : t;
 }
 
 /**
@@ -441,11 +400,27 @@ static void ParseRFC5424Field(char **curr, size_t *currPos, size_t rawDataLen, c
 bool SyslogMessage::parseRFC5424(char *curr, size_t currPos)
 {
    // Parse TIMESTAMP
-   time_t msgTimestamp = ParseRFC5424Timestamp(&curr, &currPos, m_rawDataLen);
-   if (msgTimestamp == static_cast<time_t>(-1))
-      return false;
-   if (!s_alwaysUseServerTime)
-      m_timestamp = msgTimestamp;
+   const char *timestampField = curr;
+   while (*curr != ' ' && *curr != 0 && currPos < m_rawDataLen)
+   {
+      curr++;
+      currPos++;
+   }
+   if (*curr != ' ')
+      return false;  // Unexpected end of message
+
+   // Keep message receive time if timestamp is missing (NILVALUE) or invalid
+   size_t timestampLen = curr - timestampField;
+   if (!s_alwaysUseServerTime && ((timestampLen != 1) || (*timestampField != '-')))
+   {
+      time_t msgTimestamp = ParseRFC5424Timestamp(timestampField, timestampLen);
+      if (msgTimestamp != static_cast<time_t>(-1))
+         m_timestamp = msgTimestamp;
+      else
+         nxlog_debug_tag(DEBUG_TAG, 6, L"SyslogMessage::parseRFC5424(): invalid timestamp, using message receive time");
+   }
+   curr++;
+   currPos++;
 
    // Parse HOSTNAME
    ParseRFC5424Field(&curr, &currPos, m_rawDataLen, m_hostName, MAX_SYSLOG_HOSTNAME_LEN);
