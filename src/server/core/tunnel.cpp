@@ -128,6 +128,17 @@ static void RegisterTunnel(const shared_ptr<InboundAgentTunnel>& tunnel)
 }
 
 /**
+ * Post tunnel setup error event
+ */
+static inline void PostTunnelSetupErrorEvent(const InetAddress& origin, const wchar_t *text)
+{
+   EventBuilder(EVENT_TUNNEL_SETUP_ERROR, GetServerEventSourceId())
+      .param(L"ipAddress", origin)
+      .param(L"error", text)
+      .post();
+}
+
+/**
  * Unregister tunnel
  */
 static void UnregisterTunnel(AgentTunnel *tunnel)
@@ -136,8 +147,16 @@ static void UnregisterTunnel(AgentTunnel *tunnel)
    if (s_tunnels.get(tunnel->getId()) == nullptr)
    {
       // Tunnel is already unregistered or was closed before setup completion
+      bool pending = s_pendingTunnels.contains(tunnel->getId());
       s_pendingTunnels.remove(tunnel->getId());
       s_tunnelListLock.unlock();
+
+      // Pending tunnels are closed by the server itself during shutdown, that is not an error
+      if (pending && !IsShutdownInProgress())
+      {
+         tunnel->debugPrintf(4, L"Connection from %s closed before tunnel setup was completed", tunnel->getAddress().toString().cstr());
+         PostTunnelSetupErrorEvent(tunnel->getAddress(), L"Connection closed before tunnel setup was completed");
+      }
       return;
    }
    tunnel->debugPrintf(4, _T("Tunnel unregistered"));
@@ -1141,17 +1160,6 @@ static long DecodeTLSVersion(int version)
          break;
    }
    return protoVersion;
-}
-
-/**
- * Post tunnel setup error event
- */
-static inline void PostTunnelSetupErrorEvent(const InetAddress& origin, const wchar_t *text)
-{
-   EventBuilder(EVENT_TUNNEL_SETUP_ERROR, GetServerEventSourceId())
-      .param(L"ipAddress", origin)
-      .param(L"error", text)
-      .post();
 }
 
 /**
