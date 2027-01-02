@@ -41,7 +41,8 @@
 struct Chat
 {
    int64_t id;
-   TCHAR *userName;
+   TCHAR *userName;     // Name used for registration: title for groups and channels, user name for private chats
+   TCHAR *publicName;   // Public user name (can be used as recipient with leading @), empty if chat does not have one
    TCHAR *firstName;
    TCHAR *lastName;
    StringMap topics;
@@ -49,13 +50,13 @@ struct Chat
    /**
     * Create from Telegram server message
     */
-   Chat(json_t *json)
+   Chat(json_t *json, const TCHAR *name)
    {
       id = json_object_get_int64(json, "id", -1);
       firstName = json_object_get_string_t(json, "first_name", _T(""));
       lastName = json_object_get_string_t(json, "last_name", _T(""));
-      const char *type = json_object_get_string_utf8(json, "type", "unknown");
-      userName = json_object_get_string_t(json, (!strcmp(type, "group") || !strcmp(type, "channel")) ? "title" : "username", _T(""));
+      userName = MemCopyString(name);
+      publicName = json_object_get_string_t(json, "username", _T(""));
    }
 
    /**
@@ -78,6 +79,8 @@ struct Chat
       firstName = extractSubstring(&p);
       lastName = extractSubstring(&p);
       userName = extractSubstring(&p);
+      // Entry without public name was written by older version, which could store public name as user name
+      publicName = (*p != 0) ? extractSubstring(&p) : MemCopyString(userName);
    }
 
    /**
@@ -86,6 +89,7 @@ struct Chat
    ~Chat()
    {
       MemFree(userName);
+      MemFree(publicName);
       MemFree(firstName);
       MemFree(lastName);
    }
@@ -98,8 +102,9 @@ struct Chat
       char key[64];
       snprintf(key, 64, "Chat." INT64_FMTA, id);
       TCHAR value[2000];
-      _sntprintf(value, 2000, _T("%d/%s%d/%s%d/%s"), static_cast<int>(_tcslen(firstName)), firstName,
-            static_cast<int>(_tcslen(lastName)), lastName, static_cast<int>(_tcslen(userName)), userName);
+      _sntprintf(value, 2000, _T("%d/%s%d/%s%d/%s%d/%s"), static_cast<int>(_tcslen(firstName)), firstName,
+            static_cast<int>(_tcslen(lastName)), lastName, static_cast<int>(_tcslen(userName)), userName,
+            static_cast<int>(_tcslen(publicName)), publicName);
       char *utf8Value = UTF8StringFromTString(value);
       storageManager->set(key, utf8Value);
       MemFree(utf8Value);
@@ -158,8 +163,8 @@ struct Chat
 
 /**
  * Find forum topic ID by topic name for recipient given as numeric chat ID or as public user name with leading @.
- * Same chat can be registered twice (under user name when restored from persistent storage and under title when
- * received from Telegram server), so all matching entries are checked and most recently registered one takes priority.
+ * Same chat can be registered twice (after title change, or when restored from persistent storage entry written by
+ * older version), so all matching entries are checked and most recently registered one takes priority.
  */
 static int64_t FindTopicId(const StringObjectMap<Chat>& chats, const char *recipient, const TCHAR *topicName)
 {
@@ -171,7 +176,7 @@ static int64_t FindTopicId(const StringObjectMap<Chat>& chats, const char *recip
       [userName, chatId, topicName, &topicId] (const TCHAR *key, const Chat *chat) -> EnumerationCallbackResult
       {
          // Telegram user names are case-insensitive
-         if ((userName != nullptr) ? (_tcsicmp(chat->userName, userName) == 0) : (chat->id == chatId))
+         if ((userName != nullptr) ? (_tcsicmp(chat->publicName, userName) == 0) : (chat->id == chatId))
          {
             const TCHAR *id = chat->topics.get(topicName);
             if (id != nullptr)
@@ -1040,10 +1045,23 @@ void TelegramDriver::processUpdate(json_t *data)
             chatObject->id = (newId != 0) ? newId : id;
             chatObject->save(m_storageManager);
          }
+
+         TCHAR *publicName = json_object_get_string_t(chat, "username", _T(""));
+         if (_tcscmp(chatObject->publicName, publicName))
+         {
+            nxlog_debug_tag(DEBUG_TAG, 4, _T("Public name change for %s: \"%s\" -> \"%s\""), username, chatObject->publicName, publicName);
+            MemFree(chatObject->publicName);
+            chatObject->publicName = publicName;
+            chatObject->save(m_storageManager);
+         }
+         else
+         {
+            MemFree(publicName);
+         }
       }
       else // Create chat object
       {
-         chatObject = new Chat(chat);
+         chatObject = new Chat(chat, username);
          m_chats.set(username, chatObject);
          chatObject->save(m_storageManager);
          nxlog_debug_tag(DEBUG_TAG, 4, _T("Chat ID registered: %s = ") INT64_FMT, username, chatObject->id);
